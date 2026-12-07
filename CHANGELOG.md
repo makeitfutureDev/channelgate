@@ -49,6 +49,18 @@
   image check now also requires `agy --version` to print the pinned version. A nightly canary
   (`scripts/agy-cli-canary.ts`) probes the pinned and the latest release offline.
 
+- Automations: every post an automation makes on Slack, Microsoft Teams and Google Chat now starts
+  with a **⏰ Automation** button: a task's result, its failure notice and a reminder. A click
+  privately sends a 10-minute link that opens that automation's **Settings** tab in the Activity
+  dashboard. It is checked like Dashboard: the clicker must be allowed in the conversation, the
+  automation must still be there, and host-access automations open for administrators only.
+  **Automations** in the Activity top menu and in the admin sidebar now shows a red badge with
+  the number of automations that need attention; it clears as soon as errors are acknowledged. On
+  the Settings tab, "Only when it fails" is now "Only when the answer reports a problem", and a note
+  explains that **When a run fails** covers runs that could not finish. Not on this release: a
+  Teams or Google Chat reminder with an Acknowledge card keeps that card without the button, and
+  Google Chat over Pub/Sub (no buttons) has no Automation control.
+
 - Automations: the settings page is reorganized around two plain questions. **Delivery** has
   three dropdowns side by side: where the result goes, whether the start is announced (the
   former "Silent start" checkbox) and who gets pinged — the whole conversation, the owner, a

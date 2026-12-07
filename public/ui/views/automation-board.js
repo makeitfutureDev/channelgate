@@ -20,12 +20,17 @@
 //   chat user) the choice lasts for this tab.
 // - `conversationHref(channelId)` is a link that opens a conversation in its chat system (Activity's
 //   open redirect), or null; a run links to its thread only through the server's stored `url`.
+// - The open automation lives in the hash, `#automation=<conversation>/<id>`, with `&tab=` naming
+//   the tab to open (overview, runs or settings: the chat's ⏰ Automation button opens settings).
+// - After every load the board reports its "Needs attention" count to the menu's badge
+//   (./automation-attention.ts), so the badge follows an acknowledgement at once.
 // - A 403 on an organization-wide ROI write (the default rate, a skill's values) is the answer a
 //   member gets: the ROI inputs turn read-only for the tab and say who can change them.
 import { API_CONVERSATION_ID, AUTOMATION_BOARD_DAYS, AUTOMATION_DEFAULT_PREFERENCES, AUTOMATION_ROI_DAYS, } from "../contracts/automations.js";
 import { ApiError } from "../kit/api.js";
 import { h, svg } from "../kit/dom.js";
 import { markClean, markDirty } from "../kit/release.js";
+import { reportAutomationAttention } from "./automation-attention.js";
 export const REFRESH_MS = 60_000;
 function el(tag, attrs, ...kids) {
     const plain = {}, aria = {};
@@ -198,8 +203,10 @@ export function mountAutomationBoard(root, options) {
         try {
             if (roiPage)
                 state.roi = readRoi(await request("GET", "/roi?days=" + state.roiDays));
-            else
+            else {
                 state.board = readBoard(await request("GET", "/board?days=" + state.days));
+                reportAutomationAttention(state.board.attention);
+            }
             state.error = "";
         }
         catch (error) {
@@ -392,6 +399,19 @@ export function mountAutomationBoard(root, options) {
     }
     // ── navigation ────────────────────────────────────────────────────────────────────────────
     // The open automation lives in the URL hash, so Back returns to the board and a link opens it.
+    // `#automation=<channel/id>` opens one automation; `&tab=settings` (the chat's ⏰ Automation
+    // button) opens it on that tab.
+    function parseHash(hash) {
+        const m = /^#automation=([^&]+)(?:&tab=(overview|runs|settings))?$/.exec(hash || "");
+        if (!m)
+            return { key: null, tab: "" };
+        try {
+            return { key: decodeURIComponent(m[1]), tab: m[2] || "" };
+        }
+        catch {
+            return { key: null, tab: "" };
+        }
+    }
     function openDetail(a, tab) {
         state.detail = keyOf(a);
         state.tab = tab || "overview";
@@ -422,20 +442,11 @@ export function mountAutomationBoard(root, options) {
     function fromHash() {
         if (roiPage || state.ended)
             return;
-        const m = /^#automation=(.+)$/.exec(location.hash || "");
-        let key = null;
-        if (m) {
-            try {
-                key = decodeURIComponent(m[1]);
-            }
-            catch {
-                key = null;
-            }
-        }
-        if (key === state.detail)
+        const { key, tab } = parseHash(location.hash);
+        if (key === state.detail && (!tab || tab === state.tab))
             return;
         state.detail = key;
-        state.tab = "overview";
+        state.tab = tab || "overview";
         state.openRun = "";
         const a = key && findItem(key);
         if (a)
@@ -1133,7 +1144,7 @@ export function mountAutomationBoard(root, options) {
         const syncDelivery = () => { threadWrap.hidden = delivery.value !== "thread"; };
         delivery.addEventListener("change", syncDelivery);
         const policy = el("select", { disabled: ro });
-        for (const [v, label] of [["always", "Every run"], ["on-result", "Only when there is a result"], ["on-failure", "Only when it fails"]])
+        for (const [v, label] of [["always", "Every run"], ["on-result", "Only when there is a result"], ["on-failure", "Only when the answer reports a problem"]])
             policy.append(el("option", { value: v, selected: a.resultPolicy === v }, label));
         const silent = el("input", { type: "checkbox", checked: a.executionVisibility === "silent", disabled: ro });
         const notify = el("select", { disabled: ro });
@@ -1197,11 +1208,12 @@ export function mountAutomationBoard(root, options) {
             el("h4", { class: "ab-form-head", text: "When" }),
             a.timing.loop ? el("p", { class: "ab-muted", text: "A thread loop paces itself in its thread." }) : a.timing.once ? field("Runs once at", runAt) : a.timing.intervalDays ? el("p", { class: "ab-muted", text: a.recurrence + ". Ask the agent to change the interval." }) : timingWrap,
             task ? el("h4", { class: "ab-form-head", text: "Where the result goes" }) : null,
-            task ? el("div", { class: "ab-form-grid" }, field("Delivery", delivery), threadWrap, field("Post", policy)) : null,
+            task ? el("div", { class: "ab-form-grid" }, field("Delivery", delivery), threadWrap, field("Post", policy, "Filters the agent's answer of a run that finished. A run that could not finish is a failure: see below.")) : null,
             task ? el("label", { class: "ab-field ab-inline" }, silent, el("span", { text: "Silent start (no “working on it” message)" })) : null,
             el("h4", { class: "ab-form-head", text: "Notifications" }),
             el("div", { class: "ab-form-grid" }, field("When it posts", notify), notifyUserWrap),
             el("label", { class: "ab-field ab-inline" }, failureNotify, el("span", { text: "Post a notice in the conversation when a run fails" })),
+            task ? el("p", { class: "ab-muted", text: "A run fails when it could not finish: it errored, timed out or was interrupted by a restart. A finished run whose answer reports a problem is a result and follows “Post”. Failures are always kept in the run history." }) : null,
             options.adminConsole && task ? el("label", { class: "ab-field ab-inline" }, sudo, el("span", { text: "Host access (/sudo): runs on the gateway host instead of the container. Creator must be an admin." })) : null,
             err, el("div", { class: "ab-row ab-form-actions" }, save, el("button", { type: "button", class: "ab-btn", onclick: () => { settle(); state.tab = "overview"; paint(); } }, "Cancel"), a.canDelete ? el("button", { type: "button", class: "ab-btn ab-danger ab-push", onclick: () => remove(a) }, icon("trash"), "Delete automation") : null)
         ].filter(x => x !== null));
@@ -1267,14 +1279,11 @@ export function mountAutomationBoard(root, options) {
         }
     }
     root.classList.add("ab");
-    const hash = roiPage ? null : /^#automation=(.+)$/.exec(location.hash || "");
-    if (hash) {
-        try {
-            state.detail = decodeURIComponent(hash[1]);
-        }
-        catch {
-            state.detail = null;
-        }
+    if (!roiPage) {
+        const opened = parseHash(location.hash);
+        state.detail = opened.key;
+        if (opened.tab)
+            state.tab = opened.tab;
     }
     paint();
     void (known ? Promise.resolve() : readSavedPreferences()).then(() => load()).then(() => {

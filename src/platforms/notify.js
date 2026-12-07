@@ -60,8 +60,12 @@ export function asConnector(clientOrConnector) {
 // `ownPost` describes the post for surfaces that let a reply under the bot's own unattended post
 // continue it without a mention (`ownPostReplies`, src/platforms/own-posts.ts): `{ kind,
 // sessionKey, ownerId }`, or `false` for a post nobody replies under. Slack ignores both.
-/** @param {any} target @param {{ conversationId?: string, threadKey?: string, text?: string, ui?: any, keepText?: boolean, blocks?: any, card?: any, chatCard?: any, ephemeralTo?: string, clientMessageId?: string, mentions?: any, ownPost?: any, persona?: any }} [options] */
-export async function postNotice(target, { conversationId, threadKey = "", text, ui = null, keepText = false, blocks = null, card = null, chatCard = null, ephemeralTo = "", clientMessageId = "", mentions = null, ownPost = {}, persona = null } = {}) {
+//
+// `menu` is the core's reply menu (src/gateway/reply-menu.ts, an automation's notice: deliver.ts
+// automationMenu) for a connector that draws it under a post (`replyMenu`); a shared post only,
+// never a card and never a private notice. Everywhere else it is ignored.
+/** @param {any} target @param {{ conversationId?: string, threadKey?: string, text?: string, ui?: any, keepText?: boolean, blocks?: any, card?: any, chatCard?: any, ephemeralTo?: string, clientMessageId?: string, mentions?: any, ownPost?: any, persona?: any, menu?: any }} [options] */
+export async function postNotice(target, { conversationId, threadKey = "", text, ui = null, keepText = false, blocks = null, card = null, chatCard = null, ephemeralTo = "", clientMessageId = "", mentions = null, ownPost = {}, persona = null, menu = null } = {}) {
   const connector = asConnector(target);
   if (!connector) return null;
   // A hidden secret's egress placeholder is never shown on any surface (src/util/redact.js). A
@@ -108,6 +112,7 @@ export async function postNotice(target, { conversationId, threadKey = "", text,
   if (uiBlocks) payload.blocks = uiBlocks;
   else if (blocks && connector.capabilities?.richCards === "block-kit") payload.blocks = blocks;
   if (Array.isArray(mentions) && mentions.length && connector.capabilities?.mentionSyntax !== "inline-id") payload.mentions = mentions;
+  if (menu?.conversationId && !ephemeralTo && !uiBlocks && connector.replyMenu === true) payload.menu = menu;
   return remember(await connector.post(payload));
 }
 

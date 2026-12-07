@@ -16,7 +16,7 @@ import { createScheduleRun, getScheduleRun, updateScheduleRun, appendScheduleRun
 import { recordTaskOutcome, recordRunEvent, alertFailureStreak } from "./automation-run-recorder.js";
 import { redactLogValue } from "../util/redact.js";
 import { normalizeUsage, createUsageBank } from "./usage.js";
-import { deliverResult, postNoticeWithMenu } from "../platforms/deliver.ts";
+import { deliverResult, postNoticeWithAutomation, postNoticeWithMenu } from "../platforms/deliver.ts";
 import { runQueue } from "./thread-turn-owner.ts";
 import { asConnector, postNotice, postDirectMessage, automationTarget } from "../platforms/notify.js";
 import { enterConversationLane } from "../platforms/session-controls.ts";
@@ -133,6 +133,7 @@ function loopWasRemoved(sched) {
 
 // `ownPost` marks the posted result (and its thread) as the bot's own unattended report, carrying
 // the fire's session binding on surfaces that declare `ownPostReplies` (platforms/own-posts.ts).
+// Its reply menu leads with ⏰ Automation (`automationId`), which opens this automation's settings.
 async function deliverScheduledResult(client, sched, result, threadTs, deliver, ownPost = { kind: "schedule" }) {
   if (loopWasRemoved(sched)) {
     updateScheduleRun(sched.activeRunId, { deliveryStatus: "suppressed" });
@@ -172,7 +173,8 @@ async function deliverScheduledResult(client, sched, result, threadTs, deliver, 
   const direct = sched.delivery === "channel";
   await deliver(client, { channel: sched.channelId, threadKey: threadTs || undefined,
     result: { ...result, content }, trustedPrefix: direct ? notifyPrefix(sched) : "",
-    ...(direct && !slackNotifyMarkup(sched.channelId) ? { notifyMention: await surfaceMention(client, sched.channelId, sched) } : {}), ownPost });
+    ...(direct && !slackNotifyMarkup(sched.channelId) ? { notifyMention: await surfaceMention(client, sched.channelId, sched) } : {}), ownPost,
+    automationId: sched.id });
   // The announcement that roots the result's thread continues the same session.
   if (threadTs && ownPost?.sessionKey) {
     try { rememberOwnPost({ conversationId: sched.channelId, messageId: threadTs, threadKey: threadTs, root: true, ...ownPost }); }
@@ -228,16 +230,17 @@ async function surfaceMention(client, conversationId, setting) {
 
 // Where a failure notice goes and whom it pings: the automation's failure settings
 // (automation-notify.ts). A webhook or DM that cannot be reached falls back to the conversation.
+// In the run's thread the notice carries the reply menu led by ⏰ Automation; posted anywhere else
+// in the conversation it carries ⏰ Automation alone.
 let webhookPoster = null;
 async function postAutomationFailure(client, sched, notice) {
   try {
     return await deliverAutomationFailure(sched, notice, {
       post: async ({ threadKey, slack, markdown, ping, runThread }) => {
-        if (slackNotifyMarkup(sched.channelId)) {
-          const text = `${notifyPrefix(ping)}${slack}`;
-          return runThread ? postNoticeWithMenu(client, { channel: sched.channelId, threadKey, text }) : postNotice(client, { conversationId: sched.channelId, threadKey, text });
-        }
-        return postNotice(client, { conversationId: sched.channelId, threadKey, ...noticeWithMention(sched.channelId, markdown, await surfaceMention(client, sched.channelId, ping)) });
+        const notice = slackNotifyMarkup(sched.channelId) ? { text: `${notifyPrefix(ping)}${slack}` }
+          : noticeWithMention(sched.channelId, markdown, await surfaceMention(client, sched.channelId, ping));
+        const post = runThread ? postNoticeWithMenu : postNoticeWithAutomation;
+        return post(client, { channel: sched.channelId, threadKey, ...notice, automationId: sched.id });
       },
       dm: (userId, text) => postDirectMessage(client, { userId, text }),
       webhook: async (url, payload, key) => {
@@ -458,7 +461,9 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
           } : {}),
         };
       }
-      const posted = await postNotice(client, { conversationId: sched.channelId, ...notice, ownPost: { kind: "reminder" } });
+      // ⏰ Automation leads the reminder's controls (alone, or first in its Acknowledge card where
+      // the chat system can put it there: deliver.ts postNoticeWithAutomation).
+      const posted = await postNoticeWithAutomation(client, { channel: sched.channelId, ...notice, automationId: sched.id, ownPost: { kind: "reminder" } });
       if (sched.ack && posted?.messageId) {
         const escalateAfterMin = sched.escalateAfterMin ?? 120;
         const ack = addAck({

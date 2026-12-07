@@ -10,11 +10,11 @@ export { footerText } from "../gateway/reply-stats.js";
 import { actionValue as fileActionValue, FILES_ACTION_ID } from "./file-explorer.js";
 import { actionValue as secretActionValue, SECRETS_ACTION_ID } from "./secret-explorer.js";
 import { actionValue as settingsActionValue, CHANNEL_SETTINGS_ACTION_ID } from "./channel-settings.js";
-import { REPLY_DASHBOARD_ACTION_ID } from "./reply-dashboard.js";
+import { REPLY_AUTOMATION_ACTION_ID, REPLY_DASHBOARD_ACTION_ID } from "./reply-dashboard.js";
 import { REPLY_CALL_ACTION_ID } from "./call-button.js";
 import { slackThreadSudoOn, sudoOffButton } from "./sudo-button.js";
 import { voiceCallsAvailable } from "../config/settings.js";
-import { MENU_LABELS, menuFileLabel, replyMenuKinds } from "../gateway/reply-menu.ts";
+import { AUTOMATION_ID, MENU_LABELS, menuFileLabel, replyMenuKinds } from "../gateway/reply-menu.ts";
 
 // The resume command and the bare `/resume` answer are the core's (src/gateway/resume-command.ts);
 // re-exported for this folder's callers.
@@ -84,6 +84,21 @@ export function dashboardButton(channelId, threadTs, authorId = "") {
   };
 }
 
+// Opens THIS automation's settings in the clicker's Activity dashboard. It rides first on every post
+// an automation makes (its result, its failure notice, a reminder). Like Dashboard the value carries
+// no credential: the click mints the clicker's own private link (slack/reply-dashboard.js) under the
+// rule every chat system's Automation button shares (gateway/dashboard-launch.ts).
+export function automationButton(channelId, threadTs, automationId) {
+  if (!channelId || !AUTOMATION_ID.test(String(automationId || ""))) return null;
+  return {
+    type: "button",
+    action_id: REPLY_AUTOMATION_ACTION_ID,
+    text: { type: "plain_text", text: MENU_LABELS.automation, emoji: true },
+    accessibility_label: "Open this automation's settings in your dashboard",
+    value: JSON.stringify({ o: "automation", c: channelId, t: threadTs || "", s: String(automationId) }),
+  };
+}
+
 // Opens a voice call with this channel's agent, bound to this thread (slack/call-button.js). Like
 // Dashboard it is viewer-specific: the click mints the clicker's own private launch. Rendered only
 // while the gateway has voice calls configured, so the menu stays the fixed four otherwise.
@@ -102,18 +117,24 @@ export function callButton(channelId, threadTs, authorId = "") {
 // src/gateway/reply-menu.ts). Slack keeps its own action ids and values.
 const MENU_BUTTONS = { files: filesButton, secrets: secretsButton, settings: settingsButton, dashboard: dashboardButton, call: callButton };
 
+// The menu's kinds, as Slack draws them: ⏰ Automation (an automation's post) leads, ahead of 🔓 Sudo
+// off; then the core's fixed order.
+function slackMenu(kinds, { channel, threadTs, authorId, automationId, sudoOn }) {
+  const lead = kinds.includes("automation") ? [automationButton(channel, threadTs, automationId)] : [];
+  return [...lead, ...(sudoOn ? [sudoOffButton(channel, threadTs, authorId)] : []),
+    ...kinds.filter(kind => kind !== "automation").map(kind => MENU_BUTTONS[kind](channel, threadTs, authorId))];
+}
+
 // The fixed menu, in the core's order, or nothing (no channel to bind to). Dashboard always, Call
 // while the gateway offers voice calls. A thread in `/sudo` posture LEADS with 🔓 Sudo off
 // (slack/sudo-button.js), read live at render time, so every answer there shows the host posture
 // and a one-click way back to the container. `sudo` overrides the live read (tests, or a caller
-// that already knows the state).
-export function menuButtons({ channel = "", threadTs = "", authorId = "", sudo } = {}) {
+// that already knows the state). An automation's post (`automationId`) leads with ⏰ Automation,
+// ahead of everything else.
+export function menuButtons({ channel = "", threadTs = "", authorId = "", sudo, automationId = "" } = {}) {
   if (!channel) return [];
   const sudoOn = typeof sudo === "boolean" ? sudo : slackThreadSudoOn(channel, threadTs);
-  return [
-    ...(sudoOn ? [sudoOffButton(channel, threadTs, authorId)] : []),
-    ...replyMenuKinds({ dashboard: true, call: voiceCallsAvailable() }).map(kind => MENU_BUTTONS[kind](channel, threadTs, authorId)),
-  ];
+  return slackMenu(replyMenuKinds({ dashboard: true, call: voiceCallsAvailable(), automationId }), { channel, threadTs, authorId, automationId, sudoOn });
 }
 
 // The menu as a standalone actions row, for a message that carries no run stats (an error, a stop).
@@ -135,6 +156,25 @@ export function noticeWithMenuBlocks(text, context = {}) {
   return [{ type: "section", text: { type: "mrkdwn", text: body } }, ...menu];
 }
 
+// The automation button alone under a notice (a reminder, a failure notice posted outside the run
+// thread), as one message's blocks; null when the text cannot ride a section block.
+export function noticeWithAutomationBlocks(text, { channel = "", threadTs = "", automationId = "" } = {}) {
+  const body = String(text || "").trim();
+  const button = automationButton(channel, threadTs, automationId);
+  if (!body || !button || body.length > MAX_SECTION_CHARS) return null;
+  return [{ type: "section", text: { type: "mrkdwn", text: body } }, { type: "actions", elements: [button] }];
+}
+
+// ⏰ Automation leading a card's own controls (a reminder's Acknowledge card): put first in the card's
+// first actions row, or in a row of its own when the card has none. The card is not changed.
+export function withAutomationButton(blocks, { channel = "", threadTs = "", automationId = "" } = {}) {
+  const button = automationButton(channel, threadTs, automationId);
+  if (!button || !Array.isArray(blocks)) return blocks;
+  const row = blocks.findIndex(block => block?.type === "actions");
+  if (row === -1) return [...blocks, { type: "actions", elements: [button] }];
+  return blocks.map((block, index) => (index === row ? { ...block, elements: [button, ...(block.elements || [])] } : block));
+}
+
 export function reviewFileButtons(result, { channel = "", threadTs = "", authorId = "" } = {}) {
   if (!channel) return [];
   return referencedWorkspaceFiles(result?.content, result?.cwd).map((file, index) => ({
@@ -148,8 +188,8 @@ export function reviewFileButtons(result, { channel = "", threadTs = "", authorI
   }));
 }
 
-export function footerButtons(result, { channel = "", threadTs = "", authorId = "", sudo } = {}) {
-  const menu = menuButtons({ channel, threadTs, authorId, sudo });
+export function footerButtons(result, { channel = "", threadTs = "", authorId = "", sudo, automationId = "" } = {}) {
+  const menu = menuButtons({ channel, threadTs, authorId, sudo, automationId });
   if (!menu.length) return [];
   return [...menu, ...reviewFileButtons(result, { channel, threadTs, authorId })];
 }

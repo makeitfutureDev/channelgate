@@ -1244,6 +1244,18 @@ function mountBoard(rootId, extra, what) {
   return mounted;
 }
 const loadSchedules = () => mountBoard("ab-root", {}, "automations");
+// The sidebar's red badge on Automations: how many automations need attention, the board's own
+// count (GET /api/automation-board/attention, cached a minute), drawn by the served release's
+// views/automation-attention.js. The open board reports its fresh count to it after every load. A
+// shell without a release shows no badge.
+async function mountAutomationAttention() {
+  const badge = document.querySelector("[data-automation-attention]");
+  if (!badge || !UI_RELEASE.rev) return;
+  const [{ mountAutomationAttention: mount }, { adminSurface }] = await Promise.all([
+    import("cg-ui/views/automation-attention.js"), import("cg-ui/kit/page.js")]);
+  releaseSurface ??= adminSurface();
+  mount(badge, { api: releaseSurface.api, path: "/api/automation-board/attention" });
+}
 const loadRoi = () => mountBoard("roi-root", { page: "roi" }, "ROI");
 
 let scheduleHistory = null;
@@ -1886,6 +1898,7 @@ async function init() {
   }
   await loadHealth();
   loadUpdateStatus().catch(() => {}); // version chip + update button — off the critical path
+  mountAutomationAttention().catch(() => {}); // the sidebar's red Automations badge — off the critical path
   const { skills, personalSkills = [] } = await api("/api/skills");
   try {
     SKILL_TEMPLATES = (await api("/api/skills/templates")).templates || [];

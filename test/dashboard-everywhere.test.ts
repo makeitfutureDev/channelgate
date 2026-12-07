@@ -21,7 +21,7 @@ const { registerTransport, resetTransports } = await load("../src/platforms/live
 const { forgetListMemberships } = await import("../src/gateway/dashboard-viewers.ts");
 const { createActivityRouter, createActivityGrantUrl, createAccountActivityUrl, resetActivityStateForTests, ACTIVITY_GRANT_TTL_MS } = await load("../src/web/activity.js");
 const { accountBinding, bindingPlatform, callTarget, activityCallPath, validActivityNext } = await import("../src/web/activity-launch.ts");
-const { activityLaunch, replyButtonAccess, replyButtonLaunch, LAUNCH_CALL_DENIED, LAUNCH_DASHBOARD_DENIED, LAUNCH_NOT_APPROVED, LAUNCH_NO_CALLS, LAUNCH_NO_ACTIVITY } = await import("../src/gateway/dashboard-launch.ts");
+const { activityLaunch, replyButtonAccess, replyButtonLaunch, LAUNCH_CALL_DENIED, LAUNCH_DASHBOARD_DENIED, LAUNCH_NOT_APPROVED, LAUNCH_NO_CALLS, LAUNCH_NO_ACTIVITY, LAUNCH_AUTOMATION_DENIED, LAUNCH_AUTOMATION_GONE, LAUNCH_AUTOMATION_UNAVAILABLE } = await import("../src/gateway/dashboard-launch.ts");
 const { dispatchPersonalCommand } = await import("../src/gateway/chat-home.ts");
 const { PERSONAL_COMMAND } = await import("../src/gateway/personal-commands.ts");
 const { CONTROL_COMMAND } = await import("../src/gateway/command-names.ts");
@@ -599,6 +599,91 @@ test("a Google Chat reply's Dashboard and Call click is for whoever clicked: the
   for (const post of posts.slice(before)) { assert.equal(post.privateTo, "users/eve"); assert.doesNotMatch(JSON.stringify(post), GRANT); }
   assert.equal(m.minted.length, count, "no refused click minted a link");
   assert.ok(posts.every((post) => post.privateTo), "every card of this flow names its one viewer");
+});
+
+// ── ⏰ Automation: the button an automation's post carries ──────────────────────────────────
+// The same rule as Dashboard (whoever clicked, their own account, admitted like a message), plus:
+// the automation must still live in the conversation the button was clicked in, and a host-access
+// one opens for administrators only. The link lands on that automation's Settings tab.
+const automationKey = (channelId: string, id: string) => `/automations#automation=${encodeURIComponent(`${channelId}/${id}`)}&tab=settings`;
+
+test("the Automation rule: its conversation's automation only, host access for administrators, the Settings tab as the landing", async () => {
+  await people();
+  connectTeams();
+  const mine = addSchedule({ channelId: TEAMS_CHANNEL, slug: "finance", cron: "0 9 * * *", prompt: "report", createdBy: TEAMS });
+  const host = addSchedule({ channelId: TEAMS_CHANNEL, slug: "finance", cron: "0 9 * * *", prompt: "host", createdBy: TEAMS, sudo: true });
+  const other = addSchedule({ channelId: SPACE, slug: "launch", cron: "0 9 * * *", prompt: "elsewhere", createdBy: GCHAT });
+  const m = minting();
+  const click = { kind: "automation" as const, platform: "msteams", conversationId: TEAMS_CHANNEL, threadKey: THREAD, connector: teamsConnector };
+  const opened: any = await m.launch({ ...click, userId: TEAMS_OTHER, automationId: mine.id });
+  assert.equal(opened.ok, true);
+  assert.match(opened.text, /Open automation settings/);
+  assert.deepEqual([m.minted.at(-1)!.platform, m.minted.at(-1)!.userId, m.minted.at(-1)!.next], ["msteams", TEAMS_OTHER, automationKey(TEAMS_CHANNEL, mine.id)]);
+  assert.equal(validActivityNext(m.minted.at(-1)!.next), true);
+  const count = m.minted.length;
+  for (const [request, text] of [
+    [{ ...click, userId: TEAMS_OTHER, automationId: other.id }, LAUNCH_AUTOMATION_GONE],
+    [{ ...click, userId: TEAMS_OTHER, automationId: "deadbeef" }, LAUNCH_AUTOMATION_GONE],
+    [{ ...click, userId: TEAMS_OTHER, automationId: host.id }, LAUNCH_AUTOMATION_DENIED],
+    [{ ...click, userId: "29:unknown", automationId: mine.id }, LAUNCH_AUTOMATION_DENIED],
+    [{ ...click, userId: TEAMS_OTHER, automationId: "" }, LAUNCH_AUTOMATION_UNAVAILABLE],
+  ] as const) {
+    const refused: any = await m.launch(request);
+    assert.deepEqual([refused.ok, refused.text], [false, text], JSON.stringify(request.automationId));
+    assert.doesNotMatch(refused.text, GRANT);
+  }
+  assert.equal(m.minted.length, count, "no refused click minted a link");
+  await setUser(TEAMS_OTHER, { isAdmin: true });
+  assert.equal((await m.launch({ ...click, userId: TEAMS_OTHER, automationId: host.id })).ok, true, "an administrator opens a host-access automation");
+  await setUser(TEAMS_OTHER, { isAdmin: false });
+});
+
+test("Teams and Google Chat: ⏰ Automation leads an automation post's menu and a click opens that automation for whoever clicked, privately", async () => {
+  const { createGoogleChatControls } = await load("../src/platforms/googlechat/controls.js");
+  await people();
+  connectTeams(); connectChat();
+  const teamsTask = addSchedule({ channelId: TEAMS_CHANNEL, slug: "finance", cron: "0 9 * * *", prompt: "report", createdBy: TEAMS });
+  const spaceTask = addSchedule({ channelId: SPACE, slug: "launch", cron: "0 9 * * *", prompt: "report", createdBy: GCHAT });
+  // Teams: the window only the clicker sees.
+  const m = minting(), posted: unknown[] = [];
+  const connector = { ...teamsConnector, botId: "28:bot", api: { ...teamsConnector.api, sendActivity: async (message: unknown) => { posted.push(message); return { messageId: "x" }; } }, post: async (message: unknown) => { posted.push(message); return {}; }, postCard: async (message: unknown) => { posted.push(message); return {}; } };
+  const controls = createTeamsControls({ connector, log: { warn() {} }, authorize: async () => { throw new Error("no workspace is opened for a link"); }, launch: m.launch });
+  const card = teamsMenu.replyMenuCard({ menu: { conversationId: TEAMS_RAW, sessionKey: THREAD, authorId: "", dashboard: true, automationId: teamsTask.id } });
+  const automation = card.body.find((item: any) => item.type === "ActionSet").actions[0];
+  assert.equal(automation.title, "⏰ Automation");
+  const answer: any = await controls.onInvoke({ type: "invoke", name: "task/fetch", id: "invoke-1", replyToId: "reply-1", from: { id: TEAMS_OTHER },
+    conversation: { id: `${TEAMS_RAW};messageid=${THREAD}`, conversationType: "channel" }, channelData: { tenant: { id: "tenant-1" } },
+    serviceUrl: "https://smba.trafficmanager.net/teams/", value: { data: automation.data } });
+  const window = answer.body.task.value;
+  assert.equal(window.title, "Automation settings");
+  assert.equal(window.card.content.actions[0].title, "Open automation settings");
+  assert.match(window.card.content.actions[0].url, GRANT);
+  assert.deepEqual([m.minted.at(-1)!.userId, m.minted.at(-1)!.next], [TEAMS_OTHER, automationKey(TEAMS_CHANNEL, teamsTask.id)]);
+  assert.deepEqual(posted, [], "nothing is posted into the conversation");
+  // A seal naming another automation, or the same button in another conversation, is refused.
+  const forged: any = await controls.onInvoke({ type: "invoke", name: "task/fetch", id: "invoke-2", replyToId: "reply-1", from: { id: TEAMS_OTHER },
+    conversation: { id: `${TEAMS_RAW};messageid=${THREAD}`, conversationType: "channel" }, channelData: { tenant: { id: "tenant-1" } },
+    serviceUrl: "https://smba.trafficmanager.net/teams/", value: { data: { ...automation.data, p: spaceTask.id } } });
+  assert.match(JSON.stringify(forged), /belongs to a different conversation/);
+
+  // Google Chat: a card only the clicker can see.
+  const chat = { conversationId: "spaces/AAA", sessionKey: SPACE_THREAD, authorId: "" };
+  assert.match(JSON.stringify(chatMenu.replyMenuCard({ menu: { ...chat, dashboard: true, automationId: spaceTask.id }, capabilities: { buttons: true } })), /⏰ Automation[\s\S]*📂 Files[\s\S]*📊 Dashboard/);
+  // Without click delivery there is no command for it: the typed menu leaves it out.
+  assert.doesNotMatch(JSON.stringify(chatMenu.replyMenuCard({ menu: { ...chat, automationId: spaceTask.id }, capabilities: { buttons: false } })), /Automation/);
+  const posts: any[] = [], g = minting();
+  const chatConn = { platform: "googlechat", botUserId: "users/bot", capabilities: { buttons: true, modals: false }, api: { listMembers: async () => spaceMembers },
+    post: async () => assert.fail("nothing is posted into the conversation"), postCard: async (payload: any) => { posts.push(payload); return { ...payload, messageId: "spaces/AAA/messages/p" }; }, updateCard: async () => {} };
+  const chatControls = createGoogleChatControls({ connector: chatConn, log: { warn() {} }, authorize: async () => { throw new Error("no workspace is opened for a link"); }, launch: g.launch });
+  const menu = chatMenu.replyMenuCard({ menu: { ...chat, automationId: spaceTask.id, automationOnly: true }, capabilities: { buttons: true, modals: false } });
+  const buttons = menu.sections.flatMap((section: any) => section.widgets).flatMap((widget: any) => widget.buttonList?.buttons || []);
+  assert.deepEqual(buttons.map((item: any) => item.text), ["⏰ Automation"]);
+  await chatControls.onCard({ conversationId: SPACE, rawConversationId: "spaces/AAA", userId: GCHAT, threadKey: SPACE_THREAD,
+    raw: { senderName: GCHAT_NAME }, messageId: "spaces/AAA/messages/answer", action: buttons[0].onClick.action, formInputs: {} });
+  assert.equal(posts.at(-1).privateTo, GCHAT_NAME);
+  assert.equal(posts.at(-1).text, "Automation settings");
+  assert.match(JSON.stringify(posts.at(-1).card), /Open automation settings/);
+  assert.deepEqual([g.minted.at(-1)!.platform, g.minted.at(-1)!.userId, g.minted.at(-1)!.next], ["googlechat", GCHAT, automationKey(SPACE, spaceTask.id)]);
 });
 
 // The member list is how the gateway knows who may see a conversation. When the chat system does

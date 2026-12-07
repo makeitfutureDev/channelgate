@@ -1,5 +1,54 @@
 # ChannelGate — Features
 
+## Automation button on automation posts and the Automations badge (0.7.3, 2026-12-07)
+
+- **⏰ Automation** leads the controls of an automation's posts on Slack, Microsoft Teams and Google
+  Chat: a scheduled task's result (first in the reply menu, ahead of Sudo off, Files, Variables,
+  Settings, Dashboard and Call), its failure notice (in the run's thread with the reply menu; posted
+  as a new message or in another thread of the conversation with this button alone; a failure sent
+  to the owner's direct message or a webhook carries none) and a reminder. It is a core reply-menu kind (`automation` in `src/gateway/reply-menu.ts`, one of the
+  `LAUNCH_KINDS` with Dashboard and Call): Teams and Google Chat seal the conversation, thread and
+  automation id into the card action (`p`, checked against `AUTOMATION_ID`), Slack's button
+  (`cg_reply_automation`, `src/slack/footer.js`) carries the same three. Unattended posts get it
+  through `src/platforms/deliver.ts` (`deliverResult`, `postNoticeWithMenu`,
+  `postNoticeWithAutomation`, `automationMenu`); `src/gateway/scheduler.js` passes the
+  automation's id for results, failures and reminders.
+- A click is checked like 📊 Dashboard (`automationDestination` in `src/gateway/dashboard-launch.ts`):
+  the clicker must be an approved user allowed in that conversation, the automation must still
+  live in that conversation, and a `/sudo` automation opens for organization admins only. The
+  clicker then privately gets a 10-minute sign-in link (Slack: an ephemeral message; Teams: a
+  window only they see; Google Chat: a private card) titled "Automation settings" that lands on
+  `/activity/<session>/automations#automation=<conversation>/<id>&tab=settings`, the automation's
+  **Settings** tab. The landing is rebuilt byte for byte by `activityAutomationPath` /
+  `validActivityNext` (`src/web/activity-launch.ts`), and the access page only follows that one
+  hash shape. Anything else is refused in a plain sentence ("This automation no longer exists.",
+  "You are not authorized to open this automation.", …), with no link.
+- A reminder with an Acknowledge card on Slack shows ⏰ Automation first in the card's button row;
+  a reminder without one carries the button alone on every chat system with clicks.
+- **Red badge on "Automations"** in the Activity dashboard's top menu (the release shell
+  `ui/activity/chrome.ts` and the legacy page) and in the admin console's sidebar: the number of
+  automations that need attention, the board's own count in the viewer's scope. Endpoints
+  `GET /activity/<id>/api/automations/attention` and `GET /api/automation-board/attention`; each
+  viewer's count is cached for one minute (`src/gateway/automation-attention.ts`) and cleared by
+  any edit, run, acknowledgement or deletion on either board. The page refreshes it every minute
+  while visible, an open board pushes its fresh count at once (`ui/views/automation-attention.ts`,
+  event `cg-automation-attention`), and the badge is hidden at zero and reads "99+" above 99.
+- **Two kinds of failure, labelled apart** on the Settings tab: *Post → Only when the answer
+  reports a problem* filters a finished run's answer; **When a run fails** covers a run that could
+  not finish (it errored, timed out or was interrupted by a restart). A note under the failure
+  setting says so.
+- **Limits on this line:**
+  - Teams and Google Chat reminders with an Acknowledge card keep that card unchanged, without the
+    Automation button: the card's click answers by replacing the clicker's card, so a menu button
+    inside it does not fit. Reminders without an Acknowledge card carry the button.
+  - Google Chat over Pub/Sub has no clicks and there is no typed command for Automation, so its
+    typed reply lines skip it and a failure or reminder posted there has no Automation control.
+  - The admin console shows the sidebar badge only when it runs a UI release (`UI_RELEASE.rev`);
+    the legacy admin page without one shows none.
+  - The release board (`ui/views/automation-board.ts`) has no failure-delivery section (only the
+    legacy board does), so its Settings tab shows the failure note under the failure checkbox and
+    the hint on *Post*.
+
 ## Chat and agent texts name the harnesses this gateway offers (0.7.3, 2026-12-07)
 
 The sentences that list harnesses read them from the manifest instead of naming Claude Code and

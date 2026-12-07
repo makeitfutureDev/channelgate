@@ -1,6 +1,7 @@
 // The reply menu, defined once for every chat system: the buttons that ride under an answer
 // (📂 Files · 🔑 Variables · ⚙️ Settings, 📊 Dashboard and, while the gateway offers voice calls,
-// 📞 Call, then one 📄 button per workspace file the answer named), their labels, their order, which
+// 📞 Call, then one 📄 button per workspace file the answer named; a post an automation makes leads
+// with ⏰ Automation, which opens that automation's settings), their labels, their order, which
 // of them answer with the clicker's own private sign-in link, the typed commands a connection
 // without clicks lists instead, and the one seal their buttons carry.
 //
@@ -11,30 +12,31 @@
 // Reply-menu buttons hold no server-side state: they must keep working on old replies and across
 // restarts. A Teams or Google Chat button carries its kind (`k`), the native conversation it was
 // posted in (`c`), the session (`t`), the requester (`u`, "" for an automation post) and the file or
-// folder it opens (`p`), sealed with card-action-seal.ts under the gateway's one card key over the
+// folder it opens, or the automation (`p`), sealed with card-action-seal.ts under the gateway's one card key over the
 // action, the conversation (namespaced, as the envelope names it) and those fields. Buttons posted
 // before that key sealed `[k, c, t, u, p]` under a key per chat system; `verifyMenuAction` still
 // accepts them. A verified button proves only that this gateway made it for that conversation: the
 // caller compares `conversationId` with the conversation its verified envelope names, refuses a
 // requester-bound kind to anyone but the requester, and every window it opens re-applies the
-// clicker's own live authorization. Dashboard and Call answer whoever clicked, with a link for
-// their OWN account when that account may talk in the conversation (gateway/dashboard-launch.ts,
-// replyButtonAccess); the requester a button names decides nothing for those two.
+// clicker's own live authorization. Dashboard, Call and Automation answer whoever clicked, with a
+// link for their OWN account when that account may talk in the conversation (gateway/dashboard-launch.ts,
+// replyButtonAccess); the requester a button names decides nothing for those three.
 import { sealCardAction, verifyCardAction } from "./card-action-seal.ts";
 import { qualifyConversationId } from "../platforms/ids.js";
 import { uiActionButton, uiCard, type UiActionButton, type UiCard } from "../platforms/ui-intent.ts";
 
 // `model` opens the session model picker (Google Chat's /model launcher); it is never on a reply.
-export const MENU_KINDS = Object.freeze(["files", "secrets", "settings", "file", "model", "dashboard", "call"] as const);
+export const MENU_KINDS = Object.freeze(["files", "secrets", "settings", "file", "model", "dashboard", "call", "automation"] as const);
 export type MenuKind = typeof MENU_KINDS[number];
 /** The three buttons every menu carries, in this order. */
 export const FIXED_MENU_KINDS = Object.freeze(["files", "secrets", "settings"] as const);
 /** The kinds whose click answers with the clicker's own private Activity sign-in link. */
-export const LAUNCH_KINDS = Object.freeze(["dashboard", "call"] as const);
+export const LAUNCH_KINDS = Object.freeze(["automation", "dashboard", "call"] as const);
 export const MAX_MENU_FILE_BUTTONS = 3;
-export const MENU_LABELS = Object.freeze({ files: "📂 Files", secrets: "🔑 Variables", settings: "⚙️ Settings", dashboard: "📊 Dashboard", call: "📞 Call" });
+export const MENU_LABELS = Object.freeze({ automation: "⏰ Automation", files: "📂 Files", secrets: "🔑 Variables", settings: "⚙️ Settings", dashboard: "📊 Dashboard", call: "📞 Call" });
 export const menuFileLabel = (name: string): string => `📄 ${name}`;
-// What a connection without clicks lists in place of each button.
+// What a connection without clicks lists in place of each button. ⏰ Automation has no typed
+// command: such a connection lists nothing for it (Activity → Automations opens the same page).
 const TYPED = Object.freeze({ files: "Files: /files", secrets: "Variables: /secrets", settings: "Settings: /settings", dashboard: "Dashboard: /dashboard", call: "Call: /call" });
 const typedFile = (relative: string) => `📄 /sendfile ${relative}`;
 // The fields a menu seal covers beside the action and the conversation.
@@ -49,14 +51,18 @@ export interface ReplyMenu {
   dashboard?: boolean;
   call?: boolean;
   files?: ReplyMenuFile[] | null;
+  /** The automation that made this post: its ⏰ Automation button leads the menu. */
+  automationId?: string;
+  /** ⏰ Automation alone (a reminder, a failure notice posted outside the run thread). */
+  automationOnly?: boolean;
 }
 export interface MenuActionData { k: string; c: string; t: string; u: string; p: string; s: string }
-export interface VerifiedMenuAction { kind: MenuKind; conversationId: string; sessionKey: string; authorId: string; relative: string }
+export interface VerifiedMenuAction { kind: MenuKind; conversationId: string; sessionKey: string; authorId: string; relative: string; automationId?: string }
 export interface ReplyMenuButton {
   kind: MenuKind;
   action: string;
   label: string;
-  /** Dashboard or Call: answered with the clicker's own sign-in link, never a window of the conversation. */
+  /** Automation, Dashboard or Call: answered with the clicker's own sign-in link, never a window of the conversation. */
   launch: boolean;
   /** The sealed data the chat system puts on the button. */
   data: MenuActionData;
@@ -65,21 +71,33 @@ export interface ReplyMenuButton {
 const isKind = (kind: string): kind is MenuKind => (MENU_KINDS as readonly string[]).includes(kind);
 const isLaunch = (kind: string) => (LAUNCH_KINDS as readonly string[]).includes(kind);
 const text = (value: unknown) => (typeof value === "string" ? value : "");
+// The id an automation button may carry: a schedule id (config/schedules.js), bounded.
+export const AUTOMATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const automationOf = (menu: Pick<ReplyMenu, "automationId"> | null | undefined) => (AUTOMATION_ID.test(text(menu?.automationId)) ? text(menu?.automationId) : "");
 
-/** The kinds a reply's menu offers, in their order: the fixed three, then Dashboard and Call where the turn asked for them. */
-export function replyMenuKinds(menu: Pick<ReplyMenu, "dashboard" | "call"> | null | undefined): MenuKind[] {
-  return [...FIXED_MENU_KINDS, ...LAUNCH_KINDS.filter((kind) => menu?.[kind] === true)];
+/**
+ * The kinds a reply's menu offers, in their order: ⏰ Automation first on an automation's post,
+ * then the fixed three, then Dashboard and Call where the turn asked for them. `automationOnly`
+ * leaves ⏰ Automation alone.
+ */
+export function replyMenuKinds(menu: Pick<ReplyMenu, "dashboard" | "call" | "automationId" | "automationOnly"> | null | undefined): MenuKind[] {
+  const automation: MenuKind[] = automationOf(menu) ? ["automation"] : [];
+  if (menu?.automationOnly === true) return automation;
+  return [...automation, ...FIXED_MENU_KINDS, ...(["dashboard", "call"] as const).filter((kind) => menu?.[kind] === true)];
 }
 
 /** The file buttons a reply carries: the first few files the answer named. */
 export const menuFiles = (menu: ReplyMenu | null | undefined): ReplyMenuFile[] => (menu?.files || []).slice(0, MAX_MENU_FILE_BUTTONS);
 
-// One button's data. `p` is the file a file button opens, or the folder a files launcher opens on.
-export function menuActionData({ platform, kind, conversationId, sessionKey = "", authorId = "", relative = "" }:
-  { platform: string; kind: string; conversationId: string; sessionKey?: string; authorId?: string; relative?: string }): MenuActionData {
+// One button's data. `p` is the file a file button opens, the folder a files launcher opens on, or
+// the automation an Automation button opens.
+export function menuActionData({ platform, kind, conversationId, sessionKey = "", authorId = "", relative = "", automationId = "" }:
+  { platform: string; kind: string; conversationId: string; sessionKey?: string; authorId?: string; relative?: string; automationId?: string }): MenuActionData {
   if (!isKind(kind) || !conversationId) throw new Error("A menu button needs a kind and conversation.");
+  if (kind === "automation" && !AUTOMATION_ID.test(String(automationId || ""))) throw new Error("An automation button needs its automation.");
   const c = String(conversationId);
-  const fields = { k: kind, t: String(sessionKey || ""), u: String(authorId || ""), p: kind === "file" || kind === "files" ? String(relative || "") : "" };
+  const p = kind === "file" || kind === "files" ? String(relative || "") : kind === "automation" ? String(automationId) : "";
+  const fields = { k: kind, t: String(sessionKey || ""), u: String(authorId || ""), p };
   const { s } = sealCardAction(`menu.${kind}`, qualifyConversationId(platform, c), fields);
   return { k: fields.k, c, t: fields.t, u: fields.u, p: fields.p, s };
 }
@@ -98,13 +116,18 @@ export function verifyMenuAction(action: unknown, data: Record<string, unknown> 
     { fields: SEALED_FIELDS, nativeConversationId: native });
   if (!verified) return null;
   const { t, u, p } = verified.fields;
+  if (kind === "automation") {
+    if (!AUTOMATION_ID.test(text(p))) return null;
+    return { kind, conversationId: native, sessionKey: text(t), authorId: text(u), relative: "", automationId: text(p) };
+  }
   return { kind, conversationId: native, sessionKey: text(t), authorId: text(u), relative: text(p) };
 }
 
 /** The typed commands a connection whose clicks never arrive lists in place of the buttons. */
 export function replyMenuTypedLines(menu: ReplyMenu | null | undefined): string[] {
   if (!menu?.conversationId) return [];
-  return [replyMenuKinds(menu).map((kind) => TYPED[kind as keyof typeof TYPED]).join(" · "), ...menuFiles(menu).map((file) => typedFile(file.relative))];
+  const typed = replyMenuKinds(menu).map((kind) => TYPED[kind as keyof typeof TYPED]).filter(Boolean).join(" · ");
+  return [...(typed ? [typed] : []), ...(menu.automationOnly === true ? [] : menuFiles(menu).map((file) => typedFile(file.relative)))];
 }
 
 // The menu of one reply: its buttons with their sealed data, in order (the kinds, then the files),
@@ -116,9 +139,10 @@ export function replyMenu({ platform, footer = "", menu = null }: { platform: st
   if (menu?.conversationId) {
     const base = { platform, conversationId: menu.conversationId, sessionKey: menu.sessionKey || "", authorId: menu.authorId || "" };
     for (const kind of replyMenuKinds(menu)) {
-      buttons.push({ kind, action: `menu.${kind}`, label: MENU_LABELS[kind as keyof typeof MENU_LABELS], launch: isLaunch(kind), data: menuActionData({ ...base, kind }) });
+      buttons.push({ kind, action: `menu.${kind}`, label: MENU_LABELS[kind as keyof typeof MENU_LABELS], launch: isLaunch(kind),
+        data: menuActionData({ ...base, kind, automationId: kind === "automation" ? automationOf(menu) : "" }) });
     }
-    for (const file of menuFiles(menu)) {
+    for (const file of menu.automationOnly === true ? [] : menuFiles(menu)) {
       buttons.push({ kind: "file", action: "menu.file", label: menuFileLabel(file.name), launch: false, data: menuActionData({ ...base, kind: "file", relative: file.relative }) });
     }
   }

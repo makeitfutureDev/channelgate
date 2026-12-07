@@ -7,9 +7,11 @@
 // this build ships resolves to none, so its session is refused.
 //
 // The destination is the voice-call overlay bound to a conversation (and optionally one of its
-// threads). Both ids are validated through the chat system they belong to (src/platforms/ids.js
-// and its conversation surface), never by a pattern of one system's ids, and the path is rebuilt
-// from the parsed ids before it is accepted, so a link can never redirect anywhere else.
+// threads), or one automation's tab on the Automations page (the ⏰ Automation button an
+// automation's post carries, gateway/dashboard-launch.ts). Every id is validated through the chat
+// system it belongs to (src/platforms/ids.js and its conversation surface), never by a pattern of
+// one system's ids, and the path is rebuilt from the parsed ids before it is accepted, so a link
+// can never redirect anywhere else.
 import { parseConversationId } from "../platforms/ids.js";
 import { DEFAULT_PLATFORM, isPlatformId } from "../platforms/registry.js";
 import { conversationSurface, hasConversationSurface } from "../platforms/conversation-surface.ts";
@@ -63,9 +65,38 @@ export function activityCallPath(channelId: unknown, threadTs: unknown = ""): st
   return `?call=${encodeURIComponent(target.channelId)}${target.threadTs ? `&thread=${encodeURIComponent(target.threadTs)}` : ""}`;
 }
 
-/** True only for a destination activityCallPath() itself would produce right now. */
+// The Automations page's own hash (ui/views/automation-board.ts): `#automation=<conversation>/<id>`
+// with the tab to open. A schedule id is the store's short id (config/schedules.js).
+export const AUTOMATION_TABS = Object.freeze(["overview", "runs", "settings"] as const);
+export type AutomationTab = typeof AUTOMATION_TABS[number];
+const AUTOMATION_PREFIX = "/automations#automation=";
+const SCHEDULE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** `/automations#automation=<conversation>%2F<id>&tab=<tab>` for an automation of a valid conversation, else "". */
+export function activityAutomationPath(channelId: unknown, scheduleId: unknown, tab: unknown = "settings"): string {
+  const id = typeof scheduleId === "string" ? scheduleId : "";
+  if (!SCHEDULE_ID.test(id) || !(AUTOMATION_TABS as readonly string[]).includes(String(tab))) return "";
+  const target = callTarget(channelId);
+  if (!target?.channelId) return "";
+  return `${AUTOMATION_PREFIX}${encodeURIComponent(`${target.channelId}/${id}`)}&tab=${tab}`;
+}
+
+// An automation destination is valid when activityAutomationPath() rebuilds it byte for byte from its parts.
+function validAutomationNext(next: string): boolean {
+  const match = /^\/automations#automation=([^&#]+)&tab=([a-z]+)$/.exec(next);
+  if (!match) return false;
+  let key = "";
+  try { key = decodeURIComponent(match[1]); } catch { return false; }
+  const slash = key.lastIndexOf("/");
+  if (slash <= 0) return false;
+  return activityAutomationPath(key.slice(0, slash), key.slice(slash + 1), match[2]) === next;
+}
+
+/** True only for a destination activityCallPath() or activityAutomationPath() itself would produce right now. */
 export function validActivityNext(next: unknown): boolean {
-  if (typeof next !== "string" || !next.startsWith("?call=") || next.length > 4 * MAX_ID_CHARS) return false;
+  if (typeof next !== "string" || next.length > 4 * MAX_ID_CHARS) return false;
+  if (next.startsWith(AUTOMATION_PREFIX)) return validAutomationNext(next);
+  if (!next.startsWith("?call=")) return false;
   let params: URLSearchParams;
   try { params = new URLSearchParams(next.slice(1)); } catch { return false; }
   if ([...params.keys()].some((key) => key !== "call" && key !== "thread") || params.getAll("call").length !== 1 || params.getAll("thread").length > 1) return false;

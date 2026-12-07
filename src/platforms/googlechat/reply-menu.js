@@ -8,11 +8,12 @@ import { chatAction, chatButtons, chatCard, chatDialogAction, chatText } from '.
 
 const PLATFORM = 'googlechat';
 // `model` opens the session model picker (the /model launcher); it is never on the reply itself.
-// `dashboard` and `call` carry no link: the click is answered with a card only the clicker sees,
-// holding a sign-in link minted for them (src/gateway/dashboard-launch.ts).
+// `automation` (first on a post an automation makes), `dashboard` and `call` carry no link: the click
+// is answered with a card only the clicker sees, holding a sign-in link minted for them
+// (src/gateway/dashboard-launch.ts).
 export const LAUNCH_KINDS = core.LAUNCH_KINDS;
-export function menuActionData({ kind, conversationId, sessionKey = '', authorId = '', relative = '' }) {
-  return core.menuActionData({ platform: PLATFORM, kind, conversationId, sessionKey, authorId, relative });
+export function menuActionData({ kind, conversationId, sessionKey = '', authorId = '', relative = '', automationId = '' }) {
+  return core.menuActionData({ platform: PLATFORM, kind, conversationId, sessionKey, authorId, relative, automationId });
 }
 export function verifyMenuAction(action, data = {}) {
   return core.verifyMenuAction(action, data, { platform: PLATFORM });
@@ -27,9 +28,10 @@ export function replyMenuCard({ footer = '', menu = null, capabilities = null } 
     for (const line of lines) widgets.push(chatText(line));
   } else if (menu?.conversationId) {
     const action = capabilities?.modals === true ? chatDialogAction : chatAction;
-    // Dashboard and Call are plain clicks (never a dialog): their answer is a private card.
+    // Automation, Dashboard and Call are plain clicks (never a dialog): their answer is a private card.
     const draw = item => (item.launch ? chatAction : action)(item.label, item.action, '', item.data);
-    widgets.push(chatButtons(buttons.filter(item => item.kind !== 'file').map(draw)));
+    const row = buttons.filter(item => item.kind !== 'file').map(draw);
+    if (row.length) widgets.push(chatButtons(row));
     for (const item of buttons.filter(entry => entry.kind === 'file')) widgets.push(chatButtons([draw(item)]));
   }
   return chatCard('ChannelGate', widgets);

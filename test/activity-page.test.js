@@ -645,7 +645,7 @@ test("the legacy page inlines the shared theme and layout of the served release,
   const style = /<style nonce="[^"]+">([\s\S]*?)<\/style>/.exec(html)?.[1] ?? "";
   assert.ok(style.startsWith("\n" + theme), "the theme opens the page's stylesheet");
   assert.ok(style.indexOf(layout) > style.indexOf(theme), "the layout follows it");
-  assert.match(html, /<nav class="page-nav" aria-label="Dashboard"><a href="\/activity\/s">Activity<\/a><a href="\/activity\/s\/calls">Calls<\/a><a href="\/activity\/s\/automations">Automations<\/a><a href="\/activity\/s\/roi" aria-current="page">ROI<\/a><a href="\/activity\/s\/subscriptions">Subscriptions<\/a><a href="\/activity\/s\/settings">Settings<\/a><\/nav>/);
+  assert.match(html, /<nav class="page-nav" aria-label="Dashboard"><a href="\/activity\/s">Activity<\/a><a href="\/activity\/s\/calls">Calls<\/a><a href="\/activity\/s\/automations">Automations<span class="nav-attention" data-automation-attention hidden><\/span><\/a><a href="\/activity\/s\/roi" aria-current="page">ROI<\/a><a href="\/activity\/s\/subscriptions">Subscriptions<\/a><a href="\/activity\/s\/settings">Settings<\/a><\/nav>/);
 });
 
 test("Close all stays on screen and absent row actions keep their slot", () => {

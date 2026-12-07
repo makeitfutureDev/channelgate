@@ -1,6 +1,7 @@
 // A person's private sign-in link to their Activity dashboard, asked for from a chat system: the
 // typed `/dashboard` and `/call` commands (chat-home.ts) and a reply's own Dashboard and Call
-// buttons where a chat system renders them. One rule for every chat system, the one Slack's
+// buttons where a chat system renders them, and the ⏰ Automation button an automation's post
+// carries (the link lands on that automation's Settings tab of Activity → Automations). One rule for every chat system, the one Slack's
 // buttons apply (src/slack/reply-dashboard.js, call-button.js):
 //
 //   - the link is minted for ONE account: the verified author of an admitted message, or the
@@ -11,6 +12,9 @@
 //   - a call link is issued only for a conversation that account itself may open right now,
 //     decided by the conversation service (approval, the channel's access policy, live
 //     membership); the call is admitted again when it starts;
+//   - an automation link only for an automation that still lives in the conversation the button
+//     was clicked in, and one with host access (`/sudo`) only for an administrator, the board's own
+//     rule (automations-view.js); the board re-checks the session's access when it loads;
 //   - the link is short-lived and bound to that account. This module only builds the words: the
 //     caller delivers them where nobody else can read them, and never posts them anywhere else.
 //
@@ -21,16 +25,19 @@
 //
 // A refusal is a plain sentence and never carries a link.
 import { getUser } from "../config/store.js";
+import { getSchedules } from "../config/schedules.js";
 import { voiceCallsAvailable } from "../config/settings.js";
 import { getChannelMeta } from "../config/store.js";
 import { conversationService, type ConversationService } from "./conversations.ts";
 import { checkMessageAdmission } from "./message-flow.ts";
 
-export type LaunchKind = "dashboard" | "call";
+export type LaunchKind = "dashboard" | "call" | "automation";
 export type LaunchRequest = {
   kind: LaunchKind; platform: string; userId: string; userName?: string;
   /** The conversation (qualified id) and session the request came from: what a call is bound to. */
   conversationId?: string; threadKey?: string;
+  /** The automation an Automation button opens (a schedule id of `conversationId`). */
+  automationId?: string;
   /** The live connection of `platform`, as the conversation service reaches it. */
   connector?: unknown;
 };
@@ -44,6 +51,10 @@ export type LaunchDeps = {
   grantUrl(args: { platform: string; userId: string; next?: string }): Promise<string>;
   /** The `?call=` destination for a conversation and thread, or "" when it cannot be one. */
   callPath(channelId: string, threadKey?: string): Promise<string>;
+  /** The automation's Settings tab destination, or "" when it cannot be one. */
+  automationPath(channelId: string, scheduleId: string): Promise<string>;
+  /** The stored automation of that id, or null. */
+  loadAutomation(scheduleId: string): Promise<{ id: string; channelId?: string; sudo?: boolean } | null | undefined>;
   /** Why a message this account typed in that thread would be turned away right now, or null. */
   talkDenial(scope: { userId: string; slug: string; isDM: boolean; threadKey: string }): Promise<string | null>;
 };
@@ -54,6 +65,9 @@ export const LAUNCH_NO_CALLS = "Voice calls are not enabled on this gateway. Ask
 export const LAUNCH_CALL_DENIED = "You are not authorized to call the agent from this conversation.";
 export const LAUNCH_DASHBOARD_DENIED = "You are not authorized to open Activity from this conversation.";
 export const LAUNCH_CALL_UNSURE = "Your access to this conversation could not be confirmed right now. Try again in a moment.";
+export const LAUNCH_AUTOMATION_DENIED = "You are not authorized to open this automation.";
+export const LAUNCH_AUTOMATION_GONE = "This automation no longer exists.";
+export const LAUNCH_AUTOMATION_UNAVAILABLE = "This Automation button is unavailable. Open Automations from your Activity dashboard.";
 
 const defaultDeps = (): LaunchDeps => ({
   loadUser: async (userId) => (getUser as (id: string) => Promise<any>)(userId).catch(() => null),
@@ -62,6 +76,8 @@ const defaultDeps = (): LaunchDeps => ({
   // Loaded on use: the Activity router reaches every chat surface.
   grantUrl: async (args) => (await import("../web/activity.js")).createAccountActivityUrl(args),
   callPath: async (channelId, threadKey = "") => (await import("../web/activity-launch.ts")).activityCallPath(channelId, threadKey),
+  automationPath: async (channelId, scheduleId) => (await import("../web/activity-launch.ts")).activityAutomationPath(channelId, scheduleId),
+  loadAutomation: async (scheduleId) => (getSchedules as () => Array<{ id: string; channelId?: string; sudo?: boolean }>)().find((row) => row.id === scheduleId) || null,
   // The admission a typed message gets (message-flow.ts): the channel's access policy and the
   // admin-only rule of a direct-host thread.
   talkDenial: async ({ userId, slug, isDM, threadKey }) => {
@@ -69,6 +85,28 @@ const defaultDeps = (): LaunchDeps => ({
     return meta ? (await checkMessageAdmission({ actorId: userId, isDM, meta, slug, threadKey })).denial : "unauthorized";
   },
 });
+
+export type AutomationDestination = { ok: true; next: string } | { ok: false; text: string };
+
+/**
+ * Where an Automation button's link lands: the automation's Settings tab, when the automation still
+ * lives in the conversation the button was clicked in, and a host-access (`/sudo`) one only for an
+ * administrator (the board's own rule). Otherwise a plain sentence. `user` is the clicker's record
+ * when the caller already read it.
+ */
+export async function automationDestination(request: Pick<LaunchRequest, "userId" | "conversationId" | "automationId">, overrides: Partial<LaunchDeps> = {},
+  user?: { isAdmin?: boolean } | null): Promise<AutomationDestination> {
+  const deps = { ...defaultDeps(), ...overrides };
+  const channelId = String(request.conversationId || ""), scheduleId = String(request.automationId || "");
+  if (!channelId || !scheduleId) return { ok: false, text: LAUNCH_AUTOMATION_UNAVAILABLE };
+  // Only an automation of THIS conversation: a button never opens one that moved or was removed.
+  const automation = await deps.loadAutomation(scheduleId);
+  if (!automation || String(automation.channelId || "") !== channelId) return { ok: false, text: LAUNCH_AUTOMATION_GONE };
+  const clicker = user ?? ((await deps.loadUser(String(request.userId || ""))) || {});
+  if (automation.sudo === true && clicker.isAdmin !== true) return { ok: false, text: LAUNCH_AUTOMATION_DENIED };
+  const next = await deps.automationPath(channelId, scheduleId);
+  return next ? { ok: true, next } : { ok: false, text: LAUNCH_AUTOMATION_UNAVAILABLE };
+}
 
 const safeLink = (url: string) => /^https:\/\/[^\s()<>]+$/i.test(url) ? url : "";
 
@@ -102,19 +140,25 @@ export async function activityLaunch(request: LaunchRequest, overrides: Partial<
     }
     if (!admitted || !next) return refuse(LAUNCH_CALL_DENIED);
   }
+  if (kind === "automation") {
+    const destination = await automationDestination(request, deps, user);
+    if (!destination.ok) return refuse(destination.text);
+    next = destination.next;
+  }
   let url = "";
   try { url = safeLink(await deps.grantUrl({ platform, userId, ...(next ? { next } : {}) })); } catch { url = ""; }
   if (!url) return refuse(LAUNCH_NO_ACTIVITY);
   return { ok: true, kind, url, text: kind === "call"
     ? `📞 [Call the agent](${url}) — your private call link; it expires in 10 minutes. The call is logged into this conversation.`
-    : `**Activity**: [Open your Activity page](${url}) — a sign-in link for you only; it expires in 10 minutes.` };
+    : kind === "automation" ? `**Automation**: [Open automation settings](${url}) — a sign-in link for you only; it expires in 10 minutes.`
+      : `**Activity**: [Open your Activity page](${url}) — a sign-in link for you only; it expires in 10 minutes.` };
 }
 
 export type ReplyButtonClick = LaunchRequest & { conversationId: string };
 export type ReplyButtonAccess = { ok: true } | { ok: false; text: string };
 
 /**
- * May the person who clicked a reply's Dashboard or Call button use it? The ONE rule, for every
+ * May the person who clicked a reply's Dashboard, Call or Automation button use it? The ONE rule, for every
  * chat system. `click.userId` is the account the chat system's verified click names, never one
  * the card carries. It passes when that account itself may talk in the conversation right now:
  * the conversation service admits it (approval, the channel's access policy, live membership),
@@ -123,7 +167,7 @@ export type ReplyButtonAccess = { ok: true } | { ok: false; text: string };
 export async function replyButtonAccess(click: ReplyButtonClick, overrides: Partial<LaunchDeps> = {}): Promise<ReplyButtonAccess> {
   const deps = { ...defaultDeps(), ...overrides };
   const userId = String(click.userId || ""), channelId = String(click.conversationId || "");
-  const denied: ReplyButtonAccess = { ok: false, text: click.kind === "call" ? LAUNCH_CALL_DENIED : LAUNCH_DASHBOARD_DENIED };
+  const denied: ReplyButtonAccess = { ok: false, text: click.kind === "call" ? LAUNCH_CALL_DENIED : click.kind === "automation" ? LAUNCH_AUTOMATION_DENIED : LAUNCH_DASHBOARD_DENIED };
   if (!userId || !channelId) return denied;
   try {
     const person = { client: click.connector ?? undefined, userId, name: click.userName || "" };

@@ -5,6 +5,7 @@ import { readDashboardView } from "./dashboard-release.ts";
 import { activityLayout, activityThemeCss } from "./activity-layout.ts";
 import { activityNav } from "./activity-boot.ts";
 import { callsViewAssets } from "./calls-view-assets.ts";
+import { automationAttentionBrowser } from "./automation-attention-badge.ts";
 import { automationBoardBrowser, AUTOMATION_BOARD_CSS, AUTOMATION_BOARD_HTML, AUTOMATION_ROI_HTML } from "./automation-board.js";
 import { skillsBrowser, SKILLS_CSS, SKILLS_HTML } from "./skills-page.js";
 import { THREAD_SETTINGS_ACTION, THREAD_SETTINGS_CSS, THREAD_SETTINGS_HTML, threadSettingsBrowser } from "./activity-settings-panel.ts";
@@ -1944,7 +1945,7 @@ export function activityPage({ sessionId, csrf, view = "activity", agent = "", t
   const plainId = (value) => typeof value === "string" && value.length <= 400 && !/[\u0000-\u0020\u007f]/.test(value);
   const launch = callTarget && callTarget.channelId && plainId(callTarget.channelId) && (!callTarget.threadTs || plainId(callTarget.threadTs))
     ? { channelId: callTarget.channelId, threadTs: String(callTarget.threadTs || "") } : null;
-  const config = JSON.stringify({ base, csrf, view, page: roiView ? "roi" : "", roiHref: `${base}/roi`, boardHref: `${base}/automations`, connectionsPage, connectionsNew, emailPage: emailPage && emailAccounts, emailAccounts: emailAccounts === true, themeColors: ACTIVITY_APP_COLORS, teamId: /^[A-Z0-9]{2,32}$/.test(String(teamId)) ? String(teamId) : "", defaultGroupOrder: DEFAULT_ACTIVITY_GROUP_ORDER, defaultGrouping: DEFAULT_ACTIVITY_GROUPING, columns: COLUMN_CONFIG, threadSettings: THREAD_SETTINGS_ACTION, voiceCalls: voiceCalls === true,
+  const config = JSON.stringify({ base, csrf, view, page: roiView ? "roi" : "", roiHref: `${base}/roi`, boardHref: `${base}/automations`, attentionUrl: `${base}/api/automations/attention`, connectionsPage, connectionsNew, emailPage: emailPage && emailAccounts, emailAccounts: emailAccounts === true, themeColors: ACTIVITY_APP_COLORS, teamId: /^[A-Z0-9]{2,32}$/.test(String(teamId)) ? String(teamId) : "", defaultGroupOrder: DEFAULT_ACTIVITY_GROUP_ORDER, defaultGrouping: DEFAULT_ACTIVITY_GROUPING, columns: COLUMN_CONFIG, threadSettings: THREAD_SETTINGS_ACTION, voiceCalls: voiceCalls === true,
     ...(voiceCalls ? { ...callOverlayConfig({ base, csrf, agent }), callTarget: launch } : {}) }).replaceAll("<", "\\u003c");
   const agentName = String(agent || "").trim() || "ChannelGate";
   const pinned = theme === "dark" || theme === "light" ? ` data-theme="${theme}"` : "";
@@ -1964,7 +1965,7 @@ ${voiceCalls ? CALL_OVERLAY_CSS : ""}
 </style></head><body>
 <header class="top"><div class="agent"><span class="agent-mark" aria-hidden="true">${channelGateLogo(logoColor)}</span><div><span class="agent-name">${escapeHtml(agentName)}</span>${settingsView || callsView || automationsView || skillsView ? "" : '<div id="connection" class="connection reconnecting" role="status"><span id="connection-text">Connecting…</span></div>'}</div></div>
 ${subscriptionsView || settingsView || callsView || automationsView || skillsView ? "" : '<div id="subscription-quick" class="subscription-quick-list" aria-label="Subscription usage" hidden></div><div id="subscriptions-notice" role="status" aria-live="polite"></div>'}
-<div id="page-menu" class="page-menu"><nav class="page-nav" aria-label="Dashboard">${(nav || activityNav(base, [], view)).map((item) => `<a href="${escapeHtml(item.href)}"${item.current ? ' aria-current="page"' : ""}>${escapeHtml(item.label)}</a>`).join("")}</nav>
+<div id="page-menu" class="page-menu"><nav class="page-nav" aria-label="Dashboard">${(nav || activityNav(base, [], view)).map((item) => `<a href="${escapeHtml(item.href)}"${item.current ? ' aria-current="page"' : ""}>${escapeHtml(item.label)}${item.view === "automations" ? '<span class="nav-attention" data-automation-attention hidden></span>' : ""}</a>`).join("")}</nav>
 <button id="theme-toggle" class="icon-button" type="button" aria-label="Switch theme" title="Switch theme"><span class="menu-text" aria-hidden="true">Switch theme</span></button></div>
 ${voiceCalls && view === "activity" ? '<button id="call-agent" type="button" title="Start a voice call with the agent" aria-label="Call the agent">📞<span class="call-text"> Call</span></button>' : ""}<button id="nav-toggle" class="icon-button nav-toggle" type="button" aria-expanded="false" aria-controls="page-menu" aria-label="Menu" title="Menu"></button></header>
 <main>
@@ -1991,5 +1992,5 @@ ${THREAD_SETTINGS_HTML}
 </div>`}
 </main>${voiceCalls && view === "activity" ? callOverlayMarkup({ agentName }) : ""}<script nonce="${nonce}">${skillsView ? `(${themeBrowser.toString()})(${config}, globalThis);(${skillsBrowser.toString()})(${config}, globalThis);` : automationsView ? `(${themeBrowser.toString()})(${config}, globalThis);(${automationBoardBrowser.toString()})(${config}, globalThis);` : callsView ? `(${themeBrowser.toString()})(${config}, globalThis);` : settingsView
     ? `(${settingsBrowser.toString()})(${config}, globalThis, (${themeBrowser.toString()})(${config}, globalThis), (${activityConnectionsBrowser.toString()})(${config}, globalThis));`
-    : `(${themeBrowser.toString()})(${config}, globalThis);(${activityBrowser.toString()})(${config}, globalThis, (${createSubscriptionUi.toString()})(), ${voiceCalls && view === "activity" ? `(${callOverlayBrowser.toString()})(${config}, globalThis)` : "null"}, (${threadSettingsBrowser.toString()})(${config}, globalThis));`}</script>${calls ? `<script nonce="${nonce}" src="/activity/assets/calls/${calls.revision}.js" data-activity-base="${base}"></script>` : ""}</body></html>` };
+    : `(${themeBrowser.toString()})(${config}, globalThis);(${activityBrowser.toString()})(${config}, globalThis, (${createSubscriptionUi.toString()})(), ${voiceCalls && view === "activity" ? `(${callOverlayBrowser.toString()})(${config}, globalThis)` : "null"}, (${threadSettingsBrowser.toString()})(${config}, globalThis));`}(${automationAttentionBrowser.toString()})(${config}, globalThis);</script>${calls ? `<script nonce="${nonce}" src="/activity/assets/calls/${calls.revision}.js" data-activity-base="${base}"></script>` : ""}</body></html>` };
 }

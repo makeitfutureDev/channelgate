@@ -55,6 +55,7 @@
   "command \"/menu\"",
   "action \"cg_menu_resume\"",
   "action \"cg_reply_dashboard\"",
+  "action \"cg_reply_automation\"",
   "action \"cg_reply_dashboard_open\"",
   "action \"cg_reply_call\"",
   "action \"cg_reply_call_open\"",
