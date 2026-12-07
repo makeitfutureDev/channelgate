@@ -23,12 +23,14 @@ deployment-owner responsibilities, not claims made by this repository.
   Sessions and enrollment links are stored as hashes of their tokens, never the tokens.
 - **Activity dashboard.** A person's passkey account for their chat system (the same passkey fields)
   and their sessions, stored by the hash of the cookie
-  secret (a passkey session lasts 30 days, a sign-in link or admin hand-off 12 hours). Board
+  secret (a passkey sign-in or a hand-off from the admin dashboard lasts 30 days, a sign-in link
+  from the chat 12 hours). Board
   preferences live on the person's own user record: group order and grouping, theme, column
   order, widths and hidden columns, pinned threads and channels, and private one-line comments
   (up to 500 characters) on their own conversations. Nobody else's dashboard reads them.
-- **Voice calls.** Audio passes between the browser, the gateway and the voice provider the person
-  chose (Gemini or ChatGPT) and is never stored. A call record keeps the caller,
+- **Voice calls.** Gemini calls stream audio through the gateway; ChatGPT calls send audio
+  directly between the browser and OpenAI over WebRTC, while the gateway holds the control
+  channel and the transcripts. Audio is never stored. A call record keeps the caller,
   start, end, duration, cost, model, the hang-up summary, why the call ended and the threads it
   touched; what was said and sent is posted to those threads, and one line goes into the caller's
   direct-message memory.

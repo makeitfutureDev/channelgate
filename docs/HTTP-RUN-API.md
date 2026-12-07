@@ -55,8 +55,9 @@ A run is an ordinary turn of the conversation: the same ordered checks as a chat
 `effort`, `mode`) are applied by the turn's settings stage on top of the conversation's own
 settings; they never change what is stored. Then the license is selected and checked against the
 conversation's approved harnesses and its monthly spending limit, and the product license admits
-the turn last, before anything is provisioned, spawned or billed. A refusal at any of these steps
-ends the job as `blocked` with the reason, and nothing ran.
+the turn last, before anything is provisioned, spawned or billed. An admission refusal (harness
+lock, spending limit, product license) completes the job with `taskStatus: "blocked"` and the
+reason in `outcome`, and nothing ran (see Task outcome below).
 
 ## Task outcome and success criteria
 
