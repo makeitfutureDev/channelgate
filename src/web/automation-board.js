@@ -788,15 +788,19 @@ export function automationBoardBrowser(config, browser) {
       !a.canEdit && a.kind !== "API" ? h("p", { class: "ab-note", text: "Only " + (a.createdByName || "the person who created it") + " or an admin can change or run this automation, because it runs with their accounts." }) : null);
   }
   function keyFacts(a) {
+    const person = (id) => ((state.board?.people || {})[a.platform] || []).find((p) => p.id === id)?.name || "one person";
+    const ping = (mode, id) => mode === "channel" ? "the conversation" : mode === "owner" ? "the owner" : mode === "user" ? person(id) : "";
+    const FAIL = { "run-thread": "in the run’s thread", channel: "as a new message", thread: "in an existing thread", dm: "in the owner’s DM", webhook: "to a webhook" + (a.failureWebhookHost ? " (" + a.failureWebhookHost + ")" : "") };
     const notify = a.kind === "API" ? "The API caller receives the result"
-      : [a.notify === "channel" ? "Pings the conversation" : a.notify === "user" ? "Pings one person" : "No ping", a.failureNotify ? "posts a notice when a run fails" : "no failure notices"].join(", ");
+      : [ping(a.notify, a.notifyUserId) ? "Pings " + ping(a.notify, a.notifyUserId) : "No ping",
+        a.kind !== "Task" ? "" : a.failureDelivery === "none" ? "no failure notices" : "failures posted " + (FAIL[a.failureDelivery] || "in the run’s thread") + (ping(a.failurePing, a.failurePingUserId) ? ", pinging " + ping(a.failurePing, a.failurePingUserId) : "")].filter(Boolean).join("; ");
     const avg = a.stats.runs ? a.stats.costUsd / a.stats.runs : null;
     return h("aside", { class: "ab-panel ab-facts" }, h("h3", { text: "Key facts" }), h("dl", {},
       fact("Schedule", a.recurrence, a.timing.cron ? h("code", { text: a.timing.cron }) : null),
       a.nextRun ? fact("Next run", stamp(a.nextRun), h("small", { text: " " + rel(a.nextRun) })) : fact("Next run", a.kind === "API" ? "When the API is called" : a.enabled ? "None scheduled" : "Paused"),
       fact("Delivery", a.deliveryWords + " in " + a.conversation + (a.posting ? " · " + a.posting : "")),
       fact("Notifications", notify),
-      fact("Created by", a.createdByName || (a.kind === "API" ? "API token" : "Unknown") + (a.mine ? " (you)" : "")),
+      fact(a.kind === "API" ? "Created by" : "Owner", (a.createdByName || (a.kind === "API" ? "API token" : "Unknown")) + (a.mine ? " (you)" : "")),
       fact("Engine", a.engine ? [a.engine.engine, a.engine.model].filter(Boolean).join(" · ") : "Not recorded yet"),
       fact("Average cost", avg === null ? "—" : money(avg) + " / run"),
       a.instructions ? fact("Instructions", h("span", { class: "ab-clip", text: a.instructions.slice(0, 280) + (a.instructions.length > 280 ? "…" : "") })) : null));
@@ -893,7 +897,6 @@ export function automationBoardBrowser(config, browser) {
     const task = a.kind === "Task";
     const field = (label, control, hint) => h("label", { class: "ab-field" }, h("span", { text: label }), control, hint ? h("small", { text: hint }) : null);
     const name = h("input", { type: "text", maxlength: "200", value: a.title, disabled: ro });
-    const enabled = h("input", { type: "checkbox", checked: a.enabled, disabled: ro });
     const prompt = h("textarea", { rows: "8", disabled: ro }); prompt.value = a.instructions;
     const criteria = h("textarea", { rows: "3", disabled: ro, placeholder: "For example: a summary was posted, or every unread client email has a draft reply." }); criteria.value = a.successCriteria;
     const parts = cronParts(a.timing.cron);
@@ -921,35 +924,80 @@ export function automationBoardBrowser(config, browser) {
       return f === "daily" ? t + " * * *" : f === "weekdays" ? t + " * * 1-5" : f === "weekly" ? t + " * * " + day.value : f === "monthly" ? t + " " + Number(monthDay.value) + " * *" : f === "hourly" ? Number(minute.value) + " * * * *" : cron.value.trim();
     };
     const delivery = h("select", { disabled: ro });
-    for (const [v, label] of [["standard", "New thread for each run"], ["daily-thread", "One thread per day"], ["channel", "Post in the channel"], ["thread", "Reply in an existing thread"], ["dm-on-match", "DM me only when something is found"]]) {
+    for (const [v, label] of [["standard", "New thread for each run"], ["daily-thread", "One thread per day"], ["channel", "Post in the channel"], ["thread", "Reply in an existing thread"], ["dm-on-match", "DM the owner only when something is found"]]) {
       if (v === "daily-thread" && a.timing.once) continue;
       if (v === "dm-on-match" && !a.hasMatchPrefix) continue;
       delivery.append(h("option", { value: v, selected: a.delivery === v }, label));
     }
     const thread = h("input", { type: "text", value: a.deliveryThread, disabled: ro, placeholder: "Thread timestamp, e.g. 1732443600.123456", class: "ab-mono" });
     const threadWrap = field("Thread", thread);
-    const syncDelivery = () => { threadWrap.hidden = delivery.value !== "thread"; };
-    delivery.addEventListener("change", syncDelivery);
     const policy = h("select", { disabled: ro });
     for (const [v, label] of [["always", "Every run"], ["on-result", "Only when there is a result"], ["on-failure", "Only when it fails"]]) policy.append(h("option", { value: v, selected: a.resultPolicy === v }, label));
-    const silent = h("input", { type: "checkbox", checked: a.executionVisibility === "silent", disabled: ro });
-    const notify = h("select", { disabled: ro });
-    for (const [v, label] of [["channel", "Ping the conversation"], ["user", "Ping one person"], ["none", "Don’t ping anyone"]]) notify.append(h("option", { value: v, selected: a.notify === v }, label));
-    const notifyUser = h("input", { type: "text", value: a.notifyUserId, disabled: ro, placeholder: "Slack user ID, e.g. U012AB3CD", class: "ab-mono" });
-    const notifyUserWrap = field("Person", notifyUser);
-    const syncNotify = () => { notifyUserWrap.hidden = notify.value !== "user"; };
-    notify.addEventListener("change", syncNotify);
-    const failureNotify = h("input", { type: "checkbox", checked: a.failureNotify, disabled: ro });
+    const start = h("select", { disabled: ro });
+    for (const [v, label] of [["visible", "Yes, post “Running…” when it starts"], ["silent", "No, silent start (only the result posts)"]]) start.append(h("option", { value: v, selected: a.executionVisibility === v }, label));
+    // Who gets pinged, as a "who" dropdown plus a people dropdown: nobody types a user id.
+    const people = (state.board?.people || {})[a.platform] || [];
+    const nameOf = (id) => people.find((p) => p.id === id)?.name || (id === a.createdBy && a.createdByName) || "";
+    const personSelect = (current, { placeholder = "Choose a person", admins = false } = {}) => {
+      const sel = h("select", { disabled: ro });
+      sel.append(h("option", { value: "", selected: !current, disabled: true }, placeholder));
+      const list = admins ? people.filter((p) => p.isAdmin) : people;
+      if (current && !list.some((p) => p.id === current)) sel.append(h("option", { value: current, selected: true }, (nameOf(current) || "Unknown person") + " (" + current + ")"));
+      for (const p of list) sel.append(h("option", { value: p.id, selected: p.id === current }, p.name + (p.id === a.createdBy ? " (owner)" : "")));
+      return sel;
+    };
+    const pingSelect = (value) => {
+      const sel = h("select", { disabled: ro });
+      for (const [v, label] of [["channel", "The whole conversation (@channel)"], ["owner", "The owner" + (a.createdByName ? " (" + a.createdByName + ")" : "")], ["user", "A person…"], ["none", "Nobody"]]) sel.append(h("option", { value: v, selected: value === v }, label));
+      return sel;
+    };
+    const notify = pingSelect(a.notify);
+    const notifyUser = personSelect(a.notifyUserId);
+    const notifyUserWrap = field("Person to ping", notifyUser);
+    // ── when a run fails ─────────────────────────────────────────────────────────────────────
+    const failDest = h("select", { disabled: ro });
+    for (const [v, label] of [["run-thread", "In the run’s own thread"], ["channel", "As a new message in the conversation"], ["thread", "In an existing thread"], ["dm", "In the owner’s direct message"], ["webhook", "To a webhook"], ["none", "Don’t post (Automations page only)"]]) failDest.append(h("option", { value: v, selected: a.failureDelivery === v }, label));
+    const failThread = h("input", { type: "text", value: a.failureThread, disabled: ro, placeholder: "Thread timestamp, e.g. 1732443600.123456", class: "ab-mono" });
+    const failThreadWrap = field("Failure thread", failThread);
+    const failWebhook = h("input", { type: "url", value: "", disabled: ro, maxlength: "2000", class: "ab-mono",
+      placeholder: a.failureWebhookHost ? "Saved: " + a.failureWebhookHost + " (enter a new URL to replace it)" : "https://example.com/hooks/automation-failed" });
+    const failWebhookWrap = field("Webhook URL", failWebhook, "Receives a JSON POST for every failure. If it can’t be reached, the failure is posted in the conversation instead (with the ping below).");
+    const failPing = pingSelect(a.failurePing);
+    const failPingUser = personSelect(a.failurePingUserId);
+    const failPingUserWrap = field("Person to ping about failures", failPingUser);
+    // ── owner ────────────────────────────────────────────────────────────────────────────────
+    const canOwn = !ro && state.board?.viewer?.isAdmin === true && !a.timing.loop;
+    const owner = personSelect(a.createdBy, { placeholder: "Choose the owner", admins: a.sudo });
+    if (!canOwn) owner.disabled = true;
+    const ownerHint = a.timing.loop ? "A thread loop belongs to the thread that started it."
+      : canOwn ? "The automation runs as its owner, with their accounts." + (a.sudo ? " Host-access automations need an admin owner." : "")
+        : "It runs as " + (a.createdByName || "its owner") + ", with their accounts. Only an organization admin can change the owner.";
+    const sync = () => {
+      threadWrap.hidden = delivery.value !== "thread";
+      notifyUserWrap.hidden = notify.value !== "user";
+      failThreadWrap.hidden = failDest.value !== "thread";
+      failWebhookWrap.hidden = failDest.value !== "webhook";
+      failPingUserWrap.hidden = failPing.value !== "user";
+      failPing.disabled = ro || failDest.value === "none";
+    };
+    for (const control of [delivery, notify, failDest, failPing]) control.addEventListener("change", sync);
     const sudo = h("input", { type: "checkbox", checked: a.sudo, disabled: ro });
     const err = h("p", { class: "ab-form-error", role: "alert", hidden: true });
     const save = h("button", { type: "submit", class: "ab-btn ab-primary", disabled: ro }, "Save changes");
     const form = h("form", { class: "ab-panel ab-form", onsubmit: async (e) => {
       e.preventDefault();
       if (ro) return;
-      const body = { description: name.value.trim(), enabled: enabled.checked, prompt: prompt.value, notify: notify.value, failureNotify: failureNotify.checked };
-      if (notify.value === "user") body.notifyUserId = notifyUser.value.trim();
-      if (task) Object.assign(body, { successCriteria: criteria.value, delivery: delivery.value, resultPolicy: policy.value, executionVisibility: silent.checked ? "silent" : "visible" });
-      if (task && delivery.value === "thread") body.deliveryThread = thread.value.trim();
+      const body = { description: name.value.trim(), prompt: prompt.value, notify: notify.value };
+      if (notify.value === "user") body.notifyUserId = notifyUser.value;
+      if (canOwn && owner.value && owner.value !== a.createdBy) body.owner = owner.value;
+      if (task) {
+        Object.assign(body, { successCriteria: criteria.value, delivery: delivery.value, resultPolicy: policy.value, executionVisibility: start.value,
+          failureDelivery: failDest.value, failurePing: failPing.value });
+        if (delivery.value === "thread") body.deliveryThread = thread.value.trim();
+        if (failDest.value === "thread") body.failureThread = failThread.value.trim();
+        if (failDest.value === "webhook" && failWebhook.value.trim()) body.failureWebhook = failWebhook.value.trim();
+        if (failPing.value === "user") body.failurePingUserId = failPingUser.value;
+      }
       if (!a.timing.loop) {
         if (a.timing.once) { if (runAt.value) body.runAt = new Date(runAt.value).toISOString(); }
         else if (!a.timing.intervalDays) body.cron = cronValue();
@@ -963,21 +1011,22 @@ export function automationBoardBrowser(config, browser) {
       } catch (error) { err.textContent = error.message; err.hidden = false; }
       finally { save.disabled = false; save.textContent = "Save changes"; }
     } });
-    syncTiming(); syncDelivery(); syncNotify();
+    syncTiming(); sync();
     form.append(...[
       ro ? h("p", { class: "ab-note", text: "Read only. Only " + (a.createdByName || "the person who created it") + " or an admin can change this automation, because it runs with their accounts." }) : null,
-      h("div", { class: "ab-form-grid" }, field("Name", name), h("label", { class: "ab-field ab-inline" }, enabled, h("span", { text: "On (runs on its schedule)" }))),
-      field(a.kind === "Reminder" ? "Reminder text" : "Instructions", prompt, a.kind === "Reminder" ? "" : "What the agent does on every run. It runs as " + (a.createdByName || "the creator") + ", with their accounts."),
+      h("div", { class: "ab-form-grid" }, field("Name", name), field("Owner", owner, ownerHint)),
+      field(a.kind === "Reminder" ? "Reminder text" : "Instructions", prompt, a.kind === "Reminder" ? "" : "What the agent does on every run. It runs as " + (a.createdByName || "the owner") + ", with their accounts."),
       task ? field("Success criteria", criteria, "How the agent decides a run succeeded. Leave empty to let it judge.") : null,
       h("h4", { class: "ab-form-head", text: "When" }),
       a.timing.loop ? h("p", { class: "ab-muted", text: "A thread loop paces itself in its thread." }) : a.timing.once ? field("Runs once at", runAt) : a.timing.intervalDays ? h("p", { class: "ab-muted", text: a.recurrence + ". Ask the agent to change the interval." }) : timingWrap,
-      task ? h("h4", { class: "ab-form-head", text: "Where the result goes" }) : null,
-      task ? h("div", { class: "ab-form-grid" }, field("Delivery", delivery), threadWrap, field("Post", policy)) : null,
-      task ? h("label", { class: "ab-field ab-inline" }, silent, h("span", { text: "Silent start (no “working on it” message)" })) : null,
-      h("h4", { class: "ab-form-head", text: "Notifications" }),
-      h("div", { class: "ab-form-grid" }, field("When it posts", notify), notifyUserWrap),
-      h("label", { class: "ab-field ab-inline" }, failureNotify, h("span", { text: "Post a notice in the conversation when a run fails" })),
-      config.adminConsole && task ? h("label", { class: "ab-field ab-inline" }, sudo, h("span", { text: "Host access (/sudo): runs on the gateway host instead of the container. Creator must be an admin." })) : null,
+      h("h4", { class: "ab-form-head", text: task ? "Delivery" : "Notifications" }),
+      task ? h("div", { class: "ab-form-grid ab-grid-3" }, field("Where the result goes", delivery), field("Announce the start", start), field("Who gets pinged", notify)) : h("div", { class: "ab-form-grid ab-grid-3" }, field("Who gets pinged", notify), notifyUserWrap),
+      task ? h("div", { class: "ab-form-grid ab-grid-3" }, field("Which results post", policy), threadWrap, notifyUserWrap) : null,
+      task ? h("h4", { class: "ab-form-head", text: "When a run fails" }) : null,
+      task ? h("div", { class: "ab-form-grid ab-grid-3" }, field("Post the failure", failDest), field("Ping about the failure", failPing), failPingUserWrap) : null,
+      task ? h("div", { class: "ab-form-grid" }, failThreadWrap, failWebhookWrap) : null,
+      task ? h("p", { class: "ab-muted ab-small-note", text: "Failures are always kept in the run history. The owner also gets a direct message after three failures in a row, unless failures are set to “Don’t post”." }) : null,
+      config.adminConsole && task ? h("label", { class: "ab-field ab-inline" }, sudo, h("span", { text: "Host access (/sudo): runs on the gateway host instead of the container. Owner must be an admin." })) : null,
       err, h("div", { class: "ab-row ab-form-actions" }, save, h("button", { type: "button", class: "ab-btn", onclick: () => { state.tab = "overview"; paint(); } }, "Cancel"),
         a.canDelete ? h("button", { type: "button", class: "ab-btn ab-danger ab-push", onclick: () => remove(a) }, icon("trash"), "Delete automation") : null)].filter(Boolean));
     return form;
@@ -1191,9 +1240,10 @@ export const AUTOMATION_BOARD_CSS = `
 .ab-timeline li{position:relative;display:flex;gap:12px}.ab-timeline li::before{content:"";position:absolute;left:-19px;top:6px;width:8px;height:8px;border-radius:50%;background:var(--ab-idle)}
 .ab-timeline li.is-bad::before{background:var(--ab-fail)}.ab-timeline li.is-good::before{background:var(--ab-ok)}.ab-timeline time{font-family:var(--mono,monospace);font-size:11.5px;color:var(--ab-faint)}
 /* form */
-.ab-form{display:flex;flex-direction:column;gap:14px;max-width:880px}
+.ab-form{display:flex;flex-direction:column;gap:14px}
 .ab-form-head{margin:8px 0 0;font-size:13px;color:var(--ab-muted);text-transform:uppercase;letter-spacing:.06em}
 .ab-form-grid,.ab-timing{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.ab-form-grid.ab-grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}.ab-form-grid>[hidden]{display:none}.ab-small-note{margin:-4px 0 0;font-size:12px}
 .ab-field{display:flex;flex-direction:column;gap:5px}.ab-field>span{font-weight:600}.ab-field small{color:var(--ab-faint)}
 .ab-field input[type=text],.ab-field input[type=time],.ab-field input[type=number],.ab-field input[type=datetime-local],.ab-field select,.ab-field textarea{padding:8px 10px;border:1px solid var(--ab-line);border-radius:8px;background:var(--ab-panel-2);width:100%}
 .ab-field textarea{resize:vertical;line-height:1.5}
@@ -1237,7 +1287,7 @@ export const AUTOMATION_BOARD_CSS = `
 .ab-toast{padding:10px 14px;border-radius:10px;border:1px solid var(--ab-line);background:var(--ab-panel-2);box-shadow:0 10px 28px var(--shadow,rgba(0,0,0,.4))}.ab-toast.ab-ok{border-color:color-mix(in srgb,var(--ab-ok) 50%,transparent)}.ab-toast.ab-fail{border-color:color-mix(in srgb,var(--ab-fail) 55%,transparent);color:var(--ab-fail)}
 /* responsive */
 @media (max-width:1100px){.ab-hero{grid-template-columns:minmax(0,1fr)}.ab-stats{grid-template-columns:repeat(2,1fr)}.ab-stat-strip{grid-column:1/-1}.ab-stat{border-left:0;border-top:1px solid var(--ab-line)}.ab-stat:first-child{border-top:0}.ab-overview{grid-template-columns:1fr}}
-@media (max-width:860px){.ab-page{padding:16px 12px 40px}.ab-body{grid-template-columns:minmax(0,1fr)}.ab-eyebrow{flex-wrap:wrap}.ab-card{padding:12px 12px 12px 14px}.ab-rate{min-width:0}.ab-key{display:none}.ab-overview{grid-template-columns:minmax(0,1fr)}.ab-stats{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ab-side{position:static}.ab-views{flex-direction:row;overflow-x:auto}.ab-views>.ab-side-label{display:none}.ab-view{flex:none}.ab-filters{display:none}
+@media (max-width:860px){.ab-form-grid.ab-grid-3{grid-template-columns:minmax(0,1fr)}.ab-page{padding:16px 12px 40px}.ab-body{grid-template-columns:minmax(0,1fr)}.ab-eyebrow{flex-wrap:wrap}.ab-card{padding:12px 12px 12px 14px}.ab-rate{min-width:0}.ab-key{display:none}.ab-overview{grid-template-columns:minmax(0,1fr)}.ab-stats{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ab-side{position:static}.ab-views{flex-direction:row;overflow-x:auto}.ab-views>.ab-side-label{display:none}.ab-view{flex:none}.ab-filters{display:none}
   .ab-card-head{grid-template-columns:auto minmax(0,1fr) auto}.ab-card-strip{grid-column:1/-1;grid-row:2;overflow:hidden}.ab-meta,.ab-card-foot{padding-left:0}.ab-detail-top{grid-template-columns:auto minmax(0,1fr)}.ab-detail-actions{grid-column:1/-1;justify-content:flex-start}
   .ab-run-head{grid-template-columns:auto auto 1fr}.ab-run-head .ab-mono,.ab-run-trigger{display:none}
   .ab-run-line{flex-wrap:wrap;gap:0}.ab-run-line .ab-run-head{flex-basis:100%}.ab-run-ack,.ab-run-ack-btn{margin:-4px 0 10px 4px}}

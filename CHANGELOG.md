@@ -49,6 +49,19 @@
   image check now also requires `agy --version` to print the pinned version. A nightly canary
   (`scripts/agy-cli-canary.ts`) probes the pinned and the latest release offline.
 
+- Automations: the settings page is reorganized around two plain questions. **Delivery** has
+  three dropdowns side by side: where the result goes, whether the start is announced (the
+  former "Silent start" checkbox) and who gets pinged — the whole conversation, the owner, a
+  person or nobody. A new **When a run fails** section chooses where a failure is posted (the
+  run's own thread, a new message, an existing thread, the owner's direct message, a webhook, or
+  nowhere) and who is pinged about it. A failure webhook that cannot be reached posts the failure
+  in the conversation instead, naming the webhook's host. People are chosen by name from a
+  dropdown instead of typing a user ID, and an organization admin can change an automation's
+  owner (it then runs as that person). The duplicate "On" checkbox is gone (the switch in the
+  header remains) and the settings use the page's full width. The agent's `schedules` tool (`create`
+  and `update`) accepts the same options. Existing automations keep their behavior: a
+  failure still posts in the run's thread with no ping unless changed.
+
 - Fixed: channel skills work in Microsoft Teams and Google Chat conversations: `skill` create
   there no longer answers "is not a channel id", and moving a skill into such a conversation's
   section and publishing it work as on Slack. A Teams or Google Chat section's repository folder is

@@ -10,6 +10,7 @@ import { buildSchedulePatch } from "../../config/schedule-patch.js";
 import { automationBoard, automationRuns, updateAutomation, runAutomationNow, acknowledgeAutomation, deleteAutomation, consoleChannel, setAutomationRoi, ADMIN_CONSOLE_ACCESS, automationPreferences, saveAutomationPreferences } from "../../gateway/automations-view.js";
 import { roiOverview, setSkillRoi, setDefaultRate } from "../../gateway/roi-view.js";
 import { adminSession } from "../auth.js";
+import { webhookHost } from "../../gateway/automation-notify.ts";
 
 export function createSchedulesRouter({ slack } = {}) {
   const router = Router();
@@ -20,8 +21,9 @@ export function createSchedulesRouter({ slack } = {}) {
     try {
       const [index, users] = await Promise.all([getChannelsIndex(), getUsers()]);
       const historyStart = costHistoryStart();
-      const schedules = getSchedules().map((s) => ({
-        ...s,
+      // A failure webhook URL may carry a token: listings show its host only.
+      const schedules = getSchedules().map(({ failureWebhook, ...s }) => ({
+        ...s, failureWebhookHost: webhookHost(failureWebhook),
         channelName: scheduleConversationName(s, index[s.channelId], users),
         cronValid: cronValid(s.cron),
         runSummary: scheduleRunSummary(s.id, s.channelId, historyStart),
@@ -130,11 +132,12 @@ export function createSchedulesRouter({ slack } = {}) {
     try {
       const current = getSchedules().find((schedule) => schedule.id === req.params.id);
       if (!current) return res.status(404).json({ error: "unknown schedule" });
-      const { patch, error } = await buildSchedulePatch(current, req.body || {}, { allowSudo: true });
+      const { patch, error } = await buildSchedulePatch(current, req.body || {}, { allowSudo: true, allowOwner: true });
       if (error) return res.status(400).json({ error });
       const updated = updateSchedule(req.params.id, patch, current);
       if (!updated) return res.status(409).json({ error: "The schedule changed while it was being edited. Reload and retry." });
-      res.json({ ok: true, schedule: updated });
+      const { failureWebhook, ...shown } = updated;
+      res.json({ ok: true, schedule: { ...shown, failureWebhookHost: webhookHost(failureWebhook) } });
     } catch (e) {
       next(e);
     }

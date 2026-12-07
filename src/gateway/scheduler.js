@@ -28,6 +28,7 @@ import { uiCard, uiLinkButton } from "../platforms/ui-intent.ts";
 import { notifyMention, noticeWithMention, plainSlackControls, slackNotifyMarkup } from "../platforms/notify-mentions.ts";
 import { rememberOwnPost } from "../platforms/own-posts.ts";
 import { storedAuthorRefused } from "./stored-author.ts";
+import { deliverAutomationFailure, publicWebhookPoster, resultPing } from "./automation-notify.ts";
 
 const MAX_CONCURRENT_SCHED = 5; // most schedules allowed to run at once (runaway fan-out backstop)
 // How many times a one-time schedule may actually EXECUTE before we stop retrying it. Only a real
@@ -202,9 +203,13 @@ function minuteKey(d) {
 
 // The notify ping prefix: @channel, @person, or nothing ("none" = quiet, no notification). This is
 // Slack mrkdwn; every other surface gets its own native mention through surfaceMention().
-function notifyPrefix(sched) {
-  if (sched.notify === "channel") return "<!channel> ";
-  if (sched.notify === "user" && sched.notifyUserId) return `<@${sched.notifyUserId}> `;
+// A schedule's "owner" ping resolves to its CURRENT owner (automation-notify.ts); a ping object
+// that is already resolved (an ack row, a failure ping) passes through unchanged.
+const pingOf = (setting) => (setting && "createdBy" in setting ? resultPing(setting) : setting);
+function notifyPrefix(setting) {
+  const ping = pingOf(setting) || {};
+  if (ping.notify === "channel") return "<!channel> ";
+  if (ping.notify === "user" && ping.notifyUserId) return `<@${ping.notifyUserId}> `;
   return "";
 }
 
@@ -218,7 +223,33 @@ const slackAckReaction = (emoji) => `:${emoji || "white_check_mark"}:`;
 // (`users/all` for the space), a Teams mention entity, or null — Teams bots cannot mention a whole
 // channel, so a channel-wide notify posts there without a ping rather than with fake markup.
 async function surfaceMention(client, conversationId, setting) {
-  try { return await notifyMention(conversationId, setting, { connector: asConnector(client) }); } catch { return null; }
+  try { return await notifyMention(conversationId, pingOf(setting), { connector: asConnector(client) }); } catch { return null; }
+}
+
+// Where a failure notice goes and whom it pings: the automation's failure settings
+// (automation-notify.ts). A webhook or DM that cannot be reached falls back to the conversation.
+let webhookPoster = null;
+async function postAutomationFailure(client, sched, notice) {
+  try {
+    return await deliverAutomationFailure(sched, notice, {
+      post: async ({ threadKey, slack, markdown, ping, runThread }) => {
+        if (slackNotifyMarkup(sched.channelId)) {
+          const text = `${notifyPrefix(ping)}${slack}`;
+          return runThread ? postNoticeWithMenu(client, { channel: sched.channelId, threadKey, text }) : postNotice(client, { conversationId: sched.channelId, threadKey, text });
+        }
+        return postNotice(client, { conversationId: sched.channelId, threadKey, ...noticeWithMention(sched.channelId, markdown, await surfaceMention(client, sched.channelId, ping)) });
+      },
+      dm: (userId, text) => postDirectMessage(client, { userId, text }),
+      webhook: async (url, payload, key) => {
+        if (!webhookPoster) webhookPoster = publicWebhookPoster((await import("./api-runs.js")).fetchPublicUrl);
+        const result = await webhookPoster(url, payload, key);
+        await logEvent(result.ok ? "schedule_failure_webhook" : "schedule_failure_webhook_error", { id: sched.id, channel: sched.channelId, ...(result.ok ? {} : { error: result.error }) }).catch(() => {});
+        return result;
+      },
+    });
+  } catch {
+    return null; // a failure notice never turns into a second failure
+  }
 }
 
 // A gateway notice in the destination's own form: Slack mrkdwn with the inline prefix, or standard
@@ -354,8 +385,8 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
       updateSchedule(sched.id, { enabled: false, executionState: "interrupted", lastStatus: "interrupted: external actions unknown; inspect before retrying" });
       updateScheduleRun(run.id, { status: "interrupted", taskStatus: "interrupted", engineStatus: "interrupted", deliveryStatus: "suppressed", completedAt: new Date().toISOString(), summary: "Interrupted before result checkpoint; external actions unknown. Inspect before retrying." });
       appendScheduleRunEvent(run.id, { kind: "interrupted" });
-      if (sched.failureNotify !== false && sched.delivery !== "dm-on-match") await postNotice(client, { conversationId: sched.channelId, threadKey: threadTs || "",
-        text: "⏰ A scheduled task was interrupted before its result was saved. It was paused without running again because external actions may already have happened. Inspect the task before explicitly retrying." });
+      await postAutomationFailure(client, sched, { runThread: threadTs || "", runId: run.id, error: "interrupted",
+        slack: "⏰ A scheduled task was interrupted before its result was saved. It was paused without running again because external actions may already have happened. Inspect the task before explicitly retrying." });
       return;
     }
     // A NEW execution is about to start as the schedule's creator (a saved result above was
@@ -375,11 +406,10 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
         appendScheduleRunEvent(run.id, { kind: "attempt_budget_exhausted" });
         deleteSchedule(sched.id);
         await logEvent("schedule_giveup", { id: sched.id, channel: sched.channelId, attempts });
-        try {
-          if (sched.failureNotify !== false && sched.delivery !== "dm-on-match") await postNotice(client, { conversationId: sched.channelId, text: `⏰ Scheduled task *${(sched.description || sched.prompt || sched.id).trim()}* failed ${MAX_ONCE_ATTEMPTS} times and was cancelled. Schedule it again when you're ready.` });
-        } catch {
-          /* ignore */
-        }
+        const name = (sched.description || sched.prompt || sched.id).trim();
+        await postAutomationFailure(client, sched, { runId: run.id, error: `failed ${MAX_ONCE_ATTEMPTS} times and was cancelled`,
+          slack: `⏰ Scheduled task *${name}* failed ${MAX_ONCE_ATTEMPTS} times and was cancelled. Schedule it again when you're ready.`,
+          markdown: `⏰ Scheduled task **${name}** failed ${MAX_ONCE_ATTEMPTS} times and was cancelled. Schedule it again when you're ready.` });
         return;
       }
       updateSchedule(sched.id, { runAttempts: attempts });
@@ -441,8 +471,9 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
           text: body,
           title: ackTitle,
           createdBy: sched.createdBy,
-          notifyUserId: sched.notifyUserId,
-          notify: sched.notify,
+          // Resolved now: an "owner" ping names the owner at the time the reminder was posted.
+          notifyUserId: resultPing(sched).notifyUserId,
+          notify: resultPing(sched).notify,
           ackEmoji: sched.ackEmoji || "white_check_mark",
           nextAt: new Date(Date.now() + escalateAfterMin * 60_000).toISOString(),
           escalateAfterMin,
@@ -603,11 +634,7 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
     updateSchedule(sched.id, { lastRun: new Date().toISOString(), lastStatus: `error: ${safeError}`,
       ...(sched.executionState === "running" ? err.details?.replaySafe === true ? { executionState: "failed" } : { enabled: false, executionState: "interrupted" } : {}) });
     await logEvent("schedule_error", { id: sched.id, error: safeError });
-    try {
-      if (client && sched.failureNotify !== false && sched.delivery !== "dm-on-match" && !loopWasRemoved(sched)) await postNoticeWithMenu(client, { channel: sched.channelId, threadKey: threadTs || "", text: `⏰ Scheduled run failed: ${safeError}` });
-    } catch {
-      /* ignore */
-    }
+    if (client && !loopWasRemoved(sched)) await postAutomationFailure(client, sched, { runThread: threadTs || "", runId: run?.id, error: safeError, slack: `⏰ Scheduled run failed: ${safeError}` });
   } finally {
     running.delete(sched.id);
     // Three failures in a row: tell the creator once, by DM (the same rule API runs use).
