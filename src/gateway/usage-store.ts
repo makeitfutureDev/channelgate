@@ -329,7 +329,11 @@ export type ExternalModelWindow = ExternalWindow & AssumedModelBindings;
 /** How much of a timestamp or hour key names a bucket: an hour, a day or a month. */
 export type BucketKeyLength = 13 | 10 | 7;
 
-/** `harness_cost`: the cost in each harness's bucket, keyed by every harness id (LEDGER_HARNESSES). */
+/**
+ * `harness_cost`: the cost in each harness's bucket, keyed by every harness id (LEDGER_HARNESSES).
+ * These rows are read by usage.js only, so the retired `claude_cost`/`codex_cost` columns are gone
+ * here; the dashboard answer keeps `claudeCost`/`codexCost` for 0.7.3, built from this map.
+ */
 export type LedgerTotalsRow = {
   runs: number; tokens: number; tokens_in: number; tokens_out: number; cost: number; harness_cost: Record<string, number>;
   unpriced_runs: number | null; users: number; channels: number;

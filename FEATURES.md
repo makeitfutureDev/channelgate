@@ -9,13 +9,17 @@ harness list (`HARNESS_IDS` in `src/engines/license-state.js`), not from two han
 - `GET /api/dashboard` answers `totals.harnessCost`, one figure per harness id (`claude`, `codex`,
   `agy`): a harness's own id and every license prefixed with it (`agy-api-0123abcd` is
   Antigravity's). `claudeCost` and `codexCost` stay in the answer for 0.7.3 only. The voice
-  engine's rows (`gemini-live`) are in no harness's figure, only in the total. The harness scope
-  accepts every harness id (`harness=agy`), matched on the engine id as for the others.
+  engine's rows (`gemini-live`) are in no harness's figure, only in the total. The API's harness
+  scope accepts every harness id (`harness=agy`) but, as for the others, matches the engine id
+  exactly: Antigravity runs only through licenses, so `harness=agy` shows none of its runs (read
+  them in the all scope and `harnessCost.agy`). The Overview's harness menu still offers only All,
+  Claude and Codex.
 - An Antigravity turn records its tokens (fresh input plus cache reads in, output plus thinking
   out) and no cost: the harness declares no rate table and reports no real cost, so neither the
   Codex estimator nor an Anthropic table is asked. Its cost is null in every record (not
-  reported), its runs count in the unpriced runs, and its figure in `harnessCost` stays 0. A run
-  that recorded no model is charted under the assumed Antigravity model, as for the other harnesses.
+  reported), its runs count in the unpriced runs, and its figure in `harnessCost` stays 0. The
+  assumed-model fill-in (a run that recorded no model) matches a harness's own engine id only, as
+  before, so it never applies to a license's run, Antigravity's included.
 - Skill usage `byEngine` (the skill usage report, the catalog listing) has one key per harness and
   counts a license's uses under its harness; an engine that is no harness's counts in the total.
 - The outside-usage scan reads no Antigravity history; asked for it, it answers "Antigravity usage

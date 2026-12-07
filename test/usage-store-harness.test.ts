@@ -72,6 +72,8 @@ test("the totals carry the cost per harness, with gemini-live in the total only"
   const inBuckets = Object.values(totals.harness_cost as Record<string, number>).reduce((sum, value) => sum + value, 0);
   assert.equal(totals.cost - inBuckets, 0.125, "only the voice row is outside every bucket");
   assert.equal(totals.unpriced_runs, 2, "both Antigravity runs report no cost");
+  // The store row carries the map only (usage.js is its one reader); the old fields live on in the
+  // dashboard answer for one release, checked below.
   assert.equal("claude_cost" in totals || "harness_cost_claude" in totals, false);
 
   const answer = usage.usageDashboard({ range: "today", source: "gateway" });
@@ -83,18 +85,21 @@ test("the totals carry the cost per harness, with gemini-live in the total only"
   assert.equal(answer.totals.unpricedRuns, 2);
 });
 
-test("the dashboard narrows to Antigravity like to any harness, and an Antigravity run with no model is charted under its assumed model", () => {
-  seedEveryHarness();
+test("the harness scope matches the engine id exactly, so Antigravity's license runs are read in the all scope", () => {
+  // As production writes them: the Antigravity template never runs, every run is a license's.
+  addRun(1, "claude", "claude-opus-5", 1000, 100, 0.5);
+  addRun(2, "agy-api-0123abcd", "", 300, 30, null);
   const agy = usage.usageDashboard({ range: "today", harness: "agy", source: "gateway" });
   assert.equal(agy.harness, "agy");
-  // A harness scope is its own engine id, as it is for every harness.
-  assert.deepEqual([agy.totals.runs, agy.totals.tokens, agy.totals.cost, agy.totals.unpricedRuns], [1, 2080, 0, 1]);
-  assert.deepEqual(agy.totals.harnessCost, { claude: 0, codex: 0, agy: 0 });
+  // A harness scope is its own engine id, as it is for every harness: no license run is in it.
+  assert.deepEqual([agy.totals.runs, agy.totals.tokens, agy.totals.cost, agy.totals.unpricedRuns], [0, 0, 0, 0]);
+  const all = usage.usageDashboard({ range: "today", source: "gateway" });
+  assert.deepEqual([all.totals.runs, all.totals.tokens, all.totals.unpricedRuns], [2, 1430, 1]);
+  assert.deepEqual(all.totals.harnessCost, { claude: 0.5, codex: 0, agy: 0 });
+  // The assumed-model fill-in names a harness's own engine id only, so a license run is not filled in.
   const assumed = String(getAssumedModels().agy || "");
   assert.ok(assumed, "the settings declare an assumed Antigravity model");
-  const band = agy.models.find((model: Row) => model.model === usage.mergeModelKey(assumed));
-  assert.ok(band, `the run is charted under ${assumed}`);
-  assert.deepEqual([band.runs, band.assumedRuns, band.engine], [1, 1, "agy"]);
+  assert.equal(all.models.some((model: Row) => model.model === usage.mergeModelKey(assumed)), false);
   // The voice engine is no harness: a scope naming it is everything.
   assert.equal(usage.usageDashboard({ range: "today", harness: "gemini-live" }).harness, "all");
 });

@@ -616,7 +616,7 @@
 - The usage ledger, the Overview's cost split and skill usage are built from the harness list:
   `GET /api/dashboard` answers `totals.harnessCost` with one figure per harness (`claude`,
   `codex`, `agy`), a license's spend in its harness's figure, and still carries `claudeCost` and
-  `codexCost` for this release; the Overview's harness scope accepts `agy`. An Antigravity turn
+  `codexCost` for this release. An Antigravity turn
   records its tokens and no cost (shown as not reported, counted in the unpriced runs); nothing
   prices it with OpenAI's or Anthropic's rates. The voice engine (`gemini-live`) counts in the
   total only. Skill usage `byEngine` has one key per harness and now counts a license's uses under

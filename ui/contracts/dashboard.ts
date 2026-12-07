@@ -78,7 +78,11 @@ export interface ExternalScan {
 
 export interface DashboardTotals {
   cost?: number;
+  /** The cost per harness id; claudeCost/codexCost repeat two of its figures until 0.7.4 removes them. */
+  harnessCost?: Record<string, number>;
+  /** @deprecated read harnessCost.claude; removed in 0.7.4. */
   claudeCost?: number;
+  /** @deprecated read harnessCost.codex; removed in 0.7.4. */
   codexCost?: number;
   externalCost?: number;
   externalSessions?: number;

@@ -25,8 +25,9 @@ node scripts/run-tests.mjs test/usage-store-harness.test.ts test/usage-agy.test.
 
 - [x] `test/usage-store-harness.test.ts`: buckets for `claude` (with `claude-lic-abc12345`),
   `codex` and `agy` (with `agy-api-0123abcd`); `gemini-live` in no bucket and in the total; the
-  dashboard's `harnessCost`, `claudeCost` and `codexCost`; `harness=agy` scope and its assumed
-  model; on a two-harness ledger the per-harness figures equal the old hand-written statements.
+  dashboard's `harnessCost`, `claudeCost` and `codexCost`; the `harness=agy` scope matches the
+  engine id exactly, so a license-only Antigravity ledger answers no runs there and the run in the
+  all scope; on a two-harness ledger the per-harness figures equal the old hand-written statements.
 - [x] `test/usage-store.test.ts`: the recorded dashboard answers for every scope are unchanged
   apart from the added `harnessCost`.
 - [x] `test/usage-agy.test.ts`: an `agy` turn and an `agy-api-0123abcd` turn write tokens with a
@@ -40,8 +41,10 @@ node scripts/run-tests.mjs test/usage-store-harness.test.ts test/usage-agy.test.
 - [ ] Live, Codex (not yet executed): the same prompt on Codex. Pass: the cost is in
   `totals.harnessCost.codex` and `totals.codexCost`, and `harnessCost.agy` is 0.
 - [ ] Live, Antigravity (not yet executed; needs an Antigravity license kind to be available): the
-  same prompt on an Antigravity license. Pass: Admin → Overview with harness Antigravity shows the
-  run with its tokens and an unpriced run, the run's record has no cost, and `harnessCost.agy` is 0.
+  same prompt on an Antigravity license. Pass: `GET /api/dashboard?range=today` (all harnesses)
+  counts one more unpriced run than before the prompt and its tokens grow by the run's recorded
+  tokens, `totals.harnessCost.agy` is 0, and the run's usage record has no cost (it adds nothing
+  to `totals.cost`).
 
 ## Antigravity is registered as a license-only harness (0.7.3, 2026-12-07)
 
