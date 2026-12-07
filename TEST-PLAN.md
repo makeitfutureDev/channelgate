@@ -11,6 +11,50 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Antigravity asks through the same approval cards as Claude (0.7.3, 2026-12-07)
+
+The `agy` PreToolUse hook, the shared tool posture and the decision policy. No Antigravity license
+kind can be added yet, so the live Antigravity steps wait for the license slice; the Claude and
+Codex steps check that the shared posture changed nothing for them.
+
+```sh
+node scripts/run-tests.mjs test/tool-posture-parity.test.ts test/agy-tool-policy.test.ts test/agy-approval-hook.test.ts test/folders-settings.test.js test/agy-adapter.test.ts test/container-image.test.js
+```
+
+- [x] `test/tool-posture-parity.test.ts`: for read, worker, auto, admin (member and bypass), home
+  guard, Lean and memory on/off, the agy decision for the shell, a workflow script, a write, an
+  edit, `MEMORY.md`, a read and a named gateway tool equals Claude's outcome under `buildSettings`.
+- [x] `test/agy-tool-policy.test.ts`: the whole table; managed paths refused in every posture
+  (through a link and a dangling link, and in commands and workflow scripts); network off refused
+  under the bypass; an unknown tool and an MCP call without a server or tool refused; MCP refs
+  matched structurally; remember keys and the masked card preview (the same pair and environment
+  secret rules as Claude's permission prompt); reads refused only in the private run folder (a
+  personal skill, a workspace `.gemini` file and the rules overflow file read; the capability, the
+  secret bundle and a link to either refused); Lean turning every ask into a deny; the remember guard (a reported step offers every scope once, a replay, another tool, other
+  arguments or no step is decided once).
+- [x] `test/agy-approval-hook.test.ts`: the hook against a fake daemon passes decisions through and
+  denies on a missing socket, a refused hello, a timeout, a malformed or `allow` answer, an error
+  result, no capability and unreadable stdin; as a process it prints one JSON line and exits 0;
+  the hook capability lists only `tool_permission_decision` and the run's own never does; the hook
+  entry and its 0600 capability land in the run home; the hook is a staged image helper with no
+  relative import; end to end over the real control socket a card approved is `auto_approve`, a
+  timed-out card is a deny, the card carries the run's signed posture, and a request with no
+  reported step is decided once; the real license adapter arms the hook and reaches its runner for
+  a Lean turn (whose capability is the hook's alone) and a normal one, and releases it after.
+- [ ] Live, Claude (not executed): in a private test channel on Claude in Read mode, ask "run
+  `uname -a` and tell me the kernel". Expected: one approval card for Bash with Once / This thread
+  / Always; approve "This thread", ask again in the same thread: no second card. Switch the channel
+  to Allow shell: no card. Pass: all hold (the shared posture changed nothing for Claude).
+- [ ] Live, Codex (not executed): the same channel on Codex in Read mode and then Allow shell.
+  Expected: Codex behaves as before this change (no new card, no new refusal). Pass: unchanged.
+- [ ] Live, Antigravity (not executed; needs an Antigravity license kind, a later slice): in a
+  private test channel on an Antigravity license in Read mode, ask "run `uname -a`". Expected: one
+  Bash approval card with all three scopes; approving runs it, denying ends with "denied". Ask it
+  to "write {} to .agents/hooks.json": refused without a card. With network off, "search the web
+  for today's weather": refused, "network is off in this channel". Switch to Lean: the turn runs
+  and answers, and the shell request is refused without a card. With a personal skill granted, ask
+  it to follow that skill: it reads the skill's SKILL.md. Pass: all hold.
+
 ## Chat and agent texts name the harnesses this gateway offers (0.7.3, 2026-12-07)
 
 The harness lists in the Harness setting's description, the `list_settings` and `change_setting`

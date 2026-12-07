@@ -35,6 +35,10 @@ export const CONTAINER_BUNDLE_ROOT = "/opt/channelgate";
 export const CONTAINER_BROWSERS_DIR = "/opt/channelgate/browsers";
 export const CONTAINER_CHROMIUM = "/opt/channelgate/browsers/bin/chromium";
 export const CONTAINER_BIN_DIR = "/opt/channelgate/bin";
+// The image's own Node (the base image installs it here, root-owned). A hook the engine starts
+// through a shell names it ABSOLUTELY: CONTAINER_PATH puts the channel's writable bin dirs first,
+// so a bare `node` could be a program the channel put there itself.
+export const CONTAINER_NODE = "/usr/local/bin/node";
 // Google's Antigravity CLI (spec 1.7.0): the pinned binary lives root-owned under
 // CONTAINER_AGY_DIR/<version>/, and CONTAINER_AGY links to it. Always exec this ABSOLUTE path:
 // CONTAINER_PATH puts ~/.local/bin (the per-channel volume, where agy's own installer writes) ahead
@@ -93,6 +97,11 @@ export const IMAGE_HELPERS = Object.freeze({
   // A POSIX shell launcher, not a node script: no MCP bridge ever re-execs it, the Antigravity
   // runner spawns it itself (`cg-agy <run-home> -- <agy argv>`).
   "agy-launcher": Object.freeze({ command: CONTAINER_AGY_LAUNCHER, args: Object.freeze([]) }),
+  // Antigravity's PreToolUse hook (src/gateway/hooks/agy-pretool.ts, staged by its import closure):
+  // agy runs it through `sh -c`, so both the runtime and the script are absolute paths. It asks the
+  // daemon over the control socket and decides nothing itself. Covered by the bundle digest; no
+  // spec bump (it ships with spec 1.7.0, which also brought the CLI).
+  "agy-pretool-hook": Object.freeze({ command: CONTAINER_NODE, args: Object.freeze(["/opt/channelgate/gateway/hooks/agy-pretool.ts"]) }),
 });
 
 // The paths a runner reads off `target.container` when it needs to compose an in-container path.

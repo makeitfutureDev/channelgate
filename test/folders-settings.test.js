@@ -11,7 +11,7 @@ const [
   { buildSettings, ensureChannelFolder },
   { composioRef, composioUserRef, makeToolboxRef, namespacesFor, GATEWAY_TOOL_NAMES, GATEWAY_TOOL_ALLOW_BASES, GATEWAY_TOOLS_REVIEWED_ALLOWED, GATEWAY_ACTION_TOOL_BASES, GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED, GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED_REASONS, gatewayToolRefs, composioUrl, injectedRemoteAllowMatches },
   { channelSettingsFile, channelAdminSettingsFile, gatewayRoot },
-  { buildControlPlane },
+  { buildControlPlane, HOOK_ONLY_TOOLS },
 ] = await Promise.all([
   import("../src/gateway/folders.js"),
   import("../src/gateway/mcp-catalog.js"),
@@ -344,7 +344,10 @@ test("every registered gateway tool is in exactly one of the two declared lists"
   assert.equal(named.size, GATEWAY_TOOL_NAMES.length, "GATEWAY_TOOL_NAMES repeats a name");
 
   assert.deepEqual([...named].filter((name) => unnamed.has(name)), [], "a tool is in both lists");
-  assert.deepEqual([...registered.keys()].filter((name) => !named.has(name) && !unnamed.has(name)).sort(), [],
+  // The Antigravity hook's decision tool is listed only under the hook's own signed toolset, never
+  // to a model, so it belongs to neither list (src/mcp/gateway-server.js HOOK_ONLY_TOOLS).
+  assert.deepEqual([...HOOK_ONLY_TOOLS].filter((name) => named.has(name) || unnamed.has(name) || !registered.has(name)), [], "a hook-only tool is registered and in neither list");
+  assert.deepEqual([...registered.keys()].filter((name) => !named.has(name) && !unnamed.has(name) && !HOOK_ONLY_TOOLS.includes(name)).sort(), [],
     "registered tools missing from both lists in src/gateway/mcp-catalog.js (add each to "
     + "GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED unless the owner decided it belongs in GATEWAY_TOOL_NAMES)");
   assert.deepEqual([...named].filter((name) => !registered.has(name)).sort(), [], "GATEWAY_TOOL_NAMES names a tool nothing registers");
