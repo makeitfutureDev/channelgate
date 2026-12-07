@@ -11,6 +11,45 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Chat and agent texts name the harnesses this gateway offers (0.7.3, 2026-12-07)
+
+The harness lists in the Harness setting's description, the `list_settings` and `change_setting`
+descriptions, the GPT-Live voice's settings rule, Slack's `/compact` help line and the Teams and
+Google Chat `/context` answer come from `offeredHarnessIds()`, the labels and `supports.compact`.
+The Slack wizard, Teams card and Google Chat card list a third harness; the wizard stays within
+Block Kit's limits. No Antigravity license kind can be added yet, so the live steps check the
+unchanged Claude and Codex wording; the three-harness texts are covered by fixtures.
+
+```sh
+node scripts/run-tests.mjs test/agy-chat-wording.test.ts test/slack-model-wizard-limits.test.ts test/conversation-settings-cards.test.ts test/channel-settings-characterization.test.ts test/command-text-identity.test.ts test/voice-chatgpt-settings-confirmation.test.ts test/gateway-tool-listing-base.test.ts test/shared-commands.test.ts
+```
+
+- [x] `test/agy-chat-wording.test.ts`: with no Antigravity license every text names exactly
+  Claude Code and Codex, word for word as before; with a test license each names Claude Code,
+  Codex and Antigravity (`claude, codex, agy`), the `/compact` help line puts Antigravity among the
+  harnesses told to use `/clear` because its adapter declares `supports.compact: false`, and the
+  `/context` hint still names only Claude Code; no source writes the list by hand.
+- [x] `test/slack-model-wizard-limits.test.ts`: with 120 Antigravity licenses the scope, harness
+  (three harness buttons), license (with and without a long pool), model (also a 400-model list)
+  and effort steps all keep ≤ 50 blocks, ≤ 25 elements per actions row, button and option texts,
+  values, ids and section texts within Slack's limits, and unique action ids; a long pool in words
+  is cut with an ellipsis.
+- [x] `test/conversation-settings-cards.test.ts` (`teams-general-three-harnesses`,
+  `googlechat-agent-three-harnesses`) and `test/channel-settings-characterization.test.ts`
+  (`channel/member/agent/three-harnesses`): the Teams Adaptive Card, the Google Chat card and the
+  Slack Settings page list Antigravity as a third harness choice; every other recorded card is
+  unchanged.
+- [ ] Live, Claude (not executed): in a private test channel on Claude, a member types `/help`
+  and asks "which harness choices does change_setting accept for this thread?". Expected: the
+  `/compact` line reads "(Claude Code; Codex → use `/clear`)", and the agent's answer names
+  `claude` and `codex` only (no Antigravity on a gateway without its license). Pass: both hold.
+- [ ] Live, Codex (not executed): the same in a private test channel on Codex. Then, on Microsoft
+  Teams or Google Chat (engine-independent text, either harness), `/context` after one request
+  ends "Use /compact on Claude Code to shrink it, or /clear to start fresh." Pass: all hold.
+- [ ] Live, Slack wizard (not executed, engine-independent: no turn runs): `/model` in a thread
+  of a channel whose license pool names many licenses; every step paints, and a long "Current:"
+  ends with "…". Pass: no step is refused by Slack.
+
 ## Antigravity is registered as a license-only harness (0.7.3, 2026-12-07)
 
 The `agy` adapter is a license-only template: validated manifest, static models, MCP selection

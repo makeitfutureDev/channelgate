@@ -6241,5 +6241,677 @@
     }
    }
   ]
+ },
+ "channel/member/agent/three-harnesses": {
+  "type": "modal",
+  "callback_id": "cg_channel_settings_modal",
+  "private_metadata": "{\"c\":\"C0VIEWS\",\"s\":\"views\",\"t\":\"1767312000.000100\",\"u\":\"U_VIEWS_MEMBER\",\"p\":\"agent\"}",
+  "title": {
+   "type": "plain_text",
+   "text": "Settings",
+   "emoji": true
+  },
+  "submit": {
+   "type": "plain_text",
+   "text": "Save",
+   "emoji": true
+  },
+  "close": {
+   "type": "plain_text",
+   "text": "Close",
+   "emoji": true
+  },
+  "blocks": [
+   {
+    "type": "section",
+    "block_id": "cg_channel_settings_tabs",
+    "text": {
+     "type": "mrkdwn",
+     "text": "<#C0VIEWS>"
+    },
+    "accessory": {
+     "type": "static_select",
+     "action_id": "cg_channel_settings_tab_select",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Agent",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Access",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"access\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "MCP",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"mcp\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Variables",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"variables\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Skills",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"skills\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Schedules",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"schedules\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "API tokens",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"api\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Diagnostics",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"diagnostics\"}"
+      },
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "You",
+        "emoji": true
+       },
+       "value": "{\"o\":\"tab\",\"p\":\"you\"}"
+      }
+     ],
+     "initial_option": {
+      "text": {
+       "type": "plain_text",
+       "text": "Agent",
+       "emoji": true
+      },
+      "value": "{\"o\":\"tab\",\"p\":\"agent\"}"
+     }
+    }
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*This thread*"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "block_id": "cg_runtime_thread",
+    "elements": [
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_thread_engine",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "harness",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Follow channel (Claude Code) (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Claude Code",
+         "emoji": true
+        },
+        "value": "claude"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Codex",
+         "emoji": true
+        },
+        "value": "codex"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Antigravity",
+         "emoji": true
+        },
+        "value": "agy"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Follow channel (Claude Code) (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     },
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_thread_model",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "model",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Follow channel (engine default) (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Opus 5.5",
+         "emoji": true
+        },
+        "value": "claude-opus-5-5"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Fable 5.2",
+         "emoji": true
+        },
+        "value": "claude-fable-5-2"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Sonnet 5.5",
+         "emoji": true
+        },
+        "value": "claude-sonnet-5-5"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Haiku 4.5",
+         "emoji": true
+        },
+        "value": "claude-haiku-4-5"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Follow channel (engine default) (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     },
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_thread_effort",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "effort",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Follow channel (engine default) (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Low",
+         "emoji": true
+        },
+        "value": "low"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Medium",
+         "emoji": true
+        },
+        "value": "medium"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "High",
+         "emoji": true
+        },
+        "value": "high"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "XHigh",
+         "emoji": true
+        },
+        "value": "xhigh"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Follow channel (engine default) (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Channel default*"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "block_id": "cg_runtime_channel",
+    "elements": [
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_runtime_engine",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "harness",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Inherited default (Claude Code) (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Claude Code",
+         "emoji": true
+        },
+        "value": "claude"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Codex",
+         "emoji": true
+        },
+        "value": "codex"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Antigravity",
+         "emoji": true
+        },
+        "value": "agy"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Inherited default (Claude Code) (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     },
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_runtime_model",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "model",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Engine default (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Opus 5.5",
+         "emoji": true
+        },
+        "value": "claude-opus-5-5"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Fable 5.2",
+         "emoji": true
+        },
+        "value": "claude-fable-5-2"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Sonnet 5.5",
+         "emoji": true
+        },
+        "value": "claude-sonnet-5-5"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Haiku 4.5",
+         "emoji": true
+        },
+        "value": "claude-haiku-4-5"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Engine default (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     },
+     {
+      "type": "static_select",
+      "action_id": "cg_channel_settings_runtime_effort",
+      "placeholder": {
+       "type": "plain_text",
+       "text": "effort",
+       "emoji": true
+      },
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Engine default (default)",
+         "emoji": true
+        },
+        "value": "__default__"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Low",
+         "emoji": true
+        },
+        "value": "low"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Medium",
+         "emoji": true
+        },
+        "value": "medium"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "High",
+         "emoji": true
+        },
+        "value": "high"
+       },
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "XHigh",
+         "emoji": true
+        },
+        "value": "xhigh"
+       }
+      ],
+      "initial_option": {
+       "text": {
+        "type": "plain_text",
+        "text": "Engine default (default)",
+        "emoji": true
+       },
+       "value": "__default__"
+      }
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Approved harnesses · Enterprise* · All harnesses · 🔒 Only organization admins can change that."
+     }
+    ]
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Mode*"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "block_id": "cg_mode_flags",
+    "elements": [
+     {
+      "type": "checkboxes",
+      "action_id": "cg_channel_settings_access_field_flags",
+      "options": [
+       {
+        "text": {
+         "type": "plain_text",
+         "text": "Skill model swap",
+         "emoji": true
+        },
+        "value": "skillRuntimeSwap"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Mode* · Worker · *Auto-approve* · on · 🔒 Only organization admins change a shared conversation's mode, Auto and Lean."
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Lean* · off · *Internet* · off · 🔒 Only organization admins can change that."
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "VPN · Not configured"
+     }
+    ]
+   },
+   {
+    "type": "divider"
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Workspace*"
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Work folder* · Default · 🔒 Only organization admins can change that."
+     },
+     {
+      "type": "mrkdwn",
+      "text": "Default gateway folder (~/ChannelGate/slack/views)"
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Additional folders* · Not set · 🔒 Only organization admins can change that."
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Google Drive folder* · Not set · 🔒 Only organization admins can change that."
+     },
+     {
+      "type": "mrkdwn",
+      "text": "⚠️ Not syncing yet — the global switch is OFF and no service-account key is configured (an admin sets these in Settings → Google Drive sync)."
+     }
+    ]
+   },
+   {
+    "type": "context",
+    "elements": [
+     {
+      "type": "mrkdwn",
+      "text": "*Agent directory profile*"
+     }
+    ]
+   },
+   {
+    "type": "input",
+    "block_id": "cg_config_agentDescription_c9a02182",
+    "optional": true,
+    "label": {
+     "type": "plain_text",
+     "text": "Agent description",
+     "emoji": true
+    },
+    "element": {
+     "type": "plain_text_input",
+     "action_id": "v",
+     "max_length": 3000,
+     "multiline": true
+    }
+   },
+   {
+    "type": "input",
+    "block_id": "cg_config_agentExamples_c9a02182",
+    "optional": true,
+    "label": {
+     "type": "plain_text",
+     "text": "Agent examples",
+     "emoji": true
+    },
+    "element": {
+     "type": "plain_text_input",
+     "action_id": "v",
+     "max_length": 3000,
+     "multiline": true
+    },
+    "hint": {
+     "type": "plain_text",
+     "text": "One example per line.",
+     "emoji": true
+    }
+   },
+   {
+    "type": "input",
+    "block_id": "cg_config_agentHidden_11b44873",
+    "optional": true,
+    "label": {
+     "type": "plain_text",
+     "text": "Hidden from the agent directory",
+     "emoji": true
+    },
+    "element": {
+     "type": "checkboxes",
+     "action_id": "v",
+     "options": [
+      {
+       "text": {
+        "type": "plain_text",
+        "text": "Hidden from search_agents",
+        "emoji": true
+       },
+       "value": "hidden"
+      }
+     ]
+    }
+   }
+  ]
  }
 }

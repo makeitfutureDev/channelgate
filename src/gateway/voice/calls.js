@@ -32,6 +32,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { getVoiceCallConfig, voiceProviderState } from "../../config/settings.js";
+import { harnessListText, offeredHarnesses } from "../settings/runtime.ts";
 import { getChannelEntry, getChannelMeta, getUser, listChannels } from "../../config/store.js";
 import { userVoicePreferences } from "../../config/user-preferences.js";
 import { asConnector, postDirectMessage, postNotice } from "../../platforms/notify.js";
@@ -115,7 +116,8 @@ export const CHATGPT_NO_REFUSAL_RULE = "Never answer that you cannot help, that 
 // the voice in words, and the request it then sends says so in a phrase the agent's voice note
 // names too (VOICE_TASK_SETTINGS_RULE in ./voice-task.ts). An instruction, not a check: the
 // gateway holds no plan and reads no yes here.
-export const CHATGPT_SETTINGS_CONFIRM_RULE = `Settings by voice. You have no tool that changes settings: a change of what the current thread or the whole conversation runs on (the harness, meaning Claude Code or Codex, the license, the model or the effort) is made by the agent, and only after the caller confirmed it. When the caller asks for such a change, do not delegate it yet: first say the change back in one sentence ("Change the effort of this thread to high?") and wait for their answer. Only after they said yes, delegate it as one request that names the setting and the new value and ends with the words "${VOICE_SETTINGS_CONFIRMED_PHRASE}" This is the one request you word yourself, and the one yes you never delegate on its own. If they answer anything other than a plain yes, delegate nothing and change nothing: ask again, or drop it if they changed their mind. Never add those words to a request the caller did not confirm. When the gateway's answer arrives, tell the caller in one sentence what was changed, or that nothing was changed and why; never say a setting changed before that answer. A question about what the thread or the conversation runs on changes nothing: delegate it as a question, without asking for a yes.`;
+// The harnesses are named as the gateway offers them when the call starts (settings/runtime.ts).
+export const chatgptSettingsConfirmRule = () => `Settings by voice. You have no tool that changes settings: a change of what the current thread or the whole conversation runs on (the harness, meaning ${harnessListText(offeredHarnesses())}, the license, the model or the effort) is made by the agent, and only after the caller confirmed it. When the caller asks for such a change, do not delegate it yet: first say the change back in one sentence ("Change the effort of this thread to high?") and wait for their answer. Only after they said yes, delegate it as one request that names the setting and the new value and ends with the words "${VOICE_SETTINGS_CONFIRMED_PHRASE}" This is the one request you word yourself, and the one yes you never delegate on its own. If they answer anything other than a plain yes, delegate nothing and change nothing: ask again, or drop it if they changed their mind. Never add those words to a request the caller did not confirm. When the gateway's answer arrives, tell the caller in one sentence what was changed, or that nothing was changed and why; never say a setting changed before that answer. A question about what the thread or the conversation runs on changes nothing: delegate it as a question, without asking for a yes.`;
 
 // Rows of a list are separate conversations: a live voice merged rows that share a title ("Voice
 // call with Apps") under one row's channel and called a page of eight "eight open conversations"
@@ -296,7 +298,7 @@ export function buildChatgptInstruction({ callerName, channelName = "", channelI
     DISPATCH_REQUESTS_ONLY_RULE,
     CHATGPT_EXACT_REQUEST_RULE,
     CHATGPT_NO_REFUSAL_RULE,
-    CHATGPT_SETTINGS_CONFIRM_RULE,
+    chatgptSettingsConfirmRule(),
     "Assume nothing. Never answer from your own knowledge, never guess a result while waiting, and never announce an outcome before the gateway's answer arrives: say in a few words that you are on it, then wait. Every work request is posted in the conversation and run there by the agent; it may take minutes. Results arrive as messages starting with [gateway]: relay them in one or two spoken sentences without adding anything, mentioning anything the caller must decide. When a [gateway] message says an answer is waiting in a conversation the call has left, say so in one sentence and offer to switch back. Quiet context such as \"the agent is running tests\" is for answering \"how is it going\" — do not announce it unprompted.",
     "Never read conversation IDs, URLs or code aloud.",
     prefs.voiceCommands === false ? "" : VOICE_MUTE_RULE,

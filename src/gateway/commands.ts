@@ -28,6 +28,7 @@ import { sessionSelection } from "./session-selection.ts";
 import type { SessionFollowed } from "./settings/types.ts";
 import { conversationConnectionsLine } from "./connection-availability.ts";
 import { runCompactCommand, runLoopCommand, runTasksCommand, type LoopRow } from "./session-work-commands.ts";
+import { harnessListText, harnessesSupporting } from "./settings/runtime.ts";
 import { settingCommands } from "./settings/setting-commands.ts";
 
 export type CommandIntake = "slack-pipeline" | "platform-ingest";
@@ -346,6 +347,14 @@ const context = defineCommand({
 // Not a control: on a harness that compacts natively the text IS the turn. Only the refusal on
 // the others is answered here. Slack hands the harness whatever follows the name; the shared
 // ingest treats `/compact` with a tail as an ordinary message.
+// Slack's help line names the harnesses by their adapters' `supports.compact`, read when /help
+// is: a license-only harness appears once a license of it exists.
+function compactHelpLine(): string {
+  const compacts = harnessesSupporting("compact");
+  const others = harnessesSupporting("compact", false);
+  const where = [harnessListText(compacts), others.length ? `${harnessListText(others)} → use \`/clear\`` : ""].filter(Boolean).join("; ");
+  return `• \`/compact\` — compact this thread's history on harnesses that support it${where ? ` (${where})` : ""}`;
+}
 const compact = defineCommand({
   name: "compact",
   summary: "Compact this session's history on a harness that supports it.",
@@ -354,7 +363,7 @@ const compact = defineCommand({
   intakes: BOTH,
   accepts: { "platform-ingest": bare },
   help: {
-    "slack-pipeline": "• `/compact` — compact this thread's history on engines that support it (Claude Code, including Qwen; Codex → use `/clear`)",
+    get "slack-pipeline"() { return compactHelpLine(); },
     "platform-ingest": "/compact",
   },
   parse: noArguments,

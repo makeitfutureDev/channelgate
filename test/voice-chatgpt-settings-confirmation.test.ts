@@ -22,7 +22,9 @@ const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await 
 const { createRunQueue } = await load("../src/slack/util.js");
 const { indexSlackThread } = await load("../src/gateway/slack-threads.js");
 const { resetTransports } = await load("../src/platforms/live.js");
-const { createCallManager, buildSystemInstruction, buildChatgptInstruction, TOOL_DECLARATIONS, CHATGPT_SETTINGS_CONFIRM_RULE, CHATGPT_EXACT_REQUEST_RULE } = await load("../src/gateway/voice/calls.js");
+const { createCallManager, buildSystemInstruction, buildChatgptInstruction, TOOL_DECLARATIONS, chatgptSettingsConfirmRule, CHATGPT_EXACT_REQUEST_RULE } = await load("../src/gateway/voice/calls.js");
+// The rule names the harnesses the gateway offers when it is read (here: Claude Code and Codex).
+const CHATGPT_SETTINGS_CONFIRM_RULE = chatgptSettingsConfirmRule();
 const { VOICE_SETTINGS_CONFIRMED_PHRASE, VOICE_TASK_SETTINGS_RULE, buildVoiceTaskText } = await import("../src/gateway/voice/voice-task.ts");
 const { VOICE_SETTINGS_RULE } = await import("../src/gateway/voice/settings-tools.ts");
 const { buildChatgptSession } = await import("../src/gateway/voice/chatgpt-live.ts");

@@ -11780,5 +11780,1654 @@
     ]
    }
   ]
+ },
+ "teams-general-three-harnesses": {
+  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+  "type": "AdaptiveCard",
+  "version": "1.4",
+  "body": [
+   {
+    "type": "TextBlock",
+    "text": "Channel settings",
+    "wrap": true,
+    "weight": "Bolder",
+    "separator": true
+   },
+   {
+    "type": "TextBlock",
+    "text": "Settings for golden 3. Changes apply to the next turn.",
+    "wrap": true
+   },
+   {
+    "type": "ColumnSet",
+    "horizontalAlignment": "Center",
+    "columns": [
+     {
+      "type": "Column",
+      "width": "auto",
+      "spacing": "Small",
+      "items": [
+       {
+        "type": "ActionSet",
+        "actions": [
+         {
+          "type": "Action.Execute",
+          "title": "• General",
+          "verb": "settings.page",
+          "data": {
+           "page": "general",
+           "cgAction": "settings.page",
+           "stateId": "state-golden"
+          },
+          "associatedInputs": "none",
+          "fallback": {
+           "type": "Action.Submit",
+           "title": "• General",
+           "data": {
+            "page": "general",
+            "cgAction": "settings.page",
+            "stateId": "state-golden"
+           },
+           "associatedInputs": "none"
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "Column",
+      "width": "auto",
+      "spacing": "Small",
+      "items": [
+       {
+        "type": "ActionSet",
+        "actions": [
+         {
+          "type": "Action.Execute",
+          "title": "Variables",
+          "verb": "settings.page",
+          "data": {
+           "page": "secrets",
+           "cgAction": "settings.page",
+           "stateId": "state-golden"
+          },
+          "associatedInputs": "none",
+          "fallback": {
+           "type": "Action.Submit",
+           "title": "Variables",
+           "data": {
+            "page": "secrets",
+            "cgAction": "settings.page",
+            "stateId": "state-golden"
+           },
+           "associatedInputs": "none"
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "Column",
+      "width": "auto",
+      "spacing": "Small",
+      "items": [
+       {
+        "type": "ActionSet",
+        "actions": [
+         {
+          "type": "Action.Execute",
+          "title": "MCPs",
+          "verb": "settings.page",
+          "data": {
+           "page": "mcp",
+           "cgAction": "settings.page",
+           "stateId": "state-golden"
+          },
+          "associatedInputs": "none",
+          "fallback": {
+           "type": "Action.Submit",
+           "title": "MCPs",
+           "data": {
+            "page": "mcp",
+            "cgAction": "settings.page",
+            "stateId": "state-golden"
+           },
+           "associatedInputs": "none"
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "Column",
+      "width": "auto",
+      "spacing": "Small",
+      "items": [
+       {
+        "type": "ActionSet",
+        "actions": [
+         {
+          "type": "Action.Execute",
+          "title": "Skills",
+          "verb": "settings.page",
+          "data": {
+           "page": "skills",
+           "cgAction": "settings.page",
+           "stateId": "state-golden"
+          },
+          "associatedInputs": "none",
+          "fallback": {
+           "type": "Action.Submit",
+           "title": "Skills",
+           "data": {
+            "page": "skills",
+            "cgAction": "settings.page",
+            "stateId": "state-golden"
+           },
+           "associatedInputs": "none"
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "Column",
+      "width": "auto",
+      "spacing": "Small",
+      "items": [
+       {
+        "type": "ActionSet",
+        "actions": [
+         {
+          "type": "Action.Execute",
+          "title": "Automations",
+          "verb": "settings.page",
+          "data": {
+           "page": "automations",
+           "cgAction": "settings.page",
+           "stateId": "state-golden"
+          },
+          "associatedInputs": "none",
+          "fallback": {
+           "type": "Action.Submit",
+           "title": "Automations",
+           "data": {
+            "page": "automations",
+            "cgAction": "settings.page",
+            "stateId": "state-golden"
+           },
+           "associatedInputs": "none"
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "Column",
+      "width": "auto",
+      "spacing": "Small",
+      "items": [
+       {
+        "type": "ActionSet",
+        "actions": [
+         {
+          "type": "Action.Execute",
+          "title": "Resume",
+          "verb": "settings.page",
+          "data": {
+           "page": "resume",
+           "cgAction": "settings.page",
+           "stateId": "state-golden"
+          },
+          "associatedInputs": "none",
+          "fallback": {
+           "type": "Action.Submit",
+           "title": "Resume",
+           "data": {
+            "page": "resume",
+            "cgAction": "settings.page",
+            "stateId": "state-golden"
+           },
+           "associatedInputs": "none"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "TextBlock",
+    "text": "Models are shown only for the selected harness, efforts only for the selected model. After changing Harness or Model, use Load models, then choose model and effort and Apply for that scope. Channel defaults affect new sessions; thread overrides apply to this session.",
+    "wrap": true
+   },
+   {
+    "type": "TextBlock",
+    "text": "Channel defaults",
+    "wrap": true,
+    "weight": "Bolder",
+    "separator": true
+   },
+   {
+    "type": "Input.ChoiceSet",
+    "id": "channel_engine",
+    "label": "Harness",
+    "style": "compact",
+    "value": "claude",
+    "choices": [
+     {
+      "title": "Inherited default (Claude Code)",
+      "value": "__default__"
+     },
+     {
+      "title": "Claude Code",
+      "value": "claude"
+     },
+     {
+      "title": "Codex",
+      "value": "codex"
+     },
+     {
+      "title": "Antigravity",
+      "value": "agy"
+     }
+    ]
+   },
+   {
+    "type": "ActionSet",
+    "actions": [
+     {
+      "type": "Action.Execute",
+      "title": "Load models",
+      "verb": "settings.runtime.models",
+      "data": {
+       "scope": "channel",
+       "cgAction": "settings.runtime.models",
+       "stateId": "state-golden"
+      },
+      "associatedInputs": "auto",
+      "fallback": {
+       "type": "Action.Submit",
+       "title": "Load models",
+       "data": {
+        "scope": "channel",
+        "cgAction": "settings.runtime.models",
+        "stateId": "state-golden"
+       },
+       "associatedInputs": "auto"
+      }
+     }
+    ]
+   },
+   {
+    "type": "Input.ChoiceSet",
+    "id": "channel_model",
+    "label": "Model",
+    "style": "compact",
+    "value": "__default__",
+    "choices": [
+     {
+      "title": "Default model for selected engine",
+      "value": "__default__"
+     },
+     {
+      "title": "Opus 5.5",
+      "value": "claude-opus-5-5"
+     },
+     {
+      "title": "Fable 5.2",
+      "value": "claude-fable-5-2"
+     },
+     {
+      "title": "Sonnet 5.5",
+      "value": "claude-sonnet-5-5"
+     },
+     {
+      "title": "Haiku 4.5",
+      "value": "claude-haiku-4-5"
+     }
+    ]
+   },
+   {
+    "type": "Input.ChoiceSet",
+    "id": "channel_effort",
+    "label": "Effort",
+    "style": "compact",
+    "value": "__default__",
+    "choices": [
+     {
+      "title": "Engine default",
+      "value": "__default__"
+     },
+     {
+      "title": "low",
+      "value": "low"
+     },
+     {
+      "title": "medium",
+      "value": "medium"
+     },
+     {
+      "title": "high",
+      "value": "high"
+     },
+     {
+      "title": "xhigh",
+      "value": "xhigh"
+     }
+    ]
+   },
+   {
+    "type": "ActionSet",
+    "actions": [
+     {
+      "type": "Action.Execute",
+      "title": "Apply to channel",
+      "verb": "settings.runtime.apply",
+      "data": {
+       "scope": "channel",
+       "cgAction": "settings.runtime.apply",
+       "stateId": "state-golden"
+      },
+      "associatedInputs": "auto",
+      "fallback": {
+       "type": "Action.Submit",
+       "title": "Apply to channel",
+       "data": {
+        "scope": "channel",
+        "cgAction": "settings.runtime.apply",
+        "stateId": "state-golden"
+       },
+       "associatedInputs": "auto"
+      }
+     }
+    ]
+   },
+   {
+    "type": "TextBlock",
+    "text": "Current session",
+    "wrap": true,
+    "weight": "Bolder",
+    "separator": true
+   },
+   {
+    "type": "Input.ChoiceSet",
+    "id": "thread_engine",
+    "label": "Harness",
+    "style": "compact",
+    "value": "__default__",
+    "choices": [
+     {
+      "title": "Follow channel (Claude Code)",
+      "value": "__default__"
+     },
+     {
+      "title": "Claude Code",
+      "value": "claude"
+     },
+     {
+      "title": "Codex",
+      "value": "codex"
+     },
+     {
+      "title": "Antigravity",
+      "value": "agy"
+     }
+    ]
+   },
+   {
+    "type": "ActionSet",
+    "actions": [
+     {
+      "type": "Action.Execute",
+      "title": "Load models",
+      "verb": "settings.runtime.models",
+      "data": {
+       "scope": "thread",
+       "cgAction": "settings.runtime.models",
+       "stateId": "state-golden"
+      },
+      "associatedInputs": "auto",
+      "fallback": {
+       "type": "Action.Submit",
+       "title": "Load models",
+       "data": {
+        "scope": "thread",
+        "cgAction": "settings.runtime.models",
+        "stateId": "state-golden"
+       },
+       "associatedInputs": "auto"
+      }
+     }
+    ]
+   },
+   {
+    "type": "Input.ChoiceSet",
+    "id": "thread_model",
+    "label": "Model",
+    "style": "compact",
+    "value": "__default__",
+    "choices": [
+     {
+      "title": "Follow compatible channel model / selected engine default",
+      "value": "__default__"
+     },
+     {
+      "title": "Opus 5.5",
+      "value": "claude-opus-5-5"
+     },
+     {
+      "title": "Fable 5.2",
+      "value": "claude-fable-5-2"
+     },
+     {
+      "title": "Sonnet 5.5",
+      "value": "claude-sonnet-5-5"
+     },
+     {
+      "title": "Haiku 4.5",
+      "value": "claude-haiku-4-5"
+     }
+    ]
+   },
+   {
+    "type": "Input.ChoiceSet",
+    "id": "thread_effort",
+    "label": "Effort",
+    "style": "compact",
+    "value": "__default__",
+    "choices": [
+     {
+      "title": "Follow compatible channel effort / engine default",
+      "value": "__default__"
+     },
+     {
+      "title": "low",
+      "value": "low"
+     },
+     {
+      "title": "medium",
+      "value": "medium"
+     },
+     {
+      "title": "high",
+      "value": "high"
+     },
+     {
+      "title": "xhigh",
+      "value": "xhigh"
+     }
+    ]
+   },
+   {
+    "type": "ActionSet",
+    "actions": [
+     {
+      "type": "Action.Execute",
+      "title": "Apply to thread",
+      "verb": "settings.runtime.apply",
+      "data": {
+       "scope": "thread",
+       "cgAction": "settings.runtime.apply",
+       "stateId": "state-golden"
+      },
+      "associatedInputs": "auto",
+      "fallback": {
+       "type": "Action.Submit",
+       "title": "Apply to thread",
+       "data": {
+        "scope": "thread",
+        "cgAction": "settings.runtime.apply",
+        "stateId": "state-golden"
+       },
+       "associatedInputs": "auto"
+      }
+     }
+    ]
+   },
+   {
+    "type": "ActionSet",
+    "actions": [
+     {
+      "type": "Action.Execute",
+      "title": "Follow channel default",
+      "verb": "settings.thread.reset",
+      "data": {
+       "cgAction": "settings.thread.reset",
+       "stateId": "state-golden"
+      },
+      "associatedInputs": "none",
+      "fallback": {
+       "type": "Action.Submit",
+       "title": "Follow channel default",
+       "data": {
+        "cgAction": "settings.thread.reset",
+        "stateId": "state-golden"
+       },
+       "associatedInputs": "none"
+      }
+     }
+    ]
+   },
+   {
+    "type": "TextBlock",
+    "text": "Access",
+    "wrap": true,
+    "weight": "Bolder",
+    "separator": true
+   },
+   {
+    "type": "TextBlock",
+    "text": "A setting you cannot change here shows its value and why. Admin tool permissions still require an admin author.",
+    "wrap": true
+   },
+   {
+    "type": "TextBlock",
+    "text": "Mode: Read-only — Only organization admins change a shared conversation's mode, Auto and Lean.",
+    "wrap": true
+   },
+   {
+    "type": "Input.ChoiceSet",
+    "id": "access_access",
+    "label": "Who can use it here",
+    "style": "compact",
+    "value": "approved",
+    "choices": [
+     {
+      "title": "Approved members",
+      "value": "approved"
+     },
+     {
+      "title": "Admins only",
+      "value": "admins"
+     },
+     {
+      "title": "Locked — named members only",
+      "value": "none"
+     }
+    ]
+   },
+   {
+    "type": "ActionSet",
+    "actions": [
+     {
+      "type": "Action.Execute",
+      "title": "Apply Who can use it here",
+      "verb": "settings.access",
+      "data": {
+       "field": "access",
+       "cgAction": "settings.access",
+       "stateId": "state-golden"
+      },
+      "associatedInputs": "auto",
+      "fallback": {
+       "type": "Action.Submit",
+       "title": "Apply Who can use it here",
+       "data": {
+        "field": "access",
+        "cgAction": "settings.access",
+        "stateId": "state-golden"
+       },
+       "associatedInputs": "auto"
+      }
+     }
+    ]
+   },
+   {
+    "type": "Input.ChoiceSet",
+    "id": "access_manageAccess",
+    "label": "Who can manage this channel",
+    "style": "compact",
+    "value": "members",
+    "choices": [
+     {
+      "title": "Org admins only",
+      "value": "admins"
+     },
+     {
+      "title": "Approved channel members",
+      "value": "members"
+     },
+     {
+      "title": "Named managers",
+      "value": "custom"
+     }
+    ]
+   },
+   {
+    "type": "ActionSet",
+    "actions": [
+     {
+      "type": "Action.Execute",
+      "title": "Apply Who can manage this channel",
+      "verb": "settings.access",
+      "data": {
+       "field": "manageAccess",
+       "cgAction": "settings.access",
+       "stateId": "state-golden"
+      },
+      "associatedInputs": "auto",
+      "fallback": {
+       "type": "Action.Submit",
+       "title": "Apply Who can manage this channel",
+       "data": {
+        "field": "manageAccess",
+        "cgAction": "settings.access",
+        "stateId": "state-golden"
+       },
+       "associatedInputs": "auto"
+      }
+     }
+    ]
+   },
+   {
+    "type": "TextBlock",
+    "text": "Auto: Off — Only organization admins change a shared conversation's mode, Auto and Lean.",
+    "wrap": true
+   },
+   {
+    "type": "TextBlock",
+    "text": "Lean: Off — Only organization admins can change that.",
+    "wrap": true
+   },
+   {
+    "type": "TextBlock",
+    "text": "Allow network: Off — Only organization admins can change that.",
+    "wrap": true
+   },
+   {
+    "type": "Input.ChoiceSet",
+    "id": "access_skillRuntimeSwap",
+    "label": "Skill model swap — a skill’s preferred engine/model may take over the turn",
+    "style": "compact",
+    "value": "off",
+    "choices": [
+     {
+      "title": "On",
+      "value": "on"
+     },
+     {
+      "title": "Off",
+      "value": "off"
+     }
+    ]
+   },
+   {
+    "type": "ActionSet",
+    "actions": [
+     {
+      "type": "Action.Execute",
+      "title": "Apply Skill model swap",
+      "verb": "settings.access",
+      "data": {
+       "field": "skillRuntimeSwap",
+       "cgAction": "settings.access",
+       "stateId": "state-golden"
+      },
+      "associatedInputs": "auto",
+      "fallback": {
+       "type": "Action.Submit",
+       "title": "Apply Skill model swap",
+       "data": {
+        "field": "skillRuntimeSwap",
+        "cgAction": "settings.access",
+        "stateId": "state-golden"
+       },
+       "associatedInputs": "auto"
+      }
+     }
+    ]
+   },
+   {
+    "type": "TextBlock",
+    "text": "Approved harnesses (Enterprise): All harnesses — Only organization admins can change that.",
+    "wrap": true
+   },
+   {
+    "type": "TextBlock",
+    "text": "1 member(s) who are not approved ChannelGate users are not offered as named members. An organization admin approves users first.",
+    "wrap": true
+   },
+   {
+    "type": "Input.ChoiceSet",
+    "id": "access_allowedUsers",
+    "label": "Named members — approved users who can use it whatever the setting above",
+    "isMultiSelect": true,
+    "style": "compact",
+    "value": false,
+    "choices": [
+     {
+      "title": "Viewer",
+      "value": "29:golden-3"
+     }
+    ]
+   },
+   {
+    "type": "ActionSet",
+    "actions": [
+     {
+      "type": "Action.Execute",
+      "title": "Apply Named members — approved users who can use it whatever the setting above",
+      "verb": "settings.access",
+      "data": {
+       "field": "allowedUsers",
+       "cgAction": "settings.access",
+       "stateId": "state-golden"
+      },
+      "associatedInputs": "auto",
+      "fallback": {
+       "type": "Action.Submit",
+       "title": "Apply Named members — approved users who can use it whatever the setting above",
+       "data": {
+        "field": "allowedUsers",
+        "cgAction": "settings.access",
+        "stateId": "state-golden"
+       },
+       "associatedInputs": "auto"
+      }
+     }
+    ]
+   },
+   {
+    "type": "Input.ChoiceSet",
+    "id": "access_managers",
+    "label": "Named managers",
+    "isMultiSelect": true,
+    "style": "compact",
+    "value": false,
+    "choices": [
+     {
+      "title": "Viewer",
+      "value": "29:golden-3"
+     },
+     {
+      "title": "Other",
+      "value": "29:golden-3-other"
+     }
+    ]
+   },
+   {
+    "type": "ActionSet",
+    "actions": [
+     {
+      "type": "Action.Execute",
+      "title": "Apply Named managers",
+      "verb": "settings.access",
+      "data": {
+       "field": "managers",
+       "cgAction": "settings.access",
+       "stateId": "state-golden"
+      },
+      "associatedInputs": "auto",
+      "fallback": {
+       "type": "Action.Submit",
+       "title": "Apply Named managers",
+       "data": {
+        "field": "managers",
+        "cgAction": "settings.access",
+        "stateId": "state-golden"
+       },
+       "associatedInputs": "auto"
+      }
+     }
+    ]
+   },
+   {
+    "type": "TextBlock",
+    "text": "Workspace",
+    "wrap": true,
+    "weight": "Bolder",
+    "separator": true
+   },
+   {
+    "type": "TextBlock",
+    "text": "Work folder: Not set — Only organization admins can change that.",
+    "wrap": true
+   },
+   {
+    "type": "TextBlock",
+    "text": "Default gateway folder (~/ChannelGate/teams/golden-3)",
+    "wrap": true
+   },
+   {
+    "type": "TextBlock",
+    "text": "Additional folders: Not set — Only organization admins can change that.",
+    "wrap": true
+   },
+   {
+    "type": "TextBlock",
+    "text": "Google Drive folder: Not set — Only organization admins can change that.",
+    "wrap": true
+   },
+   {
+    "type": "TextBlock",
+    "text": "⚠️ Not syncing yet — the global switch is OFF and no service-account key is configured (an admin sets these in Settings → Google Drive sync).",
+    "wrap": true
+   },
+   {
+    "type": "TextBlock",
+    "text": "Agent directory",
+    "wrap": true,
+    "weight": "Bolder",
+    "separator": true
+   },
+   {
+    "type": "Input.Text",
+    "id": "config_agentDescription",
+    "label": "Agent description",
+    "value": "",
+    "maxLength": 8000
+   },
+   {
+    "type": "ActionSet",
+    "actions": [
+     {
+      "type": "Action.Execute",
+      "title": "Apply Agent description",
+      "verb": "settings.config",
+      "data": {
+       "field": "agentDescription",
+       "cgAction": "settings.config",
+       "stateId": "state-golden"
+      },
+      "associatedInputs": "auto",
+      "fallback": {
+       "type": "Action.Submit",
+       "title": "Apply Agent description",
+       "data": {
+        "field": "agentDescription",
+        "cgAction": "settings.config",
+        "stateId": "state-golden"
+       },
+       "associatedInputs": "auto"
+      }
+     }
+    ]
+   },
+   {
+    "type": "Input.Text",
+    "id": "config_agentExamples",
+    "label": "Agent examples (one per line)",
+    "value": "",
+    "maxLength": 8000,
+    "isMultiline": true
+   },
+   {
+    "type": "ActionSet",
+    "actions": [
+     {
+      "type": "Action.Execute",
+      "title": "Apply Agent examples",
+      "verb": "settings.config",
+      "data": {
+       "field": "agentExamples",
+       "cgAction": "settings.config",
+       "stateId": "state-golden"
+      },
+      "associatedInputs": "auto",
+      "fallback": {
+       "type": "Action.Submit",
+       "title": "Apply Agent examples",
+       "data": {
+        "field": "agentExamples",
+        "cgAction": "settings.config",
+        "stateId": "state-golden"
+       },
+       "associatedInputs": "auto"
+      }
+     }
+    ]
+   },
+   {
+    "type": "Input.ChoiceSet",
+    "id": "config_agentHidden",
+    "label": "Hidden from the agent directory",
+    "style": "compact",
+    "value": "off",
+    "choices": [
+     {
+      "title": "On",
+      "value": "on"
+     },
+     {
+      "title": "Off",
+      "value": "off"
+     }
+    ]
+   },
+   {
+    "type": "ActionSet",
+    "actions": [
+     {
+      "type": "Action.Execute",
+      "title": "Apply Hidden from the agent directory",
+      "verb": "settings.config",
+      "data": {
+       "field": "agentHidden",
+       "cgAction": "settings.config",
+       "stateId": "state-golden"
+      },
+      "associatedInputs": "auto",
+      "fallback": {
+       "type": "Action.Submit",
+       "title": "Apply Hidden from the agent directory",
+       "data": {
+        "field": "agentHidden",
+        "cgAction": "settings.config",
+        "stateId": "state-golden"
+       },
+       "associatedInputs": "auto"
+      }
+     }
+    ]
+   },
+   {
+    "type": "TextBlock",
+    "text": "network off (advisory — not enforced for this container)",
+    "wrap": true
+   },
+   {
+    "type": "TextBlock",
+    "text": "VPN",
+    "wrap": true,
+    "weight": "Bolder",
+    "separator": true
+   },
+   {
+    "type": "TextBlock",
+    "text": "VPN is not configured. An administrator must import the profile and prepare the service first.",
+    "wrap": true
+   }
+  ],
+  "actions": []
+ },
+ "googlechat-agent-three-harnesses": {
+  "header": {
+   "title": "Channel settings"
+  },
+  "sections": [
+   {
+    "widgets": [
+     {
+      "textParagraph": {
+       "text": "Settings for golden 4. Changes apply to the next turn."
+      }
+     },
+     {
+      "textParagraph": {
+       "text": "These controls belong to the person who opened them. Other members can open their own /settings."
+      }
+     },
+     {
+      "selectionInput": {
+       "name": "settingsPage",
+       "label": "Section",
+       "type": "DROPDOWN",
+       "items": [
+        {
+         "text": "Agent",
+         "value": "agent",
+         "selected": true
+        },
+        {
+         "text": "Access",
+         "value": "access",
+         "selected": false
+        },
+        {
+         "text": "MCP",
+         "value": "mcp",
+         "selected": false
+        },
+        {
+         "text": "Variables",
+         "value": "variables",
+         "selected": false
+        },
+        {
+         "text": "Skills",
+         "value": "skills",
+         "selected": false
+        },
+        {
+         "text": "Schedules",
+         "value": "schedules",
+         "selected": false
+        },
+        {
+         "text": "Diagnostics",
+         "value": "diagnostics",
+         "selected": false
+        },
+        {
+         "text": "You",
+         "value": "you",
+         "selected": false
+        }
+       ],
+       "onChangeAction": {
+        "function": "settings.page",
+        "parameters": [
+         {
+          "key": "cgAction",
+          "value": "settings.page"
+         },
+         {
+          "key": "stateId",
+          "value": "state-golden"
+         }
+        ]
+       }
+      }
+     },
+     {
+      "textParagraph": {
+       "text": "Models are shown only for the selected harness, efforts only for the selected model. After changing Harness or Model, use Load models, then choose model and effort and Apply for that scope. Channel defaults affect new sessions; thread overrides apply to this session."
+      }
+     }
+    ]
+   },
+   {
+    "header": "Channel defaults",
+    "widgets": [
+     {
+      "selectionInput": {
+       "name": "channel_engine",
+       "label": "Harness",
+       "type": "DROPDOWN",
+       "items": [
+        {
+         "text": "Inherited default (Claude Code)",
+         "value": "__default__",
+         "selected": false
+        },
+        {
+         "text": "Claude Code",
+         "value": "claude",
+         "selected": true
+        },
+        {
+         "text": "Codex",
+         "value": "codex",
+         "selected": false
+        },
+        {
+         "text": "Antigravity",
+         "value": "agy",
+         "selected": false
+        }
+       ]
+      }
+     },
+     {
+      "buttonList": {
+       "buttons": [
+        {
+         "text": "Load models",
+         "onClick": {
+          "action": {
+           "function": "settings.runtime.models",
+           "parameters": [
+            {
+             "key": "cgAction",
+             "value": "settings.runtime.models"
+            },
+            {
+             "key": "stateId",
+             "value": "state-golden"
+            },
+            {
+             "key": "scope",
+             "value": "\"channel\""
+            }
+           ]
+          }
+         }
+        }
+       ]
+      }
+     },
+     {
+      "selectionInput": {
+       "name": "channel_model",
+       "label": "Model",
+       "type": "DROPDOWN",
+       "items": [
+        {
+         "text": "Default model for selected engine",
+         "value": "__default__",
+         "selected": true
+        },
+        {
+         "text": "Opus 5.5",
+         "value": "claude-opus-5-5",
+         "selected": false
+        },
+        {
+         "text": "Fable 5.2",
+         "value": "claude-fable-5-2",
+         "selected": false
+        },
+        {
+         "text": "Sonnet 5.5",
+         "value": "claude-sonnet-5-5",
+         "selected": false
+        },
+        {
+         "text": "Haiku 4.5",
+         "value": "claude-haiku-4-5",
+         "selected": false
+        }
+       ]
+      }
+     },
+     {
+      "selectionInput": {
+       "name": "channel_effort",
+       "label": "Effort",
+       "type": "DROPDOWN",
+       "items": [
+        {
+         "text": "Engine default",
+         "value": "__default__",
+         "selected": true
+        },
+        {
+         "text": "low",
+         "value": "low",
+         "selected": false
+        },
+        {
+         "text": "medium",
+         "value": "medium",
+         "selected": false
+        },
+        {
+         "text": "high",
+         "value": "high",
+         "selected": false
+        },
+        {
+         "text": "xhigh",
+         "value": "xhigh",
+         "selected": false
+        }
+       ]
+      }
+     },
+     {
+      "buttonList": {
+       "buttons": [
+        {
+         "text": "Apply to channel",
+         "onClick": {
+          "action": {
+           "function": "settings.runtime.apply",
+           "parameters": [
+            {
+             "key": "cgAction",
+             "value": "settings.runtime.apply"
+            },
+            {
+             "key": "stateId",
+             "value": "state-golden"
+            },
+            {
+             "key": "scope",
+             "value": "\"channel\""
+            }
+           ]
+          }
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "header": "Current session",
+    "widgets": [
+     {
+      "selectionInput": {
+       "name": "thread_engine",
+       "label": "Harness",
+       "type": "DROPDOWN",
+       "items": [
+        {
+         "text": "Follow channel (Claude Code)",
+         "value": "__default__",
+         "selected": true
+        },
+        {
+         "text": "Claude Code",
+         "value": "claude",
+         "selected": false
+        },
+        {
+         "text": "Codex",
+         "value": "codex",
+         "selected": false
+        },
+        {
+         "text": "Antigravity",
+         "value": "agy",
+         "selected": false
+        }
+       ]
+      }
+     },
+     {
+      "buttonList": {
+       "buttons": [
+        {
+         "text": "Load models",
+         "onClick": {
+          "action": {
+           "function": "settings.runtime.models",
+           "parameters": [
+            {
+             "key": "cgAction",
+             "value": "settings.runtime.models"
+            },
+            {
+             "key": "stateId",
+             "value": "state-golden"
+            },
+            {
+             "key": "scope",
+             "value": "\"thread\""
+            }
+           ]
+          }
+         }
+        }
+       ]
+      }
+     },
+     {
+      "selectionInput": {
+       "name": "thread_model",
+       "label": "Model",
+       "type": "DROPDOWN",
+       "items": [
+        {
+         "text": "Follow compatible channel model / selected engine default",
+         "value": "__default__",
+         "selected": true
+        },
+        {
+         "text": "Opus 5.5",
+         "value": "claude-opus-5-5",
+         "selected": false
+        },
+        {
+         "text": "Fable 5.2",
+         "value": "claude-fable-5-2",
+         "selected": false
+        },
+        {
+         "text": "Sonnet 5.5",
+         "value": "claude-sonnet-5-5",
+         "selected": false
+        },
+        {
+         "text": "Haiku 4.5",
+         "value": "claude-haiku-4-5",
+         "selected": false
+        }
+       ]
+      }
+     },
+     {
+      "selectionInput": {
+       "name": "thread_effort",
+       "label": "Effort",
+       "type": "DROPDOWN",
+       "items": [
+        {
+         "text": "Follow compatible channel effort / engine default",
+         "value": "__default__",
+         "selected": true
+        },
+        {
+         "text": "low",
+         "value": "low",
+         "selected": false
+        },
+        {
+         "text": "medium",
+         "value": "medium",
+         "selected": false
+        },
+        {
+         "text": "high",
+         "value": "high",
+         "selected": false
+        },
+        {
+         "text": "xhigh",
+         "value": "xhigh",
+         "selected": false
+        }
+       ]
+      }
+     },
+     {
+      "buttonList": {
+       "buttons": [
+        {
+         "text": "Apply to thread",
+         "onClick": {
+          "action": {
+           "function": "settings.runtime.apply",
+           "parameters": [
+            {
+             "key": "cgAction",
+             "value": "settings.runtime.apply"
+            },
+            {
+             "key": "stateId",
+             "value": "state-golden"
+            },
+            {
+             "key": "scope",
+             "value": "\"thread\""
+            }
+           ]
+          }
+         }
+        }
+       ]
+      }
+     },
+     {
+      "buttonList": {
+       "buttons": [
+        {
+         "text": "Follow channel default",
+         "onClick": {
+          "action": {
+           "function": "settings.thread.reset",
+           "parameters": [
+            {
+             "key": "cgAction",
+             "value": "settings.thread.reset"
+            },
+            {
+             "key": "stateId",
+             "value": "state-golden"
+            },
+            {
+             "key": "cgInputs",
+             "value": "\"none\""
+            }
+           ]
+          }
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "header": "Mode",
+    "widgets": [
+     {
+      "textParagraph": {
+       "text": "A setting you cannot change here shows its value and why. Admin tool permissions still require an admin author."
+      }
+     },
+     {
+      "textParagraph": {
+       "text": "Mode: Read-only — Only organization admins change a shared conversation&#39;s mode, Auto and Lean."
+      }
+     },
+     {
+      "textParagraph": {
+       "text": "Auto: Off — Only organization admins change a shared conversation&#39;s mode, Auto and Lean."
+      }
+     },
+     {
+      "textParagraph": {
+       "text": "Lean: Off — Only organization admins can change that."
+      }
+     },
+     {
+      "textParagraph": {
+       "text": "Allow network: Off — Only organization admins can change that."
+      }
+     },
+     {
+      "selectionInput": {
+       "name": "access_skillRuntimeSwap",
+       "label": "Skill model swap — a skill’s preferred engine/model may take over the turn",
+       "type": "DROPDOWN",
+       "items": [
+        {
+         "text": "On",
+         "value": "on",
+         "selected": false
+        },
+        {
+         "text": "Off",
+         "value": "off",
+         "selected": true
+        }
+       ]
+      }
+     },
+     {
+      "buttonList": {
+       "buttons": [
+        {
+         "text": "Apply Skill model swap",
+         "onClick": {
+          "action": {
+           "function": "settings.access",
+           "parameters": [
+            {
+             "key": "cgAction",
+             "value": "settings.access"
+            },
+            {
+             "key": "stateId",
+             "value": "state-golden"
+            },
+            {
+             "key": "field",
+             "value": "\"skillRuntimeSwap\""
+            }
+           ]
+          }
+         }
+        }
+       ]
+      }
+     },
+     {
+      "textParagraph": {
+       "text": "Approved harnesses (Enterprise): All harnesses — Only organization admins can change that."
+      }
+     }
+    ]
+   },
+   {
+    "header": "Workspace",
+    "widgets": [
+     {
+      "textParagraph": {
+       "text": "Work folder: Not set — Only organization admins can change that."
+      }
+     },
+     {
+      "textParagraph": {
+       "text": "Default gateway folder (~/ChannelGate/google-chat/golden-4)"
+      }
+     },
+     {
+      "textParagraph": {
+       "text": "Additional folders: Not set — Only organization admins can change that."
+      }
+     },
+     {
+      "textParagraph": {
+       "text": "Google Drive folder: Not set — Only organization admins can change that."
+      }
+     },
+     {
+      "textParagraph": {
+       "text": "⚠️ Not syncing yet — the global switch is OFF and no service-account key is configured (an admin sets these in Settings → Google Drive sync)."
+      }
+     }
+    ]
+   },
+   {
+    "header": "Agent directory",
+    "widgets": [
+     {
+      "textInput": {
+       "name": "config_agentDescription",
+       "label": "Agent description",
+       "value": "",
+       "type": "SINGLE_LINE"
+      }
+     },
+     {
+      "buttonList": {
+       "buttons": [
+        {
+         "text": "Apply Agent description",
+         "onClick": {
+          "action": {
+           "function": "settings.config",
+           "parameters": [
+            {
+             "key": "cgAction",
+             "value": "settings.config"
+            },
+            {
+             "key": "stateId",
+             "value": "state-golden"
+            },
+            {
+             "key": "field",
+             "value": "\"agentDescription\""
+            }
+           ]
+          }
+         }
+        }
+       ]
+      }
+     },
+     {
+      "textInput": {
+       "name": "config_agentExamples",
+       "label": "Agent examples (one per line)",
+       "value": "",
+       "type": "MULTIPLE_LINE"
+      }
+     },
+     {
+      "buttonList": {
+       "buttons": [
+        {
+         "text": "Apply Agent examples",
+         "onClick": {
+          "action": {
+           "function": "settings.config",
+           "parameters": [
+            {
+             "key": "cgAction",
+             "value": "settings.config"
+            },
+            {
+             "key": "stateId",
+             "value": "state-golden"
+            },
+            {
+             "key": "field",
+             "value": "\"agentExamples\""
+            }
+           ]
+          }
+         }
+        }
+       ]
+      }
+     },
+     {
+      "selectionInput": {
+       "name": "config_agentHidden",
+       "label": "Hidden from the agent directory",
+       "type": "DROPDOWN",
+       "items": [
+        {
+         "text": "On",
+         "value": "on",
+         "selected": false
+        },
+        {
+         "text": "Off",
+         "value": "off",
+         "selected": true
+        }
+       ]
+      }
+     },
+     {
+      "buttonList": {
+       "buttons": [
+        {
+         "text": "Apply Hidden from the agent directory",
+         "onClick": {
+          "action": {
+           "function": "settings.config",
+           "parameters": [
+            {
+             "key": "cgAction",
+             "value": "settings.config"
+            },
+            {
+             "key": "stateId",
+             "value": "state-golden"
+            },
+            {
+             "key": "field",
+             "value": "\"agentHidden\""
+            }
+           ]
+          }
+         }
+        }
+       ]
+      }
+     },
+     {
+      "textParagraph": {
+       "text": "network off (advisory — not enforced for this container)"
+      }
+     }
+    ]
+   },
+   {
+    "header": "VPN",
+    "widgets": [
+     {
+      "textParagraph": {
+       "text": "VPN is not configured. An administrator must import the profile and prepare the service first."
+      }
+     }
+    ]
+   }
+  ]
  }
 }

@@ -21,7 +21,7 @@ import { getChannelMeta } from "../../config/store.js";
 import { getDefaultModel, getEnabledEngines, getEngine } from "../../config/settings.js";
 import { harnessLabel, readLicensePool, storeLicensePool } from "../../engines/license-state.js";
 import { isValidModel } from "../../engines/model-shape.ts";
-import { effortBelongsToModel, effortsForModel, harnessOf, isEngineId, isLicenseListedModel, isOfferedHarness, modelBelongsToEngine, modelsForEngine, refreshEngineModels } from "../../engines/registry.js";
+import { effortBelongsToModel, effortsForModel, engineSupports, harnessOf, isEngineId, isLicenseListedModel, isOfferedHarness, modelBelongsToEngine, modelsForEngine, offeredHarnessIds, refreshEngineModels } from "../../engines/registry.js";
 import { assertEngineSelectable } from "../../engines/selection.js";
 import { readLicenseChoice } from "../../platforms/license-choice.js";
 import { conversationEngine, effectiveMeta } from "../effective-meta.js";
@@ -299,6 +299,26 @@ function listedUnder(ctx: ReadContext, draft: Record<string, SettingValue>): Met
   return rest;
 }
 
+// ── How a text names the harnesses ──────────────────────────────────────────────────────────────
+// A chat or agent-facing sentence that lists harnesses reads them here: the harnesses this gateway
+// offers (a license-only harness only once a license of it exists, registry.js isOfferedHarness),
+// by their declared labels, and — where the sentence is about a capability — split by the
+// harness adapter's own `supports` fact. Never a harness name written into the sentence.
+
+/** The harnesses this gateway offers anyone, in declaration order. */
+export const offeredHarnesses = (): string[] => (offeredHarnessIds as () => string[])();
+
+/** `ids` by their labels, as one phrase: "Claude Code", "Claude Code or Codex", "Claude Code, Codex or Antigravity". */
+export function harnessListText(ids: readonly string[], conjunction = "or"): string {
+  const labels = ids.map((id) => harnessName(id)).filter(Boolean);
+  return labels.length > 1 ? `${labels.slice(0, -1).join(", ")} ${conjunction} ${labels.at(-1)}` : labels[0] || "";
+}
+
+/** The offered harnesses whose adapter declares `capability` (or, with `has` false, does not). */
+export function harnessesSupporting(capability: string, has = true): string[] {
+  return offeredHarnesses().filter((id) => (engineSupports as (engine: string, capability: string) => boolean)(id, capability) === has);
+}
+
 const everyParticipant = (): AuthorityRule => "participant";
 const base = { group: "runtime", scopes: ["thread", "channel"], writer: "runtime", doors: RUNTIME_DOORS, authority: everyParticipant, readable: everyParticipant } as const;
 
@@ -306,7 +326,8 @@ const harness: SettingDefinition<string> = {
   ...base,
   key: RUNTIME_HARNESS,
   label: "Harness",
-  description: "The coding agent that answers: Claude Code or Codex.",
+  // Read when shown: a license-only harness is named once a license of it exists.
+  get description() { return `The coding agent that answers: ${harnessListText(offeredHarnesses())}.`; },
   kind: "choice",
   read: (ctx) => readRuntime(ctx, {
     thread: (session) => ({ value: harnessValue(session.rawEngine), effective: harnessOfEngine(session.engine), own: Boolean(session.rawEngine) }),
