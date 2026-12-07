@@ -678,15 +678,19 @@
   organization admin approved that exact content for the channel, on an admin-only durable card
   (kind `agy_workspace_config`); a changed file asks again. A link inside a guarded directory, or
   a dangling link that could point at something inside the container, can never be approved.
-- SSH sessions now prepare `agy` (Antigravity, Beta) like `claude` and `codex` when the channel may
-  use an Antigravity personal sign-in license: a private session home with the session's MCP
-  servers, no approval hook (Antigravity asks in the terminal), a copy of the license's sign-in
-  that goes back to the license when the developer's last session ends (later expiry, same sign-in
-  only), and the Google identity names of the channel's secrets dropped. A license that is not
-  signed in makes `agy` say so with `npm run agy-login -- <id>`; a channel that may use no
-  Antigravity license gets nothing. The editor attach gets no `agy` session. `cg-agy` no longer
-  hands the pinned binary's path to agy as an argument, and in a terminal runs agy in the
-  foreground so Ctrl+C reaches it (the channel image's files change; containers are recreated).
+- SSH sessions now prepare `agy` (Antigravity, Beta) like `claude` and `codex` when the
+  conversation is set to an Antigravity personal sign-in license (its selected license or pool,
+  or Approved harnesses that explicitly name the license or Antigravity; elsewhere `agy` says the
+  conversation does not use Antigravity, with no sign-in copy and no Google endpoints opened): a
+  private session home with the session's MCP servers, no approval hook (Antigravity asks in the
+  terminal), a copy of the license's sign-in that goes back to the license when the developer's
+  last session ends (later expiry, same sign-in only), and the Google identity names of the
+  channel's secrets dropped. A license that is not signed in makes `agy` say so with
+  `npm run agy-login -- <id>`. At boot the gateway removes every Antigravity run home a previous
+  daemon left (a turn's or an SSH session's), whatever its age. The editor attach gets no `agy`
+  session. `cg-agy` no longer hands the pinned binary's path to agy as an argument, and in a
+  terminal runs agy in the foreground so Ctrl+C reaches it (the channel image's files change;
+  containers are recreated).
 - Antigravity licenses can now be added with a personal Google sign-in (Beta), signed in by an
   admin from the gateway server's terminal: add a "Google sign-in (personal)" license under
   Settings → Licenses (only a name is asked), then, as the service user in the gateway's checkout,

@@ -11,12 +11,13 @@ import { existsSync, lstatSync, mkdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { acquireKeyedLock } from "../../util/keyed-lock.js";
-import { containerLabels, containerName, installFilterArgs, isOurContainer, labelArgs, LABEL_CHANNEL, LABEL_FINGERPRINT, LABEL_IMAGE, LABEL_INSTALL, LABEL_MOUNTS, LABEL_PLATFORM, runtimeArtifactDir } from "./names.js";
+import { containerLabels, containerName, installFilterArgs, isOurContainer, labelArgs, LABEL_CHANNEL, LABEL_FINGERPRINT, LABEL_IMAGE, LABEL_INSTALL, LABEL_MOUNTS, LABEL_PLATFORM, runtimeArtifactDir, runtimeArtifactRoots } from "./names.js";
 import { buildHistorySeedArgs, historyMounts, historySeedMarker } from "./history.js";
 import { CODEX_CONTAINER_AUTH_FILE, containerEnvDefaults, settleCredentialModes } from "./credentials.js";
 import { CONTAINER_AGENT_SSH_DIR, CONTAINER_EGRESS_CA, CONTAINER_EGRESS_DIR, CONTAINER_SOCKET_DIR } from "./image-paths.js";
 import { ensureEgressFor, releaseEgressFor } from "./egress-hook.js";
 import { sweepStaleRunCredentialFiles } from "./stale-run-files.js";
+import { removeLeftoverAgyRunHomes } from "../../gateway/agy-run-home.ts";
 import { extraFolderMounts } from "../../gateway/extra-folders.js";
 import { agentSshDir, ensureAgentSshIdentity } from "../../config/agent-ssh.js";
 import { describePidsUse, pidsPressure, readPidsCounters } from "./pids-pressure.js";
@@ -920,7 +921,13 @@ export function createContainerLifecycle({
   // Boot reconcile: every engine process inside a RUNNING container belonged to the previous
   // daemon, which can no longer read their stdout — restart recovery replays those turns. Sweep the
   // foreground and warm groups only; a detached background job is meant to survive a restart.
-  async function bootReconcile(settings, { sweepKinds = ["run", "warm"] } = {}) {
+  async function bootReconcile(settings, { sweepKinds = ["run", "warm"], artifactRoots = runtimeArtifactRoots() } = {}) {
+    // First, and host-side over BOTH artifact roots (channels whose container is not running
+    // included): every Antigravity run home the previous daemon left — a turn's or an SSH
+    // session's, holding a real sign-in copy — goes, whatever its age, before any turn or SSH
+    // session of this daemon can start (agy-run-home.ts removeLeftoverAgyRunHomes).
+    const agyHomes = removeLeftoverAgyRunHomes(artifactRoots, { log });
+    if (agyHomes.removed) log(`[container] boot reconcile: removed ${agyHomes.removed} Antigravity run home(s) left by the previous daemon`);
     const caps = await cli.probe(settings, { image: settings?.image });
     if (!caps.ok) return { ok: false, reason: caps.reason, running: [], swept: [], dead: [] };
     const containers = await listOurContainers(caps);

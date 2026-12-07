@@ -3,14 +3,24 @@
 ## Antigravity in SSH sessions (0.7.3, 2026-12-07)
 
 An interactive SSH session into a channel container now prepares `agy` (Antigravity, Beta) the way
-it prepares `claude` and `codex`, when the channel may use an Antigravity personal Google sign-in
-license (`agy-login`; the only Antigravity kind in this release).
+it prepares `claude` and `codex`, when the conversation is SET to an Antigravity personal Google
+sign-in license (`agy-login`; the only Antigravity kind in this release). A session copies the
+license's real sign-in into the container and opens Google's endpoints for the channel, so a
+license that is merely usable there is not enough.
 
-- Which license: the one the channel is set to (its own engine, else the gateway default) when it
-  is a usable Antigravity sign-in license; otherwise the first usable one that is signed in, else
-  the first usable one. "Usable" is the same rule as for Codex (`selectableLicenses`: added,
-  switched on, admitted by the channel's Approved harnesses, available in the conversation). With
-  none, nothing of Antigravity is prepared and no `agy` wrapper is written.
+- Set to Antigravity means: the conversation's own selection — its engine and its license pool, or,
+  with no engine of its own, the gateway default's engine and pool — names an Antigravity sign-in
+  license (a pool of "any" names every one); or its Approved harnesses EXPLICITLY name such a
+  license or the Antigravity harness entry (`harness:<id>`). An unset Approved harnesses list
+  approves nothing in particular. Only usable licenses count (`selectableLicenses`: added, switched
+  on, admitted by the Approved harnesses, available in the conversation).
+- Which license: the one the conversation is set to when it is one of those; otherwise the first
+  signed-in one, else the first one.
+- Any other conversation (a Claude or Codex channel with no harness lock included) gets only an
+  `agy` wrapper and `agy-login.sh` that refuse: "agy: This conversation does not use Antigravity;
+  an admin can select an Antigravity license for it in the conversation's settings." No session
+  home, no sign-in copy, no Google endpoints. A gateway with no Antigravity sign-in license at all
+  writes nothing of Antigravity.
 - Per developer and container: a private session home under the artifact dir (`agy/home-…`,
   `gateway/agy-run-home.ts`) whose `mcp_config.json` is the session's MCP payload, minted for the
   license, this developer and the `ssh` toolset (the capability in the secret bridge's 0600 bundle
@@ -31,6 +41,13 @@ license (`agy-login`; the only Antigravity kind in this release).
 - When the developer's last session in the container ends, a copy the CLI refreshed goes back to
   the license by the same rule as a turn's (same sign-in, later expiry, under the license's lock),
   then the session home is removed and the endpoints are closed.
+- A daemon restart ends every Antigravity attempt and every brokered SSH session, so at boot —
+  before any turn or SSH session can start — the container backend's reconcile removes every
+  Antigravity run home (`<artifact dir>/agy/home-*`) under both artifact roots (admin and project
+  lanes, every platform folder and channel, running container or not) whatever its age, a turn's and
+  an SSH session's alike (`removeLeftoverAgyRunHomes`). A copy left there is never written back to
+  the license. Nothing is followed through a link: an `agy` folder or `home-*` entry that is not a
+  real directory is skipped and logged.
 - `containers/bin/cg-agy`: a leading argument naming the pinned binary is the program, not an
   argument (the runner and the wrapper both pass it; it was handed to agy as an extra argument
   before), and with a terminal on stdin agy runs in the foreground so Ctrl+C and Ctrl+\ reach it.

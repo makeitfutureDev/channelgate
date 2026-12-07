@@ -1,15 +1,17 @@
-// An SSH session's `agy` (gateway/ssh-session.js): when the channel may use an Antigravity
-// personal sign-in license, the developer gets a private session HOME with the session's MCP
+// An SSH session's `agy` (gateway/ssh-session.js): when the conversation is SET to an Antigravity
+// personal sign-in license (its engine or pool, inherited or its own, or an explicit approval of
+// the license or the harness), the developer gets a private session HOME with the session's MCP
 // payload and NO approval hook, a copy of the license's sign-in file (copied back by the
 // newer-expiry rule and removed when their last session here ends) and an `agy` wrapper that starts
 // the pinned CLI in that home through containers/bin/cg-agy. A license that is not signed in gets a
-// wrapper that names the terminal command; a channel that may use no Antigravity license gets
-// nothing at all, and the Claude and Codex halves of a session are unchanged.
+// wrapper that names the terminal command; any other conversation gets only a wrapper that says it
+// does not use Antigravity (no copy, no Google endpoints), and the Claude and Codex halves of a
+// session are unchanged. At boot every home a dead daemon left is removed (removeLeftoverAgyRunHomes).
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ensureTestEnv, tempDir } from "./helpers.js";
 
@@ -23,6 +25,9 @@ const login: Loose = await import("../src/gateway/agy-login.ts");
 const { liveLicenseKindHosts }: Loose = await import("../src/gateway/egress/engine-hosts.js");
 const { harnessPolicyEntry }: Loose = await import("../src/gateway/channel-engines.js");
 const { verifyGatewayCapability }: Loose = await import("../src/gateway/mcp-capability.js");
+const { LICENSE_KINDS }: Loose = await import("../src/engines/license-state.js");
+const { runtimeArtifactDir, runtimeArtifactRoots }: Loose = await import("../src/runtimes/container/names.js");
+const { createAgyRunHome, releaseAgyRunHome, removeLeftoverAgyRunHomes }: Loose = await import("../src/gateway/agy-run-home.ts");
 
 test.after(() => rmSync(scratch, { recursive: true, force: true }));
 
@@ -38,8 +43,7 @@ const runtime = createFakeRuntime();
 const EGRESS_PLAN = { mode: "proxy", active: true, network: "none", rawNetwork: false, socketDir: "/gw/eg/agy", caBundle: "/gw/run/egress-ca.pem", caSpki: "c3BraQ==" };
 const user = { id: "U_AGY_DEV", admin: false, approved: true, name: "Dev" };
 
-function sessionTarget(slug: string, meta: Loose) {
-  const artifactDir = path.join(scratch, "artifacts", slug);
+function sessionTarget(slug: string, meta: Loose, artifactDir = path.join(scratch, "artifacts", slug)) {
   mkdirSync(artifactDir, { recursive: true });
   const base = runtime.backend.prepareTarget({ slug, platform: "slack", artifactDir, workDir: `/work/${slug}` });
   return {
@@ -207,64 +211,181 @@ test("a license that is not signed in: no home, and the wrapper refuses with the
   await session.releaseSshSession({ target: t, user, cliBin: "podman", lastForUser: true, lastInChannel: true, log: { log() {} } }, { runCommand: async () => {}, clearEditorToken: () => {} });
 });
 
-test("nothing of Antigravity is prepared when the approved harnesses leave it out or no license is usable", async () => {
+const prepareFor = async (slug: string, meta: Loose) => {
+  const t = sessionTarget(slug, meta);
+  const { execs, deps } = fakes();
+  const result = await session.prepareSshSession({ target: t, entry: { slug, channelId: `C_SAME` }, meta: t.meta, user, cliBin: "podman", log: { warn() {} } }, deps);
+  const dir = userDir(t);
+  const files = Object.fromEntries(filesUnder(dir).map((file) => [path.relative(dir, file), readFileSync(file, "utf8")]));
+  return { t, result, execs, files };
+};
+const releaseFor = (t: Loose) => session.releaseSshSession({ target: t, user, cliBin: "podman", lastForUser: true, lastInChannel: true, log: { log() {} } }, { runCommand: async () => {}, clearEditorToken: () => {} });
+const AGY_HARNESS: string = LICENSE_KINDS["agy-login"].harness;
+
+// A conversation that is not SET to Antigravity: the refusing wrapper only — no session home, no
+// sign-in copy, no Google endpoints, and `agy` says how an admin makes it use Antigravity.
+async function assertRefusedNotUsed(slug: string, meta: Loose) {
+  const { t, result, execs } = await prepareFor(slug, meta);
+  assert.equal(result.agy?.ready, false, slug);
+  assert.equal(result.agy.license, "", slug);
+  assert.equal(result.agy.reason, session.SSH_AGY_NOT_USED.slice(0, 160), slug);
+  assert.equal(agyWrapperExec(execs).length, 1, `${slug}: the wrapper is installed so it can say why`);
+  assert.deepEqual(homesUnder(t), [], `${slug}: no session home, so no sign-in copy`);
+  assert.deepEqual(liveLicenseKindHosts({ platform: "slack", slug: t.slug }), [], `${slug}: no Google endpoints held`);
+  const run = runAgy(t);
+  assert.equal(run.status, 1, slug);
+  assert.match(run.stderr, /^agy: This conversation does not use Antigravity; an admin can select an Antigravity license for it in the conversation's settings\.$/m, slug);
+  assert.doesNotMatch(run.stdout, /HOME=/, `${slug}: agy never started`);
+  await releaseFor(t);
+  return { t, result };
+}
+
+test("a conversation not set to Antigravity gets only the refusing agy: approved harnesses leaving it out, the license switched off", async () => {
   const id = addAgyLicense();
   signIn(id);
-  const cases: Array<[string, Loose]> = [
-    ["agy-ssh-excluded", { engine: "claude", approvedEngines: [harnessPolicyEntry("claude"), harnessPolicyEntry("codex")] }],
-  ];
-  for (const [slug, meta] of cases) {
-    const t = sessionTarget(slug, meta);
-    const { execs, deps } = fakes();
-    const result = await session.prepareSshSession({ target: t, entry: { slug, channelId: t.meta.channelId }, meta: t.meta, user, cliBin: "podman", log: { warn() {} } }, deps);
-    assert.equal(result.agy, null, slug);
-    assert.deepEqual(agyWrapperExec(execs), [], slug);
-    assert.equal(existsSync(path.join(userDir(t), "agy-login.sh")), false, slug);
-    assert.deepEqual(homesUnder(t), [], slug);
-  }
-  // The license switched off: no usable Antigravity license at all.
+  await assertRefusedNotUsed("agy-ssh-excluded", { engine: "claude", approvedEngines: [harnessPolicyEntry("claude"), harnessPolicyEntry("codex")] });
+  // Set to the license, but it is switched off: not a license the conversation may use.
   saveSettings({ engineEnabled: { claude: true, codex: true, [id]: false } });
-  const off = sessionTarget("agy-ssh-off", { engine: "claude" });
-  const { execs, deps } = fakes();
-  const result = await session.prepareSshSession({ target: off, entry: { slug: off.slug, channelId: off.meta.channelId }, meta: off.meta, user, cliBin: "podman", log: { warn() {} } }, deps);
-  assert.equal(result.agy, null);
-  assert.deepEqual(agyWrapperExec(execs), []);
-  assert.deepEqual(homesUnder(off), []);
+  await assertRefusedNotUsed("agy-ssh-off", { engine: id });
+  // A gateway with no Antigravity license at all: nothing is written.
+  saveSettings({ engineLicenses: [] });
+  const none = await prepareFor("agy-ssh-none", { engine: "claude" });
+  assert.equal(none.result.agy, null);
+  assert.deepEqual(agyWrapperExec(none.execs), []);
+  assert.equal(existsSync(path.join(userDir(none.t), "agy-login.sh")), false);
+  await releaseFor(none.t);
 });
 
-test("the Claude and Codex halves of a session are the same with or without Antigravity", async () => {
+test("which conversations are set to Antigravity: its engine, its pool, inherited, or an explicit approval — never an unset list", () => {
+  const a = addAgyLicense("First Google");
+  const b = store.createLicense({ kind: "agy-login", label: "Second Google" }).id as string;
+  saveSettings({ engineEnabled: { claude: true, codex: true, [a]: true, [b]: true } });
+  signIn(b);
+  const pick = (meta: Loose, gateway: Loose = {}) => session.sshAgyLicense(meta, { gatewayEngine: "claude", gatewayPool: "", ...gateway });
+  // Selected by the channel's engine (signed in or not: the license it is set to wins).
+  assert.equal(pick({ engine: a }), a);
+  // Selected through the pool: the engine is switched off, the pool names the other license.
+  saveSettings({ engineEnabled: { claude: true, codex: true, [a]: false, [b]: true } });
+  assert.equal(pick({ engine: a, licensePool: [b] }), b);
+  assert.equal(pick({ engine: a, licensePool: "any" }), b);
+  assert.equal(pick({ engine: a }), "", "a switched-off license alone sets nothing usable");
+  saveSettings({ engineEnabled: { claude: true, codex: true, [a]: true, [b]: true } });
+  // Inherited: no engine of its own, the gateway default (and its pool) is Antigravity.
+  assert.equal(pick({}, { gatewayEngine: a }), a);
+  assert.equal(pick({}, { gatewayEngine: a, gatewayPool: [b] }), a);
+  assert.equal(pick({ engine: "claude" }, { gatewayEngine: a }), "", "an own Claude engine is not the gateway's Antigravity");
+  // Explicitly approved by license id, or by the Antigravity harness entry (signed-in first).
+  assert.equal(pick({ engine: "claude", approvedEngines: [harnessPolicyEntry("claude"), a] }), a);
+  assert.equal(pick({ engine: "claude", approvedEngines: [harnessPolicyEntry("claude"), harnessPolicyEntry(AGY_HARNESS)] }), b);
+  // An unset approved list with a Claude engine approves nothing in particular.
+  assert.equal(pick({ engine: "claude" }), "");
+  assert.equal(pick({ engine: "claude", approvedEngines: null }), "");
+});
+
+test("a channel set to Antigravity through its pool, or approving it by license or harness, gets the session home", async () => {
+  const a = addAgyLicense("First Google");
+  const b = store.createLicense({ kind: "agy-login", label: "Second Google" }).id as string;
+  saveSettings({ engineEnabled: { claude: true, codex: true, [a]: false, [b]: true } });
+  signIn(b);
+  const cases: Array<[string, Loose]> = [
+    ["agy-ssh-pool", { engine: a, licensePool: [b] }],
+    ["agy-ssh-approved-id", { engine: "claude", approvedEngines: [harnessPolicyEntry("claude"), b] }],
+    ["agy-ssh-approved-harness", { engine: "claude", approvedEngines: [harnessPolicyEntry("claude"), harnessPolicyEntry(AGY_HARNESS)] }],
+  ];
+  for (const [slug, meta] of cases) {
+    const { t, result } = await prepareFor(slug, meta);
+    assert.equal(result.agy.ready, true, `${slug}: ${result.agy.reason}`);
+    assert.equal(result.agy.license, b, slug);
+    assert.equal(homesUnder(t).length, 1, slug);
+    assert.ok(liveLicenseKindHosts({ platform: "slack", slug: t.slug }).includes("cloudcode-pa.googleapis.com"), slug);
+    await releaseFor(t);
+    assert.deepEqual(homesUnder(t), [], slug);
+    assert.deepEqual(liveLicenseKindHosts({ platform: "slack", slug: t.slug }), [], slug);
+  }
+  // An unset approved list with a Claude engine: refused, with both licenses usable there.
+  await assertRefusedNotUsed("agy-ssh-unset", { engine: "claude" });
+});
+
+test("a Claude channel with no harness lock gets no sign-in copy and no held hosts; Claude and Codex are the same either way", async () => {
   const id = addAgyLicense();
   signIn(id);
-  const prepare = async (slug: string, meta: Loose) => {
-    const t = sessionTarget(slug, meta);
-    const { execs, deps } = fakes();
-    const result = await session.prepareSshSession({ target: t, entry: { slug, channelId: `C_SAME` }, meta: t.meta, user, cliBin: "podman", log: { warn() {} } }, deps);
-    const dir = userDir(t);
-    const files = Object.fromEntries(filesUnder(dir).map((file) => [path.relative(dir, file), readFileSync(file, "utf8")]));
-    return { t, result, execs, files };
-  };
-  const without = await prepare("agy-ssh-same-a", { engine: "claude", approvedEngines: [harnessPolicyEntry("claude"), harnessPolicyEntry("codex")] });
-  const withAgy = await prepare("agy-ssh-same-b", { engine: "claude", approvedEngines: [harnessPolicyEntry("claude"), harnessPolicyEntry("codex"), id] });
-  assert.equal(without.result.agy, null);
-  assert.equal(withAgy.result.agy.ready, true, withAgy.result.agy.reason);
-  assert.deepEqual(withAgy.result.claude, without.result.claude);
-  assert.deepEqual(withAgy.result.codex, without.result.codex);
-  assert.deepEqual(withAgy.result.mcpServers, without.result.mcpServers);
-  assert.deepEqual(withAgy.result.secrets, without.result.secrets);
-  assert.deepEqual(withAgy.result.problems, []);
+  const excluded = await prepareFor("agy-ssh-same-a", { engine: "claude", approvedEngines: [harnessPolicyEntry("claude"), harnessPolicyEntry("codex")] });
+  const unlocked = await prepareFor("agy-ssh-same-b", { engine: "claude" });
+  const approved = await prepareFor("agy-ssh-same-c", { engine: "claude", approvedEngines: [harnessPolicyEntry("claude"), harnessPolicyEntry("codex"), id] });
+  // The Claude channel with no harness lock: refused, nothing of the sign-in anywhere.
+  assert.equal(unlocked.result.agy.ready, false);
+  assert.equal(unlocked.result.agy.license, "");
+  assert.deepEqual(homesUnder(unlocked.t), []);
+  assert.deepEqual(liveLicenseKindHosts({ platform: "slack", slug: unlocked.t.slug }), []);
+  for (const file of filesUnder(unlocked.t.artifactDir)) assert.doesNotMatch(readFileSync(file, "utf8"), new RegExp(`${ACCESS}|${REFRESH}`), file);
+  assert.equal(approved.result.agy.ready, true, approved.result.agy.reason);
   const names = (files: Loose) => Object.keys(files).filter((name) => name !== "agy-login.sh").sort();
-  assert.deepEqual(names(withAgy.files), names(without.files));
-  // Same files, same bodies once the slug and the per-mint capabilities are set aside.
   const normal = (body: string, slug: string) => body.replaceAll(slug, "<slug>").replace(/"CG_GATEWAY_CAPABILITY":\s*"[^"]+"/g, "<cap>").replace(/"gatewayCapability":"[^"]+"/g, "<cap>");
-  for (const name of ["settings.json", "env", "session.md", "codex-args.sh"].filter((n) => n in without.files)) {
-    assert.equal(normal(withAgy.files[name], withAgy.t.slug), normal(without.files[name], without.t.slug), name);
-  }
   const otherExecs = (execs: Array<{ args: string[]; input: string }>, slug: string) => execs.filter((e) => !agyWrapperExec([e]).length).map((e) => JSON.stringify(e).replaceAll(slug, "<slug>"));
-  assert.deepEqual(otherExecs(withAgy.execs, withAgy.t.slug), otherExecs(without.execs, without.t.slug));
-  for (const { t } of [without, withAgy]) {
-    await session.releaseSshSession({ target: t, user, cliBin: "podman", lastForUser: true, lastInChannel: true, log: { log() {} } }, { runCommand: async () => {}, clearEditorToken: () => {} });
+  for (const other of [unlocked, approved]) {
+    assert.deepEqual(other.result.claude, excluded.result.claude);
+    assert.deepEqual(other.result.codex, excluded.result.codex);
+    assert.deepEqual(other.result.mcpServers, excluded.result.mcpServers);
+    assert.deepEqual(other.result.secrets, excluded.result.secrets);
+    assert.deepEqual(other.result.problems, []);
+    assert.deepEqual(names(other.files), names(excluded.files));
+    // Same files, same bodies once the slug and the per-mint capabilities are set aside.
+    for (const name of ["settings.json", "env", "session.md", "codex-args.sh"].filter((n) => n in excluded.files)) {
+      assert.equal(normal(other.files[name], other.t.slug), normal(excluded.files[name], excluded.t.slug), name);
+    }
+    assert.deepEqual(otherExecs(other.execs, other.t.slug), otherExecs(excluded.execs, excluded.t.slug));
   }
-  assert.deepEqual(homesUnder(withAgy.t), []);
+  for (const { t } of [excluded, unlocked, approved]) await releaseFor(t);
+  assert.deepEqual(homesUnder(approved.t), []);
+});
+
+// What a daemon restart leaves: a turn's run home and an SSH session's home, both holding a copy of
+// the sign-in, with nothing in this process to settle them. The boot step removes every one under
+// the artifact roots, never writes a copy back, and never follows a link.
+test("boot: leftover Antigravity homes from a turn and an SSH session are removed, never written back, links never followed", async () => {
+  const id = addAgyLicense();
+  const original = tokenJson();
+  signIn(id, original);
+  const [adminRoot, projectRoot] = runtimeArtifactRoots();
+  // An SSH session's home, in a project-lane channel, whose session is never released (the restart).
+  const sshTarget = sessionTarget("agy-ssh-boot", { engine: id }, runtimeArtifactDir("agy-ssh-boot", "slack", "project"));
+  const { deps } = fakes();
+  const prepared = await session.prepareSshSession({ target: sshTarget, entry: { slug: sshTarget.slug, channelId: sshTarget.meta.channelId }, meta: sshTarget.meta, user, cliBin: "podman", log: { warn() {} } }, deps);
+  assert.equal(prepared.agy.ready, true, prepared.agy.reason);
+  // A turn's home, in an admin-lane channel whose container is not running, the copy refreshed.
+  const turnDir = runtimeArtifactDir("agy-turn-boot", "slack", "admin");
+  mkdirSync(turnDir, { recursive: true, mode: 0o700 });
+  const turn = createAgyRunHome({ artifactDir: turnDir, mcpConfigJson: "{}", hook: null });
+  login.seedAgyRunHome(turn, id, { target: { slug: "agy-turn-boot", platform: "slack" } });
+  const later = tokenJson({ access: "fixture-agy-boot-access-0003", expiry: new Date(Date.now() + 90 * 60_000).toISOString() });
+  writeFileSync(path.join(turn.home, login.AGY_TOKEN_PATH), later, { mode: 0o600 });
+  // A symlinked agy folder pointing outside the roots, holding a home that belongs to nothing we own.
+  const outside = tempDir("agy-boot-outside-");
+  mkdirSync(path.join(outside, "home-foreign"), { recursive: true });
+  writeFileSync(path.join(outside, "home-foreign", "keep"), "x");
+  const linkedDir = runtimeArtifactDir("agy-linked-boot", "slack", "project");
+  mkdirSync(linkedDir, { recursive: true });
+  symlinkSync(outside, path.join(linkedDir, "agy"));
+  // A home-* that is a link, beside a real one.
+  const otherDir = runtimeArtifactDir("agy-link-home-boot", "slack", "admin");
+  mkdirSync(path.join(otherDir, "agy"), { recursive: true });
+  symlinkSync(outside, path.join(otherDir, "agy", "home-link"));
+
+  // The restart: this process's record of live homes is gone with the old daemon.
+  for (const held of [path.join(sshTarget.artifactDir, "agy", homesUnder(sshTarget)[0]), turn.home]) releaseAgyRunHome(held);
+  const logs: string[] = [];
+  const swept = removeLeftoverAgyRunHomes([adminRoot, projectRoot], { log: (line: string) => logs.push(line) });
+  assert.equal(swept.removed, 2, JSON.stringify(swept));
+  assert.deepEqual(homesUnder(sshTarget), [], "the SSH session's home is gone");
+  assert.deepEqual(homesUnder({ artifactDir: turnDir }), [], "the turn's home is gone");
+  assert.equal(readFileSync(login.agyTokenFile(id), "utf8"), original, "a dead attempt's copy is never written back");
+  assert.ok(existsSync(path.join(outside, "home-foreign", "keep")), "nothing outside the artifact roots is touched");
+  assert.ok(lstatSync(path.join(otherDir, "agy", "home-link")).isSymbolicLink(), "a home that is a link is skipped");
+  assert.ok(swept.skipped.includes(path.join(linkedDir, "agy")), JSON.stringify(swept.skipped));
+  assert.ok(swept.skipped.includes(path.join(otherDir, "agy", "home-link")), JSON.stringify(swept.skipped));
+  assert.ok(logs.some((line) => line.includes(path.join(otherDir, "agy", "home-link"))), "the skipped home is logged");
+  for (const line of logs) assert.doesNotMatch(line, new RegExp(`${ACCESS}|${REFRESH}|fixture-agy-boot-access`));
+  await releaseFor(sshTarget);
 });
 
 test("cg-agy in a terminal runs agy in the foreground with the interrupt and quit keys live; piped, as before", { skip: spawnSync("sh", ["-c", "command -v script"]).status !== 0 && "no script(1) for a pseudo-terminal" }, () => {

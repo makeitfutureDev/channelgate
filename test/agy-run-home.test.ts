@@ -230,6 +230,50 @@ test("a home a dead daemon left behind is swept by the next attempt; a live or r
   next.sweep();
 });
 
+test("boot: every home under both artifact roots goes whatever its age; links, files and live homes are stepped over", () => {
+  const admin = tempDir("cg-agy-boot-admin-");
+  const project = tempDir("cg-agy-boot-project-");
+  const outside = tempDir("cg-agy-boot-outside-");
+  writeFileSync(path.join(outside, "keep"), "x");
+  mkdirSync(path.join(outside, "home-x"));
+  // Fresh homes a dead daemon left (a turn's and a session's): removed however recent.
+  const turnDir = path.join(admin, "slack", "chan-a");
+  const sessionDir = path.join(project, "teams", "chan-b");
+  const leftovers = [path.join(turnDir, "agy", "home-turn"), path.join(sessionDir, "agy", "home-ssh")];
+  for (const dir of leftovers) {
+    mkdirSync(path.join(dir, ".gemini", "antigravity-cli"), { recursive: true });
+    writeFileSync(path.join(dir, ".gemini", "antigravity-cli", "antigravity-oauth-token"), "{}");
+  }
+  // A live home of this daemon is never removed (none exists at a real boot).
+  const live = home.createAgyRunHome({ artifactDir: turnDir, mcpConfigJson: planJson(), secretBridge: BRIDGE });
+  // A file and a link named like homes, a non-home entry, a symlinked agy folder, a symlinked
+  // channel folder and a symlinked platform folder, a file where a platform folder would be.
+  writeFileSync(path.join(turnDir, "agy", "home-file"), "x");
+  symlinkSync(outside, path.join(turnDir, "agy", "home-link"));
+  mkdirSync(path.join(turnDir, "agy", "other"));
+  const linkedAgy = path.join(project, "teams", "chan-c");
+  mkdirSync(linkedAgy, { recursive: true });
+  symlinkSync(outside, path.join(linkedAgy, "agy"));
+  symlinkSync(outside, path.join(project, "teams", "chan-linked"));
+  symlinkSync(path.dirname(outside), path.join(admin, "platform-link"));
+  writeFileSync(path.join(admin, "stray-file"), "x");
+  const lines: string[] = [];
+  const result = home.removeLeftoverAgyRunHomes([admin, project, "", path.join(admin, "missing-root")], { log: (line: string) => lines.push(line) });
+  assert.equal(result.removed, 2);
+  for (const dir of leftovers) assert.equal(existsSync(dir), false, dir);
+  assert.ok(existsSync(live.configFile), "a live home stays");
+  assert.ok(existsSync(path.join(turnDir, "agy", "other")), "only home-* entries are homes");
+  assert.ok(lstatSync(path.join(turnDir, "agy", "home-link")).isSymbolicLink());
+  assert.ok(existsSync(path.join(turnDir, "agy", "home-file")));
+  assert.ok(existsSync(path.join(outside, "keep")) && existsSync(path.join(outside, "home-x")), "nothing outside the roots is touched");
+  assert.deepEqual(result.skipped.sort(), [path.join(linkedAgy, "agy"), path.join(turnDir, "agy", "home-file"), path.join(turnDir, "agy", "home-link")].sort());
+  assert.equal(lines.length, 3, lines.join("\n"));
+  live.sweep();
+  // Nothing to do: no roots, an empty root.
+  assert.deepEqual(home.removeLeftoverAgyRunHomes([]), { removed: 0, skipped: [] });
+  assert.deepEqual(home.removeLeftoverAgyRunHomes([tempDir("cg-agy-boot-empty-")]), { removed: 0, skipped: [] });
+});
+
 test("home-file is a declared MCP transport; an unknown one fails the adapter closed", () => {
   assert.deepEqual([...MCP_TRANSPORTS], ["file", "argv", "home-file"]);
   assert.equal(mcpTransportOf("claude"), "file");

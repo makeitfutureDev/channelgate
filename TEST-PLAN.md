@@ -14,7 +14,7 @@
 ## Antigravity in SSH sessions (0.7.3, 2026-12-07)
 
 ```sh
-node scripts/run-tests.mjs test/ssh-session-agy.test.ts test/ssh-session.test.js test/cg-agy-launcher.test.ts test/agy-login.test.ts
+node scripts/run-tests.mjs test/ssh-session-agy.test.ts test/ssh-session.test.js test/cg-agy-launcher.test.ts test/agy-login.test.ts test/container-lifecycle.test.js test/agy-run-home.test.ts
 ```
 
 - [x] `test/ssh-session-agy.test.ts`: a channel on an Antigravity sign-in license gets a session
@@ -26,20 +26,36 @@ node scripts/run-tests.mjs test/ssh-session-agy.test.ts test/ssh-session.test.js
   wrapper, `agy-login.sh` or any session file; a refresh keeps the home and the refreshed copy;
   the last session's end writes the refreshed copy back, removes the home and the session files
   and closes the endpoints. A license not signed in: no home, the wrapper exits 1 naming
-  `npm run agy-login -- <id>`. Approved harnesses without Antigravity, or the license switched
-  off: no wrapper, no files, no home. The Claude and Codex results, files and container commands
-  are the same with and without Antigravity. `cg-agy` in a pseudo-terminal runs agy in the
-  foreground with SIGINT/SIGQUIT not ignored, and drops a leading pinned-binary argument.
+  `npm run agy-login -- <id>`. Set to Antigravity through the pool (engine switched off, pool or
+  "any" naming another), inherited from the gateway default, or approved explicitly by license id
+  or by the harness entry: a session home and the endpoints held. Approved harnesses without
+  Antigravity, the license switched off, or a Claude channel with NO harness lock (unset list):
+  only the refusing wrapper ("This conversation does not use Antigravity; …"), no home, no
+  sign-in copy, no held hosts; no Antigravity license on the gateway: nothing written. The Claude
+  and Codex results, files and container commands are the same in a Claude channel whether
+  Antigravity is excluded, unset or explicitly approved. Boot: homes left by a turn (admin lane,
+  no container) and an unreleased SSH session (project lane) are removed by
+  `removeLeftoverAgyRunHomes`, the license's sign-in is not overwritten by the dead copy, a
+  symlinked `agy` folder and a `home-*` link are skipped and logged and the directory outside the
+  roots they point at is untouched; `test/container-lifecycle.test.js`: `bootReconcile` removes
+  every `home-*` under both roots with no container running. `cg-agy` in a pseudo-terminal runs
+  agy in the foreground with SIGINT/SIGQUIT not ignored, and drops a leading pinned-binary argument.
 - [ ] Live, Antigravity over SSH (engine-independent for Claude and Codex: their session halves are
   covered by the unchanged-preparation test; not executed): on the testing gateway, in a private
   test channel whose Approved harnesses include a signed-in "Google sign-in (personal)" license,
-  open `ssh <channel>` and run `agy`, then ask "list the gateway tools you have". Expected: an
+  open `ssh <channel>` and run `agy`, then ask "list the gateway tools you have".
+  (A Claude channel with no harness lock in the same gateway: `agy` there prints "agy: This
+  conversation does not use Antigravity; an admin can select an Antigravity license for it in the
+  conversation's settings." and `<artifacts>/agy/` holds no `home-…`.) Expected: an
   interactive Antigravity session that names gateway tools, asks in the terminal before running a
   command, and `printenv GEMINI_API_KEY` inside it prints nothing even with a channel secret of
   that name. Exit and disconnect. Expected: `<artifacts>/agy/` holds no `home-…` left by the
   session. Then sign the license out (`npm run agy-login -- <id> --logout`), reconnect and run
   `agy`. Expected: "agy: This Antigravity license is not signed in: an admin runs
-  `npm run agy-login -- <id>` on the gateway server." Pass: all hold.
+  `npm run agy-login -- <id>` on the gateway server." Then, with an `agy` session open, restart
+  the testing gateway (`systemctl --user restart channelgate.service` as its user). Expected:
+  after the restart `<artifacts>/agy/` holds no `home-…` and the boot log says
+  "removed 1 Antigravity run home(s) left by the previous daemon". Pass: all hold.
 - [ ] Live, Claude and Codex over SSH (not executed): in the same session run `claude` and
   `codex` and ask each "list the gateway tools you have". Expected: both answer as before this
   change (gateway tools listed, signed in). Pass: both hold.

@@ -28,7 +28,9 @@
 //     it are the real login's; they are not secrets). Claude re-reads it on every request, so the
 //     20-minute refresh keeps a long session signed in.
 //
-//   • Antigravity (`agy`), when the channel may use an Antigravity sign-in license: a private
+//   • Antigravity (`agy`), when the conversation is SET to an Antigravity sign-in license (its
+//     selection or its explicitly approved harnesses — sshAgyLicense; elsewhere `agy` only says
+//     the conversation does not use Antigravity): a private
 //     session HOME per developer (agy-run-home.ts, under <artifactDir>/agy/) with the session's MCP
 //     payload as its mcp_config.json and NO approval hook — the person at the terminal answers
 //     agy's own review prompts — plus a COPY of the license's sign-in file (agy-login.ts), copied
@@ -56,13 +58,13 @@ import { containerClaudeCredential, resolveEgressRunEnv } from "./egress/grants.
 import { claudeProviderEnvStrip } from "../engines/claude.js";
 import { buildCodexArgs, codexLoginEnvStrip, codexSecretBundle, headerHelperSource, installRelayedCodexLogin, OPENAI_ROUTING_NAMES } from "../engines/codex.js";
 import { containerPaths, isIsolatedTarget } from "../engines/runtime-target.js";
-import { adapterFor, isDefaultLicense, isEngineId, licenseLabel, modelBelongsToEngine } from "../engines/registry.js";
-import { isProviderKind, LICENSE_KINDS, licenseContainerDir, licenseKindOfId } from "../engines/license-state.js";
-import { getDefaultModel, getEngine } from "../config/settings.js";
+import { adapterFor, harnessOf, isDefaultLicense, isEngineId, licenseLabel, licensesOfHarness, modelBelongsToEngine } from "../engines/registry.js";
+import { isProviderKind, LICENSE_KINDS, LICENSE_POOL_ANY, licenseContainerDir, licenseKindOfId, readLicensePool } from "../engines/license-state.js";
+import { getDefaultModel, getEngine, getEnginePool } from "../config/settings.js";
 import { isChannelCodex, isDedicatedCodex } from "./channel-codex-paths.js";
 import { engineRuntimeTarget } from "./engine-target.js";
 import { selectableLicenses } from "./license-pool.js";
-import { isChannelEngineApproved } from "./channel-engines.js";
+import { harnessPolicyEntry, isChannelEngineApproved } from "./channel-engines.js";
 import { listEngineMcps, codexMcpPolicyFor } from "./mcp-discovery.js";
 import { readDaemonClaudeAccount } from "./claude-token-relay.js";
 import { buildSettings } from "./folders.js";
@@ -505,19 +507,45 @@ async function prepareCodexSessionFiles({ base, target, engine, userDir, integra
 
 // ── Which Antigravity license the terminal's `agy` is ──────────────────────────────────────────
 // Only the personal Google sign-in is available in this build, so only those licenses are placed.
-// The license the channel is set to (its own engine, else the gateway default) when it is one the
-// channel may use; otherwise the first usable one that is signed in, else the first usable one
-// (whose wrapper then names the terminal command); "" when the channel may use none — the approved
-// harnesses leave Antigravity out, or no license is added, switched on and available here — and
-// then nothing of Antigravity is prepared at all.
+// A session copies the license's REAL sign-in into the container and opens Google's endpoints for
+// the channel while it lives, so `agy` is prepared only where the conversation is SET to
+// Antigravity, never merely because a license would be admitted there:
+//  • the channel's own selection — its engine and its license pool, or, with no engine of its own,
+//    the gateway default's — names an Antigravity sign-in license (a pool of "any" on an
+//    Antigravity license names every one); or
+//  • its Approved harnesses EXPLICITLY name such a license or the Antigravity harness entry
+//    (`harness:<id>`). An unset list admits everything and approves nothing in particular.
+// Of those, only licenses the channel may use count (`selectableLicenses`: added, switched on,
+// admitted by the approved harnesses, available in this conversation). The license the channel is
+// set to wins when it is one of them; otherwise the first signed-in one, else the first one (whose
+// wrapper then names the terminal command). "" when none: `agy` then refuses (SSH_AGY_NOT_USED).
 const AGY_HARNESS = LICENSE_KINDS[AGY_LOGIN_KIND]?.harness || "";
-export function sshAgyLicense(meta = {}, { gatewayEngine = getEngine() } = {}) {
-  if (!AGY_HARNESS) return "";
-  const usable = selectableLicenses(AGY_HARNESS, meta).filter((id) => isAgyLoginLicense(id));
-  const selected = [meta?.engine, gatewayEngine].find((id) => isEngineId(id)) || "";
-  if (usable.includes(selected)) return selected;
-  return usable.find((id) => agyLoginState(id) === "signed-in") || usable[0] || "";
+export const SSH_AGY_NOT_USED = "This conversation does not use Antigravity; an admin can select an Antigravity license for it in the conversation's settings.";
+function agySelection(meta, { gatewayEngine, gatewayPool }) {
+  const own = isEngineId(meta?.engine);
+  const engine = own ? meta.engine : gatewayEngine;
+  if (!isEngineId(engine) || harnessOf(engine) !== AGY_HARNESS) return [];
+  const pool = readLicensePool(own ? meta?.licensePool : gatewayPool);
+  const rest = pool === LICENSE_POOL_ANY ? licensesOfHarness(AGY_HARNESS) : pool || [];
+  return [engine, ...rest.filter((id) => harnessOf(id) === AGY_HARNESS)];
 }
+function agyExplicitlyApproved(meta) {
+  const policy = meta?.approvedEngines;
+  if (!Array.isArray(policy)) return [];
+  if (policy.includes(harnessPolicyEntry(AGY_HARNESS))) return licensesOfHarness(AGY_HARNESS);
+  return policy.filter((id) => typeof id === "string" && isEngineId(id) && harnessOf(id) === AGY_HARNESS);
+}
+export function sshAgyLicense(meta = {}, { gatewayEngine = getEngine(), gatewayPool = getEnginePool() } = {}) {
+  if (!AGY_HARNESS) return "";
+  const usable = new Set(selectableLicenses(AGY_HARNESS, meta).filter((id) => isAgyLoginLicense(id)));
+  const selected = agySelection(meta, { gatewayEngine, gatewayPool });
+  const candidates = [...new Set([...selected, ...agyExplicitlyApproved(meta)])].filter((id) => usable.has(id));
+  if (selected.length && candidates.includes(selected[0])) return selected[0];
+  return candidates.find((id) => agyLoginState(id) === "signed-in") || candidates[0] || "";
+}
+// Whether this gateway has any Antigravity sign-in license at all: without one there is nothing a
+// session could be told to select, and `agy` is left as the image ships it.
+const agyLicensesExist = () => Boolean(AGY_HARNESS) && licensesOfHarness(AGY_HARNESS).some((id) => isAgyLoginLicense(id));
 
 // The `agy` an SSH session runs, written to ~/.local/bin ahead of the image's binary on the PATH.
 // In an SSH session whose files the gateway prepared (agy-login.sh in the developer's dir) it
@@ -587,13 +615,15 @@ async function dropAgySessionHome(key) {
   try { held.run.sweep(); } catch { /* the next attempt's stale sweep is the backstop */ }
 }
 
-// Antigravity's half of a prepared session. `null` when the channel may use no Antigravity license
-// (nothing is prepared and any earlier home is settled and removed); else what `agy` here is.
+// Antigravity's half of a prepared session. `null` when this gateway has no Antigravity sign-in
+// license at all (nothing is written); else what `agy` here is. A conversation that is not set to
+// Antigravity (sshAgyLicense "") gets only the refusing wrapper: no session home, no sign-in copy,
+// no Google endpoints — and any earlier home is settled and removed.
 async function prepareAgySessionFiles({ base, target, entry, meta, user, userDir, integrations, clean, threadKey, now, buildMcpRuntime, exec }) {
   const key = relayKey(target, user.id);
   const loginFile = path.join(userDir, "agy-login.sh");
   const license = sshAgyLicense(meta);
-  if (!license) {
+  if (!license && !agyLicensesExist()) {
     await dropAgySessionHome(key);
     removeSharedPath(base, loginFile);
     return null;
@@ -609,6 +639,7 @@ async function prepareAgySessionFiles({ base, target, entry, meta, user, userDir
   } catch (error) {
     return refuse(`Antigravity not prepared: ${String(error?.message || error)}`);
   }
+  if (!license) return refuse(SSH_AGY_NOT_USED);
   if (agyLoginState(license) !== "signed-in") return refuse(agyLoginMissingMessage(license));
   // Minted for this license: the capability names the engine that holds it.
   const runtime = await buildMcpRuntime({
@@ -879,7 +910,8 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
         const { relayJti: agyRelayJti = "", ...rest } = agy;
         if (agyRelayJti) relayJtis.push(agyRelayJti);
         result.agy = rest;
-        if (rest.reason) log?.warn?.(`[ssh] ${slug}/${user.id}: Antigravity session files not prepared — ${rest.reason}`);
+        // A conversation that does not use Antigravity is the ordinary case, not a failure.
+        if (rest.reason && rest.license) log?.warn?.(`[ssh] ${slug}/${user.id}: Antigravity session files not prepared — ${rest.reason}`);
       }
     } catch (error) {
       result.agy = { ready: false, mcpServers: [], reason: String(error?.message || error).slice(0, 160), license: "" };
