@@ -11,6 +11,49 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Channel skills work in Microsoft Teams and Google Chat conversations (0.7.3, 2026-12-07)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/skills-channel-scope-xplat.test.ts test/skills-platform.test.js test/skills-standalone.test.js test/skill-catalog-grants-tools.test.ts test/skills-templates-assign.test.js test/skills-workspace-sync.test.js test/voice-calls.test.js test/voice-settings-tools.test.ts test/voice-chatgpt-settings-confirmation.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+```
+
+- [x] `test/skills-channel-scope-xplat.test.ts`: Slack, Teams and Google Chat conversation ids are
+  scopes; traversal, a separator in a bare id, a doubled or unknown prefix, whitespace, control
+  characters and over-long ids are refused ("is not a conversation id"); a Slack id is its own
+  section key, a namespaced id's key is `<prefix>.<base64url>` (one component, at most 250
+  characters) and reads back through `channelScopeOfPath`, other folders under `channels/` are the
+  library; on each chat system a member's `skill` `create` makes a channel skill scoped to the
+  conversation id, granted there only, shown by `skill_grants` `show` and the catalog listing,
+  published under its section with a README naming the chat system, kept in scope by adoption
+  and a re-sync, moved to the library and back; the voice briefing names Slack, Microsoft Teams or
+  Google Chat for the bound conversation and no chat system when unbound.
+- [x] The existing Slack section tests (`test/skills-standalone.test.js`) and voice briefing tests
+  (`test/voice-calls.test.js`) pass unchanged.
+
+Live acceptance (not yet executed; end-of-programme live pass, testing gateway; Teams and Google
+Chat steps on pause until those transports are back on the testing gateway):
+
+- [ ] (a) Claude Code, an approved member in the Slack QA channel of the testing gateway (skills
+  publishing configured to a scratch repository): "Create a channel skill called xplat-check with
+  name and description frontmatter and one step." Expected: "Created channel skill
+  `xplat-check`"; the scratch repository has `channels/<the channel's id>/xplat-check/SKILL.md`.
+  Pass: both observed.
+- [ ] (b) Codex, same channel, harness set to Codex, fresh thread: as (a) with `xplat-check-codex`.
+  Pass: as (a).
+- [ ] (c) On pause: Claude Code then Codex, an approved member in the Microsoft Teams QA channel:
+  as (a) with `xplat-teams` / `xplat-teams-codex`. Expected: "Created channel skill" (not "is not
+  a channel id"); "which skills are active here?" lists it; the repository folder is
+  `channels/teams.<…>/` with a README naming Microsoft Teams. Pass: all observed on both
+  harnesses.
+- [ ] (d) On pause: (c) in the Google Chat QA space, folder `channels/gchat.<…>/`, README naming
+  Google Chat. Pass: as (c).
+- [ ] (e) On pause: engine-independent (the voice model, not the harness, reads the briefing): a
+  voice call from the Activity page started on a Microsoft Teams conversation; ask "which chat
+  are we in?". Pass: the voice names Microsoft Teams, never Slack.
+
 ## Skills written into the container's own skill folders are moved aside and announced (0.7.3, 2026-12-07)
 
 Automated:

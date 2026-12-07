@@ -15,6 +15,7 @@
 // the spawned MCP server both open the same file, and the write transactions below serialize them.
 import path from "node:path";
 import { getDb, fromJson, toJson } from "../../db/index.js";
+import { parseConversationId, qualifyConversationId } from "../../platforms/ids.js";
 import { parseFrontmatter, skillMetadata, slugFromName } from "./frontmatter.js";
 import { parsePluginPackage, buildPluginSkill } from "./plugin-package.js";
 import { normalizeSkillFiles, hashSkillFiles, isSkillManifestPath, classifyBytes, sha256, MAX_FILE_BYTES } from "./files.js";
@@ -497,21 +498,54 @@ export function protectUnpublishedSkillRevision(revisionId, { now = nowIso() } =
 
 // ── Repository sections ────────────────────────────────────────────────────────────────────
 // The skills repository has one shared library plus one section per channel:
-// `channels/<channelId>/<slug>/`. The channel id (never the name — channels get renamed and
-// names collide) is the key; the channel tier includes every skill scoped to it automatically.
+// `channels/<section key>/<slug>/`. The conversation id (never the name — channels get renamed and
+// names collide) is the scope; the channel tier includes every skill scoped to it automatically.
 export const CHANNEL_SECTION_DIR = "channels";
+
+// A scope is a conversation id as the platform layer stores it (src/platforms/ids.js): a bare
+// Slack id, or `<prefix><native id>` for the other chat systems (`teams:19:…@thread.tacv2`,
+// `gchat:spaces/…`). The native part of a namespaced id may hold `:`, `/`, `@` and `.`, so it is
+// never a path itself (channelSectionKey); it is still kept to printable characters, bounded, and
+// without `.`/`..` segments.
+const BARE_SCOPE = /^[A-Za-z0-9_-]{1,64}$/;
+const NATIVE_SCOPE = /^[\x21-\x7e]{1,180}$/;
+const DOT_SEGMENT = /(^|\/)\.{1,2}(\/|$)/;
 
 export function normalizeChannelScope(value) {
   const v = String(value ?? "").trim();
   if (!v) return "";
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(v)) throw new SkillCatalogError(`"${v}" is not a channel id`, { code: "scope" });
+  const { platform, id } = parseConversationId(v);
+  const shaped = id === v ? BARE_SCOPE.test(v) : NATIVE_SCOPE.test(id) && !DOT_SEGMENT.test(id);
+  if (!shaped || qualifyConversationId(platform, id) !== v) throw new SkillCatalogError(`"${v}" is not a conversation id`, { code: "scope" });
   return v;
 }
 
-// The section a repository path belongs to: channels/<id>/… → <id>; anything else → '' (library).
+// The scope's folder under channels/: a Slack id is its own key (every section written before
+// the other chat systems keeps its folder), a namespaced id is `<prefix name>.<base64url of the
+// native id>` — one path component of [A-Za-z0-9_.-], never `.`/`..`, that reads back exactly.
+export function channelSectionKey(scope) {
+  const v = normalizeChannelScope(scope);
+  const { id } = parseConversationId(v);
+  if (id === v) return v;
+  return `${v.slice(0, v.length - id.length - 1)}.${Buffer.from(id, "utf8").toString("base64url")}`;
+}
+
+function scopeOfSectionKey(key) {
+  if (BARE_SCOPE.test(key)) return key;
+  const m = /^([a-z0-9]+)\.([A-Za-z0-9_-]+)$/.exec(key);
+  if (!m) return "";
+  try {
+    const scope = normalizeChannelScope(`${m[1]}:${Buffer.from(m[2], "base64url").toString("utf8")}`);
+    return scope && channelSectionKey(scope) === key ? scope : "";
+  } catch {
+    return "";
+  }
+}
+
+// The section a repository path belongs to: channels/<key>/… → its scope; anything else → '' (library).
 export function channelScopeOfPath(sourcePath) {
-  const m = /^\/?channels\/([A-Za-z0-9_-]{1,64})\//.exec(String(sourcePath || ""));
-  return m ? m[1] : "";
+  const m = /^\/?channels\/([^/]{1,250})\//.exec(String(sourcePath || ""));
+  return m ? scopeOfSectionKey(m[1]) : "";
 }
 
 function syncChannelScope(db, skillId, existing, scope) {

@@ -42,6 +42,11 @@
   `[local_smtp]`): check scripts kept in channel work folders. `--linked`/`--project-ref` still
   work with a warning until Supabase CLI 4.
 
+- Fixed: channel skills work in Microsoft Teams and Google Chat conversations: `skill` create
+  there no longer answers "is not a channel id", and moving a skill into such a conversation's
+  section and publishing it work as on Slack. A Teams or Google Chat section's repository folder is
+  `channels/<prefix>.<base64url of the native id>/` (`docs/SKILLS.md`); Slack sections keep their
+  folder. A voice call's briefing names the bound conversation's own chat system instead of Slack.
 - Changed: the chat operating manual every turn reads matches 0.7.3 on Slack, Microsoft Teams and
   Google Chat: it describes the reply buttons (Files, Variables, Settings, Dashboard, Call and a
   button per named file) and `/dashboard` / `/call` on every chat system, the queued-message card's

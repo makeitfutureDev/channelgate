@@ -63,8 +63,9 @@ export function canSeeSkill(skill, { userId = "", isAdmin = false, active = fals
 // Add a new locally authored skill. `grantTo` (a channel slug) grants it there at once (its
 // `requires:` dependencies come along at materialization, they are not grants of their own);
 // `personal` keeps it private to the author (granted to the author's own tier);
-// `channelId` scopes it to that channel's section of the skills repository (granted there
-// automatically, published under channels/<id>/) — the default is the shared library.
+// `channelId` (any chat system's conversation id) scopes it to that conversation's section of the
+// skills repository (granted there automatically, published under channels/<section key>/,
+// catalog.js channelSectionKey) — the default is the shared library.
 export async function createLocalSkill({ slug = "", files, note = "", createdBy = "", grantTo = "", personal = false, publish = true, channelId = "" } = {}) {
   const scope = normalizeChannelScope(channelId);
   if (scope && personal) throw new SkillCatalogError("a personal skill cannot be scoped to a channel section", { status: 400 });
