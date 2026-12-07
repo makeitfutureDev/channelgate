@@ -389,6 +389,37 @@ test("Conversations list: a first mount that fails once is retried into a workin
   assert.deepEqual(f.errors, []);
 });
 
+// ADMIN-CONVS-RELEASE-06 (QA qa073): the page's own MODULE fails to load, not the manifest. A
+// browser remembers a module whose fetch failed by its address for the life of the tab, so the next
+// visit must ask for it under a fresh one or the notice never goes.
+test("Conversations list: a page module that could not be fetched loads on the next visit, without a reload", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
+  await fixtures();
+  const f = await adminApp(t);
+  const { page } = f;
+  let blocking = true;
+  const asked: string[] = [];
+  await page.route(/\/ui\/[^/]+\/admin-pages\/channels\.js(?:\?.*)?$/, (route: any) => {
+    asked.push(new URL(route.request().url()).search);
+    return blocking ? route.abort("blockedbyclient") : route.continue();
+  });
+  await page.goto(`${f.base}/users`);
+  await page.click('.nav-item[data-view="channels"]');
+  await page.waitForSelector('#view-channels > [data-page-unavailable]', { state: "attached" });
+  assert.deepEqual(await page.locator("#view-channels > *").evaluateAll((nodes: any[]) => nodes.map((node) => node.id || node.className)), ["hint"]);
+  blocking = false;
+  await page.click('.nav-item[data-view="users"]');
+  await page.click('.nav-item[data-view="channels"]');
+  await page.waitForSelector("#view-channels.active #channel-list a.conv-item");
+  await page.waitForFunction(() => !globalThis.document.querySelector("#view-channels > [data-page-unavailable]"));
+  assert.deepEqual(await page.locator("#view-channels > *").evaluateAll((nodes: any[]) => nodes.map((node) => node.className)), ["list-pane", "detail-pane"]);
+  assert.equal(asked[0], "", "the first request is the module's own address");
+  assert.match(asked.at(-1) ?? "", /^\?retry=\d+$/, "a later one names its attempt, so the browser fetches it again");
+  await rowOf(page, "ch:C_CL_GENERAL").click();
+  await page.waitForURL("**/conversations/channel/C_CL_GENERAL");
+  await page.waitForFunction(() => globalThis.document.querySelector("#channel-detail .ch-name")?.textContent === "#general-cl");
+  assert.equal(await rowOf(page, "ch:C_CL_GENERAL").getAttribute("class"), "list-item conv-item active");
+});
+
 test("Conversations list: a failed mount says so, and the next visit mounts the list and its editor pane", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
   await fixtures();
   const f = await adminApp(t);

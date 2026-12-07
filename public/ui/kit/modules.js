@@ -8,6 +8,8 @@
 // `/ui/<revision>/` (which is also all the page's policy admits). When the import fails (a revision
 // the server no longer keeps after a restart, a network error), the page shows the Reload notice
 // and the promise rejects, so the caller can show its own error state.
+// The caller may ask again (the admin shell does on the next visit of the view): that attempt
+// fetches the module again instead of meeting the failure the browser kept.
 import { showReloadNotice } from "./release.js";
 const MODULE_PATH = /^(?:kit|views|activity|admin-pages|contracts)(?:\/[a-z0-9][a-z0-9-]*)+\.js$/;
 const STYLE_PATH = /^(?:kit|views|activity|admin-pages|contracts)(?:\/[a-z0-9][a-z0-9-]*)+\.css$/;
@@ -44,14 +46,28 @@ export async function isReleaseFile(path, kind) {
     const { files } = await releaseManifest();
     return Object.hasOwn(files, path);
 }
+// How often each module's import has failed in this tab. A browser remembers a module whose fetch
+// failed by its address for as long as the page lives, so asking for the same address again fails
+// at once without a request, even when the file can be read by then. A later attempt therefore
+// asks under an address of its own: the same release file (the server reads the path only), the
+// query naming the attempt and nothing else.
+const failedImports = new Map();
 export async function loadModule(spec) {
     const entry = typeof spec === "string" && spec.startsWith(ADMIN_PREFIX) ? spec.slice(ADMIN_PREFIX.length) : spec;
     try {
         if (!(await isReleaseFile(entry, "module")))
             throw new TypeError(`${JSON.stringify(spec)} is not a module of this release`);
-        return await import("../" + entry);
     }
     catch (error) {
+        showReloadNotice(LOAD_FAILED);
+        throw error;
+    }
+    const failed = failedImports.get(entry) ?? 0;
+    try {
+        return await import("../" + entry + (failed ? `?retry=${failed}` : ""));
+    }
+    catch (error) {
+        failedImports.set(entry, failed + 1);
         showReloadNotice(LOAD_FAILED);
         throw error;
     }

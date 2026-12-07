@@ -7440,7 +7440,11 @@ Differences:
 - The skill picker repaints in place and keeps focus on the moved skill. Its buttons carry
   `data-action` (`picker-add` / `picker-remove`).
 - When the page itself cannot be loaded, the section shows only the notice; there is no empty
-  editor pane beside it. The next visit mounts the list and its editor.
+  editor pane beside it. The next visit mounts the list and its editor. That holds for every
+  release page and for a page whose own module could not be fetched: a browser keeps a failed
+  module by its address for the life of the tab, so the kit's loader asks for it again under an
+  address that names the attempt (`?retry=<n>`, the same release file; `ui/kit/modules.ts`), and
+  no reload is needed once the file can be read.
 
 The same on Slack, Microsoft Teams and Google Chat: a channel and a direct message of each render
 the same editor. Only the Named members help differs: it names the conversation's own chat system,
