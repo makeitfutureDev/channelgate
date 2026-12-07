@@ -8448,6 +8448,11 @@ test/vscode-container.test.js`.
   with no model keep their readout (`test/ui-admin-overview.test.ts`). Live, engine-independent:
   UI-DASH-02 (Overview, Last 30 days: each Runs readout equals `byChannel[n].runs` /
   `byUser[n].runs` of `GET /api/dashboard`).
+- [x] 0.7.3 (QA qa073, AUT-NOTIFY-SETTINGS-01): the release board's Settings form puts Where the
+  result goes, Announce the start and Who gets pinged on one row, has no "Silent start" checkbox
+  and no separate Notifications heading for a task, offers the start as a dropdown (visible /
+  silent) and is as wide as the card it belongs to
+  (`test/automation-board-ui-browser.test.ts`). Live, engine-independent: AUT-NOTIFY-SETTINGS-01.
 - [x] 0.7.3 (QA qa073, MY-SETTINGS-03): `add_credential` (type `secret`) with a name containing
   "COMPOSIO" in a shared conversation, or in somebody else's direct message, saves nothing, writes
   no `user_env_set` event, never repeats the value and says to delete the message; another personal

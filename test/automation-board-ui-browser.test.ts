@@ -342,6 +342,22 @@ test("the admin dashboard mounts the same view from the release: the range on th
   await page.goto(`${base}/automations#automation=${encodeURIComponent("C_BOARD/healthy")}`);
   await page.getByRole("tab", { name: "Settings" }).click();
   assert.equal(await page.getByLabel(/Host access/).count(), 1);
+  // Delivery reads as three dropdowns side by side, the start is a dropdown (no "Silent start"
+  // checkbox), and the form is as wide as the card above it (QA AUT-NOTIFY-SETTINGS-01).
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const form = page.locator("#ab-root form.ab-form");
+  const control = (label: string) => form.locator("label.ab-field", { has: page.locator(`span:text-is("${label}")`) }).locator("select");
+  const box = async (label: string) => (await control(label).boundingBox())!;
+  const [where, start, who] = [await box("Where the result goes"), await box("Announce the start"), await box("Who gets pinged")];
+  assert.ok(where.y === start.y && start.y === who.y && where.x < start.x && start.x < who.x, "three dropdowns on one row");
+  assert.equal(await form.getByText(/Silent start/).count(), 0);
+  assert.equal(await form.locator("h4", { hasText: "Notifications" }).count(), 0, "a task has one Delivery section");
+  assert.deepEqual(await control("Announce the start").locator("option").evaluateAll((options: any[]) => options.map(o => o.value)), ["visible", "silent"]);
+  const widths = await page.evaluate(() => {
+    const width = (selector: string) => Math.round(globalThis.document.querySelector(selector)!.getBoundingClientRect().width);
+    return { form: width("#ab-root form.ab-form"), tabs: width("#ab-root .ab-tabs") };
+  });
+  assert.equal(widths.form, widths.tabs, "the form is as wide as the card it belongs to");
 
   // ROI: the default rate through the real admin route.
   await page.goto(`${base}/roi`);

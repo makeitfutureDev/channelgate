@@ -295,6 +295,10 @@ opens (it applies only migrations newer than the stored version).
   total a few runs less than the number beside the bar, because runs that ended before a model
   answered are in no model's part. The readout now shows the row's own total and lists those runs
   as "No model recorded".
+- Fixed: an automation's Settings on the Automations page still showed the older layout: a "Silent
+  start" checkbox, "Who gets pinged" under its own Notifications heading and a form narrower than
+  the card above it. It now shows Delivery as three dropdowns side by side (Where the result
+  goes, Announce the start, Who gets pinged) at the card's width. What is saved is unchanged.
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
   answered "<Harness> has no license this conversation can use." It now gives the sentence every
   other door gives: the harness is not approved here, what is approved, and who can change it.

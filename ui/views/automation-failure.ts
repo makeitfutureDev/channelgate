@@ -57,6 +57,11 @@ export const REMINDER_FAILURE_HINT = "A reminder always posts this notice; only 
 
 export const FAILURE_WEBHOOK_HINT = "Receives a JSON POST for every failure. If it can’t be reached, the failure is posted in the conversation instead (with the ping below).";
 export const FAILURE_NOTE = "For a run that could not finish: it errored, timed out or was interrupted by a restart. A finished run whose answer reports a problem is a result and follows “Which results post”. Failures are always kept in the run history. The owner also gets a direct message after three failures in a row, unless failures are set to “Don’t post”.";
+/** "Announce the start": the stored execution visibility as the two choices a person reads. */
+export const START_CHOICES: ReadonlyArray<readonly [string, string]> = [
+  ["visible", "Yes, post “Running…” when it starts"],
+  ["silent", "No, silent start (only the result posts)"],
+];
 export const RESULT_POLICY_HINT = "Filters the agent's answer of a run that finished. A run that could not finish is handled below.";
 
 /** The webhook field's placeholder: the saved host (never the URL), or an example. */
