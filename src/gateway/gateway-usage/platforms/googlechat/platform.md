@@ -22,7 +22,9 @@ knowing what degrades keeps you from writing a reply that arrives looking broken
   while the gateway offers voice calls, and a 📄 button for each workspace file you name in inline
   code (up to three). Dashboard and Call answer whoever clicks, privately, with a sign-in link for
   their own account when they may talk in this conversation; `/dashboard` and `/call` do the same
-  when typed. `/help` opens
+  when typed. An automation's post (a reminder's Acknowledge card included) leads with ⏰
+  **Automation**, a private link to its settings; `/automation` typed in the post's thread, or
+  `/automation <id>`, does the same. `/help` opens
   an expandable guide; `/settings` and `/secrets` open a settings window (a dialog only the
   requester sees) that also takes new variable values; `/files` opens a file browser window and
   `/model` a model → effort → scope picker the same way (requester-only cards where the
@@ -47,7 +49,7 @@ working folder and share it instead.
 Buttons and dialogs depend on how the Chat app is connected. Over the **HTTP endpoint** connection
 they work as described above. Over the **Pub/Sub** connection Google delivers no clicks: answers
 list the typed commands instead (`/files`, `/secrets`, `/settings <option> <value>`, `/stop`,
-`/jobs`, `/dashboard`, `/call`), settings and variables open in private browser pages, and
+`/jobs`, `/dashboard`, `/call`, and `/automation <id>` under an automation's post), settings and variables open in private browser pages, and
 approvals, question forms, the queued message's Steer and Cancel and the
 ask-before-switching-harness choice arrive as private links. If someone says a button does nothing, point them at the typed command. Approval decisions
 always recheck current authority.

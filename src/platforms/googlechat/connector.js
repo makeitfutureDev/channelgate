@@ -255,7 +255,7 @@ export function createGoogleChatConnector({ auth, capabilities, api = null, botU
       const thread = scopedThread(space, threadKey);
       const viewer = privateTo || ephemeralTo;
       const res = await chat.createMessage(space, { text: String(text), threadName: thread,
-        cardsV2: cardsFor(viewer ? card : withLaunchButtons(card, menu)), privateMessageViewer: privateViewer(viewer) });
+        cardsV2: cardsFor(viewer ? card : withLaunchButtons(card, menu, capabilities)), privateMessageViewer: privateViewer(viewer) });
       return { messageId: res.messageId, conversationId: space, threadKey: res.threadName || thread,
         ...(viewer ? { ephemeral: true } : {}) };
     },

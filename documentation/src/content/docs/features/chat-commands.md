@@ -17,6 +17,7 @@ Chat controls let you manage an agent conversation without describing every chan
 | `/fork <task>` | Create a new Slack thread from an eligible completed Claude or Codex container session. |
 | `/compact` | Compact a supported Claude session; Codex does not support this control. |
 | `/pending` | List your conversations that are waiting for a response. |
+| `/automation [id]` | Privately get a link to an automation's settings: in the thread of its post, or with the id the post lists. |
 | `/next <task>` | Queue a task behind the current work. |
 | `stop` | Stop active work in the thread, subject to control authorization. |
 

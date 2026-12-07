@@ -980,10 +980,13 @@ export function automationBoardBrowser(config, browser) {
     const notify = pingSelect(a.notify);
     const notifyUser = personSelect(a.notifyUserId);
     const notifyUserWrap = field("Person to ping", notifyUser);
+    // A reminder's or thread loop's one failure switch (`failureNotify`; a reminder's is on for good).
+    const reminder = a.kind === "Reminder";
+    const failureSwitch = h("input", { type: "checkbox", checked: a.failureNotify, disabled: ro || (reminder && a.failureNotify) });
     // ── when a run fails ─────────────────────────────────────────────────────────────────────
     const failDest = h("select", { disabled: ro });
     for (const [v, label] of [["run-thread", "In the run’s own thread"], ["channel", "As a new message in the conversation"], ["thread", "In an existing thread"], ["dm", "In the owner’s direct message"], ["webhook", "To a webhook"], ["none", "Don’t post (Automations page only)"]]) failDest.append(h("option", { value: v, selected: a.failureDelivery === v }, label));
-    const failThread = h("input", { type: "text", value: a.failureThread, disabled: ro, placeholder: "Thread timestamp, e.g. 1732443600.123456", class: "ab-mono" });
+    const failThread = h("input", { type: "text", value: a.failureThread, disabled: ro, placeholder: "Thread id in this conversation", class: "ab-mono" });
     const failThreadWrap = field("Failure thread", failThread);
     const failWebhook = h("input", { type: "url", value: "", disabled: ro, maxlength: "2000", class: "ab-mono",
       placeholder: a.failureWebhookHost ? "Saved: " + a.failureWebhookHost + " (enter a new URL to replace it)" : "https://example.com/hooks/automation-failed" });
@@ -1016,6 +1019,7 @@ export function automationBoardBrowser(config, browser) {
       const body = { description: name.value.trim(), prompt: prompt.value, notify: notify.value };
       if (notify.value === "user") body.notifyUserId = notifyUser.value;
       if (canOwn && owner.value && owner.value !== a.createdBy) body.owner = owner.value;
+      if (!task && failureSwitch.checked !== a.failureNotify) body.failureNotify = failureSwitch.checked;
       if (task) {
         Object.assign(body, { successCriteria: criteria.value, delivery: delivery.value, resultPolicy: policy.value, executionVisibility: start.value,
           failureDelivery: failDest.value, failurePing: failPing.value });
@@ -1048,6 +1052,8 @@ export function automationBoardBrowser(config, browser) {
       h("h4", { class: "ab-form-head", text: task ? "Delivery" : "Notifications" }),
       task ? h("div", { class: "ab-form-grid ab-grid-3" }, field("Where the result goes", delivery), field("Announce the start", start), field("Who gets pinged", notify)) : h("div", { class: "ab-form-grid ab-grid-3" }, field("Who gets pinged", notify), notifyUserWrap),
       task ? h("div", { class: "ab-form-grid ab-grid-3" }, field("Which results post", policy, "Filters the agent's answer of a run that finished. A run that could not finish is handled below."), threadWrap, notifyUserWrap) : null,
+      !task ? h("label", { class: "ab-field ab-inline" }, failureSwitch, h("span", { text: "Post a notice in the conversation when a run fails" })) : null,
+      !task && reminder && a.failureNotify ? h("p", { class: "ab-muted ab-small-note", text: "A reminder always posts this notice; only thread loops can turn it off." }) : null,
       task ? h("h4", { class: "ab-form-head", text: "When a run fails" }) : null,
       task ? h("div", { class: "ab-form-grid ab-grid-3" }, field("Post the failure", failDest), field("Ping about the failure", failPing), failPingUserWrap) : null,
       task ? h("div", { class: "ab-form-grid" }, failThreadWrap, failWebhookWrap) : null,

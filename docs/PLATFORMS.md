@@ -54,7 +54,9 @@ the message, how it posts), never the sequence. Since 0.7.3 that gives every cha
   (`src/platforms/ui-intent.ts`) and decided through one card action router
   (`src/gateway/card-actions.ts`);
 - **📊 Dashboard** and **📞 Call** under a reply, `/dashboard`, `/home` and `/call`: a private
-  link for whoever asks, when they may talk in the conversation;
+  link for whoever asks, when they may talk in the conversation; **⏰ Automation** on an
+  automation's post and its typed twin `/automation` (in the post's thread, or `/automation <id>`),
+  a private link to that automation's settings under the same rule;
 - the typed settings commands (`/mode`, `/auto`, `/lean channel`, `/network`, `/vpn`, `/workdir`,
   `/folders`, `/drive`, `/agent-description`, `/agent-examples`, `/agent-hidden`, `/my`, `/model`,
   `/license`, `/effort`, `/harnesses`), one rule and one audit through the settings layer;
@@ -372,7 +374,9 @@ short-circuit that.
   mention the bot before a typed command; configured registered slash-command events also work.
   `/home` (the conversations you can talk in, your open conversations, an Activity sign-in link),
   `/dashboard` (your own Activity sign-in link), `/call` (a private link to a voice call about
-  this conversation) and `/pending` (the follow-up digest on demand) answer in a private message
+  this conversation), `/automation` (a private link to the settings of the automation whose post's
+  thread it is typed in, or `/automation <id>`; over Pub/Sub an automation's post lists this line
+  instead of its ⏰ Automation button) and `/pending` (the follow-up digest on demand) answer in a private message
   only the asker sees,
   in the same thread; register them as Chat slash commands too if you want them in the menu.
   The typed settings commands (`/mode`, `/auto`, `/network`, `/vpn`, `/workdir`, `/my` and the
@@ -731,7 +735,7 @@ Native settings dialogs are available; broadcast mentions remain unavailable.
   connections, skills, memory, reminders, schedules and background work. In channels and group
   chats, mention the bot with the command; quote the original message or bot reply in a group
   chat to address that session. Help is returned by the gateway before invoking an engine.
-- `/home`, `/dashboard`, `/call` and `/pending` answer in the asker's personal chat with the app (Teams has no private
+- `/home`, `/dashboard`, `/call`, `/automation` and `/pending` answer in the asker's personal chat with the app (Teams has no private
   message inside a channel): the conversations they can talk in, their open conversations and an
   Activity sign-in link; or the threads waiting on their decision. The room only gets a pointer;
   a person who has not opened a personal chat with the app (or installed it for themselves) is
@@ -1070,6 +1074,7 @@ request's thread or quote it):
 | Busy-thread message | queued automatically; card offers Added to queue / Steer / Cancel | queued automatically; card offers Steer / Cancel (HTTP endpoint; a text notice over Pub/Sub) | queued automatically; card offers Steer / Cancel |
 | Reminder **Acknowledge** button | ✅ | ✅ (HTTP endpoint; over Pub/Sub only the ✅ reaction, with Workspace Events) | ✅ |
 | **📊 Dashboard** / **📞 Call** under a reply, `/dashboard`, `/call` | ✅ | ✅ (buttons on the HTTP endpoint; typed commands on both) | ✅ |
+| **⏰ Automation** on an automation's post, `/automation [id]` | ✅ | ✅ (button on the HTTP endpoint; the typed `/automation <id>` line over Pub/Sub) | ✅ |
 | Settings / variables in a dialog | ✅ modal | ✅ native dialog (HTTP endpoint connection) | ✅ task module |
 | Typed settings commands (`/mode`, `/auto`, `/network`, `/vpn`, `/workdir`, `/my`, …) | ✅ | ✅ | ✅ |
 | Session commands | full Slack controls, `/tasks`, `/context`, `/compact`, `/loop` | native help/settings/files + text controls, `/tasks`, `/context`, `/compact`, `/loop` | text controls + `/tasks`, `/context`, `/compact`, `/loop` + native settings/files |

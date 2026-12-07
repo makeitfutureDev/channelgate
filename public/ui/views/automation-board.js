@@ -31,7 +31,7 @@ import { ApiError } from "../kit/api.js";
 import { h, svg } from "../kit/dom.js";
 import { markClean, markDirty } from "../kit/release.js";
 import { reportAutomationAttention } from "./automation-attention.js";
-import { FAILURE_DESTINATION_CHOICES, FAILURE_NOTE, FAILURE_WEBHOOK_HINT, RESULT_POLICY_HINT, failureDestinationOf, failurePayload, failurePingChoices, failureWebhookPlaceholder, notificationFacts, } from "./automation-failure.js";
+import { FAILURE_DESTINATION_CHOICES, FAILURE_NOTE, FAILURE_THREAD_PLACEHOLDER, FAILURE_WEBHOOK_HINT, REMINDER_FAILURE_HINT, RESULT_POLICY_HINT, SIMPLE_FAILURE_LABEL, failureDestinationOf, failurePayload, failurePingChoices, failureWebhookPlaceholder, notificationFacts, notifyChoices, personChoices, } from "./automation-failure.js";
 export const REFRESH_MS = 60_000;
 function el(tag, attrs, ...kids) {
     const plain = {}, aria = {};
@@ -1163,20 +1163,31 @@ export function mountAutomationBoard(root, options) {
         for (const [v, label] of [["always", "Every run"], ["on-result", "Only when there is a result"], ["on-failure", "Only when the answer reports a problem"]])
             policy.append(el("option", { value: v, selected: a.resultPolicy === v }, label));
         const silent = el("input", { type: "checkbox", checked: a.executionVisibility === "silent", disabled: ro });
+        // Who gets pinged, as a "who" dropdown plus a people dropdown: nobody types a user id (the
+        // legacy board's choices and words, ./automation-failure.ts).
+        const people = state.board?.people?.[a.platform || ""] ?? [];
+        const personSelect = (current) => {
+            const select = el("select", { disabled: ro });
+            for (const c of personChoices(people, current, a))
+                select.append(el("option", { value: c.value, selected: c.selected, disabled: c.disabled === true }, c.label));
+            return select;
+        };
         const notify = el("select", { disabled: ro });
-        for (const [v, label] of [["channel", "Ping the conversation"], ["user", "Ping one person"], ["none", "Don’t ping anyone"]])
+        for (const [v, label] of notifyChoices(a.createdByName))
             notify.append(el("option", { value: v, selected: a.notify === v }, label));
-        const notifyUser = el("input", { type: "text", value: a.notifyUserId, disabled: ro, placeholder: "The person's user id in this chat system", class: "ab-mono" });
-        const notifyUserWrap = field("Person", notifyUser);
+        const notifyUser = personSelect(a.notifyUserId);
+        const notifyUserWrap = field("Person to ping", notifyUser);
         const syncNotify = () => { notifyUserWrap.hidden = notify.value !== "user"; };
         notify.addEventListener("change", syncNotify);
+        // A reminder's or thread loop's one failure switch (a reminder's is on for good).
+        const reminder = a.kind === "Reminder";
+        const failureSwitch = el("input", { type: "checkbox", checked: a.failureNotify, disabled: ro || (reminder && a.failureNotify) });
         // ── when a run fails (tasks only; the legacy board's section, ./automation-failure.ts) ──
-        const people = state.board?.people?.[a.platform || ""] ?? [];
         const failDest = el("select", { disabled: ro });
         const destination = failureDestinationOf(a);
         for (const [v, label] of FAILURE_DESTINATION_CHOICES)
             failDest.append(el("option", { value: v, selected: destination === v }, label));
-        const failThread = el("input", { type: "text", value: a.failureThread || "", disabled: ro, placeholder: "Thread id in this conversation", class: "ab-mono" });
+        const failThread = el("input", { type: "text", value: a.failureThread || "", disabled: ro, placeholder: FAILURE_THREAD_PLACEHOLDER, class: "ab-mono" });
         const failThreadWrap = field("Failure thread", failThread);
         // The saved webhook is never shown: only its host, as the placeholder. An empty field keeps it.
         const failWebhook = el("input", { type: "url", value: "", disabled: ro, maxlength: "2000", class: "ab-mono", placeholder: failureWebhookPlaceholder(a.failureWebhookHost || "") });
@@ -1184,12 +1195,7 @@ export function mountAutomationBoard(root, options) {
         const failPing = el("select", { disabled: ro });
         for (const [v, label] of failurePingChoices(a.createdByName))
             failPing.append(el("option", { value: v, selected: (a.failurePing || "none") === v }, label));
-        const failPingUser = el("select", { disabled: ro });
-        failPingUser.append(el("option", { value: "", selected: !a.failurePingUserId, disabled: true }, "Choose a person"));
-        if (a.failurePingUserId && !people.some(p => p.id === a.failurePingUserId))
-            failPingUser.append(el("option", { value: a.failurePingUserId, selected: true }, "Unknown person (" + a.failurePingUserId + ")"));
-        for (const p of people)
-            failPingUser.append(el("option", { value: p.id, selected: p.id === a.failurePingUserId }, p.name + (p.id === a.createdBy ? " (owner)" : "")));
+        const failPingUser = personSelect(a.failurePingUserId);
         const failPingUserWrap = field("Person to ping about failures", failPingUser);
         const syncFailure = () => {
             failThreadWrap.hidden = failDest.value !== "thread";
@@ -1208,7 +1214,9 @@ export function mountAutomationBoard(root, options) {
                 return;
             const body = { description: name.value.trim(), enabled: enabled.checked, prompt: prompt.value, notify: notify.value };
             if (notify.value === "user")
-                body.notifyUserId = notifyUser.value.trim();
+                body.notifyUserId = notifyUser.value;
+            if (!task && failureSwitch.checked !== a.failureNotify)
+                body.failureNotify = failureSwitch.checked;
             if (task)
                 Object.assign(body, { successCriteria: criteria.value, delivery: delivery.value, resultPolicy: policy.value, executionVisibility: silent.checked ? "silent" : "visible" });
             if (task && delivery.value === "thread")
@@ -1258,7 +1266,9 @@ export function mountAutomationBoard(root, options) {
             task ? el("div", { class: "ab-form-grid" }, field("Delivery", delivery), threadWrap, field("Which results post", policy, RESULT_POLICY_HINT)) : null,
             task ? el("label", { class: "ab-field ab-inline" }, silent, el("span", { text: "Silent start (no “working on it” message)" })) : null,
             el("h4", { class: "ab-form-head", text: "Notifications" }),
-            el("div", { class: "ab-form-grid" }, field("When it posts", notify), notifyUserWrap),
+            el("div", { class: "ab-form-grid" }, field("Who gets pinged", notify), notifyUserWrap),
+            !task ? el("label", { class: "ab-field ab-inline" }, failureSwitch, el("span", { text: SIMPLE_FAILURE_LABEL })) : null,
+            !task && reminder && a.failureNotify ? el("p", { class: "ab-muted", text: REMINDER_FAILURE_HINT }) : null,
             task ? el("h4", { class: "ab-form-head", text: "When a run fails" }) : null,
             task ? el("div", { class: "ab-form-grid" }, field("Post the failure", failDest), field("Ping about the failure", failPing), failPingUserWrap) : null,
             task ? el("div", { class: "ab-form-grid" }, failThreadWrap, failWebhookWrap) : null,

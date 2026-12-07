@@ -32,7 +32,10 @@ gateway daemon, not an engine subagent. It keeps a container lease and posts its
 active platform connector.
 
 Schedules and reminders are thread-aware, durable, and re-resolve the channel configuration when
-they fire. A missing platform transport throws instead of pretending delivery. Restart requests
+they fire. A missing platform transport throws instead of pretending delivery. An automation's
+post carries ⏰ **Automation**; its typed twin `/automation` (in the post's thread, or
+`/automation <id>` with the id the post lists) answers privately with a link to that automation's
+Settings tab, under the button's rule, on every chat system. Restart requests
 wait for active turns/jobs/update transactions to drain and cancel loudly if the gateway cannot
 become idle.
 

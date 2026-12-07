@@ -21,7 +21,9 @@ Google Chat: the typed `/dashboard` (or `/home`), answered privately, and a repl
 button, which gives whoever clicks it a link for their OWN account when that account may talk in
 the conversation right now; on Slack also **Home → Activity → Open live dashboard**. With voice
 calls set up ([VOICE-CALLS.md](VOICE-CALLS.md)), the typed `/call` and a reply's **Call** button
-open a private browser call bound to that thread the same way, on every chat system.
+open a private browser call bound to that thread the same way, on every chat system. An
+automation's ⏰ **Automation** button and the typed `/automation` open that automation's settings
+the same way.
 A session belongs to the one account that asked and needs that account's chat system connected;
 Slack does not have to be. This is served by the existing daemon and does not
 require administrator login, a new service or Slack OAuth setup. HTTP is accepted only on loopback
@@ -214,7 +216,8 @@ the reason.
 Chat alike: `/context`, `/clear`, `/compact`, `/tasks`, `/loop`, `/model`, `/license`,
 `/effort`, `/harnesses`, `/mode`, `/auto`, `/lean channel`, `/network`, `/workdir`, `/folders`,
 `/drive`, `/vpn`, `/agent-description`, `/agent-examples`, `/agent-hidden`, and the personal
-`/my`, `/dashboard` (`/home`) and `/call`. `/stop` and `/status` are typed commands on Teams and
+`/my`, `/dashboard` (`/home`), `/call` and `/automation` (bare in an automation post's thread, or
+`/automation <id>`; anything else after it answers the usage). `/stop` and `/status` are typed commands on Teams and
 Google Chat; Slack has its native `/stop` (or a 🛑 reaction, or `stop` in the thread) and
 `/status-cg`. With no value a settings command shows the setting. Slack keeps its own `/fork`,
 `/menu`, `/delete`, `/resume`, `/update`, `/sudo`, `/next` and `/clean`. A workflow or custom

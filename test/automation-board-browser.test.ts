@@ -184,3 +184,80 @@ test("the legacy admin shell shows the Automations badge: the count, 99+, hidden
   assert.deepEqual(await csp.violations(), []);
   assert.deepEqual(errors, []);
 });
+
+// The release board's two follow-ups: "Who gets pinged" offers the owner and a person picked by name
+// from the board's people (an unknown saved id is shown as the legacy board shows it), and a
+// reminder or thread loop has its failure switch again (a loop's turns off; a reminder's stays on).
+test("the release board: who gets pinged by name, and the reminder and thread loop failure switch", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
+  const { base, page, errors, csp } = await adminServer(t, overlaySource());
+  const fixture = board(0);
+  const [task] = fixture.automations;
+  const loop = { ...task, id: "watch", kind: "Thread loop", title: "Deploy watch", recurrence: "Self-paced", notify: "user", notifyUserId: "U_GONE",
+    timing: { cron: "", once: false, runAt: null, intervalDays: 0, loop: true } };
+  const reminder = { ...task, id: "nudge", kind: "Reminder", title: "Stand-up nudge", notify: "owner" };
+  fixture.automations = [task, loop, reminder] as typeof fixture.automations;
+  const writes: Record<string, Record<string, unknown>[]> = { digest: [], watch: [], nudge: [] };
+  await page.route(/\/api\/automation-board\/board\?days=\d+$/, (route: any) => route.fulfill({ json: fixture }));
+  await page.route(/\/api\/automation-board\/C_BOARD\/\w+\/runs$/, (route: any) => route.fulfill({ json: { runs: [] } }));
+  await page.route(/\/api\/automation-board\/C_BOARD\/(\w+)\/update$/, (route: any) => {
+    writes[/\/C_BOARD\/(\w+)\/update$/.exec(route.request().url())![1]].push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true } });
+  });
+  const open = async (id: string) => {
+    await page.goto(`${base}/automations#automation=${encodeURIComponent(`C_BOARD/${id}`)}&tab=settings`);
+    const form = page.locator("#ab-root form.ab-form");
+    await form.waitFor();
+    return form;
+  };
+  const save = async (form: any, id: string) => {
+    const before = writes[id].length;
+    await form.getByRole("button", { name: "Save changes" }).click();
+    for (let i = 0; i < 100 && writes[id].length === before; i++) await page.waitForTimeout(100);
+    assert.equal(writes[id].length, before + 1);
+    await page.locator(".ab-toast", { hasText: "Saved" }).first().waitFor();
+    return writes[id].at(-1)!;
+  };
+  const options = (select: any) => select.locator("option").evaluateAll((nodes: any[]) => nodes.map((n) => [n.value, n.textContent]));
+
+  // A task: the owner and a person by name, never a typed id.
+  let form = await open("digest");
+  const who = form.getByLabel("Who gets pinged");
+  assert.deepEqual(await options(who), [["channel", "The whole conversation (@channel)"], ["owner", "The owner (Fixture owner)"], ["user", "A person…"], ["none", "Nobody"]]);
+  assert.equal(await form.getByLabel(/^Person to ping(?! about)/).isVisible(), false);
+  assert.equal(await form.getByText("Post a notice in the conversation when a run fails").count(), 0, "a task has its failure section instead");
+  await who.selectOption("user");
+  const person = form.getByLabel(/^Person to ping(?! about)/);
+  assert.equal(await person.evaluate((node: any) => node.tagName), "SELECT");
+  assert.deepEqual(await options(person), [["", "Choose a person"], ["U_OWNER", "Fixture owner (owner)"], ["U_ONCALL", "On-call person"]]);
+  await person.selectOption("U_ONCALL");
+  let body = await save(form, "digest");
+  assert.deepEqual([body.notify, body.notifyUserId, "failureNotify" in body], ["user", "U_ONCALL", false]);
+  form = await open("digest");
+  await form.getByLabel("Who gets pinged").selectOption("owner");
+  body = await save(form, "digest");
+  assert.deepEqual([body.notify, "notifyUserId" in body], ["owner", false]);
+
+  // A thread loop: an unknown saved person is shown as on the legacy board; its failure switch turns off.
+  form = await open("watch");
+  assert.equal(await form.getByLabel(/^Person to ping(?! about)/).inputValue(), "U_GONE");
+  assert.deepEqual((await options(form.getByLabel(/^Person to ping(?! about)/)))[1], ["U_GONE", "Unknown person (U_GONE)"]);
+  const loopSwitch = form.getByLabel("Post a notice in the conversation when a run fails");
+  assert.deepEqual([await loopSwitch.isChecked(), await loopSwitch.isDisabled()], [true, false]);
+  body = await save(form, "watch");
+  assert.equal("failureNotify" in body, false, "unchanged: not sent");
+  form = await open("watch");
+  await form.getByLabel("Post a notice in the conversation when a run fails").uncheck();
+  body = await save(form, "watch");
+  assert.equal(body.failureNotify, false);
+  assert.equal("failureDelivery" in body, false, "a loop has no destination to send");
+
+  // A reminder: the notice is on for good, and the page says so.
+  form = await open("nudge");
+  const reminderSwitch = form.getByLabel("Post a notice in the conversation when a run fails");
+  assert.deepEqual([await reminderSwitch.isChecked(), await reminderSwitch.isDisabled()], [true, true]);
+  assert.equal(await form.getByText("A reminder always posts this notice; only thread loops can turn it off.").count(), 1);
+  body = await save(form, "nudge");
+  assert.deepEqual([body.notify, "failureNotify" in body], ["owner", false]);
+  assert.deepEqual(await csp.violations(), []);
+  assert.deepEqual(errors, []);
+});

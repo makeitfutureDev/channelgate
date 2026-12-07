@@ -104,6 +104,49 @@ fixed 5 s, and the skills catalog reading one skill folder after another.
 Engine-independent: startup does not depend on the harness. → TEST-PLAN: The gateway starts
 faster and says where its start went.
 
+## Automation control follow-ups (0.7.3, 2026-12-07)
+
+Follow-ups to the ⏰ Automation control, the release Automations board and a scheduled run's posts
+(the three sections below), on Slack, Microsoft Teams and Google Chat alike.
+
+- **The help and the manuals name `/automation`** wherever `/dashboard` and `/call` are listed:
+  the shared `/help` line of Teams and Google Chat (`src/platforms/command-replies.ts`), both chat
+  systems' guides (`help.js`), the chat operating manual (each chat system's `platform.md`, the
+  Google Chat Pub/Sub list of typed commands, `references/reminders.md`), the bundled `channelgate`
+  skill, `docs/PLATFORMS.md`, `docs/OPERATIONS.md` and the documentation site's chat commands.
+- **Only a real id is looked up.** `/automation <word>` treats the word as an automation's id only
+  when it has the id's shape, the 8 hex digits every schedule row and thread loop gets
+  (`AUTOMATION_COMMAND_ID` in `src/gateway/chat-home.ts`, any letter case); an unknown id of that
+  shape answers "This automation no longer exists.". Anything else after the command
+  (`/automation please`, `/automation open it`) answers privately "`/automation` takes no
+  request, only an automation's id." with the usage. It is still a control command: it never
+  reaches an engine.
+- **Google Chat without clicks gets the typed line, never a button.** On a connection whose
+  clicks never arrive (Pub/Sub), a reminder's Acknowledge card no longer gets a ⏰ Automation
+  button that the card finalizer then strips: `withLaunchButtons` reads the connection's
+  capabilities and adds `Automation: /automation <id>` under the card instead
+  (`replyMenuLaunchLines` in `src/gateway/reply-menu.ts`). The id in a shared post grants nothing:
+  the link is minted per person after the access check.
+- **The release board's notifications match the legacy board's.** *Who gets pinged* offers the
+  whole conversation, the owner (named), a person or nobody, and the person is picked by name from
+  the board's `people` (the owner marked), never typed as an id; a saved person the board does not
+  list shows as "<name or Unknown person> (<id>)" on both boards, in both people dropdowns
+  (`personChoices` in `ui/views/automation-failure.ts`). The *Failure thread* placeholder is
+  "Thread id in this conversation" on both boards.
+- **Reminders and thread loops have their failure switch back**, on both boards: "Post a notice in
+  the conversation when a run fails" (the server's `failureNotify`, sent only when changed). A
+  thread loop turns it off and on; a reminder always posts the notice (the server refuses it off),
+  so its switch is shown on and locked with "A reminder always posts this notice; only thread loops
+  can turn it off.", and only a stored "off" can be turned back on. A task keeps its **When a run
+  fails** section.
+- **A background agent's shared file on Teams and Google Chat** opens its file controls in the
+  thread that launched it (`postThreadKey` drops the `::agent-<id>` suffix; both chat systems'
+  `shareFile` post the card into that thread), tested through the real controls of each.
+
+Engine-independent for the commands, cards and boards (no engine turn decides them); the shared
+file runs through a background agent's tool call, so its live case is listed for Claude and Codex.
+→ TEST-PLAN: Automation control follow-ups.
+
 ## Automation button on automation posts and the Automations badge (0.7.3, 2026-12-07)
 
 - **⏰ Automation** leads the controls of an automation's posts on Slack, Microsoft Teams and Google
@@ -164,19 +207,19 @@ faster and says where its start went.
   by the same validator (`buildNotifyPatch`). The saved webhook is shown by its host only, as the
   field's placeholder; the field starts empty, and leaving it empty keeps the saved URL. The
   choices and words live in `ui/views/automation-failure.ts`, which a test compares with the
-  legacy board's; Key facts name where failures go in the same words on both boards. The old
-  "Post a notice when a run fails" checkbox is gone from the release board, so reminders and
-  thread loops there no longer offer a failure switch (the legacy board never did).
+  legacy board's; Key facts name where failures go in the same words on both boards. A task no
+  longer shows the old "Post a notice when a run fails" checkbox; reminders and thread loops keep
+  it on both boards (see *Automation control follow-ups* above).
 - **The admin console's badge without a dashboard release.** A console whose shell has no UI
   release draws the same sidebar badge with the legacy component's twin, imported from
   `/automation-board.js` (`automationAttentionBrowser`, `src/web/automation-attention-badge.ts`, the
   one the legacy Activity pages use): `GET /api/automation-board/attention` with the admin marker,
   hidden at zero, "99+" above 99, refreshed every minute while visible, and dropped at once when
   the open legacy board reports its own count.
-- **Two kinds of failure, labelled apart** on the Settings tab: *Post → Only when the answer
-  reports a problem* filters a finished run's answer; **When a run fails** covers a run that could
-  not finish (it errored, timed out or was interrupted by a restart). A note under the failure
-  setting says so.
+- **Two kinds of failure, labelled apart** on a task's Settings tab, on both boards: *Which
+  results post → Only when the answer reports a problem* filters a finished run's answer; **When a
+  run fails** covers a run that could not finish (it errored, timed out or was interrupted by a
+  restart). The note under the **When a run fails** section says so.
 - **The run strip is labelled.** The two-row strip of recent runs (on each automation card and
   in an automation's detail, on the legacy board in `src/web/automation-board.js` and the release
   board in `ui/views/automation-board.ts`) names its rows: **Run** (the run itself: succeeded,
@@ -184,17 +227,6 @@ faster and says where its start went.
   and **Delivery** (*Sent* on the card: posted, not posted by rule, pending, posting failed,
   posting, nothing posted). The detail's strip adds a legend of only the colours it shows.
   Hovering a square still gives that run's time, outcome and delivery.
-- **Limits on this line:**
-  - The admin console shows the sidebar badge only when it runs a UI release (`UI_RELEASE.rev`);
-    the legacy admin page without one shows none.
-  - The release board (`ui/views/automation-board.ts`) has no failure-delivery section (only the
-    legacy board does), so its Settings tab shows the failure note under the failure checkbox and
-    the hint on *Post*.
-  - Teams and Google Chat reminders with an Acknowledge card keep that card unchanged, without the
-    Automation button: the card's click answers by replacing the clicker's card, so a menu button
-    inside it does not fit. Reminders without an Acknowledge card carry the button.
-  - Google Chat over Pub/Sub has no clicks and there is no typed command for Automation, so its
-    typed reply lines skip it and a failure or reminder posted there has no Automation control.
 
 ## Antigravity personal Google sign-in from the server terminal (0.7.3, 2026-12-07)
 

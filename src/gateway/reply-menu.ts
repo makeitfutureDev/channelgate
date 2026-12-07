@@ -133,6 +133,13 @@ export function replyMenuTypedLines(menu: ReplyMenu | null | undefined): string[
   return [...(typed ? [typed] : []), ...(menu.automationOnly === true ? [] : menuFiles(menu).map((file) => typedFile(file.relative)))];
 }
 
+/** The typed twins of the launch buttons alone (Automation, Dashboard, Call): what a card another feature drew lists for them where clicks never arrive. */
+export function replyMenuLaunchLines(menu: ReplyMenu | null | undefined): string[] {
+  if (!menu?.conversationId) return [];
+  const typed = replyMenuKinds(menu).filter(isLaunch).map((kind) => (kind === "automation" ? typedAutomation(automationOf(menu)) : TYPED[kind as keyof typeof TYPED])).filter(Boolean).join(" · ");
+  return typed ? [typed] : [];
+}
+
 // The menu of one reply: its buttons with their sealed data, in order (the kinds, then the files),
 // and the same menu as a card of the neutral model, whose plain text is the stats line and the typed
 // commands (the text rung of a connection without clicks).

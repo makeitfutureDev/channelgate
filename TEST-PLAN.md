@@ -128,6 +128,64 @@ node scripts/run-tests.mjs test/container-boot-reconcile.test.ts test/cg-sweep.t
   (`trap '' TERM; sleep 600`) as a turn and restart mid-turn. Pass: that container's sweep takes
   at least 5 s and the process is gone afterwards (`podman exec <container> ps -ef`).
 
+## Automation control follow-ups (0.7.3, 2026-12-07)
+
+Engine-independent for the help, the typed command, the Pub/Sub card and both Automations pages:
+the gateway answers `/automation` and `/help` before any turn, a reminder posts without one, and
+the pages are dashboard views over the stored automation, so Claude and Codex cannot change them
+(run once, on any channel). The background agent's shared file is a tool call the engine makes, so
+that case runs on a Claude channel and on a Codex channel.
+
+```sh
+node scripts/run-tests.mjs test/automation-followups.test.ts test/automation-open-everywhere.test.ts test/command-text-identity.test.ts test/ui-automation-board-failure.test.ts test/help-text.test.js test/sched-run-thread.test.ts
+CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-tests.mjs test/automation-board-browser.test.ts
+```
+
+- [x] `test/automation-followups.test.ts`: the shared `/help` line lists `/dashboard, /call,
+  /automation, /my`, and the Teams and Google Chat guides list `/automation [id]`; `/automation
+  <id>` opens a real id (any letter case), an unknown id of the same shape answers "This
+  automation no longer exists.", and free text (`please`, `open it please`, an id followed by a
+  word, a 7-digit or non-hex word) answers the usage privately without a lookup and is a control
+  command; a Google Chat Pub/Sub Acknowledge reminder carries `Automation: /automation <id>` and
+  no button, `withLaunchButtons` adds only typed lines without clicks and the button with them;
+  both boards' *Who gets pinged* choices, people dropdown, unknown-person wording, neutral failure
+  thread placeholder and the reminder/loop switch agree word for word; the server lets a loop turn
+  `failureNotify` off and on and a reminder only on; a background agent's `share_file`
+  (`<thread>::agent-7`) posts the file controls into the launching thread through the real Teams
+  and Google Chat controls.
+- [x] `test/command-text-identity.test.ts`: the frozen fixture re-recorded deliberately; the only
+  change is `/automation` after `/call` in the shared `/help` line (24 recorded answers).
+- [x] `test/automation-board-browser.test.ts` (Chromium): on the release board a task's *Who gets
+  pinged* lists the conversation, the owner (named), *A person…* and Nobody; the person is a
+  dropdown of the board's people (owner marked) and saves `notifyUserId`; *The owner* saves
+  `notify: "owner"`; a thread loop with an unlisted saved person shows "Unknown person (<id>)", its
+  failure switch is on and enabled, an unchanged save sends no `failureNotify`, unchecking sends
+  `failureNotify: false`; a reminder's switch is on and locked with the hint.
+
+Fixtures: the test channel of each chat system with the bot, an approved member M, a recurring task
+T posting its result in a new thread, a reminder R with Acknowledge, a thread loop L, and on Google
+Chat a deployment over Pub/Sub (or the testing gateway switched to Pub/Sub).
+
+- [ ] Live, `/help` (not executed): on Teams and Google Chat send `/help`. Pass: `/automation [id]`
+  is listed with `/dashboard` and `/call`; the guide card still opens on Teams.
+- [ ] Live, strict id, Slack / Teams / Google Chat (not executed): as M send `/automation please`
+  (mention the bot where needed). Pass: privately "`/automation` takes no request, only an
+  automation's id." followed by the usage; no engine turn starts. Send `/automation deadbeef`.
+  Pass: "This automation no longer exists." Send `/automation <T's id>`. Pass: the private link.
+- [ ] Live, Google Chat over Pub/Sub (not executed): let R post. Pass: the reminder card has no
+  ⏰ Automation button and ends with `Automation: /automation <R's id>`; sending that line gives M
+  the private link.
+- [ ] Live, release board (not executed): Activity → Automations (UI release on) → T → Settings →
+  *Who gets pinged* → *A person…* → choose M by name, Save. Pass: reopening shows M selected; the
+  legacy board shows the same. Open L → Settings: uncheck "Post a notice in the conversation when a
+  run fails", Save; make a tick fail. Pass: no failure notice in the thread, the run history keeps
+  it. Open R → Settings. Pass: the switch is on and locked, with "A reminder always posts this
+  notice; only thread loops can turn it off."
+- [ ] Live, background agent's shared file, Teams and Google Chat (HTTP endpoint), Claude and Codex
+  (not executed): in a thread of a Claude channel (then a Codex channel) ask "Start a background
+  agent that shares `README.md` here." Pass: the agent's file controls card is a reply in that
+  thread, not a new top-level post.
+
 ## ⏰ Automation on Acknowledge reminders and the typed `/automation` (0.7.3, 2026-12-07)
 
 A Teams or Google Chat (HTTP endpoint) reminder with an Acknowledge card shows ⏰ Automation first
@@ -270,7 +328,7 @@ CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-browser-tests.ts test/
   labels, note, hint and webhook placeholder equal the legacy board's; the save body (thread,
   typed webhook and person only when they apply; an empty webhook field keeps the saved one) is
   decided by `buildNotifyPatch` with the legacy board's errors; Key facts words, host only; no
-  `failureNotify` checkbox, note or hint left; the module the legacy admin shell imports carries
+  `failureNotify` checkbox, note or hint left for a task (a reminder or thread loop keeps its switch); the module the legacy admin shell imports carries
   the badge (hidden at zero, the count, "99+") and `public/app.js` takes it without a release.
 - [x] `test/automation-board-browser.test.ts` (Chromium): the admin release board's Settings tab
   shows the saved webhook's host only, shows the thread/webhook/person fields only when they

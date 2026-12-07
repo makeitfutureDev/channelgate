@@ -105,6 +105,12 @@ than duplicate its entire procedure. See `references/memory-and-rules.md` and `r
   notifies).
 - `schedules` action `delete` — delete one by `id`.
 
+People open one automation's settings themselves: every automation post leads with ⏰
+**Automation** (a private link to that automation's Settings tab, for whoever presses it when they
+may talk here), and the typed `/automation` does the same in the post's thread, or `/automation <id>`
+with the id the post lists, anywhere in this conversation. Point people there; never paste such a
+link yourself.
+
 There's a per-channel cap on enabled schedules (a runaway backstop); if you hit it, delete an old
 one first.
 

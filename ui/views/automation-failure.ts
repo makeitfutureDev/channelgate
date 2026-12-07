@@ -1,6 +1,7 @@
 // The "When a run fails" section of an automation's Settings tab on the release board
-// (./automation-board.ts) and the words its Key facts use for notifications: where a failed run's
-// notice goes, who it pings, and the existing thread or webhook it needs. The same choices and
+// (./automation-board.ts), its "Who gets pinged" choices, and the words its Key facts use for
+// notifications: where a failed run's notice goes, who it pings, and the existing thread or webhook
+// it needs; for a reminder or a thread loop, the one failure switch they have. The same choices and
 // wording as the legacy board (src/web/automation-board.js, which the legacy pages keep using);
 // test/ui-automation-board-failure.test.ts compares the two so the boards do not drift. The rules
 // themselves are the server's (src/gateway/automation-notify.ts buildNotifyPatch): this module
@@ -18,6 +19,41 @@ export const FAILURE_DESTINATION_CHOICES: readonly (readonly [AutomationFailureD
 export function failurePingChoices(ownerName: string): [string, string][] {
   return [["channel", "The whole conversation (@channel)"], ["owner", "The owner" + (ownerName ? " (" + ownerName + ")" : "")], ["user", "A person…"], ["none", "Nobody"]];
 }
+
+/** Who a run's own post pings: the same choices as a failure notice's ping, as on the legacy board. */
+export const notifyChoices = failurePingChoices;
+
+/**
+ * A people dropdown's choices (who to ping, the owner), picked by name from the board's `people`,
+ * never a typed id: a disabled placeholder, a saved id the board does not list (named when it is the
+ * owner, otherwise "Unknown person", with the id), then everyone, the owner marked. As the legacy
+ * board's personSelect.
+ */
+export function personChoices(people: readonly AutomationPerson[], current: string, owner: { createdBy: string; createdByName: string },
+  placeholder = "Choose a person"): { value: string; label: string; selected: boolean; disabled?: boolean }[] {
+  const nameOf = (id: string) => people.find(p => p.id === id)?.name || (id === owner.createdBy && owner.createdByName) || "";
+  const choices: { value: string; label: string; selected: boolean; disabled?: boolean }[] = [{ value: "", label: placeholder, selected: !current, disabled: true }];
+  if (current && !people.some(p => p.id === current)) choices.push({ value: current, label: unknownPersonLabel(current, nameOf(current)), selected: true });
+  for (const p of people) choices.push({ value: p.id, label: p.name + (p.id === owner.createdBy ? " (owner)" : ""), selected: p.id === current });
+  return choices;
+}
+
+/** A saved person the board does not list: their name when known, otherwise "Unknown person", with the id. */
+export function unknownPersonLabel(id: string, name: string): string {
+  return (name || "Unknown person") + " (" + id + ")";
+}
+
+/** The "Failure thread" field's placeholder on both boards: neutral, every chat system's thread ids differ. */
+export const FAILURE_THREAD_PLACEHOLDER = "Thread id in this conversation";
+
+/**
+ * A reminder's and a thread loop's failure setting: the one switch they have (the server's
+ * `failureNotify`; the destination and ping are an agent task's). A thread loop turns it off and on;
+ * a reminder always posts it (the server refuses it off), so its switch only turns a stored "off"
+ * back on.
+ */
+export const SIMPLE_FAILURE_LABEL = "Post a notice in the conversation when a run fails";
+export const REMINDER_FAILURE_HINT = "A reminder always posts this notice; only thread loops can turn it off.";
 
 export const FAILURE_WEBHOOK_HINT = "Receives a JSON POST for every failure. If it can’t be reached, the failure is posted in the conversation instead (with the ping below).";
 export const FAILURE_NOTE = "For a run that could not finish: it errored, timed out or was interrupted by a restart. A finished run whose answer reports a problem is a result and follows “Which results post”. Failures are always kept in the run history. The owner also gets a direct message after three failures in a row, unless failures are set to “Don’t post”.";

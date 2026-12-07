@@ -31,7 +31,6 @@ import { HOME_CONVERSATION_LIST_MAX, usableConversations, visibleConversations, 
 import { AUTOMATION_COMMAND, CALL_COMMAND, DASHBOARD_COMMAND, HOME_COMMAND, MY_COMMAND, PENDING_COMMAND } from "./personal-commands.ts";
 import { myCommandText } from "./my-command.ts";
 import { activityLaunch, automationOfThread, type Launch, type LaunchRequest } from "./dashboard-launch.ts";
-import { AUTOMATION_ID } from "./reply-menu.ts";
 import { postDirectMessage } from "../platforms/notify.js";
 import {
   DIGEST_FOOTER, PENDING_PRIVATE_FOOTER, followupBotId, formatPlatformDigest, platformPendingFor, recordPlatformDigest,
@@ -229,6 +228,12 @@ async function launchCommand(request: PersonalCommand, reply: Reply, deps: HomeD
 }
 
 export const AUTOMATION_COMMAND_USAGE = "Send `/automation` in the thread of an automation's post, or `/automation <id>` with the id its post lists. Activity → Automations lists them all.";
+/** `/automation` followed by anything but one automation id: it is still a control command (never a prompt), so it says how it is used. */
+export const AUTOMATION_COMMAND_TEXT_USAGE = `\`/automation\` takes no request, only an automation's id. ${AUTOMATION_COMMAND_USAGE}`;
+// An automation's id as its post lists it: every schedule row, a thread loop's included, gets the
+// first 8 hex digits of a random UUID (src/config/schedules.js addSchedule). Anything else typed
+// after the command is not an id, so it is answered with the usage, never looked up.
+export const AUTOMATION_COMMAND_ID = /^[0-9a-f]{8}$/i;
 
 // `/automation`: the ⏰ Automation button typed. The same private link, under the same rule
 // (dashboard-launch.ts: an approved account, an automation that still lives in THIS conversation,
@@ -237,11 +242,12 @@ export const AUTOMATION_COMMAND_USAGE = "Send `/automation` in the thread of an 
 // never into the shared thread.
 async function automationCommand(request: PersonalCommand, reply: Reply, deps: HomeDeps, text: string): Promise<boolean> {
   const arg = text.replace(/^\/automation/i, "").trim();
+  const id = AUTOMATION_COMMAND_ID.test(arg) ? arg.toLowerCase() : "";
   const privately = request.privately && request.privately.where !== "none" ? request.privately : request.connector ? directMessageReply(request, deps) : null;
   return answerPrivately({ ...request, privately }, reply, "/automation", async () => {
-    if (arg && !AUTOMATION_ID.test(arg)) return AUTOMATION_COMMAND_USAGE;
+    if (arg && !id) return AUTOMATION_COMMAND_TEXT_USAGE;
     const conversationId = request.conversationId || "";
-    const automationId = arg || await deps.threadAutomation({ conversationId,
+    const automationId = id || await deps.threadAutomation({ conversationId,
       keys: [request.threadKey, request.nativeThreadKey, request.replyToId] }).catch(() => "");
     if (!automationId) return AUTOMATION_COMMAND_USAGE;
     return (await deps.launch({ kind: "automation", platform: request.platform, userId: request.actor, userName: request.actorName || "",
