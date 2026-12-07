@@ -182,8 +182,10 @@ test("the report script runs on its own and refuses an unknown option", () => {
 // ── 5. What agents and operators read names no older tool ────────────────────────────────────
 
 const RENAMED_PAGE = "src/gateway/gateway-usage/references/renamed-tools.md";
-// Source files of src/gateway/ that may name an older tool in a comment, never in a text a run receives.
-const COMMENT_ONLY = new Set(["src/gateway/mcp-catalog.js"]);
+// Source files of src/gateway/ that may name an older tool in a comment or a pattern, never in a
+// text a run receives. permission-input-mask.ts still masks the value on an approval card for a
+// call a model makes by the older name: the card is drawn before the call is refused.
+const COMMENT_ONLY = new Set(["src/gateway/mcp-catalog.js", "src/gateway/permission-input-mask.ts"]);
 
 function filesUnder(dir: string, pick: (rel: string) => boolean): string[] {
   return (readdirSync(path.join(REPO, dir), { recursive: true }) as string[])
