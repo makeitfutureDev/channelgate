@@ -1,9 +1,9 @@
 ---
 title: The model and effort picker
-description: Choose the scope, harness, license, model, and effort from the Slack wizard.
+description: Choose the scope, harness, license, model, and effort from the /model picker.
 ---
 
-Use `/model` to configure a runtime from one Slack card. In a channel thread, mention the bot before the typed command:
+Use `/model` to configure a runtime from one card. Slack shows the step-by-step wizard described below; Microsoft Teams shows a `/model` card and Google Chat a `/model` dialog (over its HTTP endpoint connection) listing the same choices the settings layer offers you. Over Google Chat's Pub/Sub connection, which delivers no clicks, use the typed `/model`, `/license` and `/effort` commands. In a channel thread, mention the bot before the typed command:
 
 ```text
 @ChannelGate /model

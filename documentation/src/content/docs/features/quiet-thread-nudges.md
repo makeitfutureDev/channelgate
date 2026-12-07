@@ -27,7 +27,7 @@ The sweep runs every **30 minutes**, so a reminder need not arrive at the exact 
 
 Nudges are best effort: their per-thread tracking lives in memory and is lost on restart. Entries expire after **seven days**. Posting failure is marked attempted to avoid repeated spam. This differs from durable [follow-up digests](/docs/features/followup-digests).
 
-The current sweep is connected to Slack. Turning on a user's preference does not establish equivalent Beta platform behavior.
+Nudges post in the thread with a native mention on Slack, Microsoft Teams and Google Chat, in channels only. On Google Chat, and on Teams without all-message delivery, the gateway does not see an unaddressed human reply, so a ✅ or a mention is what clears a thread.
 
 ## Related guides
 

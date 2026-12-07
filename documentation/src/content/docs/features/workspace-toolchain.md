@@ -9,7 +9,7 @@ The versioned conversation image supplies the tools the agent and authorized dev
 
 | Area | Tools and purpose |
 | --- | --- |
-| Agent engines | Claude Code and Codex CLIs |
+| Agent engines | Claude Code, Codex and Antigravity (Beta) CLIs |
 | Development | Node, npm, Python, Git, ripgrep, GitHub CLI, common Linux utilities |
 | Deployment and data | Vercel CLI, Supabase CLI, PostgreSQL client |
 | Browsing | Playwright, Chromium, `agent-browser` |

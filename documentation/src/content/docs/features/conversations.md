@@ -15,13 +15,13 @@ In Slack, invite the bot to a channel and mention it in the message you want it 
 
 Continue in the resulting thread so follow-up requests resume its context. Start a new thread for an independent task. Bringing the agent into a discussion does not make it answer every later unmentioned channel message.
 
-Slack is the generally available chat surface. Microsoft Teams and Google Chat are Beta and have different threading, attachment, and interactive-control capabilities. Read the [platform setup guide](/docs/platforms) before assuming Slack buttons will be available elsewhere.
+Slack is the generally available chat surface. Microsoft Teams and Google Chat are Beta. Features are built once for all three: approval cards, question forms, the queued-message card, the reply menu with **📊 Dashboard** and **📞 Call**, and the typed settings commands work on each. Threading and attachment reach still differ, and a Google Chat connection over Pub/Sub delivers no button clicks, so its cards fall back to typed commands and private browser links. The [platform setup guide](/docs/platforms) lists what works where.
 
 ## Configure access and behavior
 
-Open **Settings** from a Slack reply or find the conversation in the admin web UI. Its engine, model, permission mode, network access, skills, connections, and memory settings determine what the agent can do.
+Open **Settings** from a reply's menu or find the conversation in the admin web UI. Its engine, model, permission mode, network access, skills, connections, and memory settings determine what the agent can do.
 
-An invitation or mention does not grant authorization. Direct messages require an administrator or approved user; channel policy and explicit guest grants determine channel access. Settings changes have their own authority checks, and enabling Admin mode requires an administrator.
+An invitation or mention does not grant authorization. Only administrators and approved users talk to the agent, in direct messages and channels alike; a channel's access policy and its named members narrow who may talk there, never widen it. Settings changes have their own authority checks, and enabling Admin mode requires an administrator.
 
 ## Keep project context together
 

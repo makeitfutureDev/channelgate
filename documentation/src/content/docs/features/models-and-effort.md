@@ -3,7 +3,7 @@ title: Models and reasoning effort
 description: Choose the right harness, license, model, and effort for a thread or conversation.
 ---
 
-Harness, license, model, and reasoning effort are separate selections, made in that order. The harness, Claude Code or Codex, determines which CLI runs and which capabilities are available. The license is the credential and server the harness uses. The model selects the provider model. Effort controls reasoning where that license and model support it.
+Harness, license, model, and reasoning effort are separate selections, made in that order. The harness, Claude Code, Codex or Antigravity (Beta), determines which CLI runs and which capabilities are available. Antigravity is offered only once an administrator has added and signed in an Antigravity license; it can be a conversation's or a thread's choice but never the gateway default, and its pickers list model families and effort suffixes. The license is the credential and server the harness uses. The model selects the provider model. Effort controls reasoning where that license and model support it.
 
 ## Choose the scope first
 

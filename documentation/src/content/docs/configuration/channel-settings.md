@@ -53,7 +53,7 @@ See [Permissions](/docs/features/permissions), [Models and effort](/docs/feature
 
 ## Harness and license
 
-A conversation selects its runtime in four steps: harness, license, model, effort. The harness is Claude Code or Codex. A license is one credential of that harness together with the server it talks to.
+A conversation selects its runtime in four steps: harness, license, model, effort. The harness is Claude Code, Codex or, once an administrator has added an Antigravity license, Antigravity (Beta). A license is one credential of that harness together with the server it talks to.
 
 The **License** control offers **Any license** or one named license. With one named license, **If it fails, also use** adds more licenses of the same harness; when a license cannot answer, the turn moves to the next one. **Any license** also covers licenses added after you saved the conversation.
 

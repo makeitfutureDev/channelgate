@@ -9,7 +9,7 @@ A safe restart waits for ongoing work rather than immediately interrupting it. I
 
 Administrators use **Settings → System** or ask for a restart in chat. The chat control lets the requesting turn finish, then checks every **30 seconds** for up to **five minutes**. It restarts only after work is idle; if work remains, it cancels and reports the reason.
 
-A chat request requires an explicit approval outside Admin mode. The admin website also supports an explicitly forced restart; force interrupts ongoing work and should be a deliberate recovery choice.
+An administrator's chat request queues the restart in every mode without an approval card; anyone else is refused. The admin website also supports an explicitly forced restart; force interrupts ongoing work and should be a deliberate recovery choice.
 
 ## What survives
 
@@ -25,7 +25,9 @@ Beta transport intake is durable: accepted means queued in SQLite, not completed
 
 ## Verify the restart
 
-Check health, connection state, and the reported result. An authenticated health response includes process identity and revision so the UI can distinguish a real new daemon process. Resume or re-enable interrupted work only after checking its effects.
+Check health, connection state, and the reported result. An authenticated health response includes process identity and revision so the UI can distinguish a real new daemon process.
+
+Once the chat systems are connected, the service log prints one line saying how long the start took and where the time went, for example `[boot] ready in 9.4s (modules 2.1s, migrate 0.0s, database 0.3s, skills 1.2s, …, containers 2.0s, control 0.2s, http 0.1s, chat 1.3s)`. Since 0.7.3 the start sweeps running containers in parallel, stops waiting as soon as their old runs are gone, and reads skill folders several at a time, so a restart with several busy channels connects to chat noticeably sooner. The skills line `[skills] catalog ready: …, N workspaces in X.Xs` reports the workspace pass that refreshes every conversation's skills before chat connects. Resume or re-enable interrupted work only after checking its effects.
 
 ## Related guides
 

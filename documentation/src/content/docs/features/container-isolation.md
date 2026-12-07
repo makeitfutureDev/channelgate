@@ -27,7 +27,7 @@ The image ships reviewed engine and development tools. Its system toolchain is r
 
 The default container sees its workspace, generated run artifacts, and required gateway control/proxy sockets. It does not see the gateway database or other conversations' directories.
 
-An operator can enable **Admin channels can access the host home**. For an eligible Admin channel this exposes the operator home to all admitted members; non-admin turns become read-only. It remains a container, and this is broader access than the default.
+An operator can enable **Admin channels can access the host home**. Then a current organization admin's run in an Admin-mode channel gets the daemon user's whole home read-write, with the gateway's own credential stores (its configuration, engine state, backups, `.env` and the operator's Claude and Codex login files) masked. Members who are not admins run in a separate project container that cannot read the operator home, other channels or admin engine histories. It remains a container, and this is broader access than the default.
 
 An admin-only Slack `/sudo` thread is a separate direct-host feature. Inspect the run's access facts instead of treating Admin mode, a home mount, and host execution as interchangeable.
 

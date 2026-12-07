@@ -157,7 +157,7 @@ These gateway MCP tools use the signed current-run conversation and author conte
 }
 ```
 
-**Scope and result:** Advertised only for trusted authenticated Slack foreground turns with a real Slack thread key. Saves a pending card/form for the requesting user and returns an acknowledgement, not answers. The gateway queues a continuation only after Submit.
+**Scope and result:** Advertised in a trusted authenticated foreground turn in a real thread of any chat system that declares question forms (Slack, Microsoft Teams, and Google Chat over its HTTP endpoint connection, not Pub/Sub), and in a scheduled run on a chat system that declares scheduled forms, where the schedule's creator receives the form. Saves a pending card/form for the requesting user and returns an acknowledgement, not answers. The gateway queues a continuation only after Submit.
 
 **Limits:** Question IDs and option values must be unique in their respective scopes. Single choice supports at most 4 options, multi at most 10; text accepts no options. Message presentation supports at most 4 questions. Only one distinct pending request per requesting user/thread is admitted. Custom answer text is capped at 2,000 characters. Continue only independent work; do not infer a selected default or use this tool for permission approval.
 

@@ -29,7 +29,7 @@ Open **Settings → Access & security → Container runtime**.
 | Process limit | 1,024 | Limits processes per container |
 | Memory limit | Blank | A value such as `2g`; blank adds no container memory limit |
 | CPU limit | Blank | A value such as `1.5`; blank adds no container CPU limit |
-| Admin channels can access the host home | Off | Deliberately broadens mounts for Admin channels |
+| Admin channels can access the host home | Off | Mounts the daemon user's home (credential stores masked) for an administrator's runs in Admin-mode conversations only |
 
 ## Configure capacity
 
@@ -44,6 +44,6 @@ The maximum running-container setting differs from the daemon's concurrent-run l
 
 Stopping or recreating a container retains its HOME volume and workspace. Changing a conversation's **Working folder** does not move old files. A missing or stale runtime image fails a new turn closed; the operator remedy is `npm run build:image` from the gateway checkout.
 
-Host-home access exposes the daemon user's home to all admitted members of qualifying Admin conversations, not just admin authors. Non-admin turns become read-only while that home is mounted; they can still read its files. It does not give host root privileges. Use it only when that expanded visibility is intended, and configure it separately from direct-host `/sudo` threads.
+Host-home access gives only a current organization administrator's run in an Admin-mode conversation the daemon user's whole home, read-write, at its own path. The gateway's own credential stores stay masked inside it: the runtime root's `config/`, `engine-state/`, `update-backups/`, `run-tmp/` and `.backup-key`, the daemon's `.env` and `service.env`, and the operator's Claude and Codex login files. Members who are not administrators run in a separate project container that never mounts the home and cannot read it. It does not give host root privileges. Use it only when that expanded visibility is intended, and configure it separately from direct-host `/sudo` threads.
 
 See [System health](/docs/features/system-health), [Shared workspaces](/docs/features/shared-workspaces), [Backup and restore](/docs/features/backup-and-restore), and [Container isolation](/docs/features/container-isolation).

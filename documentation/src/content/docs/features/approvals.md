@@ -20,7 +20,7 @@ For example, a review-only task might inspect configuration successfully and the
 
 ## Engine differences
 
-Claude supports interactive tool permission prompts through Slack. Codex runs headlessly: denied native tool calls do not create the same interactive permission card, and Auto can use eligible automatic review. Gateway plan approvals and administrative controls retain their shared human decision flow. See [Engine capabilities](/docs/engines) for the exact engine-specific behavior.
+Claude supports interactive tool permission prompts through the approval card. Codex runs headlessly: denied native tool calls do not create the same interactive permission card, and Auto can use eligible automatic review. Gateway plan approvals and administrative controls retain their shared human decision flow. See [Engine capabilities](/docs/engines) for the exact engine-specific behavior.
 
 ## Browser links and Teams
 
@@ -28,7 +28,7 @@ Configure **Settings → Connection → Approval links** and **Public URL** to m
 
 Links are sent privately to the requester. Opening a link shows a confirmation page and makes no decision. Pressing Confirm submits the specific action once. Used or expired links cannot decide a request again, and current authority is checked at confirmation time.
 
-The current Teams beta supplies native approval cards alongside the shared link mechanism. Google Chat relies on links/text rather than Slack's button flow.
+Slack, Microsoft Teams and Google Chat draw the same approval card from one definition: one **Approve** button per scope the decider may give, the requester named, and the decider named once it is decided. A Google Chat connection over Pub/Sub delivers no clicks, so there the one person who may decide receives private, single-use browser links instead.
 
 ## Limits
 
