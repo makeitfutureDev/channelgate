@@ -147,8 +147,17 @@ export interface RunAttemptRuntime {
   keepAliveMs: number;
   /** The warm pool's key: the channel and the session's thread key. */
   poolKey: string;
-  /** The 0600 MCP config file of a file-transport harness, "" for an argv-transport one. */
+  /**
+   * The 0600 MCP config file of a file-transport harness, "" for an argv-transport one; for a
+   * home-file harness, the mcp_config.json inside `runHome`.
+   */
   mcpConfigFile: string;
+  /**
+   * The PRIVATE per-attempt HOME of a home-file harness (gateway/agy-run-home.ts: its MCP config,
+   * hook entry, personal skills and rules; containers/bin/cg-agy starts the CLI in it), "" for
+   * every other harness. Same absolute path on both sides of the container; swept with the turn.
+   */
+  runHome: string;
   mcpConfigJson: string;
   mcpConfigFingerprint: string;
   strictMcp: boolean;

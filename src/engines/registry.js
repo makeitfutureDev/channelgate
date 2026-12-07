@@ -15,7 +15,10 @@ export function requireAdapter(engine) { return engineRegistry.require(engine); 
 export function adapterOr(engine, fallbackId = "claude") { return adapterFor(engine) || requireAdapter(fallbackId); }
 export function engineSupports(engine, capability) { return Boolean(adapterFor(engine)?.supports?.[capability]); }
 export function mintsOwnSessionId(engine) { return Boolean(adapterFor(engine)?.mintsOwnSessionId); }
-export function usesMcpConfigFile(engine) { return requireAdapter(engine).mcpTransport === "file"; }
+// How this license is handed the run's MCP servers (contract.js MCP_TRANSPORTS): "file" (a 0600
+// config file the CLI is pointed at), "argv" (overrides built from the runtime bag) or
+// "home-file" (a config file inside a private per-run HOME, gateway/agy-run-home.ts).
+export function mcpTransportOf(engine) { return requireAdapter(engine).mcpTransport; }
 // The restricted utility turn THIS license declared (contract.js `utilityTurn`), or null. A
 // declaration that names another adapter was inherited by spreading a base adapter and is not
 // this license's: it approves nothing, so a license that never declared one never runs one.

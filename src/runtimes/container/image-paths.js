@@ -41,6 +41,10 @@ export const CONTAINER_BIN_DIR = "/opt/channelgate/bin";
 // of /opt/channelgate/bin, so a bare `agy` could be a binary the channel put there itself.
 export const CONTAINER_AGY_DIR = "/opt/channelgate/agy";
 export const CONTAINER_AGY = "/opt/channelgate/bin/agy";
+// The launcher every Antigravity run goes through (containers/bin/cg-agy): `cg-agy <run-home> --
+// <agy argv>` starts CONTAINER_AGY with HOME set to the run's PRIVATE home (gateway/agy-run-home.ts)
+// that links the channel HOME's entries back in, except the CLI's own configuration.
+export const CONTAINER_AGY_LAUNCHER = "/opt/channelgate/bin/cg-agy";
 // VS Code servers shared by every channel (spec 1.5.0): <dir>/<commit>/{server,cli/code}, root-owned,
 // linked into ~/.vscode-server by cg-init so the per-channel volume holds links, not ~650 MB copies.
 export const CONTAINER_VSCODE_SERVER_DIR = "/opt/channelgate/vscode-server";
@@ -86,6 +90,9 @@ export const IMAGE_HELPERS = Object.freeze({
   // closure drags in settings.js and the database layer) never ships in the image at all.
   "composio-sdk-bridge": Object.freeze({ command: "node", args: Object.freeze([CONTAINER_MCP_BRIDGE]) }),
   "stop-subagents-hook": Object.freeze({ command: "node", args: Object.freeze(["/opt/channelgate/gateway/hooks/stop-subagents.mjs"]) }),
+  // A POSIX shell launcher, not a node script: no MCP bridge ever re-execs it, the Antigravity
+  // runner spawns it itself (`cg-agy <run-home> -- <agy argv>`).
+  "agy-launcher": Object.freeze({ command: CONTAINER_AGY_LAUNCHER, args: Object.freeze([]) }),
 });
 
 // The paths a runner reads off `target.container` when it needs to compose an in-container path.

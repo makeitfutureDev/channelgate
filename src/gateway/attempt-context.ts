@@ -57,7 +57,7 @@ export interface AttemptTurnFacts {
   /** The run's materialized grants (gateway/run-grant-artifacts.js). */
   grantArtifacts: {
     claudePluginDirs?: unknown; claudePluginEphemeral?: unknown; claudeHome?: unknown; claudeConfigDir?: unknown;
-    codexStateDir?: unknown; personalSkillCatalog?: unknown; pluginRuntime?: unknown;
+    codexStateDir?: unknown; personalSkillCatalog?: unknown; pluginRuntime?: unknown; personalSkillsDir?: unknown;
   };
   grantFingerprint: string;
   attachments: string[];
@@ -65,8 +65,8 @@ export interface AttemptTurnFacts {
 
 /** What belongs to ONE attempt: the harness or license that executes it, and its own session. */
 export interface AttemptFacts {
-  /** The adapter that executes this attempt: its catalog selection key and its instruction file. */
-  adapter: { mcpMetaKey: string; instructionFile: string };
+  /** The adapter that executes this attempt: its catalog selection key, instruction file and MCP transport. */
+  adapter: { mcpMetaKey: string; instructionFile: string; mcpTransport?: string };
   target: AttemptTarget;
   prompt: string;
   session: { id: string; fresh: boolean };
@@ -77,6 +77,7 @@ export interface AttemptFacts {
   preferCold: boolean;
   keepAliveMs: number;
   poolKey: string;
+  /** What the turn materialized for this harness: a config file, "" (argv) or the run home (home-file). */
   mcpConfigFile: string;
   mcpConfigJson: string;
   mcpConfigFingerprint: string;
@@ -96,10 +97,14 @@ export interface AttemptFacts {
 export function buildAttemptContext(turn: AttemptTurnFacts, attempt: AttemptFacts): RunAttemptContext {
   const { target, claudeOauthToken } = attempt;
   const grants = turn.grantArtifacts;
+  // A home-file harness's materialized path is its private run HOME (run-attempts/turn-shell.ts);
+  // the config file it reads lives at a fixed place inside it (gateway/agy-run-home.ts).
+  const runHome = attempt.adapter.mcpTransport === "home-file" ? attempt.mcpConfigFile : "";
+  const mcpConfigFile = runHome ? path.join(runHome, ".gemini", "config", "mcp_config.json") : attempt.mcpConfigFile;
   const runtime: RunAttemptRuntime = {
     target, claudeOauthToken, claudeTokenFingerprint: attempt.claudeTokenFingerprint, artifactDir: target.artifactDir,
     preferCold: attempt.preferCold, keepAliveMs: attempt.keepAliveMs, poolKey: attempt.poolKey,
-    mcpConfigFile: attempt.mcpConfigFile, mcpConfigJson: attempt.mcpConfigJson, mcpConfigFingerprint: attempt.mcpConfigFingerprint,
+    mcpConfigFile, runHome, mcpConfigJson: attempt.mcpConfigJson, mcpConfigFingerprint: attempt.mcpConfigFingerprint,
     strictMcp: turn.strictMcp, dangerouslySkip: turn.dangerouslySkip, settingsFile: turn.settingsFile,
     model: attempt.model, effort: attempt.effort, permissionPromptTool: turn.permissionPromptTool,
     timeoutMs: turn.timeoutMs, maxSilenceMs: turn.maxSilenceMs, signal: turn.signal, onDelta: turn.onDelta, onEvent: turn.onEvent,

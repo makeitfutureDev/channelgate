@@ -33,10 +33,19 @@ const REQUIRED_METHODS = ["compileConfinement", "run", "interrupt", "discoverMcp
 const REQUIRED_MANIFEST = ["id", "label", "cli", "defaultModelKey", "defaultEffortKey", "mcpMetaKey", "instructionFile", "skillsDir", "mcpTransport", "contextWindow"];
 const REQUIRED_BOOLEAN_FACTS = ["nativeFileRead"];
 export const MCP_SELECTION_SHAPES = Object.freeze(["pattern", "inventory"]);
+// How a harness is handed the run's MCP servers (`mcpTransport`):
+//   file       a 0600 config file the CLI is pointed at (Claude Code's --mcp-config)
+//   argv       command-line overrides built from the runtime bag (Codex's -c mcp_servers.*)
+//   home-file  a config file inside a PRIVATE per-run HOME, the only place the CLI reads one
+//              from (Antigravity: gateway/agy-run-home.ts writes the home, containers/bin/cg-agy
+//              starts the CLI in it)
+export const MCP_TRANSPORTS = Object.freeze(["file", "argv", "home-file"]);
 
 export function validateEngineAdapter(adapter) {
   if (!adapter || typeof adapter !== "object") throw new TypeError("EngineAdapter must be an object");
   for (const field of REQUIRED_MANIFEST) if (!adapter[field]) throw new TypeError(`EngineAdapter missing ${field}`);
+  // A transport no caller knows would spawn the harness with no MCP servers at all.
+  if (!MCP_TRANSPORTS.includes(adapter.mcpTransport)) throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares an unknown mcpTransport "${adapter.mcpTransport}"`);
   for (const method of REQUIRED_METHODS) if (typeof adapter[method] !== "function") throw new TypeError(`EngineAdapter ${adapter.id || "?"} missing ${method}()`);
   if (!adapter.supports || !Array.isArray(adapter.efforts) || typeof adapter.modelBelongs !== "function") {
     throw new TypeError(`EngineAdapter ${adapter.id || "?"} has an incomplete capability manifest`);

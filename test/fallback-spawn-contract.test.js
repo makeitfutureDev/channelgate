@@ -8,7 +8,7 @@
 // as "why is Composio not available?".
 //
 // The cause was direction-specific: the config FILE path was derived from the PRIMARY engine
-// (`usesMcpConfigFile(engine)`), and Codex is argv-transport, so the path was "" and the fallback
+// (`mcpTransport === "file"` of the primary), and Codex is argv-transport, so the path was "" and the fallback
 // inherited it. Claude→Codex was fine, because Codex rebuilds its servers from the runtime bag.
 // The existing failover E2Es all ran clean-mode channels, where an empty MCP payload is CORRECT —
 // which is why none of them caught it. These channels are deliberately NOT clean.
