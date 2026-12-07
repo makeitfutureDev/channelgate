@@ -1,5 +1,34 @@
 # ChannelGate — Features
 
+## Channel skills work in Microsoft Teams and Google Chat conversations; a voice call names its chat system (0.7.3, 2026-12-07)
+
+A Teams or Google Chat conversation id is namespaced (`teams:19:…@thread.tacv2`,
+`gchat:spaces/…`, `src/platforms/ids.js`), and the skills catalog accepted only Slack-shaped ids
+as a channel scope: `skill` action `create` in such a conversation answered "… is not a channel
+id", and the admin's move into that conversation's section and a publish under it failed the same
+way. Channel skills now behave the same on Slack, Microsoft Teams and Google Chat, for Claude Code
+and Codex alike (`src/gateway/skills/catalog.js`, `publish.js`):
+
+- **What is a scope:** any conversation id the platform layer produces: a bare Slack id as before,
+  or a known prefix plus a native id of printable characters (at most 180) without `.`/`..`
+  segments that round-trips through `qualifyConversationId`. Anything else is refused with
+  "… is not a conversation id". Stored scopes are the conversation ids themselves; no stored Slack
+  scope changes.
+- **Repository section key:** a Slack id stays its own folder (`channels/C0123ABC/<slug>/`). A
+  namespaced id becomes the prefix name, a dot and the base64url of the native id
+  (`gchat:spaces/AAAA` → `channels/gchat.c3BhY2VzL0FBQUE/<slug>/`): one path component, never a
+  separator or traversal, read back to the same conversation id by a sync and by adoption after a
+  publish. Any other folder under `channels/` is the shared library. The section README names the
+  conversation, its chat system and its id (Slack sections already published keep their README).
+- **Grants, templates, listing:** the channel tier, `skill_grants` `show`, the catalog listing,
+  updates by members and the admin dashboard's section picker work on the stored conversation id,
+  so they behave the same on all three chat systems.
+- **Voice calls:** the call briefing (Gemini and ChatGPT voice) says "the ChannelGate agent
+  working in their chat conversations" and names the bound conversation with its own chat system
+  ("currently in the Microsoft Teams conversation #…"), read from the adapter's label; Done's
+  pending marker and the posted request no longer say Slack.
+  → TEST-PLAN: Channel skills work in Microsoft Teams and Google Chat conversations.
+
 ## Skills written into the container's own skill folders are moved aside and announced too (0.7.3, 2026-12-07)
 
 Codex also loads skills from the conversation's container HOME, where the catalog never puts any:

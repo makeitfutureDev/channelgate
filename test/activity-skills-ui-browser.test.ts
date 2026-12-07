@@ -58,14 +58,11 @@ beforeEach(async () => {
 });
 
 // The requests waiting in the owner's conversation: an edit of the organization's skill (an
-// organization admin decides) and, where the catalog can scope a skill to the conversation, one of
-// the conversation's own skill (its members decide). The catalog's channel scope takes only an id
-// of letters, digits, `_` and `-` (src/gateway/skills/catalog.js normalizeChannelScope), which a
-// Teams or Google Chat conversation id is not.
+// organization admin decides) and one of the conversation's own skill (its members decide), on
+// every chat system.
 function pendingFor(owner: Owner): { admin: number; here: number | null } {
   const [channelId] = CHANNELS[owner];
   const admin = catalog.createProposal({ slug: "org-policy", kind: "change", files: [md("Org Policy", "stricter")], note: "<b>Tighten</b> the wording", proposedBy: "U_OTHER", channelSlug: slugs[owner] });
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(channelId)) return { admin: admin.id, here: null };
   const own = `runbook-${owner}`;
   catalog.putSkillRevision({ slug: own, files: [md("Team Runbook", "steps")], ownerKind: "local", createdBy: "U_ADMIN" });
   catalog.setSkillChannelScope(own, channelId);

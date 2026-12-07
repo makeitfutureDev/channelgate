@@ -116,8 +116,15 @@ pruned.
 ### Sections: the shared library and one folder per channel
 
 The skills repository has one **shared library** (the publish folder, `.` = the repository root)
-and one **section per channel** at `channels/<channel id>/<slug>/`. The Slack channel *id* is the
-key — never the name, which gets renamed and collides. A skill in a channel's section belongs to
+and one **section per channel** at `channels/<section key>/<slug>/`. The conversation *id* is the
+key — never the name, which gets renamed and collides — on every chat system. A Slack channel id is
+its own section key (`channels/C0123ABC/…`, unchanged since sections began). A Microsoft Teams or
+Google Chat id is namespaced and holds `:`, `/`, `@` or `.` (`teams:19:…@thread.tacv2`,
+`gchat:spaces/AAAA`), so its key is the prefix name, a dot and the base64url of the native id:
+`gchat:spaces/AAAA` → `channels/gchat.c3BhY2VzL0FBQUE/…`. The key is one path component that reads
+back exactly; a sync maps the folder to the conversation id, and any other folder under
+`channels/` belongs to the shared library. The section README names the conversation, its chat
+system and its id. A skill in a channel's section belongs to
 that channel's tier automatically (with the template and the conversation's own additions), on
 every gateway that syncs the repository and hosts the channel; nothing is stored per channel.
 Skills in a section are ordinary catalog skills otherwise: an admin can still grant one to a second
@@ -251,7 +258,7 @@ a `[skills] … skipped symlink …` warning in the daemon log and is never copi
 | tier         | where it lives                              | create / edit                           | deactivate here | delete from the catalog |
 | ------------ | ------------------------------------------- | --------------------------------------- | --------------- | ----------------------- |
 | personal     | the author's own tier                       | its author                              | —               | its author, or an admin |
-| channel      | the channel's section (`channels/<id>/…`)   | any member of that channel              | any member      | an admin (a member files a `delete` request) |
+| channel      | the channel's section (`channels/<key>/…`)  | any member of that channel              | any member      | an admin (a member files a `delete` request) |
 | organization | the shared library                          | an admin; anyone else files a proposal  | any member (for their conversation) | an admin |
 
 Personal and channel changes never post an approval card and never wait for anyone (operator
@@ -335,7 +342,8 @@ Admin UI → Skills → Sync settings → *Publishing to Git*: a GitHub reposito
 write-only token. Publishing follows `main`. Every new revision of a gateway-owned skill — created,
 updated, an approved change, an approved promotion — is pushed with the GitHub Contents API, one
 commit per file under `<folder>/<slug>/` (`.` as the folder = the repository root) — or under
-`channels/<channel id>/<slug>/` for a channel-scoped skill, with a README naming the channel — and
+`channels/<section key>/<slug>/` for a channel-scoped skill (see Sections), with a README naming the
+conversation — and
 files a newer revision dropped are deleted. A skill the publish repository already owns is written
 back to the folder it was synced from. The
 revision records the commit. When the publish repository is also a configured git source, the
