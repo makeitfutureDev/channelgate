@@ -1,4 +1,3 @@
-import { enterpriseFeatureEnabled } from "../../ee/feature-entitlements.js";
 // Daemon-owned convergence for durable, locally visible skills. MCP processes only commit
 // catalog/grant changes; the daemon observes them here, so two processes never prune each
 // other's in-progress materialization. Personal grants belong to individual runs, never here.
@@ -10,6 +9,7 @@ import { platformFolderName } from "../../platforms/registry.js";
 import { listSkills, listTemplates } from "./catalog.js";
 import { channelSkillGrants } from "./templates.js";
 import { withDependencies } from "./resolve.js";
+import { runInPass, passEntitlement } from "./pass-scope.ts";
 
 const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
@@ -27,7 +27,7 @@ async function snapshot() {
   const shared = digest({
     organization,
     templates: listTemplates(),
-    skillTemplatesEnabled: enterpriseFeatureEnabled("skillTemplates"),
+    skillTemplatesEnabled: passEntitlement("skillTemplates"),
     // No file bytes or private skills are needed to detect effective revision changes.
     catalog: listSkills({ viewer: "", includeDeleted: true }).map((skill) => ({
       slug: skill.slug, revision: skill.currentRevisionId, pinned: skill.pinnedRevisionId,
@@ -77,6 +77,32 @@ export async function assertWorkspaceSkillsCompatible(slug, meta) {
 // channel must hand the event loop back between channels or Socket Mode misses its pings.
 const yieldToEventLoop = () => new Promise((resolve) => setImmediate(resolve));
 
+// How many folders one pass provisions at a time. Each folder's work is mostly waiting on the
+// filesystem, so a few in flight overlap those waits; more would only compete for the same disk.
+const PASS_CONCURRENCY = 8;
+
+// Provision one conversation's folder; the outcome is reported by syncPass in channel order.
+async function syncOne(channel, { destinations, ensureChannelFolder, effectiveWorkDir }) {
+  try {
+    // Read again at the write boundary, so a queued UI save uses the committed record.
+    const meta = await getChannelMeta(channel.slug);
+    if (!meta || meta.archived) return { kind: "gone" };
+    const cwd = effectiveWorkDir(channel.slug, { ...meta, cleanMode: false });
+    if (destinations.get(cwd)?.size > 1) {
+      throw new Error("The linked working-folder setup could not be synchronized. Check the source conversation in Settings.");
+    }
+    // The destination map above IS the shared-folder conflict check for this pass; re-running
+    // the per-channel assertion inside ensureChannelFolder would scan every channel for every
+    // channel (quadratic in the deployment size, all of it blocking filesystem work).
+    const folder = await ensureChannelFolder(channel.slug, meta, { workspaceConflictsChecked: true });
+    return { kind: "synced", missing: folder.skillSync?.missing || [] };
+  } catch (error) {
+    return { kind: "error", error };
+  } finally {
+    await yieldToEventLoop();
+  }
+}
+
 async function syncPass({ channelSlugs = null, force = true, log = console.warn } = {}) {
   const state = await snapshot();
   if (!force && !channelSlugs && state.fingerprint === lastFingerprint) {
@@ -86,50 +112,67 @@ async function syncPass({ channelSlugs = null, force = true, log = console.warn 
   const { ensureChannelFolder, effectiveWorkDir } = await import("../folders.js");
   const selected = channelSlugs ? new Set(channelSlugs) : null;
   const destinations = new Map();
+  const folderOf = new Map();
   const resolved = new Map();
   for (const channel of state.channels) {
     const cwd = effectiveWorkDir(channel.slug, { ...channel.meta, cleanMode: false });
     const signature = selectionSignature(channel.meta, state.organization, resolved);
     if (!destinations.has(cwd)) destinations.set(cwd, new Set());
     destinations.get(cwd).add(signature);
+    folderOf.set(channel.slug, cwd);
   }
   const result = { ok: true, synced: [], skipped: [], failed: [], warnings: [], unchanged: false };
+  // Conversations are provisioned a few at a time, but never two for the same folder at once (a
+  // linked folder, a custom work folder used twice): each folder is one lane, worked through in
+  // channel order. Outcomes are collected per channel and reported below in channel order, so the
+  // result and the log read the same as a pass that went one by one. (The folder's own keyed lock
+  // in ensureChannelFolder still covers a folder a re-read record moved to another lane.)
+  const outcomes = new Map();
+  const lanes = new Map();
   for (const channel of state.channels) {
     if (selected && !selected.has(channel.slug)) continue;
-    const signature = state.signatures.get(channel.slug);
-    if (!force && !selected && materialized.get(channel.slug) === signature) {
+    if (!force && !selected && materialized.get(channel.slug) === state.signatures.get(channel.slug)) continue;
+    const cwd = folderOf.get(channel.slug);
+    if (!lanes.has(cwd)) lanes.set(cwd, []);
+    lanes.get(cwd).push(channel);
+  }
+  const queue = [...lanes.values()];
+  const context = { destinations, ensureChannelFolder, effectiveWorkDir };
+  const worker = async () => {
+    for (let lane = queue.shift(); lane; lane = queue.shift()) {
+      for (const channel of lane) {
+        const outcome = await syncOne(channel, context);
+        // Recorded as each folder settles, as before: a folder written is a folder materialized.
+        if (outcome.kind === "synced") materialized.set(channel.slug, state.signatures.get(channel.slug));
+        else if (outcome.kind === "error") materialized.delete(channel.slug);
+        outcomes.set(channel.slug, outcome);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PASS_CONCURRENCY, queue.length) }, worker));
+  for (const channel of state.channels) {
+    if (selected && !selected.has(channel.slug)) continue;
+    const outcome = outcomes.get(channel.slug);
+    if (!outcome) {
       result.skipped.push(channel.slug);
       continue;
     }
-    try {
-      // Read again at the write boundary, so a queued UI save uses the committed record.
-      const meta = await getChannelMeta(channel.slug);
-      if (!meta || meta.archived) continue;
-      const cwd = effectiveWorkDir(channel.slug, { ...meta, cleanMode: false });
-      if (destinations.get(cwd)?.size > 1) {
-        throw new Error("The linked working-folder setup could not be synchronized. Check the source conversation in Settings.");
-      }
-      // The destination map above IS the shared-folder conflict check for this pass; re-running
-      // the per-channel assertion inside ensureChannelFolder would scan every channel for every
-      // channel (quadratic in the deployment size, all of it blocking filesystem work).
-      const folder = await ensureChannelFolder(channel.slug, meta, { workspaceConflictsChecked: true });
-      materialized.set(channel.slug, signature);
-      if (folder.skillSync?.missing?.length) result.warnings.push({ slug: channel.slug, missing: folder.skillSync.missing });
+    if (outcome.kind === "synced") {
+      if (outcome.missing.length) result.warnings.push({ slug: channel.slug, missing: outcome.missing });
       result.synced.push(channel.slug);
-    } catch (error) {
-      materialized.delete(channel.slug);
-      if (["channel_archived", "channel_membership_unverified"].includes(error?.code)) {
-        // Verification can change without a catalog edit; retry this pass after readiness returns.
-        result.deferred = true;
-        continue;
-      }
-      result.ok = false;
-      const failure = { slug: channel.slug, error: error?.message || String(error) };
-      result.failed.push(failure);
-      log(`[skills] workspace sync failed for ${failure.slug}: ${failure.error}`);
-    } finally {
-      await yieldToEventLoop();
+      continue;
     }
+    if (outcome.kind !== "error") continue;
+    const { error } = outcome;
+    if (["channel_archived", "channel_membership_unverified"].includes(error?.code)) {
+      // Verification can change without a catalog edit; retry this pass after readiness returns.
+      result.deferred = true;
+      continue;
+    }
+    result.ok = false;
+    const failure = { slug: channel.slug, error: error?.message || String(error) };
+    result.failed.push(failure);
+    log(`[skills] workspace sync failed for ${failure.slug}: ${failure.error}`);
   }
   // Failed passes retry even without another catalog change. A targeted pass cannot certify
   // other folders against this fingerprint, and a concurrent change is caught next time.
@@ -138,7 +181,9 @@ async function syncPass({ channelSlugs = null, force = true, log = console.warn 
 }
 
 export function syncWorkspaceSkills(options = {}) {
-  const run = pending.catch(() => {}).then(() => syncPass(options));
+  // Each pass is its own scope (skills/pass-scope.ts): what is the same for every folder — the
+  // entitlements, the manual's sources and conditions — is computed once for THIS pass only.
+  const run = pending.catch(() => {}).then(() => runInPass(() => syncPass(options)));
   pending = run;
   return run;
 }

@@ -1,4 +1,5 @@
 import { enterpriseFeatureEnabled, requireEnterpriseFeature } from "../ee/feature-entitlements.js";
+import { passEntitlement } from "./skills/pass-scope.ts";
 // Per-skill preferred model ("model-specific skills").
 //
 // A skill may name, in its SKILL.md frontmatter, the model it works best with:
@@ -127,8 +128,9 @@ function withoutSkillModelRouting(bundle) {
   return changed ? { ...bundle, files } : bundle;
 }
 
+// Asked once per workspace skill pass (skills/pass-scope.ts), not once per materialized skill.
 export function withSkillRuntimeHeader(skill, bundle) {
-  if (!enterpriseFeatureEnabled("skillModelRouting")) return withoutSkillModelRouting(bundle);
+  if (!passEntitlement("skillModelRouting")) return withoutSkillModelRouting(bundle);
   const preference = skillModelPreference(skill);
   if (!preference || !bundle || !Array.isArray(bundle.files)) return bundle;
   const index = bundle.files.findIndex((file) => file?.path === SKILL_FILE);

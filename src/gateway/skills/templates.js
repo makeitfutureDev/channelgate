@@ -1,4 +1,5 @@
-import { enterpriseFeatureEnabled, requireEnterpriseFeature } from "../../ee/feature-entitlements.js";
+import { requireEnterpriseFeature } from "../../ee/feature-entitlements.js";
+import { passEntitlement } from "./pass-scope.ts";
 // Channel skill templates: "this channel follows the Development template". A template is data
 // (a row: explicit skill slugs and/or categories) edited under Skills → Templates; the
 // four seeded ones exist so a fresh deployment has something to assign, and admins add more.
@@ -62,9 +63,10 @@ export function listTemplateSummaries() {
   return listTemplates().map(templateSummary);
 }
 
-// The template a conversation follows (by its stored slug), or null.
+// The template a conversation follows (by its stored slug), or null. The entitlement is asked
+// once per workspace skill pass (skills/pass-scope.ts), not once per conversation.
 export function templateOfMeta(meta) {
-  if (!enterpriseFeatureEnabled("skillTemplates")) return null;
+  if (!passEntitlement("skillTemplates")) return null;
   const key = typeof meta?.skillTemplate === "string" ? meta.skillTemplate.trim() : "";
   return key ? getTemplate(key) : null;
 }

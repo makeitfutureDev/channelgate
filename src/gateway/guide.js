@@ -20,6 +20,7 @@ import { gatewayRoot } from "../config/paths.js";
 import { readNoFollow, writeNoFollow, ensureRealDir } from "./safe-fs.js";
 import { DEFAULT_PLATFORM, platformOr, platformSupports, isPlatformId } from "../platforms/registry.js";
 import { renamedToolsTable } from "../mcp/tool-names.ts";
+import { passMemo } from "./skills/pass-scope.ts";
 import {
   gitAt, guideOverrideStatus, overrideStatusOf, beforeOverrideWrite, recordShippedBase, forgetOverrideBase,
   compareGuideOverride, logGuideOverrideStatus,
@@ -131,7 +132,8 @@ async function activeFiles() {
 // Returns targetRel → { src, overridden }.
 export async function resolvedGuideFiles(platform = DEFAULT_PLATFORM) {
   const adapter = platformOr(platform);
-  const sources = await activeFiles();
+  // One listing of both folders per workspace skill pass (skills/pass-scope.ts), not per folder.
+  const sources = await passMemo("guide:active-files", activeFiles);
   const out = new Map();
   const platformOwned = new Set();
 
@@ -149,7 +151,7 @@ export async function resolvedGuideFiles(platform = DEFAULT_PLATFORM) {
     if (platformOwned.has(rel)) continue; // the platform supplies its own version
     if (adapter.guideDrop.includes(rel) || lacksCapability(adapter, rel)) continue;
     if (rel === EMAIL_GUIDE_FILE && !getEmailAccountsEnabled()) continue; // admin switch is off
-    if (rel === RENAMED_TOOLS_FILE && !renamedToolsTable()) continue; // nothing was renamed
+    if (rel === RENAMED_TOOLS_FILE && !passRenamedToolsTable()) continue; // nothing was renamed
     out.set(rel, entry);
   }
   return out;
@@ -180,10 +182,13 @@ const GUIDE_CONDITIONS = {
 // capability holds right now (a connection-dependent one included), whoever supplies the page.
 const GUIDE_CAPABILITY_FILES = { "references/questions.md": "questionForms" };
 const lacksCapability = (adapter, rel) => Object.hasOwn(GUIDE_CAPABILITY_FILES, rel) && platformSupports(adapter.id, GUIDE_CAPABILITY_FILES[rel]) !== true;
+// A condition is the same for every folder of one platform in a workspace skill pass, so the pass
+// asks it once (skills/pass-scope.ts); outside a pass it is asked at every marker, as always.
 function guideCondition(name, platformId) {
   const check = Object.hasOwn(GUIDE_CONDITIONS, name) ? GUIDE_CONDITIONS[name] : null;
-  return Boolean(check && check(platformId));
+  return passMemo(`guide:condition:${name}:${platformId}`, () => Boolean(check && check(platformId)));
 }
+const passRenamedToolsTable = () => passMemo("guide:renamed-tools", () => renamedToolsTable());
 export function applyGuideConditions(content, platformId = DEFAULT_PLATFORM) {
   const out = [];
   let block = null; // null outside a block, else whether the block is kept
@@ -225,12 +230,14 @@ export function applyPlatformSections(content, platformId) {
   return out.join("\n");
 }
 
-function substitutePlatform(content, adapter, target) {
+// `access` and `renamed` are the same for every file of one folder: applyGatewayGuide computes
+// them once (the renamed-tools table once per pass) instead of once per file.
+function substitutePlatform(content, adapter, { access, renamed }) {
   return applyGuideConditions(applyPlatformSections(content, adapter.id), adapter.id)
     .replaceAll("{{PLATFORM}}", adapter.label)
     .replaceAll("{{PLATFORM_ID}}", adapter.id)
-    .replaceAll("{{CONTAINER_ACCESS}}", containerAccessNote(target))
-    .replaceAll("{{RENAMED_TOOLS}}", renamedToolsTable());
+    .replaceAll("{{CONTAINER_ACCESS}}", access)
+    .replaceAll("{{RENAMED_TOOLS}}", renamed);
 }
 
 // SKILL.md is the guide's index: its capability map is a table whose rows each send the agent to
@@ -286,6 +293,23 @@ async function writeIfChanged(file, content) {
   await writeNoFollow(file, content);
 }
 
+// The folder's pages, in the resolved order: [targetRel, content], content null for a source that
+// could not be read.
+async function renderGuidePages(files, adapter, facts) {
+  const pages = [];
+  for (const [rel, { src }] of files) {
+    let content = null;
+    try {
+      content = substitutePlatform(await readFile(src, "utf8"), adapter, facts);
+      if (rel === "SKILL.md") content = pruneGuideIndex(content, files);
+    } catch {
+      content = null;
+    }
+    pages.push([rel, content]);
+  }
+  return pages;
+}
+
 // Materialize (refresh) the gateway-usage skill into a channel folder's .claude/skills, resolved
 // for the channel's PLATFORM. Syncs the active file set write-on-change and prunes stale files, so
 // an admin edit/reset — or a channel moving between surfaces — propagates on the next message. Marker-guarded: if a real (granted) skill of the same name is already there
@@ -296,21 +320,19 @@ export async function applyGatewayGuide(cwd, { platform = DEFAULT_PLATFORM, targ
   // Respect a foreign skill of the same name: exists, has a SKILL.md, but isn't ours.
   if ((await exists(path.join(skillDir, "SKILL.md"))) && !(await exists(path.join(skillDir, MARKER)))) return;
 
-  const files = await resolvedGuideFiles(adapter.id);
+  // A pass resolves and renders the pages once per platform and runtime target for all its folders
+  // (skills/pass-scope.ts): they are the same bytes for each of them.
+  const files = await passMemo(`guide:files:${adapter.id}`, () => resolvedGuideFiles(adapter.id));
+  const facts = { access: containerAccessNote(target), renamed: passRenamedToolsTable() };
+  const pages = await passMemo(`guide:pages:${adapter.id}:${facts.access}`, () => renderGuidePages(files, adapter, facts));
   // Recreate the managed path as REAL directories (a swapped-in symlink would redirect every
   // write below), then sync file-by-file with no-follow writes.
   await ensureRealDir(cwd, ".claude", "skills", SKILL);
   await writeIfChanged(path.join(skillDir, MARKER), "");
 
   const keep = new Set();
-  for (const [rel, { src }] of files) {
-    let content;
-    try {
-      content = substitutePlatform(await readFile(src, "utf8"), adapter, target);
-      if (rel === "SKILL.md") content = pruneGuideIndex(content, files);
-    } catch {
-      continue; // unreadable source — skip (don't prune the existing copy either)
-    }
+  for (const [rel, content] of pages) {
+    if (content === null) continue; // unreadable source — skip (don't prune the existing copy either)
     keep.add(rel);
     // ensureRealDir takes ONE segment per argument — it mkdirs each without `recursive`. Passing
     // "references/deep" as a single segment made mkdir throw ENOENT on the missing parent, and the
@@ -422,6 +444,6 @@ export async function linkedWorkspaceGuidePreamble(meta, target) {
   const adapter = platformOr(meta.platform);
   const files = await resolvedGuideFiles(adapter.id);
   const source = files.get("references/platform.md");
-  const content = source ? substitutePlatform(await readFile(source.src, "utf8"), adapter, target) : "";
+  const content = source ? substitutePlatform(await readFile(source.src, "utf8"), adapter, { access: containerAccessNote(target), renamed: passRenamedToolsTable() }) : "";
   return `\n[Actual chat surface for this linked-folder turn: ${adapter.label}. The folder's guide belongs to its source conversation; use these surface capabilities for this reply.]\n${content}\n[End actual chat surface]\n`;
 }

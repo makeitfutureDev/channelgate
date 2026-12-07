@@ -92,6 +92,12 @@
   the start went: `[boot] ready in 9.4s (modules 2.1s, …, containers 2.0s, chat 1.3s)`. The sweep
   helpers live in the channel image, so the update rebuilds it; a container still running from
   the old image keeps the fixed 5-second wait until it is recreated.
+- Changed: the skill check of every conversation's folder at boot runs up to 8 folders at a time
+  (never two conversations that share a folder) and asks the license, the chat operating manual's
+  pages and its feature switches once per check instead of once per conversation and skill. What
+  each folder ends up containing is unchanged, and the check still finishes before chat systems
+  connect. Measured with 300 conversations: about 7.6-8.5 s → 1.4-2.7 s (60: about 1.5 s →
+  0.3 s). The `[skills] catalog ready` line now ends with `N workspaces in X.Xs`.
 - Changed: an update of a candidate whose exact commit already passed CI on GitHub runs
   `npm run check:static` and a boot smoke of the new version (a throwaway runtime root, a free
   loopback port, no chat transport, a stub container CLI) instead of the full test and browser

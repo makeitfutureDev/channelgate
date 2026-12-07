@@ -219,6 +219,34 @@ node scripts/run-tests.mjs test/container-boot-reconcile.test.ts test/cg-sweep.t
   (`trap '' TERM; sleep 600`) as a turn and restart mid-turn. Pass: that container's sweep takes
   at least 5 s and the process is gone afterwards (`podman exec <container> ps -ef`).
 
+## A shorter workspace skill pass at boot (0.7.3, 2026-12-07)
+
+Regression: `test/skills-workspace-sync-boot.test.ts` (33 fixture conversations on Slack, Teams
+and Google Chat with different grants and memory switches, two sharing one custom folder and one
+whose folder cannot be written: every folder byte-identical to a one-by-one pass that asks every
+fact again — manifest write times aside — the unwritable one failing alone with one log line and
+the rest reported in channel order; the license signature verified at most twice per pass
+(once per entitlement) and again on the next pass, every time outside a pass; a deleted skill
+file and an edited manual page repaired by the next forced pass; the `[skills] catalog ready`
+line naming the workspaces and the time). Engine-independent: the pass runs at boot before any
+turn and writes the same files whatever the harness, so no Claude or Codex turn can change these
+results.
+
+```sh
+node scripts/run-tests.mjs test/skills-workspace-sync-boot.test.ts test/skills-workspace-sync.test.js test/workspace-skill-sync.test.js test/skill-runtime.test.js test/skills-templates-assign.test.js
+```
+
+- [x] The tests above (2026-12-07).
+- [x] Benchmark, scratch runtime root, 300 conversations with two granted skills each, three
+  forced passes (2026-12-07): 7.6-8.5 s per pass before, 1.4-2.7 s after (with the concurrency
+  set to 1: 4.4-4.7 s, the once-per-pass answers alone); 60 conversations 1.4-1.7 s → 0.3 s.
+- [ ] Live (not yet executed), on the testing gateway with at least 30 conversations: restart the
+  service. Pass: the journal shows `[skills] catalog ready: … , N workspaces in X.Xs` with N the
+  number of active conversations and X well under N × 0.03 s, then `[boot] ready in …` whose
+  `skills` phase is shorter than before the update; a conversation's `.claude/skills` folder
+  (granted skills, `gateway-usage`, `channel-memory`) is unchanged by the restart apart from
+  manifest write times.
+
 ## ⏰ Automation on Acknowledge reminders and the typed `/automation` (0.7.3, 2026-12-07)
 
 A Teams or Google Chat (HTTP endpoint) reminder with an Acknowledge card shows ⏰ Automation first
