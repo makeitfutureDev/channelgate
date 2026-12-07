@@ -1,5 +1,35 @@
 # ChannelGate — Features
 
+## A failure webhook the agent sets waits on a person's approval (0.7.1, 2026-12-07)
+
+The daemon POSTs an automation's failures to its webhook from outside the conversation's egress
+proxy and its network switch, so a prompt-injected agent in a conversation whose network switch
+is off could save any public URL through `create_schedule` / `update_schedule` and receive text of
+its choosing there on every failure. Now a `create_schedule` or `update_schedule` call whose
+`failure_webhook` is a URL the automation does not already hold
+(`src/gateway/automation-notify.ts` `newFailureWebhook`) posts a durable approval card that an
+authorized member with write access clicks — the tier of a new public destination for the
+channel (`allow_channel_ssh_host`), through the same control-plane gate and saved-call executor
+(`src/mcp/gateway-server.js`) — and the whole call is saved and applied on the click, nothing
+before. An admin author's own turn posts the card too.
+
+- **The card** (`failureWebhookCard`) shows the destination first: the webhook's scheme, host and
+  path, never a query string or sign-in details (it says when either exists, and when a long path
+  is shortened), then the automation's name with quotes and backticks neutralized so the name
+  cannot stage a second destination; it says the gateway itself POSTs failures there from outside
+  the channel's network switch.
+- **No card:** the same URL again, an empty value (which keeps the saved URL), switching delivery
+  away (or back to the saved URL), every other schedule change, delete, and the Automations page
+  and the admin console (a person's own action). A request the saved call would refuse (someone
+  else's automation, a private address, a reminder, a missing id) is refused in words with no
+  card. A sudo task with a webhook keeps the admin's card, which states both.
+- `list_schedules` still shows the webhook's host only. Residual, accepted: after approval the
+  agent can still rename the automation and cause failures, so each failure can carry the
+  automation's name to the approved host; a different URL always asks again. Webhooks saved before
+  this change keep working (nothing records who set them). Tests
+  `test/automation-webhook-approval.test.ts`. → TEST-PLAN: A failure webhook the agent sets waits
+  on a person's approval.
+
 ## Only a person's own message sends requests into their other conversations (0.7.1, 2026-12-07)
 
 `send_to_my_conversation` posts a request into another thread in the person's name with no
@@ -139,8 +169,9 @@ console, `create_schedule` / `update_schedule`) and for the scheduler that posts
   host; a DM that cannot be opened falls back the same way. The webhook URL is write-only: the
   board, the admin schedule list and `list_schedules` show only its host, and saving without a
   new URL keeps the saved one. Setting a failure webhook through `update_schedule` needs the owner
-  or an admin. The three-failures-in-a-row DM to the owner is unchanged (off when failures post
-  nowhere).
+  or an admin, and a webhook URL the agent asks for is a person's decision (FEATURES.md "A failure
+  webhook the agent sets waits on a person's approval"). The three-failures-in-a-row DM to the
+  owner is unchanged (off when failures post nowhere).
 - **Owner**: an organization admin can change who owns an automation (page dropdown, admin PUT
   `owner`, `create_schedule` / `update_schedule` `owner`). The automation then runs as that
   person, with their accounts. The new owner must be an approved user (or admin) of the same chat

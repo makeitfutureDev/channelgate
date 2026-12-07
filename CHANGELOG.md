@@ -2,6 +2,20 @@
 
 ## 0.7.1 — in development
 
+- Security: an automation failure webhook the agent sets needs a person's approval. The daemon
+  posts an automation's failures to its webhook from outside the conversation's egress proxy, so
+  a URL the automation does not already hold (`failure_webhook` on `create_schedule` or
+  `update_schedule`) is now saved only after a durable approval card that a member with write
+  access clicks (the tier that approves a new public destination for the channel). The card shows
+  the webhook's scheme, host and path first, then the automation's name; a query string or
+  sign-in details are said to exist and are not shown. Before, a prompt-injected agent in a
+  conversation whose network switch was off could save any public URL and receive text of its
+  choosing there on every failure. Ordinary schedules, failure delivery to a thread, a direct
+  message or nowhere, the same URL again, switching away from the webhook, and the Automations
+  page and admin console stay as they were. Review existing automations that send failures to a
+  webhook (Activity → Automations shows each one's host) and remove any destination nobody chose:
+  webhooks saved before this change keep working.
+
 - Security: only a person's own message sends requests into their other conversations.
   `send_to_my_conversation` posts a request in the person's name with no card, so it now works
   only in a turn the person's own message started (on the chat system of the conversation it
