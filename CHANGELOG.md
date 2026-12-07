@@ -42,6 +42,14 @@
   `[local_smtp]`): check scripts kept in channel work folders. `--linked`/`--project-ref` still
   work with a warning until Supabase CLI 4.
 
+- Changed: the chat operating manual every turn reads matches 0.7.3 on Slack, Microsoft Teams and
+  Google Chat: it describes the reply buttons (Files, Variables, Settings, Dashboard, Call and a
+  button per named file) and `/dashboard` / `/call` on every chat system, the queued-message card's
+  Added to queue / Steer / Cancel, approval links only where no clickable card is shown, an
+  admin's safe restart without an approval card in any mode, each chat system's private forms for
+  a personal Composio key and personal MCP servers, Slack Settings' current pages, and the admin
+  dashboard's Chat operating manual section; Teams and Google Chat pages no longer carry Slack's
+  wording.
 - Added: a skill written straight into a conversation's skill folder no longer vanishes silently.
   The turn after it was moved aside says so ("`<name>` was saved straight into this conversation's
   skill folder, so it was never a real skill and has been moved aside…") and tells the agent, and

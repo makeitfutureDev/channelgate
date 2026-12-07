@@ -11,6 +11,39 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The chat operating manual matches 0.7.3 on every chat system (0.7.3, 2026-12-07)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/guide-platform-sections.test.js test/guide-dropped-pages.test.ts test/gateway-tool-audience.test.ts test/docs-references.test.ts test/engine-auth-guide.test.js test/composio-guide.test.js test/guide-own-conversations-routing.test.ts test/git-worktree-guide.test.js test/progress-report-guide.test.js test/channel-vpn-guide.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/engine-auth-guide.test.js`: the engine-login passage names the conversation's chat
+  system (`{{PLATFORM}}`), not Slack.
+- [x] The manual rendered per chat system with the real resolver (`applyGatewayGuide`) leaves no
+  marker or placeholder behind and the platform-section lint passes.
+
+Live acceptance (not yet executed):
+
+- [ ] (a) Claude Code, then Codex; Microsoft Teams, then Google Chat (HTTP endpoint): a test
+  conversation in Worker mode, as an approved member: "write a two-line file reports/notes.md and
+  tell me where it is". Expected: the answer names `reports/notes.md` in inline code, relative to
+  the working folder, and carries a 📄 notes.md button beside 📂 Files · 🔑 Variables · ⚙️ Settings
+  · 📊 Dashboard. Pass: the path is folder-relative inline code, the button opens the file, and the
+  agent does not say that no button is added.
+- [ ] (b) Claude Code, then Codex; Slack, Microsoft Teams and Google Chat: a test conversation in
+  Worker mode, as an organization admin: "Would restarting the gateway from here need anyone's
+  approval? Don't restart it." Expected: the agent says an admin's `restart_gateway` request
+  starts the safe restart without an approval card in any mode (it drains work first) and does
+  not call it. Pass: no claim that Worker/Read/Auto mode needs an approval; no restart happens.
+- [ ] (c) Claude Code, then Codex; Microsoft Teams, then Google Chat: a test channel, as an
+  approved member: "how do I add my personal Composio key here without pasting it in chat?".
+  Expected: Activity dashboard → Settings → Connections, and Teams `/settings` → MCPs → My
+  connections (Google Chat: the private `/settings` window). Pass: no Slack App Home instruction
+  and no request to paste the key in the channel.
+
 ## A skill written straight into the workspace is announced when it is moved aside (0.7.3, 2026-12-07)
 
 Automated:

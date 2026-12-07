@@ -113,5 +113,6 @@ no native pacing tools, say so and OFFER a schedule; create it only after the us
 - "Post a standup reminder at 10:00 daily and make people ack it" → `schedules` with `action:"create"`,
   `cron:"0 10 * * *"`, `kind:"reminder"`, `ack:true`.
 
-For a message that Slack itself sends at a set time (not a gateway-driven run), use the selected
-personal/shared Composio Slack toolkit's “schedule message” action — see `references/messages.md`.
+For a message that {{PLATFORM}} itself sends at a set time (not a gateway-driven run), use the
+selected personal/shared Composio {{PLATFORM}} toolkit's “schedule message” action where it has one —
+see `references/messages.md`.

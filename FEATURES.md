@@ -1,5 +1,34 @@
 # ChannelGate — Features
 
+## The chat operating manual matches 0.7.3 on every chat system (0.7.3, 2026-12-07)
+
+The `gateway-usage` manual (shared pages, each chat system's own pages, the `{{PLATFORM}}` and
+platform-section markers) was read as each chat system materializes it and corrected where it no
+longer matched the code; no tool, gate or card changed. For Claude Code and Codex alike:
+
+- **Reply buttons**: every answer's 📂 Files · 🔑 Variables · ⚙️ Settings · 📊 Dashboard (and 📞 Call
+  while voice calls are offered) and the 📄 button per workspace file named in inline code are
+  described on Slack, Microsoft Teams and Google Chat, with `/dashboard` and `/call`. Teams no
+  longer says a path in a reply earns no button; Google Chat asks for a folder-relative path, not
+  an absolute one.
+- **Queued message card**: Added to queue, Steer Conversation and Cancel Request on every chat
+  system; over Google Chat's Pub/Sub connection Steer and Cancel arrive as private links.
+- **Approvals by link** only where the connection shows no clickable card (Google Chat over
+  Pub/Sub); Slack, Teams and Google Chat over its HTTP endpoint decide on the card.
+- **Safe restart**: `restart_gateway` is automatic for an admin in every mode (the manual said
+  Read/Worker/Auto needed an approval).
+- **Settings doors**: the personal Composio key's private forms (Activity → Settings →
+  Connections everywhere, plus Slack App Home, Teams `/settings` → MCPs → My connections, the
+  Google Chat `/settings` window); personal custom MCP servers on Activity → Settings → MCP
+  servers; Slack Settings' current pages (Agent, Access, MCP, Variables, Skills, Schedules, API
+  tokens, Diagnostics, You); the VPN switch in each chat system's Settings.
+- **Chat system words**: `messages.md`, `mentions.md`, the engine-login passage, reminders and the
+  git page name the conversation's chat system instead of Slack; Teams has no broadcast; the agent
+  directory says Teams supplies no directory yet.
+- **This guide (admin)**: platform pages (`platforms/<id>/<name>.md`), the BROKEN flag for saved
+  pages naming retired tools, and Settings → Administration → Chat operating manual.
+  → TEST-PLAN: The chat operating manual matches 0.7.3 on every chat system.
+
 ## A skill written straight into the workspace is announced when it is moved aside, and can be saved from the moved copy (0.7.3, 2026-12-07)
 
 Skills live in the catalog, never on disk: every turn's workspace reconciliation moves anything
