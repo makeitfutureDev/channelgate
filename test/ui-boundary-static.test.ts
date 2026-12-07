@@ -160,7 +160,7 @@ test("the admin shell loads the kit through literal cg-ui/ specifiers, so (b) pr
   const references = rule.moduleReferences("public/app.js", readFileSync(path.join(repoRoot, "public/app.js"), "utf8"));
   const kit = references.filter((reference: { specifier: string | null }) => reference.specifier?.startsWith("cg-ui/"))
     .map((reference: { specifier: string }) => reference.specifier);
-  assert.deepEqual([...new Set(kit)].sort(), ["cg-ui/kit/modules.js", "cg-ui/kit/page.js", "cg-ui/kit/styles.js", "cg-ui/views/automation-board.js"]);
+  assert.deepEqual([...new Set(kit)].sort(), ["cg-ui/kit/modules.js", "cg-ui/kit/page.js", "cg-ui/kit/styles.js", "cg-ui/views/automation-attention.js", "cg-ui/views/automation-board.js"]);
   assert.equal(references.filter((reference: { specifier: string | null; dynamic: boolean }) => reference.dynamic && reference.specifier === null).length, 0,
     "no computed import() the rule cannot check");
 });

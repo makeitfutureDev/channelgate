@@ -175,12 +175,46 @@ function failingTask(patch) {
 }
 const boom = { runner: async () => { throw new Error("The selected model is unavailable."); } };
 
+const automationButtonOf = (post) => post.blocks?.find((b) => b.type === "actions")?.elements?.[0];
+
 test("a failed run posts a new top-level message pinging the owner when asked", async () => {
-  failingTask({ failureDelivery: "channel", failurePing: "owner" });
+  const row = failingTask({ failureDelivery: "channel", failurePing: "owner" });
   await scheduler.tick(base, boom);
   const failure = posts.find((p) => /Scheduled run failed/.test(p.text));
   assert.equal(failure.text, "<@U_FAIL_OWNER> ⏰ Scheduled run failed: The selected model is unavailable.");
   assert.equal(failure.thread_ts, undefined, "a new message, not a reply in the run's thread");
+  // Its only control opens the automation's settings (slack/reply-dashboard.js).
+  const button = automationButtonOf(failure);
+  assert.equal(button.action_id, "cg_reply_automation");
+  assert.equal(JSON.parse(button.value).s, row.id);
+  assert.equal(failure.blocks.find((b) => b.type === "actions").elements.length, 1);
+});
+
+test("every automation post leads its controls with ⏰ Automation: result, failure in the run thread, reminder", async () => {
+  const ok = store.addSchedule({ channelId: "C_FAILNOTIFY", slug: "failnotify", kind: "task", cron: cronAt(base), prompt: "report", description: "Morning report",
+    createdBy: "U_FAIL_OWNER", notify: "none" });
+  store.updateSchedule(ok.id, { createdAt: new Date(base - 24 * 60 * MIN).toISOString() });
+  await scheduler.tick(base, { runner: async () => ({ engine: "claude", content: "All good." }) });
+  const result = posts.find((p) => /All good/.test(JSON.stringify(p)));
+  assert.ok(result, JSON.stringify(posts.map((p) => p.text)));
+  assert.equal(automationButtonOf(result).action_id, "cg_reply_automation");
+  assert.equal(JSON.parse(automationButtonOf(result).value).s, ok.id);
+  assert.ok(result.blocks.find((b) => b.type === "actions").elements.some((b) => b.action_id === "cg_reply_dashboard"), "the usual menu follows");
+
+  posts.length = 0; getDb().exec("DELETE FROM schedules"); scheduler.resetSchedulerState();
+  const failed = failingTask({ failureDelivery: "run-thread" });
+  await scheduler.tick(base, boom);
+  const failure = posts.find((p) => /Scheduled run failed/.test(p.text));
+  assert.equal(JSON.parse(automationButtonOf(failure).value).s, failed.id);
+  assert.ok(failure.blocks.find((b) => b.type === "actions").elements.some((b) => b.action_id === "cg_reply_dashboard"), "in the run thread the menu follows");
+
+  posts.length = 0; getDb().exec("DELETE FROM schedules"); scheduler.resetSchedulerState();
+  const reminder = store.addSchedule({ channelId: "C_FAILNOTIFY", slug: "failnotify", kind: "reminder", cron: cronAt(base), prompt: "Stand-up", createdBy: "U_FAIL_OWNER", notify: "none" });
+  store.updateSchedule(reminder.id, { createdAt: new Date(base - 24 * 60 * MIN).toISOString() });
+  await scheduler.tick(base, {});
+  const posted = posts.find((p) => /Reminder/.test(p.text || ""));
+  assert.ok(posted, JSON.stringify(posts));
+  assert.equal(JSON.parse(automationButtonOf(posted).value).s, reminder.id);
 });
 
 test("an unreachable failure webhook falls back to the conversation and says why", async () => {

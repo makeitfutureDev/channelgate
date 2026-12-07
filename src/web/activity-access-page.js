@@ -50,15 +50,22 @@ async function accessBrowser({ mode, base, csrf, passkey, adminPasskeysAvailable
     return data;
   }
   function navigate(data) {
-    // The session page, or the one in-app destination a launch may carry (the voice-call overlay
-    // bound to a conversation of ANY chat system). The server validated the destination through
-    // that chat system (activity-launch.ts); here it only has to stay on this origin's session
-    // page with `call`/`thread` as plain bounded values, so no system's id shape is assumed.
+    // The session page, or the one in-app destination a launch may carry: the voice-call overlay
+    // bound to a conversation of ANY chat system, or one automation's tab on the session's
+    // Automations page. The server validated the destination through that chat system
+    // (activity-launch.ts); here it only has to stay on this origin's session pages with
+    // `call`/`thread` as plain bounded values, or the board's own percent-encoded hash, so no
+    // system's id shape is assumed.
     const raw = typeof data.url === 'string' ? data.url : '';
     let url;
     try { url = new URL(raw, location.origin); } catch { url = null; }
     const control = /[\u0000-\u001f\u007f-\u009f]/, plain = value => value.length <= 512 && !control.test(value);
     const keys = url ? [...url.searchParams.keys()] : [];
+    if (url && !control.test(raw) && url.origin === location.origin && !url.search && /^\/activity\/[A-Za-z0-9_-]{16}\/automations$/.test(url.pathname)
+      && /^#automation=[A-Za-z0-9%._~!*'()-]{1,1600}&tab=(?:overview|runs|settings)$/.test(url.hash)) {
+      location.replace(url.pathname + url.hash);
+      return;
+    }
     if (!url || control.test(raw) || url.origin !== location.origin || url.hash || !/^\/activity\/[A-Za-z0-9_-]{16}$/.test(url.pathname)
       || keys.some(key => key !== 'call' && key !== 'thread') || keys.length !== new Set(keys).size
       || [...url.searchParams.values()].some(value => !plain(value))) throw new Error('Activity is unavailable.');

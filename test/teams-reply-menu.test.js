@@ -171,3 +171,35 @@ test('ingest attaches the requester-bound menu and referenced files only for con
   await createIngest({ connector: without, run, log: { info() {}, warn() {}, error() {} } })(message);
   assert.ok([...without.edited, ...without.posted].every(item => !item.menu));
 });
+
+test('an automation post leads its Teams menu with ⏰ Automation, sealed with the automation it opens', () => {
+  const automation = { conversationId: RAW, sessionKey: '', authorId: '', dashboard: true, automationId: 'a1b2c3d4' };
+  const card = replyMenuCard({ menu: automation });
+  const launch = card.body.find(item => item.type === 'ActionSet').actions;
+  assert.deepEqual(launch.map(item => item.title), ['⏰ Automation', '📊 Dashboard'], 'first in the row above the fixed menu');
+  assert.deepEqual(card.actions.map(item => item.title), ['📂 Files', '🔑 Variables', '⚙️ Settings']);
+  const { cgAction, msteams, ...fields } = launch[0].data;
+  assert.equal(cgAction, 'menu.automation');
+  assert.deepEqual(msteams, { type: 'task/fetch' });
+  assert.deepEqual(verifyMenuAction(cgAction, fields), { kind: 'automation', conversationId: RAW, sessionKey: '', authorId: '', relative: '', automationId: 'a1b2c3d4' });
+  for (const [key, value] of [['p', 'ffffffff'], ['c', '19:other@thread.v2'], ['p', '../x']]) assert.equal(verifyMenuAction(cgAction, { ...fields, [key]: value }), null, `tampered ${key}`);
+  assert.equal(verifyMenuAction('menu.dashboard', fields), null, 'an Automation seal is for that kind only');
+  // Alone: a reminder or a failure notice posted outside the run thread.
+  const alone = replyMenuCard({ menu: { conversationId: RAW, automationId: 'a1b2c3d4', automationOnly: true, files: [{ relative: 'AGENTS.md', name: 'AGENTS.md' }] } });
+  assert.deepEqual(alone.body.find(item => item.type === 'ActionSet').actions.map(item => item.title), ['⏰ Automation']);
+  assert.equal(alone.actions, undefined, 'no other button rides alone');
+  // No automation id, or an id that is not one: no Automation button.
+  for (const automationId of ['', '../x', 'a'.repeat(65)]) {
+    assert.doesNotMatch(JSON.stringify(replyMenuCard({ menu: { ...automation, automationId } })), /Automation/, automationId);
+  }
+  assert.throws(() => menuActionData({ kind: 'automation', conversationId: RAW }), /needs its automation/);
+});
+
+test('the Teams connector draws an automation menu on a notice it posts', async () => {
+  const sent = [];
+  const api = { sendActivity: async (id, activity) => { sent.push(activity); return { messageId: 'm1' }; } };
+  const connector = createTeamsConnector({ auth: { token: async () => 't' }, api, capabilities: {}, botId: '28:bot' });
+  await connector.post({ conversationId: RAW, text: 'failed', menu: { conversationId: RAW, automationId: 'a1b2c3d4', automationOnly: true } });
+  const card = sent[0].attachments[0].content;
+  assert.deepEqual(card.body.find(item => item.type === 'ActionSet').actions.map(item => item.title), ['⏰ Automation']);
+});

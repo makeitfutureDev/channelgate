@@ -8,6 +8,8 @@
 //   the override, so the page follows the system again. The choice is saved to the person's
 //   account (POST /api/theme); a failed save keeps it for this page only. The window's title bar
 //   colors (the theme-color meta tags) follow the page.
+// - Automations: the menu item carries a red badge with how many automations need this person's
+//   attention (../views/automation-attention.ts), on every page.
 // - Connection: the badge follows the session's live stream. When the stream drops, the session
 //   is checked; an ended session (or the stream's `access-ended`) ends the page: the badge says
 //   so, the stream closes and every listener of onEnd() is told once.
@@ -15,6 +17,7 @@ import type { ActivityShellBoot } from "../contracts/boot.ts";
 import { ApiError } from "../kit/api.ts";
 import { h } from "../kit/dom.ts";
 import type { Surface } from "../kit/page.ts";
+import { mountAutomationAttention } from "../views/automation-attention.ts";
 
 // What a page says when the session it runs in has ended. Neutral: the person may have opened the
 // dashboard from any chat system.
@@ -81,8 +84,11 @@ export function mountChrome(app: Element, surface: Surface, options: ChromeOptio
   name.textContent = boot.agent.trim() || "ChannelGate";
   const color = /^#?[0-9a-fA-F]{6}$/.test(boot.logoColor) ? boot.logoColor.replace(/^#/, "") : "";
   const logo = h("img", { class: "agent-mark", attrs: { src: `/activity/icon.svg${color ? `?color=${color}` : ""}`, alt: "", width: 28, height: 28 }, aria: { hidden: true } });
+  // The Automations item's attention badge, hidden until the count arrives.
+  const attention = h("span", { class: "nav-attention", attrs: { hidden: true }, dataset: { automationAttention: "" } });
   const nav = h("nav", { class: "page-nav", aria: { label: "Dashboard" } },
-    boot.pages.map(page => h("a", { attrs: { href: page.href }, aria: page.current ? { current: "page" } : undefined, dataset: { view: page.view } }, page.label)));
+    boot.pages.map(page => h("a", { attrs: { href: page.href }, aria: page.current ? { current: "page" } : undefined, dataset: { view: page.view } },
+      page.label, page.view === "automations" ? attention : null)));
   const menu = h("div", { class: "page-menu", attrs: { id: "page-menu" } }, nav, themeSwitch(boot, surface));
   const toggle = h("button", { class: "icon-button nav-toggle", attrs: { id: "nav-toggle", type: "button", title: "Menu" }, aria: { expanded: false, controls: "page-menu", label: "Menu" } });
   const header = h("header", { class: "top" },
@@ -90,6 +96,7 @@ export function mountChrome(app: Element, surface: Surface, options: ChromeOptio
     menu, toggle);
   const main = h("main");
   app.replaceChildren(header, main);
+  const badge = boot.pages.some(page => page.view === "automations") ? mountAutomationAttention(attention, { api: surface.api, path: "/api/automations/attention" }) : null;
 
   // On a narrow screen the page links and the theme switch fold into one menu button.
   const setMenu = (open: boolean) => {
@@ -117,6 +124,7 @@ export function mountChrome(app: Element, surface: Surface, options: ChromeOptio
     if (ended) return;
     ended = true;
     clearTimeout(probe);
+    badge?.stop();
     for (const stop of stops.splice(0)) stop();
     paintConnection();
     for (const listener of listeners.splice(0)) {
