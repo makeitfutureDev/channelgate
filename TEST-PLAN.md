@@ -19636,6 +19636,18 @@ companion skill; every change is announced in the reply.
       suite and fails the run on any NEW entry, so a test file that forgets `ensureTestEnv()` and
       provisions folders in the operator's real home can no longer pass silently. Proven by removing
       the pin from one test file: the run fails and names the leaked paths.
+- [x] Runner guard (containers): after the suite, `scripts/run-tests.mjs` removes every gateway
+      container created during the run whose mounts sit only under suite scratch roots that no
+      longer exist (`scripts/test-containers.mjs`), and fails the run naming them; the `pretest`
+      sweeper removes such orphans from any earlier run. A leaked test container holds one kernel
+      session keyring of the shared container sub-uid (200 per uid, host-wide), so leaks used to
+      stop the serving daemon's channel containers from starting ("unable to create session key:
+      disk quota exceeded"). Selection logic: `test/test-containers.test.js`. Proven on the 0.7.3
+      line by reverting the session-carry resolver fix: the sudo-host recovery characterization
+      run fails and names `cg-…-slack-dm-u_rec_root`; with the fix it passes and leaves nothing.
+- [x] Unit (runtime seam): the session carry resolves the thread's previous side through the same
+      resolver as the turn's target (`setRuntimeResolver`), so a test's fake runtime is never mixed
+      with the real container backend (`test/runtime-integration-run.test.js` carry cases).
 
 ### Licensing — keys, tiers, and usage limits (`src/ee/`)
 

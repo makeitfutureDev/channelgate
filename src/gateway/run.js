@@ -1297,6 +1297,9 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     try {
       carried = await carrySession({
         engine, sessionId, cwd, storedRuntime: sessionRuntime, target, slug: entry.slug, threadKey, signal,
+        // The other side of the carry comes from the SAME resolver as this turn's target, so a test's
+        // fake runtime is never mixed with the real backend (which would start a real container).
+        resolveFor: runtimeResolver,
         announce: (text) => {
           try { onEvent?.({ kind: "notice", scope: "gateway", text }); } catch { /* best-effort progress */ }
         },
