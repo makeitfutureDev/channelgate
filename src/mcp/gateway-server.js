@@ -22,6 +22,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { getChannelMeta, getUser, isAdmin, isApproved } from "../config/store.js";
 import { listForChannel } from "../config/schedules.js";
+import { buildNotifyPatch, failureWebhookCard, newFailureWebhook } from "../gateway/automation-notify.ts";
+import { assertPublicHttpUrl } from "../web/security.js";
 import { canManage, channelMode, isApiPrincipal, isAgentPrincipal, isAuthorized } from "../gateway/modes.js";
 import { effectiveMeta } from "../gateway/effective-meta.js";
 import { isInteractiveOrigin } from "../gateway/origins.ts";
@@ -354,7 +356,9 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
 // `delete` actions make it inspectable and reversible. Accepted residual risk: injected content can
 // create or drop an ordinary schedule inside an already-authorized turn. Explicit sudo tasks are
 // different: creating them, enabling sudo, or editing a task that remains sudo needs an admin's
-// durable approval because it authorizes future host execution with permission bypass.
+// durable approval because it authorizes future host execution with permission bypass. So is a
+// failure webhook the call would newly save: the daemon POSTs it from outside the channel's
+// egress proxy, so it is a new outside destination and a write-access member's card (0.7.3).
 // `update_gateway` and `restart_gateway` are automatic for an admin author in every mode (decided
 // with the minimum second-approval cards, 2026-10-08) and refused for anyone else. `authz` mirrors the
 // handler's own check so an unauthorized caller gets the handler refusal instead of an approval
@@ -498,6 +502,23 @@ export function buildControlPlane(ctx) {
     return { meta, roles, name: user?.name || createdBy, automatic: sshSelfGrantIsAutomatic(meta, createdBy, roles) };
   };
   const sudoEdit = (args = {}) => args.sudo === true || (args.sudo !== false && listForChannel(channelId).some((s) => s.id === args.id && s.sudo === true));
+  const scheduleOf = (id) => listForChannel(channelId).find((s) => s.id === id) || null;
+  // The failure webhook an `update` would newly save: compared with the automation's saved URL
+  // (a missing automation saves nothing, and the precheck says so before any card).
+  const webhookUpdate = (args = {}) => newFailureWebhook(scheduleOf(args.id), args.failure_webhook);
+  // Only a call that would post a webhook card is refused here, in the handler's own words, so a
+  // card is never posted for a URL or a requester the saved call would refuse.
+  const webhookProblem = async (current, args = {}) => {
+    const url = newFailureWebhook(current, args.failure_webhook);
+    if (!url) return "";
+    if (args.action === "update") {
+      if (!current) return "there is no automation with that id in this conversation.";
+      if (!createdBy || (current.createdBy !== createdBy && !(await ctx.requireAdmin?.()))) return "only the automation's owner or a gateway admin can send its failures to a webhook.";
+    }
+    const checked = await buildNotifyPatch(current || { kind: args.kind || "task", channelId }, { failureWebhook: url },
+      { checkUrl: (value) => assertPublicHttpUrl(value), validThread: () => true });
+    return checked.error ? `${checked.error.replace(/\.$/, "")}.` : "";
+  };
   // A conversation's settings change only from a turn a person started and is watching
   // (src/gateway/settings/authority.ts toolDoorRefusal): said before a card is ever posted.
   const postureRun = () => (isInteractiveOrigin(origin) ? "" : "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work.");
@@ -547,11 +568,29 @@ export function buildControlPlane(ctx) {
     // ── Schedules (./tools/schedules.js) ──────────────────────────────────────────────────────
     // An ordinary task is automatic (see above); creating a sudo task, enabling sudo, or editing a
     // task that stays sudo is an organization admin's card. Reading and deleting change no privilege.
+    // A failure webhook the call would newly save (automation-notify.ts newFailureWebhook) is a
+    // card too, at channel_hosts' tier for a public destination (an authorized member with write
+    // access clicks): the daemon POSTs it from outside the channel's network switch.
     ["schedules", gateByAction({
-      create: { authz: ({ sudo }) => sudo === true ? "admin" : "any", details: ({ sudo, description, prompt }) => sudo === true
-        ? `Create a SUDO schedule that runs directly on the gateway HOST with permission bypass: ${summarize(description || prompt)}.\nTask instructions:\n${String(prompt || "")}` : null },
-      update: { authz: (args) => sudoEdit(args) || args.sudo !== undefined ? "admin" : "any", tier: "admin", details: (args) => sudoEdit(args)
-        ? `Update SUDO schedule ${summarize(args.id)}; future runs execute directly on the gateway HOST with permission bypass.\nTask instructions:\n${String(args.prompt ?? args.expected_prompt ?? "Read the complete task before approving.")}` : null },
+      create: { authz: ({ sudo }) => sudo === true ? "admin" : "any",
+        tier: (args) => args.sudo === true ? "admin" : newFailureWebhook(null, args.failure_webhook) ? "worker" : "",
+        precheck: (args) => webhookProblem(null, args),
+        details: ({ sudo, description, prompt, failure_webhook }) => {
+          const url = newFailureWebhook(null, failure_webhook);
+          const parts = [sudo === true ? `Create a SUDO schedule that runs directly on the gateway HOST with permission bypass: ${summarize(description || prompt)}.\nTask instructions:\n${String(prompt || "")}` : "",
+            url ? failureWebhookCard(url, description || prompt) : ""].filter(Boolean);
+          return parts.length ? parts.join("\n") : null;
+        } },
+      update: { authz: (args) => sudoEdit(args) || args.sudo !== undefined ? "admin" : "any",
+        tier: (args) => !sudoEdit(args) && webhookUpdate(args) ? "worker" : "admin",
+        precheck: (args) => webhookUpdate(args) ? webhookProblem(scheduleOf(args.id), args) : "",
+        details: (args) => {
+          const url = webhookUpdate(args);
+          const current = scheduleOf(args.id);
+          const parts = [sudoEdit(args) ? `Update SUDO schedule ${summarize(args.id)}; future runs execute directly on the gateway HOST with permission bypass.\nTask instructions:\n${String(args.prompt ?? args.expected_prompt ?? "Read the complete task before approving.")}` : "",
+            url ? failureWebhookCard(url, args.description ?? (current?.description || current?.prompt)) : ""].filter(Boolean);
+          return parts.length ? parts.join("\n") : null;
+        } },
       list: { authz: "any", details: AUTOMATIC },
       runs: { authz: "any", details: AUTOMATIC },
       delete: { authz: "any", details: AUTOMATIC },

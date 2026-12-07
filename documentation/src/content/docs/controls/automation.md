@@ -3,7 +3,7 @@ title: Automation controls
 description: Create, update, inspect, and delete conversation schedules and their execution history.
 ---
 
-Scheduling is available to authorized conversation participants. Ordinary schedules are inspectable and reversible, and do not add a separate persistent-control approval click; a sudo task (host execution, organization admins only) needs an admin's approval card. Execution still checks the creator, conversation access, runtime, and license. Schedules are bound to this conversation.
+Scheduling is available to authorized conversation participants. Ordinary schedules are inspectable and reversible, and do not add a separate persistent-control approval click; a sudo task (host execution, organization admins only) needs an admin's approval card. A failure webhook URL (`failure_delivery` `webhook` with `failure_webhook`) that the automation does not already hold is saved only after an approval card that a member with write access clicks, because the gateway posts failures there from outside the conversation's network switch; the Automations page sets one directly. Execution still checks the creator, conversation access, runtime, and license. Schedules are bound to this conversation.
 
 ## schedules
 

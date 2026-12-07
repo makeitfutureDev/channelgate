@@ -123,6 +123,10 @@ rollback to 0.7.0 leaves behind.
     chat system, the admin dashboard and Activity) that the agent changes only in a turn a person
     started and an SSH session only reads. `allowedCodexMcps` in an admin API save is deprecated
     (read as part of `allowedMcps`).
+20. **Automation failure webhooks:** review every automation that sends its failures to a webhook
+    (Activity → Automations or the admin console show the webhook's host on each automation's
+    failure setting) and remove any destination nobody chose. Before 0.7.3 the agent could save
+    one without a card; an existing webhook keeps working, because nothing records who set it.
 
 *Rolling back to 0.7.0*
 
@@ -696,6 +700,17 @@ opens (it applies only migrations newer than the stored version).
   In an SSH session `list_settings` still reads the conversation's approved harnesses, as
   `get_channel_approved_harnesses` did; nothing is changed over SSH.
   Update custom skills or guide overrides that name the old tools.
+- Security: an automation failure webhook the agent sets needs a person's approval. The daemon
+  posts an automation's failures to its webhook from outside the conversation's egress proxy, so
+  through the `schedules` tool a URL the automation does not already hold (`failure_webhook` on
+  `create` or `update`) is now saved only after a durable approval card that a member with write
+  access clicks (the tier that approves a new public SSH destination with `channel_hosts`). The
+  card names the automation and shows the webhook's scheme, host and path; a query string or
+  sign-in details are said to exist and are not shown. Before, a prompt-injected agent in a
+  conversation whose network switch was off could save any public URL and receive text of its
+  choosing there on every failure. Ordinary schedules, failure delivery to a thread, a direct
+  message or nowhere, the same URL again, switching away from the webhook, and the Automations
+  page and admin console stay as they were. See the upgrade note on reviewing existing webhooks.
 - Security: adding or removing an Activity passkey needs the **Manage passkeys** page itself and
   a recent sign-in. The page carries its own token (never handed to dashboard pages or any JSON
   answer, and served only to a real page navigation), and a session older than 10 minutes first
