@@ -39,6 +39,7 @@ import { buildMcpRuntimePayload } from "./mcp.js";
 import { effectiveWorkDir } from "./folders.js";
 import { createRunGrantArtifacts } from "./run-grant-artifacts.js";
 import { createAgyRunHome } from "./agy-run-home.ts";
+import { seedAgyRunHome, settleAgyRunHome } from "./agy-login.ts";
 import { AGY_WORKSPACE_REFUSAL_CODE, guardAgyWorkspace } from "./agy-workspace-guard.ts";
 import { resolveRuntime } from "../runtimes/resolve.js";
 import { markLive } from "./egress/liveness.js";
@@ -264,6 +265,17 @@ export async function runMemoryReview({
       artifactDir: target.artifactDir, mcpConfigJson: mcp.configJson,
       secretBridge: runtimeSupports(target, "isolated") && target.runtime?.helperCommand ? target.runtime.helperCommand(target, "secret-env-bridge") : null,
     });
+    // On an Antigravity personal sign-in license the home gets a copy of the license's sign-in
+    // file, exactly as a turn's attempt does (run-attempts/turn-shell.ts); its values join the
+    // review's redactor, and a copy the CLI refreshed goes back to the license before the sweep.
+    try {
+      const signIn = seedAgyRunHome(runHome, engine, { target });
+      for (const secret of signIn?.secrets || []) if (!access.secrets.includes(secret)) access.secrets.push(secret);
+    } catch (error) {
+      try { runHome.sweep(); } catch { /* the channel's next Antigravity attempt sweeps a stale home */ }
+      console.warn(`[memory] review skipped in ${slug}: ${error?.message || error}`);
+      return { skipped: `no-container-${adapterFor(engine)?.cli || "engine"}-credential`, saved: 0 };
+    }
   }
   const mcpConfigFile = runHome ? runHome.configFile : transport === "file" ? path.join(target.artifactDir, `cg-mcp-review-${randomUUID()}.json`) : "";
   // The container can write its artifact dir: an exclusive no-follow create (shared-files.ts).
@@ -335,6 +347,7 @@ export async function runMemoryReview({
   } finally {
     try { lease.release(); } catch { /* the review is over either way */ }
     try { releaseLive(); } catch { /* bookkeeping only */ }
+    if (runHome) await settleAgyRunHome(runHome.home); // a no-op for a home no sign-in was copied into
     if (runHome) try { runHome.sweep(); } catch { /* the channel's next Antigravity attempt sweeps a stale home */ }
     else if (mcpConfigFile) try { removeSharedPath(target.artifactDir, mcpConfigFile); } catch { /* the stale-file sweep is the backstop */ }
     await artifacts?.cleanup().catch(() => {});

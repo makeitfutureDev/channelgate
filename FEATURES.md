@@ -55,8 +55,32 @@ npm run agy-login -- <license id> --logout   # delete the sign-in
 - The licenses API returns `signedIn`, `signedInAt` and `signInCommand` for such a license, never
   anything from the file.
 - Not in this release: Gemini API key (`agy-api`) and Google Cloud (`agy-gcp`) licenses stay
-  unavailable ("later release"), and there is no relay, refresh turn, browser sign-in button or
-  memory-reviewer utility turn for Antigravity.
+  unavailable ("later release"), and there is no relay, refresh turn or browser sign-in button for
+  Antigravity.
+
+## Memory review on Antigravity sign-in licenses (0.7.3, 2026-12-07)
+
+The post-reply memory reviewer (`src/gateway/memory-review.js`) runs on an Antigravity personal
+sign-in license (`agy-login`) when the conversation approves Antigravity and no Claude Code or Codex
+sign-in (the harness order is unchanged: Claude Code, then Codex, then Antigravity). The license
+declares a restricted utility turn of its own (`agyUtilityTurn`, `src/engines/utility-turn.ts`):
+
+- a fresh Antigravity conversation (no `--conversation`), never the thread's; origin
+  `memory_review`; never the admin bypass, never Lean, no channel secret;
+- one fixed model: the Settings key `memoryReviewAgyModel` (Settings → Agent), default
+  `gemini-3.8-flash-low`;
+- the run's private home with an `mcp_config.json` holding only the gateway server, whose signed
+  capability carries the `memory-review` toolset; the license's sign-in is copied in and settled
+  back exactly as for a turn;
+- the PreToolUse hook armed with the reviewer row set (`agyReviewerDecision`,
+  `src/gateway/agy-tool-policy.ts`): `read_file`, `list_resources`, `read_resource` and
+  `call_mcp_tool` `gateway`/`update_channel_memory` are approved; everything else is denied with
+  "the memory reviewer may only read and save memory", never asked, whatever the conversation's
+  mode. The capability's toolset alone arms these rows. An inline settings deny of the shell
+  (`command(*)`) sits under the hook.
+
+A license that is not signed in skips the review with `no-container-agy-credential` and starts
+nothing. → TEST-PLAN: Memory review on Antigravity sign-in licenses.
 
 ## Antigravity asks through the same approval cards as Claude (0.7.3, 2026-12-07)
 

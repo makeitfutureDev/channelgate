@@ -215,6 +215,7 @@ const BASE_SEED = Object.freeze({
   memoryReviewEvery: 9,
   memoryReviewModel: "golden-review-model",
   memoryReviewCodexModel: "gpt-6-sol",
+  memoryReviewAgyModel: "gemini-3.8-flash-medium",
   memoryReviewNotify: false,
   emailAccountsEnabled: true,
   publicFileLinksEnabled: true,

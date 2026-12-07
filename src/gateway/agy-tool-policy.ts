@@ -34,6 +34,8 @@
 //  10. web search and URL fetches with network on → ask.
 // Lean (`posture.clean`) has no approval path, exactly as Claude's Lean run has no permission
 // tool: whatever would ask is denied.
+// The memory reviewer's run (engines/utility-turn.ts agyUtilityTurn) is decided by its own row set
+// instead (agyReviewerDecision): reads and the one gateway memory save, everything else denied.
 //
 // An `ask` is remembered under Claude's own tool names (`Bash`, `Write`, `Edit`, `WebSearch`,
 // `WebFetch`, `mcp__<server>__<tool>`), so a tool approved "forever" in a channel means the same
@@ -272,6 +274,32 @@ export function agyToolDecision({ posture, network, tool, args, allowRefs = [], 
   return result("ask", "this channel asks before searching or fetching from the web");
 }
 
+// ── The memory reviewer's row set (engines/utility-turn.ts agyUtilityTurn) ──────────────────────
+// The post-reply memory reviewer is the gateway's own restricted utility turn: it may read and save
+// memory, nothing else. Its run is armed with this row set INSTEAD of the posture rows above, so no
+// channel switch (Auto, Admin, the shell grant, an admitted connection) widens it: a read, or the
+// one gateway save tool, is auto_approved; every other call — the shell, a write, a subagent, the
+// web, any other MCP tool — is denied, never asked (nobody can answer a card for a review, and a
+// hook deny lets the turn continue: probe P1/P3). The gateway's private run folder stays unreadable.
+export const REVIEWER_DENY_REASON = "the memory reviewer may only read and save memory";
+export const REVIEWER_READ_TOOLS: ReadonlySet<string> = new Set(["read_file", "list_resources", "read_resource"]);
+/** The one MCP tool the reviewer may call: the gateway server's memory save. */
+export const REVIEWER_MCP_TOOL = Object.freeze({ server: "gateway", tool: "update_channel_memory" });
+
+/** The reviewer's decision for one agy tool call: auto_approve or deny, never ask. */
+export function agyReviewerDecision({ tool, args, paths }: Pick<AgyPolicyInput, "tool" | "args" | "paths">): AgyPolicyResult {
+  const name = str(tool);
+  const a = (args && typeof args === "object" && !Array.isArray(args) ? args : {}) as Record<string, unknown>;
+  const { rememberKey, cardInput } = describe(name, a);
+  const result = (decision: AgyDecision, reason: string): AgyPolicyResult => ({ decision, reason, rememberKey, cardInput });
+  if (name === "read_file" && isPrivateRunFile(str(a.Path), paths)) return result("deny", PRIVATE_RUN_FILE_REASON);
+  if (REVIEWER_READ_TOOLS.has(name)) return result("auto_approve", "the memory reviewer reads without a card");
+  if (name === "call_mcp_tool" && str(a.ServerName) === REVIEWER_MCP_TOOL.server && str(a.ToolName) === REVIEWER_MCP_TOOL.tool) {
+    return result("auto_approve", "the memory reviewer saves memory");
+  }
+  return result("deny", REVIEWER_DENY_REASON);
+}
+
 function isChannelMemoryFile(target: string, paths: AgyPolicyPaths): boolean {
   if (!target || !paths.cwd) return false;
   const lexical = path.resolve(paths.cwd, target);
@@ -287,6 +315,8 @@ export interface AgyStreamStep { conversationId: string; stepIndex: number; name
 export interface AgyHookRun {
   channelId: string;
   slug: string;
+  /** "reviewer": the memory reviewer's row set (agyReviewerDecision) replaces the posture rows. */
+  role?: "turn" | "reviewer";
   posture: ToolPosture;
   allowRefs: readonly string[];
   paths: AgyPolicyPaths;
@@ -408,6 +438,10 @@ export async function decideAgyToolPermission(
     if (!run || run.channelId !== channelId || run.slug !== slug) return { decision: "deny", reason: "this request belongs to no live Antigravity run" };
     const meta = (await deps.loadMeta()) || {};
     const args = (call.args && typeof call.args === "object" && !Array.isArray(call.args) ? call.args : {}) as Record<string, unknown>;
+    if (run.role === "reviewer") {
+      const decided = agyReviewerDecision({ tool: call.tool, args, paths: run.paths });
+      return { decision: decided.decision === "auto_approve" ? "auto_approve" : "deny", reason: decided.reason };
+    }
     const policy = agyToolDecision({ posture: run.posture, network: meta.allowNetwork === true, tool: call.tool, args, allowRefs: run.allowRefs, paths: run.paths });
     if (policy.decision !== "ask") return { decision: policy.decision, reason: policy.reason };
     const stepIdx = Number.isInteger(call.stepIdx) ? Number(call.stepIdx) : null;
@@ -449,7 +483,15 @@ export interface ArmAgyApprovalHookInput {
   clean: boolean;
   /** The attempt's autoApprove (false whenever the home guard holds). */
   autoApprove: boolean;
+  /** The memory reviewer's utility turn: armed with the reviewer row set. */
+  reviewer?: boolean;
 }
+
+// The run capability's own claims that make a run the memory reviewer's (gateway/memory-review.js
+// REVIEW_TOOLSET / REVIEW_ORIGIN). Read off the SIGNED capability, so a reviewer run is armed with
+// the reviewer rows even if a caller forgot to say so.
+const REVIEWER_TOOLSET = "memory-review";
+const REVIEWER_ORIGIN = "memory_review";
 
 /**
  * Mint the hook's capability, write it and the hook entry into the run home, and register the run
@@ -463,7 +505,8 @@ export async function armAgyApprovalHook(input: ArmAgyApprovalHookInput): Promis
     import("./folders.js"), import("./channel-memory.js"), import("./tool-posture.ts"),
   ]);
   const minted = mintApprovalHookCapability(input.runCapability, { secret: input.secret });
-  const claims = minted.claims as { channelId: string; slug: string; approvalPosture?: { autoMode?: boolean; adminMode?: boolean; allowBash?: boolean } };
+  const claims = minted.claims as { channelId: string; slug: string; toolset?: string; origin?: string; approvalPosture?: { autoMode?: boolean; adminMode?: boolean; allowBash?: boolean } };
+  const reviewer = input.reviewer === true || claims.toolset === REVIEWER_TOOLSET || claims.origin === REVIEWER_ORIGIN;
   const meta = effectiveMeta((await getChannelMeta(claims.slug)) || {}) as Record<string, unknown>;
   const clean = input.clean === true;
   // The run's own signed posture (resolved after the admin-unattended upgrade); a token without it
@@ -480,7 +523,7 @@ export async function armAgyApprovalHook(input: ArmAgyApprovalHookInput): Promis
   const allowRefs = clean ? [] : await lockdownMcpToolRefs({ ...meta, cleanMode: clean }, { target: input.target });
   const capabilityFile = installAgyApprovalHook({ artifactDir: input.artifactDir, home: input.runHome, helper: input.helper, capability: minted.token });
   const release = registerAgyHookRun(minted.jti, {
-    channelId: claims.channelId, slug: claims.slug, posture, allowRefs,
+    channelId: claims.channelId, slug: claims.slug, role: reviewer ? "reviewer" : "turn", posture, allowRefs,
     paths: { cwd: input.cwd, runHome: input.runHome, hookCapFile: capabilityFile },
   });
   return { capabilityId: minted.jti, capabilityFile, posture, onToolStep: (step) => noteAgyToolStep(minted.jti, step), release };

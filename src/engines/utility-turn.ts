@@ -15,7 +15,9 @@
 //     the setting `modelKey`), never the thread's or the conversation's model;
 //   • the license's own sign-in, resolved through the same relay path a turn uses.
 // Claude Code states read-only as a deny list of its mutating tools over the channel's lockdown
-// settings; Codex as its read-only sandbox with an approval policy that never asks. Who may run,
+// settings; Codex as its read-only sandbox with an approval policy that never asks; Antigravity as
+// its PreToolUse hook armed with the reviewer row set (gateway/agy-tool-policy.ts
+// agyReviewerDecision: reads and the one memory save, everything else denied). Who may run,
 // in which container, under which lease, and what is recorded afterwards is the caller's.
 //
 // A harness that cannot make these guarantees declares no utility turn, and is skipped.
@@ -61,6 +63,8 @@ export interface UtilityTurnRequest {
   gatewayWorkspaceRoot: string;
   /** The conversation's own lockdown settings, where the harness reads a settings file. */
   settingsFile: string;
+  /** A home-file harness's private run HOME (gateway/agy-run-home.ts), holding its MCP config. */
+  runHome?: string;
   /** The harness homes of the target (gateway/run-grant-artifacts.js). */
   home: string;
   configDir: string;
@@ -225,6 +229,79 @@ export function codexUtilityTurn({ engine, modelKey, model, adapter }: Declared 
           codexStateDir: request.codexStateDir,
           personalSkillCatalog: null, pluginRuntime: {}, attachments: [],
           forkSourceSessionId: "",
+          timeoutMs: request.timeoutMs,
+          signal: null, onDelta: null, onEvent: request.onEvent,
+          runId: request.runId,
+          utilityRunner: request.runner || null,
+        },
+      });
+    },
+  };
+  return Object.freeze(turn);
+}
+
+// Antigravity's fixed review model and the setting that names it (one source: the license adapters
+// declare it, settings.js reads its default from here).
+export const AGY_UTILITY_TURN = Object.freeze({ modelKey: "memoryReviewAgyModel", model: "gemini-3.8-flash-low" });
+// Belt and braces under the hook (probe P3: a settings deny errors the step and the turn goes on,
+// and beats a hook auto_approve): the shell, the one rule form the probe proved.
+export const AGY_UTILITY_SETTINGS = Object.freeze({ permissions: Object.freeze({ deny: Object.freeze(["command(*)"]) }) });
+
+// Antigravity. Like Codex, the turn goes through the license's OWN `run`, so the pre-spawn checks,
+// the launcher and the approval hook stay the one path. What makes it a utility turn: a fresh
+// conversation (no `--conversation`), the run's private HOME the caller wrote (its mcp_config.json
+// holds only the gateway server, whose capability carries the `memory-review` toolset), the hook
+// armed with the REVIEWER row set (the capability's toolset and origin say so too, so the hook
+// cannot be armed with a channel's posture for this run), never the bypass, never Lean (Lean would
+// drop the gateway server), no channel secret, the fixed model. The sign-in file is copied into the
+// home by the caller exactly as for a turn (gateway/agy-login.ts seedAgyRunHome).
+export function agyUtilityTurn({ engine, modelKey, model, adapter }: Declared & { adapter: () => Record<string, any> }): UtilityTurn {
+  const turn: UtilityTurn = {
+    engine, modelKey, model,
+    async access({ target: resolved, channelId }) {
+      const self = adapter();
+      const { engineRuntimeTarget } = await import("../gateway/engine-target.js");
+      const target: Target = engineRuntimeTarget(resolved, engine);
+      // The license's own sign-in (a personal Google sign-in: is its file there and usable).
+      if (typeof self.selectionReadiness === "function") {
+        const ready: Record<string, any> | null = await self.selectionReadiness({ channelId, meta: target.meta });
+        if (!ready?.ready) return { unavailable: String(ready?.reason || `${self.label} is not ready`) };
+      }
+      if (typeof target.runtime.credentialError === "function") {
+        const blocked = await target.runtime.credentialError(target, engine);
+        if (blocked) return { unavailable: reason(blocked) };
+      }
+      return { target, secrets: [] };
+    },
+    run(request) {
+      const self = adapter();
+      const { target } = request.access;
+      if (!request.runHome) throw new Error(`${self.label} cannot review without its private run home`);
+      const policy: Record<string, any> = self.compileConfinement({ allowNetwork: request.allowNetwork, writable: false, dangerouslySkip: false });
+      if (!policy.supported) throw new Error(policy.reason || `${self.label} cannot run this turn`);
+      return self.run({
+        principal: { kind: "daemon", id: request.authorId },
+        origin: request.origin,
+        cwd: request.cwd,
+        prompt: request.prompt,
+        // Fresh: the CLI mints the conversation id; nothing is resumed.
+        session: { id: "", fresh: true },
+        policy,
+        target,
+        artifactDir: target.artifactDir,
+        runtime: {
+          target,
+          artifactDir: target.artifactDir,
+          runHome: request.runHome,
+          dangerouslySkip: false,
+          autoApprove: false,
+          clean: false, // Lean would drop the gateway server
+          reviewer: true, // the hook's reviewer row set
+          agySettings: AGY_UTILITY_SETTINGS,
+          channelEnv: {}, browserNamespace: "",
+          gatewayCapability: request.gatewayCapability,
+          model: request.model,
+          effort: "",
           timeoutMs: request.timeoutMs,
           signal: null, onDelta: null, onEvent: request.onEvent,
           runId: request.runId,

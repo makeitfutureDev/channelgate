@@ -54,6 +54,35 @@ node scripts/run-tests.mjs test/agy-login.test.ts test/agy-login-script.test.ts 
   egress socket is per channel.)
 - [ ] Live, Codex (not executed): the same in a private test channel on Codex. Pass: refused.
 
+## Memory review on Antigravity sign-in licenses (0.7.3, 2026-12-07)
+
+```sh
+node scripts/run-tests.mjs test/memory-review-agy.test.ts test/agy-login.test.ts test/gateway-settings-characterization.test.ts
+```
+
+- [x] `test/memory-review-agy.test.ts`: the reviewer row set approves only reads and
+  `gateway`/`update_channel_memory` and denies every other action (shell, writes, subagents, web,
+  other MCP tools, unknown tools, the private run folder); a hook armed from a `memory-review`
+  capability uses those rows over an Auto + Admin + shell posture and never asks; a conversation
+  approving only Antigravity is reviewed on the sign-in license through the fake `agy`: no
+  `--conversation`, `mcp_config.json` with only `gateway` under the `memory-review` toolset, the
+  default model, the shell denied in `--settings`, no channel secret, the sign-in copied in and the
+  home swept; the model follows `memoryReviewAgyModel`; a signed-out license skips with
+  `no-container-agy-credential` and spawns nothing.
+- [ ] Live, Antigravity (not executed): on the testing gateway with a signed-in "Google sign-in
+  (personal)" license, a private test channel whose approved harnesses are Antigravity only and
+  Memory on (review every turn: `memoryReviewEvery` 1, notify on). Say "From now on, always answer
+  in French." Expected: the answer, then "🧠 Memory updated — …" in the thread, the fact in the
+  channel's `MEMORY.md`, a `memory_review` event and a usage row with task kind `memory_review` on
+  the license with model `gemini-3.8-flash-low`. Then sign the license out
+  (`npm run agy-login -- <id> --logout`) and send another message: no review runs and the gateway
+  log says the review was skipped, naming the sign-in command. Pass: all hold and no file other than
+  memory changed.
+- [ ] Live, Claude (not executed): the same message in a private test channel on Claude Code.
+  Expected: Claude Code reviews as before (model `memoryReviewModel`). Pass: unchanged behaviour.
+- [ ] Live, Codex (not executed): the same in a private test channel approving Codex only.
+  Expected: Codex reviews as before. Pass: unchanged behaviour.
+
 ## Antigravity asks through the same approval cards as Claude (0.7.3, 2026-12-07)
 
 The `agy` PreToolUse hook, the shared tool posture and the decision policy. No Antigravity license
