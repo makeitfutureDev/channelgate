@@ -157,8 +157,8 @@ opens (it applies only migrations newer than the stored version).
   Check Microsoft Teams, Google Chat and the dashboards by hand afterwards.
 
 - Admin alerts reach admins on every chat system. The hourly sign-in watch (the gateway's Claude
-  login and the added sign-in licenses) and the Google Drive sync alert went only to admins on the
-  default chat system, so an admin on Microsoft Teams or Google Chat never saw one. They now go to
+  login and the added sign-in licenses), the Google Drive sync alert and the Slack app's
+  missing-scope alert went only to admins on the default chat system, so an admin on Microsoft Teams or Google Chat never saw one. They now go to
   every organization admin by direct message on their own chat system, once per person when an
   administrator linked their accounts (main account first, then the next connected one), through
   one core helper (`src/gateway/admin-alerts.ts`). A chat system that is not connected or cannot

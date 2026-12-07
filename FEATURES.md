@@ -23,8 +23,13 @@ Slack connected told nobody. They now go through one core helper, `alertAdmins`
   one admin's failure never stops the others.
 - **Alerts routed through it:** the hourly sign-in watch — the gateway's own Claude login
   expiring or missing, and the added sign-in licenses (`src/gateway/login-watch.js`) — and the
-  Google Drive sync alert for a channel whose sync stopped (`src/gateway/drivesync.js`). Their
-  wording and throttling are unchanged: the Claude login is told once per UTC day per message
+  Google Drive sync alert for a channel whose sync stopped (`src/gateway/drivesync.js`) and the
+  Slack app's missing-scope alert at Slack's connect (`src/slack/app.js` `notifyAdminsScopes`).
+  The scope alert keeps its Slack formatting for a Slack admin and is sent through the connecting
+  Slack client (Slack's live connection is registered only once the connect finishes: the helper's
+  `via`); an admin on Teams or Google Chat gets it with the link written out, so a missing
+  `im:write` (no Slack direct message can be opened) still reaches them. Its throttle is unchanged
+  (once per change in the missing set). The others' wording and throttling are unchanged: the Claude login is told once per UTC day per message
   class, a license once per problem, a wedged channel at most once a day; "told" means at least
   one person received it, otherwise the alert stays due for the next tick. Slack admins receive
   exactly the same direct message as before.

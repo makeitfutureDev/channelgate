@@ -1,8 +1,9 @@
 // One unattended alert for the organization's admins, each reached on their own chat system.
 //
 // The gateway tells its admins about trouble nobody is watching for: the sign-in watch
-// (./login-watch.js: the gateway's Claude login and the added sign-in licenses) and a Google Drive
-// sync that has wedged (./drivesync.js). Those alerts used to go through the default chat system's
+// (./login-watch.js: the gateway's Claude login and the added sign-in licenses), a Google Drive
+// sync that has wedged (./drivesync.js) and the Slack app's missing bot scopes (src/slack/app.js).
+// Those alerts used to go through the default chat system's
 // client only, so an admin who works on Microsoft Teams or Google Chat never saw one. This module is
 // the one way such an alert is delivered:
 //
@@ -25,7 +26,7 @@
 // result's `sent` counts PEOPLE reached, so "nobody heard it" keeps a caller's alert due.
 import { getUsers } from "../config/store.js";
 import { liveConnector } from "../platforms/live.js";
-import { postDirectMessage } from "../platforms/notify.js";
+import { asConnector, postDirectMessage } from "../platforms/notify.js";
 import { personIdentitiesInLinkOrder, type PersonIdentity } from "./person-identities.ts";
 
 type Logger = { warn?: (line: string) => void } | null | undefined;
@@ -43,6 +44,9 @@ export type AdminAlertResult = {
   /** People none of whose admin accounts could be reached. */
   unreached: string[];
 };
+
+/** An alert's text, or its text for the chat system a recipient is reached on (its own markup). */
+export type AdminAlertText = string | ((recipient: { platform: string }) => string);
 
 /** A caller's own delivery (tests, and the sign-in watch's `notify` seam): throwing means "not delivered". */
 export type AdminAlertDeliver = (recipient: { userId: string; platform: string; text: string }) => Promise<unknown>;
@@ -90,14 +94,24 @@ export async function adminAlertPeople(accountIds: string[]): Promise<AdminAlert
 /**
  * Deliver one alert to every organization admin, once per person, on their own chat system.
  * `admins` (account ids) and `deliver` are the caller's seams; without `deliver` the live
- * connection of each account's chat system carries it.
+ * connection of each account's chat system carries it. `via` is connections (or Slack clients)
+ * the caller already holds: an account of a held connection's chat system goes through it first,
+ * which is how a chat system alerts while it is still connecting (its live connection is
+ * registered once the connect finishes).
  */
-export async function alertAdmins(text: string, {
+export async function alertAdmins(text: AdminAlertText, {
   tag = "admin-alert",
   log = console,
   admins = adminAccountIds,
   deliver = null,
-}: { tag?: string; log?: Logger; admins?: () => Promise<string[]>; deliver?: AdminAlertDeliver | null } = {}): Promise<AdminAlertResult> {
+  via = [],
+}: { tag?: string; log?: Logger; admins?: () => Promise<string[]>; deliver?: AdminAlertDeliver | null; via?: unknown[] } = {}): Promise<AdminAlertResult> {
+  const held = new Map<string, unknown>();
+  for (const client of via) {
+    const connector = asConnector(client) as { platform?: string } | null;
+    if (connector?.platform && !held.has(connector.platform)) held.set(connector.platform, connector);
+  }
+  const textFor = (platform: string) => (typeof text === "function" ? text({ platform }) : text);
   const people = await adminAlertPeople(await admins());
   const result: AdminAlertResult = { sent: 0, people: people.length, delivered: [], skipped: [], unreached: [] };
   for (const { person, accounts } of people) {
@@ -111,11 +125,11 @@ export async function alertAdmins(text: string, {
       };
       try {
         if (deliver) {
-          await deliver({ userId, platform, text });
+          await deliver({ userId, platform, text: textFor(platform) });
         } else {
-          const connector = transport.connectorFor(platform);
+          const connector = held.get(platform) || transport.connectorFor(platform);
           if (!connector) { skip("not-connected"); continue; }
-          if (!(await transport.directMessage(connector, { userId, text }))) { skip("no-direct-message"); continue; }
+          if (!(await transport.directMessage(connector, { userId, text: textFor(platform) }))) { skip("no-direct-message"); continue; }
         }
       } catch (error) {
         // One unreachable admin must never cost the others their alert.

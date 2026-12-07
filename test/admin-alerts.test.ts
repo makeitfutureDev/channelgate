@@ -167,3 +167,16 @@ test("the added-license half of the watch reaches admins on every chat system", 
   assert.equal(result.sent, 4);
   assert.deepEqual([...new Set(sent.map((m) => m.platform))].sort(), ["googlechat", "msteams", "slack"]);
 });
+
+test("a connection the caller holds carries its own chat system's admins; the text can follow the recipient's chat system", async () => {
+  const sent: Sent[] = [];
+  // Slack is still connecting (no live connection yet); the caller holds its client.
+  connect({ slack: null, msteams: fakeSystem("msteams", sent), googlechat: null });
+  const held = fakeSystem("slack", sent).getConnector();
+  const result = await alertAdmins(({ platform }) => `alert for ${platform}`, { log: quiet().log, via: [held] });
+  const byUser = Object.fromEntries(sent.map((m) => [m.userId, [m.platform, m.text]]));
+  assert.deepEqual(byUser[SLACK_ADMIN], ["slack", "alert for slack"]);
+  assert.deepEqual(byUser[LINKED_MAIN], ["slack", "alert for slack"]);
+  assert.deepEqual(byUser[TEAMS_ADMIN], ["msteams", "alert for msteams"]);
+  assert.deepEqual(result.unreached, [CHAT_ADMIN]);
+});

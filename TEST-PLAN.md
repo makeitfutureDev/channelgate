@@ -16,7 +16,7 @@
 Change (FEATURES.md, same heading). Automated:
 
 ```sh
-node scripts/run-tests.mjs test/admin-alerts.test.ts test/admin-alerts-slack-characterization.test.ts test/claude-login-alert.test.js test/license-login-watch.test.js test/agy-login.test.ts test/drivesync-manual.test.js test/person-identities.test.ts
+node scripts/run-tests.mjs test/admin-alerts.test.ts test/admin-alerts-slack-characterization.test.ts test/claude-login-alert.test.js test/license-login-watch.test.js test/agy-login.test.ts test/drivesync-manual.test.js test/person-identities.test.ts test/slack-scope-alert.test.ts
 npm run check:static && npm run check:types
 ```
 
@@ -36,6 +36,11 @@ npm run check:static && npm run check:types
 - [x] `test/drivesync-manual.test.js`: the wedged-sync notice goes through the helper (its seam
   replaces the former `__setDriveSyncNotifier`): one direct message to the one admin, none to the
   approved member, at most once a day per channel.
+- [x] `test/slack-scope-alert.test.ts`: the Slack missing-scope alert, with Slack still connecting
+  (no live Slack connection registered), reaches the Slack admin through the held client exactly as
+  before (`conversations.open`, then `chat.postMessage` with the Slack-formatted text) and the Teams
+  admin on Teams with the link written out; `test/admin-alerts.test.ts` also covers a held
+  connection (`via`) and a text chosen per recipient chat system.
 - [x] `test/claude-login-alert.test.js`, `test/license-login-watch.test.js`, `test/agy-login.test.ts`:
   unchanged and passing through the helper.
 
@@ -66,6 +71,13 @@ account (also an admin) is linked on the Users page.
   then press *Sync now*. Pass: every admin gets one "⚠️ Google Drive sync for *<channel>* has
   stopped" direct message on their own chat system; a second *Sync now* the same day sends none;
   *Resync* recovers the channel.
+- [ ] Slack missing-scope alert (testing gateway only): in the testing gateway's Slack app, remove
+  one optional bot scope the manifest lists (for example `reactions:read`) and reinstall, then
+  reconnect Slack in Settings. Pass: the Slack admin gets one direct message "This Slack app is
+  missing 1 OAuth scope" naming it, as before; the Teams and Google Chat admins each get the same
+  message in their direct message with the app, the link written out as
+  `https://api.slack.com/apps`; a second reconnect with the same scope missing sends nothing.
+  Restore the scope and reinstall afterwards.
 
 ## Google Chat: direct messages reach a person by the id the gateway knows them by (0.7.3, 2026-12-07)
 

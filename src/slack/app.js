@@ -27,6 +27,7 @@ import { channelVpnConfigured } from "../gateway/channel-vpn-control.js";
 import { createTtlSet } from "./util.js";
 import { refreshDirectory } from "./directory.js";
 import { checkBotScopes, formatScopeWarning, shouldNotify } from "./scope-check.js";
+import { alertAdmins } from "../gateway/admin-alerts.ts";
 import { editorMetadata } from "./channel-settings.js";
 
 import { registerSlackUiActions } from "./ui-actions.ts";
@@ -254,28 +255,17 @@ async function verifyScopes(client) {
   if (notify) await notifyAdminsScopes(client, missing);
 }
 
-// DM every admin the "add these scopes + reinstall" message. Needs `im:write` to open the DM;
-// if that itself is the missing scope the DM just fails (logged) and the console warning stands.
-async function notifyAdminsScopes(client, missing) {
-  const text = formatScopeWarning(missing);
-  const users = await getUsers();
-  const admins = Object.entries(users)
-    .filter(([, u]) => u?.isAdmin)
-    .map(([id]) => id);
-  let sent = 0;
-  for (const id of admins) {
-    try {
-      const open = await client.conversations.open({ users: id });
-      const dm = open?.channel?.id;
-      if (dm) {
-        await client.chat.postMessage({ channel: dm, text });
-        sent++;
-      }
-    } catch (e) {
-      console.warn(`[slack] couldn't DM admin ${id} about missing scopes: ${e.message}`);
-    }
-  }
-  await logEvent("scope_check_notified", { admins: sent, missing: missing.join(",") });
+// DM every admin the "add these scopes + reinstall" message, each on their own chat system
+// (src/gateway/admin-alerts.ts): a Slack admin through this connection's client, which is the
+// only Slack connection while the connect is still running; an admin who works on Microsoft Teams
+// or Google Chat through that system's live connection, so a missing `im:write` (no Slack DM can
+// be opened) still reaches them there. Unreached admins are logged by the helper.
+// Exported for test/admin-alerts.test.ts.
+export async function notifyAdminsScopes(client, missing) {
+  const text = ({ platform }) => formatScopeWarning(missing, { slackLinks: platform === "slack" });
+  const result = await alertAdmins(text, { tag: "slack-scopes", via: [client] });
+  await logEvent("scope_check_notified", { admins: result.sent, missing: missing.join(",") });
+  return result;
 }
 
 // A reply footer belongs to the requester who caused that reply, but current gateway admins
