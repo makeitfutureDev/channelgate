@@ -268,6 +268,9 @@ opens (it applies only migrations newer than the stored version).
   someone outside the conversation is the public share link (`add_credential`, type `public_link`,
   24 hours unless a duration is named, one Approve click). An installation that overrides
   `references/sharing-files.md` of the `gateway-usage` skill keeps its own text.
+- Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
+  answered "<Harness> has no license this conversation can use." It now gives the sentence every
+  other door gives: the harness is not approved here, what is approved, and who can change it.
 - Fixed: the HTTP run API's `resumeCommand` names the container the run's session is in. For a run
   started with a member's channel token it named the conversation's admin container, where that
   session does not exist ("No conversation found"); the run itself was in the project container.

@@ -21,8 +21,9 @@ import { getChannelMeta } from "../../config/store.js";
 import { getDefaultModel, getEnabledEngines, getEngine } from "../../config/settings.js";
 import { harnessLabel, readLicensePool, storeLicensePool } from "../../engines/license-state.js";
 import { isValidModel } from "../../engines/model-shape.ts";
-import { effortBelongsToModel, effortsForModel, engineSupports, harnessOf, isEngineId, isLicenseListedModel, isLicenseTemplate, isOfferedHarness, modelBelongsToEngine, modelsForEngine, offeredHarnessIds, refreshEngineModels } from "../../engines/registry.js";
+import { effortBelongsToModel, effortsForModel, engineSupports, harnessOf, isEngineId, isLicenseListedModel, isLicenseTemplate, isOfferedHarness, licensesOfHarness, modelBelongsToEngine, modelsForEngine, offeredHarnessIds, refreshEngineModels } from "../../engines/registry.js";
 import { assertEngineSelectable } from "../../engines/selection.js";
+import { channelEngineRefusal, isChannelEngineApproved } from "../channel-engines.js";
 import { readLicenseChoice } from "../../platforms/license-choice.js";
 import { conversationEngine, effectiveMeta } from "../effective-meta.js";
 import { LICENSE_POOL_ANY, describeLicenseSelection, describeSelectionText, harnessSelection, impliedLicensePool, licensePicker, primaryLicenseOf, resolveLicensePick, selectableHarnesses, selectableLicenses } from "../license-pool.js";
@@ -483,6 +484,17 @@ function resolvedWrite(asked: { selection?: Selection; model?: string; effort?: 
   return out;
 }
 
+/**
+ * The refusal for a harness the conversation's Approved harnesses list leaves out entirely, in the
+ * one sentence every other door gives for it ("… is not approved for this conversation. Approved
+ * here: …"); "" when the list admits one of its licenses, so something else keeps them from running.
+ */
+function notApprovedHere(harnessId: string, meta: Meta): string {
+  const ids = (licensesOfHarness as (harness: string) => string[])(harnessId);
+  const approved = isChannelEngineApproved as (meta: Meta, engine: string) => boolean;
+  if (!ids.length || ids.some((id) => approved(meta, id))) return "";
+  return (channelEngineRefusal as (meta: Meta, engine: string) => string)(meta, ids.includes(harnessId) ? harnessId : ids[0]);
+}
 const unlicensed = (harnessId: string) => invalid(`${harnessName(harnessId)} has no license this conversation can use.`, { kind: "harness-unlicensed", harness: harnessName(harnessId) });
 const modelUsage = () => invalid("That model does not belong to the selected harness.", { kind: "model-usage" });
 const effortUnknown = (available: readonly string[]) => invalid(`Choose an effort from: ${available.join(", ")}, default.`, { kind: "effort-unknown", available: [...available] });
@@ -547,7 +559,10 @@ async function planLevel(input: WriterInput, level: Level): Promise<(Selection &
     const wanted = asked.harness;
     if (isOfferedHarness(wanted)) {
       if (!usableLicenses(wanted, meta).length) {
-        // No license of that harness can run here. Its own sign-in says why when it is the reason.
+        // No license of that harness can run here. The Approved harnesses list says so in its own
+        // sentence when it is the reason, its own sign-in when that is.
+        const locked = notApprovedHere(wanted, meta);
+        if (locked) throw invalid(locked, { kind: "worded", text: locked });
         await admit(wanted);
         throw unlicensed(wanted);
       }
