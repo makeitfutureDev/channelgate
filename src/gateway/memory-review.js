@@ -31,16 +31,18 @@ import { removeSharedPath, writeSharedFile } from "./shared-files.ts";
 import path from "node:path";
 import { getChannelMeta } from "../config/store.js";
 import { selectableLicenses } from "./license-pool.js";
-import { adapterFor, engineSupports, usesMcpConfigFile, utilityTurnOf } from "../engines/registry.js";
+import { adapterFor, engineSupports, mcpTransportOf, utilityTurnOf } from "../engines/registry.js";
 import { HARNESS_IDS } from "../engines/license-state.js";
 import { CLAUDE_UTILITY_DISALLOWED_TOOLS } from "../engines/utility-turn.ts";
 import { redactSecretValues } from "../util/redact.js";
 import { buildMcpRuntimePayload } from "./mcp.js";
 import { effectiveWorkDir } from "./folders.js";
 import { createRunGrantArtifacts } from "./run-grant-artifacts.js";
+import { createAgyRunHome } from "./agy-run-home.ts";
+import { AGY_WORKSPACE_REFUSAL_CODE, guardAgyWorkspace } from "./agy-workspace-guard.ts";
 import { resolveRuntime } from "../runtimes/resolve.js";
 import { markLive } from "./egress/liveness.js";
-import { newRunId } from "../runtimes/contract.js";
+import { newRunId, runtimeSupports } from "../runtimes/contract.js";
 import { channelSettingsFile, workspaceRoot } from "../config/paths.js";
 import { getMemoryReviewEvery, getMemoryReviewNotify, getUtilityTurnModel } from "../config/settings.js";
 import { memoryEnabled, readMemorySnapshot, isMemorySaveTool, MEM_DIR, MEMORY_SECTIONS } from "./channel-memory.js";
@@ -246,9 +248,26 @@ export async function runMemoryReview({
     channelId, slug, authorId, threadKey, origin: REVIEW_ORIGIN, engine, principalTrusted: true,
     gatewayFsRoot, gatewayWorkspaceRoot, toolset: REVIEW_TOOLSET, target,
   });
-  const mcpConfigFile = usesMcpConfigFile(engine) ? path.join(target.artifactDir, `cg-mcp-review-${randomUUID()}.json`) : "";
+  const transport = mcpTransportOf(engine);
+  // A home-file harness (Antigravity) reviews in its own private run HOME, and only when the work
+  // folder holds no Antigravity configuration an admin has not approved: a review asks nobody,
+  // it is skipped (gateway/agy-workspace-guard.ts).
+  let runHome = null;
+  if (transport === "home-file") {
+    try {
+      await guardAgyWorkspace({ cwd, slug, channelId, authorId, threadKey, meta, requestCard: false });
+    } catch (error) {
+      if (error?.code === AGY_WORKSPACE_REFUSAL_CODE) return { skipped: "agy-workspace-config", saved: 0 };
+      throw error;
+    }
+    runHome = createAgyRunHome({
+      artifactDir: target.artifactDir, mcpConfigJson: mcp.configJson,
+      secretBridge: runtimeSupports(target, "isolated") && target.runtime?.helperCommand ? target.runtime.helperCommand(target, "secret-env-bridge") : null,
+    });
+  }
+  const mcpConfigFile = runHome ? runHome.configFile : transport === "file" ? path.join(target.artifactDir, `cg-mcp-review-${randomUUID()}.json`) : "";
   // The container can write its artifact dir: an exclusive no-follow create (shared-files.ts).
-  if (mcpConfigFile) writeSharedFile(target.artifactDir, mcpConfigFile, mcp.configJson, { mode: 0o600 });
+  if (mcpConfigFile && !runHome) writeSharedFile(target.artifactDir, mcpConfigFile, mcp.configJson, { mode: 0o600 });
   // The container's own HOME plus, for a harness that reads a settings file, a settings copy under
   // the artifact dir, because neither the daemon's engine state nor the metadata folder is
   // reachable from inside.
@@ -291,6 +310,7 @@ export async function runMemoryReview({
       authorId,
       allowNetwork: Boolean(meta.allowNetwork),
       mcpConfigFile,
+      runHome: runHome?.home || "",
       gatewayCapability: mcp.gatewayCapability,
       gatewayFsRoot,
       gatewayWorkspaceRoot,
@@ -315,7 +335,8 @@ export async function runMemoryReview({
   } finally {
     try { lease.release(); } catch { /* the review is over either way */ }
     try { releaseLive(); } catch { /* bookkeeping only */ }
-    if (mcpConfigFile) try { removeSharedPath(target.artifactDir, mcpConfigFile); } catch { /* the stale-file sweep is the backstop */ }
+    if (runHome) try { runHome.sweep(); } catch { /* the stale-file sweep is the backstop */ }
+    else if (mcpConfigFile) try { removeSharedPath(target.artifactDir, mcpConfigFile); } catch { /* the stale-file sweep is the backstop */ }
     await artifacts?.cleanup().catch(() => {});
   }
 }

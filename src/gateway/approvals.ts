@@ -46,6 +46,7 @@ import { CHANNEL_ACCESS_ACTION } from "./channel-access-approvals.js";
 import { REPLACED_CARD_NOTICE, USER_APPROVAL_ACTION, replacedCardNotice } from "./user-approval-requests.ts";
 import { isChannelWorker } from "./egress-hosts.js";
 import { SECRET_HOST_ACTION } from "./secret-host-approvals.js";
+import { AGY_WORKSPACE_CONFIG_ACTION, executeAgyWorkspaceApproval } from "./agy-workspace-guard.ts";
 import { APPROVAL_COMMENT_MAX, MODEL_REQUESTED_NOTE, approvalOutcomeNotice, approvalRequestCard, type ApprovalCardOutcome } from "./approval-card.ts";
 import { uiCard, uiNotice, type UiCard } from "../platforms/ui-intent.ts";
 
@@ -454,7 +455,7 @@ export async function requestApproval(
   const delivery = approvalDeliveryFor(channelId);
   const client: CardClient | null = delivery ? { approvalDelivery: delivery } : adapter.capabilities.richCards === "block-kit" ? ((slack?.getClient?.() || cardRenderer?.client()) as CardClient | null) : null;
   const cardThread = (key: string | undefined) => delivery ? key : slackThreadFor(key);
-  const durable = (["background_shell", INSTRUCTION_ACTION, SECRET_HOST_ACTION, CONTROL_PLANE_ACTION, "thread_forks", CHANNEL_ACCESS_ACTION, USER_APPROVAL_ACTION] as unknown[]).includes(durableAction?.kind);
+  const durable = (["background_shell", INSTRUCTION_ACTION, SECRET_HOST_ACTION, CONTROL_PLANE_ACTION, "thread_forks", CHANNEL_ACCESS_ACTION, USER_APPROVAL_ACTION, AGY_WORKSPACE_CONFIG_ACTION] as unknown[]).includes(durableAction?.kind);
   if (durableAction && !durable) return { allow: false, reason: "unsupported durable approval action" };
   // A saved control-plane call never persists an argument that is a secret (a peer gateway's
   // token): it is held in daemon memory under the approval id until the click.
@@ -802,14 +803,17 @@ export async function applyApprovalDecision({
       else await updateCard("Denied", { kind: "denied", toolName: entry.toolName, reason });
       return { ok: true, decision: "deny", scope: "", outcome: reason };
     }
-    if (typeof durableApprovalExecutor !== "function") {
+    // Antigravity workspace configuration is recorded by its own module (gateway/agy-workspace-guard.ts),
+    // so it does not wait for the daemon's executor registration.
+    const executor = entry.action?.kind === AGY_WORKSPACE_CONFIG_ACTION ? (executeAgyWorkspaceApproval as DurableApprovalExecutor) : durableApprovalExecutor;
+    if (typeof executor !== "function") {
       return { ok: false, code: 503, error: DURABLE_APPROVALS_UNAVAILABLE };
     }
     const claimed = transitionApprovalRequest(id, "pending", "executing", { decidedBy: actorId, reason });
     if (!claimed) return { ok: false, code: 409, error: "this approval was already handled" };
     let result;
     try {
-      result = await durableApprovalExecutor(claimed);
+      result = await executor(claimed);
     } catch (error) {
       result = { ok: false, error: (error as Error).message };
     }
@@ -868,7 +872,8 @@ export async function canResolveApproval(entry: ApprovalEntry, clicker: string |
   const roles = { isAdminUser: clickerIsAdmin, isApprovedUser: clickerIsApproved };
   // Making a person a ChannelGate user is an organization admin's decision in BOTH directions:
   // a member's Deny would start the person's cooling-off period for the whole gateway.
-  const adminOnly = entry.action?.kind === USER_APPROVAL_ACTION;
+  // So is letting Antigravity load a work folder's MCP servers and hooks, which run as code.
+  const adminOnly = entry.action?.kind === USER_APPROVAL_ACTION || entry.action?.kind === AGY_WORKSPACE_CONFIG_ACTION;
   const allowed =
     clickerIsAdmin ||
     (!adminOnly && (m ? isAuthorized(m, clicker, Boolean(m.isDM), roles) : false));

@@ -540,6 +540,23 @@ async function ensureProjectInstructions(cwd) {
   await ensureMirrorSymlink(override, "CLAUDE.md", claude);
 }
 
+// The parts of a project folder's assembled CLAUDE.md that a harness reading only AGENTS.md never
+// sees: the private deployment rules (AGENTS.local.md) and the channel's own section below the
+// project block. Antigravity reads neither CLAUDE.md nor AGENTS.override.md, so its run home carries
+// these as a rules file (gateway/agy-run-home.ts). null when the folder is not an assembled project
+// folder (a gateway-owned folder's AGENTS.md is a link to its CLAUDE.md and already says it all).
+// Read without following a link: the folder is agent-writable.
+export async function projectChannelRules(cwd) {
+  const agents = path.join(cwd, "AGENTS.md");
+  if ((await pathKind(agents)) !== "file" || (await pathKind(path.join(cwd, "CLAUDE.md"))) !== "file") return null;
+  const assembled = (await readNoFollow(path.join(cwd, "CLAUDE.md"))) ?? "";
+  const split = splitProjectBlock(assembled);
+  if (!split.found) return null;
+  const local = (await pathKind(path.join(cwd, PROJECT_LOCAL))) === "file" ? ((await readNoFollow(path.join(cwd, PROJECT_LOCAL))) ?? "") : "";
+  const guide = (await readNoFollow(agents)) ?? "";
+  return { agentsPath: agents, agentsBytes: Buffer.byteLength(guide), local: local.trim(), own: split.rest.trim() };
+}
+
 // Ensure CLAUDE.md (read by Claude) exists with AGENTS.md symlinked to it (read by Codex), so the
 // same instructions reach both engines. For gateway-owned default folders the file is:
 //   [gateway-managed block: global instructions + Slack guide + memory note]  ← refreshed on change

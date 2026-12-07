@@ -190,7 +190,8 @@ async function launchTakeover(turn: AttemptLoopTurn, plan: TakeoverPlan, minted:
   // lazy placement as the turn's own: past every fail-closed check, immediately before the spawn,
   // so a token file never lands on disk for a fallback that was refused. A file-transport engine
   // (Claude, Qwen) reads it via --mcp-config; an argv-transport one (Codex) returns "" and builds
-  // its servers from the runtime bag instead.
+  // its servers from the runtime bag instead; a home-file one gets its own private run HOME, after
+  // the work folder passed the Antigravity configuration check (gateway/agy-run-home.ts).
   const { runtime } = minted;
   const configFile = await io.materializeMcpConfig(fallbackEngine, runtime.mcpConfigJson);
   // Say so in the answer the reader keeps. This was the gap users saw: a failover turn streamed

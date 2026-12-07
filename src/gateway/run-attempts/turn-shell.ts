@@ -14,16 +14,19 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isAdmin } from "../../config/store.js";
 import { runTmpDir } from "../../config/paths.js";
-import { usesMcpConfigFile } from "../../engines/registry.js";
+import { mcpTransportOf } from "../../engines/registry.js";
 import { releaseRemoteMcps } from "../../mcp/remote-mcp-registry.js";
 import { logEvent } from "../../util/logger.js";
 import { plainFailureText } from "../../util/process-outcome.js";
 import { createSecretRedactor, redactSecretFields, redactSecretValues } from "../../util/redact.js";
+import { createAgyRunHome } from "../agy-run-home.ts";
+import { forgetAgyGuard, guardAgyWorkspace, rememberAgyGuard } from "../agy-workspace-guard.ts";
 import { approvalPostureFor } from "../approval-posture.ts";
 import { writeComposioExecGrant } from "../composio-exec-grant.js";
 import { noticeUnavailableConnections } from "../connection-notice.ts";
 import { noteDirectPermissionRequest } from "../direct-permission-requests.ts";
 import { mcpConfigUrls, noteChannelMcpHosts } from "../egress/service.js";
+import { projectChannelRules } from "../folders.js";
 import { buildEngineMcpRuntime } from "../run-engine-mcp.js";
 import { requireProductLicenseAdmission, settleProductLicenseAdmission } from "../run-stages/product-license.ts";
 import type { RunContext, RunTarget, Untyped } from "../run-stages/types.ts";
@@ -199,7 +202,7 @@ function ownMcp(ctx: RunContext, request: TurnShellRequest, state: AttemptLoopSt
 
 /** The token-bearing files this turn writes under its artifact dir, every one swept at the end. */
 function mcpFiles(ctx: RunContext, request: TurnShellRequest) {
-  const { target, cwd, entry, origin, engine, untrustedPrincipal, composioUserEndpoint, composioEndpoint } = ctx;
+  const { target, cwd, entry, origin, engine, untrustedPrincipal, composioUserEndpoint, composioEndpoint, meta, clean, grantArtifacts, isolatedRuntime } = ctx;
   const { channelId, authorId, threadKey } = request;
   // Tokens must never ride on argv — `ps` can read a process's args for its whole life (minutes,
   // for a warm session). The per-run MCP config (which embeds the author's tokens) is written to a
@@ -221,15 +224,39 @@ function mcpFiles(ctx: RunContext, request: TurnShellRequest) {
   // argv-transport, so the path was "") spawned Claude with no --mcp-config at all — no gateway
   // control server, no Composio, no catalog MCPs. Every file this turn writes is tracked here so
   // the sweep in `closeTurn` removes them all.
+  //
+  // A home-file harness (Antigravity) reads its MCP servers only from a config file inside its
+  // HOME, so it gets a whole private home per attempt instead (gateway/agy-run-home.ts) — written
+  // only after the work folder passed the Antigravity configuration check
+  // (gateway/agy-workspace-guard.ts: configuration nobody approved refuses the turn before
+  // spawn) — and the path materialized is the home, which attempt-context.ts hands the runner.
   const mcpConfigFiles: string[] = [];
   const materializeMcpConfig = async (forEngine: string, json: string) => {
-    if (!usesMcpConfigFile(forEngine)) return "";
+    const transport = mcpTransportOf(forEngine);
+    if (transport === "home-file") return materializeRunHome(json);
+    if (transport !== "file") return "";
     const root = runArtifactRoot(target);
     const file = path.join(root, `cg-mcp-${randomUUID()}.json`);
     // The container can write its artifact dir: an exclusive no-follow create (shared-files.ts).
     writeSharedFile(root, file, json, { mode: 0o600 });
     mcpConfigFiles.push(file);
     return file;
+  };
+  const materializeRunHome = async (json: string) => {
+    const snapshot = await guardAgyWorkspace({ cwd, slug: entry.slug, channelId, authorId, threadKey, meta: meta as Record<string, unknown> });
+    const helperCommand = (target as { runtime?: { helperCommand?: (t: unknown, name: string) => { command: string; args?: string[] } } } | null)?.runtime?.helperCommand;
+    const run = createAgyRunHome({
+      artifactDir: runArtifactRoot(target),
+      mcpConfigJson: json,
+      clean: Boolean(clean),
+      personalSkillsDir: typeof grantArtifacts?.personalSkillsDir === "string" ? grantArtifacts.personalSkillsDir : "",
+      rules: await projectChannelRules(cwd),
+      secretBridge: isolatedRuntime && helperCommand ? helperCommand(target, "secret-env-bridge") : null,
+    });
+    // The whole home is swept with the config files (removeSharedPath removes a tree).
+    mcpConfigFiles.push(run.home);
+    rememberAgyGuard(run.home, cwd, snapshot);
+    return run.home;
   };
   // SDK-mode Composio: one grant file per turn for container scripts (src/mcp/composio-exec.js),
   // written at the first engine attempt (post-admission, like the MCP config) and swept with it.
@@ -392,6 +419,7 @@ export async function closeTurn(turn: ShellTurn): Promise<void> {
   // sits 0600 under the (read-denied) gateway root until the next boot sweeps it. A turn that
   // failed over wrote two — the primary engine's and the fallback's — so sweep every one.
   for (const file of shell.mcpConfigFiles) {
+    forgetAgyGuard(file); // an Antigravity run home's guard snapshot; a no-op for a config file
     try { removeSharedPath(runArtifactRoot(target), file); } catch { /* the stale-file sweep is the backstop */ }
   }
   for (const jti of io.relayJtis) releaseRemoteMcps(jti);

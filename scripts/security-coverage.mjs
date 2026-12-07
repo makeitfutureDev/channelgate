@@ -207,6 +207,14 @@ const areas = [
     include: ["src/platforms/msteams/verify.js", "src/platforms/googlechat/sender-pin.ts"],
     tests: ["test/platform-teams.test.js", "test/googlechat-webhook.test.js"],
   },
+  // Antigravity's private run HOME and the work-folder configuration check: the files that decide
+  // which MCP servers and hooks agy starts, the capability kept out of its config, links never
+  // followed, and configuration nobody approved refusing the turn. Measured 98.3/81.9/84.5 when added.
+  {
+    name: "agy-run-home", floor: [97, 80, 83],
+    include: ["src/gateway/agy-run-home.ts", "src/gateway/agy-workspace-guard.ts"],
+    tests: ["test/agy-run-home.test.ts", "test/agy-workspace-guard.test.ts"],
+  },
   // The product license state (src/ee/, owner-approved 2026-12-05): the key's verification, the
   // sticky invalid/revoked answer, the cached licence re-verified on read, the licence clock and
   // the platform URL the key is sent to. Measured 99.2/93.9/95.6 when added.

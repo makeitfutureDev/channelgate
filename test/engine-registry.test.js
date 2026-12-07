@@ -6,7 +6,7 @@ ensureTestEnv();
 const registry = await import("../src/engines/registry.js");
 const {
   ENGINE_IDS, isEngineId, adapterFor, adapterOr, engineSupports, engineLabel,
-  resumeCommandFor, modelBelongsToEngine, effortBelongsToEngine, mintsOwnSessionId, usesMcpConfigFile,
+  resumeCommandFor, modelBelongsToEngine, effortBelongsToEngine, mintsOwnSessionId, mcpTransportOf,
 } = registry;
 
 // The registry exists to kill one specific bug class: binary `engine === "codex" ? x : y`
@@ -67,8 +67,8 @@ test("session identity and MCP transport are per-engine facts, not Codex special
   assert.equal(mintsOwnSessionId("codex"), true, "Codex returns its own thread id, which we persist");
   assert.equal(mintsOwnSessionId(UNKNOWN), false);
 
-  assert.equal(usesMcpConfigFile("claude"), true);
-  assert.equal(usesMcpConfigFile("codex"), false, "Codex takes -c overrides, never a config file");
+  assert.equal(mcpTransportOf("claude"), "file");
+  assert.equal(mcpTransportOf("codex"), "argv", "Codex takes -c overrides, never a config file");
 });
 
 test("resume commands come from one place, not three copies", () => {

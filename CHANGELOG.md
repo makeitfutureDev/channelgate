@@ -572,6 +572,24 @@
   outside-usage scan reads only harnesses with a usage source, so nothing a person sees changes.
   The harness-name guard rail now also covers `agy`, and the test suite puts an `agy` that refuses
   to run in front of `PATH`.
+- Contributors: the groundwork for running Antigravity turns, not yet reachable (no Antigravity
+  license has an adapter). A third MCP transport, `home-file` (`MCP_TRANSPORTS` in
+  `src/engines/contract.js`; an adapter declaring any other value is refused, and
+  `mcpTransportOf()` replaces `usesMcpConfigFile()`), gives every attempt its own private HOME
+  under the channel's artifact dir (`src/gateway/agy-run-home.ts`). That HOME holds the MCP plan
+  as agy's `mcp_config.json`, with the run capability moved into a 0600 secret-bridge bundle and
+  SSE-only servers dropped with the reason. It also holds the hooks file, the author's personal
+  skill grants, and a project folder's private and channel rules as an `always_on` rule
+  (`projectChannelRules()` in `folders.js`). The HOME is swept with the turn, and the runner gets
+  it as `runtime.runHome`. The image launcher `containers/bin/cg-agy` (image helper
+  `agy-launcher`) starts the CLI in that home. It links the channel HOME's entries in, never its
+  `.gemini`, and keeps the conversation store shared, so a conversation resumes from a later run.
+  Before every Antigravity spawn, and in the memory reviewer,
+  `src/gateway/agy-workspace-guard.ts` checks the work folder and its parents up to the
+  repository root for `.agents`/`.agent`/`_agents`/`_agent` hooks, MCP and plugin files, the
+  Codeium files and `.gemini/config.json`. It refuses the turn unless an organization admin
+  approved that exact content for the channel, on an admin-only durable card (kind
+  `agy_workspace_config`); a changed file asks again.
 - Contributors: the Activity Subscriptions browser test that left Make default busy under load
   was the test's own route handling, not the page: removing a Playwright route (`page.unroute`)
   while the page's next request is paused by the interception can leave that request unsent in
