@@ -634,7 +634,8 @@ console, the `schedules` tool (`create` / `update`)) and for the scheduler that 
   read-only. An "owner" ping resolves to the current owner at post time.
 - **People are picked by name**: every person field is a dropdown of the approved users of the
   automation's chat system (`people` on the board payload), never a typed user ID.
-- The form no longer repeats the on/off switch (the header switch remains) and uses the page's
+- The form no longer repeats the on/off switch (the header switch remains), on the release board
+  as on the legacy one, and uses the page's
   full width.
 - Stored on the schedule's JSON record (no migration): `notify` gains `owner`; new
   `failureDelivery`, `failureThread`, `failureWebhook`, `failurePing`, `failurePingUserId`. A row
