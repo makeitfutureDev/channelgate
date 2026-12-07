@@ -348,8 +348,8 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
 // create or drop an ordinary schedule inside an already-authorized turn. Explicit sudo tasks are
 // different: creating them, enabling sudo, or editing a task that remains sudo needs an admin's
 // durable approval because it authorizes future host execution with permission bypass.
-// `update_gateway` has one explicit operator-selected exception: an admin author may start it
-// without the extra click when the channel is already in Auto or Admin mode. `authz` mirrors the
+// `update_gateway` and `restart_gateway` are automatic for an admin author in every mode (decided
+// with the minimum second-approval cards, 2026-10-08) and refused for anyone else. `authz` mirrors the
 // handler's own check so an unauthorized caller gets the handler refusal instead of an approval
 // card (no approval spam). `details(args)` builds the human-readable card; returning null skips the
 // gate for that call.

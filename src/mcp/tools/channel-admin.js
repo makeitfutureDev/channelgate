@@ -288,7 +288,7 @@ export function register(server, ctx) {
         "ENTERPRISE ADMIN ONLY. Update the gateway to the latest version: git pull, install deps, migrate working " +
         "folders, and restart the service. The bot goes offline for a few seconds while it restarts. " +
         "Runs detached so it survives the restart; progress is logged to ~/.channelgate/logs/update.log. " +
-        `Auto/Admin channels start immediately; Read/Worker channels require a ${chatLabel} approval click.`,
+        "An admin's call starts it in every mode, with no approval card; anyone else is refused.",
       inputSchema: {},
     }),
     async () => {
@@ -326,8 +326,8 @@ export function register(server, ctx) {
         "ADMIN ONLY. Safely restart the gateway daemon. The daemon lets this requesting turn finish, " +
         "checks foreground turns, background jobs, API runs, and update transactions, then rechecks " +
         "every 30 seconds for up to five minutes. It restarts only after work is idle; if work remains, " +
-        "the restart is cancelled and reported in this thread. Admin mode starts without another click; " +
-        `Auto/Read/Worker modes require a ${chatLabel} approval.`,
+        "the restart is cancelled and reported in this thread. An admin's call queues it in every mode, " +
+        "with no approval card; anyone else is refused.",
       inputSchema: {},
     }),
     async () => {

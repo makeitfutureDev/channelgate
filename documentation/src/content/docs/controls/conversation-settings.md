@@ -5,7 +5,7 @@ description: Exact gateway control arguments for conversation settings (modes, w
 
 These controls are capability-bound to the current conversation, except the explicitly gateway-wide update, restart, and operating-guide controls. Tool availability still depends on the run's verified toolset and platform.
 
-Persistent control changes require the current authorized human decision through the gateway approval path. Auto approval of engine tools does not approve these control-plane changes. The managed updater has an explicit Auto/Admin exception; restart has an Admin exception, described below. Read-only tools do not require that extra sign-off.
+Persistent control changes require the current authorized human decision through the gateway approval path. Auto approval of engine tools does not approve these control-plane changes. Gateway update and restart are the exception: an admin's call runs in every mode without an approval card, and anyone else is refused. Read-only tools do not require that extra sign-off.
 
 ## list_settings
 
@@ -91,7 +91,7 @@ Example arguments:
 
 **Arguments:** none. **Authority:** entitled Enterprise gateway admin.
 
-Starts the managed transactional update. An admin author in Auto or Admin mode skips the extra control click; other modes require a decision. One transaction can run at once. Returns transaction status rather than a completed upgrade. The detached runner reports the final result, verifies readiness, and can roll back a failed candidate. Other editions retain the host `npm run update` workflow.
+Starts the managed transactional update. An admin's call starts it in every mode with no approval card; anyone else is refused. One transaction can run at once. Returns transaction status rather than a completed upgrade. The detached runner reports the final result, verifies readiness, and can roll back a failed candidate. Other editions retain the host `npm run update` workflow.
 
 Example arguments:
 
@@ -103,7 +103,7 @@ Example arguments:
 
 **Arguments:** none. **Authority:** admin.
 
-Queues a safe daemon restart, allowing the current turn to finish and checking ongoing engine, background, API, and update work. Default polling is **30 seconds**, for up to **five minutes**. If work remains, it cancels and reports. Admin mode skips the extra control click; Auto alone does not. End the requesting agent turn after the queued response so it can drain. This tool has no force argument.
+Queues a safe daemon restart, allowing the current turn to finish and checking ongoing engine, background, API, and update work. Default polling is **30 seconds**, for up to **five minutes**. If work remains, it cancels and reports. An admin's call queues it in every mode with no approval card; anyone else is refused. End the requesting agent turn after the queued response so it can drain. This tool has no force argument.
 
 Example arguments:
 

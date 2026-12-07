@@ -561,7 +561,7 @@
   },
   "update_gateway": {
    "name": "update_gateway",
-   "description": "ENTERPRISE ADMIN ONLY. Update the gateway to the latest version: git pull, install deps, migrate working folders, and restart the service. The bot goes offline for a few seconds while it restarts. Runs detached so it survives the restart; progress is logged to ~/.channelgate/logs/update.log. Auto/Admin channels start immediately; Read/Worker channels require a Slack approval click.",
+   "description": "ENTERPRISE ADMIN ONLY. Update the gateway to the latest version: git pull, install deps, migrate working folders, and restart the service. The bot goes offline for a few seconds while it restarts. Runs detached so it survives the restart; progress is logged to ~/.channelgate/logs/update.log. An admin's call starts it in every mode, with no approval card; anyone else is refused.",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -573,7 +573,7 @@
   },
   "restart_gateway": {
    "name": "restart_gateway",
-   "description": "ADMIN ONLY. Safely restart the gateway daemon. The daemon lets this requesting turn finish, checks foreground turns, background jobs, API runs, and update transactions, then rechecks every 30 seconds for up to five minutes. It restarts only after work is idle; if work remains, the restart is cancelled and reported in this thread. Admin mode starts without another click; Auto/Read/Worker modes require a Slack approval.",
+   "description": "ADMIN ONLY. Safely restart the gateway daemon. The daemon lets this requesting turn finish, checks foreground turns, background jobs, API runs, and update transactions, then rechecks every 30 seconds for up to five minutes. It restarts only after work is idle; if work remains, the restart is cancelled and reported in this thread. An admin's call queues it in every mode, with no approval card; anyone else is refused.",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -3553,30 +3553,6 @@
     "taskSupport": "forbidden"
    }
   },
-  "update_gateway~2": {
-   "name": "update_gateway",
-   "description": "ENTERPRISE ADMIN ONLY. Update the gateway to the latest version: git pull, install deps, migrate working folders, and restart the service. The bot goes offline for a few seconds while it restarts. Runs detached so it survives the restart; progress is logged to ~/.channelgate/logs/update.log. Auto/Admin channels start immediately; Read/Worker channels require a Google Chat approval click.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "restart_gateway~2": {
-   "name": "restart_gateway",
-   "description": "ADMIN ONLY. Safely restart the gateway daemon. The daemon lets this requesting turn finish, checks foreground turns, background jobs, API runs, and update transactions, then rechecks every 30 seconds for up to five minutes. It restarts only after work is idle; if work remains, the restart is cancelled and reported in this thread. Admin mode starts without another click; Auto/Read/Worker modes require a Google Chat approval.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
   "share_file~2": {
    "name": "share_file",
    "description": "Send a workspace file into THIS Google Chat conversation as native private file controls. The requester can preview text and download the complete file from these controls. Use when asked to send or attach a file here. No Composio account or public file link is needed. Requires the gateway Public URL for authenticated browser downloads. Does not upload to OneDrive.",
@@ -4031,30 +4007,6 @@
     "taskSupport": "forbidden"
    }
   },
-  "update_gateway~3": {
-   "name": "update_gateway",
-   "description": "ENTERPRISE ADMIN ONLY. Update the gateway to the latest version: git pull, install deps, migrate working folders, and restart the service. The bot goes offline for a few seconds while it restarts. Runs detached so it survives the restart; progress is logged to ~/.channelgate/logs/update.log. Auto/Admin channels start immediately; Read/Worker channels require a Microsoft Teams approval click.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
-  "restart_gateway~3": {
-   "name": "restart_gateway",
-   "description": "ADMIN ONLY. Safely restart the gateway daemon. The daemon lets this requesting turn finish, checks foreground turns, background jobs, API runs, and update transactions, then rechecks every 30 seconds for up to five minutes. It restarts only after work is idle; if work remains, the restart is cancelled and reported in this thread. Admin mode starts without another click; Auto/Read/Worker modes require a Microsoft Teams approval.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {},
-    "$schema": "http://json-schema.org/draft-07/schema#"
-   },
-   "execution": {
-    "taskSupport": "forbidden"
-   }
-  },
   "share_file~3": {
    "name": "share_file",
    "description": "Send a workspace file into THIS Microsoft Teams conversation as native private file controls. The requester can preview text and download the complete file from these controls. Use when asked to send or attach a file here. No Composio account or public file link is needed. Requires the gateway Public URL for authenticated browser downloads. Does not upload to OneDrive.",
@@ -4491,8 +4443,8 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "update_gateway~2",
-   "restart_gateway~2",
+   "update_gateway",
+   "restart_gateway",
    "gateway_guide",
    "list_settings",
    "change_setting",
@@ -4649,8 +4601,8 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "update_gateway~2",
-   "restart_gateway~2",
+   "update_gateway",
+   "restart_gateway",
    "gateway_guide",
    "list_settings~2",
    "channel_hosts",
@@ -4721,8 +4673,8 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "update_gateway~2",
-   "restart_gateway~2",
+   "update_gateway",
+   "restart_gateway",
    "gateway_guide",
    "list_settings",
    "change_setting",
@@ -4781,8 +4733,8 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "update_gateway~3",
-   "restart_gateway~3",
+   "update_gateway",
+   "restart_gateway",
    "gateway_guide",
    "list_settings",
    "change_setting",
@@ -4939,8 +4891,8 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "update_gateway~3",
-   "restart_gateway~3",
+   "update_gateway",
+   "restart_gateway",
    "gateway_guide",
    "list_settings~2",
    "channel_hosts",
@@ -5009,8 +4961,8 @@
    "update_channel_memory",
    "search_channel_memory",
    "read_channel_memory",
-   "update_gateway~3",
-   "restart_gateway~3",
+   "update_gateway",
+   "restart_gateway",
    "gateway_guide",
    "list_settings",
    "change_setting",
