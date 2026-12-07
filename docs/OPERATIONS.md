@@ -450,6 +450,13 @@ window drains, which bounds guessing even where a header is misdeclared. A Publi
 bind with no proxy declared is reported at every boot (`[gateway] WARNING: a Public URL is
 configured on a loopback bind but no reverse proxy is declared …`).
 
+**What a content network may change.** Every HTML page is sent with `Cache-Control: no-transform`,
+so a network in front (Cloudflare and others) leaves the page as the gateway wrote it: features that
+rewrite HTML, such as e-mail address hiding, do not apply to it. Two settings of such a network are
+still the operator's: a fixed browser cache lifetime replaces the `no-cache` the gateway sends for
+its scripts (choose "respect existing headers"), and a browser check may refuse a plain script
+client of the run API (`POST /api/runs`) before the request reaches the gateway.
+
 **The admin password in `.env`.** A password set in the admin UI is stored as a scrypt hash, and so
 is the one generated on first boot. `ADMIN_PASSWORD` in `.env` is yours: the daemon verifies against
 it and never rewrites the file, so a cleartext value stays cleartext. Replace it with a hash —

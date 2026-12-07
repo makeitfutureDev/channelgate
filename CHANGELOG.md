@@ -273,6 +273,10 @@ opens (it applies only migrations newer than the stored version).
   personal Composio key setting. `add_credential` now refuses a personal secret whose name contains
   "COMPOSIO" outside the person's own direct message, saves nothing, writes no event, and says where
   the key belongs and to delete the message.
+- Fixed: behind a content network that rewrites HTML (for example one that hides e-mail addresses),
+  every dashboard page load reported a Content-Security-Policy violation, because the network added
+  a script of its own that the page's policy blocks. Every HTML page now says
+  `Cache-Control: no-transform`, which those networks honour.
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
   answered "<Harness> has no license this conversation can use." It now gives the sentence every
   other door gives: the harness is not approved here, what is approved, and who can change it.

@@ -8417,6 +8417,12 @@ test/vscode-container.test.js`.
   in a conversation whose list admits only Claude answer the shared refusal, with a license entry
   and with a `harness:` entry (`test/settings-runtime-characterization.test.ts`); a harness that is
   switched off keeps its own sentence. Live: HARNESS-APPROVALS-01 on Claude Code and Codex.
+- [x] 0.7.3 (QA qa073, SEC-AUDIT-02): every HTML response carries `no-transform` beside what the
+  handler set, however the headers were written; scripts, JSON and event streams keep their own
+  header (`test/html-no-transform.test.ts`). Live, engine-independent: on a gateway behind a content
+  network with e-mail hiding switched on, load the sign-in page and a dashboard page over the public
+  address; the response says `no-transform`, the page holds no `/cdn-cgi/` script and the browser
+  console reports no policy violation.
 - [x] 0.7.3 (QA qa073, MY-SETTINGS-03): `add_credential` (type `secret`) with a name containing
   "COMPOSIO" in a shared conversation, or in somebody else's direct message, saves nothing, writes
   no `user_env_set` event, never repeats the value and says to delete the message; another personal

@@ -12,6 +12,7 @@ import { buildResumeCommand } from "../gateway/resume-command.ts";
 import { effectiveMeta } from "../gateway/run.js";
 import { listChannels, getUser } from "../config/store.js";
 import { createAdminRouter } from "./routes/admin.js";
+import { htmlNoTransform } from "./html-no-transform.ts";
 import { mountSkillsPublicRoutes } from "./skills-mcp.js";
 import { triggerSourceSync } from "../gateway/skills/index.js";
 import { createRunsRouter } from "./routes/runs.js";
@@ -132,6 +133,8 @@ export function createWebApp({
     res.setHeader("Referrer-Policy", "same-origin");
     next();
   });
+  // An HTML page is served as written: a proxy in front may not rewrite it (./html-no-transform.ts).
+  app.use(htmlNoTransform);
   // Identifies this exact daemon process. The update UI compares the value returned by the old
   // process with /api/health while polling, so a restart is observable even when it happens
   // entirely between two health requests (and the browser never sees a failed request).
