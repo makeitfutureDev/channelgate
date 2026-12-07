@@ -583,7 +583,7 @@ const slackMessages = {
     // and /clean (src/slack/turn/runtime-selection.ts).
     const selection = await selectRuntime({
       client, event, options, entry, meta, threadKey, threadOpts, runKey, files,
-      syntheticFork: Boolean(syntheticFork), compactPassthrough, prompt,
+      syntheticFork: Boolean(syntheticFork), compactPassthrough, prompt, authorIsAdmin,
     });
     if (selection.refused) return;
     prompt = selection.text;

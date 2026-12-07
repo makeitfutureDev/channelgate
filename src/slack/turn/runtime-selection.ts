@@ -16,19 +16,18 @@ import { dispatchMessageText } from "../../gateway/chat-feature.ts";
 import { effectiveMeta as effectiveMetaJs } from "../../gateway/effective-meta.js";
 import { channelEngineRefusal as channelEngineRefusalJs } from "../../gateway/channel-engines.js";
 import { impliedLicensePool as impliedLicensePoolJs } from "../../gateway/license-pool.js";
-import { clearSession, getSessionEngine } from "../../gateway/sessions.js";
-import { forgetSessionContext } from "../../gateway/session-context.ts";
-import { forgetStoppedTurn as clearStoppedTurn } from "../../gateway/stopped-turn-context.ts";
-import { getThreadEngine, resolveThreadEngine, getThreadModel, getThreadClean, setThreadClean } from "../../gateway/thread-engine.js";
+import { COMMANDS } from "../../gateway/commands.ts";
+import { getSessionEngine } from "../../gateway/sessions.js";
+import { getThreadEngine, resolveThreadEngine, getThreadModel, getThreadClean } from "../../gateway/thread-engine.js";
 import { getDefaultModel, getModelShortcuts as getModelShortcutsJs, isEngineEnabled } from "../../config/settings.js";
 import { parseModelShortcut, effortShortcut, EFFORT_SHORTCUT_NAMES } from "../../config/model-shortcuts.js";
 import { engineLabel, ENGINE_IDS, modelBelongsToEngine, effortBelongsToModel, effortsForModel } from "../../engines/registry.js";
 import { assertEngineSelectable as assertEngineSelectableJs } from "../../engines/selection.js";
-import { abortPooled } from "../../engines/session-pool.js";
 import { pinHarnessChoice } from "../../platforms/harness-switch-choice.ts";
 import { slackRuntimeDoor, storeSlackRuntime } from "../runtime-door.ts";
 import { selectionLabel as selectionLabelJs } from "../license-controls.js";
 import { busyThreadChoices } from "../busy-thread-choice.js";
+import { slackCommandReplyText } from "../command-replies.ts";
 import { runQueue } from "../message-lifecycle.js";
 
 type SlackMessage = { channel: string; text?: string; [key: string]: unknown };
@@ -65,6 +64,8 @@ export type RuntimeSelectionTurn = {
   /** Native /compact passed to the engine: it keeps the thread's selection. */
   compactPassthrough: boolean;
   prompt: string;
+  /** The author is an organization admin at this message. */
+  authorIsAdmin?: boolean;
 };
 /**
  * `refused`: the message was answered or dropped here and does not run. Otherwise the turn goes on
@@ -209,41 +210,17 @@ export async function selectRuntime(turn: RuntimeSelectionTurn): Promise<Runtime
     usage: "Use `ask #channel <your question or request>`.", formatName: (name: string) => "#" + String(name).replace(/^#+/, ""),
   }, (text) => post(text))) return REFUSED;
 
-  // Clean directive: "@bot /clean <message>" runs THIS thread super clean — bare folder, empty
-  // strict MCP config (no gateway/Composio/Skills schemas), no skills, no provenance line, no
-  // thread replay: just Claude Code's own baseline + the message. Sticky for the thread (the
-  // session is built on the bare context, so resumed turns must stay bare); "/clean off"
-  // reverts — the NEXT message then starts a re-provisioned turn in the same thread.
+  // `/clean [off|message]` (gateway/session-commands.ts): read from the request after the
+  // directives above, with files or without, and answered in Slack's words. Anything after it is
+  // the request this message runs, in the now clean session.
   if (!syntheticFork) {
-    const cm = /^\/clean\b[\s:,.;–—-]*([\s\S]*)$/i.exec(prompt.trim());
-    if (cm) {
-      const rest = cm[1].trim();
-      // Crossing the clean boundary in EITHER direction rotates the thread's session. The old
-      // session was built on the other side's context (bare vs. fully provisioned) — resuming
-      // it would bleed that context across the boundary a clean thread exists to enforce. The
-      // clearSession tombstone also suppresses thread-history replay and (via clearStoppedTurn)
-      // any stopped-turn context, so the next message truly starts fresh; abortPooled evicts a
-      // warm process still bound to the old session id.
-      const rotateAcrossCleanBoundary = async (targetClean: boolean) => {
-        if (targetClean === Boolean(await getThreadClean(entry.slug, threadKey))) return; // no boundary crossed
-        await clearSession(entry.slug, threadKey);
-        clearStoppedTurn(entry.slug, threadKey);
-        abortPooled(runKey);
-        forgetSessionContext(event.channel, threadKey);
-      };
-      if (/^off$/i.test(rest)) {
-        await rotateAcrossCleanBoundary(false);
-        await setThreadClean(entry.slug, threadKey, false);
-        await post("✅ Clean mode is *off* for this thread — the next message starts a fresh session with the channel's normal tools again.");
-        return REFUSED;
-      }
-      await rotateAcrossCleanBoundary(true);
-      await setThreadClean(entry.slug, threadKey, true);
-      prompt = rest;
-      if (!prompt && files.length === 0) {
-        await post("🧼 This thread is now *clean* — a fresh session with no MCP servers, skills, or gateway context; just the base model + your message. Send the message (or `/clean off` to revert).");
-        return REFUSED;
-      }
+    const cleanInvocation = COMMANDS.readMessage(prompt, "slack-pipeline");
+    if (cleanInvocation) {
+      const answered = await COMMANDS.dispatchMessage(cleanInvocation, { intake: "slack-pipeline", channelId: event.channel, slug: entry.slug,
+        sessionKey: threadKey, actor: event.user, isAdmin: Boolean(turn.authorIsAdmin), meta, withAttachments: files.length > 0 },
+      async (described) => { const text = slackCommandReplyText(described); if (text) await post(text); });
+      if (answered) return REFUSED;
+      prompt = cleanInvocation.arg;
     }
   }
   const threadClean = await getThreadClean(entry.slug, threadKey);

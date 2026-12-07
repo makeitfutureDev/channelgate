@@ -27,8 +27,11 @@ test("Teams /help includes practical workflows and its supported commands", () =
   ]) assert.ok(guide.includes(expected), `Teams guide missing: ${expected}`);
 
   // These are Slack-specific controls; Teams has session queues and its own native console.
+  // `/resume` and `/menu` are the registry's on every chat system since 0.7.3.
   assert.match(TEAMS_HELP_TEXT, /\/fork <request>/);
-  assert.doesNotMatch(guide, /\/(?:menu|sudo|delete|next|update|resume)\b/);
+  assert.match(TEAMS_HELP_TEXT, /`\/resume \[command or id\]`/);
+  assert.match(TEAMS_HELP_TEXT, /`\/menu`/);
+  assert.doesNotMatch(guide, /\/(?:sudo|delete|next|update)\b/);
   assert.doesNotMatch(guide, /Slack|Steer Conversation|Generate transcript|📂 button|:robot_face:|:octagonal_sign:|:white_check_mark:|🤖/);
   // The one-message guide carries every command and names every other topic.
   for (const command of ['/help', '/home', '/pending', '/settings', '/secrets', '/files', '/sendfile', '/status', '/fork', '/jobs', '/model', '/license', '/harnesses', '/effort', '/tasks', '/context', '/compact', '/loop', '/stop', '/cancel', '/clear']) {

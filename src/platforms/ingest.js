@@ -34,6 +34,7 @@ import { noteUserActivity } from "../gateway/nudges.js";
 import { CODE_CHANNEL_SESSION_KEY, isCodeChannelMeta, syncCodeChannelMeta } from "../gateway/code-channels.js";
 import { dispatchMessageText } from "../gateway/chat-feature.ts";
 import { privateReplyFor } from "./private-reply.ts";
+import { COMMANDS } from "../gateway/commands.ts";
 import { PERSONAL_COMMAND } from "../gateway/personal-commands.ts";
 import { prepareVoiceAttachments } from "./voice.js";
 import { createConversationControls } from "./conversation-controls.js";
@@ -359,7 +360,9 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       if (typed && onCommand && await onCommand({ message, sessionKey, entry, meta, authorIsAdmin, reply, replyCard, controls, ...pendingControls })) return { command: true };
       // The registry's typed commands (gateway/commands.ts), /tasks, /loop [status|stop] and the
       // /compact refusal on engines that cannot compact among them.
-      if (typed && await controls.command({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, ...pendingControls })) return { command: true };
+      // `/menu` posts its text with this session's reply menu under it, bound to this requester.
+      const replyWithMenu = async (text) => deliver(connector, message, null, text, rememberReply, "", replyMenu());
+      if (typed && await controls.command({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, replyWithMenu, ...pendingControls })) return { command: true };
       if (typed && message.trigger !== "reaction") {
         let directive;
         try {
@@ -396,6 +399,17 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
           usage: 'Use `ask #space <your question or request>` (quote a name with spaces: `ask #"Sales Team" …`).',
         }, reply, { connector, actorName: message.userName, privately: privateReplyFor(connector, message, { log }),
           nativeThreadKey: message.threadKey || "", replyToId: message.replyToId || "" })) return { command: true };
+      }
+      // `/clean [off|message]` (gateway/session-commands.ts), read as on Slack: after the directives
+      // and `ask`, with files or without. What follows it is the request, in the now clean session.
+      if (typed) {
+        const clean = await controls.messageCommand({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply });
+        if (clean?.answered) return { command: true };
+        if (clean) {
+          let promptText = message.promptText ?? message.text;
+          for (const mention of message.mentions.filter(item => item.bot)) promptText = promptText.replaceAll(mention.token, "");
+          message = { ...message, text: clean.text, promptText: COMMANDS.readMessage(promptText, "platform-ingest")?.arg ?? clean.text };
+        }
       }
       // A typed reply from someone whose question form is still up in this session is their answer
       // (as on Slack): the form closes before the turn runs, its card says so, and the turn is

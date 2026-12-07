@@ -129,7 +129,8 @@ rollback to 0.7.0 leaves behind.
     `/drive`, `/vpn`, `/agent-description`, `/agent-examples`, `/agent-hidden`, Settings on every
     chat system, the admin dashboard and Activity) that the agent changes only in a turn a person
     started and an SSH session only reads. `allowedCodexMcps` in an admin API save is deprecated
-    (read as part of `allowedMcps`).
+    (read as part of `allowedMcps`). Slack's typed `/update` is gone: admins ask the agent to
+    update the gateway or use the admin console.
 20. **Automation failure webhooks:** review every automation that sends its failures to a webhook
     (Activity → Automations or the admin console show the webhook's host on each automation's
     failure setting) and remove any destination nobody chose. Before 0.7.3 the agent could save
@@ -155,6 +156,19 @@ opens (it applies only migrations newer than the stored version).
   selected again).
 - A rollback onto 0.7.0 is verified as 0.7.0 verifies it: Slack and the health endpoint only.
   Check Microsoft Teams, Google Chat and the dashboards by hand afterwards.
+
+- Added: `/resume [command or session id]`, `/menu` and `/clean [off|message]` work on Microsoft
+  Teams and Google Chat as on Slack, from one declaration each in the command registry. `/resume`
+  prints this session's terminal command or adopts a local Claude Code or Codex session started in
+  the conversation's folder (refused while the session works, in a `/clean` session, or for a
+  harness the conversation does not approve); `/clean` runs the session bare (no connections,
+  skills, gateway context or thread replay) and `/clean off` restores it; `/menu` posts the reply
+  menu for the person who asked. Slack's answers are unchanged; its help now lists `/clean`.
+  FEATURES.md "`/resume`, `/menu` and `/clean` on every chat system; the typed `/update` is gone".
+
+- Removed: the typed `/update` on Slack. The text is an ordinary request now; an admin updates the
+  gateway by asking the agent (`update_gateway`), from the admin console or with
+  `npm run update`. The updater and its result notice are unchanged.
 
 - Security: only a person's own message sends requests into their other conversations. The
   agent's `my_conversations` action `send` posts a request in the person's name with no card, so

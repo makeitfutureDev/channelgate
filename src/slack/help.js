@@ -32,14 +32,15 @@ const GUIDE =
 // plain lines are the commands Slack still executes itself (its registered slash commands and the
 // rest of src/slack/message-pipeline.js) and the personal commands of gateway/chat-home.ts.
 const COMMAND_LIST = [
-  "• `/menu` — show only the Files, Variables, and Settings buttons; use `@agent /menu` inside a channel thread",
+  { command: "menu" },
   { command: "help" },
   { command: "clear" },
   "• `/fork [:model-shortcut] <new message>` — branch from a completed Claude or Codex container session into a linked new Slack thread; same-engine shortcuts fork the session, other-engine shortcuts start a new session with Slack history (busy threads queue the fork automatically)",
   "• `/delete` — delete this thread's messages (admin; irreversible—everyone's if an admin user token is set in Settings, otherwise mine only)",
   "• `/secrets` — open Variables for this channel, your personal scope, and (admins) the organization. Listings show names and masked values; add/replace follows your permissions. Channel values override personal values, then organization values. Hidden secrets work only on approved servers; a new server can require an admin approval. Passwords and connection strings stay usable by programs. Stored values are never shown in this console",
   { command: "context" },
-  "• `/resume` — terminal command to open this thread's session locally; `/resume <command or session id>` continues an existing session from this channel's folder in this thread",
+  { command: "resume" },
+  { command: "clean" },
   "• `/pending` — threads where I'm waiting on your decision (alias `/followups`; bare `pending` / `my followups` work too)",
   "• `/home` — your overview, shown only to you: the conversations you can talk in, your open conversations, and a personal Activity sign-in link that expires in 10 minutes (in a channel thread use `@agent /home`; the App Home tab is unchanged)",
   "• `/my` — your own settings, shown only to you: reminders, summaries, reply mentions, voice clips and your voice preferences; `/my reminders off` changes one. Type it after a mention, `@agent /my`, in the direct message too: it is not one of the app's Slack slash commands, so Slack refuses it bare",
@@ -58,7 +59,6 @@ const COMMAND_LIST = [
   "• `/next <message>` — queue after the current run; waiting requests have Steer and Cancel controls",
   "• `/status` (or `/status-cg` where an app registers it under that name) — show active work and schedules in this conversation (top-level Slack command)",
   "• `/stop` — stop every active run in this conversation (top-level; for one thread use `@agent stop`, `stop` in a DM, or 🛑)",
-  "• `/update` — update the gateway to the latest version and restart (admin)",
 ];
 
 /** The guide with its command list built from the commands the registry serves on Slack. */

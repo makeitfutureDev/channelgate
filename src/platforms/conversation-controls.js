@@ -103,7 +103,9 @@ export function createConversationControls() {
     },
     // `picked` is the license step a native picker already ran for the harness its /model names
     // ({ license: "any" | id, also: [ids] }); typed text has no such step.
-    async command({ message, sessionKey, slug, meta, authorIsAdmin, reply, pendingForSession = null, cancelPendingForSession = null, settleQuestions = null, picked = null }) {
+    // `replyWithMenu`: post a text with this session's reply menu under it (`/menu`); without it
+    // the text alone.
+    async command({ message, sessionKey, slug, meta, authorIsAdmin, reply, replyWithMenu = null, pendingForSession = null, cancelPendingForSession = null, settleQuestions = null, picked = null }) {
       // Reaction target text is content, never a second user's administrative command.
       const reactionStop = message.trigger === 'reaction' && message.reactionAction === 'stop';
       if (message.trigger === 'reaction' && !reactionStop) return false;
@@ -116,7 +118,22 @@ export function createConversationControls() {
       return COMMANDS.dispatch(invocation, { intake: 'platform-ingest', channelId: message.conversationId, slug, sessionKey,
         actor: message.userId, isAdmin: Boolean(authorIsAdmin), meta, picked,
         lane: sessionLane({ message, sessionKey, slug, pendingForSession, cancelPendingForSession, settleQuestions }) },
+      async (described) => {
+        const text = sessionCommandReplyText(described);
+        if (text) await (described.kind === 'menu' && replyWithMenu ? replyWithMenu : reply)(text);
+      });
+    },
+    // A message-stage command of the registry (`/clean [off|message]`), read from what a person
+    // typed after the message's own directives. Null: the text does not start with one, or it
+    // was answered (`answered`); otherwise `text` is the request this message runs.
+    async messageCommand({ message, sessionKey, slug, meta, authorIsAdmin, reply }) {
+      if (message.trigger === 'reaction') return null;
+      const invocation = COMMANDS.readMessage(message.text, 'platform-ingest');
+      if (!invocation) return null;
+      const answered = await COMMANDS.dispatchMessage(invocation, { intake: 'platform-ingest', channelId: message.conversationId, slug, sessionKey,
+        actor: message.userId, isAdmin: Boolean(authorIsAdmin), meta, withAttachments: message.attachments.length > 0 },
       async (described) => { const text = sessionCommandReplyText(described); if (text) await reply(text); });
+      return { answered, text: invocation.arg };
     },
     // `kind` labels the work ('turn' for a person's request, 'loop' for a scheduled loop tick).
     // `stoppable`: what a stop of this work saves for the session's next message (the fields of

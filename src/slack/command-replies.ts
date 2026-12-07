@@ -78,6 +78,17 @@ export function slackCommandReplyText(reply: CommandReply): string | null {
       const form = { model: "[harness] [model|default]", license: "[any|name[, name…]|default]", effort: "[level|default]" }[reply.command];
       return `Use \`/${reply.command} channel ${form}\` to change this conversation’s default. To change one thread, send \`@agent /${reply.command} ${form}\` inside that thread.`;
     }
+    case "resume-working":
+      return "This thread is mid-run — `stop` it first, then `/resume`.";
+    case "resume-clean-session":
+      return "This thread is running `/clean`, so it can only continue a session built the same way. Send `/clean off` first if you want to adopt an existing session here.";
+    // Slack posts its own menu card (slack/menu.js).
+    case "menu":
+      return null;
+    case "clean-on":
+      return "🧼 This thread is now *clean* — a fresh session with no MCP servers, skills, or gateway context; just the base model + your message. Send the message (or `/clean off` to revert).";
+    case "clean-off":
+      return "✅ Clean mode is *off* for this thread — the next message starts a fresh session with the channel's normal tools again.";
     // Nothing in these names a session: they read as on every chat system.
     case "model":
     case "model-usage":
