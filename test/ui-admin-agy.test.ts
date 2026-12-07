@@ -43,7 +43,7 @@ test("the manifest names three harnesses, Antigravity in Beta, and the reason it
   assert.equal(licenses.addTitle("Codex"), "Add a Codex license");
 });
 
-test("the license form's facts: only available kinds, a terminal sign-in, the Gemini key label and https for a bearer URL", () => {
+test("the license form's facts: only available kinds, a terminal sign-in, the Gemini key label and an https endpoint", async () => {
   const catalog = store.licenseCatalog();
   const agyKinds = catalog.kinds.filter((kind: Loose) => kind.harness === "agy");
   assert.deepEqual(agyKinds.filter((kind: Loose) => kind.available).map((kind: Loose) => kind.id), ["agy-login"], "the API-key and Cloud kinds are a later release");
@@ -52,14 +52,16 @@ test("the license form's facts: only available kinds, a terminal sign-in, the Ge
   assert.ok(login.notice, "the personal sign-in carries its notice");
   assert.ok(catalog.kinds.filter((kind: Loose) => kind.id !== "agy-login").every((kind: Loose) => !kind.notice), "no other kind has one");
   assert.equal(licenses.AUTH_SCHEME_LABELS["x-goog-api-key"], "Gemini API key (x-goog-api-key)");
-  assert.equal(licenses.bearerUrlProblem("bearer", "https://gateway.example/v1"), "");
-  assert.equal(licenses.bearerUrlProblem("bearer", "http://localhost:4000/v1"), "");
-  assert.equal(licenses.bearerUrlProblem("bearer", "http://127.0.0.1:4000"), "");
-  assert.equal(licenses.bearerUrlProblem("bearer", "http://[::1]:4000"), "");
-  assert.match(licenses.bearerUrlProblem("bearer", "http://gateway.example/v1"), /must use https/);
-  assert.match(licenses.bearerUrlProblem("bearer", "not a url"), /not a valid URL/);
-  assert.equal(licenses.bearerUrlProblem("x-api-key", "http://gateway.example/v1"), "", "only a bearer token is held to https here");
-  assert.equal(licenses.bearerUrlProblem("bearer", ""), "");
+  // The form holds an endpoint to the admin API's own rule: https always, localhost included.
+  const { LICENSE_BASE_URL_RE }: Loose = await import("../src/engines/license-state.js");
+  assert.equal(licenses.BASE_URL_RE.source, LICENSE_BASE_URL_RE.source, "the form and the admin API use one endpoint rule");
+  assert.equal(licenses.BASE_URL_RE.flags, LICENSE_BASE_URL_RE.flags);
+  assert.equal(licenses.baseUrlProblem("https://gateway.example/v1/"), "");
+  assert.equal(licenses.baseUrlProblem("https://localhost:4000"), "");
+  for (const url of ["http://localhost:4000/v1", "http://127.0.0.1:4000", "http://gateway.example/v1", "not a url"]) {
+    assert.match(licenses.baseUrlProblem(url), /https:\/\/ URL/, url);
+  }
+  assert.equal(licenses.baseUrlProblem(""), "");
   assert.equal(licenses.terminalSignInText({ signedIn: false }), "Not signed in");
   assert.match(licenses.terminalSignInText({ signedIn: true, signedInAt: "2026-12-07T12:00:00.000Z" }), /^Signed in · since /);
   assert.equal(licenses.terminalSignInText({ signedIn: true }), "Signed in");

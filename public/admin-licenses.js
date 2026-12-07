@@ -449,16 +449,14 @@ const kindTraits = (kind, catalog = null) => {
   };
 };
 export const AUTH_SCHEME_LABELS = { bearer: "Authorization: Bearer", "x-api-key": "x-api-key header", "api-key": "api-key header", "x-goog-api-key": "Gemini API key (x-goog-api-key)" };
-// A key sent as a bearer token to a gateway the admin names travels over https, unless that
-// gateway is this machine (http://localhost, 127.0.0.1 or [::1]).
-export function bearerUrlProblem(scheme, value) {
-  const url = String(value || "").trim();
-  if (scheme !== "bearer" || !url) return "";
-  let parsed;
-  try { parsed = new URL(url); } catch { return "The server address is not a valid URL."; }
-  if (parsed.protocol === "https:") return "";
-  const local = parsed.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
-  return local ? "" : "A server that receives the key as a bearer token must use https (http only for localhost).";
+// A provider endpoint is dialed with the license's key, so the admin API stores only https: the
+// same shape as LICENSE_BASE_URL_RE in src/engines/license-state.js (a parity test holds the two
+// together), checked here so the form says so before it sends the key. Blank takes the default.
+export const BASE_URL_RE = /^https:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[\w./-]*)?$/i;
+export function baseUrlProblem(value) {
+  const url = String(value || "").trim().replace(/\/+$/, "");
+  if (!url || BASE_URL_RE.test(url)) return "";
+  return "Enter the endpoint as an https:// URL (host, optional port and path).";
 }
 // "Signed in · since <when>" or "Not signed in", for a license signed in from the server terminal.
 export function terminalSignInText(license) {
@@ -1108,7 +1106,7 @@ export function mountLicensesManager({
       keyInput.value = "";
       accountInput.value = "";
       const asks = new Set(kindTraits(kind, catalog).fields);
-      const urlProblem = asks.has("baseUrl") ? bearerUrlProblem(asks.has("authScheme") ? schemeSelect.value : list(kindEntry?.authSchemes)[0], urlInput.value) : "";
+      const urlProblem = asks.has("baseUrl") ? baseUrlProblem(urlInput.value) : "";
       if (urlProblem) {
         keyInput.value = typedKey;
         accountInput.value = typedAccount;
