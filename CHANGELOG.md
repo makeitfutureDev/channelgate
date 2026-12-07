@@ -203,6 +203,10 @@ opens (it applies only migrations newer than the stored version).
   scratch roots and fails the run naming them (`scripts/test-containers.mjs`); the session carry
   resolves the thread's previous side through the turn's own runtime resolver, so a test's fake
   runtime never starts a real container.
+- Contributors: the older Activity page and the legacy automation board are frozen in
+  `scripts/ui-legacy-baseline.json` (ten files, each naming the release page or view that replaced
+  it). Editing one fails `npm run check:static` with a message pointing to its `ui/` replacement;
+  build new dashboard behaviour there.
 
 - Automations: `/automation` is now listed in `/help` and the manuals next to `/dashboard` and
   `/call`. Text after it that is not an automation's id (`/automation please`) answers how the

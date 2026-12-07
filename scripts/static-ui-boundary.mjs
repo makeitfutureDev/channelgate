@@ -24,8 +24,9 @@
 //       hosts) in a string of a release source or a page declaration: a difference between chat
 //       systems reaches the dashboard as a declared capability fact from the server.
 //   (e) No `@import` in a public/ui stylesheet, and no `</style` in any public/ui file.
-//   (f) A legacy page module recorded in scripts/ui-legacy-baseline.json is frozen once its kit page
-//       has shipped: changing its bytes fails until the recorded sha256 is updated with a reason.
+//   (f) A legacy dashboard file recorded in scripts/ui-legacy-baseline.json is frozen once its
+//       release replacement (`page`: the ui/ page or view) has shipped: changing its bytes fails,
+//       naming that replacement, until the recorded sha256 is updated with a reason.
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -239,7 +240,7 @@ export function findReleaseFileProblems(file, text, has) {
   return out;
 }
 
-/** The frozen legacy modules, `{ file: { sha256, page, reason } }`. */
+/** The frozen legacy files, `{ file: { sha256, page, reason } }` (`page`: the release page or view that replaced it). */
 export function readLegacyBaseline(text) {
   const data = JSON.parse(text);
   if (!data || typeof data !== "object" || !data.frozen || typeof data.frozen !== "object" || Array.isArray(data.frozen)) throw new Error("expected { \"frozen\": { <file>: { sha256, page, reason } } }");
@@ -258,7 +259,7 @@ export function findFrozenChanges(root, frozen) {
     const abs = path.join(root, file);
     if (!existsSync(abs)) { out.push(`${file} is frozen in ${LEGACY_BASELINE_FILE} but gone: remove its entry`); continue; }
     if (createHash("sha256").update(readFileSync(abs)).digest("hex") !== sha256) {
-      out.push(`${file} is frozen: its kit page ${page} has shipped, so a change belongs there. To change this copy anyway, record its new sha256 in ${LEGACY_BASELINE_FILE} with the reason`);
+      out.push(`${file} is frozen: its release replacement ${page} has shipped, so build the behaviour there, under ui/. To change this legacy copy anyway, record its new sha256 in ${LEGACY_BASELINE_FILE} and state the reason in the pull request`);
     }
   }
   return out;

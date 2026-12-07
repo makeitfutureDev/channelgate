@@ -6287,6 +6287,16 @@ imports the dashboard, release modules load only each other, and they use no HTM
 worker, browser storage or chat-system name (CONTRIBUTING.md lists the rules). The gateway's own
 checkout now carries an empty release, so `uiView.revision` is set while no pages ship.
 
+New dashboard behaviour is built in `ui/` only. The older server-rendered Activity page
+(`src/web/activity-page.js`, served only when no release can be served) and the modules it draws
+(`skills-page.js`, `activity-connections-page.js`, `activity-settings-panel.ts`, `call-overlay.js`,
+`automation-attention-badge.ts`, the older Calls page under `public/activity/call-history.*`) and
+the legacy automation board (`src/web/automation-board.js`) are frozen in
+`scripts/ui-legacy-baseline.json` (0.7.3, 2026-12-07): each entry records the file's sha256, the
+release page or view that replaced it and why. Changing a frozen file fails `npm run check:static`
+with a message naming that replacement; a deliberate change records the new sha256 and states the
+reason in the pull request.
+
 The Activity dashboard mounts the release's pages. A path below `/activity/<session>/` that a
 release page claims gets the Activity shell when the person is admitted to that page: its
 `requires` gates (`admin`, `voiceCalls`, `emailAccounts`) are evaluated on every request, so a
