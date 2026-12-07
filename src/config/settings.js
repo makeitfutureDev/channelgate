@@ -1364,6 +1364,8 @@ function last4(v) {
 // other reader. A secret's getter feeds only its has/last4. A declared key without a reader lists
 // its stored value (a secret: presence and last four of the stored value).
 export const GATEWAY_SETTING_READERS = Object.freeze({
+  // Read by the update runner straight from settings.json (it imports only Node built-ins).
+  updateChecks: () => getSettings().updateChecks ?? declaredField("updateChecks").default,
   slackBotToken: () => resolveSlackConfig().botToken,
   slackAppToken: () => resolveSlackConfig().appToken,
   slackSigningSecret: () => resolveSlackConfig().signingSecret,

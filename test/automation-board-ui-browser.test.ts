@@ -107,6 +107,8 @@ async function fixtures(page: any, base: string, opts: { admin: () => boolean; a
     boardDays.push(days);
     return route.fulfill({ json: board(days, opts.adminConsole) });
   });
+  // The menu badge asks the same board for its count: the fixture answers what its board says.
+  await page.route(new RegExp(`${escaped}/attention$`), (route: any) => route.fulfill({ json: { attention: 1 } }));
   await page.route(new RegExp(`${escaped}/roi\\?days=\\d+$`), (route: any) => route.fulfill({ json: roi(Number(new URL(route.request().url()).searchParams.get("days")), opts.admin(), opts.adminConsole) }));
   await page.route(new RegExp(`${escaped}/C_BOARD/[a-z]+/runs$`), (route: any) => route.fulfill({ json: runs }));
   await page.route(new RegExp(`${escaped}/C_BOARD/[a-z]+/(update|run|acknowledge|delete)$`), (route: any) => {
@@ -182,7 +184,11 @@ test("Activity: the board and ROI for every owner — the range kept on the reco
     assert.equal(await page.locator(".ab-card").count(), 1);
     await page.locator(".ab-view", { hasText: "Everything" }).click();
     assert.equal(await page.locator(".ab-card").count(), 2);
-    assert.equal(await page.locator('.page-nav a[aria-current="page"]').textContent(), "Automations");
+    // The menu item carries the attention badge: the board's own count, one broken automation.
+    const currentItem = page.locator('.page-nav a[aria-current="page"]');
+    await currentItem.locator(".nav-attention:not([hidden])").waitFor({ state: "attached" });
+    assert.equal(await currentItem.locator(".nav-attention").textContent(), "1", `${owner}: the badge equals the board's needs-attention count`);
+    assert.equal(await currentItem.textContent(), "Automations1");
     assert.match(await page.locator(".ab-headline").innerText(), /1 automation needs you/);
     assert.equal(await page.locator(".ab-seg .is-active").textContent(), "7d", `${owner}: the default range`);
     assert.equal(boardDays.at(-1), 7);

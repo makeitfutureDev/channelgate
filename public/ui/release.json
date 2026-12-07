@@ -424,7 +424,7 @@
     "kit/store.js": "9f1dc17e25873e9d8f303baa4a5744be3365b5e7878c003756aebad26484bb4f",
     "kit/styles.js": "1490e7b38d748e5fc5bd54daf5281c28fe3c2a7e7ec8aded3c5a0141f73af1f7",
     "views/admin-events.js": "95613ea2523abb5aea1ef6f0ee1247676950cfe71406cac4bfbc6643362944a4",
-    "views/automation-attention.js": "24c7a47b0a996b52b28ea38c55b73534c63d2e5ba252a3d7df2eec04a4fff4d8",
+    "views/automation-attention.js": "f18d1710747ded8b96651d38fce613de76f01de068873efc3dcf27baa96dcdbc",
     "views/automation-board.css": "b5878b87b29caaa9127552f823d1e068ff858dce18efb3eac4fd6cf489e59ad6",
     "views/automation-board.js": "14bd3ddd3885092e35a093444637fd98817757892e9563b863706a71d5fa9db4",
     "views/composio-inventory.js": "1b0b6ab5c51264f586c5e25db2e1e44b6d90946aaf12be42945956fb2e23d1a0",

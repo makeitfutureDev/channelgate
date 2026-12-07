@@ -47,7 +47,8 @@ test("automation UI saves reporting controls and exposes silent run logs after d
   // The header's switch is the only on/off control; the form has no second one.
   assert.equal(await page.getByLabel(/On \(runs on its schedule\)/).count(), 0);
   await page.getByRole("combobox", { name: "Announce the start", exact: true }).selectOption("silent");
-  await page.getByRole("combobox", { name: "Which results post", exact: true }).selectOption("on-result");
+  // This field carries a hint inside its label, so its accessible name starts with the label.
+  await page.getByRole("combobox", { name: /^Which results post/ }).selectOption("on-result");
   await page.getByRole("combobox", { name: "Where the result goes", exact: true }).selectOption("thread");
   await page.getByLabel("Thread", { exact: true }).fill("1790355659.378439");
   // People are picked by name from a dropdown, never typed as ids.

@@ -46,7 +46,7 @@ test("the badge shows the count, hides at zero, caps at 99+ and follows the boar
   assert.equal(fetched[0].init.credentials, "same-origin");
   assert.deepEqual([badge.hidden, badge.textContent, badge.attrs["aria-label"]], [false, "2", "2 automations need attention"]);
   emit("cg-automation-attention", 0);
-  assert.equal(badge.hidden, true);
+  assert.deepEqual([badge.hidden, badge.textContent], [true, ""], "hidden and empty at zero: no stray 0 in the menu item's text");
   emit("cg-automation-attention", 140);
   assert.deepEqual([badge.hidden, badge.textContent], [false, "99+"]);
   // Serialized into the Activity page: it must survive toString() as plain JavaScript.
@@ -75,7 +75,7 @@ test("the release badge asks its surface's own path, follows the board's event a
   reportAutomationAttention(1);
   assert.deepEqual([badge.textContent, badge.attrs["aria-label"]], ["1", "1 automation needs attention"]);
   reportAutomationAttention(0);
-  assert.equal(badge.hidden, true);
+  assert.deepEqual([badge.hidden, badge.textContent], [true, ""]);
   assert.equal(paintAttention(badge, 250), 250);
   assert.equal(badge.textContent, "99+");
   mounted.stop();

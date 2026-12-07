@@ -12,7 +12,8 @@ export function automationAttentionBrowser(config: { attentionUrl?: string; atte
   const show = (value: unknown) => {
     const count = Math.max(0, Math.floor(Number(value) || 0));
     badge.hidden = count === 0;
-    badge.textContent = count > 99 ? "99+" : String(count);
+    // Empty at zero: a hidden "0" would still be part of the menu item's text.
+    badge.textContent = count === 0 ? "" : count > 99 ? "99+" : String(count);
     const label = count === 1 ? "1 automation needs attention" : count + " automations need attention";
     badge.setAttribute("aria-label", label);
     badge.title = label;
