@@ -679,6 +679,27 @@ test("boot reconcile: running containers of THIS install are swept for run/warm 
   assert.equal(reaper.snapshot().find((e) => e.name === "cg-a").running, true);
 });
 
+test("boot reconcile: every Antigravity run home under both artifact roots goes first, with no container running", async () => {
+  const roots = [tempDir("cg-boot-admin-"), tempDir("cg-boot-project-")];
+  const homes = [path.join(roots[0], "slack", "chan-a", "agy", "home-turn1"), path.join(roots[1], "teams", "chan-b", "agy", "home-ssh1")];
+  for (const home of homes) {
+    mkdirSync(path.join(home, ".gemini", "antigravity-cli"), { recursive: true });
+    writeFileSync(path.join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), "{}");
+  }
+  const kept = path.join(roots[0], "slack", "chan-a", "agy", "not-a-home");
+  mkdirSync(kept, { recursive: true });
+  const fake = createFakeCli({ kind: "podman", routes: [{ match: (a) => a[1] === "ps", result: { code: 0, stdout: "" } }] });
+  const logs = [];
+  const cli = createContainerCli({ exec: fake.exec });
+  const reaper = createContainerReaper({ log: (m) => logs.push(m) });
+  const lifecycle = createContainerLifecycle({ cli, image: createContainerImage({ cli }), reaper, log: (m) => logs.push(m) });
+  const result = await lifecycle.bootReconcile(SETTINGS, { artifactRoots: roots });
+  assert.deepEqual(result.running, []);
+  for (const home of homes) assert.equal(existsSync(home), false, home);
+  assert.equal(existsSync(kept), true, "only home-* entries are run homes");
+  assert.ok(logs.some((m) => /removed 2 Antigravity run home\(s\) left by the previous daemon/.test(m)), logs.join("\n"));
+});
+
 test("boot reconcile: a container listed as running or stopping whose process is gone is removed, not registered idle", async () => {
   // What a control-group kill of the daemon's unit leaves behind: Podman's record still says
   // running (conmon died with it, so no exit was written) while the init pid no longer exists.

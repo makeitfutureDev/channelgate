@@ -110,6 +110,11 @@ export function isOurContainer(labels) {
 
 // Separate artifact ROOTS: slug suffixes would collide with another channel's admin artifacts.
 export function runtimeArtifactDir(slug, platform, scope = "project") {
+  const [admin, project] = runtimeArtifactRoots();
+  return path.join(scope === "admin" ? admin : project, platformFolder(platform), slug);
+}
+// Both artifact roots, admin lane first: `<root>/<platform folder>/<slug>` beneath each.
+export function runtimeArtifactRoots() {
   const root = runtimeArtifactsRoot();
-  return path.join(scope === "admin" ? root : `${root}-project-v2`, platformFolder(platform), slug);
+  return [root, `${root}-project-v2`];
 }

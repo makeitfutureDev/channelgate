@@ -26,7 +26,10 @@
 // the author's personal skill copies in a directory every later turn of that lane can read. The
 // container backend's stale-file sweep (runtimes/container/stale-run-files.js) does not know run
 // homes, so the next Antigravity attempt in the channel removes every home under agy/ that no live
-// attempt of this daemon holds and that is older than that sweep's own age limit.
+// attempt of this daemon holds and that is older than that sweep's own age limit. At boot, before
+// any turn or SSH session can start, the container backend's reconcile removes EVERY home under
+// both artifact roots whatever its age (removeLeftoverAgyRunHomes): no attempt or session that
+// held one survives a daemon restart, and a home can hold a real sign-in copy.
 //
 // The artifact dir is writable from inside the container as the daemon's own uid, so every
 // directory below it is opened as a real directory and every file is written through
@@ -327,6 +330,97 @@ export function sweepStaleAgyRunHomes(artifactDir: string, { now = Date.now(), m
     holder.close();
   }
   return removed;
+}
+
+/** What one boot pass removed and what it stepped over (paths only, never a file's content). */
+export interface LeftoverAgyHomes { removed: number; skipped: string[] }
+
+const NOT_THERE_CODES = new Set(["ENOENT"]);
+
+// The run homes under one artifact dir (`<base>/<relative>/agy/home-*`), every one removed whatever
+// its age. `base` is the trust anchor: every component below it is opened without following a link.
+function removeAgyHomesBeneath(base: string, artifactRelative: string, out: LeftoverAgyHomes, log: (line: string) => void): void {
+  const holderRelative = path.posix.join(artifactRelative, AGY_RUN_HOMES_DIR);
+  let holder;
+  try {
+    holder = openSharedDir(base, holderRelative);
+  } catch (error: any) {
+    if (NOT_THERE_CODES.has(error?.code)) return;
+    out.skipped.push(path.join(base, holderRelative));
+    log(`[agy] boot: skipped ${path.join(base, holderRelative)} — not a real directory under the artifact root (${error?.code || "refused"})`);
+    return;
+  }
+  try {
+    for (const entry of readdirSync(holder.path, { withFileTypes: true })) {
+      if (!entry.name.startsWith("home-")) continue;
+      const home = path.join(base, holderRelative, entry.name);
+      if (!entry.isDirectory()) {
+        out.skipped.push(home);
+        log(`[agy] boot: skipped ${home} — not a real directory`);
+        continue;
+      }
+      if (liveHomes.has(home)) continue;
+      try {
+        removeSharedPath(base, home);
+        out.removed += 1;
+      } catch (error: any) {
+        out.skipped.push(home);
+        log(`[agy] boot: could not remove ${home} (${error?.code || "refused"})`);
+      }
+    }
+  } catch (error: any) {
+    log(`[agy] boot: could not list ${path.join(base, holderRelative)} (${error?.code || "refused"})`);
+  } finally {
+    holder.close();
+  }
+}
+
+/**
+ * Boot only: remove EVERY Antigravity run home under the given artifact roots
+ * (`<root>/<platform folder>/<slug>/agy/home-*`), whatever its age. No Antigravity attempt and no
+ * brokered SSH session outlives the daemon that started it (a turn's engine process is a `run-`
+ * group the boot sweep kills and recovery replays; a background agent is an in-process turn; an SSH
+ * session's byte pipe runs through the daemon; a detached shell job never gets a run home), so
+ * every home found here holds a dead attempt's sign-in copy and capability. The copy is NOT written
+ * back to its license — a dead attempt's copy is not trusted. Channels whose container is not
+ * running are covered too: the walk is over the roots, not over containers. A platform folder,
+ * channel folder, `agy` folder or home that is a link or not a directory is never followed; a home
+ * like that is skipped and logged. Never throws.
+ */
+export function removeLeftoverAgyRunHomes(roots: readonly string[], { log = (line: string) => console.warn(line) }: { log?: (line: string) => void } = {}): LeftoverAgyHomes {
+  const out: LeftoverAgyHomes = { removed: 0, skipped: [] };
+  const realDirs = (dir: { path: string }) => readdirSync(dir.path, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  for (const root of roots) {
+    if (!root) continue;
+    let rootDir;
+    try {
+      rootDir = openSharedDir(root, "");
+    } catch {
+      continue; // no such root yet: nothing was ever run there
+    }
+    try {
+      for (const platform of realDirs(rootDir)) {
+        let platformDir;
+        try {
+          platformDir = openSharedDir(root, platform);
+        } catch {
+          continue;
+        }
+        try {
+          for (const slug of realDirs(platformDir)) removeAgyHomesBeneath(root, path.posix.join(platform, slug), out, log);
+        } catch (error: any) {
+          log(`[agy] boot: could not list ${path.join(root, platform)} (${error?.code || "refused"})`);
+        } finally {
+          platformDir.close();
+        }
+      }
+    } catch (error: any) {
+      log(`[agy] boot: could not list ${root} (${error?.code || "refused"})`);
+    } finally {
+      rootDir.close();
+    }
+  }
+  return out;
 }
 
 /** A home the caller removed itself (removeSharedPath) is no longer live: a no-op for any other path. */

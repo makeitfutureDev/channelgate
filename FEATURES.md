@@ -1,5 +1,57 @@
 # ChannelGate — Features
 
+## Antigravity in SSH sessions (0.7.3, 2026-12-07)
+
+An interactive SSH session into a channel container now prepares `agy` (Antigravity, Beta) the way
+it prepares `claude` and `codex`, when the conversation is SET to an Antigravity personal Google
+sign-in license (`agy-login`; the only Antigravity kind in this release). A session copies the
+license's real sign-in into the container and opens Google's endpoints for the channel, so a
+license that is merely usable there is not enough.
+
+- Set to Antigravity means: the conversation's own selection — its engine and its license pool, or,
+  with no engine of its own, the gateway default's engine and pool — names an Antigravity sign-in
+  license (a pool of "any" names every one); or its Approved harnesses EXPLICITLY name such a
+  license or the Antigravity harness entry (`harness:<id>`). An unset Approved harnesses list
+  approves nothing in particular. Only usable licenses count (`selectableLicenses`: added, switched
+  on, admitted by the Approved harnesses, available in the conversation).
+- Which license: the one the conversation is set to when it is one of those; otherwise the first
+  signed-in one, else the first one.
+- Any other conversation (a Claude or Codex channel with no harness lock included) gets only an
+  `agy` wrapper and `agy-login.sh` that refuse: "agy: This conversation does not use Antigravity;
+  an admin can select an Antigravity license for it in the conversation's settings." No session
+  home, no sign-in copy, no Google endpoints. A gateway with no Antigravity sign-in license at all
+  writes nothing of Antigravity.
+- Per developer and container: a private session home under the artifact dir (`agy/home-…`,
+  `gateway/agy-run-home.ts`) whose `mcp_config.json` is the session's MCP payload, minted for the
+  license, this developer and the `ssh` toolset (the capability in the secret bridge's 0600 bundle
+  when the image provides the bridge), an empty `hooks.json` — no approval hook: interactive agy
+  asks the person in the terminal, who holds the channel's SSH grant — and a 0600 copy of the
+  license's sign-in file with the sign-in rule (`seedAgyRunHome`). Antigravity's Google endpoints
+  are admitted for the channel while the home is held. A refresh keeps the home (a running agy
+  holds it as HOME and may have refreshed the copy) and rewrites only its MCP files.
+- The `agy` wrapper in `~/.local/bin` sources the session's secrets and proxy environment, then
+  the developer's `agy-login.sh`, which drops the identity names a turn strips (`GEMINI_API_KEY`,
+  `GOOGLE_*` project/endpoint/credential names, `AGY_*`, `ANTIGRAVITY_*`, `BROWSER`, the desktop
+  bus), sets `BROWSER=/bin/false` and `AGY_CLI_DISABLE_AUTO_UPDATE=true`, and starts
+  `cg-agy <session home> -- /opt/channelgate/bin/agy --settings=<a turn's settings> …`. A license
+  that is not signed in gets an `agy-login.sh` that refuses: "This Antigravity license is not
+  signed in: an admin runs `npm run agy-login -- <id>` on the gateway server." Outside a prepared
+  SSH session (the VS Code editor attach, a plain shell) the wrapper runs the pinned binary as is:
+  the editor attach gets no Antigravity session (a known limit).
+- When the developer's last session in the container ends, a copy the CLI refreshed goes back to
+  the license by the same rule as a turn's (same sign-in, later expiry, under the license's lock),
+  then the session home is removed and the endpoints are closed.
+- A daemon restart ends every Antigravity attempt and every brokered SSH session, so at boot —
+  before any turn or SSH session can start — the container backend's reconcile removes every
+  Antigravity run home (`<artifact dir>/agy/home-*`) under both artifact roots (admin and project
+  lanes, every platform folder and channel, running container or not) whatever its age, a turn's and
+  an SSH session's alike (`removeLeftoverAgyRunHomes`). A copy left there is never written back to
+  the license. Nothing is followed through a link: an `agy` folder or `home-*` entry that is not a
+  real directory is skipped and logged.
+- `containers/bin/cg-agy`: a leading argument naming the pinned binary is the program, not an
+  argument (the runner and the wrapper both pass it; it was handed to agy as an extra argument
+  before), and with a terminal on stdin agy runs in the foreground so Ctrl+C and Ctrl+\ reach it.
+
 ## The admin UI lists Antigravity (Beta) from the harness list (0.7.3, 2026-12-07)
 
 Every admin page that lists harnesses draws them from the engine manifests (`engineUiManifest`:
