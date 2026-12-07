@@ -115,9 +115,10 @@ test("the release board's Settings tab saves a failure route: host only, fields 
   assert.equal(writes.length, 1);
   assert.equal(writes[0].headers["x-cg-request"], "1");
   assert.deepEqual({ ...writes[0].body, prompt: undefined }, {
-    description: "Inbox digest", enabled: true, prompt: undefined, notify: "channel", successCriteria: "", delivery: "standard", resultPolicy: "always",
+    description: "Inbox digest", prompt: undefined, notify: "channel", successCriteria: "", delivery: "standard", resultPolicy: "always",
     executionVisibility: "visible", failureDelivery: "webhook", failurePing: "user", failurePingUserId: "U_ONCALL", cron: "0 9 * * *",
   });
+  assert.equal(await form.getByLabel(/On \(runs on its schedule\)/).count(), 0, "the header's switch is the only on/off control");
   assert.equal("failureWebhook" in writes[0].body, false, "an empty webhook field keeps the saved one");
   assert.equal("failureNotify" in writes[0].body, false);
 

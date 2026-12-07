@@ -1065,7 +1065,6 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
     const form = el("form", { class: "ab-panel ab-form", oninput: () => { if (!ro) editing(form); }, onchange: () => { if (!ro) editing(form); } });
     const field = (label: string, control: Node, hint?: string) => el("label", { class: "ab-field" }, el("span", { text: label }), control, hint ? el("small", { text: hint }) : null);
     const name = el("input", { type: "text", maxlength: "200", value: a.title, disabled: ro });
-    const enabled = el("input", { type: "checkbox", checked: a.enabled, disabled: ro });
     const prompt = el("textarea", { rows: "8", disabled: ro }); prompt.value = a.instructions;
     const criteria = el("textarea", { rows: "3", disabled: ro, placeholder: "For example: a summary was posted, or every unread client email has a draft reply." }); criteria.value = a.successCriteria;
     const parts = cronParts(a.timing.cron);
@@ -1148,7 +1147,7 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
     form.addEventListener("submit", async (e: Event) => {
       e.preventDefault();
       if (ro) return;
-      const body: Record<string, unknown> = { description: name.value.trim(), enabled: enabled.checked, prompt: prompt.value, notify: notify.value };
+      const body: Record<string, unknown> = { description: name.value.trim(), prompt: prompt.value, notify: notify.value };
       if (notify.value === "user") body.notifyUserId = notifyUser.value;
       if (!task && failureSwitch.checked !== a.failureNotify) body.failureNotify = failureSwitch.checked;
       if (task) Object.assign(body, { successCriteria: criteria.value, delivery: delivery.value, resultPolicy: policy.value, executionVisibility: silent.checked ? "silent" : "visible" });
@@ -1171,7 +1170,8 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
     syncTiming(); syncDelivery(); syncNotify(); syncFailure();
     form.append(...[
       ro ? el("p", { class: "ab-note", text: "Read only. Only " + (a.createdByName || "the person who created it") + " or an admin can change this automation, because it runs with their accounts." }) : null,
-      el("div", { class: "ab-form-grid" }, field("Name", name), el("label", { class: "ab-field ab-inline" }, enabled, el("span", { text: "On (runs on its schedule)" }))),
+      // On or paused is the header's switch alone, as on the legacy board: the form has no second one.
+      field("Name", name),
       field(a.kind === "Reminder" ? "Reminder text" : "Instructions", prompt, a.kind === "Reminder" ? "" : "What the agent does on every run. It runs as " + (a.createdByName || "the creator") + ", with their accounts."),
       task ? field("Success criteria", criteria, "How the agent decides a run succeeded. Leave empty to let it judge.") : null,
       el("h4", { class: "ab-form-head", text: "When" }),
