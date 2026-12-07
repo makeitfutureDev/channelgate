@@ -14380,7 +14380,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   execution (`LD_PRELOAD`, `NODE_OPTIONS=--require`, `PATH`) and identity hijack
   (`ANTHROPIC_BASE_URL`), so a reserved set is enforced on write AND again at the runner boundary,
   where `safeSpawnEnv` re-filters inside `buildClaudeEnv`/`buildCodexEnv` rather than trusting the
-  caller.
+  caller. `AGY_*` and `ANTIGRAVITY_*` are reserved too (the Antigravity CLI reads them for its
+  sign-in and configuration; the refusal says so); `GEMINI_*` and `GOOGLE_*` are not, so a channel's
+  own code can keep a `GEMINI_API_KEY`.
 - **Case is the one thing that is forgiven.** Names are `UPPER_SNAKE` everywhere they are shown, so
   a name typed in lower case is the same variable, not an error: the admin card upper-cases it
   visibly as it is typed (and on blur, and before it is sent), and the store folds case itself, so
@@ -14903,6 +14905,14 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   file by rename — Claude Code does on every token refresh — `ensureUp` also checks a running
   container's masks through `/proc/<pid>/root` before each turn and rebuilds it when one fell off
   (the backstop for the remaining file masks and for a replaced masked directory).
+  Antigravity's and Google Cloud's operator sign-ins are masked the same way when they exist inside
+  the home: the CLI's `~/.gemini/antigravity-cli/antigravity-oauth-token` and global
+  `~/.gemini/config/mcp_config.json` (file binds), `~/.config/antigravity/` (tmpfs), and gcloud's
+  `application_default_credentials.json`, `credentials.db` and `access_tokens.db` (file binds) and
+  `legacy_credentials/` (tmpfs), under `CLOUDSDK_CONFIG` when it is set. Antigravity's
+  conversations and gcloud's configurations stay visible. The Antigravity sign-in file keeps a
+  plain file bind (how the CLI refreshes it is not yet observed; `maskBreaches` is its backstop).
+  → TEST-PLAN: Container runtime (Antigravity and gcloud operator-home masks).
   Members, guests, Worker channels and admin channels without the switch are unchanged. Known
   limits: the masks stop accidental disclosure, not a determined admin run, which can still write
   the gateway checkout or shell startup files in the home; `gateway.db`, its backups and replicas
