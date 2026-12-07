@@ -585,6 +585,18 @@
   tokens counted as output, no cost), and `isSessionNotFound` / `isUsageLimited` know Antigravity's
   missing-conversation and Google's quota wording. Recorded stream shapes:
   `test/fixtures/agy-event-streams.json`; the fake CLI: `test/fixtures/agy`.
+- Admin containers with the host home now also hide any Antigravity or Google Cloud sign-in the
+  operator made on the host, where it exists inside the home: Antigravity's
+  `~/.gemini/antigravity-cli/antigravity-oauth-token`, `~/.config/antigravity/` and global
+  `~/.gemini/config/mcp_config.json`, and gcloud's `application_default_credentials.json`,
+  `legacy_credentials/`, `credentials.db` and `access_tokens.db` (under `CLOUDSDK_CONFIG` when
+  set). Antigravity's conversations and gcloud's configurations stay visible. Channel, thread and
+  personal variables named `AGY_*` or `ANTIGRAVITY_*` are refused on save (Antigravity reads them
+  for its sign-in and configuration) and dropped at every engine spawn; `GEMINI_*` and `GOOGLE_*`
+  names stay available. Contributors: the container credential gate refuses an Antigravity
+  personal sign-in license before spawn ("This Antigravity Google sign-in is not signed in or has
+  expired: sign in again under Admin → Licenses.") until its sign-in can be read
+  (`agyLicenseLoginState` in `src/runtimes/container/credentials.js` answers `unsupported`).
 - Contributors: the Activity Subscriptions browser test that left Make default busy under load
   was the test's own route handling, not the page: removing a Playwright route (`page.unroute`)
   while the page's next request is paused by the interception can leave that request unsent in

@@ -4,7 +4,8 @@
 // read-write, into a current organization admin's run in an Admin channel (lifecycle.js
 // operatorHomeMounts). That home also holds the gateway's own secrets: settings.json with every
 // platform token and service-account key, the egress CA's private key, the DR and backup keys,
-// the gateway's engine homes and license sign-ins, and the operator's Claude and Codex logins.
+// the gateway's engine homes and license sign-ins, the operator's Claude and Codex logins, and any
+// Antigravity or gcloud sign-in the operator made on the host.
 // An admin run legitimately reads gateway state through the control MCP tools (settings, guide
 // overrides, the MCP catalog, licenses), so none of those files is needed inside the container —
 // and one QA worker reading a line range of settings.json was enough to print a service-account
@@ -102,6 +103,25 @@ export function credentialMaskCandidates({ env = process.env as Env, home = os.h
     const oauth = path.join(path.dirname(file), ".credentials.json");
     if (!out.some((entry) => entry.path === oauth)) out.push({ path: oauth, dir: false, reason: "the operator's Codex MCP OAuth tokens", renamed: true });
   }
+  // Antigravity's and Google Cloud's operator credential stores, should the operator have signed in
+  // to either on the host: the CLI's file-stored Google sign-in (used when no OS keyring is
+  // available), its per-user credential scope and plugin secrets, its global MCP configuration
+  // (whose server entries may carry headers), and gcloud's Application Default Credentials and
+  // account sign-ins (gcloud honours CLOUDSDK_CONFIG). Only the credential files: the CLI's
+  // conversations and gcloud's configurations stay visible. The Antigravity sign-in file is a plain
+  // /dev/null bind: how the CLI refreshes it is not yet observed, and its directory also holds the
+  // CLI's conversation index (a SQLite file a directory mask would hide). maskBreaches rebuilds the
+  // container before the next exec should a host-side rename detach that bind.
+  const gcloud = env.CLOUDSDK_CONFIG && path.isAbsolute(env.CLOUDSDK_CONFIG) ? env.CLOUDSDK_CONFIG : path.join(home, ".config", "gcloud");
+  out.push(
+    { path: path.join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), dir: false, reason: "the operator's Antigravity sign-in" },
+    { path: path.join(home, ".config", "antigravity"), dir: true, reason: "the operator's Antigravity credential scope and plugin secrets" },
+    { path: path.join(home, ".gemini", "config", "mcp_config.json"), dir: false, reason: "the operator's Antigravity MCP configuration (server headers)" },
+    { path: path.join(gcloud, "application_default_credentials.json"), dir: false, reason: "the operator's Google Application Default Credentials" },
+    { path: path.join(gcloud, "legacy_credentials"), dir: true, reason: "the operator's gcloud account credentials" },
+    { path: path.join(gcloud, "credentials.db"), dir: false, reason: "the operator's gcloud account credentials" },
+    { path: path.join(gcloud, "access_tokens.db"), dir: false, reason: "the operator's gcloud access tokens" },
+  );
   // The daemon's bootstrap environment files: `.env` in its working directory (server.js
   // process.loadEnvFile) and a system install's `service.env` (scripts/install-systemd.sh).
   out.push({ path: path.join(cwd, ".env"), dir: false, reason: "the daemon's bootstrap .env" });

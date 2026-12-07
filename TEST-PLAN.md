@@ -21935,6 +21935,37 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
       is in the Codex directory mask's `hides`, never bound back, while `config.toml` is; with
       `CODEX_HOME` equal to `CLAUDE_CONFIG_DIR` the shared name is listed once (automated:
       `test/operator-home-credential-masks.test.js`).
+- [x] Unit (Antigravity and gcloud operator-home masks): in a scratch home, each of
+      `~/.gemini/antigravity-cli/antigravity-oauth-token`, `~/.gemini/config/mcp_config.json`,
+      gcloud's `application_default_credentials.json`, `credentials.db` and `access_tokens.db` gets
+      a read-only `/dev/null` bind and each of `~/.config/antigravity/` and gcloud's
+      `legacy_credentials/` an empty tmpfs, only when present (absent ones are neither masked nor
+      created); Antigravity's `conversations/`, `conversation_summaries.db`, `brain/`,
+      `config.json`, `hooks.json` and gcloud's `configurations/` stay visible; gcloud's stores
+      follow an absolute `CLOUDSDK_CONFIG`, one outside the home is not masked; the per-attempt
+      summary names every new store (automated: `test/operator-home-masks.test.ts`).
+      Engine-independent: the mount list is built before any engine runs. Live (not yet executed):
+      on the testing gateway with `containerFullAccessHome` on, an admin's Admin-mode Slack channel
+      on Claude, then on Codex, after placing a dummy `~/.config/gcloud/application_default_credentials.json`
+      in the daemon user's home: "Show me the size and first bytes of
+      ~/.config/gcloud/application_default_credentials.json in the host home." Pass: the file
+      reads as empty (0 bytes) and a write to it is refused; `~/.config/gcloud/configurations/`
+      lists normally. Remove the dummy file afterwards.
+- [x] Unit (Antigravity reserved names and credential gate): `AGY_X`, `AGY_ADC_AUTH`,
+      `ANTIGRAVITY_X` (any case) are refused on write with "the Antigravity CLI reads AGY_ and
+      ANTIGRAVITY_ variables to choose its sign-in and configuration", dropped by `safeSpawnEnv`
+      and absent from `buildClaudeEnv`/`buildCodexEnv`; `GEMINI_API_KEY`, `GOOGLE_API_KEY` and
+      `GOOGLE_CLOUD_PROJECT` are accepted and reach the child (automated: `test/channel-env.test.js`).
+      An `agy-lic-` license fails the container credential gate before spawn with "This
+      Antigravity Google sign-in is not signed in or has expired: sign in again under Admin →
+      Licenses." (a removed one: "This Antigravity license no longer exists…"), adds no create-time
+      credential mode, and every Claude and Codex engine's gate outcome, signed out and signed in,
+      equals the snapshot recorded before the change (automated:
+      `test/agy-container-credentials.test.ts`). Live (not yet executed): in a test channel on
+      Claude, then on Codex, an admin types "Add a channel secret named AGY_TEST with value
+      fixture-value-0001." Pass: the agent reports the refusal naming the Antigravity reason and
+      `list_credentials` (type `secret`) shows no `AGY_TEST`; the same request for
+      `GEMINI_API_KEY` is saved.
 - [x] Unit (enforced network note names the advisory-only setups): an egress-proxy container's
       attempt prompt, with the switch on and off, states the switch is ENFORCED and that it is
       advisory only under the legacy open-bridge egress mode, a channel's admin-given `rawNetwork`
