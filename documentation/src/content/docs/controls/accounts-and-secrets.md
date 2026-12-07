@@ -149,7 +149,7 @@ Create or register a credential: one tool with a `type` (`api_token`, `skill_tok
 }
 ```
 
-**Scope and result:** Registers a key only for the trusted requester already authorized in this conversation, including a named guest. Returns key fingerprint, family, label, and whether host export succeeded. Registration alone does not grant access to any conversation; see [SSH access controls](/docs/controls/ssh).
+**Scope and result:** Registers a key only for the trusted requester already authorized in this conversation (an administrator or an approved user the conversation admits). Returns key fingerprint, family, label, and whether host export succeeded. Registration alone does not grant access to any conversation; see [SSH access controls](/docs/controls/ssh).
 
 **Limits:** Only public keys; never private key material. Accepted families include ED25519, supported ECDSA and security-key forms, and RSA of at least 2,048 bits. DSA, malformed blobs, and multiline input are refused. The example demonstrates argument shape; replace it with your actual `.pub` line.
 

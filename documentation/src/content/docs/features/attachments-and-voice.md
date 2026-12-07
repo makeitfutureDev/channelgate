@@ -9,7 +9,7 @@ Focused guides: [images and screenshots](/docs/features/image-understanding), [v
 
 ## Work from a document or image
 
-In a Slack channel, attach the file and mention the bot:
+In a channel, attach the file and mention the bot:
 
 ```text
 @ChannelGate Compare this proposal with the requirements in our workspace.
@@ -17,11 +17,11 @@ In a Slack channel, attach the file and mention the bot:
 
 Downloads stream to disk, with a shared inbound ceiling of 500 MB per attachment. Oversized files get an explicit limit error. Supported content still depends on the selected engine and installed tooling; a successfully downloaded file is not a promise that every file format can be interpreted.
 
-The agent can retrieve a previously shared Slack attachment on demand from the same channel. It needs a file reference and a reason to fetch it; it does not download every old attachment as context. Thread-root files can be carried into the task when appropriate.
+The agent can retrieve a previously shared attachment on demand from the same conversation (`conversation_download_file`). It needs a file reference and a reason to fetch it; it does not download every old attachment as context. Thread-root files can be carried into the task when appropriate.
 
 ## Send a voice prompt
 
-Optional local Whisper transcription converts supported Slack voice clips into text instructions. An administrator chooses whether to provision and enable it. When local transcription is disabled or unavailable, ChannelGate can use Slack's completed full transcript. If none exists, generate the transcript in Slack and trigger the agent again.
+Optional local Whisper transcription converts supported voice clips into text instructions on Slack, Microsoft Teams and Google Chat. An administrator chooses whether to provision and enable it. On Slack, when local transcription is disabled or unavailable, ChannelGate can use Slack's completed full transcript; if none exists, generate the transcript in Slack and trigger the agent again. Teams and Google Chat have no transcript service to fall back on, so a failure is reported in words.
 
 Typed text remains part of the instructions. Raw audio is not passed directly to Claude or Codex. Successfully resolved downloaded audio is removed from uploads; unresolved audio can remain for retry. With local transcription disabled, ChannelGate does not download raw audio merely to attempt transcription.
 

@@ -3,7 +3,7 @@ title: Read Slack history and earlier attachments
 description: Catch up on the current conversation, inspect a thread, and retrieve a previously shared file.
 ---
 
-The gateway bot can read recent messages and thread replies in the Slack conversation where the request is running. These tools need no personal Composio account and cannot search arbitrary channels.
+The gateway bot can read recent messages and thread replies in the conversation where the request is running. These tools need no personal Composio account and cannot search arbitrary channels. They work on Slack through the bot token, on Microsoft Teams through Microsoft Graph and on Google Chat through the Chat API, wherever the chat system's connection can read history.
 
 ## Catch up on a conversation
 
@@ -12,7 +12,7 @@ The gateway bot can read recent messages and thread replies in the Slack convers
 threads and link each action item to its source message.
 ```
 
-`conversation_history` defaults to 30 messages and reads at most 100 for the whole channel. It returns messages oldest first with author, timestamp, thread information, and safe attachment metadata. It is a bounded catch-up view, not a full workspace archive.
+`conversation_history` defaults to 30 messages and reads at most 200; a chat system may serve fewer for the whole conversation (Slack serves at most 100). It returns messages oldest first with author, timestamp, thread information, and safe attachment metadata. It is a bounded catch-up view, not a full workspace archive.
 
 For a specific thread, `conversation_history` accepts `thread`: `"current"` or the parent's timestamp, with a maximum of 200 messages. The current thread already supplies ordinary conversation context; an additional read is useful when checking a particular earlier message or attachment.
 
@@ -25,7 +25,7 @@ Download the recording from the earlier message in this channel and
 compare its walkthrough with the implementation in our workspace.
 ```
 
-Slack must confirm that the file is shared in this conversation. Files over 500 MB are refused. An already downloaded file can be reused. A missing or inaccessible file must be reported; metadata alone is not evidence that the contents were inspected.
+The chat system must confirm that the file is shared in this conversation. Files over 500 MB are refused. An already downloaded file can be reused. A missing or inaccessible file must be reported; metadata alone is not evidence that the contents were inspected.
 
 ## Search beyond this channel
 

@@ -16,7 +16,7 @@ The [installation guide](/docs/installation) describes these steps in detail. Mi
 
 ## Approve the first user
 
-Approve the person in the admin UI and invite the bot to your Slack channel. A channel’s access policy decides who can use it; named guest grants add specific exceptions.
+Approve the person in the admin UI and invite the bot to your Slack channel. Only administrators and approved users talk to the agent. A channel’s access policy can narrow that further, and its named members are the approved users it admits whatever the policy. When someone who is not approved mentions the bot in a channel, the gateway posts a card asking an administrator to approve them.
 
 In channels and groups, mention the bot to start a turn. In a direct message, an approved user can speak without a mention.
 

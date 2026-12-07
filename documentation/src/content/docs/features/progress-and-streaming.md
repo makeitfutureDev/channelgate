@@ -28,6 +28,6 @@ Each update replaces the authoritative snapshot. Stages use stable IDs, at most 
 
 The final answer stays in the originating thread. Long answers may continue across several messages; statistics and the Files, Variables, and Settings menu accompany the last message. Generated workspace image references can become native file previews after the answer.
 
-Streaming and native interactive cards are Slack-specific capabilities. Teams and Google Chat are Beta and use the presentation supported by their adapters.
+The streamed answer and the timeline progress card are Slack's. Microsoft Teams and Google Chat (Beta) show one working message edited into a ticking heartbeat and replaced by the final answer; their interactive cards (approvals, questions, the queued-message card) work as on Slack.
 
 Related: [steer, queue, and stop](/docs/features/collaboration-and-steering), [agent teams](/docs/features/subagents), [usage and costs](/docs/features/usage-and-costs), and the [`report_progress` reference](/docs/controls/agent-interaction#report_progress).

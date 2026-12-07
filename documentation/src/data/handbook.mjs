@@ -23,7 +23,7 @@ export const featureGroups = [
       {
         "slug": "conversation-forks",
         "label": "Branch a conversation",
-        "description": "Fork a completed Claude or Codex session into a new Slack thread."
+        "description": "Fork a completed Claude or Codex session into a new thread."
       },
       {
         "slug": "collaboration-and-steering",
@@ -89,7 +89,7 @@ export const featureGroups = [
       {
         "slug": "voice-prompts",
         "label": "Voice prompts",
-        "description": "Turn a Slack voice clip into text instructions with local transcription or Slack’s completed transcript."
+        "description": "Turn a voice clip into text instructions with local transcription, or Slack’s completed transcript on Slack."
       },
       {
         "slug": "video-understanding",
@@ -155,7 +155,7 @@ export const featureGroups = [
       {
         "slug": "engine-licenses",
         "label": "Engine licenses",
-        "description": "Add credentials for Claude Code and Codex, select them per conversation, and fail over between them.",
+        "description": "Add credentials for Claude Code, Codex and Antigravity (Beta), select them per conversation, and fail over between them.",
         "sources": [
           "src/engines/license-state.js",
           "src/config/engine-licenses.js",
@@ -186,7 +186,7 @@ export const featureGroups = [
       {
         "slug": "model-picker",
         "label": "The model and effort picker",
-        "description": "Choose the scope, harness, license, model, and effort from the Slack wizard."
+        "description": "Choose the scope, harness, license, model, and effort from the /model picker."
       },
       {
         "slug": "multi-engine-failover",

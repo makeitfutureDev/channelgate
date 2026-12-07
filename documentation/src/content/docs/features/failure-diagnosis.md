@@ -3,7 +3,7 @@ title: Failure diagnosis
 description: Open a bounded source investigation for unexpected failures without automatically applying a fix.
 ---
 
-ChannelGate can open a diagnosis thread when an interactive Slack run fails unexpectedly. The diagnosis receives the error, selected recent events, and a link back to the failed thread where available, then investigates the source and proposes a fix.
+ChannelGate can open a diagnosis thread when an interactive run fails unexpectedly. The diagnosis receives the error, selected recent events, and a link back to the failed thread where available, then investigates the source and proposes a fix.
 
 ## Enable deliberately
 
@@ -25,7 +25,7 @@ For example, a parser crash can generate a proposal in the selected development 
 
 ## Scope
 
-This automation uses the Slack failure path. Do not assume equal automatic diagnosis support on Beta platforms. Diagnosis consumes an engine turn and can fail independently; inspect its reported outcome.
+Failed runs open a diagnosis thread the same way on Slack, Microsoft Teams and Google Chat, through the shared turn lifecycle, once `errorDiagnosisChannel` is set. Diagnosis consumes an engine turn and can fail independently; inspect its reported outcome.
 
 ## Related guides
 

@@ -25,8 +25,12 @@ Run usage and security events are separate evidence. A run record does not prove
 
 ## Your personal Activity dashboard
 
-The Dashboard button in a Slack reply and **Slack Home → Activity → Open live dashboard** open
-your own agent threads, separately from the administrator's history page.
+The **📊 Dashboard** button under a reply, the typed `/dashboard` and `/home`, and **Slack Home →
+Activity → Open live dashboard** open your own agent threads, separately from the administrator's
+history page. The button and commands work on Slack, Microsoft Teams and Google Chat, for anyone
+who may talk in the conversation, and the link is always sent privately; the dashboard shows each
+conversation under its own chat system's access rule. Its **Automations** page shows a red badge
+with the number of automations that need your attention.
 
 The private launch link can be opened repeatedly for ten minutes after creation. Reopening never
 extends that deadline. Each successful open starts a browser session that can keep loading and
@@ -34,7 +38,7 @@ refreshing for up to twelve hours. The dashboard page can be reloaded during tha
 after its launch link expires. Reading data and reconnecting do not extend the session deadline;
 current user, workspace, and conversation access checks still apply.
 
-If a launch link expires, click Dashboard again or reopen Activity in Slack Home for a new one.
+If a launch link expires, click Dashboard again, type `/dashboard`, or reopen Activity in Slack Home for a new one.
 Keep these private links to yourself. New private messages say “This link expires in 10 minutes.” and include an Activity hyperlink
 whose address you can copy, alongside the Open my Activity button. Both use the same private link.
 Previously sent ephemeral

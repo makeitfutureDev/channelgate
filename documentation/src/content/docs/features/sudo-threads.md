@@ -23,7 +23,7 @@ Inspect the current posture before issuing a host task:
 @ChannelGate /sudo status
 ```
 
-For example, an administrator might ask the host thread to inspect the service configuration and propose a repair. The assistant now runs with the daemon account's actual host access; ordinary container network enforcement no longer supplies the same boundary.
+For example, an administrator might ask the host thread to inspect the service configuration and propose a repair. The assistant now runs with the daemon account's actual host access; ordinary container network enforcement no longer supplies the same boundary. A host thread runs Claude Code or Codex; Antigravity (Beta) runs only in the channel container, so a `/sudo` thread set to it is refused with a message to use Claude or Codex there.
 
 ## Return to the container
 

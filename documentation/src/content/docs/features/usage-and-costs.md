@@ -33,7 +33,7 @@ subscription quota percentages.
 
 ## Interpret cost correctly
 
-A recorded provider amount and a token-priced estimate are different. Codex does not report its own monetary cost, so its figure uses the gateway's dated rate table and token evidence. An estimate is not an invoice or an amount necessarily charged to a subscription.
+A recorded provider amount and a token-priced estimate are different. Codex does not report its own monetary cost, so its figure uses the gateway's dated rate table and token evidence. Antigravity (Beta) runs record tokens only; their cost reads *not reported*. An estimate is not an invoice or an amount necessarily charged to a subscription.
 
 Unknown models or incomplete pricing evidence remain unknown/incomplete. Older runs without a resolved model can use a configured attribution fallback for the chart, marked as assumed. This changes the displayed model band, not the recorded cost.
 

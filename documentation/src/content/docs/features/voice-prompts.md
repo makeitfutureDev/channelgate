@@ -1,9 +1,9 @@
 ---
 title: Voice prompts
-description: Turn a Slack voice clip into text instructions with local transcription or Slack’s completed transcript.
+description: Turn a voice clip into text instructions with local transcription, or Slack’s completed transcript on Slack.
 ---
 
-A voice prompt lets you speak instructions instead of typing them. Incoming clips share the 500 MB attachment ceiling. ChannelGate resolves supported Slack voice clips after the normal DM, mention, or engagement-reaction and access checks.
+A voice prompt lets you speak instructions instead of typing them. Incoming clips share the 500 MB attachment ceiling. ChannelGate resolves supported voice clips after the normal DM, mention, or engagement-reaction and access checks.
 
 ## Send spoken instructions
 
@@ -30,6 +30,6 @@ A gateway-downloaded source clip is removed after successful resolution, includi
 
 Names, identifiers, amounts, and ambiguous audio deserve confirmation before consequential actions. A transcript is evidence of speech, not a guarantee that every word was recognized correctly.
 
-This voice-prompt path is a Slack workflow. [Video analysis](/docs/features/video-understanding) uses a separate frame-and-speech analyzer and image toolchain; the two should not be confused.
+Microsoft Teams and Google Chat voice notes use the same local Whisper transcription; they have no transcript service to fall back on, so when Whisper is unavailable or a download fails the gateway says so in words and never sends raw audio to the engine. [Video analysis](/docs/features/video-understanding) uses a separate frame-and-speech analyzer and image toolchain; the two should not be confused.
 
 Related: [gateway settings](/docs/configuration/gateway-settings), [attachments and voice](/docs/features/attachments-and-voice), and [privacy](/docs/privacy).

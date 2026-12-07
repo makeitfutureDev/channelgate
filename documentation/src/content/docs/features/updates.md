@@ -13,15 +13,26 @@ Every operator can run the host-managed updater from the gateway checkout:
 npm run update
 ```
 
-Entitled Enterprise installations also expose managed Update controls in the admin website and through authorized chat requests. Managed update requests are admin-only. Other editions can inspect their behind count and use the host command.
+Entitled Enterprise installations also expose managed Update controls in the admin website and through authorized chat requests. Managed update requests are admin-only; an administrator's chat request starts the update in every mode without an approval card. Other editions can inspect their behind count and use the host command.
 
 Use the deployment's configured branch. Stable installations follow `main`; beta installations intentionally follow `beta`. A documentation change or development task does not authorize promoting beta into stable.
 
 ## Prepare and observe
 
-Before a material upgrade, create an encrypted backup and test the restore drill. Check disk capacity, current work, and service health. Keep recovery files until the updated installation has been verified.
+The daemon, installer and updater refuse Node.js older than 24.22.3; upgrade the host's Node before updating to 0.7.3. Before a material upgrade, create an encrypted backup and test the restore drill. Check disk capacity, current work, and service health. Keep recovery files until the updated installation has been verified.
 
 Only one update transaction can run at a time. A second request reports the existing transaction. The updater checks Git safety and disk space, snapshots the revision/dependencies/configuration, installs exact dependencies, runs security and regression checks, provisions configuration, checks the runtime image, restarts, and verifies authenticated readiness.
+
+### Quick checks for a candidate whose CI passed
+
+The updater picks a check level before it changes anything. **Full** runs the static checks, the test suite and, when the host can, the real-browser suite. **Quick** runs the static checks and a boot smoke instead of the test suites: the candidate starts in a throwaway folder on a free loopback port, with no chat token, admin password or license key and without touching any channel container, and must answer `/api/health` with its own revision. Quick is used only when GitHub's public API shows every CI check of that exact commit completed successfully, including the `test`, `browser` and `hygiene` jobs; anything else (no checks, a check still running or failing, a rate limit, a network error, a remote that is not on GitHub) runs full and logs why. Everything else in the transaction is unchanged, and a failed static check or boot smoke rolls back before the running gateway stops.
+
+```sh
+npm run update -- --full-checks     # always run the full checks
+npm run update -- --quick-checks    # ask for quick; still needs the CI proof
+```
+
+Adding `--trust-candidate` to `--quick-checks` runs quick without the proof and logs a warning. Updates started from the dashboard or a chat follow the hand-edited `updateChecks` setting in `settings.json`: `"auto"` (the default) or `"full"`. The level and its reason appear in the update log (`→ Checks: <level> — <reason>`), in the update state on `/api/health`, and in a successful quick update's result.
 
 The admin interface reports progress and the final result. Check for **updated**, **rolled back**, or an explicit failure; a restart by itself is not proof that the update completed.
 

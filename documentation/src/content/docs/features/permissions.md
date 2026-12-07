@@ -25,11 +25,11 @@ For a review-only channel, choose Read-only and leave network off. For a develop
 
 ## Who can use and manage it
 
-The default channel access policy admits organization-approved users and admins. A channel can instead restrict automatic access to admins or require named grants. Channel managers control the access settings; the default management policy is admins. User approval is still required for ordinary DMs.
+Only admins and approved users talk to the agent. The default channel access policy admits all of them; a channel can instead be **Admins only** or **Locked — named members only**, and its named members are the approved users it admits whatever the policy. Channel managers control the access settings; the default management policy is admins. There are no per-channel guests.
 
 New channel templates default to Worker + Auto + network on; new DM templates default to Read-only + network off. Operators can customize templates, and existing conversations retain their saved settings.
 
-An optional operator-home mount is configured separately under **Container runtime**. It broadens visibility for admitted members and makes non-admin turns read-only; inspect its actual state before assuming normal workspace confinement.
+An optional operator-home mount is configured separately under **Container runtime** (*Admin channels can access the host home*, off by default). It gives only a current organization admin's run in an Admin-mode channel the daemon user's whole home, with the gateway's own credential stores masked; other members run in a separate project container without it. Inspect its actual state before assuming normal workspace confinement.
 
 ## Related guides
 
