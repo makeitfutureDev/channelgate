@@ -11,6 +11,38 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Usage figures are split by every harness, Antigravity included (0.7.3, 2026-12-07)
+
+The ledger buckets, the assumed-model fill-in and skill usage `byEngine` are built from
+`HARNESS_IDS`; `totals.harnessCost` joins the dashboard answer; an Antigravity turn records tokens
+and a null cost. Engine-independent for Claude and Codex: their figures are read from rows already
+stored, and the parity test pins them to the old statements. The Antigravity live cases cannot run
+yet (no Antigravity license kind is available in this build) and are not yet executed.
+
+```sh
+node scripts/run-tests.mjs test/usage-store-harness.test.ts test/usage-agy.test.ts test/skill-usage-by-engine.test.ts test/usage-store.test.ts test/dashboard-harness-filter.test.js test/harness-usage-facts.test.ts
+```
+
+- [x] `test/usage-store-harness.test.ts`: buckets for `claude` (with `claude-lic-abc12345`),
+  `codex` and `agy` (with `agy-api-0123abcd`); `gemini-live` in no bucket and in the total; the
+  dashboard's `harnessCost`, `claudeCost` and `codexCost`; `harness=agy` scope and its assumed
+  model; on a two-harness ledger the per-harness figures equal the old hand-written statements.
+- [x] `test/usage-store.test.ts`: the recorded dashboard answers for every scope are unchanged
+  apart from the added `harnessCost`.
+- [x] `test/usage-agy.test.ts`: an `agy` turn and an `agy-api-0123abcd` turn write tokens with a
+  null cost, and neither rate table is read (spied in a child process).
+- [x] `test/skill-usage-by-engine.test.ts`: `byEngine` has the keys `claude`, `codex`, `agy`, and
+  a license's uses count under its harness.
+- [ ] Live, Claude (not yet executed): in the private test channel, ask "Summarize the README in
+  three bullets." on Claude Code, then open Admin → Overview for Today. Pass: the run's cost is in
+  the Claude Code figure of the cost split, and `GET /api/dashboard?range=today` shows the same
+  figure under `totals.harnessCost.claude` and `totals.claudeCost`.
+- [ ] Live, Codex (not yet executed): the same prompt on Codex. Pass: the cost is in
+  `totals.harnessCost.codex` and `totals.codexCost`, and `harnessCost.agy` is 0.
+- [ ] Live, Antigravity (not yet executed; needs an Antigravity license kind to be available): the
+  same prompt on an Antigravity license. Pass: Admin → Overview with harness Antigravity shows the
+  run with its tokens and an unpriced run, the run's record has no cost, and `harnessCost.agy` is 0.
+
 ## Antigravity is registered as a license-only harness (0.7.3, 2026-12-07)
 
 The `agy` adapter is a license-only template: validated manifest, static models, MCP selection

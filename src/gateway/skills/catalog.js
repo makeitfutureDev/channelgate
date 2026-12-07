@@ -19,6 +19,7 @@ import { parseConversationId, qualifyConversationId } from "../../platforms/ids.
 import { parseFrontmatter, skillMetadata, slugFromName } from "./frontmatter.js";
 import { parsePluginPackage, buildPluginSkill } from "./plugin-package.js";
 import { normalizeSkillFiles, hashSkillFiles, isSkillManifestPath, classifyBytes, sha256, MAX_FILE_BYTES } from "./files.js";
+import { LEDGER_HARNESSES, harnessEngineSql } from "../usage-store.ts";
 
 export const OWNER_KINDS = Object.freeze(["bundled", "local", "folder", "git"]);
 export const SOURCE_KINDS = Object.freeze(["git", "folder", "gateway"]);
@@ -780,6 +781,13 @@ export function recordSkillUsage({ ts = nowIso(), slug, skillId = null, revision
     .run(ts, String(slug), skillId, revisionId, channelSlug, conversationId, userId, engine, sessionId, runId, origin, signal === "inferred" ? "inferred" : "exact");
 }
 
+// Per-skill uses per harness, as SQL columns (`harness_<id>`) and back into `byEngine`, keyed by
+// every harness id. A license's uses (`claude-lic-…`, `agy-api-…`) count under its harness, the
+// way the usage ledger buckets spend (usage-store.ts harnessEngineSql).
+const harnessUseColumn = (id) => `harness_${id}`;
+const HARNESS_USE_COLUMNS = LEDGER_HARNESSES.map((id) => `SUM(CASE WHEN ${harnessEngineSql(id)} THEN 1 ELSE 0 END) AS ${harnessUseColumn(id)}`).join(", ");
+const usesByHarness = (row) => Object.fromEntries(LEDGER_HARNESSES.map((id) => [id, Number(row[harnessUseColumn(id)]) || 0]));
+
 // Per-skill counts since `since` (ISO), optionally for one channel. Exact and inferred are kept
 // apart so the report can be honest about Codex's best-effort signal.
 export function usageSummary({ channelSlug = "", since = "", until = "", engine = "", limit = 500 } = {}) {
@@ -805,13 +813,13 @@ export function usageSummary({ channelSlug = "", since = "", until = "", engine 
       SUM(CASE WHEN signal = 'exact' THEN 1 ELSE 0 END) AS exact,
       SUM(CASE WHEN signal = 'inferred' THEN 1 ELSE 0 END) AS inferred,
       COUNT(*) AS total, MAX(ts) AS last_ts, COUNT(DISTINCT user_id) AS users, COUNT(DISTINCT channel_slug) AS channels,
-      SUM(CASE WHEN engine = 'claude' THEN 1 ELSE 0 END) AS claude, SUM(CASE WHEN engine = 'codex' THEN 1 ELSE 0 END) AS codex
+      ${HARNESS_USE_COLUMNS}
     FROM skill_usage${where.length ? ` WHERE ${where.join(" AND ")}` : ""}
     GROUP BY slug ORDER BY total DESC, slug LIMIT ${Number(limit) || 500}`;
   return getDb()
     .prepare(sql)
     .all(...args)
-    .map((r) => ({ slug: r.slug, exact: r.exact, inferred: r.inferred, total: r.total, lastTs: r.last_ts, users: r.users, channels: r.channels, byEngine: { claude: r.claude, codex: r.codex } }));
+    .map((r) => ({ slug: r.slug, exact: r.exact, inferred: r.inferred, total: r.total, lastTs: r.last_ts, users: r.users, channels: r.channels, byEngine: usesByHarness(r) }));
 }
 
 export function usageByChannel({ channelSlug = "", since = "", until = "", limit = 500 } = {}) {

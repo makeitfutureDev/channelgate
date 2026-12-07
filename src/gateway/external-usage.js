@@ -45,7 +45,7 @@ import { logEvent } from "../util/logger.js";
 import { claudeStateDir, codexStateDir } from "./session-adopt.js";
 import { scanClaudeState, claudeBillingModel } from "./claude-usage.js";
 import { scanCodexState } from "../engines/codex-usage.js";
-import { HARNESS_IDS } from "../engines/license-state.js";
+import { HARNESS_IDS, harnessLabel, isHarnessId } from "../engines/license-state.js";
 import { engineSessionState } from "../engines/registry.js";
 import { historyDirOf } from "../engines/harness-usage.ts";
 import { resolveRuntime } from "../runtimes/resolve.js";
@@ -145,9 +145,19 @@ export const HARNESS_USAGE_SOURCES = Object.freeze({
 // declared before it can run) is not scanned at all, so it never stops the others.
 const SCANNED_HARNESSES = Object.freeze(HARNESS_IDS.filter((harness) => Object.hasOwn(HARNESS_USAGE_SOURCES, harness)));
 
+/**
+ * Why a harness's outside usage is not read, in words ("" when it is): a declared harness without
+ * an entry above (Antigravity) is named by its label, so whoever asks hears which one and that it
+ * is deliberate, not broken.
+ */
+export function outsideUsageRefusal(engine) {
+  if (Object.hasOwn(HARNESS_USAGE_SOURCES, engine)) return "";
+  return isHarnessId(engine) ? `${harnessLabel(engine)} usage outside ChannelGate is not scanned` : `no outside-usage source for "${engine}"`;
+}
+
 function usageSourceOf(engine) {
   const source = Object.hasOwn(HARNESS_USAGE_SOURCES, engine) ? HARNESS_USAGE_SOURCES[engine] : null;
-  if (!source) throw new Error(`no outside-usage source for "${engine}"`);
+  if (!source) throw new Error(outsideUsageRefusal(engine));
   return source;
 }
 

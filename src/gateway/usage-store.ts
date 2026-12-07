@@ -13,16 +13,60 @@
 // components, and it has no dollar figure at all unless every component is priced.
 import type { DatabaseSync } from "node:sqlite";
 import { getDb } from "../db/index.js";
+import { HARNESS_IDS } from "../engines/license-state.js";
 
 type RowId = number | bigint;
 
-// The two harness buckets of a cost split, as SQL over the ledger's `engine` column. Every license
-// id is its harness's own id or carries it as a prefix (engines/license-state.js), so a license's
-// spend lands in its harness's bucket instead of in the total only.
-const HARNESS_SQL = Object.freeze({
-  claude: "(engine = 'claude' OR engine LIKE 'claude-%')",
-  codex: "(engine = 'codex' OR engine LIKE 'codex-%')",
-});
+// Every harness id is written into SQL text below (a bucket, a column alias, a parameter name), so
+// one that is not a plain lower-case word is refused at load instead of being interpolated.
+const SQL_WORD = /^[a-z][a-z0-9]*$/;
+const sqlWord = (harness: string): string => {
+  if (!SQL_WORD.test(harness)) throw new Error(`usage-store: harness id "${harness}" cannot name a ledger bucket`);
+  return harness;
+};
+/** The harnesses the ledger splits by (engines/license-state.js HARNESS_IDS, in that order). */
+export const LEDGER_HARNESSES: readonly string[] = Object.freeze((HARNESS_IDS as readonly string[]).map(sqlWord));
+
+/**
+ * One harness's bucket as SQL over an `engine` column. Every license id is its harness's own id or
+ * carries it as a prefix (engines/license-state.js), so a license's rows land in its harness's
+ * bucket instead of in the total only. An engine that is no harness's (the voice ledger's
+ * `gemini-live`) is in no bucket.
+ */
+export function harnessEngineSql(harness: string, column = "engine"): string {
+  const id = sqlWord(harness);
+  return `(${column} = '${id}' OR ${column} LIKE '${id}-%')`;
+}
+
+// The harness buckets of a cost split, as SQL over the ledger's `engine` column.
+const HARNESS_SQL: Readonly<Record<string, string>> = Object.freeze(Object.fromEntries(LEDGER_HARNESSES.map((id) => [id, harnessEngineSql(id)])));
+
+// The per-harness cost columns of a totals statement (`harness_cost_<id>`), read back into one map.
+const harnessCostColumn = (id: string) => `harness_cost_${id}`;
+function harnessCostColumns(bucket: (id: string) => string, cost: string): string {
+  return LEDGER_HARNESSES.map((id) => `COALESCE(SUM(CASE WHEN ${bucket(id)} THEN ${cost} ELSE 0 END), 0) AS ${harnessCostColumn(id)}`).join(",\n              ");
+}
+function withHarnessCost<T extends Record<string, unknown>>(row: T | undefined): (T & { harness_cost: Record<string, number> }) | undefined {
+  if (!row) return undefined;
+  const out: Record<string, unknown> = { ...row };
+  const harnessCost: Record<string, number> = {};
+  for (const id of LEDGER_HARNESSES) {
+    harnessCost[id] = Number(out[harnessCostColumn(id)]) || 0;
+    delete out[harnessCostColumn(id)];
+  }
+  return { ...(out as T), harness_cost: harnessCost };
+}
+
+// The model a run or an outside bucket that recorded none is charted under, per harness: one named
+// parameter each (`@assumed_<id>`), matched on the harness's own engine id only, as it always was.
+const assumedParam = (id: string) => `assumed_${id}`;
+const assumedModelCase = (column: string) =>
+  `CASE ${column} ${LEDGER_HARNESSES.map((id) => `WHEN '${id}' THEN @${assumedParam(id)}`).join(" ")} END`;
+/** The assumed-model bindings the model statements name, one per harness, from `getAssumedModels()`. */
+export type AssumedModelBindings = Record<`assumed_${string}`, string>;
+export function assumedModelBindings(assumed: Record<string, unknown>): AssumedModelBindings {
+  return Object.fromEntries(LEDGER_HARNESSES.map((id) => [assumedParam(id), typeof assumed?.[id] === "string" ? assumed[id] : ""])) as AssumedModelBindings;
+}
 
 const CANONICAL_CTE = `WITH component_rollup AS (
   SELECT usage_id, COUNT(*) AS component_count,
@@ -54,9 +98,9 @@ const CANONICAL_CTE = `WITH component_rollup AS (
 // The same fallback for the external side, where a scanned bucket can in principle carry no model
 // (a Codex rollout whose `turn_context` never named one). Kept as one expression so the ledger and
 // the scan cannot drift on what "unknown" resolves to.
-const EXTERNAL_MODEL_EXPR = `COALESCE(NULLIF(model, ''), CASE engine WHEN 'claude' THEN @assumedClaude WHEN 'codex' THEN @assumedCodex END, '')`;
+const EXTERNAL_MODEL_EXPR = `COALESCE(NULLIF(model, ''), ${assumedModelCase("engine")}, '')`;
 
-// `@assumedClaude` / `@assumedCodex` fill in the model for a run that recorded none. The gateway
+// `@assumed_<harness>` fill in the model for a run that recorded none. The gateway
 // only began resolving the runtime model partway through its life, so older rows carry no model at
 // all — on the development deployment 387 runs, $990 and 443M tokens, which would otherwise be one
 // undifferentiated "model unknown" band. They are ATTRIBUTION values (see getAssumedModels): they
@@ -69,7 +113,7 @@ const MODEL_ATTRIBUTION_CTE = `WITH component_priced AS (
   SELECT u.id, u.ts, u.channel_id, u.slug, u.author_id, u.engine, u.task_kind,
          COALESCE(
            NULLIF(c.model, ''), NULLIF(u.runtime_model, ''), NULLIF(u.model, ''),
-           CASE u.engine WHEN 'claude' THEN @assumedClaude WHEN 'codex' THEN @assumedCodex END,
+           ${assumedModelCase("u.engine")},
            ''
          ) AS model,
          CASE WHEN COALESCE(NULLIF(c.model, ''), NULLIF(u.runtime_model, ''), NULLIF(u.model, ''), '') = '' THEN 1 ELSE 0 END AS assumed,
@@ -88,7 +132,7 @@ const MODEL_ATTRIBUTION_CTE = `WITH component_priced AS (
   SELECT u.id, u.ts, u.channel_id, u.slug, u.author_id, u.engine, u.task_kind,
          COALESCE(
            NULLIF(u.runtime_model, ''), NULLIF(u.model, ''),
-           CASE u.engine WHEN 'claude' THEN @assumedClaude WHEN 'codex' THEN @assumedCodex END,
+           ${assumedModelCase("u.engine")},
            ''
          ) AS model,
          CASE WHEN COALESCE(NULLIF(u.runtime_model, ''), NULLIF(u.model, ''), '') = '' THEN 1 ELSE 0 END AS assumed,
@@ -275,21 +319,23 @@ export function canonicalUsageRows(filter: UsageRecordFilter): CanonicalUsageRow
 // an outside window is `bucketStart <= bucket < bucketEnd` on the scan's UTC-hour key. Both narrow
 // to one engine id when `harness` is present. node:sqlite rejects a named parameter a statement
 // does not use, so a window carries exactly the bindings its statement names: the model statements
-// alone take the two assumed models (the model a run or bucket that recorded none is charted under).
+// alone take the assumed models, one per harness (assumedModelBindings: the model a run or bucket
+// that recorded none is charted under).
 
 export type LedgerWindow = { start: string; end: string; harness?: string };
-export type LedgerModelWindow = LedgerWindow & { assumedClaude: string; assumedCodex: string };
+export type LedgerModelWindow = LedgerWindow & AssumedModelBindings;
 export type ExternalWindow = { bucketStart: string; bucketEnd: string; harness?: string };
-export type ExternalModelWindow = ExternalWindow & { assumedClaude: string; assumedCodex: string };
+export type ExternalModelWindow = ExternalWindow & AssumedModelBindings;
 /** How much of a timestamp or hour key names a bucket: an hour, a day or a month. */
 export type BucketKeyLength = 13 | 10 | 7;
 
+/** `harness_cost`: the cost in each harness's bucket, keyed by every harness id (LEDGER_HARNESSES). */
 export type LedgerTotalsRow = {
-  runs: number; tokens: number; tokens_in: number; tokens_out: number; cost: number; claude_cost: number; codex_cost: number;
+  runs: number; tokens: number; tokens_in: number; tokens_out: number; cost: number; harness_cost: Record<string, number>;
   unpriced_runs: number | null; users: number; channels: number;
 };
 export type ExternalTotalsRow = {
-  runs: number; requests: number; tokens: number; tokens_in: number; tokens_out: number; cost: number; claude_cost: number; codex_cost: number;
+  runs: number; requests: number; tokens: number; tokens_in: number; tokens_out: number; cost: number; harness_cost: Record<string, number>;
   unpriced_rows: number | null; sessions: number;
 };
 type Sums = { runs: number; tokens: number; cost: number };
@@ -308,37 +354,38 @@ const externalWindowSql = (window: ExternalWindow) => "bucket >= @bucketStart AN
 
 /** The window's run count, tokens, canonical cost (in all and per harness), unpriced runs, people and conversations. */
 export function ledgerTotals(window: LedgerWindow): LedgerTotalsRow | undefined {
-  return getDb().prepare(
+  return withHarnessCost(getDb().prepare(
     `${CANONICAL_CTE}
        SELECT COUNT(*) AS runs,
               COALESCE(SUM(canonical_tokens_in + canonical_tokens_out), 0) AS tokens,
               COALESCE(SUM(canonical_tokens_in), 0) AS tokens_in,
               COALESCE(SUM(canonical_tokens_out), 0) AS tokens_out,
               COALESCE(SUM(canonical_cost_usd), 0) AS cost,
-              COALESCE(SUM(CASE WHEN ${HARNESS_SQL.claude} THEN canonical_cost_usd ELSE 0 END), 0) AS claude_cost,
-              COALESCE(SUM(CASE WHEN ${HARNESS_SQL.codex} THEN canonical_cost_usd ELSE 0 END), 0) AS codex_cost,
+              ${harnessCostColumns((id) => HARNESS_SQL[id], "canonical_cost_usd")},
               SUM(CASE WHEN canonical_cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced_runs,
               COUNT(DISTINCT author_id) AS users,
               COUNT(DISTINCT channel_id) AS channels
          FROM canonical_usage WHERE ${ledgerWindowSql(window)}`
-  ).get(window) as LedgerTotalsRow | undefined;
+  ).get(window) as Record<string, unknown> | undefined) as LedgerTotalsRow | undefined;
 }
 
-/** The window's outside turns, requests, tokens, cost (in all and per engine), unpriced rows and sessions. */
+/**
+ * The window's outside turns, requests, tokens, cost (in all and per harness), unpriced rows and
+ * sessions. A scanned row's engine is always a harness's own id (external-usage.js), matched exactly.
+ */
 export function externalTotals(window: ExternalWindow): ExternalTotalsRow | undefined {
-  return getDb().prepare(
+  return withHarnessCost(getDb().prepare(
     `SELECT COALESCE(SUM(turns), 0) AS runs,
                 COALESCE(SUM(requests), 0) AS requests,
                 COALESCE(SUM(tokens_in + tokens_out), 0) AS tokens,
                 COALESCE(SUM(tokens_in), 0) AS tokens_in,
                 COALESCE(SUM(tokens_out), 0) AS tokens_out,
                 COALESCE(SUM(cost_usd), 0) AS cost,
-                COALESCE(SUM(CASE WHEN engine = 'claude' THEN cost_usd ELSE 0 END), 0) AS claude_cost,
-                COALESCE(SUM(CASE WHEN engine = 'codex' THEN cost_usd ELSE 0 END), 0) AS codex_cost,
+                ${harnessCostColumns((id) => `engine = '${id}'`, "cost_usd")},
                 SUM(CASE WHEN cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced_rows,
                 COUNT(DISTINCT session_id) AS sessions
            FROM external_usage WHERE ${externalWindowSql(window)}`
-  ).get(window) as ExternalTotalsRow | undefined;
+  ).get(window) as Record<string, unknown> | undefined) as ExternalTotalsRow | undefined;
 }
 
 /** Runs, tokens and canonical cost per time bucket. */

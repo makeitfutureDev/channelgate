@@ -380,7 +380,7 @@ test("usageDashboard answers every harness and source scope exactly as recorded"
 test("usageDashboard over an empty ledger is all zeroes in the same shape", () => {
   const answer = usageDashboard({ range: "last7" }) as Loose;
   assert.deepEqual(answer.totals, {
-    runs: 0, tokens: 0, tokensIn: 0, tokensOut: 0, cost: 0, claudeCost: 0, codexCost: 0, unpricedRuns: 0, assumedRuns: 0, users: 0, channels: 0,
+    runs: 0, tokens: 0, tokensIn: 0, tokensOut: 0, cost: 0, harnessCost: { claude: 0, codex: 0, agy: 0 }, claudeCost: 0, codexCost: 0, unpricedRuns: 0, assumedRuns: 0, users: 0, channels: 0,
     gatewayRuns: 0, gatewayCost: 0, externalRuns: 0, externalRequests: 0, externalSessions: 0, externalCost: 0, models: 0,
   });
   assert.deepEqual([answer.models, answer.byUser, answer.byChannel], [[], [], []]);
