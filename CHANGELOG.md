@@ -73,6 +73,15 @@
   the start went: `[boot] ready in 9.4s (modules 2.1s, …, containers 2.0s, chat 1.3s)`. The sweep
   helpers live in the channel image, so the update rebuilds it; a container still running from
   the old image keeps the fixed 5-second wait until it is recreated.
+- Changed: an update of a candidate whose exact commit already passed CI on GitHub runs
+  `npm run check:static` and a boot smoke of the new version (a throwaway runtime root, a free
+  loopback port, no chat transport, a stub container CLI) instead of the full test and browser
+  suites. Any doubt about the CI (still running, failed, a job missing, rate limit, network error,
+  a non-GitHub remote) runs the full suites as before; the proof is asked without credentials.
+  Force the full suites with `npm run update -- --full-checks` or `"updateChecks": "full"` in
+  `settings.json`; `--quick-checks --trust-candidate` skips the proof with a loud warning. The
+  level and why are recorded as `checkLevel`/`checkLevelReason` in the update state, on
+  `/api/health` and in the update log (docs/OPERATIONS.md).
 
 - Automations: the settings page is reorganized around two plain questions. **Delivery** has
   three dropdowns side by side: where the result goes, whether the start is announced (the

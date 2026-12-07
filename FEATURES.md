@@ -1,5 +1,44 @@
 # ChannelGate — Features
 
+## Updates of a candidate whose CI passed skip the test suites and boot it instead (0.7.3, 2026-12-07)
+
+An update now has two check levels (`scripts/update-runner.mjs`). `full` is the verification set
+as before: `npm run check:static`, `npm test`, then the real-browser suite when the host can run
+it. `quick` runs `npm run check:static`, then a boot smoke, and no test suite: it saves most of
+the update's time on a candidate whose exact commit already passed the same suites in CI.
+Everything before the tests (preflight, snapshot, checkout, `npm ci`, `npm audit`) and after them
+(provisioning, channel image, restart, readiness, rollback) is unchanged; a failing static check or
+boot smoke rolls back before the running gateway is stopped.
+
+- **When quick is used** (`chooseCheckLevel`, decided after preflight, before anything changes):
+  only when the update remote is a GitHub repository and GitHub's public API, asked without any
+  credential (two GETs, ten seconds each: the commit's latest check runs and its combined status),
+  shows every check run completed with `success` (`skipped` only for a job other than `test`,
+  `browser` and `hygiene`), those three jobs present, and no failing or pending status. No check
+  runs, a run still going, a failure, cancellation or neutral result, a missing job, more runs than
+  one page, a rate limit, a network error or a non-GitHub remote run the full level and log why in
+  one line. A candidate whose CI has no `browser` job (anything before 0.7.3) is never proven.
+- **The boot smoke** (`bootSmoke`): the candidate's `src/start.js` starts in a throwaway folder
+  (its own home, runtime root, work-folder root and runtime directory; working directory without
+  `.env`; only `PATH`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TZ` inherited, so no chat token, admin
+  password or license key) on a free loopback port that is none of 4747–4749 and not the live
+  gateway's, and passes once `/api/health` answers with the candidate's revision (three minutes at
+  most). The process group is stopped and the folder removed either way. Its container CLI is a
+  stub reporting an empty runtime and refusing every container command, so the boot never touches
+  the live gateway's channel containers; the smoke proves the new code loads, migrates an empty
+  database, starts its boot services and serves.
+- **Operator control:** `npm run update -- --full-checks` always runs full; `--quick-checks` asks for
+  quick but still needs the proof; with `--trust-candidate` as well it runs quick without the proof
+  and logs a loud warning. The hand-edited setting `updateChecks` (`"auto"`, the default, or
+  `"full"`; anything else runs full) governs updates started from the dashboard or a chat.
+- **Recorded:** `checkLevel` and `checkLevelReason` in the update state and on `/api/health`
+  (`update`), a `→ Checks: <level> — <reason>` line in the update log, and a successful quick
+  update's result sentence ends with "Quick checks ran (static checks and a boot smoke instead of
+  the test suites): <proof>."
+
+Who may start an update and the update entitlement are unchanged. Engine-independent: no engine
+turn runs in any check. → TEST-PLAN: Updates of a candidate whose CI passed run the quick checks.
+
 ## The gateway starts faster and says where its start went (0.7.3, 2026-12-07)
 
 A restart with several busy channels took about 55 s from process start to Slack connected; most
