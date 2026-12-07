@@ -63,6 +63,7 @@ function chat(platform: string, label: string) {
 const lane = (busy = false) => ({
   work: () => ({ active: busy ? [{ author: "U_SOMEONE", kind: "turn" }] : [], clearing: false }),
   waiting: async () => ({ count: 0, authors: [] as string[] }),
+  isClearing: () => false, beginClear: () => true, endClear() {},
 }) as unknown as SessionLane;
 /** One typed command through the registry, as `intake` hands it over. */
 async function viaMessage(intake: CommandIntake, at: { channelId: string; slug: string; sessionKey: string }, text: string, { withAttachments = false } = {}) {

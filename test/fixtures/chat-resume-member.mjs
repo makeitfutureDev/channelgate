@@ -77,19 +77,47 @@ try {
     assert.ok(said.at(-1).includes(`session \`${sessionId}\``), `${platform}: an admin finds it in the daemon's history: ${said.at(-1)}`);
     assert.equal(await getSession(entry.slug, threadKey), sessionId);
 
-    // The race: the lane is idle at the first check and busy from the Nth.
-    for (const busyFrom of [2, 3]) {
-      const raceKey = `${threadKey}-race${busyFrom}`;
-      let checks = 0;
-      const lane = { work: () => ({ active: ++checks >= busyFrom ? [{ author: "U_SOMEONE", kind: "turn" }] : [], clearing: false }) };
-      const replies = [];
-      const raceId = `abcdef12-aaaa-4bbb-8ccc-12345678${platform === "msteams" ? "b" : "c"}${busyFrom}00`;
+    // The race: `/resume` holds the session's lane from its first check until the pin AND the
+    // session are both written, so a request arriving meanwhile cannot start between them.
+    const realLane = (key) => { let clearing = false; const log = [];
+      return { log, work: () => ({ active: [], clearing }), isClearing: () => clearing,
+        beginClear() { if (clearing) return false; clearing = true; log.push("hold"); return true; },
+        endClear() { clearing = false; log.push("release"); } }; };
+    {
+      const raceKey = `${threadKey}-adopt`;
+      const lane = realLane(raceKey);
+      const raceId = `abcdef12-aaaa-4bbb-8ccc-12345678${platform === "msteams" ? "b" : "c"}200`;
       writeFileSync(path.join(projectDir, `${raceId}.jsonl`), `${JSON.stringify({ type: "user", sessionId: raceId, cwd: workDir, message: { role: "user", content: "x" } })}\n`);
+      const heldAtWrite = [];
+      const context = { intake: "platform-ingest", channelId: conversationId, slug: entry.slug, sessionKey: raceKey, actor: ADMIN, isAdmin: true, meta: { ...entry, platform }, lane };
+      const replies = [];
+      // While the pin is being written (the first await inside the hold), another request asks
+      // for the lane: it is refused, so it cannot run between the pin and the session.
+      const probe = setImmediate(() => heldAtWrite.push(lane.isClearing() && !lane.beginClear()));
+      await COMMANDS.dispatch({ name: "resume", arg: raceId }, context, async (reply) => { replies.push(reply); });
+      clearImmediate(probe);
+      assert.equal(replies.length, 1, `${platform}: one answer`);
+      assert.ok(replies[0].text.includes(`session \`${raceId}\``), `${platform}: adopted: ${JSON.stringify(replies)}`);
+      assert.deepEqual(lane.log, ["hold", "release"], `${platform}: held for the whole write window, then released`);
+      assert.deepEqual(heldAtWrite, [true], `${platform}: a request arriving mid-write found the lane held`);
+      assert.equal(await getSession(entry.slug, raceKey), raceId);
+    }
+    // A lane that is already working, or already held, refuses before anything is written.
+    for (const busy of ["working", "held"]) {
+      const raceKey = `${threadKey}-busy-${busy}`;
+      const lane = realLane(raceKey);
+      if (busy === "held") lane.beginClear();
+      const work = lane.work;
+      if (busy === "working") lane.work = () => ({ ...work(), active: [{ author: "U_SOMEONE", kind: "turn" }] });
+      const raceId = `abcdef12-aaaa-4bbb-8ccc-12345678${platform === "msteams" ? "b" : "c"}${busy === "held" ? 3 : 4}00`;
+      writeFileSync(path.join(projectDir, `${raceId}.jsonl`), `${JSON.stringify({ type: "user", sessionId: raceId, cwd: workDir, message: { role: "user", content: "x" } })}\n`);
+      const replies = [];
       const context = { intake: "platform-ingest", channelId: conversationId, slug: entry.slug, sessionKey: raceKey, actor: ADMIN, isAdmin: true, meta: { ...entry, platform }, lane };
       await COMMANDS.dispatch({ name: "resume", arg: raceId }, context, async (reply) => { replies.push(reply); });
-      assert.deepEqual(replies, [{ kind: "resume-working" }], `${platform}: busy from check ${busyFrom}`);
-      assert.notEqual(await getSession(entry.slug, raceKey), raceId, `${platform}: the running request keeps its session`);
-      if (busyFrom === 2) assert.ok(!(await getThreadEngine(entry.slug, raceKey)), `${platform}: nothing was pinned either`);
+      assert.deepEqual(replies, [{ kind: "resume-working" }], `${platform}: ${busy} lane refused`);
+      assert.notEqual(await getSession(entry.slug, raceKey), raceId, `${platform}: the session is unchanged`);
+      assert.ok(!(await getThreadEngine(entry.slug, raceKey)), `${platform}: nothing was pinned either`);
+      assert.equal(lane.isClearing(), busy === "held", `${platform}: a lane this command did not take is not released by it`);
     }
   }
 } finally {

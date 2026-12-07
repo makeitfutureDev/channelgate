@@ -57,18 +57,29 @@ export function resumeDoor(context: Pick<CommandContext, "intake" | "actor" | "a
  * conversation → gateway default), so the printed command resumes with the harness that minted it.
  */
 export async function runResumeCommand(context: CommandContext, lane: SessionLane | null, arg: string, emit: CommandEmit): Promise<void> {
-  const { slug, sessionKey, meta, isAdmin, channelId, actor } = context;
+  const { slug, sessionKey, meta, isAdmin } = context;
   if (!arg) {
     // It applies the session's `/clean` flag, so a clean session's command names the clean workspace.
     await emit({ kind: "said", text: await resumeReplyForThread({ entry: { slug }, meta, isAdminAuthor: isAdmin }, sessionKey) });
     return;
   }
   // Repointing the session mid-run would leave the running turn writing to the session it was
-  // started on while the next message resumes a different one. Asked again right before each
-  // write below: Microsoft Teams and Google Chat answer `/resume` at once, past the session's
-  // queue, so a request can start while the session id is being looked up.
-  const working = () => Boolean(lane && lane.work().active.length > 0);
-  if (working()) { await emit({ kind: "resume-working" }); return; }
+  // started on while the next message resumes a different one. Microsoft Teams and Google Chat
+  // answer `/resume` at once, past the session's queue, so the lane is read and HELD with no await
+  // in between, and held until the pin and the session are both written: a request that arrives
+  // meanwhile is asked to send it again (the lane's clearing answer) instead of starting between the pin and the
+  // session (which would leave the thread pinned to a harness whose session it never got). A lane
+  // that cannot hold (Slack's) is serialized by its own queue.
+  if (lane && (lane.work().active.length > 0 || lane.isClearing() || !lane.beginClear())) { await emit({ kind: "resume-working" }); return; }
+  try {
+    await adoptSession(context, arg, emit);
+  } finally {
+    lane?.endClear();
+  }
+}
+
+async function adoptSession(context: CommandContext, arg: string, emit: CommandEmit): Promise<void> {
+  const { slug, sessionKey, meta, isAdmin, channelId, actor } = context;
   // A clean session was BUILT bare (no MCP schemas, no skills, no replay). Adopting a normally
   // provisioned session into it would resume a conversation that has tools this session is
   // defined not to have — the same boundary `/clean` rotates the session across.
@@ -93,7 +104,6 @@ export async function runResumeCommand(context: CommandContext, lane: SessionLan
   // (a harness the conversation does not approve) leaves the session as it was.
   try {
     const licensePool = (await getThreadEngine(slug, sessionKey)) === plan.engine ? await getThreadLicensePool(slug, sessionKey) : "";
-    if (working()) { await emit({ kind: "resume-working" }); return; }
     await changeRuntime({ scope: "thread", target: { channelId, slug, sessionKey, meta: effectiveMeta(meta) },
       changes: resolvedChanges({ selection: { engine: plan.engine, licensePool } }) }, resumeDoor(context));
   } catch (error) {
@@ -101,8 +111,6 @@ export async function runResumeCommand(context: CommandContext, lane: SessionLan
     await emit({ kind: "said", text: (error as Error).message });
     return;
   }
-  // Checked and written with no await in between: a request that started meanwhile keeps its session.
-  if (working()) { await emit({ kind: "resume-working" }); return; }
   await saveSession(slug, sessionKey, plan.sessionId, plan.engine, undefined, sessionRuntimeStamp(runtimeTarget, plan.engine));
   // A warm process still bound to the OLD session id goes, and so do the stopped-turn and context
   // remnants of the conversation being replaced.
