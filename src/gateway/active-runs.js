@@ -9,6 +9,7 @@
 // interrupted, so startup auto-re-runs it, resuming the same thread/session when possible and posting
 // the answer into the thread. The user asked for auto re-run, so that's the policy.
 import { beginDelegatedExecution, canResumeDelegated, delegatedKind, isDelegatedOrigin, reportDelegatedResult } from "./delegated-turn.ts";
+import { DELEGATED_SUDO_REFUSAL, isSudoThread } from "./delegated-sudo.ts";
 import { getDb, toJson, fromJson } from "../db/index.js";
 import { EventEmitter } from "node:events";
 import { logEvent } from "../util/logger.js";
@@ -653,6 +654,13 @@ export async function recoverRuns(stale, {
       stopRunningReaction = startRunningReaction(client, rec.channelId, rec.reactionThreadTs || rec.slackThreadTs || rec.threadKey);
       const delegated = delegatedKind(rec.origin);
       if (delegated) {
+        // The thread became a `/sudo` thread while the request waited across the restart: refused
+        // here, with nothing posted in that thread; the run core would refuse it as well.
+        if (!rec.voiceExecutionStarted && await isSudoThread(rec.slug, rec.threadKey).catch(() => true)) {
+          await reportDelegatedResult(client, rec, { failure: DELEGATED_SUDO_REFUSAL });
+          markTerminal();
+          return;
+        }
         const canRun = !rec.voiceExecutionStarted && await canResumeDelegated(client, rec);
         if (handle.aborted || handle.controller.signal.aborted) { markTerminal(); return; }
         if (forceStopping()) return;

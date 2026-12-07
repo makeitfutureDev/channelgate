@@ -464,8 +464,9 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
       precheck: (args) => webhookProblem(null, args),
       details: ({ sudo, description, prompt, failure_webhook }) => {
         const url = newFailureWebhook(null, failure_webhook);
-        const parts = [sudo === true ? `Create a SUDO schedule that runs directly on the gateway HOST with permission bypass: ${summarize(description || prompt)}.\nTask instructions:\n${String(prompt || "")}` : "",
-          url ? failureWebhookCard(url, description || prompt) : ""].filter(Boolean);
+        // The destination comes first: a long task text must never push it out of the card.
+        const parts = [url ? failureWebhookCard(url, description || prompt) : "",
+          sudo === true ? `Create a SUDO schedule that runs directly on the gateway HOST with permission bypass: ${summarize(description || prompt)}.\nTask instructions:\n${String(prompt || "")}` : ""].filter(Boolean);
         return parts.length ? parts.join("\n") : null;
       } }],
     ["update_schedule", { authz: (args) => sudoEdit(args) || args.sudo !== undefined ? "admin" : "any",
@@ -474,8 +475,8 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
       details: (args) => {
         const url = webhookUpdate(args);
         const current = scheduleOf(args.id);
-        const parts = [sudoEdit(args) ? `Update SUDO schedule ${summarize(args.id)}; future runs execute directly on the gateway HOST with permission bypass.\nTask instructions:\n${String(args.prompt ?? args.expected_prompt ?? "Read the complete task before approving.")}` : "",
-          url ? failureWebhookCard(url, args.description ?? (current?.description || current?.prompt)) : ""].filter(Boolean);
+        const parts = [url ? failureWebhookCard(url, args.description ?? (current?.description || current?.prompt)) : "",
+          sudoEdit(args) ? `Update SUDO schedule ${summarize(args.id)}; future runs execute directly on the gateway HOST with permission bypass.\nTask instructions:\n${String(args.prompt ?? args.expected_prompt ?? "Read the complete task before approving.")}` : ""].filter(Boolean);
         return parts.length ? parts.join("\n") : null;
       } }],
     // ── Channel settings: automatic for an admin (or the channel's managers), announced in the thread.
