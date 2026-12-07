@@ -27,7 +27,8 @@ export function harnessEntries(manifests) {
         if (!id || out.some(entry => entry.id === id))
             continue;
         const own = (manifests ?? []).find(item => item.id === id);
-        out.push({ id, label: String(own?.shippedLabel || own?.label || manifest.harnessLabel || id), beta: manifest.harnessBeta === true });
+        const licensed = (manifests ?? []).some(item => harnessOf(item) === id && item.licenseOnly !== true);
+        out.push({ id, label: String(own?.shippedLabel || own?.label || manifest.harnessLabel || id), beta: manifest.harnessBeta === true, licensed });
     }
     return out;
 }

@@ -181,13 +181,13 @@ test("Overview is a release page: usage of every chat system, live sessions, app
     label: tile.querySelector(".kpi-label").textContent, value: tile.querySelector(".kpi-value").textContent,
     link: tile.classList.contains("kpi-link"), role: tile.getAttribute("role"), tabindex: tile.getAttribute("tabindex"),
   })));
-  // One cost card per harness of the harness list; Antigravity has no priced run, so no dollar figure.
-  assert.deepEqual(kpis.map((k) => k.label), ["Token Est Cost", "Claude Cost", "Codex Cost", "Antigravity Cost", "Outside the gateway", "Runs", "Active users", "Active sessions", "Tokens"]);
-  assert.deepEqual(kpis.map((k) => k.link), [true, true, true, true, false, true, false, true, true], "Outside the gateway and Active users are read-only tiles");
-  assert.equal(kpis[3].value, "cost not reported");
+  // One cost card per harness of the harness list. This gateway has no Antigravity license and no
+  // Antigravity usage, so its template has no card (test/ui-admin-agy.test.ts covers the card).
+  assert.deepEqual(kpis.map((k) => k.label), ["Token Est Cost", "Claude Cost", "Codex Cost", "Outside the gateway", "Runs", "Active users", "Active sessions", "Tokens"]);
+  assert.deepEqual(kpis.map((k) => k.link), [true, true, true, false, true, false, true, true], "Outside the gateway and Active users are read-only tiles");
   assert.ok(kpis.filter((k) => k.link).every((k) => k.role === "button" && k.tabindex === "0"));
-  assert.equal(kpis[5].value, Number(answer.totals.runs).toLocaleString());
-  assert.equal(kpis[7].value, "0");
+  assert.equal(kpis[4].value, Number(answer.totals.runs).toLocaleString());
+  assert.equal(kpis[6].value, "0");
   assert.equal(await page.textContent('[data-live-active="sub"]'), "none running now");
   assert.equal(await page.locator(".kpi-value.cost").count(), 4);
 

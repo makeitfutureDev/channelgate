@@ -650,8 +650,9 @@
   manifests instead of two hand-written names. Settings → Agent has a default model and effort
   row per harness (Antigravity's marked Beta); Antigravity is never offered as the gateway
   default, and the reason is shown beside the picker. The Overview's harness filter offers
-  "Antigravity (Beta)", and each harness has a cost card. A harness with no priced run (such as
-  Antigravity) shows "cost not reported" with its token count instead of $0. **Behaviour change:**
+  "Antigravity (Beta)", and each harness has a cost card (none for a harness with no license and
+  no usage). A harness whose runs carry no cost (such as Antigravity) shows "cost not reported"
+  with its token count instead of $0. **Behaviour change:**
   the Overview's harness filter (`GET /api/dashboard?harness=`) and the skill-usage engine filter
   now count a harness's licenses under it, the same rule as the cost split. Before, only runs on
   the harness's own id were counted.
@@ -659,8 +660,8 @@
   notice plainly (also in a conversation's own license form). The notice never blocks saving. Its
   row reads Signed in (since when) or Not signed in, and the `npm run agy-login -- <id>` command
   sits in a code block with a Copy command button. There is no browser sign-in. The API-key
-  header option reads "Gemini API key (x-goog-api-key)". A provider address that receives the key
-  as a bearer token must use https (http only for localhost) before the form sends it. The API
+  header option reads "Gemini API key (x-goog-api-key)". A provider address must be https, as the
+  admin API already requires, and the form says so before it sends the key. The API
   reference lists `agy` as a harness value, resolved to the conversation's Antigravity license.
 - The Subscriptions answer adds `harnesses` (each harness's name and short name), and the pages
   head their groups with them. The dashboard answer adds `totals.harnessTokens`,

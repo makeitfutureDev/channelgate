@@ -126,16 +126,22 @@ export const activeSub = (count) => (count ? "running now — view" : "none runn
 const COST_BASIS = { reported: "provider-reported", estimated: "Standard API estimate", none: "" };
 export const COST_NOT_REPORTED = "cost not reported";
 // One cost card per harness in the answer's harnessCost, named from the harness list. A harness
-// none of whose runs carries a cost reads "cost not reported", with its tokens, never $0. An older
-// answer without harnessCost still has its two fixed fields.
+// that used tokens in the window but none of whose runs carries a cost reads "cost not reported",
+// with its tokens, never $0; a harness that did not run reads its $0 like any other. A harness with
+// no license that can run (only its template is listed) and nothing in the window has no card. An
+// older answer without harnessCost still has its two fixed fields.
 function harnessCostKpis(t, harnesses) {
     const costs = t.harnessCost ?? { claude: num(t.claudeCost), codex: num(t.codexCost) };
-    return Object.entries(costs).map(([id, cost]) => {
-        const priced = t.harnessPricedRuns ? num(t.harnessPricedRuns[id]) > 0 : true;
+    return Object.entries(costs).flatMap(([id, cost]) => {
+        const used = t.harnessTokens ? num(t.harnessTokens[id]) > 0 : false;
+        const entry = harnesses.find(item => item.id === id);
+        if (entry?.licensed === false && !used && !num(cost))
+            return [];
+        const priced = !(used && t.harnessPricedRuns && num(t.harnessPricedRuns[id]) === 0);
         const tokens = t.harnessTokens ? `${compact(t.harnessTokens[id])} tokens` : "";
         const sub = [priced ? COST_BASIS[t.harnessCostBasis?.[id] ?? ""] ?? "" : "", tokens].filter(Boolean).join(" · ");
-        const label = harnesses.find(entry => entry.id === id)?.label || id;
-        return { label: `${label} Cost`, value: priced ? usd(cost) : COST_NOT_REPORTED, cost: priced, sub, view: "audit" };
+        const label = entry?.label || id;
+        return [{ label: `${label} Cost`, value: priced ? usd(cost) : COST_NOT_REPORTED, cost: priced, sub, view: "audit" }];
     });
 }
 export function kpis(answer, activeCount, harnesses = []) {

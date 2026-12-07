@@ -16,8 +16,10 @@ one, signed in only from the server terminal.
   harness. A harness that declares another utility model key gets a row of its own.
 - **Overview.** The harness filter lists every harness ("Antigravity (Beta)"). There is a cost
   card per harness in `totals.harnessCost`, with the cost basis (provider-reported, Standard API
-  estimate) and the harness's tokens under it. A harness with no priced run reads "cost not
-  reported" instead of a dollar figure (`totals.harnessPricedRuns`). The harness scope (and the
+  estimate) and the harness's tokens under it. A harness that used tokens without a priced run
+  reads "cost not reported" instead of a dollar figure (`totals.harnessPricedRuns`); one that did
+  not run reads $0. A harness with only its template (no license) and nothing in the window has
+  no card. The harness scope (and the
   skill-usage engine filter) counts a harness's own id and its licenses, the same rule as
   `harnessCost`.
 - **Subscriptions** (admin and Activity) head each harness group with the names the answer's
@@ -31,8 +33,8 @@ one, signed in only from the server terminal.
     `npm run agy-login -- <id>` command in a code block with a Copy command button. There is no
     browser Sign in button.
   - The `x-goog-api-key` scheme reads "Gemini API key (x-goog-api-key)".
-  - A server address that receives the key as a bearer token must be https, unless it is
-    localhost, 127.0.0.1 or [::1]. Otherwise the form refuses before sending anything.
+  - A provider server address must be https, the admin API's own rule (localhost included).
+    Otherwise the form refuses before sending the key.
   - The Antigravity template group offers "Add an Antigravity license", with no on/off switch.
 - **API reference.** `harness: "agy"` is listed as a harness value. It resolves to the
   conversation's usable Antigravity license, or is refused with 400 and the remedy.

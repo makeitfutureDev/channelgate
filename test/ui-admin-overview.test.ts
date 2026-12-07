@@ -11,6 +11,7 @@ import {
   MODEL_OTHER, MODEL_OTHER_KEY, MODEL_PALETTE, modelBars, modelColorMap, RANGES, readActiveRuns, readApprovals, readDashboard, SOURCES,
   stackKeys, stackValue, usd,
 } from "../ui/admin-pages/dashboard/model.ts";
+import * as engineNames from "../ui/views/engine-names.ts";
 
 const source = (name: string) => readFileSync(new URL(`../ui/admin-pages/${name}`, import.meta.url), "utf8");
 
@@ -74,6 +75,17 @@ test("Overview exposes the harness selector and sends its scope to the dashboard
   const answer = readDashboard({ start: "2026-11-06T00:00:00Z", end: "2026-12-06T00:00:00Z", totals: { cost: 30, claudeCost: 20, codexCost: 10, runs: 6 } });
   const labels = kpis(answer, 0, [{ id: "claude", label: "Claude", beta: false }, { id: "codex", label: "Codex", beta: false }]).map((kpi) => kpi.label);
   for (const label of ["Token Est Cost", "Claude Cost", "Codex Cost"]) assert.ok(labels.includes(label), label);
+  // A harness that did not run in the window reads its $0 with its basis, never "cost not reported";
+  // one that used tokens without a priced run does; a template-only harness with nothing has no card.
+  const zero = readDashboard({ start: "2026-12-06T00:00:00Z", end: "2026-12-06T12:00:00Z", totals: { cost: 1,
+    harnessCost: { claude: 1, codex: 0, agy: 0 }, harnessTokens: { claude: 2000, codex: 0, agy: 0 },
+    harnessPricedRuns: { claude: 1, codex: 0, agy: 0 }, harnessCostBasis: { claude: "reported", codex: "estimated", agy: "none" } } });
+  const harnesses = [{ id: "claude", label: "Claude", beta: false, licensed: true }, { id: "codex", label: "Codex", beta: false, licensed: true }, { id: "agy", label: "Antigravity", beta: true, licensed: false }];
+  const harnessTiles = (answerIn: typeof zero) => kpis(answerIn, 0, harnesses).filter((tile) => / Cost$/.test(tile.label) && tile.label !== "Token Est Cost").map((tile) => [tile.label, tile.value, tile.sub]);
+  assert.deepEqual(harnessTiles(zero), [["Claude Cost", "$1.00", "provider-reported · 2k tokens"], ["Codex Cost", "$0.0000", "Standard API estimate · 0 tokens"]]);
+  const unpriced = readDashboard({ ...zero, totals: { ...zero.totals, harnessTokens: { claude: 2000, codex: 0, agy: 3300 } } });
+  assert.deepEqual(harnessTiles(unpriced).at(-1), ["Antigravity Cost", "cost not reported", "3.3k tokens"]);
+  assert.deepEqual(engineNames.harnessEntries([{ id: "agy", harness: "agy", licenseOnly: true }, { id: "claude", harness: "claude" }]).map((entry) => [entry.id, entry.licensed]), [["agy", false], ["claude", true]]);
   // A run counts under its harness by its own id or, for a license, by its manifest's harness.
   const runs = [{ engine: "claude" }, { engine: "codex" }, { engine: "codex-lic-1234abcd" }, { engineName: "Codex" }];
   const manifests = [{ id: "codex-lic-1234abcd", harness: "codex" }];

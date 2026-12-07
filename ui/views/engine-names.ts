@@ -37,8 +37,9 @@ export function readEngineManifests(value: unknown): EngineManifest[] {
   }));
 }
 
-/** One harness as a filter lists it: its id, its short name, and whether it is in Beta. */
-export interface HarnessEntry { id: string; label: string; beta: boolean }
+/** One harness as a filter lists it: its id, its short name, whether it is in Beta, and whether any
+ * license of it can run (false when only its template is listed). */
+export interface HarnessEntry { id: string; label: string; beta: boolean; licensed?: boolean }
 
 // The harnesses the manifests name, in their order: each read by its own license's shipped label
 // ("Claude", "Codex", "Antigravity"), the harness label when its own id is not listed.
@@ -48,7 +49,8 @@ export function harnessEntries(manifests: readonly EngineManifest[] | null | und
     const id = harnessOf(manifest);
     if (!id || out.some(entry => entry.id === id)) continue;
     const own = (manifests ?? []).find(item => item.id === id);
-    out.push({ id, label: String(own?.shippedLabel || own?.label || manifest.harnessLabel || id), beta: manifest.harnessBeta === true });
+    const licensed = (manifests ?? []).some(item => harnessOf(item) === id && item.licenseOnly !== true);
+    out.push({ id, label: String(own?.shippedLabel || own?.label || manifest.harnessLabel || id), beta: manifest.harnessBeta === true, licensed });
   }
   return out;
 }

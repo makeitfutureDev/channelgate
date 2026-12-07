@@ -21,9 +21,11 @@ CG_BROWSER_MODULE=<playwright>/index.mjs node scripts/run-browser-tests.ts test/
 - [x] `test/ui-admin-agy.test.ts`: the manifest names three harnesses, Antigravity Beta, with no
   gateway-default option and its reason. The template group's "Add an Antigravity license". Only
   `agy-login` is offered, its notice is present and no other kind has one. The Gemini key label,
-  the bearer https rule and the signed-in text are checked. The Overview filter offers
-  "Antigravity (Beta)", and an Antigravity license run gives the card "cost not reported · 3.3k
-  tokens" and counts under `harness=agy`. In the browser: Settings → Agent (three harness rows,
+  the https endpoint rule (the same expression as the admin API's) and the signed-in text are
+  checked. The Overview filter offers "Antigravity (Beta)", and an Antigravity license run gives
+  the card "cost not reported · 3.3k tokens" and counts under `harness=agy`;
+  `test/ui-admin-overview.test.ts` keeps a harness that did not run at its $0 with its basis and
+  leaves out the card of a template-only harness with nothing in the window. In the browser: Settings → Agent (three harness rows,
   two Beta badges, the refusal beside the picker, no Antigravity option before or after a license
   is added); Licenses (add from the template, notice shown, no type selector, the save succeeds,
   the row shows Not signed in, the command and Copy command, and no Sign in button); and a
