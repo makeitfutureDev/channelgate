@@ -481,3 +481,20 @@ test("the Slack Access control evicts the listed members on save, audits the cou
   assert.equal(locked.dropped, 0);
   assert.equal(locked.actorNamed, true);
 });
+
+test("a settings-layer refusal of an access save keeps the page's manager words in a shared channel, and a direct message's own words", async () => {
+  const { accessSaveRefusal } = await import("../src/slack/settings-modal/access.ts");
+  const { ACCESS_MANAGER_REFUSAL } = await import("../src/gateway/settings/access.ts");
+  const { authorityRefusal, OLDER_DM_ADMIN_REFUSAL } = await import("../src/gateway/settings/authority.ts");
+  const shared = { type: "channel", isDM: false };
+  const olderDm = { type: "im", isDM: true, dmUserId: "UOWNER" };
+  const refused = (key, needs, meta) => ({ code: "authority", key, needs, text: authorityRefusal(needs, meta) });
+  // Skill model swap is owner-or-manager-strict: in a channel the manager sentence, as before.
+  assert.equal(accessSaveRefusal(refused("posture.skillSwap", "owner-or-manager-strict", shared)), ACCESS_MANAGER_REFUSAL);
+  assert.equal(accessSaveRefusal(refused("access.manageAccess", "manager", shared)), ACCESS_MANAGER_REFUSAL);
+  // In an older direct message the layer's own words about its owner.
+  assert.equal(accessSaveRefusal(refused("posture.skillSwap", "owner-or-manager-strict", olderDm)), OLDER_DM_ADMIN_REFUSAL);
+  assert.equal(accessSaveRefusal(refused("posture.mode", "admin", shared)), "Only administrators can enable Admin mode.");
+  assert.equal(accessSaveRefusal(refused("posture.network", "admin", shared)), authorityRefusal("admin"));
+  assert.equal(accessSaveRefusal({ code: "invalid", text: "That value was not accepted." }), "That value was not accepted.");
+});
