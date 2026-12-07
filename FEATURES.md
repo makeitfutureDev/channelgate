@@ -784,7 +784,21 @@ console, the `schedules` tool (`create` / `update`)) and for the scheduler that 
   host; a DM that cannot be opened falls back the same way. The webhook URL is write-only: the
   board, the admin schedule list and `schedules` `list` show only its host, and saving without a
   new URL keeps the saved one. Setting a failure webhook through `schedules` `update` needs the owner
-  or an admin. The three-failures-in-a-row DM to the owner is unchanged (off when failures post
+  or an admin. Since 0.7.3 a webhook URL the agent asks for is a person's decision: a `schedules`
+  `create` or `update` whose `failure_webhook` is a URL the automation does not already hold posts a
+  durable approval card that an authorized member with write access clicks (the tier of a new
+  public `channel_hosts` destination; an admin author's own turn posts it too), and the whole call
+  is saved and applied on the click, nothing before. The card names the automation, the webhook's
+  scheme, host and path, and says when a query string or sign-in details exist without showing
+  them. The same URL again, an empty value, switching delivery away (or back to the saved URL) and
+  every other schedule change ask nothing; the Automations page and the admin console save a
+  webhook directly, as a person's own action. A request the saved call would refuse (someone
+  else's automation, a private address, a reminder) is refused in words with no card; an SSH
+  session cannot post one. Residual, accepted: after approval the agent can still rename the
+  automation and cause failures, so each failure can carry up to 300 characters of the
+  automation's name to the approved host; a different URL always asks again. Webhooks saved before
+  0.7.3 keep working (nothing records who set them); the boards show each one's host for review.
+  The three-failures-in-a-row DM to the owner is unchanged (off when failures post
   nowhere).
 - **Owner**: an organization admin can change who owns an automation (page dropdown, admin PUT
   `owner`, the `schedules` tool (`create` / `update`) `owner`). The automation then runs as that

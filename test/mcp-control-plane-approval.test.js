@@ -814,7 +814,7 @@ test("every registered gateway tool is consciously classified as gated or open (
   // unclassified tool fails here until it is added to exactly one of these lists.
   const GATED = new Set([
     "propose_thread_forks",
-    "schedules", // ordinary schedules return null; sudo creation and sudo edits keep an admin card; list, runs and delete are automatic
+    "schedules", // ordinary schedules return null; sudo creation and sudo edits keep an admin card; a new failure webhook a write-access card; list, runs and delete are automatic
     "channel_hosts", // a public SSH host: a write-access member's card; a private one: an admin's; removing one narrows
 
     "channel_connections", // available and list read; add and remove are the channel's managers', automatic

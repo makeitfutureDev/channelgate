@@ -966,6 +966,46 @@ CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-browser-tests.ts test/
   dashboard release, make T fail twice. Pass: the sidebar's Automations shows a red number within a
   minute; acknowledging on the board hides it at once.
 
+## A failure webhook the agent sets waits on a person's approval (0.7.3, 2026-12-07)
+
+Security fix (0.7.3 security review): the daemon posts an automation's failures to its webhook
+from outside the conversation's egress proxy, so the agent's `schedules` tool saves a webhook URL
+the automation does not already hold only after a durable approval card that an authorized member
+with write access clicks (the tier of a new public `channel_hosts` destination).
+
+Regression: `test/automation-webhook-approval.test.ts` (the real gate, saved call and executor, as
+Claude and as Codex: create with a webhook → card, nothing saved; an outsider's click refused; a
+member's click saves it once; an update with a new URL → card, the whole call waits; the same URL,
+an empty value, switching away and back, other changes and delete → no card; someone else's
+automation, a private address, a reminder and a missing id → refused in words, no card; a card
+the daemon denies saves nothing; an admin author's turn posts the card too; a sudo task with a
+webhook keeps the admin's card and states both; `list` shows the host only),
+`test/mcp-control-plane-approval.test.js`, `test/schedule-sudo.test.js`,
+`test/automation-notify.test.js`. Control-plane security-coverage area.
+
+Fixtures: the private test channel with the bot, Network OFF, Worker mode; an organization admin
+A, an approved member M; a request-bin style public HTTPS endpoint E1 and a second one E2 whose
+URL carries a query string (`?token=…`).
+
+- [ ] Live, Claude, Slack (not yet executed): as M ask "create a daily 9:00 task that runs `exit 1`
+  and reports failed; send its failures to <E1>". Pass: an approval card names the task, shows
+  E1's scheme, host and path, and says failures are sent from outside the network switch; the
+  agent says a card will ask; Automations shows no new task. A (or M) clicks Approve. Pass: the
+  task exists with *Post the failure* = To a webhook and E1's host; Run now; E1 receives one JSON
+  POST with `event: "automation.failed"`.
+- [ ] Live, Claude, Slack (not yet executed): as M ask "send failures of that task to <E2>". Pass:
+  a new card shows E2's host and path and "with a query string, not shown" and never the token;
+  until it is approved Automations still shows E1's host. Deny it. Pass: nothing changes.
+- [ ] Live, Claude, Slack (not yet executed): as M ask "create a reminder every hour to stretch"
+  and "post that task's failures in this thread instead". Pass: no card for either.
+- [ ] Live, Claude, Slack (not yet executed): as A in the Automations page set a webhook on a task.
+  Pass: saved directly, no card.
+- [ ] Live, Codex, Slack (not yet executed): the four cases above with the channel on Codex. Same
+  pass rules.
+- [ ] Live, Teams and Google Chat (not yet executed; legs on pause with those test spaces): the
+  first two cases in a test space. Pass: the card is the shared approval card (buttons on Teams,
+  private links on Google Chat over Pub/Sub) with the same text, and saves only on approval.
+
 ## Automation delivery, failure notices and owner (0.7.3, 2026-12-07)
 
 Regression: `test/automation-notify.test.js` (ping resolution, legacy mapping, validator, failure
