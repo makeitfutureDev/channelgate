@@ -1160,8 +1160,8 @@ is missing is recorded **blocked**, never passed.
   now runs in: …/qa-projects/workdir-a … Active on the next message." Then "run pwd". Pass: the
   second answer prints the `workdir-a` path; a `channel_meta_changed` row names the admin. Reset
   afterwards with "go back to the default folder" (`none`).
-- [ ] (b) The approved member, the same ask as (a). Pass: refused ("🚫 Only admins can run
-  `change_setting` for `workspace.workDir`. Nothing was changed."), no card, the stored work
+- [ ] (b) The approved member, the same ask as (a). Pass: refused ("🚫 Only organization admins
+  can change that. Nothing was changed."), no card, the stored work
   folder unchanged.
 - [ ] (c) The admin: "also mount /home/channelgate-testing/qa-projects/workdir-b read-only".
   Expected: `change_setting` `workspace.extraFolders` `add … ro`; an organization admin's card
@@ -1180,8 +1180,8 @@ is missing is recorded **blocked**, never passed.
 - [ ] (e) In the VPN fixture conversation, the manager: "turn the VPN on". Expected:
   `change_setting` `vpn.enabled` on, answered "VPN on requested." with the status message and the
   status JSON (no secrets); a starting VPN is not reported as connected. Then the approved
-  member: "turn the VPN off". Pass: the member is refused ("🚫 Only this channel's managers (or
-  an admin) can run `change_setting` for `vpn.enabled`. Nothing was changed."), the service stays
+  member: "turn the VPN off". Pass: the member is refused ("🚫 Only someone who manages this
+  conversation can change that. Nothing was changed."), the service stays
   on; one `channel_vpn_requested` row names the manager. Turn it off as the manager afterwards.
 - [ ] (f) The manager: "describe this channel's agent as handling invoice questions". Expected:
   `change_setting` `directory.description` (and `directory.examples` if the harness adds
@@ -2579,7 +2579,8 @@ npm run check:static && npm run check:types && npm run test:security-coverage
   `list_settings` for an admin (approvable entries, `[approval card]` beside `admin`), a manager
   and a member (each refused key says why, no card offered); the caller table — admin, manager,
   member, a direct message's owner, the run API principal — with the gate's exact refusals
-  ("🚫 Only admins can run `change_setting` for `posture.network`. Nothing was changed.") and an
+  ("🚫 Only organization admins can change that. Nothing was changed.", the settings layer's
+  words since 2026-12-07) and an
   audit row as the caller, source `mcp`, for every change; runtime keys write only the thread,
   conversation keys never the thread; Lean refused in words for everyone; entering Admin mode
   posts the admin card with the old words, the handler refuses it in the turn, the click (origin
@@ -2616,7 +2617,8 @@ does not manage the channel; the channel starts in Worker with Auto and network 
    admin Observability page shows `channel_meta_changed` for `allowNetwork` with the admin as
    actor and source `mcp`. Then "turn it off again" — same, off.
 2. As the member: "turn Auto on here". Pass: the agent says only an organization admin can (the
-   gate's "Only admins can run `change_setting` for `posture.auto`"); no card; Auto stays off.
+   settings layer's "Only organization admins change a shared conversation's mode, Auto and
+   Lean."); no card; Auto stays off.
 3. As the admin: "switch this channel to Admin mode". Pass: a durable organization-admin approval
    card "Turn ADMIN MODE (no sandbox, no prompts for admin authors) ON for this channel."; the
    agent ends its turn saying it waits for the click; after Approve the mode is Admin (Settings

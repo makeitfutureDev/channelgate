@@ -893,3 +893,28 @@ test("door parity: change_setting refuses whom the settings layer refuses, in th
     assert.equal(await folded(turn(olderDm, fx.PEOPLE.owner), key, "on"), "🚫 Only an organization admin can change that in this older direct message. Nothing was changed.", key);
   }
 });
+
+test("door parity: a gate refusal in a run the tool door shuts, or for a value already held, is still the layer's words", async () => {
+  const { DELEGATED_REFUSAL } = await load("../src/gateway/settings/authority.ts");
+  const place = await conversation();
+  const before = JSON.stringify(await metaOf(place.slug));
+  const approvals: Loose[] = [];
+  // A run no person is watching: the tool door's own sentence, before any authority is judged.
+  const UNATTENDED = "🚫 Settings can be changed only from a turn a person started and is watching, not from scheduled or background work. Nothing was changed.";
+  for (const origin of ["schedule", "background_agent"]) {
+    for (const [key, value] of [["posture.mode", "worker"], ["posture.network", "on"], ["posture.skillSwap", "on"]]) {
+      assert.equal(await folded(place.as(fx.PEOPLE.member, { origin }), key, value, { approvals }), UNATTENDED, `${origin}: ${key}`);
+    }
+  }
+  // A request asked through a voice call or a direct message (a delegated origin): the layer's door refusal.
+  for (const origin of ["voice_call", "dm_request"]) {
+    assert.equal(await folded(place.as(fx.PEOPLE.member, { origin }), "posture.mode", "read", { approvals }), `🚫 ${DELEGATED_REFUSAL} Nothing was changed.`, origin);
+  }
+  // A value the conversation already has is no change for the layer: the words of the rule the gate stands for.
+  const meta = await metaOf(place.slug);
+  assert.equal(Boolean(meta.allowNetwork), false);
+  assert.equal(await folded(place.as(fx.PEOPLE.member), "posture.network", "off", { approvals }), LAYER_ADMINS);
+  assert.equal(await folded(place.as(fx.PEOPLE.member), "posture.skillSwap", meta.skillSwap === false ? "off" : "on", { approvals }), LAYER_MANAGERS);
+  assert.equal(JSON.stringify(await metaOf(place.slug)), before, "nothing changed");
+  assert.equal(approvals.length, 0, "no card");
+});

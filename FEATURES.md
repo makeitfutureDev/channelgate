@@ -3149,9 +3149,10 @@ is the list its requester can use. No tool was renamed, merged or removed.
     them outside a direct message would remove something that works. They are `everyone`.
 - **Listing is not authorization.** Only the `tools/list` answer is filtered. Every tool stays
   registered, and a call by name runs the same capability check, gate and handler as before:
-  "🚫 Only admins can run `restart_gateway`. Nothing was changed.", "🚫 Only this channel's
-  managers (or an admin) can run `change_setting` for `posture.skillSwap`. Nothing was changed.", "Only admins can
-  browse the host filesystem." No handler and
+  "🚫 Only admins can run `restart_gateway`. Nothing was changed.", "🚫 Only someone who
+  manages this conversation can change that. Nothing was changed." (`change_setting` for
+  `posture.skillSwap`, in the settings layer's words since 2026-12-07), "Only admins can browse the
+  host filesystem." No handler and
   no gate entry was changed, and nothing reads an audience to decide a call. A saved approval is
   still applied through its tool when the requester is no longer offered it (the handler's own
   refusal answers a requester demoted before the click).
