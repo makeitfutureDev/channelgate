@@ -326,7 +326,10 @@ test("a call is checked against its type's own fields, in words, before anything
   assert.match(await call("owner", "add_credential", { type: "password", name: "x" }), /`add_credential` has no type `password`\. Its types: `api_token`, `skill_token`, `ssh_key`, `public_link`, `secret`\. Nothing was changed\./);
   assert.match(await call("owner", "add_credential", { type: "api_token", public_key: ED25519 }), /`add_credential` with type `api_token`: `name`: .*; `public_key` is not an argument of this type\. It takes `name`\. Nothing was changed\./);
   assert.match(await call("owner", "add_credential", { type: "ssh_key", name: "x" }), /`name` is not an argument of this type[\s\S]*It takes `public_key`, `label`/);
-  assert.match(await call("owner", "remove_credential", { type: "api_token", id: "12" }), /`remove_credential` with type `api_token`: `id`: /);
+  assert.match(await call("owner", "remove_credential", { type: "api_token", id: "twelve" }), /`remove_credential` with type `api_token`: `id`: a token's id is its number from list_credentials\. It takes `id`\. Nothing was changed\./);
+  assert.match(await call("owner", "remove_credential", { type: "skill_token", id: "1.5" }), /`remove_credential` with type `skill_token`: `id`: a token's id is its number/);
+  // The number sent as text (the published schema allows text for `id`) is the number: it reaches the handler.
+  assert.match(await call("owner", "remove_credential", { type: "api_token", id: "999999" }), /No such token in this conversation/);
   assert.match(await call("owner", "remove_credential", { type: "ssh_key", id: 12 }), /`remove_credential` with type `ssh_key`: `id`: /);
   assert.match(await call("owner", "list_credentials", { name: "x" }), /`list_credentials` takes only `type`/);
   assert.match(await call("owner", "list_credentials", { type: "api_token", scope: "all" }), /`scope` is not an argument of this type/);

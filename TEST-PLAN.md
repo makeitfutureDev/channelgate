@@ -4020,7 +4020,10 @@ node documentation/scripts/check-functionality.mjs
   and the agent are refused in words or find nothing. A minted value is in exactly one answer (the
   one that made it) and never in a list, `list_credentials` without a type included; a key body is
   never said back. A field of another type, a missing field or a wrong `id` kind is refused in
-  words and nothing is created. The nine older names stand for the right tool and type, and an
+  words and nothing is created. A token's number sent as text (`"999999"`) reaches the handler as
+  that number, while `"twelve"` and `"1.5"` are refused with "a token's id is its number from
+  list_credentials" (QA qa073, AU-08 on Claude Code; `test/api-tokens.test.js` revokes a token by
+  its number as text and checks that the refused call revoked nothing). The nine older names stand for the right tool and type, and an
   old call cannot choose another type. Gate equivalence: none of the nine had a frozen gate
   decision, and for these three types the gate admits anyone with no card, in any kind of
   conversation. The progress line
