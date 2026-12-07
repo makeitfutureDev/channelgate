@@ -580,16 +580,18 @@
   as agy's `mcp_config.json`, with the run capability moved into a 0600 secret-bridge bundle and
   SSE-only servers dropped with the reason. It also holds the hooks file, the author's personal
   skill grants, and a project folder's private and channel rules as an `always_on` rule
-  (`projectChannelRules()` in `folders.js`). The HOME is swept with the turn, and the runner gets
-  it as `runtime.runHome`. The image launcher `containers/bin/cg-agy` (image helper
+  (`projectChannelRules()` in `folders.js`). The HOME is swept with the turn (one a dead daemon
+  left behind is swept by the channel's next Antigravity attempt after six hours), and the runner
+  gets it as `runtime.runHome`. The image launcher `containers/bin/cg-agy` (image helper
   `agy-launcher`) starts the CLI in that home. It links the channel HOME's entries in, never its
   `.gemini`, and keeps the conversation store shared, so a conversation resumes from a later run.
   Before every Antigravity spawn, and in the memory reviewer,
   `src/gateway/agy-workspace-guard.ts` checks the work folder and its parents up to the
-  repository root for `.agents`/`.agent`/`_agents`/`_agent` hooks, MCP and plugin files, the
-  Codeium files and `.gemini/config.json`. It refuses the turn unless an organization admin
-  approved that exact content for the channel, on an admin-only durable card (kind
-  `agy_workspace_config`); a changed file asks again.
+  repository root for `.agents`/`.agent`/`_agents`/`_agent` hooks, MCP and plugin files and
+  `.gemini/config.json`, and for the Codeium files up to `/`. It refuses the turn unless an
+  organization admin approved that exact content for the channel, on an admin-only durable card
+  (kind `agy_workspace_config`); a changed file asks again. A link inside a guarded directory, or
+  a dangling link that could point at something inside the container, can never be approved.
 - Contributors: the Activity Subscriptions browser test that left Make default busy under load
   was the test's own route handling, not the page: removing a Playwright route (`page.unroute`)
   while the page's next request is paused by the interception can leave that request unsent in

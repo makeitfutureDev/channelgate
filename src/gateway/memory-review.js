@@ -335,7 +335,7 @@ export async function runMemoryReview({
   } finally {
     try { lease.release(); } catch { /* the review is over either way */ }
     try { releaseLive(); } catch { /* bookkeeping only */ }
-    if (runHome) try { runHome.sweep(); } catch { /* the stale-file sweep is the backstop */ }
+    if (runHome) try { runHome.sweep(); } catch { /* the channel's next Antigravity attempt sweeps a stale home */ }
     else if (mcpConfigFile) try { removeSharedPath(target.artifactDir, mcpConfigFile); } catch { /* the stale-file sweep is the backstop */ }
     await artifacts?.cleanup().catch(() => {});
   }

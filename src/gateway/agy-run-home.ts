@@ -22,13 +22,20 @@
 // mid-turn — a file a turn writes into this home changes nothing for the running process, and
 // the home is gone before the next one starts.
 //
+// A home left behind by a daemon that died mid-turn holds the run's signed capability bundle and
+// the author's personal skill copies in a directory every later turn of that lane can read. The
+// container backend's stale-file sweep (runtimes/container/stale-run-files.js) does not know run
+// homes, so the next Antigravity attempt in the channel removes every home under agy/ that no live
+// attempt of this daemon holds and that is older than that sweep's own age limit.
+//
 // The artifact dir is writable from inside the container as the daemon's own uid, so every
 // directory below it is opened as a real directory and every file is written through
 // shared-files.ts (exclusive temporary file, then rename): a link planted anywhere on the way is
 // refused, never followed.
 import path from "node:path";
-import { readdirSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { MCP_STARTUP_TIMEOUT_SECONDS } from "../engines/mcp-timeouts.js";
+import { STALE_RUN_FILE_MS } from "../runtimes/container/stale-run-files.js";
 import { PERPLEXITY_MCP_NAME } from "./perplexity-research-contract.js";
 import { copyTreeIntoShared, ensureSharedDir, makeSharedTempDir, openSharedDir, removeSharedPath, sharedRelative, writeSharedFile } from "./shared-files.ts";
 
@@ -247,13 +254,53 @@ function copyPersonalSkills(base: string, source: string, dest: string): string[
   }
 }
 
+// The homes this daemon's live attempts hold (absolute paths), never swept as stale.
+const liveHomes = new Set<string>();
+
+/**
+ * Remove the run homes under `artifactDir`/agy that no live attempt of this daemon holds and that
+ * are older than `maxAgeMs` (a daemon that died mid-turn left them). Never follows a link, never
+ * throws; returns how many it removed.
+ */
+export function sweepStaleAgyRunHomes(artifactDir: string, { now = Date.now(), maxAgeMs = STALE_RUN_FILE_MS }: { now?: number; maxAgeMs?: number } = {}): number {
+  let removed = 0;
+  let holder;
+  try {
+    holder = openSharedDir(artifactDir, AGY_RUN_HOMES_DIR);
+  } catch {
+    return 0;
+  }
+  try {
+    for (const entry of readdirSync(holder.path, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !entry.name.startsWith("home-")) continue;
+      const home = path.join(artifactDir, AGY_RUN_HOMES_DIR, entry.name);
+      if (liveHomes.has(home)) continue;
+      try {
+        if (lstatSync(`${holder.path}/${entry.name}`).mtimeMs >= now - maxAgeMs) continue;
+        removeSharedPath(artifactDir, home);
+        removed += 1;
+      } catch { /* raced with its own sweep */ }
+    }
+  } catch { /* a sweep must not fail the attempt */ } finally {
+    holder.close();
+  }
+  return removed;
+}
+
+/** A home the caller removed itself (removeSharedPath) is no longer live: a no-op for any other path. */
+export function releaseAgyRunHome(home: string): void {
+  liveHomes.delete(home);
+}
+
 /** Write one attempt's private home. The caller sweeps it when the turn settles (`sweep`). */
 export function createAgyRunHome(input: AgyRunHomeInput): AgyRunHome {
   const base = input.artifactDir;
   if (!base) throw new Error("an Antigravity run needs the channel's artifact dir for its private home");
+  sweepStaleAgyRunHomes(base);
   const made = makeSharedTempDir(base, AGY_RUN_HOMES_DIR, "home-");
   made.dir.close();
   const home = path.join(base, AGY_RUN_HOMES_DIR, made.name);
+  liveHomes.add(home);
   const at = (relative: string) => path.join(home, relative);
   const write = (relative: string, body: string | Uint8Array) => writeSharedFile(base, at(relative), body, { mode: 0o600, dirMode: 0o700 });
   try {
@@ -287,9 +334,12 @@ export function createAgyRunHome(input: AgyRunHomeInput): AgyRunHome {
       rulesOverflow: rules?.overflow || "",
       warnings: rules?.warnings || [],
       writeCredentialFile,
-      sweep: () => removeSharedPath(base, home),
+      sweep: () => {
+        try { removeSharedPath(base, home); } finally { liveHomes.delete(home); }
+      },
     };
   } catch (error) {
+    liveHomes.delete(home);
     try { removeSharedPath(base, home); } catch { /* the original failure is the one to report */ }
     throw error;
   }

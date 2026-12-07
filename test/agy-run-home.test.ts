@@ -3,7 +3,7 @@
 // 0600 secret bundle, and the refusals that keep a planted link from steering any of it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ensureTestEnv, tempDir } from "./helpers.js";
 
@@ -14,6 +14,7 @@ const { MCP_TRANSPORTS, createAdapterRegistry } = await import("../src/engines/c
 const { mcpTransportOf } = await import("../src/engines/registry.js");
 const { IMAGE_HELPERS } = await import("../src/runtimes/container/image-paths.js");
 const { buildAttemptContext } = await import("../src/gateway/attempt-context.ts");
+const { removeSharedPath } = await import("../src/gateway/shared-files.ts");
 
 const BRIDGE = { command: "node", args: ["/opt/channelgate/mcp/secret-env-bridge.js"] };
 const CAP = "cap-signed-token-value";
@@ -183,6 +184,50 @@ test("a planted link is never followed: the homes dir, a skills source outside t
   assert.throws(() => home.createAgyRunHome({ artifactDir: "", mcpConfigJson: "{}" }), /artifact dir/);
   assert.ok(lstatSync(run.home).isDirectory());
   run.sweep();
+});
+
+test("two concurrent attempts of one channel get distinct homes, each swept on its own", () => {
+  const artifactDir = tempDir("cg-agy-home-");
+  const one = home.createAgyRunHome({ artifactDir, mcpConfigJson: planJson(), secretBridge: BRIDGE });
+  const two = home.createAgyRunHome({ artifactDir, mcpConfigJson: planJson(), secretBridge: BRIDGE });
+  assert.notEqual(one.home, two.home);
+  assert.notEqual(one.configFile, two.configFile);
+  one.sweep();
+  assert.ok(!existsSync(one.home));
+  assert.ok(existsSync(two.configFile), "the other attempt's home is untouched");
+  two.sweep();
+  assert.deepEqual(readdirSync(path.join(artifactDir, home.AGY_RUN_HOMES_DIR)), []);
+});
+
+test("a home a dead daemon left behind is swept by the next attempt; a live or recent one never is", () => {
+  const artifactDir = tempDir("cg-agy-home-");
+  const live = home.createAgyRunHome({ artifactDir, mcpConfigJson: planJson(), secretBridge: BRIDGE });
+  const homes = path.join(artifactDir, home.AGY_RUN_HOMES_DIR);
+  // A previous daemon's home: not live here, and old.
+  const stale = path.join(homes, "home-stale1");
+  mkdirSync(path.join(stale, ".channelgate-run"), { recursive: true });
+  writeFileSync(path.join(stale, ".channelgate-run", "mcp-secrets.json"), "{}");
+  const recent = path.join(homes, "home-recent");
+  mkdirSync(recent);
+  // A link named like a home is never followed or removed as one.
+  const outside = tempDir("cg-agy-outside-");
+  writeFileSync(path.join(outside, "keep"), "x");
+  symlinkSync(outside, path.join(homes, "home-link"));
+  const old = new Date(Date.now() - 7 * 60 * 60 * 1000);
+  for (const dir of [stale, live.home]) utimesSync(dir, old, old);
+  const next = home.createAgyRunHome({ artifactDir, mcpConfigJson: planJson(), secretBridge: BRIDGE });
+  assert.ok(!existsSync(stale), "the dead daemon's home is gone");
+  assert.ok(existsSync(live.configFile), "a live attempt's home stays, however old");
+  assert.ok(existsSync(recent), "a recent home stays");
+  assert.ok(existsSync(path.join(outside, "keep")), "nothing removed through a link");
+  // A home its caller removed itself is no longer live, and an old one goes with the next sweep.
+  removeSharedPath(artifactDir, live.home);
+  home.releaseAgyRunHome(live.home);
+  mkdirSync(live.home);
+  utimesSync(live.home, old, old);
+  assert.equal(home.sweepStaleAgyRunHomes(artifactDir), 1);
+  assert.equal(home.sweepStaleAgyRunHomes(tempDir("cg-agy-none-")), 0, "no homes dir, nothing to do");
+  next.sweep();
 });
 
 test("home-file is a declared MCP transport; an unknown one fails the adapter closed", () => {

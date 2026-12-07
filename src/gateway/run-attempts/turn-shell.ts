@@ -19,7 +19,7 @@ import { releaseRemoteMcps } from "../../mcp/remote-mcp-registry.js";
 import { logEvent } from "../../util/logger.js";
 import { plainFailureText } from "../../util/process-outcome.js";
 import { createSecretRedactor, redactSecretFields, redactSecretValues } from "../../util/redact.js";
-import { createAgyRunHome } from "../agy-run-home.ts";
+import { createAgyRunHome, releaseAgyRunHome } from "../agy-run-home.ts";
 import { forgetAgyGuard, guardAgyWorkspace, rememberAgyGuard } from "../agy-workspace-guard.ts";
 import { approvalPostureFor } from "../approval-posture.ts";
 import { writeComposioExecGrant } from "../composio-exec-grant.js";
@@ -201,7 +201,7 @@ function ownMcp(ctx: RunContext, request: TurnShellRequest, state: AttemptLoopSt
 }
 
 /** The token-bearing files this turn writes under its artifact dir, every one swept at the end. */
-function mcpFiles(ctx: RunContext, request: TurnShellRequest) {
+function mcpFiles(ctx: RunContext, request: TurnShellRequest, notes: { reportRejectedMcps: TurnIo["reportRejectedMcps"]; announceAnswerNote: (note: string) => void }) {
   const { target, cwd, entry, origin, engine, untrustedPrincipal, composioUserEndpoint, composioEndpoint, meta, clean, grantArtifacts, isolatedRuntime } = ctx;
   const { channelId, authorId, threadKey } = request;
   // Tokens must never ride on argv — `ps` can read a process's args for its whole life (minutes,
@@ -230,10 +230,12 @@ function mcpFiles(ctx: RunContext, request: TurnShellRequest) {
   // only after the work folder passed the Antigravity configuration check
   // (gateway/agy-workspace-guard.ts: configuration nobody approved refuses the turn before
   // spawn) — and the path materialized is the home, which attempt-context.ts hands the runner.
+  // A server agy cannot open (an SSE-only one) is dropped from the home's config and announced like
+  // any other dropped connection.
   const mcpConfigFiles: string[] = [];
   const materializeMcpConfig = async (forEngine: string, json: string) => {
     const transport = mcpTransportOf(forEngine);
-    if (transport === "home-file") return materializeRunHome(json);
+    if (transport === "home-file") return materializeRunHome(forEngine, json);
     if (transport !== "file") return "";
     const root = runArtifactRoot(target);
     const file = path.join(root, `cg-mcp-${randomUUID()}.json`);
@@ -242,7 +244,7 @@ function mcpFiles(ctx: RunContext, request: TurnShellRequest) {
     mcpConfigFiles.push(file);
     return file;
   };
-  const materializeRunHome = async (json: string) => {
+  const materializeRunHome = async (forEngine: string, json: string) => {
     const snapshot = await guardAgyWorkspace({ cwd, slug: entry.slug, channelId, authorId, threadKey, meta: meta as Record<string, unknown> });
     const helperCommand = (target as { runtime?: { helperCommand?: (t: unknown, name: string) => { command: string; args?: string[] } } } | null)?.runtime?.helperCommand;
     const run = createAgyRunHome({
@@ -256,6 +258,8 @@ function mcpFiles(ctx: RunContext, request: TurnShellRequest) {
     // The whole home is swept with the config files (removeSharedPath removes a tree).
     mcpConfigFiles.push(run.home);
     rememberAgyGuard(run.home, cwd, snapshot);
+    const dropNote = await notes.reportRejectedMcps(run.rejected, forEngine);
+    if (dropNote) notes.announceAnswerNote(dropNote);
     return run.home;
   };
   // SDK-mode Composio: one grant file per turn for container scripts (src/mcp/composio-exec.js),
@@ -362,7 +366,7 @@ export function openTurn(ctx: RunContext, request: TurnShellRequest): ShellTurn 
   const answer = answerStream(request.onDelta, ctx.outputSecrets);
   const { scopedOnEvent, announceAnswerNote } = eventStream(ctx, request, state, answer.reset);
   const { relayJtis, reportRejectedMcps, noticeConnections, mintOwnMcp } = ownMcp(ctx, request, state);
-  const { mcpConfigFiles, materializeMcpConfig, composioScriptPrefix } = mcpFiles(ctx, request);
+  const { mcpConfigFiles, materializeMcpConfig, composioScriptPrefix } = mcpFiles(ctx, request, { reportRejectedMcps, announceAnswerNote });
   const { sessionResolved, assertScheduledSudoAuthority, attemptTurnFacts, providerFailureSummary, healedPrompt } = turnFacts(ctx, request, state, { onDelta: answer.onDelta, onEvent: scopedOnEvent });
   // Who may answer instead of this license, and what the thread pinned (run-attempts/candidates.ts,
   // the plan in run-attempts/failover.ts).
@@ -416,11 +420,13 @@ export async function closeTurn(turn: ShellTurn): Promise<void> {
   settleProductLicenseAdmission(ctx, { engineStarted: state.engineStarted });
   state.releaseRunSlot?.();
   // Best-effort: the config file only matters at spawn time. A leftover from a daemon crash
-  // sits 0600 under the (read-denied) gateway root until the next boot sweeps it. A turn that
-  // failed over wrote two — the primary engine's and the fallback's — so sweep every one.
+  // sits 0600 under the (read-denied) gateway root until the next boot sweeps it (an Antigravity
+  // run home: until the channel's next Antigravity attempt sweeps it, gateway/agy-run-home.ts). A
+  // turn that failed over wrote two — the primary engine's and the fallback's — so sweep every one.
   for (const file of shell.mcpConfigFiles) {
     forgetAgyGuard(file); // an Antigravity run home's guard snapshot; a no-op for a config file
-    try { removeSharedPath(runArtifactRoot(target), file); } catch { /* the stale-file sweep is the backstop */ }
+    releaseAgyRunHome(file); // likewise: the home is no longer a live attempt's
+    try { removeSharedPath(runArtifactRoot(target), file); } catch { /* the stale-file sweeps are the backstop */ }
   }
   for (const jti of io.relayJtis) releaseRemoteMcps(jti);
   await grantArtifacts.cleanup().catch(() => {});
