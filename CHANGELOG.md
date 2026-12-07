@@ -52,8 +52,10 @@
 - Fixed: what a scheduled task posts besides its answer now lands in the task's own thread (its
   "Running" post, the day's thread or the configured thread), next to the answer: tables, charts
   and file snippets on Slack, and shared files (file controls on Microsoft Teams and Google Chat)
-  on every chat system. They used to appear at the top level of the conversation. A task
-  delivered straight to the conversation still posts them there.
+  on every chat system. They used to appear at the top level of the conversation. The same holds
+  after someone answers the task's question form and for background agents the task starts. A
+  task delivered straight to the conversation still posts them there. A background agent's shared
+  file on Microsoft Teams and Google Chat now opens in the thread that launched it.
 
 - Automations: the strip of recent runs now labels its two rows: *Run* is how the run went, and
   *Delivery* (*Sent* on the cards) is whether its result was posted. An automation's detail also

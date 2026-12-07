@@ -35,29 +35,35 @@ export interface ChatRepliesContext {
   threadKey?: string;
   origin?: string;
   questionThreadKey?: string;
+  admissionThreadKey?: string;
   progressReport?: boolean;
   text: (value: string) => ToolResult;
 }
 
 // The thread a posting tool (a table, chart, snippet or shared file) targets, as a key the chat
-// system's connector resolves natively. Normally the run's session key: a person's thread, or a
-// background agent's `<thread>::agent-<id>` that the connector maps to the launching thread.
+// system's connector resolves natively. Normally the thread of the run's session key: a person's
+// thread, or the launching thread of a background agent's `<thread>::agent-<id>` (the suffix is
+// dropped, so every chat system's connector sees the thread itself).
 // A scheduled run's per-fire key is synthetic (`sched-<id>-<ts>`) and names no thread, yet the run
 // HAS one: the "Running" announcement, the daily thread or the delivery thread its result goes to.
 // The scheduler signs that thread into the run's capability (`questionThreadKey`), checked at mint
-// and at verify as a thread of the run's OWN conversation by its adapter (`questionFormThread`), so
-// the posts land beside the run's answer instead of at the conversation's top level. It is checked
-// again here, and anything else (a run delivered straight to the conversation, a key the adapter
-// does not own) keeps the session key, which the connector posts top-level. Only a schedule
-// borrows it, a loop tick's real thread still wins, and no tool argument can choose the thread.
-export function postThreadKey(ctx: Pick<ChatRepliesContext, "channelId" | "threadKey" | "origin" | "questionThreadKey">, adapter: Pick<AdapterLike, "questionFormThread"> | null | undefined): string {
+// and at verify as a thread of the run's OWN conversation by its adapter (`questionFormThread`);
+// the continuation of a scheduled run's question form carries the form's thread in the same claim.
+// A background agent launched from a scheduled run keeps the launching run's signed admission
+// thread (`admissionThreadKey`, the scheduler's delivery thread). Each is checked again here, so
+// the posts land beside the run's answer instead of at the conversation's top level. Anything
+// else (a run delivered straight to the conversation, a key the adapter does not own) keeps the
+// session key, which the connector posts top-level. A real thread of the session key always wins
+// (a loop tick, a person's turn), and no tool argument can choose the thread.
+export function postThreadKey(ctx: Pick<ChatRepliesContext, "channelId" | "threadKey" | "origin" | "questionThreadKey" | "admissionThreadKey">, adapter: Pick<AdapterLike, "questionFormThread"> | null | undefined): string {
   const key = String(ctx.threadKey || "");
   const own = (value: string) => {
     try { return typeof adapter?.questionFormThread === "function" && adapter.questionFormThread(value, ctx.channelId) === true; } catch { return false; }
   };
-  if (ctx.origin !== "schedule" || own(key.split("::")[0])) return key;
-  const signed = typeof ctx.questionThreadKey === "string" ? ctx.questionThreadKey : "";
-  return signed && signed.length <= 512 && own(signed) ? signed : key;
+  const base = key.split("::")[0];
+  if (base && own(base)) return base;
+  const signed = (value: unknown) => (typeof value === "string" && value && value.length <= 512 && own(value) ? value : "");
+  return signed(ctx.questionThreadKey) || (ctx.origin === "background_agent" ? signed(ctx.admissionThreadKey) : "") || key;
 }
 
 export function register(server: ServerLike, ctx: ChatRepliesContext): void {
@@ -72,8 +78,9 @@ export function register(server: ServerLike, ctx: ChatRepliesContext): void {
 // (composedReplies, composeReply). Today that is Slack, where the connector's methods are the
 // bot-token code of src/slack/ (tables.js, charts.js, upload.js, reply-blocks.js). Each posts as the
 // app into THIS conversation, the signed run's, never an argument, and the thread postThreadKey
-// names: a background agent's `<ts>::agent-<id>` reaches the launching thread, a scheduled run its
-// signed delivery thread, and a run without one the conversation's top level.
+// names: a background agent's `<ts>::agent-<id>` reaches the launching thread, a scheduled run (its
+// question continuation and its background agents included) its signed delivery thread, and a run
+// without one the conversation's top level.
 //
 // `adapter` and `connector` are for tests (a chat system with the capability that ships none).
 export function registerRichReplies(
