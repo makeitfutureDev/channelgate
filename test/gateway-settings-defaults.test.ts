@@ -180,7 +180,7 @@ test("every declared default is what its getter reads on empty settings with no 
     const defaulted = FIELDS.filter((field) => !field.family && Object.hasOwn(field, "default"));
     assert.ok(defaulted.length > 50);
     // A key the listing omits is read where it is used.
-    const readers: Record<string, () => unknown> = { ...settings.GATEWAY_SETTING_READERS, bindHost: getBindHost };
+    const readers: Record<string, () => unknown> = { ...settings.GATEWAY_SETTING_READERS, bindHost: getBindHost, updateChecks: settings.getUpdateChecks };
     for (const field of defaulted) {
       assert.ok(Object.hasOwn(readers, field.name), `${field.name} declares a default but has no reader`);
       assert.deepStrictEqual(readers[field.name](), field.default, `${field.name} on empty settings`);

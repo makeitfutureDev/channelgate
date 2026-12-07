@@ -99,9 +99,11 @@ async function main() {
     case "quiet": {
       // A process of the turn's group that outlives the CLI unless the group is swept (an MCP
       // server that ignores SIGINT, say). Its stdio is not the CLI's, so it never holds the pipes.
+      // The stop handlers go in before the child's pid is recorded: a test signals as soon as it
+      // reads that file, and a signal ahead of the handlers would end this process with no result.
+      waitForStop();
       const child = spawn(process.execPath, ["-e", "process.on('SIGINT',()=>{});process.on('SIGTERM',()=>{});setInterval(()=>{},1000)"], { stdio: "ignore" });
       record("child.pid", String(child.pid));
-      waitForStop();
       init();
       if (scenario === "hang") step({ step_index: 1, state: "ACTIVE", step_type: "agent_response", text_delta: "partial" });
       return;
