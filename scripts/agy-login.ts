@@ -67,11 +67,24 @@ export function unitRuntimeRoot(text: string): string {
   return found;
 }
 
+/** The `User=` a unit runs as ("" when it sets none: a system unit then runs as root). */
+export function unitUser(text: string): string {
+  let found = "";
+  for (const line of String(text).split("\n")) {
+    const match = /^\s*User\s*=\s*(\S*)\s*$/.exec(line);
+    if (match) found = match[1];
+  }
+  return found;
+}
+
+/** A system-wide unit (under /etc/systemd): it belongs to the account its `User=` names. */
+const isSystemUnit = (file: string) => file.startsWith("/etc/systemd/");
+
 export interface RuntimeRootChoice {
   root: string;
   /** "environment": the caller's environment or the checkout's .env; "unit": a service unit; "default": ~/.channelgate. */
   source: "environment" | "unit" | "default";
-  /** The unit file that set it (source "unit"), or the unit whose different value was not used. */
+  /** The unit file that set it (source "unit"), the caller's unit that sets none (source "default"), or the unit whose different value was not used. */
   unit: string;
   /** A unit's CHANNELGATE_DIR that differs from the root in use ("" when none does). */
   unitRoot: string;
@@ -79,10 +92,13 @@ export interface RuntimeRootChoice {
 
 /**
  * Load the checkout's .env into `env` (a variable already set wins, as process.loadEnvFile does),
- * then, when neither names a runtime root, take the first gateway unit's CHANNELGATE_DIR.
+ * then, when neither names a runtime root, take the CHANNELGATE_DIR of the caller's own gateway
+ * unit: the first unit file that exists and belongs to the caller (a user unit, or a system unit
+ * whose `User=` is the caller, or any system unit when the caller is root). That unit decides even
+ * when it sets no CHANNELGATE_DIR: it then runs on the default root.
  */
-export function prepareRuntimeRoot({ env = process.env, checkout = path.dirname(path.dirname(fileURLToPath(import.meta.url))), units = serviceUnitPaths(), read = (file: string) => readFileSync(file, "utf8") }: {
-  env?: NodeJS.ProcessEnv; checkout?: string; units?: string[]; read?: (file: string) => string;
+export function prepareRuntimeRoot({ env = process.env, checkout = path.dirname(path.dirname(fileURLToPath(import.meta.url))), units = serviceUnitPaths(), read = (file: string) => readFileSync(file, "utf8"), user = os.userInfo().username }: {
+  env?: NodeJS.ProcessEnv; checkout?: string; units?: string[]; read?: (file: string) => string; user?: string;
 } = {}): RuntimeRootChoice {
   try {
     for (const [name, value] of Object.entries(parseEnv(read(path.join(checkout, ".env"))))) if (env[name] === undefined) env[name] = value;
@@ -91,8 +107,10 @@ export function prepareRuntimeRoot({ env = process.env, checkout = path.dirname(
   for (const file of units) {
     let text = "";
     try { text = read(file); } catch { continue; }
-    const dir = unitRuntimeRoot(text);
-    if (dir) { unit = file; unitRoot = dir; break; }
+    if (isSystemUnit(file) && user !== "root" && unitUser(text) !== user) continue;
+    unit = file;
+    unitRoot = unitRuntimeRoot(text);
+    break;
   }
   const own = readRootEnv("CHANNELGATE_DIR", env);
   if (!own && unitRoot) {
@@ -100,13 +118,14 @@ export function prepareRuntimeRoot({ env = process.env, checkout = path.dirname(
     return { root: path.resolve(unitRoot), source: "unit", unit, unitRoot: "" };
   }
   const root = own ? path.resolve(own) : path.join(os.homedir(), ".channelgate");
-  return { root, source: own ? "environment" : "default", unit, unitRoot: unitRoot && path.resolve(unitRoot) !== root ? path.resolve(unitRoot) : "" };
+  return { root, source: own ? "environment" : "default", unit: unitRoot || !own ? unit : "", unitRoot: unitRoot && path.resolve(unitRoot) !== root ? path.resolve(unitRoot) : "" };
 }
 
 /** The first line of output: which runtime root, and where it came from. */
 export function runtimeRootLine(choice: RuntimeRootChoice): string {
   const from = choice.source === "unit" ? `CHANNELGATE_DIR from the service unit ${choice.unit}`
     : choice.source === "environment" ? "CHANNELGATE_DIR from this environment or the checkout's .env"
+    : choice.unit ? `the default: no CHANNELGATE_DIR is set, and the service unit ${choice.unit} sets none`
     : "the default: no CHANNELGATE_DIR is set and no gateway service unit sets one";
   const differs = choice.unitRoot ? ` Note: the service unit ${choice.unit} sets CHANNELGATE_DIR=${choice.unitRoot}; unset CHANNELGATE_DIR here to sign that gateway's license in.` : "";
   return `Runtime root: ${choice.root} (${from}).${differs}`;

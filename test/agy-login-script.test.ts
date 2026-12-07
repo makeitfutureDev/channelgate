@@ -249,6 +249,36 @@ test("the checkout's .env is loaded without overriding the environment, and a un
   assert.match(script.runtimeRootLine(none), /^Runtime root: .*\.channelgate \(the default: no CHANNELGATE_DIR is set and no gateway service unit sets one\)\.$/);
 });
 
+test("the caller's own unit decides even without CHANNELGATE_DIR; a system unit counts only for its own User=", () => {
+  const files: Record<string, string> = {
+    "/home/op/.config/systemd/user/channelgate.service": "[Service]\nExecStart=/usr/bin/node src/start.js\n",
+    "/etc/systemd/system/channelgate.service": "[Service]\nUser=channelgate\nEnvironment=CHANNELGATE_DIR=/home/channelgate\n",
+  };
+  const read = (file: string) => { if (!(file in files)) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" }); return files[file]; };
+  const units = script.serviceUnitPaths("/home/op");
+  assert.equal(script.unitUser(files["/etc/systemd/system/channelgate.service"]), "channelgate");
+  assert.equal(script.unitUser("[Service]\n"), "");
+
+  // A per-user gateway on the default root: the system install of another account is not used.
+  const env: Loose = {};
+  const own = script.prepareRuntimeRoot({ env, checkout: "/nowhere", units, read, user: "op" });
+  assert.equal(own.source, "default");
+  assert.equal(own.unit, "/home/op/.config/systemd/user/channelgate.service");
+  assert.equal(env.CHANNELGATE_DIR, undefined);
+  assert.match(script.runtimeRootLine(own), /^Runtime root: .*\.channelgate \(the default: no CHANNELGATE_DIR is set, and the service unit \/home\/op\/\.config\/systemd\/user\/channelgate\.service sets none\)\.$/);
+
+  // No user unit: another account's system unit is still not used; the service's own account (or root) uses it.
+  delete files["/home/op/.config/systemd/user/channelgate.service"];
+  const other = script.prepareRuntimeRoot({ env: {}, checkout: "/nowhere", units, read, user: "op" });
+  assert.deepEqual([other.source, other.unit], ["default", ""]);
+  for (const user of ["channelgate", "root"]) {
+    const env2: Loose = {};
+    const sys = script.prepareRuntimeRoot({ env: env2, checkout: "/nowhere", units: script.serviceUnitPaths("/home/channelgate"), read, user });
+    assert.deepEqual(sys, { root: "/home/channelgate", source: "unit", unit: "/etc/systemd/system/channelgate.service", unitRoot: "" }, user);
+    assert.equal(env2.CHANNELGATE_DIR, "/home/channelgate");
+  }
+});
+
 test("the runtime root is the first line the command prints", async () => {
   leaveToken();
   try {
