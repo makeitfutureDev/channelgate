@@ -7,8 +7,9 @@ import { cronValid } from "../../util/cron.js";
 import { costHistoryStart } from "../../ee/cost-history.js";
 import { listScheduleRuns, getScheduleRun, scheduleRunSummary, visibleScheduleRun } from "../../gateway/schedule-runs.js";
 import { buildSchedulePatch } from "../../config/schedule-patch.js";
-import { automationBoard, automationRuns, updateAutomation, runAutomationNow, acknowledgeAutomation, deleteAutomation, consoleChannel, setAutomationRoi, ADMIN_CONSOLE_ACCESS, automationPreferences, saveAutomationPreferences } from "../../gateway/automations-view.js";
+import { automationAttention, automationBoard, automationRuns, updateAutomation, runAutomationNow, acknowledgeAutomation, deleteAutomation, consoleChannel, setAutomationRoi, ADMIN_CONSOLE_ACCESS, automationPreferences, saveAutomationPreferences } from "../../gateway/automations-view.js";
 import { roiOverview, setSkillRoi, setDefaultRate } from "../../gateway/roi-view.js";
+import { clearAttentionCounts } from "../../gateway/automation-attention.ts";
 import { adminSession } from "../auth.js";
 import { webhookHost } from "../../gateway/automation-notify.ts";
 
@@ -74,10 +75,18 @@ export function createSchedulesRouter({ slack } = {}) {
       res.json(await automationBoard(ADMIN_CONSOLE_ACCESS, consoleUser(req), { days: Number(req.query.days) || 7, adminConsole: true, teamId: slack?.snapshot?.().teamId || "" }));
     } catch (e) { next(e); }
   });
+  // The sidebar's red badge: how many automations need attention (cached a minute per admin).
+  router.get("/automation-board/attention", async (req, res, next) => {
+    try { res.json({ attention: await automationAttention(ADMIN_CONSOLE_ACCESS, consoleUser(req), { adminConsole: true }) }); }
+    catch (e) { next(e); }
+  });
   const boardAction = (fn) => async (req, res, next) => {
     try {
       const entry = await consoleChannel(String(req.params.channelId));
-      res.json(await fn(entry, String(req.params.scheduleId).slice(0, 64), req));
+      const result = await fn(entry, String(req.params.scheduleId).slice(0, 64), req);
+      // An edit, a run, an acknowledgement or a deletion: the badge follows at once.
+      if (req.method !== "GET") clearAttentionCounts();
+      res.json(result);
     } catch (e) {
       if (e.userFacing || [400, 403, 404, 409, 429, 503].includes(e.status)) return res.status(e.status || 400).json({ error: e.userFacing ? e.message : e.status === 404 ? "That automation no longer exists." : "Not allowed." });
       next(e);

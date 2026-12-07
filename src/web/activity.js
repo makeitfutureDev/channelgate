@@ -37,7 +37,8 @@ import { applyUserSettingsChange, userSettingsSnapshot, UserSettingsError } from
 import { registerActivityConnectionRoutes } from "./activity-connections.js";
 import { CALL_WORKLET_PATH, CALL_WORKLET_SOURCE } from "./call-overlay.js";
 import { callManager as defaultCallManager } from "../gateway/voice/calls.js";
-import { automationChannels, checkedConversation, channelAutomations, automationRuns, deleteAutomation, automationBoard, updateAutomation, runAutomationNow, acknowledgeAutomation, setAutomationRoi, automationPreferences, automationPreferencesPatch, saveAutomationPreferences } from "../gateway/automations-view.js";
+import { clearAttentionCounts } from "../gateway/automation-attention.ts";
+import { automationAttention, automationChannels, checkedConversation, channelAutomations, automationRuns, deleteAutomation, automationBoard, updateAutomation, runAutomationNow, acknowledgeAutomation, setAutomationRoi, automationPreferences, automationPreferencesPatch, saveAutomationPreferences } from "../gateway/automations-view.js";
 import { roiOverview, setSkillRoi, setDefaultRate } from "../gateway/roi-view.js";
 import { PERSONAL_SKILLS_ID, channelSkillsView, personalSkillsView, saveSkillSelection, skillChannels } from "../gateway/skills-view.js";
 import { listCallHistory, readCallHistory } from "../gateway/voice/history.js";
@@ -56,7 +57,7 @@ import { platformOfConversation } from '../platforms/ids.js';
 import { postDirectMessage } from '../platforms/notify.js';
 import { DEFAULT_PLATFORM, capabilitiesFor, isPlatformId, platformLabel } from '../platforms/registry.js';
 import { accountPlatform, personIdentities } from '../gateway/person-identities.ts';
-import { accountBinding, activityCallPath, bindingPlatform, callTarget as parseCallTarget, validActivityNext } from './activity-launch.ts';
+import { accountBinding, activityAutomationPath, activityCallPath, bindingPlatform, callTarget as parseCallTarget, validActivityNext } from './activity-launch.ts';
 import { gatewayIndexesThreads, platformActivityThread, platformActivitySnapshot } from './activity-platforms.js';
 import { activityThreadSettings } from './activity-thread-settings.ts';
 import { listPlatformThreadsForUser, isPlatformThreadParticipant, platformThreadUrl, platformThreadIsLive } from '../gateway/platform-threads.js';
@@ -103,11 +104,11 @@ function prune(now) {
   sessions.prune(now);
 }
 
-// A launch may carry ONE in-app destination, opened after the exchange: today the dashboard with
-// the voice-call overlay bound to a conversation (and optionally its thread) of any chat system
-// (activity-launch.ts). Anything else is refused at mint time, so a grant can never redirect
-// outside the session's own path.
-export { activityCallPath };
+// A launch may carry ONE in-app destination, opened after the exchange: the dashboard with the
+// voice-call overlay bound to a conversation (and optionally its thread) of any chat system, or one
+// automation's tab on the Automations page (activity-launch.ts). Anything else is refused at mint
+// time, so a grant can never redirect outside the session's own path.
+export { activityAutomationPath, activityCallPath };
 
 // The Slack web client's own thread route, which opens the thread pane in the browser without
 // the workspace permalink's launch page. Every id is shape-checked; anything else yields null.
@@ -961,6 +962,16 @@ export function createActivityRouter({
       return res.json(board);
     } catch (error) { return unavailable(res, error.status || 503); }
   });
+  // The menu's red badge: how many automations need this viewer's attention (the board's own
+  // count, cached a minute). Registered before /api/automations/:channelId, which would take it.
+  router.get("/:id/api/automations/attention", async (req, res) => {
+    try {
+      const { session, client } = await context(req);
+      const attention = await automationAttention(await homeAccess(session, client), session.ownerId);
+      await context(req);
+      return res.json({ attention });
+    } catch (error) { return unavailable(res, error.status || 503); }
+  });
   // The ROI page: automations, API sources and skills in the same scope as the board.
   router.get("/:id/api/automations/roi", async (req, res) => {
     try {
@@ -1035,7 +1046,9 @@ export function createActivityRouter({
         const access = await homeAccess(session, client);
         const opened = await checkedConversation(access, session.ownerId, req.params.channelId);
         await context(req);
-        return res.json(await handler(opened.access, opened.userId, opened.entry, String(req.params.scheduleId).slice(0, 64), req));
+        const result = await handler(opened.access, opened.userId, opened.entry, String(req.params.scheduleId).slice(0, 64), req);
+        clearAttentionCounts(); // the menu's badge follows the change at once
+        return res.json(result);
       } catch (error) {
         if (error.userFacing) return res.status(error.status || 400).json({ error: error.message });
         return unavailable(res, error.status || 503);
@@ -1049,7 +1062,9 @@ export function createActivityRouter({
       const access = await homeAccess(session, client);
       const opened = await checkedConversation(access, session.ownerId, req.params.channelId);
       await context(req);
-      return res.json({ ok: deleteAutomation(opened.access, opened.userId, opened.entry, String(req.params.scheduleId).slice(0, 64)) });
+      const ok = deleteAutomation(opened.access, opened.userId, opened.entry, String(req.params.scheduleId).slice(0, 64));
+      clearAttentionCounts();
+      return res.json({ ok });
     } catch (error) { return unavailable(res, error.status || 503); }
   });
 

@@ -18,9 +18,10 @@ const { setThreadSudo } = await import("../src/gateway/thread-engine.js");
 const { activityThreadSnapshot } = await import("../src/slack/home-threads.js");
 const { recordActiveRun, clearActiveRun } = await import("../src/gateway/active-runs.js");
 const { activityHomeActions } = await import("../src/slack/home-activity.js");
-const { handleReplyDashboardAction, registerReplyDashboardActions, REPLY_DASHBOARD_ACTION_ID } = await import("../src/slack/reply-dashboard.js");
+const { handleReplyAutomationAction, handleReplyDashboardAction, registerReplyDashboardActions, REPLY_AUTOMATION_ACTION_ID, REPLY_DASHBOARD_ACTION_ID } = await import("../src/slack/reply-dashboard.js");
+const { addSchedule, deleteSchedule } = await import("../src/config/schedules.js");
 const { menuButtons } = await import("../src/slack/footer.js");
-const { createActivityRouter, createActivityGrantUrl, slackWebThreadUrl, resetActivityStateForTests, forgetActivitySessionCacheForTests, ACTIVITY_GRANT_TTL_MS, ACTIVITY_SESSION_TTL_MS } = await import("../src/web/activity.js");
+const { activityAutomationPath, createActivityRouter, createActivityGrantUrl, slackWebThreadUrl, resetActivityStateForTests, forgetActivitySessionCacheForTests, ACTIVITY_GRANT_TTL_MS, ACTIVITY_SESSION_TTL_MS } = await import("../src/web/activity.js");
 
 beforeEach(async () => {
   resetActivityStateForTests();
@@ -92,10 +93,94 @@ test("reply Dashboard refuses revoked, inaccessible, malformed and misconfigured
   assert.match(sent.at(-1).text, /Public URL/);
 });
 
+test("⏰ Automation leads an automation post's menu and privately opens that automation's settings", async (t) => {
+  const f = await fixture(t);
+  await f.root("C_WORK", "100.000001", "U_MINE");
+  const sent = [];
+  f.client.chat.postEphemeral = async (payload) => { sent.push(payload); };
+  f.client.chat.postMessage = async () => assert.fail("a launch credential must never be public");
+  const mine = addSchedule({ channelId: "C_WORK", slug: "c-work", cron: "0 9 * * *", prompt: "report", createdBy: "U_OTHER" });
+  const root = addSchedule({ channelId: "C_WORK", slug: "c-work", cron: "0 9 * * *", prompt: "host report", createdBy: "U_OTHER", sudo: true });
+  const elsewhere = addSchedule({ channelId: "C_OTHER", slug: "c-other", cron: "0 9 * * *", prompt: "other", createdBy: "U_OTHER" });
+  t.after(() => { for (const row of [mine, root, elsewhere]) deleteSchedule(row.id); });
+  assert.equal(menuButtons({ channel: "C_WORK", threadTs: "100.000001", sudo: false }).some((b) => b.action_id === REPLY_AUTOMATION_ACTION_ID), false);
+  const buttons = menuButtons({ channel: "C_WORK", threadTs: "100.000001", sudo: true, automationId: mine.id });
+  assert.equal(buttons[0].action_id, REPLY_AUTOMATION_ACTION_ID, "first, ahead of Sudo off");
+  assert.equal(buttons[1].action_id, "cg_sudo_off");
+  assert.equal(buttons[0].text.text, "⏰ Automation");
+  assert.deepEqual(JSON.parse(buttons[0].value), { o: "automation", c: "C_WORK", t: "100.000001", s: mine.id });
+  assert.doesNotMatch(JSON.stringify(buttons), /\/activity\/open#/, "the button carries no credential");
+  let acknowledged = false;
+  await handleReplyAutomationAction({ ack: async () => { acknowledged = true; }, client: f.client,
+    body: { user: { id: "U_MINE" }, channel: { id: "C_WORK" }, team: { id: "T_WORK" } }, action: buttons[0] },
+  { teamId: "T_WORK", baseUrl: f.base });
+  assert.equal(acknowledged, true);
+  const post = sent.at(-1);
+  assert.equal(post.user, "U_MINE"); assert.equal(post.thread_ts, "100.000001");
+  assert.ok(post.blocks, post.text);
+  const url = post.blocks[1].elements[0].url;
+  assert.equal(post.blocks[1].elements[0].text.text, "Open automation settings");
+  assert.equal(post.text, `This link expires in 10 minutes.\n<${url}|Automation settings>`);
+  const response = await f.exchange(url);
+  assert.equal(response.status, 200);
+  const { url: landing } = await response.json();
+  assert.equal(landing.replace(/^\/activity\/[^/]+/, ""), `/automations#automation=C_WORK%2F${mine.id}&tab=settings`);
+  // The session it opens answers the menu's badge for its own owner.
+  const cookie = response.headers.get("set-cookie").split(";")[0];
+  const attention = await f.request(landing.split("#")[0].replace(/\/automations$/, "") + "/api/automations/attention", { headers: { cookie } });
+  assert.equal(attention.status, 200);
+  assert.equal(typeof (await attention.json()).attention, "number");
+  // A removed automation, one in another conversation, a host-access one for a member, a forged
+  // value: each answered privately in words, never with a link.
+  for (const [id, words] of [["gone1234", /no longer exists/], [elsewhere.id, /no longer exists/], [root.id, /not authorized/], ["", /unavailable/], ["../x", /unavailable/]]) {
+    const action = { ...buttons[0], value: JSON.stringify({ o: "automation", c: "C_WORK", t: "", s: id }) };
+    await handleReplyAutomationAction({ ack: async () => {}, client: f.client,
+      body: { user: { id: "U_MINE" }, channel: { id: "C_WORK" }, team: { id: "T_WORK" } }, action }, { teamId: "T_WORK", baseUrl: f.base });
+    assert.equal(sent.at(-1).blocks, undefined, id);
+    assert.match(sent.at(-1).text, words, id);
+    assert.doesNotMatch(JSON.stringify(sent.at(-1)), /\/activity\/open#/, id);
+  }
+  // A button posted in another conversation, and a clicker who may not use this one.
+  await handleReplyAutomationAction({ ack: async () => {}, client: f.client,
+    body: { user: { id: "U_MINE" }, channel: { id: "C_ELSE" }, team: { id: "T_WORK" } }, action: buttons[0] }, { teamId: "T_WORK", baseUrl: f.base });
+  assert.match(sent.at(-1).text, /unavailable/);
+  await setUser("U_MINE", { approved: false });
+  await handleReplyAutomationAction({ ack: async () => {}, client: f.client,
+    body: { user: { id: "U_MINE" }, channel: { id: "C_WORK" }, team: { id: "T_WORK" } }, action: buttons[0] }, { teamId: "T_WORK", baseUrl: f.base });
+  assert.match(sent.at(-1).text, /not authorized to open this automation/);
+  assert.equal(sent.at(-1).blocks, undefined);
+  // An administrator opens the host-access automation.
+  await setUser("U_MINE", { approved: true, isAdmin: true });
+  await handleReplyAutomationAction({ ack: async () => {}, client: f.client,
+    body: { user: { id: "U_MINE" }, channel: { id: "C_WORK" }, team: { id: "T_WORK" } }, action: { ...buttons[0], value: JSON.stringify({ o: "automation", c: "C_WORK", t: "", s: root.id }) } },
+  { teamId: "T_WORK", baseUrl: f.base });
+  assert.equal(sent.at(-1).blocks[1].elements[0].text.text, "Open automation settings");
+});
+
+test("an automation deep link accepts only the board's own hash shape", () => {
+  assert.equal(activityAutomationPath("C_WORK", "a1b2"), "/automations#automation=C_WORK%2Fa1b2&tab=settings");
+  assert.equal(activityAutomationPath("C_WORK", "a1b2", "runs"), "/automations#automation=C_WORK%2Fa1b2&tab=runs");
+  assert.equal(activityAutomationPath("C_WORK", ""), "");
+  assert.equal(activityAutomationPath("C_WORK", "a1b2", "admin"), "");
+  assert.equal(activityAutomationPath("c work", "a1b2"), "", "a conversation id its chat system would not name");
+  assert.equal(activityAutomationPath("C_WORK", "x\"><script>"), "");
+  // Another chat system's conversation is named through its own surface, always percent-encoded.
+  assert.equal(activityAutomationPath("teams:19:abc@thread.tacv2", "a1b2"), "/automations#automation=teams%3A19%3Aabc%40thread.tacv2%2Fa1b2&tab=settings");
+  assert.equal(activityAutomationPath("gchat:spaces/AAA", "a1b2"), "/automations#automation=gchat%3Aspaces%2FAAA%2Fa1b2&tab=settings");
+  const mint = (next) => createActivityGrantUrl({ baseUrl: "https://gw.example", ownerId: "U_MINE", teamId: "T_WORK", next });
+  for (const next of ["/automations#automation=x&tab=settings\nLocation: evil", "//evil.example/automations", "/automations#automation=C_WORK%2Fa1b2&tab=settings&x=1",
+    "/automations#automation=C_WORK/a1b2&tab=settings", "/automations#automation=C_WORK%2Fa1b2", "/settings#automation=C_WORK%2Fa1b2&tab=settings"]) {
+    assert.equal(mint(next), "", next);
+  }
+  assert.match(mint(activityAutomationPath("C_WORK", "a1b2")), /^https:\/\/gw\.example\//);
+  assert.match(mint(activityAutomationPath("gchat:spaces/AAA", "a1b2")), /^https:\/\/gw\.example\//);
+});
+
 test("reply Dashboard and private URL actions are registered and acknowledged", async () => {
   const handlers = new Map();
   registerReplyDashboardActions({ action: (id, handler) => handlers.set(id, handler) }, { teamId: "T_WORK" });
   assert.equal(typeof handlers.get(REPLY_DASHBOARD_ACTION_ID), "function");
+  assert.equal(typeof handlers.get(REPLY_AUTOMATION_ACTION_ID), "function");
   let acknowledged = false;
   await handlers.get("cg_reply_dashboard_open")({ ack: async () => { acknowledged = true; } });
   assert.equal(acknowledged, true);

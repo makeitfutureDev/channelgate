@@ -11,6 +11,69 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Automation button on automation posts and the Automations badge (0.7.3, 2026-12-07)
+
+The ⏰ Automation button leads the controls of an automation's result, failure notice and
+reminder on Slack, Teams and Google Chat and privately opens that automation's Settings tab;
+the Automations menu item shows a red needs-attention badge. Engine-independent (the harness never
+decides the controls), so the live steps run once on a Claude channel and once on a Codex channel.
+
+```sh
+node scripts/run-tests.mjs test/automation-attention.test.js test/automation-button-platforms.test.js test/activity.test.js test/activity-automations.test.js test/automation-notify.test.js test/automation-health-board.test.js test/teams-reply-menu.test.js test/dashboard-everywhere.test.ts test/slack-followup-ack-regression.test.js
+```
+
+- [x] `test/teams-reply-menu.test.js`, `test/dashboard-everywhere.test.ts`: the core menu puts
+  Automation first, seals the automation id and refuses a tampered or invalid one; `alone` mode;
+  the shared rule refuses a gone automation, one of another conversation, a `/sudo` automation for
+  a non-admin and an unapproved clicker; the Teams and Google Chat click flows answer privately
+  with "Open automation settings".
+- [x] `test/activity.test.js`: the Slack button leads ahead of Sudo off; a click lands on
+  `/automations#automation=<conversation>/<id>&tab=settings`; every refusal is a sentence with no
+  link; an admin opens a `/sudo` automation; the deep link with Teams and Google Chat ids is
+  accepted and anything else is refused; the attention endpoint answers.
+- [x] `test/automation-notify.test.js`, `test/automation-button-platforms.test.js`,
+  `test/slack-followup-ack-regression.test.js`: results, run-thread failures, new-message failures
+  and reminders carry the button on Slack, Teams and Google Chat over HTTP; a Teams reminder with
+  an Acknowledge card keeps its card unchanged; Google Chat over Pub/Sub gets no button.
+- [x] `test/automation-attention.test.js`, `test/automation-health-board.test.js`,
+  `test/activity-automations.test.js`: the one-minute per-viewer cache and its clearing, the
+  release badge module (hidden at zero, "99+"), the admin count equals the board's and drops after
+  an acknowledgement, the legacy Activity nav badge.
+
+Fixtures: a test channel with the bot on each chat system, an approved member M, an organization
+admin A, an unapproved user U, a recurring task T that posts its result in a new thread and fails
+on demand (failure posted in the run's thread), a second task F whose failure is posted as a new
+message, a reminder R without Acknowledge and a reminder R2 with Acknowledge.
+
+- [ ] Live, Slack, Claude (not executed): in a Claude test channel run T, F, R and R2 now. Pass:
+  T's result shows ⏰ Automation first, ahead of the other reply buttons; F's failure shows ⏰
+  Automation alone; R shows it alone; R2's Acknowledge card shows it first in the button row. As
+  M click each: an ephemeral "This link expires in 10 minutes." with "Open automation settings"
+  arrives; it opens Activity → Automations on that automation's **Settings** tab. As U click: a
+  refusal sentence, no link. Delete T and click its old button: "This automation no longer
+  exists."
+- [ ] Live, Slack, Codex (not executed): repeat the T and R checks in a Codex test channel. Pass:
+  the same.
+- [ ] Live, Teams, Claude and Codex (not executed): repeat T, F and R in a Teams test channel on
+  each engine. Pass: ⏰ Automation leads each card; a click opens a window only the clicker sees,
+  titled "Automation settings", whose link lands on the Settings tab. R2's Acknowledge card is
+  unchanged (no Automation button, documented limit).
+- [ ] Live, Google Chat, Claude and Codex (not executed): repeat T, F and R in a Google Chat test
+  space (HTTP endpoint) on each engine. Pass: as on Teams, the private card shows "Open automation
+  settings". On a Pub/Sub deployment: no Automation button or typed line (documented limit).
+- [ ] Live, badge (not executed): make T fail twice. Pass: Activity's top menu and the admin
+  sidebar (UI release on) show a red number on Automations within a minute; open the board,
+  acknowledge the errors. Pass: the badge drops at once and disappears at zero.
+- [x] `test/automation-health-board.test.js`: the legacy and the release board label the strip's
+  rows *Run* and *Delivery* (*Sent* on cards) and build the legend from the colours present only.
+- [ ] Live, run strip (not executed): Automations board with T's mixed runs (some succeeded, some
+  failed, one not posted by rule), in Activity and in the admin console. Pass: every card's strip
+  labels its rows *Run* and *Sent*; T's detail labels them *Run* and *Delivery* with a legend of
+  only the colours present.
+- [ ] Live, wording (not executed): open T → Settings. Pass: *Post* offers "Only when the answer
+  reports a problem" with its hint, and the note under the failure setting explains a run that
+  could not finish.
+
 ## Antigravity personal Google sign-in from the server terminal (0.7.3, 2026-12-07)
 
 ```sh

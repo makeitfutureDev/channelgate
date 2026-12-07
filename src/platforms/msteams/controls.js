@@ -46,6 +46,13 @@ const response = value => ({ status: 200, body: { statusCode: 200, type: 'applic
 // The listing page a detail/upload page returns to. Only a display hint: the listing clamps it.
 const listingPage = value => Math.min(Math.max(0, Math.floor(Number(value)) || 0), 100_000);
 
+// What the private window of an Automation, Dashboard or Call click says around the clicker's link.
+const LAUNCH_WORDS = Object.freeze({
+  automation: { title: 'Automation settings', text: 'A sign-in link for you only. It expires in 10 minutes.', link: 'Open automation settings' },
+  dashboard: { title: 'Activity dashboard', text: 'A sign-in link for you only. It expires in 10 minutes.', link: 'Open my Activity' },
+  call: { title: 'Call the agent', text: 'Your private call link. It expires in 10 minutes; the call is logged into this conversation.', link: '📞 Call the agent' },
+});
+
 export function createTeamsControls({ connector, conversation = createConversationControls(), now = Date.now, authorize = teamsWorkspaceContext, route = routeCardAction, publicUrl = getPublicUrl, fileInvokeTimeoutMs = 3500, launch: launchFor = replyButtonLaunch, log = console } = {}) {
   const states = new Map();
   const queue = createTeamsQueueControls({ connector, conversation, log, route });
@@ -235,20 +242,19 @@ export function createTeamsControls({ connector, conversation = createConversati
       return teamsCardErrorResponse(fetch, 403, 'Forbidden', 'These buttons belong to the person who asked. Send /files, /secrets or /settings here to open your own.');
     }
     const conversationId = `teams:${sealed.conversationId}`;
-    // Dashboard and Call work for anyone with access, whoever asked: a sign-in link minted for the
-    // person Teams says clicked (never the requester the button names), shown in a window only
-    // they see. The shared rule decides whether that account may (gateway/dashboard-launch.ts,
-    // replyButtonLaunch); a refusal is its plain sentence, and nothing is ever posted into the
-    // conversation.
+    // Automation, Dashboard and Call work for anyone with access, whoever asked: a sign-in link
+    // minted for the person Teams says clicked (never the requester the button names), shown in a
+    // window only they see. The shared rule decides whether that account may, and for Automation
+    // whether the automation still lives here (gateway/dashboard-launch.ts, replyButtonLaunch); a
+    // refusal is its plain sentence, and nothing is ever posted into the conversation.
     if (launching) {
       const launch = await launchFor({ kind: sealed.kind, platform: connector.platform, userId: interaction.actorId,
-        conversationId, threadKey: sealed.sessionKey || '', connector });
+        conversationId, threadKey: sealed.sessionKey || '', connector, ...(sealed.automationId ? { automationId: sealed.automationId } : {}) });
       signal?.throwIfAborted();
-      const title = sealed.kind === 'call' ? 'Call the agent' : 'Activity dashboard';
+      const words = LAUNCH_WORDS[sealed.kind] || LAUNCH_WORDS.dashboard;
       return settingsDialogResponse(launch.ok
-        ? card(title, [text(sealed.kind === 'call' ? 'Your private call link. It expires in 10 minutes; the call is logged into this conversation.' : 'A sign-in link for you only. It expires in 10 minutes.')],
-          [link(sealed.kind === 'call' ? '📞 Call the agent' : 'Open my Activity', launch.url)])
-        : card(title, [text(launch.text)]), { title });
+        ? card(words.title, [text(words.text)], [link(words.link, launch.url)])
+        : card(words.title, [text(launch.text)]), { title: words.title });
     }
     const entry = await getChannelEntry(conversationId);
     const meta = entry ? await getChannelMeta(entry.slug) : null;

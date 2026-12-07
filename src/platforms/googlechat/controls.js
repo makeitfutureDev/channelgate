@@ -74,6 +74,13 @@ export function googleChatControlMessage(error) {
   return message && message.length <= 300 && !/[\r\n]/.test(message) && !/^Google Chat /.test(message) ? message : GENERIC_FAILURE;
 }
 
+// What the private card of an Automation, Dashboard or Call click says around the clicker's link.
+const LAUNCH_WORDS = Object.freeze({
+  automation: { title: 'Automation settings', text: 'A sign-in link for you only. It expires in 10 minutes.', link: 'Open automation settings' },
+  dashboard: { title: 'Activity dashboard', text: 'A sign-in link for you only. It expires in 10 minutes.', link: 'Open my Activity' },
+  call: { title: 'Call the agent', text: 'Your private call link. It expires in 10 minutes; the call is logged into this conversation.', link: '📞 Call the agent' },
+});
+
 // `conversation` is the live session lanes the ingest owns (boot.js shares one set): the queue
 // card's Steer interrupts the run that ingest started.
 export function createGoogleChatControls({ connector, conversation = createConversationControls(), authorize = googleChatWorkspaceContext, publicUrl = getPublicUrl, now = Date.now, launch: launchFor = replyButtonLaunch, route = routeCardAction, log = console } = {}) {
@@ -309,26 +316,26 @@ export function createGoogleChatControls({ connector, conversation = createConve
       if (!/^(?:menu|settings|files|model)\./.test(action)) return await routeChatCardClick(event, { action, data, connector, routes: cardRoutes, route, log });
       if (action.startsWith('menu.')) {
         const sealed = verifyMenuAction(action, data);
-        // Files, Variables and Settings open for the requester; Dashboard and Call are for anyone
-        // with access, so the requester a button names decides nothing for those two.
+        // Files, Variables and Settings open for the requester; Automation, Dashboard and Call are for
+        // anyone with access, so the requester a button names decides nothing for those three.
         const launching = LAUNCH_KINDS.includes(sealed?.kind);
         if (!sealed || sealed.conversationId !== event.rawConversationId || !launching && sealed.authorId && sealed.authorId !== event.userId) throw controlError('These buttons belong to the original requester and conversation.');
         const entry = await getChannelEntry(event.conversationId);
         const meta = entry && await getChannelMeta(entry.slug);
         if (!entry || !meta) throw controlError('Conversation no longer exists.');
-        // Dashboard and Call: a sign-in link minted for the person Google Chat says clicked,
-        // posted as a card only they can see. The shared rule decides whether that account may
+        // Automation, Dashboard and Call: a sign-in link minted for the person Google Chat says
+        // clicked, posted as a card only they can see. The shared rule decides whether that account
+        // may, and for Automation whether the automation still lives here
         // (gateway/dashboard-launch.ts, replyButtonLaunch); a private post that fails is reported
         // by the private error card below, never retried in public.
         if (launching) {
           const launch = await launchFor({ kind: sealed.kind, platform: connector.platform, userId: event.userId,
-            conversationId: event.conversationId, threadKey: sealed.sessionKey || '', connector });
-          const calling = sealed.kind === 'call', title = calling ? 'Call the agent' : 'Activity dashboard';
+            conversationId: event.conversationId, threadKey: sealed.sessionKey || '', connector, ...(sealed.automationId ? { automationId: sealed.automationId } : {}) });
+          const words = LAUNCH_WORDS[sealed.kind] || LAUNCH_WORDS.dashboard;
           const viewer = event.userResourceName || event.raw?.senderName || event.userId;
           if (!viewer) throw controlError('This button is unavailable here. Send /dashboard or /call in your direct message with me.');
-          await connector.postCard({ conversationId: event.rawConversationId, threadKey: event.threadKey, privateTo: viewer, text: title,
-            card: launch.ok ? chatCard(title, [chatText(calling ? 'Your private call link. It expires in 10 minutes; the call is logged into this conversation.' : 'A sign-in link for you only. It expires in 10 minutes.'),
-              chatButtons([chatLink(calling ? '📞 Call the agent' : 'Open my Activity', launch.url)])]) : chatCard(title, [chatText(launch.text)]) });
+          await connector.postCard({ conversationId: event.rawConversationId, threadKey: event.threadKey, privateTo: viewer, text: words.title,
+            card: launch.ok ? chatCard(words.title, [chatText(words.text), chatButtons([chatLink(words.link, launch.url)])]) : chatCard(words.title, [chatText(launch.text)]) });
           return;
         }
         return await open({ message: { ...event, isDM: Boolean(meta.isDM), raw: { senderName: event.raw?.senderName || event.userResourceName || '' } },

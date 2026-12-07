@@ -135,7 +135,11 @@ export function automationBoardBrowser(config, browser) {
     if (!quiet) { state.loading = true; paint(); }
     try {
       if (roiPage) state.roi = await request("/roi?days=" + state.roiDays);
-      else state.board = await request("/board?days=" + state.days);
+      else {
+        state.board = await request("/board?days=" + state.days);
+        // The menu's red badge follows the board's own count (automation-attention-badge.ts).
+        try { browser.dispatchEvent(new browser.CustomEvent("cg-automation-attention", { detail: state.board.attention })); } catch { /* no badge */ }
+      }
       state.error = "";
     } catch (error) { state.error = error.message; }
     state.loading = false;
@@ -248,6 +252,14 @@ export function automationBoardBrowser(config, browser) {
     return { action: step.action, label: step.action === "open-runs" ? "Review" : a.problem?.key === "interrupted" && step.action === "enable" ? "Review & turn on" : ACTION_LABEL[step.action] };
   }
 
+  // `#automation=<channel/id>` opens one automation; `&tab=settings` (the chat's ⏰ Automation
+  // button) opens it on that tab.
+  function parseHash(hash) {
+    const m = /^#automation=([^&]+)(?:&tab=(overview|runs|settings))?$/.exec(hash || "");
+    if (!m) return { key: null, tab: "" };
+    try { return { key: decodeURIComponent(m[1]), tab: m[2] || "" }; } catch { return { key: null, tab: "" }; }
+  }
+
   // ── navigation ────────────────────────────────────────────────────────────────────────────
   // The open automation lives in the URL hash, so Back returns to the board and a link opens it.
   function openDetail(a, tab) {
@@ -265,11 +277,9 @@ export function automationBoardBrowser(config, browser) {
   }
   function fromHash() {
     if (roiPage) return;
-    const m = /^#automation=(.+)$/.exec(browser.location.hash || "");
-    let key = null;
-    if (m) { try { key = decodeURIComponent(m[1]); } catch { key = null; } }
-    if (key === state.detail) return;
-    state.detail = key; state.tab = "overview"; state.openRun = "";
+    const { key, tab } = parseHash(browser.location.hash);
+    if (key === state.detail && (!tab || tab === state.tab)) return;
+    state.detail = key; state.tab = tab || "overview"; state.openRun = "";
     const a = key && findItem(key);
     if (a) void loadRuns(a);
     paint();
@@ -314,8 +324,13 @@ export function automationBoardBrowser(config, browser) {
   }
 
   // ── painting ──────────────────────────────────────────────────────────────────────────────
+  // The two-row strip: each column is one run, oldest first. The top row is the run itself, the
+  // bottom row the delivery of its result; both rows are labelled, and the large strip (the detail
+  // page) adds a legend of the colours it actually shows.
+  const STRIP_RUN = { ok: "Succeeded", noop: "Nothing to do", done: "Finished (not judged)", warn: "Blocked or unreported", fail: "Failed", live: "Running", skip: "Skipped" };
+  const STRIP_DELIVERY = { ok: "Posted", quiet: "Not posted (by rule)", warn: "Pending", fail: "Posting failed", live: "Posting", none: "Nothing posted" };
   function strip(cells, big) {
-    const wrap = h("div", { class: "ab-strip" + (big ? " ab-strip-big" : ""), role: "img", "aria-label": "Last " + cells.length + " runs: top row is the run, bottom row the delivery" });
+    const wrap = h("div", { class: "ab-strip ab-strip-labeled" + (big ? " ab-strip-big" : ""), role: "img", "aria-label": "Last " + cells.length + " runs: top row is the run, bottom row the delivery" });
     const top = h("div", { class: "ab-strip-row" }), bottom = h("div", { class: "ab-strip-row" });
     const pad = Math.max(0, 30 - cells.length);
     for (let i = 0; i < pad; i++) { top.append(h("i", { class: "c-empty" })); bottom.append(h("i", { class: "c-empty" })); }
@@ -325,7 +340,17 @@ export function automationBoardBrowser(config, browser) {
       top.append(h("i", { class: "c-" + c.run + (c.ack ? " is-ack" : ""), title: t }));
       bottom.append(h("i", { class: "c-" + c.delivery + (c.ack ? " is-ack" : ""), title: t }));
     }
-    wrap.append(top, bottom, h("div", { class: "ab-strip-axis" }, h("span", { text: cells.length ? shortDate(cells[0].at) : "No runs yet" }), h("span", { text: cells.length ? "latest" : "" })));
+    const line = (label, row) => h("div", { class: "ab-strip-line" }, h("span", { class: "ab-strip-label", text: label }), row);
+    wrap.append(line("Run", top), line(big ? "Delivery" : "Sent", bottom),
+      h("div", { class: "ab-strip-line" }, h("span"), h("div", { class: "ab-strip-axis" }, h("span", { text: cells.length ? shortDate(cells[0].at) : "No runs yet" }), h("span", { text: cells.length ? "latest" : "" }))));
+    if (big && cells.length) {
+      const legend = (label, names, key) => {
+        const shown = Object.keys(names).filter((tone) => cells.some((c) => c[key] === tone));
+        return shown.length ? h("div", { class: "ab-strip-legend" }, h("b", { text: label }),
+          h("div", null, ...shown.map((tone) => h("span", null, h("i", { class: "c-" + tone }), names[tone])))) : null;
+      };
+      wrap.append(...[legend("Run", STRIP_RUN, "run"), legend("Delivery", STRIP_DELIVERY, "delivery")].filter(Boolean));
+    }
     return wrap;
   }
   function successCell(a) {
@@ -932,7 +957,7 @@ export function automationBoardBrowser(config, browser) {
     const thread = h("input", { type: "text", value: a.deliveryThread, disabled: ro, placeholder: "Thread timestamp, e.g. 1732443600.123456", class: "ab-mono" });
     const threadWrap = field("Thread", thread);
     const policy = h("select", { disabled: ro });
-    for (const [v, label] of [["always", "Every run"], ["on-result", "Only when there is a result"], ["on-failure", "Only when it fails"]]) policy.append(h("option", { value: v, selected: a.resultPolicy === v }, label));
+    for (const [v, label] of [["always", "Every run"], ["on-result", "Only when there is a result"], ["on-failure", "Only when the answer reports a problem"]]) policy.append(h("option", { value: v, selected: a.resultPolicy === v }, label));
     const start = h("select", { disabled: ro });
     for (const [v, label] of [["visible", "Yes, post “Running…” when it starts"], ["silent", "No, silent start (only the result posts)"]]) start.append(h("option", { value: v, selected: a.executionVisibility === v }, label));
     // Who gets pinged, as a "who" dropdown plus a people dropdown: nobody types a user id.
@@ -1021,11 +1046,11 @@ export function automationBoardBrowser(config, browser) {
       a.timing.loop ? h("p", { class: "ab-muted", text: "A thread loop paces itself in its thread." }) : a.timing.once ? field("Runs once at", runAt) : a.timing.intervalDays ? h("p", { class: "ab-muted", text: a.recurrence + ". Ask the agent to change the interval." }) : timingWrap,
       h("h4", { class: "ab-form-head", text: task ? "Delivery" : "Notifications" }),
       task ? h("div", { class: "ab-form-grid ab-grid-3" }, field("Where the result goes", delivery), field("Announce the start", start), field("Who gets pinged", notify)) : h("div", { class: "ab-form-grid ab-grid-3" }, field("Who gets pinged", notify), notifyUserWrap),
-      task ? h("div", { class: "ab-form-grid ab-grid-3" }, field("Which results post", policy), threadWrap, notifyUserWrap) : null,
+      task ? h("div", { class: "ab-form-grid ab-grid-3" }, field("Which results post", policy, "Filters the agent's answer of a run that finished. A run that could not finish is handled below."), threadWrap, notifyUserWrap) : null,
       task ? h("h4", { class: "ab-form-head", text: "When a run fails" }) : null,
       task ? h("div", { class: "ab-form-grid ab-grid-3" }, field("Post the failure", failDest), field("Ping about the failure", failPing), failPingUserWrap) : null,
       task ? h("div", { class: "ab-form-grid" }, failThreadWrap, failWebhookWrap) : null,
-      task ? h("p", { class: "ab-muted ab-small-note", text: "Failures are always kept in the run history. The owner also gets a direct message after three failures in a row, unless failures are set to “Don’t post”." }) : null,
+      task ? h("p", { class: "ab-muted ab-small-note", text: "For a run that could not finish: it errored, timed out or was interrupted by a restart. A finished run whose answer reports a problem is a result and follows “Which results post”. Failures are always kept in the run history. The owner also gets a direct message after three failures in a row, unless failures are set to “Don’t post”." }) : null,
       config.adminConsole && task ? h("label", { class: "ab-field ab-inline" }, sudo, h("span", { text: "Host access (/sudo): runs on the gateway host instead of the container. Owner must be an admin." })) : null,
       err, h("div", { class: "ab-row ab-form-actions" }, save, h("button", { type: "button", class: "ab-btn", onclick: () => { state.tab = "overview"; paint(); } }, "Cancel"),
         a.canDelete ? h("button", { type: "button", class: "ab-btn ab-danger ab-push", onclick: () => remove(a) }, icon("trash"), "Delete automation") : null)].filter(Boolean));
@@ -1084,8 +1109,7 @@ export function automationBoardBrowser(config, browser) {
     paintList();
     if (keepFocus !== null) { const s = root.querySelector(".ab-search"); s?.focus(); try { s?.setSelectionRange(keepFocus, keepFocus); } catch { /* ignore */ } }
   }
-  const hash = roiPage ? null : /^#automation=(.+)$/.exec(browser.location?.hash || "");
-  if (hash) { try { state.detail = decodeURIComponent(hash[1]); } catch { state.detail = null; } }
+  if (!roiPage) { const opened = parseHash(browser.location?.hash); state.detail = opened.key; if (opened.tab) state.tab = opened.tab; }
   void load().then(() => { const a = state.detail && findItem(state.detail); if (a) void loadRuns(a); });
   browser.setInterval(() => { if (document.visibilityState !== "hidden" && !state.dirty && !root.querySelector(".ab-form :focus, .ab-roi-form :focus, .ab-roi-default :focus, .ab-modal")) void load(true); }, 60_000);
 }
@@ -1187,6 +1211,10 @@ export const AUTOMATION_BOARD_CSS = `
 .ab-strip .c-live{background:var(--ab-live)}.ab-strip .c-skip{background:color-mix(in srgb,var(--ab-idle) 45%,transparent)}.ab-strip .c-quiet{background:color-mix(in srgb,var(--ab-idle) 35%,transparent)}
 .ab-strip .c-none{background:var(--ab-line)}.ab-strip .c-empty{background:color-mix(in srgb,var(--ab-line) 45%,transparent)}
 .ab-strip-axis{display:flex;justify-content:space-between;font-family:var(--mono,monospace);font-size:10px;color:var(--ab-faint)}
+.ab-strip-line{display:grid;grid-template-columns:30px minmax(0,1fr);align-items:center;gap:6px}.ab-strip-big .ab-strip-line{grid-template-columns:58px minmax(0,1fr)}
+.ab-strip-label{font-size:10px;line-height:1;color:var(--ab-faint);text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
+.ab-strip-legend{display:grid;grid-template-columns:58px minmax(0,1fr);gap:6px;margin:6px 0 0;font-size:11px;color:var(--ab-muted,var(--muted))}.ab-strip-legend b{font-weight:600}.ab-strip-legend>div{display:flex;flex-wrap:wrap;gap:3px 12px}
+.ab-strip-legend span{display:inline-flex;align-items:center;gap:5px}.ab-strip-legend i{display:inline-block;width:9px;height:9px;border-radius:2px}
 /* switch and menu */
 .ab-switch{position:relative;display:inline-block;width:34px;height:20px;flex:none}.ab-switch input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
 .ab-switch span{position:absolute;inset:0;border-radius:999px;background:var(--ab-line);transition:background .15s;pointer-events:none}
