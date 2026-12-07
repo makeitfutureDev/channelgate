@@ -12,8 +12,7 @@
 // Teams and Google Chat share) and `/model`, a command of the registry served on both intake
 // paths (gateway/commands.ts). test/pinned-model-recovery.test.ts fails when either stops being
 // true. A chat system supplies only its own word for a session (Slack: thread).
-import { HARNESS_IDS } from "../engines/license-state.js";
-import { engineLabel, harnessOf } from "../engines/registry.js";
+import { engineLabel, harnessOf, offeredHarnessIds } from "../engines/registry.js";
 
 type HintOptions = {
   /** The chat system's word for a session. */
@@ -28,14 +27,15 @@ const harness = harnessOf as (engine: string) => string;
 /**
  * The hint for `error`, or "" for any other failure, so ordinary errors stay unadorned.
  *
- * The words offered are the other HARNESSES: a license of the same harness is moved to
- * automatically when the selection names it, and is never something to type.
+ * The words offered are the other HARNESSES (registry.js offeredHarnessIds: the ones the directive
+ * answers to): a license of the same harness is moved to automatically when the selection names
+ * it, and is never something to type.
  */
 export function runtimeSwitchHint(error: unknown, { session = "session", engines }: HintOptions = {}): string {
   const details: Record<string, any> = (error as { details?: Record<string, any> } | null)?.details || {};
   if (details.providerError !== true && !(details.runtimeCredential === true && details.runtimePinned)) return "";
   if (!details.runtimePinned && details.providerKind !== "usage_limit" && details.providerKind !== "authentication") return "";
-  const other = engines ? engines.filter((id) => id !== details.engine) : (HARNESS_IDS as readonly string[]).filter((id) => id !== harness(details.engine));
+  const other = engines ? engines.filter((id) => id !== details.engine) : (offeredHarnessIds() as string[]).filter((id) => id !== harness(details.engine));
   if (!other.length) return "";
   const names = other.map((id) => `\`${id}\``).join(" or ");
   if (details.runtimePinned) {

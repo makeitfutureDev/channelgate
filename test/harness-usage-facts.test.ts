@@ -42,11 +42,12 @@ test("the engine table covers every registered engine and ids no adapter answers
   assert.equal(registry.harnessOf(licenses.goneCodexLogin), "codex");
 });
 
-test("every harness declares the usage facts, and the outside-usage table has one entry per harness in order", () => {
-  assert.deepEqual(Object.keys(external.HARNESS_USAGE_SOURCES), [...HARNESS_IDS]);
+test("every harness declares the usage facts, and the outside-usage table has one entry per scanned harness in order", () => {
+  // Antigravity is declared before it can run, and its outside usage is not scanned.
+  assert.deepEqual(Object.keys(external.HARNESS_USAGE_SOURCES), HARNESS_IDS.filter((id: string) => id !== "agy"));
   for (const harness of HARNESSES as readonly Loose[]) {
     assert.ok(typeof harness.historyDir === "string" && harness.historyDir, `${harness.id} historyDir`);
-    assert.ok(["anthropic", "openai"].includes(harness.tokenShape), `${harness.id} tokenShape`);
+    assert.ok(["anthropic", "openai", "google"].includes(harness.tokenShape), `${harness.id} tokenShape`);
     assert.equal(typeof harness.cumulativeSessionCost, "boolean", `${harness.id} cumulativeSessionCost`);
     assert.ok(["reported", "catalog-first"].includes(harness.defaultModel), `${harness.id} defaultModel`);
     assert.ok(Array.isArray(harness.modelAliases), `${harness.id} modelAliases`);
@@ -58,10 +59,10 @@ test("every harness declares the usage facts, and the outside-usage table has on
 });
 
 test("the facts hold today's values", () => {
-  assert.deepEqual(HARNESS_IDS.map((id: string) => facts.historyDirOf(id)), ["projects", "sessions"]);
+  assert.deepEqual(HARNESS_IDS.map((id: string) => facts.historyDirOf(id)), ["projects", "sessions", "conversations"]);
   for (const other of ["qwen", "", "unknown-engine", undefined, null]) assert.equal(facts.historyDirOf(other), "");
   // The container's state directory comes from the engine's own adapter: the same keys the scan named by hand.
-  assert.deepEqual(HARNESS_IDS.map((id: string) => registry.engineSessionState(id)?.containerDirKey), ["claudeConfigDir", "codexHome"]);
+  assert.deepEqual(HARNESS_IDS.map((id: string) => registry.engineSessionState(id)?.containerDirKey), ["claudeConfigDir", "codexHome", undefined], "Antigravity has no adapter yet");
   const reducers = Object.fromEntries(Object.entries(external.HARNESS_USAGE_SOURCES as Record<string, Loose>)
     .map(([harness, source]) => [harness, [source.reducer.url.pathname.split("/src/")[1], source.reducer.exportName, source.reducer.operation]]));
   assert.deepEqual(reducers, { claude: ["gateway/claude-usage.js", "reduceClaudeUsage", "scan"], codex: ["engines/codex-usage.js", "reduceCodexUsage", "external"] });

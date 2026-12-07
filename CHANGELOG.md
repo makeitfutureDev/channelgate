@@ -553,6 +553,18 @@
   discovery picks the lister by the engine's harness, and an id with no harness now has no listing
   ("<id>: this engine has no MCP listing.") instead of running `claude mcp list`; every shipped
   engine already asks by its harness id, so no listing changes.
+- Contributors: Google's Antigravity CLI is declared as a third harness, as facts only
+  (`agy` in `HARNESSES` of `src/engines/license-state.js`, Beta, outside the failover graph) with
+  three license kinds (`agy-login`, `agy-api`, `agy-gcp`) that are `available: false`: no license
+  of them can be added, edited or verified, a stored one gets no adapter and opens no egress
+  destination, and the admin form does not offer them. The two-way Claude-or-Codex branches of
+  the license facts became kind facts (`loginCommand`, `endpoint`) and harness facts
+  (`vendorApiHost`, `planPatterns`), with Claude and Codex answers pinned to the old expressions
+  (`test/agy-harness-facts.test.ts`). Harness choices, approved-harness entries and the manual
+  switch hint list `offeredHarnessIds()` (a harness whose id is a registered engine), and the
+  outside-usage scan reads only harnesses with a usage source, so nothing a person sees changes.
+  The harness-name guard rail now also covers `agy`, and the test suite puts an `agy` that refuses
+  to run in front of `PATH`.
 - Contributors: the Activity Subscriptions browser test that left Make default busy under load
   was the test's own route handling, not the page: removing a Playwright route (`page.unroute`)
   while the page's next request is paused by the interception can leave that request unsent in

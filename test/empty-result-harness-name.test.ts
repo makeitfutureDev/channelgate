@@ -22,7 +22,7 @@ const createIngest = (await load("../src/platforms/ingest.js")).createIngest as 
 
 saveSettings({ engine: "claude", memoryReviewEvery: 0, composioMode: "personal", engineFallback: false, engineFallbackMode: "auto" });
 const REST = " returned an empty result — 0 tokens, no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh.";
-const NAME: Record<string, string> = { claude: "Claude", codex: "Codex" };
+const NAME: Record<string, string> = { claude: "Claude", codex: "Codex", agy: "Antigravity" };
 
 test("every engine id this build ships names its harness, Qwen included", () => {
   assert.ok((ENGINE_IDS as string[]).includes("qwen"), "the registry ships Qwen");

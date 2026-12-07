@@ -7,8 +7,8 @@
 // entitlement and the stored shape, never a list that excludes the license the channel runs on,
 // and one `channel_meta_changed` audit row naming the admin.
 import { getChannelMeta } from "../config/store.js";
-import { engineLabel, harnessOf, licenseLabel, listedEngineIds } from "../engines/registry.js";
-import { HARNESS_IDS, harnessLabel } from "../engines/license-state.js";
+import { engineLabel, harnessOf, licenseLabel, listedEngineIds, offeredHarnessIds } from "../engines/registry.js";
+import { harnessLabel } from "../engines/license-state.js";
 import { describeApprovedEngines, harnessPolicyEntry, licenseFitsConversation } from "./channel-engines.js";
 
 // What a channel's approved list can hold, as Settings offers it: a whole harness (every license
@@ -17,7 +17,7 @@ import { describeApprovedEngines, harnessPolicyEntry, licenseFitsConversation } 
 // (engines/license-state.js) can never run here, so it is not something to approve here.
 export function approvedHarnessOptions(meta = null) {
   return [
-    ...HARNESS_IDS.map((harness) => ({ value: harnessPolicyEntry(harness), label: `${harnessLabel(harness)} (any license)` })),
+    ...offeredHarnessIds().map((harness) => ({ value: harnessPolicyEntry(harness), label: `${harnessLabel(harness)} (any license)` })),
     ...listedEngineIds().filter((id) => licenseFitsConversation(meta || {}, id)).map((id) => ({ value: id, label: harnessOf(id) ? `${harnessLabel(harnessOf(id))} · ${licenseLabel(id)}` : engineLabel(id) })),
   ];
 }

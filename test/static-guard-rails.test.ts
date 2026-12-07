@@ -63,9 +63,9 @@ test("a comparison is ===, !==, ==, != or a case label with the name as a plain 
     { line: 1, name: "slack" }, { line: 2, name: "msteams" }, { line: 3, name: "googlechat" }, { line: 4, name: "slack" },
   ]);
   assert.deepEqual(literalComparisons(source, HARNESS_IDS), []);
-  const harness = 'if (adapter.cli === "codex" || adapter.modelFamily !== "claude") x();\nswitch (engine) { case "qwen": break; }\nif (a === "claude" && "claude" === b) y();';
+  const harness = 'if (adapter.cli === "codex" || adapter.modelFamily !== "claude") x();\nswitch (engine) { case "qwen": break; }\nif (a === "claude" && "claude" === b) y();\nif (cli === \'agy\') z();';
   assert.deepEqual(literalComparisons(harness, HARNESS_IDS).map((site: { line: number; name: string }) => `${site.line}:${site.name}`),
-    ["1:codex", "1:claude", "2:qwen", "3:claude", "3:claude"]);
+    ["1:codex", "1:claude", "2:qwen", "3:claude", "3:claude", "4:agy"]);
   const typed = 'type Id = "slack" | "msteams";\nexport function f(id: Id, engine: "claude" | "codex"): boolean { return (id as string) === "slack"; }';
   assert.deepEqual(lines(literalComparisons(stripTypeScriptTypes(typed, { mode: "strip" }), PLATFORM_IDS)), [2], "an erased type is not a comparison");
   assert.deepEqual(literalComparisons(stripTypeScriptTypes(typed, { mode: "strip" }), HARNESS_IDS), []);
@@ -114,6 +114,11 @@ test("each check covers its own files: chat folders and descriptors for chat-sys
   assert.deepEqual(counts("src/web/routes/thing.ts", source), { platformLiterals: 1, harnessLiterals: 1, sqlPrepare: 1 });
   assert.deepEqual(counts("src/mcp/tools/thing.js", source), { platformLiterals: 1, harnessLiterals: 1, sqlPrepare: 1 });
   assert.deepEqual(counts("src/engines/codex.js", source), { platformLiterals: 1 });
+  // Antigravity's id is a harness name like the others: compared outside src/engines/, it fails.
+  const agy = "if (adapter.cli === 'agy') x();";
+  assert.deepEqual(counts("src/gateway/feature.ts", agy), { harnessLiterals: 1 });
+  assert.deepEqual(counts("ui/admin/thing.ts", agy), { harnessLiterals: 1 });
+  assert.deepEqual(counts("src/engines/agy.ts", agy), {}, "src/engines/ may name its own harnesses");
   for (const file of ["src/slack/app.js", "src/platforms/msteams/transport.js", "src/platforms/googlechat/api.ts"]) {
     assert.deepEqual(counts(file, source), { harnessLiterals: 1, sqlPrepare: 1 }, `${file} may name its own chat system`);
   }

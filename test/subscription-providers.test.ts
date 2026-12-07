@@ -17,7 +17,7 @@ globalThis.fetch = realFetch;
 const { saveSettings, getSettings } = await import("../src/config/settings.js");
 const store = await import("../src/config/engine-licenses.js");
 const registry = await import("../src/engines/registry.js");
-const { LICENSE_KIND_IDS } = await import("../src/engines/license-state.js");
+const { LICENSE_KIND_IDS, LICENSE_KINDS } = await import("../src/engines/license-state.js");
 
 saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true } });
 const KEY = "fixture-subscription-providers-key-0001";
@@ -35,7 +35,8 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   "claude-gcp": { type: "api", region: "europe-west1", serviceAccount },
   "claude-azure": { type: "enterprise", baseUrl: "https://acme.services.ai.azure.com/anthropic", apiKey: KEY },
 };
-const licensed = (LICENSE_KIND_IDS as readonly string[]).map((kind) => {
+// Every kind a license can be added of (the Antigravity kinds are not available in this build yet).
+const licensed = (LICENSE_KIND_IDS as readonly string[]).filter((kind) => (LICENSE_KINDS as Record<string, { available?: boolean }>)[kind].available !== false).map((kind) => {
   assert.ok(INPUTS[kind], `the fixture creates a license of kind ${kind}`);
   return (store.createLicense({ kind, label: `Providers ${kind}`, ...INPUTS[kind] }) as unknown as { id: string }).id;
 });

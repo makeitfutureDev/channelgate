@@ -114,7 +114,7 @@ function claudeTokenColumns(usage = {}) {
 }
 
 // ── where each harness keeps its evidence ───────────────────────────────────────────────────────
-// One entry per harness (license-state.js HARNESS_IDS, in that order): where its CLI keeps its state
+// One entry per harness it reads (license-state.js HARNESS_IDS, in that order): where its CLI keeps its state
 // on this host, the scanner that reads it there, the reducer the container half runs (the module
 // shipped as inline source, its entry point and the operation that scans), the rate table and the
 // pricer for its token classes, and how those classes map onto the stored columns. The columns
@@ -140,6 +140,10 @@ export const HARNESS_USAGE_SOURCES = Object.freeze({
     tokenColumns: codexTokenColumns,
   }),
 });
+
+// The harnesses the scan reads: those with an entry above. A harness without one (Antigravity,
+// declared before it can run) is not scanned at all, so it never stops the others.
+const SCANNED_HARNESSES = Object.freeze(HARNESS_IDS.filter((harness) => Object.hasOwn(HARNESS_USAGE_SOURCES, harness)));
 
 function usageSourceOf(engine) {
   const source = Object.hasOwn(HARNESS_USAGE_SOURCES, engine) ? HARNESS_USAGE_SOURCES[engine] : null;
@@ -518,7 +522,7 @@ async function scanOneScope({ scope, scopeKey, target = null, stateDirs, index, 
   // recognise the same sessions when they arrive from a container's own copy of the scanner.
   const knownIds = gatewaySessionIds({ slug: scope === "container" ? target?.slug || scopeKey : "" });
   const skip = [...knownIds];
-  for (const engine of HARNESS_IDS) {
+  for (const engine of SCANNED_HARNESSES) {
     const stateDir = stateDirs[engine];
     if (!stateDir && !target) continue;
     const known = knownFiles(db, scope, scopeKey, engine);
@@ -623,7 +627,7 @@ export async function scanExternalUsage({ limit = EXTERNAL_SCAN_FILE_LIMIT, incl
     { scope: "host", scopeKey: "", target: null },
     ...(includeContainers ? await runningContainerScopes() : []),
   ];
-  const stateDirs = Object.fromEntries(HARNESS_IDS.map((harness) => [harness, usageSourceOf(harness).hostStateDir()]));
+  const stateDirs = Object.fromEntries(SCANNED_HARNESSES.map((harness) => [harness, usageSourceOf(harness).hostStateDir()]));
   const sinceMs = externalTrackingSince({ now });
   // An explicit --rescan, or a scanner/rate change since the last completed pass. Either way the
   // bookmarks go once and the normal incremental drain does the rest.
