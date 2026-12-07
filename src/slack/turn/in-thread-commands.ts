@@ -1,8 +1,8 @@
 // The Slack turn's typed in-thread commands: `stop` / `cancel` / `stop active`, the `pending`
 // words, the personal commands (/home, /dashboard, /call, /my), the commands declared once in the
 // registry (src/gateway/commands.ts, worded by src/slack/command-replies.ts), /compact on a
-// harness that compacts natively, Slack's own commands (/fork, /menu, /delete, /files, /pending,
-// /followups, /engine, /update) and the /next queue alias. Moved out of
+// harness that compacts natively, Slack's own commands (/fork, /delete, /files, /pending,
+// /followups, /engine) and the /next queue alias. Moved out of
 // slackMessages.admitted in src/slack/message-pipeline.js, which still decides /sudo before it
 // and the shortcuts, directives and /clean after it.
 //
@@ -29,7 +29,6 @@ import { recordActiveRun, clearActiveRun, shouldClearActiveRun } from "../../gat
 import { isStopActiveCommand } from "../../platforms/stop-active-command.ts";
 import { stopActiveTurn } from "../../gateway/stop-active-turn.ts";
 import { forgetStoppedTurn as clearStoppedTurn } from "../../gateway/stopped-turn-context.ts";
-import { formatUpdateResult as formatUpdateResultJs, startUpdate as startUpdateJs } from "../../gateway/updater.js";
 import { isForceStopping } from "../../gateway/shutdown.js";
 import { buildPendingReportForUser } from "../../gateway/followups.js";
 import { getSlackAdminUserToken, getModelShortcuts as getModelShortcutsJs, isEngineEnabled } from "../../config/settings.js";
@@ -61,9 +60,6 @@ export type InThreadCommandPipeline = {
 };
 // The parts of JavaScript modules this stage uses. The types TypeScript infers from their
 // destructuring defaults are narrower than what they accept.
-type UpdateStart = { ok: boolean; conflict?: boolean; transaction?: { id?: string; phase?: string } | null };
-const startUpdate = startUpdateJs as unknown as (request: { source: string; context: { channelId: string; threadTs: string; userId: string } }) => UpdateStart;
-const formatUpdateResult = formatUpdateResultJs as unknown as (transaction: unknown) => string;
 const getModelShortcuts = getModelShortcutsJs as unknown as () => Record<string, { engine: string; model: string }>;
 const assertEngineSelectable = assertEngineSelectableJs as unknown as (engine: string, options: { channelId?: string; meta?: unknown }) => Promise<void>;
 const createForkThread = createForkThreadJs as unknown as (client: unknown, request: Record<string, unknown>) => Promise<{ forkKey: string; requestTs: string }>;
@@ -348,26 +344,6 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
       // Retired — kept among Slack's command names so the text answers with a pointer instead
       // of being sent to the model as a prompt.
       await reply("`/engine` was removed — `/model` now does it all: scope (channel or just this thread) → harness (Claude/Codex) → model → effort.");
-    } else if (sc.cmd === "update") {
-      if (!authorIsAdmin) {
-        await reply("Only admins can update the gateway.");
-        return HANDLED;
-      }
-      const started = startUpdate({
-        source: "slack",
-        context: { channelId: event.channel, threadTs: threadKey, userId: event.user },
-      });
-      if (!started.ok) {
-        if (started.conflict) {
-          await reply(`⏳ An update is already active (${started.transaction?.phase || "starting"}). I’ll report its final result in the thread that started it.`);
-        } else {
-          await reply(formatUpdateResult(started.transaction));
-        }
-        return HANDLED;
-      }
-      await reply(
-        `🚀 Update transaction \`${started.transaction?.id}\` started. I’ll run preflight, snapshot, dependency audit/tests, restart, chat connection + isolated engine health checks, and automatic rollback if needed. I’ll report the final result here. Details: \`~/.channelgate/logs/update.log\`.`,
-      );
     }
     return HANDLED;
   }

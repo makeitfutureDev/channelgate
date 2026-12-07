@@ -129,6 +129,7 @@ const NEW_SLACK_LINES = [
   "• `/my` — your own settings, shown only to you: reminders, summaries, reply mentions, voice clips and your voice preferences; `/my reminders off` changes one. Type it after a mention, `@agent /my`, in the direct message too: it is not one of the app's Slack slash commands, so Slack refuses it bare",
 ];
 // What the same change reworded in the guide, as [now, before].
+const REMOVED_SLACK_LINE = "• `/update` — update the gateway to the latest version and restart (admin)";
 const REWORDED_SLACK_TEXT = [
   // /mode is the settings definition's command now, and a channel's mode an organization admin's.
   ["• `/mode [read|worker|admin]` — Mode: What the agent may do here: Read-only (reads, asks before anything else), Worker (commands and file edits in the conversation's container) or Admin (every tool without asking, for organization admins; Worker for everyone else). An organization admin changes a channel's; a direct message's owner their own",
@@ -173,6 +174,12 @@ test("the Slack guide is the one it was, plus the commands Slack gained and the 
     assert.equal(before.split(now).length, 2, now);
     before = before.replace(now, was);
   }
+  // The typed `/update` was removed in 0.7.3: an admin asks the agent (the `update_gateway` tool)
+  // or uses the admin console. It was the last line of the list.
+  assert.ok(!HELP_TEXT.includes("`/update`"));
+  const stopLine = lines.find((line) => line.startsWith("• `/stop` — stop every active run"))!;
+  assert.equal(before.split(stopLine).length, 2);
+  before = before.replace(stopLine, `${stopLine}\n${REMOVED_SLACK_LINE}`);
   // sha256 of HELP_TEXT as src/slack/help.js spelled it out by hand before its command list was generated.
   assert.equal(createHash("sha256").update(before).digest("hex"), "2d3a26bec27385a117825972682ed6f8e3a3f0786e5ccc2d87805f1e68484c49");
   assert.equal(slackCommandReplyText({ kind: "help", commands: COMMANDS.help("slack-pipeline") }), HELP_TEXT);

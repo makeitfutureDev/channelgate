@@ -103,11 +103,12 @@ to the agent as an ordinary request.
 | Slack command | In Google Chat | Status |
 | --- | --- | --- |
 | `/sudo` (`on`, `off`, `status`, `/sudo <message>`) | A space or DM cannot be made a direct-host thread. An admin who needs the host uses a Slack thread or the server's own terminal | Only on Slack by design: the non-negotiable rules (`AGENTS.md`) define the one host escape hatch as typed Slack `/sudo`, scoped to one Slack thread |
-| `/update` | No typed command. An admin asks the agent to update the gateway (the `update_gateway` tool, admins only) or uses the admin UI. Started from Google Chat, the final result is not posted back in the thread (the result marker carries a Slack thread only, `gateway/updater.js`): read it in `~/.channelgate/logs/update.log` or `/api/health` | *Slice*: not built on Google Chat yet |
 | `/delete` (admin: wipe this thread) | Not available. With its own credentials the app can delete only messages it created; Slack wipes people's messages with an admin user token | Not built on Google Chat yet (it would need a person's own Google authorization for other people's messages) |
 | `/next <message>` | Not needed: any message sent while the session works is queued automatically, with the queued-message card (or line) | Not built on Google Chat (no gap in effect) |
 | `/followups`, and the plain words `pending` / `my followups` | Type `/pending` (same list) | Slack's extra names for `/pending`; not built on Google Chat |
 | `@agent :shortcut [:effort] <message>` and `@agent :low\|:mid\|:high <message>` (pick an admin's model shortcut, or only the effort, for this thread inside the message) | Not parsed in an ordinary message: the selector goes to the agent as part of the request, which runs on the thread's current runtime and effort. Change the runtime first with `/model` or `/effort` (or the settings card), then send the request. `/fork :shortcut [:effort] <message>` does work here | *Slice*: not built on Google Chat yet |
+
+Since 0.7.3 `/resume`, `/menu` and `/clean` are the command registry's on every chat system (`gateway/commands.ts`), and the typed `/update` is gone from Slack too: on every chat system an admin asks the agent to update the gateway (the `update_gateway` tool, admins only) or uses the admin console. Started from Google Chat, the final result is not posted back in the thread (the result marker carries a Slack thread only, `gateway/updater.js`): read it in `~/.channelgate/logs/update.log` or `/api/health`.
 
 ## Platform boundaries
 

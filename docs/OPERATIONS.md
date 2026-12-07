@@ -219,8 +219,11 @@ Chat alike: `/context`, `/clear`, `/compact`, `/tasks`, `/loop`, `/model`, `/lic
 `/my`, `/dashboard` (`/home`), `/call` and `/automation` (bare in an automation post's thread, or
 `/automation <id>`; anything else after it answers the usage). `/stop` and `/status` are typed commands on Teams and
 Google Chat; Slack has its native `/stop` (or a 🛑 reaction, or `stop` in the thread) and
-`/status-cg`. With no value a settings command shows the setting. Slack keeps its own `/fork`,
-`/menu`, `/delete`, `/resume`, `/update`, `/sudo`, `/next` and `/clean`. A workflow or custom
+`/status-cg`. With no value a settings command shows the setting. `/resume [command or session id]`,
+`/menu` and `/clean [off|message]` are typed commands on every chat system (`/clean` is read after a
+harness directive, like the request it carries). Slack keeps its own `/fork`, `/delete`, `/sudo` and
+`/next`. There is no typed `/update`: an admin asks the agent (`update_gateway`) or uses the admin
+console. A workflow or custom
 skill that sends a message starting with one of these words as a command runs the command instead
 of reaching the agent.
 
@@ -714,7 +717,7 @@ changed anything under `containers/`, changed a file the build copies in from `s
 engine-spawned helpers and their imports, the MCP socket bridge, the egress forwarder and
 `cg-egress-connect` — listed in `src/runtimes/container/image-bundle.js`), bumped
 `imageSpecVersion`, or no image is built at all — so a
-`/update` checks the image against the checkout's expected version and source digests
+an update checks the image against the checkout's expected version and source digests
 (`cg.image.digest` for `containers/`, `cg.image.bundle` for the staged `src/` files). Build or
 executable-check failures leave an explicit image warning while the host daemon can still restart.
 New container runs fail closed when the image is missing; an image that is merely stale keeps

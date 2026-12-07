@@ -9,7 +9,7 @@ Chat controls let you manage an agent conversation without describing every chan
 
 | Control | Use |
 | --- | --- |
-| `/menu` | Open the conversation's Files, Variables, and Settings controls. |
+| `/menu` | Show the reply menu for this thread: Files, Variables, Settings and, on Teams and Google Chat, Dashboard and Call. |
 | `/model` | Choose the supported harness, license, model, and effort using the scope picker, or type `/model [channel] [harness] [model\|default]`. |
 | `/license`, `/effort` | Show or change the license or reasoning effort of this thread, or with `channel` of the conversation. |
 | `/harnesses` | Show which harnesses and licenses the conversation may run on; an administrator changes the list. |
@@ -20,6 +20,7 @@ Chat controls let you manage an agent conversation without describing every chan
 | `/context` | Inspect the latest context usage recorded for the thread. |
 | `/clear` | Clear the thread's session and start fresh on its next turn. |
 | `/resume` | Show a terminal resume command, or adopt an eligible local session with an argument. |
+| `/clean [off]` | Run this thread bare (no connections, skills or gateway context): `/clean <request>` starts a fresh bare session; `/clean off` returns to the conversation's normal tools. |
 | `/fork <task>` | Create a new thread from an eligible completed Claude or Codex container session (Slack threads, Teams channel reply chains, Google Chat threaded spaces). |
 | `/compact` | Compact a supported Claude session; Codex does not support this control. |
 | `/pending` | List your conversations that are waiting for a response. |
@@ -41,7 +42,7 @@ Clearing a session does not delete shared files, memory, or standing instruction
 
 ## Administrator controls
 
-`/sudo` explicitly selects direct-host execution for an administrator-only thread. `/update` starts the supported administrator update flow. Their availability does not grant an ordinary user administrator authority.
+`/sudo` explicitly selects direct-host execution for an administrator-only thread. To update the gateway, an administrator asks the agent (it has the `update_gateway` tool) or uses the admin console; there is no typed `/update`. Their availability does not grant an ordinary user administrator authority.
 
 The old `/engine` control has been replaced by `/model`. `/license` shows and changes the [engine licenses](/docs/features/engine-licenses) of the current session: `/license any`, `/license` followed by one or more license names separated by commas, or `/license default` to follow the conversation again. `/sudo` and `/delete` are Slack-only; other differences between chat systems are listed in the [platform reference](/docs/platforms).
 

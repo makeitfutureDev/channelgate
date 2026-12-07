@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-test("Slack and MCP update entry points delegate to the shared transactional starter", () => {
-  // The in-thread /update command lives with the other typed thread commands; app.js keeps the
-  // confirmation watcher. Both must go through the shared transactional starter, so check them together.
+test("the MCP update entry point delegates to the shared transactional starter; Slack only reports results", () => {
+  // The typed /update was removed in 0.7.3: the update_gateway tool (and the admin console) start
+  // an update. Slack's app.js keeps the confirmation watcher that posts the final result, and
+  // starts nothing itself.
   const slack =
     readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8") +
     readFileSync(new URL("../src/slack/turn/in-thread-commands.ts", import.meta.url), "utf8");
@@ -12,7 +13,7 @@ test("Slack and MCP update entry points delegate to the shared transactional sta
 
   assert.doesNotMatch(slack, /function triggerUpdate/);
   assert.doesNotMatch(slack, /writeUpdateMarker/);
-  assert.match(slack, /startUpdate\(\{[\s\S]*source:\s*"slack"[\s\S]*context:/);
+  assert.doesNotMatch(slack, /startUpdate\(/);
   assert.match(slack, /readTerminalUpdateMarker/);
   assert.match(slack, /formatUpdateResult/);
 

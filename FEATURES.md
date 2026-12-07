@@ -4700,8 +4700,9 @@ review or `/loop` arming, as before.
   no typed `/license` and answered a typed `/effort` with the same pointer; both are served
   since the typed runtime grammar above.) Slack's `/status` and `/stop` are its registered slash
   commands (a channel-wide report and sweep); in a thread, `stop` and 🛑 stop the thread.
-- **Outside the registry:** Slack's `/fork`, `/menu`, `/delete`, `/resume`, `/update`, `/sudo`,
-  `/next`, `/clean`, `/followups` and the retired `/files` and `/engine` pointers
+- **Outside the registry:** Slack's `/fork`, `/delete`, `/sudo`, `/next`, `/followups` and the
+  retired `/files` and `/engine` pointers (`/resume`, `/menu` and `/clean` joined the registry in
+  0.7.3, on every chat system; the typed `/update` was removed)
   (`src/slack/turn/in-thread-commands.ts`, `src/slack/message-pipeline.js`); the personal commands
   `/home`, `/pending`, `/dashboard`, `/call` (`src/gateway/chat-home.ts`, every chat system); and
   each chat system's own `/settings`, `/files`, `/secrets`, `/sendfile`, `/jobs` and `/fork`.
@@ -14241,7 +14242,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   Admin User Token (xoxp) is set in Settings → Slack credentials, everyone else's are deleted via a
   per-call token override too — workspace prefs permitting; anything Slack refuses is tallied in the audit log; completed deletion posts no summary
   (neither ephemeral nor regular), including partial deletion; refuses non-admin authors, mid-run threads, and top-level use; a deleted bot-owned root
-  also drops the session like `/clear`), and `/update` (admin-only — git pull + install + restart, detached).
+  also drops the session like `/clear`). (The typed `/update` was removed in 0.7.3: an admin asks the
+  agent, which has the `update_gateway` tool, or uses the admin console's update controls.)
   → TEST-PLAN: In-thread commands.
 - Stop an in-flight run four ways: Slack's **native Stop button** on the thread (the agent session's
   `processing` state, see *Slack Agent Sessions and the native Stop button*); a plain-text **stop
@@ -17128,7 +17130,7 @@ are retired, bullet by bullet; everything else stands.
   dependencies needed by static checks. The UI keeps polling after 15 minutes, shows reconnect
   waits, requests login when restart clears the admin session, and retains the latest terminal result after refresh, and marks dead runners interrupted without
   inventing a successful update or rollback. → TEST-PLAN: Managed update recovery and eligibility.
-- **Transactional self-update**: Slack `/update`, the `update_gateway` gateway tool, the Admin UI,
+- **Transactional self-update**: the `update_gateway` gateway tool, the Admin UI,
   and `npm run update` all reserve one stale-safe global transaction. A second caller gets the
   active transaction instead of starting an overlapping updater. Before touching Git, the runner
   checks the attached/clean/fast-forward checkout and upstream access, Node/npm, parseable
@@ -17240,7 +17242,7 @@ are retired, bullet by bullet; everything else stands.
   key exists + rclone is installed. A per-channel **Test** button verifies the service account can
   see the folder before the first sync (`rclone lsf`). Fresh service deployments provision the
   host-side binary; foreground installs use `~/.local/bin`. The update flow (`scripts/update.sh`,
-  shared by the CLI / `/update` / admin button) repairs a missing binary when Drive sync is enabled,
+  shared by the CLI / `update_gateway` / admin button) repairs a missing binary when Drive sync is enabled,
   even when the checkout is already current. Downloads are checksum-verified, Linux-only,
   best-effort, and never abort the install/update. Failed availability probes are retried so a live
   install takes effect without restarting the daemon. The per-channel folder link can also be

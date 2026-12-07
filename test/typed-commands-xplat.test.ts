@@ -242,3 +242,32 @@ for (const platform of PLATFORMS) {
     assert.equal(c.runs.length, 0);
   });
 }
+
+// ── /update is no typed command ──────────────────────────────────────────────────────────────
+
+test("/update is no typed command on any chat system: the registry, the control routing and Slack's reader all leave it as text", async () => {
+  const { parseSlashCommand } = await import("../src/slack/message-normalize.js");
+  assert.equal(COMMANDS.get("update"), null);
+  for (const text of ["/update", "/update now", "/UPDATE"]) {
+    for (const intake of ["slack-pipeline", "platform-ingest"] as const) {
+      assert.equal(COMMANDS.parse(text, intake), null, text);
+      assert.equal(COMMANDS.readMessage(text, intake), null, text);
+    }
+    assert.equal(CONTROL_COMMAND.test(text), false, text);
+    assert.equal((parseSlashCommand as (text: string) => unknown)(text), null, text);
+  }
+  // The gateway update itself stays: the agent's tool for admins and the updater behind it.
+  const { GATEWAY_TOOL_NAMES } = await import("../src/gateway/mcp-catalog.js") as unknown as { GATEWAY_TOOL_NAMES: readonly string[] };
+  assert.ok(GATEWAY_TOOL_NAMES.includes("update_gateway"));
+  const updater = await import("../src/gateway/updater.js");
+  assert.equal(typeof updater.startUpdate, "function");
+});
+
+for (const platform of PLATFORMS) {
+  test(`${platform}: a typed /update is an ordinary request for the agent`, async () => {
+    const c = chat(platform, "UPDATE");
+    await c.send("/update", { user: ADMIN });
+    assert.equal(c.runs.length, 1);
+    assert.match(c.runs[0].text, /\/update$/);
+  });
+}

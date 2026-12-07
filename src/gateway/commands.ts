@@ -16,8 +16,7 @@
 // definitions' own /mode, /auto, /lean, /network, /workdir, /folders, /drive, /agent-description,
 // /agent-examples, /agent-hidden and /vpn (settings/setting-commands.ts). The handlers with more
 // than a few lines live beside this file (runtime-commands.ts, session-work-commands.ts,
-// session-commands.ts). Still executed per intake path: Slack's /fork, /delete, /update,
-// /sudo, /next and
+// session-commands.ts). Still executed per intake path: Slack's /fork, /delete, /sudo, /next and
 // its retired /engine and /files pointers (src/slack/message-pipeline.js); the personal
 // commands (gateway/chat-home.ts); and each chat system's own settings, files and jobs commands.
 // Slack's native slash commands /model, /license and /effort reach the same declarations

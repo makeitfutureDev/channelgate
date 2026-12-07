@@ -153,8 +153,8 @@ The admin UI + health endpoint come up on <http://localhost:4747> (set `PORT` in
 
 Operators of any edition can update manually: sign in to the host as the service account, enter
 its checkout, and run `npm run update`. Keep the deployment on its configured upstream branch
-(`main` for stable installations). Enterprise additionally offers the dashboard Update button,
-Slack `/update`, and `update_gateway`; other editions show the commit count behind and manual
+(`main` for stable installations). Enterprise additionally offers the dashboard Update button
+and `update_gateway` (an admin asks the agent in chat); other editions show the commit count behind and manual
 update guidance, and managed update requests are refused by the server.
 
 Managed updates require the service account's systemd user manager and bus. They launch a

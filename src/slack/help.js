@@ -59,7 +59,6 @@ const COMMAND_LIST = [
   "• `/next <message>` — queue after the current run; waiting requests have Steer and Cancel controls",
   "• `/status` (or `/status-cg` where an app registers it under that name) — show active work and schedules in this conversation (top-level Slack command)",
   "• `/stop` — stop every active run in this conversation (top-level; for one thread use `@agent stop`, `stop` in a DM, or 🛑)",
-  "• `/update` — update the gateway to the latest version and restart (admin)",
 ];
 
 /** The guide with its command list built from the commands the registry serves on Slack. */

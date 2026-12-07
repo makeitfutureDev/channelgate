@@ -157,7 +157,9 @@ const TABLE: Row[] = [
   ["/pending", {}, "thread", PENDING_EMPTY],
   ["/followups", {}, "thread", PENDING_EMPTY],
   ["/engine", {}, "thread", "`/engine` was removed — `/model` now does it all: scope (channel or just this thread) → harness (Claude/Codex) → model → effort."],
-  ["/update", {}, "thread", "Only admins can update the gateway."],
+  // The typed /update was removed in 0.7.3: the text is an ordinary request (an admin's agent has
+  // the update_gateway tool; the admin console has the update controls).
+  ["/update", {}, "engine", asked("/update")],
   // /next: an explicit queue alias, read before directives; what follows is a prompt, never re-read as a command.
   ["/next", {}, "thread", "Add the task after `/next` — e.g. `/next summarize the thread once you're done`."],
   ["/next stop", {}, "engine", asked("stop")],

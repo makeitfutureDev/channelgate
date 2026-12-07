@@ -636,7 +636,7 @@ over the Pub/Sub connection) is described in `references/platform.md`.
   behind and must be updated manually by the host operator using `npm run update` in the checkout.
 - The managed runner starts in a separate systemd user service so it survives the daemon restart.
   Long phases continue reporting; an absent runner is reported as interrupted, never as success.
-- `update_gateway` starts the same locked transaction as Slack `/update`, the Admin UI, and
+- `update_gateway` starts the same locked transaction as the Admin UI and
   `npm run update`. If an update is already active it reports that transaction instead of starting
   another.
 - The caller must still be a gateway admin. No approval card is posted in any mode: the update is
