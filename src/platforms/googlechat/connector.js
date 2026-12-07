@@ -33,6 +33,11 @@ function scopedMessage(space, messageId) {
 // Stored conversation ids are qualified (`gchat:spaces/AAA`); the API needs the bare resource name.
 // Accepting both here is what lets a caller pass whatever it happens to be holding without every
 // call site remembering which form it has.
+async function defaultLoadUser(userId) {
+  const { getUser } = await import("../../config/store.js");
+  return getUser(userId);
+}
+
 export function toSpaceName(conversationId) {
   const value = String(conversationId || "").trim();
   const { platform, id } = parseConversationId(value);
@@ -45,7 +50,8 @@ export function toSpaceName(conversationId) {
 // scope (lazily: an unapproved scope must never break the messaging transport). Without it the
 // conversation_history tool answers with the remedy instead of reading, and a historical file is
 // reachable only on messages the bot client itself can read.
-// `loadUsers` feeds the agent directory's users/NNN → gateway identity mapping (agent-directory.js).
+// `loadUsers` feeds the agent directory's users/NNN → gateway identity mapping (agent-directory.js) and
+// openDm's e-mail → recorded `users/NNN` lookup; without it both read the user store.
 export function createGoogleChatConnector({ auth, capabilities, api = null, botUserId = "", actionEndpoint = "", historyApi = null, loadUsers, log = console } = {}) {
   const chat = api || createChatApi({ auth });
   // Live space metadata and complete rosters for discovery and agent mail; a client without the
@@ -204,11 +210,24 @@ export function createGoogleChatConnector({ auth, capabilities, api = null, botU
   // several call sites destructure a connector's methods, and a `this`-bound helper breaks there.
   async function openDm(userId) {
     const raw = String(userId || "");
-    // Callers hold whichever identity the inbound message carried: the Chat resource name for a
-    // known sender, sometimes a bare id. An email cannot address this endpoint at all.
-    const name = isUserName(raw) ? raw : (/^[A-Za-z0-9_-]+$/.test(raw) ? `users/${raw}` : "");
+    // Callers hold whichever identity the gateway knows the person by: the Chat resource name, a
+    // bare id, or — the user key every Google Chat person has — their e-mail. An e-mail cannot
+    // address this endpoint, so it resolves to the `users/NNN` the transport recorded for that
+    // person (`googleChatUserName`); nothing recorded means no direct message, never a guess.
+    const name = isUserName(raw) ? raw
+      : /^[A-Za-z0-9_-]+$/.test(raw) ? `users/${raw}`
+        : /^[^\s@]+@[^\s@]+$/.test(raw) ? await recordedUserName(raw) : "";
     if (!name) return "";
     return chat.findDirectMessage(name).catch(() => "");
+  }
+
+  // The `users/NNN` recorded on the gateway's user record keyed `userId`, or "" when none is.
+  async function recordedUserName(userId) {
+    try {
+      const record = loadUsers ? (await loadUsers())?.[userId] : await defaultLoadUser(userId);
+      const name = String(record?.googleChatUserName || "");
+      return isUserName(name) ? name : "";
+    } catch { return ""; }
   }
 
   // The session key the gateway carries is only usable as a Chat thread when it IS one. A synthetic

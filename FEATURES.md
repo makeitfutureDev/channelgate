@@ -1,5 +1,30 @@
 # ChannelGate — Features
 
+## Google Chat: direct messages reach a person by the id the gateway knows them by (0.7.3, 2026-12-07)
+
+Google Chat people are keyed in the gateway by their e-mail (the transport records their Chat
+resource name `users/NNN` on their record as `googleChatUserName`), and a Chat direct message can
+only be opened with that resource name. Every caller of `postDirectMessage`
+(`src/platforms/notify.js`) passes the gateway's own user id, so the Google Chat connector's
+`openDm` (`src/platforms/googlechat/connector.js`) resolves an e-mail to the `users/NNN` recorded
+for that person — from the user store, nothing else: no directory lookup by e-mail, no guess. A
+person with no recorded resource name gets no direct message (the caller sees nothing sent, as
+before); a resource name or a bare id is used as given.
+
+- **Now delivered to Google Chat creators:** a conditional schedule's finding (`dm-on-match`;
+  before, its run failed with "conditional schedule could not open or deliver the creator DM"),
+  the "failed 3 runs in a row" notice of schedules and API runs, and an unacknowledged reminder's
+  escalation (`src/gateway/scheduler.js`, `src/gateway/api-runs.js`).
+- **Unchanged recipients:** the admin sign-in and identity codes (`src/web/app.js`) and the
+  passkey notice (`src/web/activity.js`) pass the person's id like every other caller instead of
+  translating it themselves; they reach the same `users/NNN`, an administrator with none recorded
+  is still refused ("Private chat delivery is unavailable"), and private delivery never falls back
+  to a public conversation. An identity code is sent on Google Chat only to an id that is a
+  `users/NNN` or an e-mail with a recorded resource name.
+- Engine-independent delivery; Slack and Microsoft Teams are unaffected (their user ids open a
+  direct message as they are). Tests `test/googlechat-dm-known-id.test.ts`.
+  → TEST-PLAN: Google Chat: direct messages reach a person by the id the gateway knows them by.
+
 ## Only a person's own message sends requests into their other conversations (0.7.3, 2026-12-07)
 
 `my_conversations` action `send` posts a request into another thread in the person's name with no

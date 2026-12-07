@@ -440,17 +440,17 @@ export function createWebApp({
   }), adminIdentityDelivery: adminIdentityDelivery || (async (userId, text) => {
     const user = await getUser(userId);
     if (!user || user.isAdmin !== true) throw new Error('Administrator is unavailable.');
-    let target = null; let recipient = userId; let platform = '';
+    let target = null; let platform = '';
     // Stable native IDs/mappings only. An email or unknown string never defaults to Slack,
-    // and private verification never falls back to a public conversation.
+    // and private verification never falls back to a public conversation. A Google Chat person
+    // keyed by e-mail is addressed by that id: the connector opens the direct message with the
+    // `users/NNN` recorded for them, so one without a recorded resource name is not reachable.
     if (/^[UW][A-Z0-9]{8,}$/.test(userId)) { platform = 'slack'; target = automationTarget(slack, userId); }
     else if (/^29:[^\s]{1,512}$/.test(userId)) { platform = 'msteams'; target = liveConnector(platform); }
-    else {
-      const resource = user.googleChatUserName || (/^users\/[A-Za-z0-9_-]+$/.test(userId) ? userId : '');
-      if (/^users\/[A-Za-z0-9_-]+$/.test(resource)) { platform = 'googlechat'; target = liveConnector(platform); recipient = resource; }
-    }
+    else if (/^users\/[A-Za-z0-9_-]+$/.test(userId)
+      || (userId.includes('@') && /^users\/[A-Za-z0-9_-]+$/.test(user.googleChatUserName || ''))) { platform = 'googlechat'; target = liveConnector(platform); }
     if (!target || asConnector(target)?.platform !== platform || target.ready?.() === false) throw new Error('Private chat delivery is unavailable.');
-    const result = await postDirectMessage(target, { userId: recipient, text });
+    const result = await postDirectMessage(target, { userId, text });
     if (!result?.messageId) throw new Error('Private chat delivery did not complete.');
     return result;
   }) }));

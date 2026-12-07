@@ -11,6 +11,43 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Google Chat: direct messages reach a person by the id the gateway knows them by (0.7.3, 2026-12-07)
+
+Fix (FEATURES.md, same heading). Automated:
+
+```sh
+node scripts/run-tests.mjs test/googlechat-dm-known-id.test.ts test/platform-googlechat.test.js test/activity-passkeys.test.js test/passkey-isolation-browser.test.ts test/admin-user-link-http.test.js test/schedule-conditional.test.js test/automation-notify.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/googlechat-dm-known-id.test.ts`: `postDirectMessage` to an e-mail-keyed Google Chat
+  person opens `users/NNN` recorded for them; an e-mail with none recorded (or no record) opens
+  and sends nothing; a resource name and a bare id are used as given; an injected user loader is
+  the one read and a non-resource value is ignored; a `dm-on-match` finding and the three-failure
+  notice reach the creator's direct message; the default admin identity delivery sends the code
+  to the administrator's recorded `users/NNN` and refuses (503) an administrator with none, with
+  nothing posted anywhere. Reverting the connector's `openDm` change fails five of these
+  (mutation check run).
+- [x] `test/activity-passkeys.test.js`, `test/passkey-isolation-browser.test.ts`: the Google Chat
+  owner's passkey notice still opens the direct message with `users/9876`, now through the real
+  connector's `openDm`.
+
+Live (not yet executed). Needs the Google Chat test space and a Google Chat member who has
+messaged the agent at least once (so their `users/NNN` is recorded) — Google Chat testing is on
+the owner's hold.
+
+- [ ] Engine-independent (the notices are written by the gateway, not the engine): in the Google
+  Chat test space, create an agent task whose prompt always fails (for example one naming a
+  connection that does not exist) on an hourly schedule; after the third failed run the creator
+  gets the "failed 3 runs in a row" direct message from the app in their Chat direct message
+  with it. Pass: the message arrives in that direct message, nothing in the space.
+- [ ] Claude Code and Codex each: in the Google Chat test space, "every day, check whether the
+  page https://example.com contains the word Example; answer FOUND: <what you saw> only when it
+  does, otherwise NO_UPDATE, and message only me", then run it now from the Automations page.
+  Pass: the creator gets the `FOUND:` answer in their direct message with the app, the space
+  stays silent, and the run's delivery reads delivered (not "could not open or deliver the
+  creator DM").
+
 ## Only a person's own message sends requests into their other conversations (0.7.3, 2026-12-07)
 
 Security change (FEATURES.md, same heading). The refusal: "Requests to your other conversations are

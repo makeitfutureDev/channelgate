@@ -442,14 +442,9 @@ export function createActivityRouter({
     } catch (error) { return unavailable(res, error.status || 403); }
   });
   // A passkey added or removed is told to the owner in a direct message on the session account's
-  // own chat system. A chat system that keys people by e-mail addresses its direct messages to the
-  // chat resource name it recorded for them.
-  const passkeyNotice = async (session, text) => {
-    const user = await getUser(session.ownerId);
-    const resource = String(user?.googleChatUserName || "");
-    const recipient = session.ownerId.includes("@") && /^users\/[A-Za-z0-9_-]+$/.test(resource) ? resource : session.ownerId;
-    return postDirectMessage(homeOf(session)?.client ?? null, { userId: recipient, text });
-  };
+  // own chat system, addressed by the id the gateway knows them by (the chat system's connector
+  // resolves an e-mail key to the resource name it recorded for them).
+  const passkeyNotice = async (session, text) => postDirectMessage(homeOf(session)?.client ?? null, { userId: session.ownerId, text });
   installActivityPasskeys(router, { context, authorize, issueSession, sendPage, getTeamId, bindingOf, version: () => configVersion, now, notify: passkeyNotice });
   // A thread the person took part in and may open right now, from the index that holds its chat
   // system's threads: the gateway's own (any linked account) or the default system's (per account).
