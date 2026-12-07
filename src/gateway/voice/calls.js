@@ -38,7 +38,7 @@ import { userVoicePreferences } from "../../config/user-preferences.js";
 import { asConnector, postDirectMessage, postNotice } from "../../platforms/notify.js";
 import { conversationSurface } from "../../platforms/conversation-surface.ts";
 import { platformOfConversation } from "../../platforms/ids.js";
-import { platformLabel } from "../../platforms/registry.js";
+import { DEFAULT_PLATFORM, platformLabel } from "../../platforms/registry.js";
 import { runMessage } from "../run.js";
 import { runQueue } from "../thread-turn-owner.ts";
 import { recordUsage } from "../usage.js";
@@ -533,7 +533,7 @@ export function createCallManager({
   // Markdown in the caller's own chat system's markup, for the record's first post (its
   // conversation id is known only once it is posted).
   const formatFor = (client, markdown) => {
-    try { return conversationSurface(asConnector(client)?.platform || "slack").format(markdown); } catch { return markdown; }
+    try { return conversationSurface(asConnector(client)?.platform || DEFAULT_PLATFORM).format(markdown); } catch { return markdown; }
   };
 
   // The call's RECORD in the caller's own direct message with the agent: opened when the call

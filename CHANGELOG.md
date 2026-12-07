@@ -72,6 +72,14 @@
   the conversation when a run fails" switch back (a reminder's stays on); both Automations pages
   show the same words for these choices.
 
+- Fixed: the voice-call panel of the older Activity page (served when no dashboard release is
+  installed) no longer says the call is logged into "the Slack conversation" on Microsoft Teams and
+  Google Chat: it says "the conversation the call is in", as the current dashboard does.
+- Contributors: `test/xplat-channel-skill-scope.test.ts` covers the admin route that moves a skill
+  into a Teams or Google Chat conversation's section (hostile ids refused, nothing stored) and
+  checks that no voice-call text names a chat system; the kit browser test's polling checks wait
+  for the polls they expect instead of counting after fixed sleeps, which failed under parallel
+  load.
 - Fixed: what a scheduled task posts besides its answer now lands in the task's own thread (its
   "Running" post, the day's thread or the configured thread), next to the answer: tables, charts
   and file snippets on Slack, and shared files (file controls on Microsoft Teams and Google Chat)

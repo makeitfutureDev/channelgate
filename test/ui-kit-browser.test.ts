@@ -72,6 +72,9 @@ test("the kit builds safe DOM, patches in place, delegates actions, polls only w
     await ready(page, rev);
     const requests: { url: string; method: string; headers: Record<string, string> }[] = [];
     page.on("request", (request: any) => requests.push({ url: request.url(), method: request.method(), headers: request.headers() }));
+    let settled = 0; // requests that finished or failed, for the polling checks below
+    page.on("requestfinished", () => { settled++; });
+    page.on("requestfailed", () => { settled++; });
 
     // h() and svg(): text stays text; refused elements, attributes and URLs throw; target forces noopener.
     const dom = await page.evaluate(() => {
@@ -328,16 +331,25 @@ test("the kit builds safe DOM, patches in place, delegates actions, polls only w
         view: (ctx: any) => kit.dom.h("output", { attrs: { id: "poll-status" } }, ctx.data.boot.status),
       }), kit.surface);
     });
+    // The positive checks wait for what they expect (up to a deadline far beyond a 100 ms poll)
+    // instead of counting after a fixed sleep, which a loaded machine overran; the quiet windows
+    // start only once every request already sent has finished, so a slow in-flight answer is not
+    // mistaken for a poll.
     const bootCalls = () => requests.filter((entry) => new URL(entry.url).pathname.endsWith("/api/boot")).length;
+    const until = async (done: () => boolean, deadlineMs = 15_000): Promise<boolean> => {
+      const end = Date.now() + deadlineMs;
+      while (!done()) { if (Date.now() > end) return false; await new Promise((resolve) => setTimeout(resolve, 20)); }
+      return true;
+    };
+    const quiet = async () => { await until(() => settled >= requests.length); await page.waitForTimeout(150); await until(() => settled >= requests.length); };
     await page.waitForFunction(() => globalThis.document.getElementById("poll-status")!.textContent === "ready");
-    await page.waitForTimeout(450);
-    assert.ok(bootCalls() >= 3, `${owner}: polls while visible (${bootCalls()})`);
+    assert.ok(await until(() => bootCalls() >= 3), `${owner}: polls while visible (${bootCalls()})`);
     await page.evaluate(() => {
       Object.defineProperty(globalThis.document, "hidden", { configurable: true, get: () => true });
       Object.defineProperty(globalThis.document, "visibilityState", { configurable: true, get: () => "hidden" });
       globalThis.document.dispatchEvent(new Event("visibilitychange"));
     });
-    await page.waitForTimeout(150); // a request already running finishes
+    await quiet(); // a request already running finishes
     const hiddenAt = bootCalls();
     await page.waitForTimeout(600);
     assert.equal(bootCalls(), hiddenAt, `${owner}: no poll while hidden`);
@@ -346,10 +358,9 @@ test("the kit builds safe DOM, patches in place, delegates actions, polls only w
       Object.defineProperty(globalThis.document, "visibilityState", { configurable: true, get: () => "visible" });
       globalThis.document.dispatchEvent(new Event("visibilitychange"));
     });
-    await page.waitForTimeout(120);
-    assert.ok(bootCalls() > hiddenAt, `${owner}: polling resumes when shown`);
+    assert.ok(await until(() => bootCalls() > hiddenAt), `${owner}: polling resumes when shown`);
     await page.evaluate(() => (globalThis as any).__poll.unmount());
-    await page.waitForTimeout(250);
+    await quiet();
     const afterLeave = bootCalls();
     await page.waitForTimeout(300);
     assert.equal(bootCalls(), afterLeave, `${owner}: leaving the page stops its polling`);

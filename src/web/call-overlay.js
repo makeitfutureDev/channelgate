@@ -92,7 +92,7 @@ export function callOverlayMarkup({ agentName = "ChannelGate" } = {}) {
 <h3 class="call-transcript-label">Transcript</h3>
 <div class="call-transcript" data-call="transcript" aria-label="Transcript" aria-live="polite"></div>
 <section class="call-tasks" data-call="tasks-section" hidden><h3>Tasks sent to the agent</h3><ul data-call="tasks"></ul></section>
-<p class="call-foot">Everything said is logged into the Slack conversation the call is in. Say which conversation to open, or ask what you are working on.</p>
+<p class="call-foot">Everything said is logged into the conversation the call is in. Say which conversation to open, or ask what you are working on.</p>
 </div></aside>`;
 }
 
@@ -341,7 +341,7 @@ export function callOverlayBrowser(config, env) {
       if (event.type === "error") { say("Voice service: " + event.message, "error"); return; }
       if (event.type === "suspended") { say("Page in the background — the call stays up for a moment; come back to continue.", "warn"); return; }
       if (event.type === "resumed") { sayLive(); return; }
-      if (event.type === "ended") { endLocal("Call ended (" + (event.reason || "hung up") + "). The transcript is in the Slack conversation."); }
+      if (event.type === "ended") { endLocal("Call ended (" + (event.reason || "hung up") + "). The transcript is in the conversation the call is in."); }
     };
     events.onerror = () => { if (callId) say("Reconnecting…", "warn"); };
   }
@@ -381,7 +381,7 @@ export function callOverlayBrowser(config, env) {
     hangup.disabled = true;
     try { await fetch(base + "/call/" + id + "/end", { method: "POST", credentials: "same-origin", headers: { ...headers, "Content-Type": "application/json" }, body: "{}" }); } catch (e) { /* the server times it out */ }
     hangup.disabled = false;
-    endLocal("Call ended. The transcript is in the Slack conversation.");
+    endLocal("Call ended. The transcript is in the conversation the call is in.");
   }
   start.addEventListener("click", () => { void begin(); });
   hangup.addEventListener("click", () => { void finish(); });
