@@ -1032,6 +1032,8 @@ console, the `schedules` tool (`create` / `update`)) and for the scheduler that 
   *Announce the start* (yes: "Running…"; no: silent start — the former checkbox) and *Who gets
   pinged* (the whole conversation, **the owner**, a person, nobody) — then *Which results post*
   and, when needed, the thread and the person. Reminders show only *Who gets pinged*.
+  The release board (`ui/views/automation-board.ts`) draws the same section as the legacy board:
+  one Delivery heading, the three dropdowns on one row, and a form as wide as the card above it.
 - **When a run fails** (agent tasks): *Post the failure* — the run's own thread (default and the
   behavior of every existing automation), a new message in the conversation, an existing thread
   (`failureThread`), the owner's direct message, a webhook (`failureWebhook`), or nowhere (the

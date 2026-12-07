@@ -35,7 +35,7 @@ import { type Child, h, type HtmlTag, svg } from "../kit/dom.ts";
 import { markClean, markDirty } from "../kit/release.ts";
 import { reportAutomationAttention } from "./automation-attention.ts";
 import {
-  FAILURE_DESTINATION_CHOICES, FAILURE_NOTE, FAILURE_THREAD_PLACEHOLDER, FAILURE_WEBHOOK_HINT, REMINDER_FAILURE_HINT, RESULT_POLICY_HINT, SIMPLE_FAILURE_LABEL,
+  FAILURE_DESTINATION_CHOICES, FAILURE_NOTE, FAILURE_THREAD_PLACEHOLDER, FAILURE_WEBHOOK_HINT, REMINDER_FAILURE_HINT, RESULT_POLICY_HINT, SIMPLE_FAILURE_LABEL, START_CHOICES,
   failureDestinationOf, failurePayload, failurePingChoices, failureWebhookPlaceholder, notificationFacts, notifyChoices, personChoices,
 } from "./automation-failure.ts";
 
@@ -1103,7 +1103,9 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
     delivery.addEventListener("change", syncDelivery);
     const policy = el("select", { disabled: ro });
     for (const [v, label] of [["always", "Every run"], ["on-result", "Only when there is a result"], ["on-failure", "Only when the answer reports a problem"]]) policy.append(el("option", { value: v, selected: a.resultPolicy === v }, label));
-    const silent = el("input", { type: "checkbox", checked: a.executionVisibility === "silent", disabled: ro });
+    // Announce the start is a dropdown, as on the legacy board (the former "Silent start" checkbox).
+    const start = el("select", { disabled: ro });
+    for (const [v, label] of START_CHOICES) start.append(el("option", { value: v, selected: (a.executionVisibility === "silent" ? "silent" : "visible") === v }, label));
     // Who gets pinged, as a "who" dropdown plus a people dropdown: nobody types a user id (the
     // legacy board's choices and words, ./automation-failure.ts).
     const people = state.board?.people?.[a.platform || ""] ?? [];
@@ -1150,7 +1152,7 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
       const body: Record<string, unknown> = { description: name.value.trim(), prompt: prompt.value, notify: notify.value };
       if (notify.value === "user") body.notifyUserId = notifyUser.value;
       if (!task && failureSwitch.checked !== a.failureNotify) body.failureNotify = failureSwitch.checked;
-      if (task) Object.assign(body, { successCriteria: criteria.value, delivery: delivery.value, resultPolicy: policy.value, executionVisibility: silent.checked ? "silent" : "visible" });
+      if (task) Object.assign(body, { successCriteria: criteria.value, delivery: delivery.value, resultPolicy: policy.value, executionVisibility: start.value });
       if (task && delivery.value === "thread") body.deliveryThread = thread.value.trim();
       if (task) Object.assign(body, failurePayload({ destination: failDest.value, ping: failPing.value, pingUserId: failPingUser.value, thread: failThread.value, webhook: failWebhook.value }));
       if (!a.timing.loop) {
@@ -1176,15 +1178,16 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
       task ? field("Success criteria", criteria, "How the agent decides a run succeeded. Leave empty to let it judge.") : null,
       el("h4", { class: "ab-form-head", text: "When" }),
       a.timing.loop ? el("p", { class: "ab-muted", text: "A thread loop paces itself in its thread." }) : a.timing.once ? field("Runs once at", runAt) : a.timing.intervalDays ? el("p", { class: "ab-muted", text: a.recurrence + ". Ask the agent to change the interval." }) : timingWrap,
-      task ? el("h4", { class: "ab-form-head", text: "Where the result goes" }) : null,
-      task ? el("div", { class: "ab-form-grid" }, field("Delivery", delivery), threadWrap, field("Which results post", policy, RESULT_POLICY_HINT)) : null,
-      task ? el("label", { class: "ab-field ab-inline" }, silent, el("span", { text: "Silent start (no “working on it” message)" })) : null,
-      el("h4", { class: "ab-form-head", text: "Notifications" }),
-      el("div", { class: "ab-form-grid" }, field("Who gets pinged", notify), notifyUserWrap),
+      // Delivery: where the result goes, whether the start is announced and who is pinged, side by
+      // side, then what posts and (when chosen) the thread and the person. The legacy board's order.
+      el("h4", { class: "ab-form-head", text: task ? "Delivery" : "Notifications" }),
+      task ? el("div", { class: "ab-form-grid ab-grid-3" }, field("Where the result goes", delivery), field("Announce the start", start), field("Who gets pinged", notify))
+        : el("div", { class: "ab-form-grid ab-grid-3" }, field("Who gets pinged", notify), notifyUserWrap),
+      task ? el("div", { class: "ab-form-grid ab-grid-3" }, field("Which results post", policy, RESULT_POLICY_HINT), threadWrap, notifyUserWrap) : null,
       !task ? el("label", { class: "ab-field ab-inline" }, failureSwitch, el("span", { text: SIMPLE_FAILURE_LABEL })) : null,
       !task && reminder && a.failureNotify ? el("p", { class: "ab-muted", text: REMINDER_FAILURE_HINT }) : null,
       task ? el("h4", { class: "ab-form-head", text: "When a run fails" }) : null,
-      task ? el("div", { class: "ab-form-grid" }, field("Post the failure", failDest), field("Ping about the failure", failPing), failPingUserWrap) : null,
+      task ? el("div", { class: "ab-form-grid ab-grid-3" }, field("Post the failure", failDest), field("Ping about the failure", failPing), failPingUserWrap) : null,
       task ? el("div", { class: "ab-form-grid" }, failThreadWrap, failWebhookWrap) : null,
       task ? el("p", { class: "ab-muted", text: FAILURE_NOTE }) : null,
       options.adminConsole && task ? el("label", { class: "ab-field ab-inline" }, sudo, el("span", { text: "Host access (/sudo): runs on the gateway host instead of the container. Creator must be an admin." })) : null,

@@ -273,6 +273,10 @@ opens (it applies only migrations newer than the stored version).
   personal Composio key setting. `add_credential` now refuses a personal secret whose name contains
   "COMPOSIO" outside the person's own direct message, saves nothing, writes no event, and says where
   the key belongs and to delete the message.
+- Fixed: an automation's Settings on the Automations page still showed the older layout: a "Silent
+  start" checkbox, "Who gets pinged" under its own Notifications heading and a form narrower than
+  the card above it. It now shows Delivery as three dropdowns side by side (Where the result
+  goes, Announce the start, Who gets pinged) at the card's width. What is saved is unchanged.
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
   answered "<Harness> has no license this conversation can use." It now gives the sentence every
   other door gives: the harness is not approved here, what is approved, and who can change it.
