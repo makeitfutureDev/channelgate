@@ -32,7 +32,7 @@ npm run update -- --full-checks     # always run the full checks
 npm run update -- --quick-checks    # ask for quick; still needs the CI proof
 ```
 
-Adding `--trust-candidate` to `--quick-checks` runs quick without the proof and logs a warning. Updates started from the dashboard or a chat follow the hand-edited `updateChecks` setting in `settings.json`: `"auto"` (the default) or `"full"`. The level and its reason appear in the update log (`→ Checks: <level> — <reason>`), in the update state on `/api/health`, and in a successful quick update's result.
+Adding `--trust-candidate` to `--quick-checks` runs quick without the proof and logs a warning. Every update, including a plain `npm run update` and one started from the dashboard or a chat, follows the hand-edited `updateChecks` setting in `settings.json`: `"auto"` (the default) or `"full"`. A command-line flag overrides it, and `--full-checks` wins over everything. The level and its reason appear in the update log (`→ Checks: <level> — <reason>`), in the update state on `/api/health`, and in a successful quick update's result.
 
 The admin interface reports progress and the final result. Check for **updated**, **rolled back**, or an explicit failure; a restart by itself is not proof that the update completed.
 

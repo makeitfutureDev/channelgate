@@ -27,7 +27,7 @@ Chat controls let you manage an agent conversation without describing every chan
 | `/next <task>` | Queue a task behind the current work. |
 | `stop` | Stop active work in the thread, subject to control authorization. |
 
-A message such as “What is the status?” asks the agent about its work instead of running `/status`. Where a Slack app registers the command under another name, `/status-cg` is the same control.
+A message such as “What is the status?” asks the agent about its work instead of running `/status`. On Slack the registered slash command is `/status-cg` (`/status` is Slack's own; some apps list it as `/status`); Microsoft Teams and Google Chat answer a typed `/status`.
 
 ## Settings commands
 

@@ -155,7 +155,7 @@ export const featureGroups = [
       {
         "slug": "engine-licenses",
         "label": "Engine licenses",
-        "description": "Add credentials for Claude Code, Codex and Antigravity (Beta), select them per conversation, and fail over between them.",
+        "description": "Add credentials for Claude Code, Codex and Antigravity (Beta), select them per conversation, and fail over between Claude Code and Codex licenses.",
         "sources": [
           "src/engines/license-state.js",
           "src/config/engine-licenses.js",
