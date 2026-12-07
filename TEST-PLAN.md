@@ -11,6 +11,51 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Updates of a candidate whose CI passed run the quick checks (0.7.3, 2026-12-07)
+
+Engine-independent: the update's checks run no engine turn and read no engine output (the boot
+smoke starts the gateway with no engine login and no chat transport), so Claude and Codex cannot
+change what they decide; the same on Slack, Microsoft Teams and Google Chat.
+
+```sh
+node scripts/run-tests.mjs test/update-runner-checks.test.ts test/update-runner.test.js test/update-runner-builtins.test.ts test/update-state.test.js test/gateway-settings-table.test.ts
+```
+
+- [x] `test/update-runner-checks.test.ts`: a commit whose check runs all passed (matrix `test`,
+  `browser`, `hygiene`, a skipped sign-off job) and has no statuses is proven, asked with exactly
+  `accept`, `user-agent` and `x-github-api-version` headers (no `authorization`, a credential in the
+  remote URL never sent), `redirect: "error"` and a timeout signal; seventeen doubtful answers (no
+  runs, in progress, failure, cancelled, neutral, required job skipped or missing, over one page,
+  failing/pending/unreadable status, 403, 429, 404, network error, not JSON, malformed) and a
+  non-GitHub remote or short revision (no request) are unproven with the reason; a GitHub that
+  never answers is given up on at the timeout; `chooseCheckLevel` gives quick only with proof,
+  `--full-checks` and `updateChecks: "full"` never ask GitHub, an unknown setting runs full,
+  `--quick-checks` overrides the setting but needs the proof, `--trust-candidate` with it runs quick
+  with a loud log and alone is ignored; a transaction with a proven candidate calls the quick set
+  and never `npm test`, records `checkLevel`/`checkLevelReason` and the result sentence; an
+  unproven one or a failing chooser runs the full set; a failing boot smoke rolls back (restore,
+  reinstall, restart on the old revision only); the quick set runs only `npm run check:static` in
+  a throwaway home and the smoke avoiding the live gateway's port; the smoke's environment keeps no
+  secret; its port is never 4747–4749; against a stand-in `src/start.js` the smoke passes on the
+  right revision (the stand-in confirms no secret, its working directory, its own runtime root and
+  a stub container CLI that refuses container commands), the process stops and the folder is
+  removed; a stand-in that exits, answers another revision or never answers fails with the reason.
+- [ ] Live, on the testing gateway (not yet executed): land a commit on its branch, wait until its
+  CI on GitHub shows every job green, then run `npm run update` as its service account. Pass: the
+  update log shows `→ Checks: quick — CI passed for <sha> …`, `→ Boot smoke passed: revision …`,
+  no `npm test` step, the result is `updated` and `/api/health` (`update`) has `checkLevel:
+  "quick"`; the live gateway's channel containers are untouched (`podman ps` before and after) and
+  no `cg-update-boot-*` folder is left in the temporary directory.
+- [ ] Live (not yet executed): repeat right after pushing a new commit, while its CI is still
+  running. Pass: `→ Checks: full — the candidate's CI is not proven: CI is still running …` and the
+  full suites run. Then set `"updateChecks": "full"` in its `settings.json`, wait for green CI and
+  start the update from the admin dashboard. Pass: `checkLevel: "full"`, reason `the updateChecks
+  setting is "full"`.
+- [ ] Live (not yet executed): on a scratch commit whose `src/server.js` throws at import, run
+  `npm run update -- --quick-checks --trust-candidate`. Pass: the loud `⚠⚠ QUICK CHECKS WITHOUT CI
+  PROOF` line, a boot smoke failure naming the error, result `rolled_back`, the previous revision
+  serving and never stopped before the rollback.
+
 ## Chat and agent texts name the harnesses this gateway offers (0.7.3, 2026-12-07)
 
 The harness lists in the Harness setting's description, the `list_settings` and `change_setting`

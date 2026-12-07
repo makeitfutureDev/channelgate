@@ -442,6 +442,11 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   // restart: the admin web server binds once, at boot (server.js getBindHost → app.listen).
   { name: "bindHost", type: "string", default: "127.0.0.1", envFallback: "CG_BIND_HOST", writer: "operator", authority: admin, applies: "restart", section: "internal", listing: "omitted" },
 
+  // ── Self-update ──
+  // "auto" (quick checks for a candidate whose CI passed) or "full" (always the full suites); read
+  // by scripts/update-runner.mjs from settings.json at each update, never by the daemon. Hand-edited only.
+  { name: "updateChecks", type: "string", default: "auto", writer: "operator", authority: admin, applies: "live", section: "internal", listing: "omitted" },
+
   // ── Run API (Admin → API) ──
   { name: "apiKey", type: "string", envFallback: "CG_API_KEY", secret: "revealable", writer: "form", write: custom, authority: admin, applies: "live", section: "page:api" },
 

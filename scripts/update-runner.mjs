@@ -20,6 +20,7 @@ import {
   statfsSync,
   writeFileSync,
 } from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -479,6 +480,7 @@ export async function defaultPreflight({ root, repoRoot }, {
   return {
     branch,
     upstream,
+    remote,
     oldRevision,
     targetRevision,
     previousInstanceId: baselineHealth.instanceId || "",
@@ -864,6 +866,320 @@ export async function candidateChecks({
   }
 }
 
+// ── Check level ───────────────────────────────────────────────────────────────────────────────
+// `full` is the verification set above. `quick` replaces the regression and real-browser suites
+// with a boot smoke (below), and is chosen only for a candidate whose EXACT commit already passed
+// the repository's CI on GitHub: anything short of an unambiguous all-success — no check runs, one
+// still running, one that failed or was cancelled, a CI job missing, a network error, a rate limit,
+// an origin that is not a GitHub repository — runs the full set, as every update did before.
+// The proof is two unauthenticated GETs to GitHub's public API: no credential is ever sent.
+
+// The CI jobs (.github/workflows/ci.yml) whose success stands in for the skipped suites: the
+// regression suite, the real-browser suite and the hygiene checks. A matrix job's check run is
+// named "<job> (<values>)". A candidate whose CI renamed one simply is not proven.
+export const REQUIRED_CI_JOBS = Object.freeze(["test", "browser", "hygiene"]);
+const CI_PROOF_TIMEOUT_MS = 10_000;
+const CHECK_LEVEL_SETTINGS = Object.freeze(["auto", "full"]);
+
+// { owner, repo } of a GitHub remote URL (https, ssh or scp-like), or null for any other host.
+export function githubRepository(url) {
+  const text = String(url || "").trim();
+  const match = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|ssh:\/\/git@github\.com(?::22)?\/|git@github\.com:)([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(text);
+  if (!match || match[1].startsWith(".") || match[2].startsWith(".")) return null;
+  return { owner: match[1], repo: match[2] };
+}
+
+const jobRuns = (runs, job) => runs.filter((run) => run.name === job || String(run.name || "").startsWith(`${job} (`));
+
+// The verdict on what GitHub answered for one commit: its latest check runs and its combined
+// commit status. Only "success" proves; "skipped" is accepted for a job outside REQUIRED_CI_JOBS
+// (CI skips the sign-off job on a push), never for one of them.
+export function evaluateCiProof({ checkRuns, status, revision = "" }) {
+  const short = String(revision).slice(0, 12);
+  const runs = Array.isArray(checkRuns?.check_runs) ? checkRuns.check_runs : null;
+  if (!runs || !Number.isInteger(checkRuns.total_count)) return { proven: false, reason: "GitHub's check-run answer has no check_runs list" };
+  if (checkRuns.total_count > runs.length) return { proven: false, reason: `GitHub lists ${checkRuns.total_count} check runs, more than one page` };
+  if (!runs.length) return { proven: false, reason: `no CI check runs exist for ${short}` };
+  const pending = runs.filter((run) => run.status !== "completed");
+  if (pending.length) return { proven: false, reason: `CI is still running for ${short} (${pending.map((run) => run.name).join(", ")})` };
+  const failed = runs.filter((run) => run.conclusion !== "success" && run.conclusion !== "skipped");
+  if (failed.length) return { proven: false, reason: `CI did not pass for ${short}: ${failed.map((run) => `${run.name} ${run.conclusion || "(no conclusion)"}`).join(", ")}` };
+  for (const job of REQUIRED_CI_JOBS) {
+    const matching = jobRuns(runs, job);
+    if (!matching.length || matching.some((run) => run.conclusion !== "success")) return { proven: false, reason: `the CI job "${job}" has no successful run for ${short}` };
+  }
+  if (!status || typeof status !== "object" || !Number.isInteger(status.total_count)) return { proven: false, reason: "GitHub's commit-status answer is unreadable" };
+  if (status.total_count > 0 && status.state !== "success") return { proven: false, reason: `the commit status of ${short} is ${status.state || "unknown"}` };
+  return { proven: true, reason: `CI passed for ${short} (${runs.length} check runs)` };
+}
+
+// Asks GitHub about the candidate commit. Never throws: every failure is an unproven answer.
+export async function candidateCiProof({ remoteUrl, revision, fetchImpl = fetch, timeoutMs = CI_PROOF_TIMEOUT_MS }) {
+  const repository = githubRepository(remoteUrl);
+  if (!repository) return { proven: false, reason: "the update remote is not a GitHub repository" };
+  if (!/^[0-9a-f]{40}$/.test(String(revision || ""))) return { proven: false, reason: "the candidate revision is not a full commit id" };
+  const base = `https://api.github.com/repos/${repository.owner}/${repository.repo}/commits/${revision}`;
+  // Only these headers: GitHub requires a User-Agent, and no Authorization is ever added.
+  const headers = { accept: "application/vnd.github+json", "user-agent": "channelgate-updater", "x-github-api-version": "2022-11-28" };
+  const get = async (url) => {
+    let response;
+    try {
+      response = await fetchImpl(url, { headers, redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
+    } catch (error) {
+      throw new Error(`GitHub did not answer (${safeMessage(error)})`);
+    }
+    if (response.status === 403 || response.status === 429) throw new Error(`GitHub refused the request (HTTP ${response.status}, rate limit or access)`);
+    if (!response.ok) throw new Error(`GitHub answered HTTP ${response.status}`);
+    try {
+      return await response.json();
+    } catch {
+      throw new Error("GitHub's answer is not JSON");
+    }
+  };
+  try {
+    const [checkRuns, status] = await Promise.all([get(`${base}/check-runs?filter=latest&per_page=100`), get(`${base}/status`)]);
+    const verdict = evaluateCiProof({ checkRuns, status, revision });
+    return verdict.proven ? { ...verdict, reason: `${verdict.reason} on github.com/${repository.owner}/${repository.repo}` } : verdict;
+  } catch (error) {
+    return { proven: false, reason: safeMessage(error) };
+  }
+}
+
+// The operator's choice on the command line: `--full-checks`, `--quick-checks` and
+// `--trust-candidate` (quick without the CI proof; only together with --quick-checks).
+export function checkLevelFlags(argv = process.argv.slice(2)) {
+  return { full: argv.includes("--full-checks"), quick: argv.includes("--quick-checks"), trust: argv.includes("--trust-candidate") };
+}
+
+// Which check level this update runs, and why, in one line. `setting` is settings.json's
+// `updateChecks` ("auto", the default, or "full"); a flag on the command line wins over it, and
+// --full-checks wins over everything. An unreadable setting value runs the full set.
+export async function chooseCheckLevel({ flags = {}, setting, prove, log = logStep }) {
+  if (flags.full) return { level: "full", reason: "--full-checks was given" };
+  if (flags.trust && !flags.quick) log("→ --trust-candidate is ignored without --quick-checks.");
+  if (!flags.quick) {
+    if (setting !== undefined && !CHECK_LEVEL_SETTINGS.includes(setting)) {
+      return { level: "full", reason: `the updateChecks setting ${JSON.stringify(setting).slice(0, 40)} is not "auto" or "full"` };
+    }
+    if (setting === "full") return { level: "full", reason: "the updateChecks setting is \"full\"" };
+  }
+  let proof;
+  try {
+    proof = await prove();
+  } catch (error) {
+    proof = { proven: false, reason: safeMessage(error) };
+  }
+  if (proof?.proven === true) return { level: "quick", reason: proof.reason };
+  const why = proof?.reason || "no CI proof";
+  if (flags.quick && flags.trust) {
+    log(`⚠⚠ QUICK CHECKS WITHOUT CI PROOF: --trust-candidate was given, so the regression and real-browser suites are skipped for a candidate whose CI is not proven (${why}).`);
+    return { level: "quick", reason: `trusted by the operator without CI proof (--trust-candidate): ${why}`, trusted: true };
+  }
+  return { level: "full", reason: `the candidate's CI is not proven: ${why}` };
+}
+
+function updateChecksSetting(root) {
+  try {
+    return readJson(path.join(root, "config", "settings.json")).updateChecks;
+  } catch {
+    return undefined; // no settings file, or unreadable (preflight already refused a malformed one)
+  }
+}
+
+export async function defaultCheckLevel({ root, repoRoot, context, argv = process.argv.slice(2), run = runCommand, fetchImpl = fetch, log = logStep }) {
+  return chooseCheckLevel({
+    flags: checkLevelFlags(argv),
+    setting: updateChecksSetting(root),
+    log,
+    prove: async () => {
+      const remote = await run("git", ["remote", "get-url", context.remote || "origin"], { cwd: repoRoot, allowFailure: true, quiet: true, timeoutMs: 10_000 });
+      if (remote.code !== 0) return { proven: false, reason: "the update remote has no URL" };
+      return candidateCiProof({ remoteUrl: remote.stdout.trim(), revision: context.targetRevision, fetchImpl });
+    },
+  });
+}
+
+// ── Boot smoke ────────────────────────────────────────────────────────────────────────────────
+// The quick level's stand-in for the suites: the candidate's own entry point (src/start.js) boots
+// in a throwaway HOME and runtime root, on a free loopback port that is none of the gateways', with
+// a minimal environment (no chat token, no license key, no admin password, nothing from .env: its
+// working directory is the throwaway home) and with no chat transport configured, until
+// /api/health answers with the candidate's revision; then it is stopped and the folder removed.
+// What it proves: the new code imports, migrates an empty database, starts every boot service and
+// serves. The container CLI it sees is a stub that reports an empty rootless runtime and refuses
+// every container command: booting against the host's real runtime would have the boot reconcile
+// sweep the LIVE gateway's channel containers. src/gateway/update-smoke.js is the other smoke, an
+// engine turn in a channel container, run by the admin API; it needs the daemon's modules and so
+// cannot run in this built-ins-only runner.
+const BOOT_SMOKE_TIMEOUT_MS = 3 * 60_000;
+const BOOT_SMOKE_STOP_MS = 15_000;
+// Gateway ports a smoke never takes, whatever the kernel hands out.
+const RESERVED_GATEWAY_PORTS = Object.freeze([4747, 4748, 4749]);
+const BOOT_SMOKE_ENV = Object.freeze(["PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ"]);
+
+export function bootSmokeContainerStub(graphRoot) {
+  const info = JSON.stringify({ host: { security: { rootless: true }, cgroupManager: "cgroupfs" }, version: { Version: "0.0.0-update-smoke" }, store: { graphRoot } });
+  return `#!/bin/sh
+# Update boot smoke: a container runtime with nothing in it. Never runs a container.
+case "$*" in *--help*) printf -- '--init\\n--env-file\\n'; exit 0;; esac
+case "$1" in
+  info) printf '%s\\n' '${info.replaceAll("'", "")}'; exit 0;;
+  ps|volume|images) printf '[]\\n'; exit 0;;
+esac
+echo "the update boot smoke has no container runtime" >&2
+exit 125
+`;
+}
+
+export async function freeLoopbackPort({ avoid = [] } = {}) {
+  const blocked = new Set([...RESERVED_GATEWAY_PORTS, ...avoid.map(Number)]);
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const port = await new Promise((resolve, reject) => {
+      const server = net.createServer();
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => {
+        const { port: chosen } = server.address();
+        server.close(() => resolve(chosen));
+      });
+    });
+    if (!blocked.has(port)) return port;
+  }
+  throw new Error("no free loopback port for the boot smoke");
+}
+
+// The environment the smoke boots with: the allow-listed basics, then its own folders and port.
+export function bootSmokeEnv({ baseEnv = process.env, dir, port }) {
+  const env = {};
+  for (const name of BOOT_SMOKE_ENV) if (typeof baseEnv[name] === "string") env[name] = baseEnv[name];
+  const home = path.join(dir, "home");
+  return Object.assign(env, {
+    PATH: `${path.join(dir, "bin")}:${env.PATH || "/usr/local/bin:/usr/bin:/bin"}`,
+    HOME: home,
+    TMPDIR: path.join(dir, "tmp"),
+    XDG_RUNTIME_DIR: path.join(dir, "run"),
+    CHANNELGATE_DIR: path.join(home, ".channelgate"),
+    CG_WORKSPACE_DIR: path.join(home, "ChannelGate"),
+    CHANNELGATE_SSH_DIR: path.join(dir, "ssh"),
+    PORT: String(port),
+  });
+}
+
+// The ports the live gateway on this host listens on, read from its runtime root, so the smoke
+// can avoid them even outside the usual three.
+function liveGatewayPorts(root) {
+  try {
+    return [internalAuth(root).port];
+  } catch {
+    return [];
+  }
+}
+
+export async function bootSmoke({
+  repoRoot = REPO_ROOT,
+  expectedRevision,
+  baseEnv = process.env,
+  avoidPorts = [],
+  spawnImpl = spawn,
+  readHealth = healthAt,
+  killGroup = (pid, sig) => process.kill(-pid, sig),
+  nodeBinary = process.execPath,
+  timeoutMs = BOOT_SMOKE_TIMEOUT_MS,
+  stopMs = BOOT_SMOKE_STOP_MS,
+  pauseMs = 1_000,
+  log = logStep,
+} = {}) {
+  const startedAt = Date.now();
+  const dir = mkdtempSync(path.join(os.tmpdir(), "cg-update-boot-"));
+  let child;
+  let exited = null;
+  let output = "";
+  try {
+    for (const sub of ["bin", "home", "tmp", "run"]) mkdirSync(path.join(dir, sub), { recursive: true, mode: 0o700 });
+    for (const name of CONTAINER_CLI_CANDIDATES) writeFileSync(path.join(dir, "bin", name), bootSmokeContainerStub(path.join(dir, "containers")), { mode: 0o700 });
+    const port = await freeLoopbackPort({ avoid: avoidPorts });
+    const env = bootSmokeEnv({ baseEnv, dir, port });
+    log(`→ Boot smoke: starting the new version in a throwaway runtime root on 127.0.0.1:${port}…`);
+    child = spawnImpl(nodeBinary, [path.join(repoRoot, "src", "start.js")], { cwd: env.HOME, env, detached: true, stdio: ["ignore", "pipe", "pipe"], shell: false });
+    const exitedPromise = new Promise((resolve) => {
+      child.once("error", (error) => { exited = { error: safeMessage(error) }; resolve(); });
+      child.once("exit", (code, signal) => { exited = { code, signal }; resolve(); });
+    });
+    child.exitedPromise = exitedPromise;
+    for (const stream of [child.stdout, child.stderr]) {
+      stream?.setEncoding?.("utf8");
+      stream?.on?.("data", (chunk) => { output = `${output}${chunk}`.slice(-8_000); });
+    }
+    const authFile = path.join(env.CHANNELGATE_DIR, "config", "internal-auth.json");
+    const deadline = startedAt + timeoutMs;
+    let lastReason = "the new version did not answer";
+    while (Date.now() < deadline) {
+      if (exited) {
+        const line = output.split(/\r?\n/).map((text) => text.trim()).filter(Boolean).reverse().find((text) => /fatal|error|requires|refus/i.test(text))
+          || output.split(/\r?\n/).map((text) => text.trim()).filter(Boolean).pop() || "";
+        const how = exited.error || (exited.signal ? `signal ${exited.signal}` : `exit ${exited.code}`);
+        throw new Error(`Boot smoke: the new version stopped during startup (${how})${line ? `: ${line.slice(0, 240)}` : ""}`);
+      }
+      if (existsSync(authFile)) {
+        try {
+          const auth = JSON.parse(readFileSync(authFile, "utf8"));
+          if (Number(auth.port) !== port) throw new Error(`the new version wrote port ${auth.port}, not ${port}`);
+          const health = await readHealth({ port, secret: String(auth.secret || "") });
+          if (health?.ok === true && health.revision === expectedRevision) {
+            const durationMs = Date.now() - startedAt;
+            log(`→ Boot smoke passed: revision ${expectedRevision.slice(0, 12)} answered /api/health after ${Math.round(durationMs / 1000)} s.`);
+            return { ok: true, port, durationMs };
+          }
+          if (health?.ok === true && health.revision) {
+            throw Object.assign(new Error(`Boot smoke: the new version reports revision ${health.revision} instead of ${expectedRevision}`), { final: true });
+          }
+          lastReason = "the health answer is not ready yet";
+        } catch (error) {
+          if (error.final) throw error;
+          lastReason = safeMessage(error);
+        }
+      }
+      await Promise.race([new Promise((resolve) => setTimeout(resolve, pauseMs)), exitedPromise]);
+    }
+    throw new Error(`Boot smoke: the new version did not answer /api/health within ${Math.round(timeoutMs / 1000)} s (${lastReason})`);
+  } finally {
+    if (child?.pid && !exited) {
+      try { killGroup(child.pid, "SIGTERM"); } catch { /* already gone */ }
+      await Promise.race([child.exitedPromise, new Promise((resolve) => setTimeout(resolve, stopMs).unref?.())]);
+      if (!exited) {
+        try { killGroup(child.pid, "SIGKILL"); } catch { /* already gone */ }
+        await Promise.race([child.exitedPromise, new Promise((resolve) => setTimeout(resolve, 2_000).unref?.())]);
+      }
+    }
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch (error) {
+      log(`⚠ Boot smoke folder ${dir} could not be removed: ${safeMessage(error)}`);
+    }
+  }
+}
+
+// The quick level's verification set: the static checks, then the boot smoke. No regression or
+// real-browser suite: the candidate's CI ran both on this exact commit.
+export async function quickCandidateChecks({
+  repoRoot = REPO_ROOT,
+  root = gatewayRoot(),
+  expectedRevision,
+  env: baseEnv = process.env,
+  run = runCommand,
+  smoke = bootSmoke,
+} = {}) {
+  const testHome = mkdtempSync(path.join(os.tmpdir(), "cg-update-test-home-"));
+  try {
+    const env = { ...baseEnv, HOME: testHome };
+    for (const name of ["CHANNELGATE_DIR", "CHANNELGATE_DB", "CG_WORKSPACE_DIR", "CLAUDE_GATEWAY_DIR", "CLAUDE_GATEWAY_DB"]) delete env[name];
+    await run("npm", ["run", "check:static"], { cwd: repoRoot, env });
+  } finally {
+    rmSync(testHome, { recursive: true, force: true });
+  }
+  await smoke({ repoRoot, expectedRevision, baseEnv, avoidPorts: liveGatewayPorts(root) });
+  return {};
+}
+
 function defaultOps({ root, repoRoot }) {
   return {
     claim: async ({ owner }) => {
@@ -892,6 +1208,9 @@ function defaultOps({ root, repoRoot }) {
     // The same verification set CI runs, not just the unit suite: static analysis catches a
     // candidate whose tests pass but whose source violates the repo's structural invariants.
     test: () => candidateChecks({ repoRoot }),
+    // Which of the two sets runs (chooseCheckLevel), and the quick one: static checks + boot smoke.
+    checkLevel: ({ context }) => defaultCheckLevel({ root, repoRoot, context }),
+    quickTest: ({ context }) => quickCandidateChecks({ repoRoot, root, expectedRevision: context.targetRevision }),
     provision: () => runCommand("bash", [path.join(repoRoot, "scripts", "update-provision.sh")], { cwd: repoRoot, timeoutMs: 90 * 60_000 }),
     image: ({ context, owner }) => defaultImageBuild({ root, repoRoot, context, owner }),
     restart: ({ context }) => defaultRestart({ service: context.service, root }),
@@ -924,17 +1243,22 @@ export async function executeUpdateTransaction({
     if (result.browserChecksReason) browser.browserChecksReason = String(result.browserChecksReason).slice(0, 300);
     updateUpdateState({ root, owner, patch: browser });
   };
+  // The check level (chooseCheckLevel): "full" unless the candidate's CI is proven, decided after
+  // preflight and before anything changes. Ops without a chooser (tests, older callers) run full.
+  let checks = { level: "full", reason: "" };
   const runTests = async (args) => {
     try {
-      noteBrowser(await ops.test(args));
+      noteBrowser(await (checks.level === "quick" ? ops.quickTest(args) : ops.test(args)));
     } catch (error) {
       noteBrowser(error);
       throw error;
     }
   };
-  const browserNote = () => browser?.browserChecks === "unavailable"
-    ? " Real-browser checks could not run on this host, so only the unit-level suite ran."
-    : "";
+  const browserNote = () => checks.level === "quick"
+    ? ` Quick checks ran (static checks and a boot smoke instead of the test suites): ${checks.reason}.`
+    : browser?.browserChecks === "unavailable"
+      ? " Real-browser checks could not run on this host, so only the unit-level suite ran."
+      : "";
   try {
     await ops.claim?.({ owner });
     phase(root, owner, "preflight");
@@ -954,6 +1278,16 @@ export async function executeUpdateTransaction({
         ...(context.uiRelease || !context.dashboardSkipReason ? {} : { dashboardSkipReason: String(context.dashboardSkipReason).slice(0, 300) }),
       },
     });
+    if (ops.checkLevel) {
+      try {
+        const chosen = await ops.checkLevel({ context, owner });
+        checks = { level: chosen?.level === "quick" && ops.quickTest ? "quick" : "full", reason: safeMessage(chosen?.reason || "no reason given") };
+      } catch (error) {
+        checks = { level: "full", reason: `the check level could not be chosen: ${safeMessage(error)}` };
+      }
+      logStep(`→ Checks: ${checks.level} — ${checks.reason}`);
+      updateUpdateState({ root, owner, patch: { checkLevel: checks.level, checkLevelReason: checks.reason } });
+    }
     if (context.uiRelease) {
       const args = { context, owner };
       const { applyDashboardUpdate } = await loadDashboardUpdate();

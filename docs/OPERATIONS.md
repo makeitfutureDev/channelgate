@@ -1476,6 +1476,48 @@ reported as a pass, and the update still goes ahead. `browserChecks` (`passed`, 
 `/api/health` and the update status shown in the dashboard and in chat carry the result sentence
 and, for a failure, the candidate error.
 
+**Quick checks for a candidate whose CI passed.** The test phase above is the `full` check level.
+Right after preflight, before anything changes, the updater decides whether the candidate may take
+the `quick` level instead: `npm run check:static`, then a boot smoke, and no `npm test` and no
+browser files. Everything before the tests (preflight, snapshot, checkout, `npm ci`, `npm audit`)
+and everything after (provisioning, channel image, restart, readiness) is the same on both levels,
+and so is the rollback: a failing static check or boot smoke rolls back before the running gateway
+is stopped.
+
+- *When quick is used.* Only when the candidate's exact commit is proven: the update remote is a
+  GitHub repository and GitHub's public API (two unauthenticated GETs, `…/commits/<sha>/check-runs`
+  and `…/commits/<sha>/status`, ten seconds each, no credential ever sent) shows every check run
+  completed and successful (a job CI skips on a push, such as the sign-off check, may be skipped),
+  the CI jobs `test`, `browser` and `hygiene` among them, and no failing or pending commit status.
+  Anything else (no check runs yet, one still running, failed, cancelled or neutral, a required job
+  missing, a rate limit, a network error, a remote that is not GitHub) runs the full level exactly
+  as before and logs the reason in one line. A commit whose CI has no `browser` job (anything
+  before 0.7.3) therefore always gets the full level.
+- *The boot smoke.* The candidate's own `src/start.js` boots in a throwaway folder under the
+  system temporary directory (its own `HOME`, runtime root, work-folder root, `XDG_RUNTIME_DIR` and
+  SSH directory) on a free loopback port that is none of 4747–4749 and not the live gateway's, with
+  only `PATH`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TZ` taken from the updater's environment (no chat
+  token, admin password or license key; its working directory has no `.env`) and therefore no chat
+  transport. It passes when `/api/health` answers with the candidate's revision within three
+  minutes; the process group is then stopped and the folder removed. The container CLI it sees is a
+  stub that reports an empty rootless runtime and refuses every container command, because the
+  boot's container reconcile would otherwise sweep the live gateway's channel containers; so the
+  smoke proves that the new code loads, migrates an empty database, starts its boot services and
+  serves, not that containers run. (`src/gateway/update-smoke.js` is a different probe: one engine
+  turn in a disposable channel container, run from the admin API.)
+- *Forcing a level.* `npm run update -- --full-checks` (or `bash scripts/update.sh --full-checks`)
+  always runs the full level. `--quick-checks` asks for quick even when the setting says full, but
+  still needs the proof; adding `--trust-candidate` takes quick without it and logs a loud warning
+  with the missing proof's reason. For updates started from the dashboard or a chat, set
+  `"updateChecks": "full"` in `<runtime root>/config/settings.json` to always run the full level
+  (`"auto"`, the default, uses quick for a proven candidate; any other value runs full). The
+  runner reads the file at each update; no restart is needed.
+- *What is recorded.* `checkLevel` (`quick` or `full`) and `checkLevelReason` (the proof, the
+  reason it is missing, or the flag) are in the update state and on `/api/health` (`update`), the
+  update log has a `→ Checks: <level> — <reason>` line, and a successful quick update's result
+  sentence ends with "Quick checks ran (static checks and a boot smoke instead of the test
+  suites): …".
+
 Playwright and Chromium are not dependencies of the gateway (the channel image pins both, in
 `containers/versions.json` under `npm.playwright`). The updater looks for them as
 `scripts/run-browser-tests.ts` does, in the service account's own environment and home:
@@ -1663,7 +1705,8 @@ Update results retain image-build warnings even when the daemon update succeeds.
 Update runs directly on the gateway host through `bash scripts/update.sh`. The managed button
 starts it in an independent systemd user service so it survives the daemon restart. Provider
 logins, token relays, quotas and engine responses are not installation prerequisites. Git safety,
-recovery snapshots, exact dependency installation, security audit, regression checks, provisioning,
+recovery snapshots, exact dependency installation, security audit, regression checks (static checks
+and a boot smoke for a candidate whose CI passed, see the quick checks above), provisioning,
 image drift/build checks, graceful restart and authenticated daemon readiness still apply.
 The same complete repair runs when the checkout is already current. Node, Claude and Codex
 executables are checked using `--version` in a temporary network-off, read-only container without
