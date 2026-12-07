@@ -273,6 +273,10 @@ opens (it applies only migrations newer than the stored version).
   personal Composio key setting. `add_credential` now refuses a personal secret whose name contains
   "COMPOSIO" outside the person's own direct message, saves nothing, writes no event, and says where
   the key belongs and to delete the message.
+- Fixed: on the admin Overview, the hover readout of a channel's or a person's Runs bar could
+  total a few runs less than the number beside the bar, because runs that ended before a model
+  answered are in no model's part. The readout now shows the row's own total and lists those runs
+  as "No model recorded".
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
   answered "<Harness> has no license this conversation can use." It now gives the sentence every
   other door gives: the harness is not approved here, what is approved, and who can change it.

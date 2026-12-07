@@ -7190,6 +7190,9 @@ Space; the model legend; the cost, run and token charts stacked by model (seven 
 validated palette, the rest folded into Other) with a tooltip that follows the pointer and the
 arrow keys and closes on Escape; where usage came from; the Models card; the conversations with
 three bars each split by model and a readout on hover and focus; runs per user; the top skills.
+A bar's readout totals what the row itself counts: runs that reached no model (refused or failed
+before one answered) are in no model's part, so the readout adds them as "No model recorded" in
+the neutral colour instead of showing a total smaller than the figure beside the bar.
 The Active sessions tile counts the turns running now under the chosen harness, and its dialog
 lists them with clocks that tick. Pending approvals list every permission request and busy-thread
 choice waiting on a human, with the scope choice when there is one, decided here exactly as the
