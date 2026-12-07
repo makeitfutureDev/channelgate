@@ -659,11 +659,12 @@
   `signedIn`, `signedInAt` and `signInCommand`, never anything from the file. Each attempt gets a
   private 0600 copy of the sign-in in its run home and is told never to print or copy it; a copy
   the CLI refreshed is written back to the license by rename under the license's lock, only with a
-  later expiry, never for another account and never after a sign-out, and the token values are
-  redacted from replies. With the channel's network off, Antigravity's Google endpoints
-  (`cloudcode-pa`, `daily-cloudcode-pa`, `aicode`, `businessaicode` and `oauth2.googleapis.com`,
-  no wildcard and no swap rule) are admitted only while an Antigravity sign-in attempt is live in
-  that channel. Gemini API key and Google Cloud licenses remain unavailable ("later release").
+  later expiry, only for the same sign-in (the same refresh token), never after a sign-out or a
+  new sign-in, and the token values are redacted from replies. Leaving the CLI without signing in
+  again says nothing changed and keeps the recorded sign-in time. With the channel's network off,
+  Antigravity's Google endpoints (`cloudcode-pa`, `daily-cloudcode-pa`, `aicode`, `businessaicode`
+  and `oauth2.googleapis.com`, no wildcard and no swap rule) are admitted only while an
+  Antigravity sign-in attempt is live in that channel, for every process in it. Gemini API key and Google Cloud licenses remain unavailable ("later release").
   Contributors: `src/gateway/agy-login.ts` is the only reader of the sign-in file; the command is
   `scripts/agy-login.ts`; the kind facts gain `signIn` and `unavailableReason`.
 - Contributors: the Activity Subscriptions browser test that left Make default busy under load

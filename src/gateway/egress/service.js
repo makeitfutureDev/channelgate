@@ -306,7 +306,8 @@ async function policyForCtx(ctx) {
   }
   return {
     mode: meta.allowNetwork === true ? "on" : "off",
-    // A license kind's own endpoints only while a turn on such a license is live here (engine-hosts.js).
+    // A license kind's own endpoints only while a turn on such a license is live in this channel
+    // (engine-hosts.js), then for every process in it: the socket cannot tell the harnesses apart.
     engineHosts: [...new Set([...engineHostsFor(), ...qwenHosts(), ...runHosts, ...liveLicenseKindHosts(ctx)])],
     rawPassthrough: rawPassthroughFor(meta),
     privateDestinations: privateDestinationsFor(meta),

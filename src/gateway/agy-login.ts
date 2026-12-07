@@ -16,7 +16,7 @@
 //
 // State is read at each spawn, so a sign-in or a sign-out from the terminal needs no restart.
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, mkdirSync, openSync, readFileSync, readdirSync, lstatSync, renameSync, rmSync, unlinkSync, writeFileSync, fchmodSync } from "node:fs";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
 import { licenseKindOfId, licenseLoginCommand, licenseLoginHome, licenseRecord } from "../engines/license-state.js";
@@ -30,6 +30,11 @@ export const AGY_TOKEN_PATH = ".gemini/antigravity-cli/antigravity-oauth-token";
 export const AGY_SIGN_IN_RULE_PATH = ".gemini/config/rules/channelgate-sign-in.md";
 /** A sign-in file is a few KiB; anything larger is not one. */
 export const AGY_TOKEN_MAX_BYTES = 64 * 1024;
+/**
+ * The furthest ahead a refreshed copy's expiry may lie to be written back. Google's access tokens
+ * live an hour; a copy claiming more was not written by a refresh.
+ */
+export const AGY_EXPIRY_MAX_AHEAD_MS = 2 * 60 * 60 * 1000;
 
 /** Google's terms, as its Antigravity FAQ words them (read 2026-12-07). Informational. */
 export const AGY_TERMS_REMINDER = [
@@ -74,12 +79,15 @@ export function agyLoginMissingMessage(id: string): string {
 type TokenRead = { text: Buffer; parsed: Record<string, unknown>; mtimeMs: number };
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
-/** One sign-in file's bytes → its JSON object, or null when it is not one. */
+/**
+ * One sign-in file's bytes → its JSON object, or null when it is not one: a JSON object that
+ * carries at least one token string ({} or {"x":1} is no sign-in).
+ */
 export function parseAgyToken(body: Buffer | string | null | undefined): Record<string, unknown> | null {
   if (!body || !body.length || body.length > AGY_TOKEN_MAX_BYTES) return null;
   try {
     const parsed: unknown = JSON.parse(String(body));
-    return isRecord(parsed) ? parsed : null;
+    return isRecord(parsed) && agyTokenSecrets(parsed).length ? parsed : null;
   } catch {
     return null;
   }
@@ -105,7 +113,7 @@ function readLicenseToken(id: string): TokenRead | null {
   }
 }
 
-/** 'signed-in' when the license's sign-in file exists and parses as JSON, else 'missing'. */
+/** 'signed-in' when the license's sign-in file exists and is a JSON sign-in (a token in it), else 'missing'. */
 export function agyLoginState(license: string | LicenseLike | null | undefined): AgyLoginState {
   const record = recordOf(license);
   return record && isAgyLoginLicense(record) && readLicenseToken(record.id) ? "signed-in" : "missing";
@@ -162,6 +170,24 @@ const refreshTokenOf = (parsed: unknown, depth = 0): string => {
   }
   return "";
 };
+
+// Same sign-in: the same refresh token when the seeded file carries one; with none recognisable,
+// the same top-level keys. A copy that drops the refresh token is not the same sign-in.
+function sameSignIn(seeded: Record<string, unknown>, other: Record<string, unknown>): boolean {
+  const own = refreshTokenOf(seeded);
+  if (own) return refreshTokenOf(other) === own;
+  const keys = (value: Record<string, unknown>) => Object.keys(value).sort().join("\n");
+  return keys(seeded) === keys(other);
+}
+
+/**
+ * A digest of the license's sign-in file ("" when it is not signed in), compared to tell whether a
+ * terminal sign-in changed anything. Never shown.
+ */
+export function agyLoginFingerprint(id: string): string {
+  const token = readLicenseToken(id);
+  return token ? createHash("sha256").update(token.text).digest("hex") : "";
+}
 
 /** The live verdict the license listing, the health probe and the login watch read. */
 export function agyLoginStatus(license: LicenseLike) {
@@ -281,9 +307,12 @@ export type SettleOutcome = "none" | "unchanged" | "kept" | "written";
 
 /**
  * After the attempt, before its home is swept: when the run home's copy changed, still parses,
- * belongs to the same sign-in (same refresh token where both carry one) and carries a later expiry
- * than the license's file (or, with no expiry recognisable, is newer), it is written back to the
- * license by rename under the license's lock. Releases the attempt's endpoint admission. Never
+ * is the same sign-in as the seeded file (the same refresh token; with none, the same keys),
+ * claims an expiry no further ahead than a refresh gives, the license's file is still that sign-in
+ * (not signed out, not signed in again meanwhile), and the copy carries a later expiry than the
+ * license's file (or, with no expiry recognisable, is newer), it is written back to the license by
+ * rename under the license's lock. The run home is writable by the turn, so anything else is kept
+ * out of the license every conversation uses. Releases the attempt's endpoint admission. Never
  * throws; a no-op ("none") for a path no attempt seeded.
  */
 export async function settleAgyRunHome(home: string): Promise<SettleOutcome> {
@@ -296,18 +325,22 @@ export async function settleAgyRunHome(home: string): Promise<SettleOutcome> {
   if (!copy || copy.body.equals(seeded.seeded)) return "unchanged";
   const parsed = parseAgyToken(copy.body);
   if (!parsed) return "kept";
+  // Another account's sign-in (or anything the turn wrote that is not this sign-in refreshed) must
+  // never become every conversation's.
+  if (!sameSignIn(seeded.seededParsed, parsed)) return "kept";
+  const ours = agyTokenExpiry(parsed);
+  if (ours && ours > Date.now() + AGY_EXPIRY_MAX_AHEAD_MS) return "kept";
   const ownRefresh = refreshTokenOf(seeded.seededParsed);
-  const copyRefresh = refreshTokenOf(parsed);
-  // Another account's sign-in written into the home must never become every conversation's.
-  if (ownRefresh && copyRefresh && ownRefresh !== copyRefresh) return "kept";
   let release: (() => void) | null = null;
   try {
     release = await acquireKeyedLock("agy-login", seeded.id);
     const current = readLicenseToken(seeded.id);
     // Signed out meanwhile (the terminal's --logout): a refreshed copy must not sign it back in.
     if (!current) return "kept";
+    // Signed in again meanwhile (maybe to another account): the old sign-in must not undo that.
+    // Still this sign-in = the seeded bytes, or a refresh of them another attempt wrote back.
+    if (!current.text.equals(seeded.seeded) && !(ownRefresh && refreshTokenOf(current.parsed) === ownRefresh)) return "kept";
     const theirs = agyTokenExpiry(current.parsed);
-    const ours = agyTokenExpiry(parsed);
     const newer = theirs && ours ? ours > theirs : copy.mtimeMs > current.mtimeMs;
     if (!newer) return "kept";
     writeLicenseToken(seeded.id, copy.body);

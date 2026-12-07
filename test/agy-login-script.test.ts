@@ -63,6 +63,8 @@ test("the license must exist and be an Antigravity personal sign-in", async () =
   let t = deps();
   assert.equal(await script.runAgyLoginCommand(["agy-lic-0badc0de"], t.deps), 2);
   assert.match(t.err[0], /^No license agy-lic-0badc0de on this gateway\. Add a "Google sign-in \(personal\)" license under Settings → Licenses first/);
+  const { gatewayRoot } = await import("../src/config/paths.js");
+  assert.equal(t.err[1], `(Looked in the runtime root ${gatewayRoot()}. If the gateway service runs with another CHANNELGATE_DIR, run this with that CHANNELGATE_DIR set.)`, "the root it read is named");
   t = deps();
   assert.equal(await script.runAgyLoginCommand([CODEX], t.deps), 2);
   assert.equal(t.err[0], `Operator ChatGPT (${CODEX}) is a ChatGPT sign-in license; only an Antigravity "Google sign-in (personal)" license is signed in here.`);
@@ -109,6 +111,33 @@ test("a CLI left with Ctrl+C after signing in still counts: the file decides", a
   const t = deps({ run: async () => { leaveToken(); return 130; } });
   assert.equal(await script.runAgyLoginCommand([ID], t.deps), 0);
   assert.equal(login.agyLoginState(ID), "signed-in");
+});
+
+test("leaving the CLI without signing in again keeps the earlier sign-in and its time, and says nothing changed", async () => {
+  signOut();
+  leaveToken();
+  store.markLicenseSignedIn(ID, { at: "2026-12-01T09:00:00.000Z", via: "terminal" });
+  const before = login.agyLoginFingerprint(ID);
+  assert.match(before, /^[0-9a-f]{64}$/);
+  const t = deps({ run: async () => 130 });
+  assert.equal(await script.runAgyLoginCommand([ID], t.deps), 0);
+  assert.equal(t.out[t.out.length - 1], `Still signed in with the earlier sign-in; nothing changed. Operator Google (${ID}) keeps running on the same Google account (signed in 2026-12-01T09:00:00.000Z).`);
+  assert.doesNotMatch(t.out.join("\n"), /^Signed in\./m);
+  assert.equal(store.getLicenseRecord(ID).signedInAt, "2026-12-01T09:00:00.000Z", "the recorded sign-in time does not move");
+  assert.equal(login.agyLoginFingerprint(ID), before);
+  // A real new sign-in (other bytes) over the old one is recorded as one.
+  const t2 = deps({
+    run: async () => {
+      writeFileSync(login.agyTokenFile(ID), JSON.stringify({ access_token: "fixture-agy-script-access-0002", refresh_token: "fixture-agy-script-refresh-0002", expiry: "2030-01-01T00:00:00Z" }));
+      return 0;
+    },
+  });
+  assert.equal(await script.runAgyLoginCommand([ID], t2.deps), 0);
+  assert.match(t2.out[t2.out.length - 1], /^Signed in\. /);
+  assert.equal(store.getLicenseRecord(ID).signedInAt, "2026-12-07T12:00:00.000Z");
+  assert.doesNotMatch(t.out.join("\n") + t2.out.join("\n"), /fixture-agy|[0-9a-f]{64}/, "no token and no digest printed");
+  signOut();
+  store.clearLicenseSignIn(ID);
 });
 
 test("no sign-in found: the files the CLI left by name and size, never their contents, and a non-zero exit", async () => {

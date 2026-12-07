@@ -17,7 +17,9 @@ export const ENGINE_HOSTS = Object.freeze({
 
 // The endpoints one LICENSE KIND's turns need beyond its harness's, admitted with the network
 // switch off ONLY while a turn on a license of that kind is live in the channel
-// (holdLicenseKindHosts below), never for the other harnesses' turns.
+// (holdLicenseKindHosts below). The egress socket is per CHANNEL and cannot tell which process
+// sent a request, so while such a turn is live they are open to every process in that channel
+// (a concurrent Claude or Codex turn included); with none live they are closed to all.
 //
 // Antigravity's personal Google sign-in (`agy-login`): the hosts the pinned CLI (agy 1.5.25) names
 // for a signed-in account — the Code Assist and AI Code model APIs it calls for personal and

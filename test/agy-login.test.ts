@@ -45,6 +45,9 @@ const signIn = (body = tokenJson()) => {
   return file;
 };
 const signOut = () => rmSync(login.agyTokenFile(ID), { force: true });
+// An expiry `ms` from now: a refresh gives an access token about an hour.
+const soon = (ms: number) => new Date(Date.now() + ms).toISOString();
+const MINUTE = 60_000;
 
 test("adding an Antigravity sign-in license needs only its name; it is a real, opt-in license adapter", async () => {
   assert.match(ID, /^agy-lic-[0-9a-f]{8}$/);
@@ -84,6 +87,11 @@ test("the state reader: missing, not JSON, a link and an oversized file all read
   assert.equal(login.agyLoginState(ID), "missing");
   signIn("[1,2]");
   assert.equal(login.agyLoginState(ID), "missing", "a JSON array is not a sign-in");
+  for (const body of ["{}", JSON.stringify({ x: 1 }), JSON.stringify({ token_type: "Bearer", expiry: "2030-01-01T00:00:00Z" })]) {
+    signIn(body);
+    assert.equal(login.agyLoginState(ID), "missing", `${body}: a JSON object with no token is not a sign-in`);
+    assert.equal(login.agyLoginStatus({ id: ID, kind: "agy-login" }).signedIn, false, body);
+  }
   signIn("x".repeat(login.AGY_TOKEN_MAX_BYTES + 1));
   assert.equal(login.agyLoginState(ID), "missing");
   signOut();
@@ -151,13 +159,18 @@ test("a signed-out license refuses the attempt, replay-safe, with the terminal c
 
 test("a refreshed copy with a later expiry is written back by rename; older, foreign or broken copies are not", async () => {
   const cases: Array<[string, string, string]> = [
-    ["later expiry", tokenJson({ access: "fixture-agy-access-token-0002", expiry: "2031-01-01T00:00:00Z" }), "written"],
-    ["earlier expiry", tokenJson({ access: "fixture-agy-access-token-0003", expiry: "2029-01-01T00:00:00Z" }), "kept"],
-    ["another account", tokenJson({ access: "fixture-agy-access-token-0004", refresh: "fixture-other-refresh-0001", expiry: "2032-01-01T00:00:00Z" }), "kept"],
+    ["later expiry", tokenJson({ access: "fixture-agy-access-token-0002", expiry: soon(55 * MINUTE) }), "written"],
+    ["earlier expiry", tokenJson({ access: "fixture-agy-access-token-0003", expiry: soon(-20 * MINUTE) }), "kept"],
+    ["another account", tokenJson({ access: "fixture-agy-access-token-0004", refresh: "fixture-other-refresh-0001", expiry: soon(55 * MINUTE) }), "kept"],
+    // Written by the turn, not by a refresh: no refresh token at all, or an expiry no refresh gives.
+    ["no refresh token", JSON.stringify({ access_token: "fixture-attacker-access-0001", refresh: "fixture-attacker-refresh-0001", expiry: soon(55 * MINUTE) }), "kept"],
+    ["an empty refresh token", tokenJson({ access: "fixture-agy-access-token-0008", refresh: "", expiry: soon(55 * MINUTE) }), "kept"],
+    ["a far-future expiry", tokenJson({ access: "fixture-agy-access-token-0009", expiry: "2099-01-01T00:00:00Z" }), "kept"],
+    ["no token in it", JSON.stringify({ token_type: "Bearer", expiry: soon(55 * MINUTE) }), "kept"],
     ["not JSON", "garbage", "kept"],
   ];
   for (const [what, body, outcome] of cases) {
-    signIn();
+    signIn(tokenJson({ expiry: soon(-5 * MINUTE) }));
     const before = licenseText();
     const { run, target } = attempt();
     login.seedAgyRunHome(run, ID, { target });
@@ -165,8 +178,41 @@ test("a refreshed copy with a later expiry is written back by rename; older, for
     assert.equal(await login.settleAgyRunHome(run.home), outcome, what);
     assert.equal(licenseText(), outcome === "written" ? body : before, what);
     assert.equal(statSync(login.agyTokenFile(ID)).mode & 0o777, 0o600, what);
+    assert.equal(login.agyLoginState(ID), "signed-in", what);
     run.sweep();
   }
+  signOut();
+});
+
+test("a sign-in with no refresh token: only a copy with the same keys is written back", async () => {
+  const bare = (access: string, expiry: string, extra: Record<string, string> = {}) => JSON.stringify({ access_token: access, token_type: "Bearer", expiry, ...extra });
+  for (const [what, body, outcome] of [
+    ["same keys, later expiry", bare("fixture-agy-bare-access-0002", soon(55 * MINUTE)), "written"],
+    ["another key set", bare("fixture-agy-bare-access-0003", soon(55 * MINUTE), { id_token: "fixture-agy-bare-id-0001" }), "kept"],
+  ] as Array<[string, string, string]>) {
+    signIn(bare("fixture-agy-bare-access-0001", soon(-5 * MINUTE)));
+    const before = licenseText();
+    const { run, target } = attempt();
+    login.seedAgyRunHome(run, ID, { target });
+    writeFileSync(homeToken(run), body);
+    assert.equal(await login.settleAgyRunHome(run.home), outcome, what);
+    assert.equal(licenseText(), outcome === "written" ? body : before, what);
+    run.sweep();
+  }
+  signOut();
+});
+
+test("a sign-in again during the attempt (another account) is not undone by the old account's refreshed copy", async () => {
+  signIn(tokenJson({ expiry: soon(-5 * MINUTE) }));
+  const { run, target } = attempt();
+  login.seedAgyRunHome(run, ID, { target });
+  // The admin signs the license in again, to another Google account, while the turn runs.
+  const other = tokenJson({ access: "fixture-agy-other-access-0001", refresh: "fixture-agy-other-refresh-0001", expiry: soon(30 * MINUTE) });
+  signIn(other);
+  writeFileSync(homeToken(run), tokenJson({ access: "fixture-agy-access-token-0010", expiry: soon(55 * MINUTE) }));
+  assert.equal(await login.settleAgyRunHome(run.home), "kept");
+  assert.equal(licenseText(), other, "the new sign-in stays");
+  run.sweep();
   signOut();
 });
 
@@ -198,7 +244,7 @@ test("a sign-out during the attempt is not undone by its refreshed copy", async 
   signIn();
   const { run, target } = attempt();
   login.seedAgyRunHome(run, ID, { target });
-  writeFileSync(homeToken(run), tokenJson({ access: "fixture-agy-access-token-0006", expiry: "2033-01-01T00:00:00Z" }));
+  writeFileSync(homeToken(run), tokenJson({ access: "fixture-agy-access-token-0006", expiry: soon(55 * MINUTE) }));
   signOut();
   assert.equal(await login.settleAgyRunHome(run.home), "kept");
   assert.equal(login.agyLoginState(ID), "missing");
@@ -206,15 +252,16 @@ test("a sign-out during the attempt is not undone by its refreshed copy", async 
 });
 
 test("concurrent attempts write back under the license's lock: the latest expiry stays", async () => {
-  signIn();
-  const homes = ["2034-01-01T00:00:00Z", "2036-01-01T00:00:00Z", "2035-01-01T00:00:00Z"].map((expiry, index) => {
+  signIn(tokenJson({ expiry: soon(-5 * MINUTE) }));
+  const expiries = [soon(30 * MINUTE), soon(60 * MINUTE), soon(45 * MINUTE)];
+  const homes = expiries.map((expiry, index) => {
     const { run, target } = attempt(`agy-lock-${index}`);
     login.seedAgyRunHome(run, ID, { target });
     writeFileSync(homeToken(run), tokenJson({ access: `fixture-agy-access-lock-${index}`, expiry }));
     return run;
   });
   await Promise.all(homes.map((run) => login.settleAgyRunHome(run.home)));
-  assert.equal(login.agyTokenExpiry(JSON.parse(licenseText())), Date.parse("2036-01-01T00:00:00Z"));
+  assert.equal(login.agyTokenExpiry(JSON.parse(licenseText())), Date.parse(expiries[1]));
   for (const run of homes) run.sweep();
   signOut();
 });

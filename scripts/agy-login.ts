@@ -19,11 +19,12 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { clearLicenseSignIn, getLicenseRecord, markLicenseSignedIn } from "../src/config/engine-licenses.js";
+import { gatewayRoot } from "../src/config/paths.js";
 import { getContainerRuntime } from "../src/config/settings.js";
 import { LICENSE_KINDS } from "../src/engines/license-state.js";
 import { confinedCommandArgv } from "../src/runtimes/container/index.js";
 import {
-  AGY_LOGIN_KIND, AGY_TERMS_REMINDER, AGY_TOKEN_PATH, agyHomeFiles, agyLoginState, agySignInCommand, agyTokenFile,
+  AGY_LOGIN_KIND, AGY_TERMS_REMINDER, AGY_TOKEN_PATH, agyHomeFiles, agyLoginFingerprint, agyLoginState, agySignInCommand, agyTokenFile,
   clearAgyLogin, ensureAgyLoginHome, settleTerminalSignIn,
 } from "../src/gateway/agy-login.ts";
 
@@ -79,6 +80,8 @@ export async function runAgyLoginCommand(args: string[], deps: AgyLoginDeps): Pr
   const record = getLicenseRecord(id) as Record_ | null;
   if (!record) {
     printError(`No license ${id} on this gateway. Add a "${LICENSE_KINDS[AGY_LOGIN_KIND].label}" license under Settings → Licenses first, then run this with its id.`);
+    // A system install's unit sets CHANNELGATE_DIR, which a terminal does not inherit.
+    printError(`(Looked in the runtime root ${gatewayRoot()}. If the gateway service runs with another CHANNELGATE_DIR, run this with that CHANNELGATE_DIR set.)`);
     return 2;
   }
   if (record.kind !== AGY_LOGIN_KIND) {
@@ -117,6 +120,8 @@ export async function runAgyLoginCommand(args: string[], deps: AgyLoginDeps): Pr
   print("The Antigravity CLI starts now. Choose the Google sign-in, open the link it prints on your own computer, sign in, and paste the code back.");
   print("When it says you are signed in, leave it with /exit or Ctrl+C.");
   print("");
+  // What was there before: leaving the CLI without signing in again must not read as a new sign-in.
+  const before = agyLoginFingerprint(id);
   let argv: string[];
   try {
     const name = `cg-agy-login-${id}-${process.pid}`;
@@ -128,6 +133,11 @@ export async function runAgyLoginCommand(args: string[], deps: AgyLoginDeps): Pr
   const code = await deps.run(argv);
 
   if (settleTerminalSignIn(id) === "signed-in") {
+    if (before && agyLoginFingerprint(id) === before) {
+      print("");
+      print(`Still signed in with the earlier sign-in; nothing changed. ${record.label} (${id}) keeps running on the same Google account${record.signedInAt ? ` (signed in ${record.signedInAt})` : ""}.`);
+      return 0;
+    }
     markLicenseSignedIn(id, { at: deps.now().toISOString(), via: "terminal" });
     print("");
     print(`Signed in. ${record.label} (${id}) now runs on this Google account, for every conversation that selects it. No restart is needed.`);
@@ -175,5 +185,8 @@ export const defaultDeps = (): AgyLoginDeps => ({
 });
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // Match the daemon's bootstrap (server.js) before any lazy runtime-path or settings read; the
+  // ambient environment wins, as there.
+  try { process.loadEnvFile(); } catch { /* no .env: use the ambient environment */ }
   process.exitCode = await runAgyLoginCommand(process.argv.slice(2), defaultDeps());
 }
