@@ -229,7 +229,7 @@ export function createSettingsRouter({
       // (only a wrong password logged anything). Names only: the requested scope/field/id are
       // caller-supplied labels, never a stored value, and they are clipped so a padded request
       // body can't inflate the audit row.
-      if (/unknown scope|not revealable|unknown user/.test(e.message)) {
+      if (/unknown scope|not revealable|unknown user|unknown conversation/.test(e.message)) {
         await logEvent("secret_reveal_rejected", { scope: clipLabel(scope), field: clipLabel(field), id: clipLabel(id), actor, author: actor, ...identity, reason: e.message });
         return res.status(400).json({ error: e.message });
       }

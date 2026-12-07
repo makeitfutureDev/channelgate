@@ -21593,8 +21593,9 @@ structural invariants are automated; rendered navigation and feature claims also
       `slack-command`) including the preset move, while a bare `/mode` (read-only) logs nothing
       (`test/mode-command-audit.test.js`).
 - [x] Unit: a refused `POST /api/secrets/reveal` logs `secret_reveal_rejected` with the requested
-      field NAME, scope and reason and never a value; unknown scope, a `__proto__` probe and an
-      unknown user each log one; the recorded labels are clipped so a padded body cannot inflate the
+      field NAME, scope and reason and never a value; unknown scope, a `__proto__` probe, an
+      unknown user and an unknown conversation (QA qa073, ADM-012: 400, no `secret_revealed` row)
+      each log one; the recorded labels are clipped so a padded body cannot inflate the
       events table; a granted reveal still logs only `secret_revealed`, without the value; and all
       three outcomes (granted / wrong password / refused field) carry the `admin-ui` principal in
       both `actor` and `author` rather than an empty author, with the attempted password never

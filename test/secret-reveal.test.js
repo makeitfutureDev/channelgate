@@ -134,7 +134,14 @@ test("every shape of refusal is audited, and the field name is bounded", async (
   await reveal({ scope: "nope", field: "slackBotToken" }); // unknown scope
   await reveal({ scope: "settings", field: "__proto__" }); // prototype probe
   await reveal({ scope: "user", field: "composioToken", id: "U_DOES_NOT_EXIST" }); // unknown user
-  assert.equal(revealEvents("secret_reveal_rejected").length, before + 3);
+  // An unknown conversation is refused like an unknown user: it used to answer 200 with an empty
+  // value and an audit row saying a secret had been revealed.
+  const revealedBefore = revealEvents("secret_revealed").length;
+  const unknown = await reveal({ scope: "channel", field: "composioToken", id: "no-such-conversation" });
+  assert.equal(unknown.response.status, 400);
+  assert.equal(revealEvents("secret_revealed").length, revealedBefore, "nothing was revealed, so nothing says so");
+  assert.match(revealEvents("secret_reveal_rejected")[0].reason, /unknown conversation/);
+  assert.equal(revealEvents("secret_reveal_rejected").length, before + 4);
 
   // A padded request body must not be able to inflate the events table.
   await reveal({ scope: "settings", field: "z".repeat(5000) });

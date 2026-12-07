@@ -17826,7 +17826,10 @@ are retired, bullet by bullet; everything else stands.
   sweep with a borrowed session leaves a trail instead of nothing. A wrong password still logs
   `secret_reveal_denied` and a granted reveal still logs `secret_revealed`, neither with the value —
   and all three now carry the admin principal (`admin-ui`) instead of an empty author, so no row
-  reads as unattributed. → TEST-PLAN: Observability.
+  reads as unattributed. A reveal for a conversation that does not exist (an unknown slug, or a
+  channel id sent in place of the slug) is refused the same way ("unknown conversation", 400,
+  `secret_reveal_rejected`), as an unknown user already was; it used to answer 200 with an empty
+  value and a `secret_revealed` row (0.7.3). → TEST-PLAN: Observability.
 - Usage accounting preserves one immutable run/raw-evidence row in `usage` across interactive,
   scheduled, and background work. Canonical Codex root and native-child deltas live in
   `usage_components`, with per-request cache/context/model evidence in `usage_requests`; child
