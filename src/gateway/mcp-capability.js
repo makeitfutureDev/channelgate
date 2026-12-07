@@ -166,6 +166,28 @@ export function mintedCapabilityClaims(token) {
 
 export const GATEWAY_CAPABILITY_TTL_MS = DEFAULT_TTL_MS;
 
+// The signed toolset of an Antigravity run's PreToolUse hook (src/gateway/hooks/agy-pretool.ts):
+// the decision tool and nothing else (src/mcp/gateway-server.js). Only the daemon mints it.
+export const APPROVAL_HOOK_TOOLSET = "approval-hook";
+
+// The hook's own capability, derived from the run's VERIFIED one: the same identity and the same
+// signed approval posture, the hook toolset, a fresh id, no Composio or relayed-server grant, and
+// never a longer life than the run's. Throws when the run's capability does not verify.
+/** @param {string} runCapability @param {{ secret?: string, now?: number }} [options] */
+export function mintApprovalHookCapability(runCapability, { secret, now = Date.now() } = {}) {
+  const verified = verifyGatewayCapability(runCapability, { secret, now });
+  if (!verified.ok) throw new Error(`the run's capability does not verify: ${verified.reason}`);
+  const c = verified.claims;
+  const jti = randomUUID();
+  const token = mintGatewayCapability({
+    secret, channelId: c.channelId, slug: c.slug, authorId: c.authorId, threadKey: c.threadKey,
+    admissionThreadKey: c.admissionThreadKey, settingsThreadKey: c.settingsThreadKey, questionThreadKey: c.questionThreadKey,
+    sudoSchedule: c.sudoSchedule === true, origin: c.origin, engine: c.engine, principalTrusted: c.principalTrusted === true,
+    toolset: APPROVAL_HOOK_TOOLSET, approvalPosture: c.approvalPosture, jti, now, ttlMs: Math.max(1, c.exp - now),
+  });
+  return { token, jti, claims: c };
+}
+
 // The thread whose own settings a background launch from this run resolves (thread-settings.js).
 // Present only when it differs from threadKey, and then only as the thread that launched this
 // run's synthetic `<thread>::…` key — a capability can never name an unrelated thread's settings.

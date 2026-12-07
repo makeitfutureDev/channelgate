@@ -59,8 +59,10 @@ test("the manifest is the brief's: a validated, license-only Antigravity templat
   for (const [key, value] of Object.entries(facts)) assert.equal(agy[key], value, key);
   assert.deepEqual([...agy.transientKinds], ["transient"]);
   assert.deepEqual(agy.pluginCapabilities, { sourceManifest: "codex", manifest: "", components: ["skills", "mcpServers"] });
-  const off = ["nativeFork", "warmPool", "interruptSteer", "permissionPrompt", "compact", "realCost", "usageLimitFallback", "settingsFile", "hostRuntime"];
+  const off = ["nativeFork", "warmPool", "interruptSteer", "compact", "realCost", "usageLimitFallback", "settingsFile", "hostRuntime"];
   for (const key of off) assert.equal(agy.supports[key], false, key);
+  // Its PreToolUse hook asks through the same cards as Claude's permission tool (agy-tool-policy.ts).
+  assert.equal(agy.supports.permissionPrompt, true);
   assert.equal(agy.supports.userSkillOverlay, true);
   assert.deepEqual([...agy.supports.networkModes].sort(), ["off", "on"]);
   assert.equal(agy.resumeCommand("conv-1"), "agy --conversation conv-1");

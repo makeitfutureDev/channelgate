@@ -27,7 +27,9 @@ import { effectiveMeta } from "../gateway/effective-meta.js";
 import { isInteractiveOrigin } from "../gateway/origins.ts";
 import { getEngine as getDefaultEngine } from "../config/settings.js";
 import { gatewayRoot } from "../config/paths.js";
-import { verifyGatewayCapability } from "../gateway/mcp-capability.js";
+import { APPROVAL_HOOK_TOOLSET, verifyGatewayCapability } from "../gateway/mcp-capability.js";
+import { decideAgyToolPermission } from "../gateway/agy-tool-policy.ts";
+import { z } from "zod";
 import { permissionPromptIsModelOnly } from "../gateway/direct-permission-requests.ts";
 import { adapterFor, harnessOf } from "../engines/registry.js";
 import { HARNESS_IDS } from "../engines/license-state.js";
@@ -74,7 +76,7 @@ import { buildControlPlaneAction, describeControlPlaneTier } from "../gateway/co
 import { CREDENTIAL_NOTICE_IPC } from "../gateway/credential-tools.ts";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { ownsDirectMessage } from "../gateway/modes.js";
-import { NO_STANDING, actionAudiencesOf, audienceOf, audienceStamp, offeredActions, offeredTo } from "./tool-audience.ts";
+import { NO_STANDING, actionAudiencesOf, audience, audienceOf, audienceStamp, offeredActions, offeredTo } from "./tool-audience.ts";
 import { actionToolDescription, checkActionArgs, hiddenFieldValues } from "./tool-actions.ts";
 import { retiredTool, retiredToolAnswer, retiredTools } from "./tool-names.ts";
 import { logEvent } from "../util/logger.js";
@@ -273,6 +275,8 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
     questionThreadKey: claims.questionThreadKey,
     sudoSchedule: claims.sudoSchedule === true,
     origin,
+    // The capability's own id: the Antigravity hook's run is registered under it (agy-tool-policy.ts).
+    capabilityId: typeof claims.jti === "string" ? claims.jti : "",
     // Who clicked the card a saved call is being applied for (server.js's control-plane invoker).
     // Attribution only, never authority, and honored only on that path: a run's own capability
     // naming an approver is not an approval.
@@ -1246,6 +1250,8 @@ export function createGatewayMcpServer(ctx) {
     registerTeamsNative(server, ctx);
     registerConversationHistory(server, ctx);
     registerPermissionPrompt(server, ctx);
+  } else if (ctx.toolset === APPROVAL_HOOK_TOOLSET) {
+    registerApprovalHookTool(server, ctx);
   } else {
     registerMemoryTool(server, ctx);
   }
@@ -1255,6 +1261,40 @@ export function createGatewayMcpServer(ctx) {
   // The same for calls: an older tool name must be answered with its new name, never "Tool not found".
   if (!callsRefuseRetiredNames) throw new Error("the gateway tool calls do not answer older tool names");
   return server;
+}
+
+// ── Antigravity's PreToolUse hook (src/gateway/hooks/agy-pretool.ts) ─────────────────────────────
+// The ONLY tool of the hook's own capability (signed toolset "approval-hook", minted by the daemon
+// beside the run's: mcp-capability.js mintApprovalHookCapability). The run's own capability never
+// lists it, so the model cannot ask for a decision with the capability it holds. The decision is
+// the daemon's (gateway/agy-tool-policy.ts); an ask goes to requestApproval exactly as Claude's
+// permission_prompt does, carrying the run's signed posture (ctxFromClaims). The answer is always
+// {"decision":"auto_approve"|"deny","reason":…}, which the hook prints for agy.
+// Never offered to a model, so it is in neither of mcp-catalog.js's lists (a channel's Claude
+// allow-list names model tools; this one no model capability can list).
+export const HOOK_ONLY_TOOLS = Object.freeze(["tool_permission_decision"]);
+function registerApprovalHookTool(server, ctx) {
+  const { channelId, slug, createdBy, threadKey, text, daemon } = ctx;
+  server.registerTool(
+    "tool_permission_decision",
+    audience("always", {
+      description: "Internal — the Antigravity PreToolUse hook's decision request. Not offered to any model.",
+      inputSchema: { toolCallId: z.string().max(256).optional(), tool: z.string().max(128), args: z.record(z.string(), z.any()).optional(), conversationId: z.string().max(256).optional(), stepIdx: z.number().int().min(0).optional() },
+    }),
+    async (args) => {
+      const result = await decideAgyToolPermission({ capabilityId: ctx.capabilityId, channelId, slug, call: args || {} }, {
+        loadMeta: async () => effectiveMeta((await ctx.loadMeta()) || {}),
+        ask: async ({ toolName, toolInput, modelRequested }) => {
+          if (!daemon.available("approval")) return { allow: false, reason: "Approvals are unavailable right now." };
+          return daemon.call("approval", { channelId, slug, authorId: createdBy, threadKey, toolName, toolInput, ...(modelRequested ? { modelRequested: true } : {}) }, { timeoutMs: 280_000 });
+        },
+        // The engine's stream did not report the step this request names: a subagent's call, or a
+        // request the run made itself. Decided once, never remembered; ids only.
+        onUnvouched: (detail) => void logEvent("agy_permission_unvouched", { channel: channelId, slug, author: createdBy, ...detail }),
+      });
+      return text(JSON.stringify(result));
+    }
+  );
 }
 
 // ── Host-backend entry: this file spawned as the engine's stdio MCP child ──────────────────────

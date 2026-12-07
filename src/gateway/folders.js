@@ -136,6 +136,7 @@ import { readNoFollow, writeNoFollow, ensureRealDir, copyTreeContained } from ".
 // effectiveWorkDir, so the dependency has to stay one-way). contract.js imports nothing but
 // node:crypto, which is what makes that safe.
 import { IMAGE_HELPERS } from "../runtimes/container/image-paths.js";
+import { toolPosture } from "./tool-posture.ts";
 import { channelSeed, refreshUntouchedSeed } from "./channel-seed.ts";
 
 // Legacy markers — the old standalone memory block in CLAUDE.md; only stripped on migration now.
@@ -803,6 +804,43 @@ export function operatorHomeDirectories(target) {
     .map((m) => m.target);
 }
 
+// The MCP half of the lockdown: the servers Claude Code may reach (`allowedMcpServers`) and the
+// tool refs it runs without a card (whole namespaces, then the gateway's own tools one by one).
+// Antigravity's approval hook admits a `call_mcp_tool` against exactly these refs
+// (lockdownMcpToolRefs), so the two harnesses admit the same tools.
+async function mcpLockdown(meta, target) {
+  // Clean mode: run bare — no MCP servers reachable at all (the per-run --mcp-config is empty +
+  // strict, and the allowlist is empty too), and no MCP tool namespaces pre-approved.
+  const clean = Boolean(meta.cleanMode);
+  const namespaces = clean ? [] : await namespacesFor(meta.allowedMcps);
+  const gatewayTools = clean ? [] : gatewayToolRefs();
+  // The injected remote servers need their URLs in the allowlist as well as their names — a picked
+  // global server (a serverUrl entry) otherwise makes Claude Code drop them (mcp-catalog.js).
+  const allowMatches = clean ? [] : await allowMatchesFor(meta.allowedMcps, {
+    makeToolboxUrl: meta.makeToolboxUrl,
+    composioSdk: getComposioMode() === "sdk",
+  });
+  // The managed research process has a fixed, research-only surface. It must be admitted here
+  // as well as in the strict per-run payload, including channels whose shell is read-only.
+  if (!clean) {
+    const { perplexityResearchMcp } = await import("./perplexity-research.js");
+    for (const name of Object.keys(perplexityResearchMcp(target))) {
+      allowMatches.push({ serverName: name });
+      namespaces.push(`mcp__${name}`);
+    }
+  }
+  return { namespaces, gatewayTools, allowMatches };
+}
+
+/**
+ * The MCP tool refs a channel's lockdown admits without a card (`mcp__<server>` admits the whole server).
+ * @param {any} meta @param {{ target?: any }} [options]
+ */
+export async function lockdownMcpToolRefs(meta, { target = null } = {}) {
+  const { namespaces, gatewayTools } = await mcpLockdown(meta, target);
+  return [...namespaces, ...gatewayTools];
+}
+
 // Build the settings object for a channel from its meta. `allowBypass` is set ONLY for the
 // admin-run settings variant (see ensureChannelFolder): the shared channel settings file always
 // hard-disables the --dangerously-skip-permissions bypass. It is one switch with three linked
@@ -827,26 +865,7 @@ export function operatorHomeDirectories(target) {
 // the read tools stay, the shell and every file-writing tool are denied outright.
 export async function buildSettings(meta, { allowBypass = false, homeGuard = false, target = null } = {}) {
   if (allowBypass && homeGuard) throw new Error("buildSettings: allowBypass and homeGuard are mutually exclusive");
-  // Clean mode: run bare — no MCP servers reachable at all (the per-run --mcp-config is empty +
-  // strict, and the allowlist is empty too), and no MCP tool namespaces pre-approved.
-  const clean = Boolean(meta.cleanMode);
-  const namespaces = clean ? [] : await namespacesFor(meta.allowedMcps);
-  const gatewayTools = clean ? [] : gatewayToolRefs();
-  // The injected remote servers need their URLs in the allowlist as well as their names — a picked
-  // global server (a serverUrl entry) otherwise makes Claude Code drop them (mcp-catalog.js).
-  const allowMatches = clean ? [] : await allowMatchesFor(meta.allowedMcps, {
-    makeToolboxUrl: meta.makeToolboxUrl,
-    composioSdk: getComposioMode() === "sdk",
-  });
-  // The managed research process has a fixed, research-only surface. It must be admitted here
-  // as well as in the strict per-run payload, including channels whose shell is read-only.
-  if (!clean) {
-    const { perplexityResearchMcp } = await import("./perplexity-research.js");
-    for (const name of Object.keys(perplexityResearchMcp(target))) {
-      allowMatches.push({ serverName: name });
-      namespaces.push(`mcp__${name}`);
-    }
-  }
+  const { namespaces, gatewayTools, allowMatches } = await mcpLockdown(meta, target);
 
   // Auto mode (autonomous: permission prompts auto-approved — see requestApproval) gets the same
   // file-writing tools as Allow Bash, so the agent can actually do file work without prompts.
@@ -858,12 +877,15 @@ export async function buildSettings(meta, { allowBypass = false, homeGuard = fal
   // sets adminMode alone (never allowBash/autoMode), the variant inherited read mode's
   // `ask: ["Bash"]`, and Claude Code kept evaluating that rule for the bypassed run — a bare `pwd`
   // came back denied and the admin turn fell back to read-only (QA, 2026-09-07).
-  const bashy = !homeGuard && Boolean(meta.allowBash || meta.autoMode || meta.adminMode || allowBypass);
+  //
+  // The posture itself is decided once for every harness (gateway/tool-posture.ts).
+  const posture = toolPosture({ allowBash: meta.allowBash, autoMode: meta.autoMode, adminMode: meta.adminMode, allowBypass: Boolean(allowBypass), homeGuard: Boolean(homeGuard), memoryEnabled: Boolean(memoryEnabled(meta)) });
+  const bashy = posture.bashy;
 
   // Folder-scoped memory: when on (and the channel isn't already bash-enabled, which grants Write/
   // Edit broadly), grant a NARROW Write/Edit limited to MEMORY.md so the agent can persist memory
   // without unlocking general file writes.
-  const memTools = memoryEnabled(meta) && !bashy && !homeGuard ? [`Write(${MEM_FILE})`, `Edit(${MEM_FILE})`] : [];
+  const memTools = posture.memoryWrite ? [`Write(${MEM_FILE})`, `Edit(${MEM_FILE})`] : [];
 
   return {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -902,10 +924,10 @@ export async function buildSettings(meta, { allowBypass = false, homeGuard = fal
       // granted: `ask` outranks `allow`, so listing Bash here for a bash/auto channel — or for the
       // admin-run variant, which is bashy by definition — would put an approval card in front of
       // every command it is meant to run unattended, and headless there is nobody to answer it.
-      ...(bashy || homeGuard ? {} : { ask: [...ASK_WITHOUT_SHELL] }),
+      ...(posture.askShell ? { ask: [...ASK_WITHOUT_SHELL] } : {}),
       // Never Write/Edit: `deny` outranks `allow`, and it would void the narrow
       // Write(MEMORY.md)/Edit(MEMORY.md) grant above that folder-scoped memory depends on.
-      deny: ["mcp__claude-in-chrome", "mcp__computer-use", ...(homeGuard ? HOME_GUARD_DENY : [])],
+      deny: ["mcp__claude-in-chrome", "mcp__computer-use", ...(posture.homeGuardDeny ? HOME_GUARD_DENY : [])],
     },
 
     // Refuse to end a turn while background subagents are still running (all modes, clean

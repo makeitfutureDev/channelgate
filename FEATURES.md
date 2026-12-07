@@ -1,5 +1,47 @@
 # ChannelGate — Features
 
+## Antigravity asks through the same approval cards as Claude (0.7.3, 2026-12-07)
+
+Every Antigravity (`agy`) tool call — the model's own, a subagent's, a swarm worker's or a
+workflow agent's — now passes a PreToolUse hook the gateway writes into the run's private HOME
+(`src/gateway/hooks/agy-pretool.ts`, staged into the image as the `agy-pretool-hook` helper). The
+hook decides nothing: it asks the daemon over the channel's read-only control socket and prints
+`auto_approve` or `deny`. Any failure (no socket, a refused capability, a late or malformed answer)
+is a deny. No Antigravity license kind can be added in this release yet, so no Antigravity turn is
+reachable; this is the decision path such a turn will use.
+
+- One posture for both harnesses: `src/gateway/tool-posture.ts` is the single decision Claude's
+  lockdown file (`buildSettings`, unchanged output) and Antigravity's policy both read.
+  Read mode asks before the shell and file writes; Allow shell, Auto, an Admin channel and the
+  admin author's bypass run them without a card; the channel's `MEMORY.md` is written without a
+  card while memory is on; a channel that mounts the operator home refuses the shell and every
+  write for a non-admin author; Lean refuses whatever would ask.
+- The policy (`src/gateway/agy-tool-policy.ts`): reads, task bookkeeping and the subagent family run
+  without a card (their own calls come back through the hook); an MCP tool the channel's lockdown
+  admits runs, any other asks; web search and URL tools ask with network on and are refused with
+  network off, under the admin bypass too (search runs on Google's side, where only the hook can
+  stop it). Always refused, under the bypass too: a write into a file that decides what agy starts
+  (the run's private HOME, any `.gemini` folder, a workspace `.agents`/`.agent`/`_agents`/`_agent`
+  `hooks.json` or `mcp_config.json`, a `.claude/settings.json`; a link is resolved first, a dangling
+  one followed), Antigravity's own `schedule` (it dies with the turn: "use the gateway's schedule
+  tools"), its `ask_question` (headless it answers nothing), an unknown tool, and an MCP call that
+  names no server or tool. The CLI's own bypass flag is never passed: the admin bypass is the hook
+  answering `auto_approve`.
+- Cards: an ask goes to the same approval path as Claude's permission prompt, under Claude's tool
+  names (`Bash`, `Write`, `Edit`, `WebSearch`, `WebFetch`, `mcp__<server>__<tool>`), with the run's
+  signed Auto/Admin posture, so Auto mode, an admin author in an Admin channel, and a tool approved
+  for the channel or the thread answer it exactly as for Claude. The hook waits up to 300 s; a card
+  that times out is a deny.
+- A remembered grant cannot be forged: the hook's capability (signed toolset `approval-hook`,
+  minted per attempt beside the run's) lists only `tool_permission_decision`, which no model
+  capability lists. The "this thread" and "forever" scopes are offered only when the engine's own
+  output stream reported the very step the request names — matched by conversation and step index
+  (the stream carries no tool-call id), the same tool and the stream's parameter summary agreeing,
+  each step used once. A subagent's calls never appear in the parent's stream, so they are always
+  decided once; so is any request the run makes itself.
+- The adapter declares `supports.permissionPrompt: true`; a run whose hook cannot be armed is
+  refused before anything is spawned.
+
 ## Antigravity is registered as a license-only harness (0.7.3, 2026-12-07)
 
 Google's Antigravity CLI (`agy`) now has an engine adapter (`agy` in `src/engines/adapters.js`),

@@ -222,7 +222,16 @@ const areas = [
   {
     name: "agy-run-home", floor: [97, 80, 83],
     include: ["src/gateway/agy-run-home.ts", "src/gateway/agy-workspace-guard.ts"],
-    tests: ["test/agy-run-home.test.ts", "test/agy-workspace-guard.test.ts", "test/agy-run-home-wiring.test.ts"],
+    tests: ["test/agy-run-home.test.ts", "test/agy-workspace-guard.test.ts", "test/agy-run-home-wiring.test.ts", "test/agy-approval-hook.test.ts"],
+  },
+  // Antigravity's approval hook: the one tool posture both harnesses read, the policy that answers
+  // every agy tool call (managed paths, the home guard, network, Lean, the remember guard fed by the
+  // engine stream), and the hook process that forwards a call and denies on any failure. Measured
+  // 99.0/87.6/94.8 when added (the hook's main() runs in child processes, outside the count).
+  {
+    name: "agy-approval-hook", floor: [97, 85, 92],
+    include: ["src/gateway/tool-posture.ts", "src/gateway/agy-tool-policy.ts", "src/gateway/hooks/agy-pretool.ts"],
+    tests: ["test/agy-tool-policy.test.ts", "test/tool-posture-parity.test.ts", "test/agy-approval-hook.test.ts"],
   },
   // The product license state (src/ee/, owner-approved 2026-12-05): the key's verification, the
   // sticky invalid/revoked answer, the cached licence re-verified on read, the licence clock and

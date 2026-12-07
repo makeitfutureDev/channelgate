@@ -147,6 +147,42 @@ export function agyMcpConfig(configJson: string, { clean = false, secretBridge =
   return mapping;
 }
 
+/** Where the hook's capability sits in a run home (0600, beside the MCP secret bundle). */
+export const AGY_HOOK_CAPABILITY_FILE = `${GATEWAY_RUN_DIR}/hook-capability`;
+/** agy waits this long for the hook (seconds): longer than an approval card's four minutes. */
+export const AGY_HOOK_TIMEOUT_SECONDS = 300;
+
+const shellQuote = (value: string): string => `'${String(value).replace(/'/g, `'\\''`)}'`;
+
+/**
+ * The PreToolUse entry that sends every tool call to the gateway: `matcher: "*"`, the image's hook
+ * helper (an absolute runtime and script) with the capability file as its one argument. agy runs
+ * the command through `sh -c`, so every word is quoted.
+ */
+export function agyApprovalHookEntry(helper: McpHelper, capabilityFile: string): AgyHookEntry {
+  if (!helper?.command || !path.isAbsolute(helper.command)) throw new Error("the Antigravity approval hook needs an absolute runtime path");
+  if (!path.isAbsolute(capabilityFile)) throw new Error("the Antigravity approval hook needs an absolute capability path");
+  const words = [helper.command, ...(helper.args || []), capabilityFile];
+  return { matcher: "*", hooks: [{ type: "command", command: words.map(shellQuote).join(" "), timeout: AGY_HOOK_TIMEOUT_SECONDS }] };
+}
+
+/**
+ * Arm a run home's approval hook: the hook capability written 0600 into the home's gateway folder
+ * and hooks.json rewritten with the entry, both never through a link (shared-files.ts). agy reads
+ * the file once at start (probe P9), so this runs before the spawn. Returns the capability path.
+ */
+export function installAgyApprovalHook({ artifactDir, home, helper, capability }: { artifactDir: string; home: string; helper: McpHelper; capability: string }): string {
+  if (!artifactDir || !home) throw new Error("the Antigravity approval hook needs the run home");
+  if (!capability) throw new Error("the Antigravity approval hook needs its capability");
+  sharedRelative(artifactDir, home); // beneath the artifact dir, or refused
+  const capabilityFile = path.join(home, AGY_HOOK_CAPABILITY_FILE);
+  const entry = agyApprovalHookEntry(helper, capabilityFile);
+  const options = { mode: 0o600, dirMode: 0o700 };
+  writeSharedFile(artifactDir, capabilityFile, capability, options);
+  writeSharedFile(artifactDir, path.join(home, ".gemini/config/hooks.json"), agyHooksFile(entry), options);
+  return capabilityFile;
+}
+
 /** agy's hooks.json: the caller's one PreToolUse entry, or no hook at all. */
 export function agyHooksFile(hook: AgyHookEntry | null | undefined): string {
   return `${JSON.stringify(hook ? { channelgate: { PreToolUse: [hook] } } : {}, null, 2)}\n`;

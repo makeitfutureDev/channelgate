@@ -573,6 +573,19 @@
   discovery picks the lister by the engine's harness, and an id with no harness now has no listing
   ("<id>: this engine has no MCP listing.") instead of running `claude mcp list`; every shipped
   engine already asks by its harness id, so no listing changes.
+- Antigravity asks through the same approval cards as Claude: every `agy` tool call (subagents'
+  included) passes a PreToolUse hook that asks the gateway, which answers from the same tool
+  posture Claude's lockdown file is built from (Read asks before the shell and writes, Allow
+  shell/Auto/Admin run them, the operator-home guard refuses them, Lean refuses whatever would
+  ask). Writes to the files that decide what Antigravity starts, its own `schedule` and question
+  prompt, unknown tools, and web search with network off are always refused, under the admin
+  bypass too. "This thread" and "Always" are offered only for a step Antigravity's own output
+  reported, so a request the run makes itself is decided once. Any hook failure is a deny. No
+  Antigravity license kind can be added yet. Contributors: `src/gateway/tool-posture.ts` (the one
+  posture `buildSettings` now reads, output unchanged), `src/gateway/agy-tool-policy.ts`,
+  `src/gateway/hooks/agy-pretool.ts` (image helper `agy-pretool-hook`; the image bundle digest
+  changes, so the image is rebuilt on update), the signed toolset `approval-hook` and its only tool
+  `tool_permission_decision`, and the security-coverage area `agy-approval-hook`.
 - Antigravity is registered as a license-only harness (`agy`, Beta): it never runs on its own id.
   Picking it (the `agy` directive, a run API `harness: "agy"`, a thread pin or the Settings
   default) with no Antigravity license answers "Antigravity runs through an added license. An

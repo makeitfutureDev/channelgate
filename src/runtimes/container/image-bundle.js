@@ -15,6 +15,7 @@ import path from "node:path";
 export const BUNDLE_ENTRIES = Object.freeze([
   "src/mcp/secret-env-bridge.js", // Codex: bundle → env → exec the real MCP command
   "src/gateway/hooks/stop-subagents.mjs", // the Claude Stop hook
+  "src/gateway/hooks/agy-pretool.ts", // the Antigravity PreToolUse approval hook (Node built-ins only)
 ]);
 
 // Daemon-side reference implementations copied VERBATIM into bin/ as .mjs (an ES module wherever it

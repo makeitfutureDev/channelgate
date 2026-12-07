@@ -478,7 +478,10 @@ function agyImageFacts(options = {}) {
 //   • Its MCP servers reach it through a private per-run HOME (`home-file`, gateway/agy-run-home.ts).
 //   • Its models carry the effort in the slug (agy-models.ts): the pickers list families and
 //     efforts, the runner passes the joined slug.
-//   • No warm pool, steer, native fork, /compact or permission_prompt; tokens only, never a cost.
+//   • Every tool call goes through its PreToolUse hook to the daemon's approval policy
+//     (gateway/agy-tool-policy.ts): Claude's posture, Claude's cards and remember scopes
+//     (`supports.permissionPrompt`). The CLI's own bypass flag is never passed.
+//   • No warm pool, steer, native fork or /compact; tokens only, never a cost.
 //   • No cross-harness failover edge (registry FALLBACK_GRAPH): a failed default ends the turn
 //     with Antigravity's own error and the manual-switch hint (run-attempts/failover.ts).
 const AGY_FAMILIES = agyModelFamilies();
@@ -498,7 +501,7 @@ const agy = validateEngineAdapter({
   licenseOnly: true,
   // The runner's own "the provider did not answer" kind (agy-stream.ts classifyAgyFailure).
   transientKinds: Object.freeze(["transient"]),
-  supports: { nativeFork: false, warmPool: false, interruptSteer: false, permissionPrompt: false, compact: false, realCost: false, usageLimitFallback: false, userSkillOverlay: true, settingsFile: false, hostRuntime: false, networkModes: FULL_NETWORK_MODES },
+  supports: { nativeFork: false, warmPool: false, interruptSteer: false, permissionPrompt: true, compact: false, realCost: false, usageLimitFallback: false, userSkillOverlay: true, settingsFile: false, hostRuntime: false, networkModes: FULL_NETWORK_MODES },
   modelBelongs: (m) => /^gemini-/.test(m),
   resumeCommand: (id) => `agy --conversation ${id}`,
   // The network fact only: the tool posture is not compiled into a flag (the CLI has no bypass).
@@ -518,17 +521,41 @@ const agy = validateEngineAdapter({
     if (this.supports.hostRuntime === false && target?.backend === "host") throw refused(hostRuntimeRefusal(this.id));
     const helper = target?.runtime?.helperCommand?.(target, "agy-launcher");
     if (!helper || !r.runHome) throw refused("Antigravity was not started: this run has no private home to start it in.");
-    return runAgy({
+    // The approval hook (gateway/agy-tool-policy.ts): armed before the spawn, since agy reads its
+    // hooks once at start; a run that cannot be armed is refused, never started without it.
+    const artifactDir = ctx.artifactDir ?? target.artifactDir ?? null;
+    const hookHelper = target?.runtime?.helperCommand?.(target, "agy-pretool-hook");
+    let hook;
+    try {
+      if (!hookHelper) throw new Error("the image has no approval hook helper");
+      if (!r.gatewayCapability) throw new Error("this run has no gateway capability");
+      const { armAgyApprovalHook } = await import("../gateway/agy-tool-policy.ts");
+      hook = await armAgyApprovalHook({
+        runCapability: r.gatewayCapability, secret: process.env.CG_APPROVAL_SECRET || "", artifactDir, runHome: r.runHome, cwd: ctx.cwd, target,
+        helper: hookHelper, bypass: r.dangerouslySkip === true, clean: r.clean === true, autoApprove: r.autoApprove === true,
+      });
+    } catch (error) {
+      throw refused(`Antigravity was not started: its approval hook could not be armed (${error?.message || error}).`);
+    }
+    const onToolStep = (step) => {
+      hook.onToolStep(step);
+      r.onToolStep?.(step);
+    };
+    try {
+      return await runAgy({
       cwd: ctx.cwd, prompt: ctx.prompt, engine: this.id,
       sessionId: ctx.session?.id, isNewSession: ctx.session?.fresh,
       model: agyModelSlug(r.model || "", r.effort || "", agySlugsOf(this.models)),
       settings: r.agySettings || null,
       launcher: [helper.command, ...(helper.args || []), r.runHome, "--"],
       extraEnv: r.channelEnv, identityEnv: r.agyIdentityEnv || null, browserNamespace: r.browserNamespace,
-      target, artifactDir: ctx.artifactDir ?? target.artifactDir ?? null,
-      timeoutMs: r.timeoutMs, maxSilenceMs: r.maxSilenceMs, signal: r.signal,
-      onDelta: r.onDelta, onEvent: r.onEvent, onSessionResolved: r.onSessionResolved, onToolStep: r.onToolStep || null,
-    });
+        target, artifactDir,
+        timeoutMs: r.timeoutMs, maxSilenceMs: r.maxSilenceMs, signal: r.signal,
+        onDelta: r.onDelta, onEvent: r.onEvent, onSessionResolved: r.onSessionResolved, onToolStep,
+      });
+    } finally {
+      hook.release();
+    }
   },
   interrupt: () => false,
   discoverMcps: () => listEngineMcps("claude"),
