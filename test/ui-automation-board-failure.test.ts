@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   FAILURE_DESTINATION_CHOICES, FAILURE_NOTE, FAILURE_WEBHOOK_HINT, RESULT_POLICY_HINT, failureDestinationOf, failurePayload, failurePingChoices,
-  failureWebhookPlaceholder, notificationFacts,
+  failureWebhookPlaceholder, notificationFacts, ownerField,
 } from "../ui/views/automation-failure.ts";
 import { buildNotifyPatch, FAILURE_DESTINATIONS } from "../src/gateway/automation-notify.ts";
 import type { AutomationItem } from "../ui/contracts/automations.ts";
@@ -116,4 +116,28 @@ test("the legacy admin page's badge: the module the admin shell imports carries 
   // The legacy shell takes this path when it has no release; the release shell keeps its module.
   const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
   assert.match(app, /if \(!UI_RELEASE\.rev\) \{\s*const \{ automationAttentionBrowser \} = await import\("\/automation-board\.js"\);\s*automationAttentionBrowser\(\{ attentionUrl: "\/api\/automation-board\/attention", attentionHeaders: \{ "X-CG-Request": "1" \} \}, window\);/);
+});
+
+test("the Owner field: an organization admin picks a person, a host-access automation offers admins only, everyone else and a thread loop read it", () => {
+  const people = [{ id: "U_ANA", name: "Ana", isAdmin: true }, { id: "U_BOB", name: "Bob", isAdmin: false }];
+  const a = { createdBy: "U_BOB", createdByName: "Bob", sudo: false, timing: { loop: false } };
+  const admin = ownerField(a, people, { isAdmin: true }, false);
+  assert.equal(admin.editable, true);
+  assert.deepEqual(admin.choices.map(c => [c.value, c.label, c.selected]), [["", "Choose the owner", false], ["U_ANA", "Ana", false], ["U_BOB", "Bob (owner)", true]]);
+  assert.equal(admin.hint, "The automation runs as its owner, with their accounts.");
+  // Host access: only admins are offered; the current owner stays listed even when no longer one.
+  const host = ownerField({ ...a, sudo: true }, people, { isAdmin: true }, false);
+  assert.deepEqual(host.choices.map(c => c.value), ["", "U_BOB", "U_ANA"]);
+  assert.match(host.hint, /Host-access automations need an admin owner\.$/);
+  // A member, a read-only form and a missing viewer: shown, never editable.
+  for (const [viewer, readOnly] of [[{ isAdmin: false }, false], [{ isAdmin: true }, true], [undefined, false]] as const) {
+    const member = ownerField(a, people, viewer, readOnly);
+    assert.equal(member.editable, false);
+    assert.equal(member.hint, "It runs as Bob, with their accounts. Only an organization admin can change the owner.");
+    assert.equal(member.choices.find(c => c.selected)?.value, "U_BOB");
+  }
+  const loop = ownerField({ ...a, timing: { loop: true } }, people, { isAdmin: true }, false);
+  assert.equal(loop.editable, false);
+  assert.equal(loop.hint, "A thread loop belongs to the thread that started it.");
+  assert.ok(release.includes(quoted("Owner")) && release.includes("body.owner = owner.value"), "the release form draws the field and sends the change");
 });

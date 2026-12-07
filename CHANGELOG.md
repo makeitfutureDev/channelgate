@@ -299,6 +299,7 @@ opens (it applies only migrations newer than the stored version).
   start" checkbox, "Who gets pinged" under its own Notifications heading and a form narrower than
   the card above it. It now shows Delivery as three dropdowns side by side (Where the result
   goes, Announce the start, Who gets pinged) at the card's width. What is saved is unchanged.
+- Fixed: the Automations page has the Owner field again. The settings form of the current page showed a name and no owner, so an organization admin could change who owns an automation only through the API or by asking the agent. The owner is a dropdown of people beside the name (admins only for a host-access automation); members and thread loops see it read-only.
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
   answered "<Harness> has no license this conversation can use." It now gives the sentence every
   other door gives: the harness is not approved here, what is approved, and who can change it.

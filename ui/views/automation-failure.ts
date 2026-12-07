@@ -38,6 +38,21 @@ export function personChoices(people: readonly AutomationPerson[], current: stri
   return choices;
 }
 
+/**
+ * The Owner dropdown of an automation's settings: who may be picked and what the field says under
+ * it. An organization admin changes the owner of anything but a thread loop; a host-access
+ * automation offers admins only; everyone else sees the owner read-only. As the legacy board.
+ */
+export function ownerField(a: Pick<AutomationItem, "createdBy" | "createdByName" | "sudo"> & { timing: { loop: boolean } },
+  people: readonly AutomationPerson[], viewer: { isAdmin: boolean } | undefined, readOnly: boolean,
+): { editable: boolean; choices: ReturnType<typeof personChoices>; hint: string } {
+  const editable = !readOnly && viewer?.isAdmin === true && !a.timing.loop;
+  const hint = a.timing.loop ? "A thread loop belongs to the thread that started it."
+    : editable ? "The automation runs as its owner, with their accounts." + (a.sudo ? " Host-access automations need an admin owner." : "")
+      : "It runs as " + (a.createdByName || "its owner") + ", with their accounts. Only an organization admin can change the owner.";
+  return { editable, choices: personChoices(a.sudo ? people.filter(p => p.isAdmin) : people, a.createdBy, a, "Choose the owner"), hint };
+}
+
 /** A saved person the board does not list: their name when known, otherwise "Unknown person", with the id. */
 export function unknownPersonLabel(id: string, name: string): string {
   return (name || "Unknown person") + " (" + id + ")";
