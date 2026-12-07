@@ -16,7 +16,8 @@ const here = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(import.meta.url);
 
 test("a running Slack turn survives active dashboard and UI release publication, verification rollback and a successful retry", {
-  skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000,
+  // About 40 s alone; a host running several suites at once has taken more than twice that.
+  skip: !process.env.CG_BROWSER_MODULE, timeout: 240_000,
 }, async t => {
   // Modules resolve their assets against import.meta.url. Give this serving instance a real
   // private checkout: other test workers can continue to read their own UI throughout.

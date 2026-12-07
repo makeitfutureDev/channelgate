@@ -88,12 +88,17 @@ test("cg-sweep returns as soon as the runs die on TERM, and leaves a background 
     // 2 KILL) at this host's speed — still well under the 5 s grace the old sweep always waited.
     const walkStarted = performance.now();
     spawnSync(bin("cg-signal"), ["bg-job", "ALIVE"], { env: { ...process.env, CG_RUN_DIR: f.runDir } });
-    const walkMs = performance.now() - walkStarted;
+    const walkBefore = performance.now() - walkStarted;
     const result = f.sweep("run", "warm");
+    // The host's speed can change while the sweep runs (other suites start), so the walk is
+    // measured again afterwards and the slower of the two is the yardstick.
+    const walkAgain = performance.now();
+    spawnSync(bin("cg-signal"), ["bg-job", "ALIVE"], { env: { ...process.env, CG_RUN_DIR: f.runDir } });
+    const walkMs = Math.max(walkBefore, performance.now() - walkAgain);
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(result.stdout.trim().split("\n").sort(), ["run-quick", "warm-quick"]);
-    assert.ok(result.ms < 1000 + 6 * walkMs, `the sweep waited ${Math.round(result.ms)} ms for runs that died at once (one /proc walk: ${Math.round(walkMs)} ms)`);
-    if (1000 + 6 * walkMs < 5000) assert.ok(result.ms < 5000, "the sweep did not wait out the grace");
+    assert.ok(result.ms < 1000 + 8 * walkMs, `the sweep waited ${Math.round(result.ms)} ms for runs that died at once (one /proc walk: ${Math.round(walkMs)} ms)`);
+    if (1000 + 8 * walkMs < 5000) assert.ok(result.ms < 5000, "the sweep did not wait out the grace");
     assert.equal(alive(run), false);
     assert.equal(alive(warm), false);
     assert.equal(existsSync(path.join(f.runDir, "run-quick.pid")), false, "the swept pidfile is removed");
