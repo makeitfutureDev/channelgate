@@ -243,11 +243,11 @@ test("the admin UI: licenses manager, harness → license picker and the lock", 
   await licenseJump.click();
   await page.waitForURL(/#set-engine-licenses$/);
   assert.deepEqual(await manager.locator(".lic-group-title").allTextContents(), ["Claude Code licenses", "Codex licenses", "Antigravity licenses"]);
-  // A license-only harness: the way to add its first license, disabled while no kind of it can
-  // be added in this release, and no row with an on/off switch.
+  // A license-only harness: the way to add its first license (enabled now that the personal
+  // Google sign-in kind can be added), and no row with an on/off switch.
   const agyGroup = manager.locator('.lic-group[data-harness="agy"]');
   assert.equal(await agyGroup.locator(".lic-add").textContent(), "Add an Antigravity license");
-  assert.equal(await agyGroup.locator(".lic-add").isDisabled(), true);
+  assert.equal(await agyGroup.locator(".lic-add").isDisabled(), false);
   assert.equal(await agyGroup.locator(".lic-row").count(), 0);
   assert.equal(await agyGroup.locator('input[type="checkbox"]').count(), 0);
   const apiRow = manager.locator(`.lic-row[data-license="${apiLicense.id}"]`);
