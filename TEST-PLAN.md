@@ -8423,6 +8423,12 @@ test/vscode-container.test.js`.
   network with e-mail hiding switched on, load the sign-in page and a dashboard page over the public
   address; the response says `no-transform`, the page holds no `/cdn-cgi/` script and the browser
   console reports no policy violation.
+- [x] 0.7.3 (QA qa073, ADMIN-CONVS-RELEASE-06): a release page whose own module request is
+  blocked shows the notice alone; with the block removed, the next visit of the view asks for the
+  module under `?retry=<n>` and mounts the list and its editor, with no reload
+  (`test/admin-conversations-list-browser.test.ts`, real Chromium). Live, engine-independent:
+  ADMIN-CONVS-RELEASE-06 as written (block `*/admin-pages/channels.js`, open Conversations, remove
+  the block, visit Overview and Conversations again).
 - [x] 0.7.3 (QA qa073, MY-SETTINGS-03): `add_credential` (type `secret`) with a name containing
   "COMPOSIO" in a shared conversation, or in somebody else's direct message, saves nothing, writes
   no `user_env_set` event, never repeats the value and says to delete the message; another personal

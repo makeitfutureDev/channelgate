@@ -277,6 +277,9 @@ opens (it applies only migrations newer than the stored version).
   every dashboard page load reported a Content-Security-Policy violation, because the network added
   a script of its own that the page's policy blocks. Every HTML page now says
   `Cache-Control: no-transform`, which those networks honour.
+- Fixed: a dashboard page whose script could not be fetched once (a network blip, a blocked
+  request) kept saying "This page could not be loaded" on every later visit until the whole
+  dashboard was reloaded. The next visit now fetches the page again.
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
   answered "<Harness> has no license this conversation can use." It now gives the sentence every
   other door gives: the harness is not approved here, what is approved, and who can change it.
