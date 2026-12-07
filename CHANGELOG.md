@@ -188,6 +188,14 @@ opens (it applies only migrations newer than the stored version).
   later release. FEATURES.md "Antigravity (Beta) harness" lists every limit; TEST-PLAN.md carries
   the live acceptance set (AGY-01 to AGY-38).
 
+- Fixed (Google Chat): direct messages from automations reach the person. Google Chat people are
+  known to the gateway by their e-mail, which cannot open a Chat direct message, so a conditional
+  schedule's finding, the "failed 3 runs in a row" notice, an unacknowledged reminder's escalation
+  and an API run's failure notice to a Google Chat creator were never sent (the conditional
+  schedule's run failed with "could not open or deliver the creator DM"). The Google Chat
+  connector now opens the direct message with the `users/NNN` it recorded for that person, and
+  sends nothing to a person it has none for. The admin sign-in code and the passkey notice reach
+  the same people as before.
 - Fixed: after a restart, a slow recovery reply for one background job no longer delays
   monitoring the other running jobs. Container jobs that finished while the daemon was down keep
   their recorded success or failure instead of being reported as an unknown result.

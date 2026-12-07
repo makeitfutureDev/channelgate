@@ -11,6 +11,8 @@ const { getDb } = await import('../src/db/index.js');
 const { createActivityRouter, createActivityBrowserLoginHandler, createActivityGrantUrl, resetActivityStateForTests, forgetActivitySessionCacheForTests, ACTIVITY_SESSION_TTL_MS, ACTIVITY_PASSKEY_SESSION_TTL_MS } = await import('../src/web/activity.js');
 const { activityAccount, activityPasskeys, activityPasskey } = await import('../src/config/activity-passkeys.js');
 const { createWebApp } = await import('../src/web/app.js');
+const { createGoogleChatConnector } = await import('../src/platforms/googlechat/connector.js');
+const { googleChatAdapter } = await import('../src/platforms/googlechat.js');
 
 test('Activity passkeys use real browser signatures, persistent identities and isolated sessions', { skip: !process.env.CG_BROWSER_MODULE, timeout: 60_000 }, async t => {
   resetActivityStateForTests();
@@ -402,7 +404,11 @@ async function passkeyApp(t) {
     openDm: async userId => `${platform}-dm:${userId}`,
     post: async ({ conversationId, text }) => { sent.push({ platform, conversationId, text }); return { messageId: 'm1', conversationId }; },
     api: { listMembers: async () => [] } });
-  const connections = { msteams: connector('msteams'), googlechat: connector('googlechat') };
+  // Google Chat opens its direct message through the real connector's openDm: the notice passes the
+  // owner's gateway id (an e-mail) and the connector resolves the users/NNN recorded for them.
+  const chatDm = createGoogleChatConnector({ capabilities: googleChatAdapter.capabilities,
+    api: { findDirectMessage: async user => `googlechat-dm:${user}` } });
+  const connections = { msteams: connector('msteams'), googlechat: { ...connector('googlechat'), openDm: chatDm.openDm } };
   const app = await activityApp(t, { options: { now: () => clock, getClient: () => slack,
     connectionFor: platform => (connections[platform] ? { client: connections[platform] } : null) } });
   const authenticator = softAuthenticator(app.base);

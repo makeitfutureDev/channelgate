@@ -14,6 +14,8 @@ ensureTestEnv();
 const { activityApp, cspCollector, harnessOverlay, launchBrowser, overlaySource, OWNERS } = await import("./ui-browser-fixture.ts");
 const { createActivityGrantUrl, createAccountActivityUrl } = await import("../src/web/activity.js");
 const { PASSKEY_FRESH_SESSION_MS } = await import("../src/web/activity-passkeys.js");
+const { createGoogleChatConnector } = await import("../src/platforms/googlechat/connector.js");
+const { googleChatAdapter } = await import("../src/platforms/googlechat.js");
 
 type Owner = "slack" | "teams" | "gchat";
 type Sent = { platform: string; conversationId: string; text: string };
@@ -44,7 +46,11 @@ test("a release module cannot enrol or remove a passkey; the passkeys page still
   const connector = (platform: string) => ({ platform, ready: () => true, capabilities: {}, api: { listMembers: async () => [] },
     openDm: async (userId: string) => `${platform}-dm:${userId}`,
     post: async ({ conversationId, text }: Sent) => { sent.push({ platform, conversationId, text }); return { messageId: "m1", conversationId }; } });
-  const connections: Record<string, unknown> = { msteams: connector("msteams"), googlechat: connector("googlechat") };
+  // Google Chat opens its direct message through the real connector's openDm: the notice passes the
+  // owner's gateway id (an e-mail) and the connector resolves the users/NNN recorded for them.
+  const chatDm = createGoogleChatConnector({ capabilities: googleChatAdapter.capabilities,
+    api: { findDirectMessage: async (user: string) => `googlechat-dm:${user}` } } as never);
+  const connections: Record<string, unknown> = { msteams: connector("msteams"), googlechat: { ...connector("googlechat"), openDm: chatDm.openDm } };
   // WebAuthn refuses an IP address as its relying party: this app answers on localhost.
   const f = await activityApp(t, { source: overlaySource(harnessOverlay({ files: { "activity/pages/probe.js": PROBE_JS }, activity: [PROBE_PAGE] })),
     options: { getBaseUrl: () => local, now: () => clock, getClient: () => slack, connectionFor: (platform: string) => (connections[platform] ? { client: connections[platform] } : null) } });
