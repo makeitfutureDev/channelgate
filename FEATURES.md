@@ -1,5 +1,17 @@
 # ChannelGate — Features
 
+## A scheduled run's tables and charts stay in its thread (0.7.1, 2026-12-07)
+
+A scheduled task's own Slack posts made with the gateway's tools (`slack_post_table`,
+`slack_post_chart`, `slack_upload_snippet`, `slack_share_file`) go into the run's thread (the
+"Running…" post, or the existing thread the automation delivers to), beside the run's answer.
+They used to land top-level in the channel. A scheduled run's session key is synthetic so that
+each run starts fresh, and these tools resolved their thread from that key alone. They now fall
+back to the run's delivery thread, which the scheduler already signs into the run's capability
+(`questionThreadKey`, a validated Slack ts) for its question cards (`toolThreadTs` in
+`src/mcp/tools/slack-native.js`). An automation that delivers straight to the channel has no
+thread, so its tables still post top-level. Slack only: these tools exist only on Slack.
+
 ## Automation button on automation posts and the Automations badge (0.7.1, 2026-12-07)
 
 - **⏰ Automation** leads the controls of every post an automation makes in Slack: a scheduled

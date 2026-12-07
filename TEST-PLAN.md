@@ -1,5 +1,17 @@
 # ChannelGate — Test Plan
 
+## A scheduled run's tables and charts stay in its thread (0.7.1, 2026-12-07)
+
+Regression: `test/mcp-thread-ts.test.js`: a scheduled run with a signed delivery thread resolves
+the table/chart/file thread to it; a channel-delivered run stays top-level; a real thread always
+wins; no other origin borrows the fallback; a malformed value is ignored.
+
+Live, Slack, once on Claude and once on Codex: an agent task delivered as "New thread for each run"
+whose instructions say "Post the findings with slack_post_table, two small tables". Run now. Pass:
+the "Running" post's thread holds both tables and the final answer, and nothing new appears
+top-level. Switch *Where the result goes* to "Post in the channel" and run again. Pass: the tables
+post top-level, as the answer does.
+
 ## Automation button on automation posts and the Automations badge (0.7.1, 2026-12-07)
 
 Regression:

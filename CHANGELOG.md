@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Automations: tables, charts, snippets and files a scheduled task posts with the gateway's Slack
+  tools now go into the run's own thread, next to its answer. They used to appear as separate
+  top-level messages in the channel.
+
 - Automations: the strip of recent runs now labels its two rows: *Run* is how the run went, and
   *Delivery* (*Sent* on the cards) is whether its result was posted. An automation's detail also
   shows a legend of the colours in its strip.
