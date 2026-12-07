@@ -23,8 +23,8 @@ import { liveConnector } from "../platforms/live.js";
 import { PLATFORM_IDS, platformOr, platformSupports } from "../platforms/registry.js";
 import { parseConversationId, platformOfConversation, qualifyConversationId } from "../platforms/ids.js";
 import { postNotice as postNoticeJs } from "../platforms/notify.js";
+import { rememberOwnMessage } from "../platforms/own-messages-delete.ts";
 import { rememberReplySession } from "../platforms/reply-sessions.js";
-import { recordOwnMessage } from "./own-messages-store.ts";
 import {
   recordActivity, recordGatewayReply, pendingForUser, saveDigestSnapshot as saveDigestSnapshotJs, digestSnapshotsFor, deleteDigestSnapshot,
   pruneDigestSnapshots, dueDigestSlots, nowInTz, fmtWaited, getDigestSnapshot, applyDigestDoneReaction, removeDigestDoneReaction,
@@ -244,7 +244,7 @@ export async function sendPlatformNudge(rec: NudgeRecord, { nowMs, thresholdMs, 
       text: body.text, mentions: body.mentions || [], ownPost: { kind: "nudge" } }) as { messageId?: string } | null;
     if (posted?.messageId) {
       rememberReplySession(rec.channelId, posted.messageId, rec.threadKey);
-      recordOwnMessage(rec.channelId, posted.messageId, rec.threadKey);
+      rememberOwnMessage(rec.channelId, posted.messageId, rec.threadKey);
     }
     await log("nudge_sent", { slug: rec.slug, channel: rec.channelId, author: rec.userId, platform });
   } catch {

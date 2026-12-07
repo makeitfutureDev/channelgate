@@ -95,7 +95,9 @@ unchanged; each chat system words the same decisions (`src/slack/command-replies
   **organization admins only** on every chat system (decided from the gateway's own user
   records; a channel manager or approved user is refused in words). One decision: a message that
   names no session is refused; a session with work running or waiting is refused until it is
-  stopped (the lane's clear is held for the deletion, so a request that arrives meanwhile waits);
+  stopped (on Teams and Google Chat the lane's clear is held for the deletion, so a request that
+  arrives meanwhile is asked to send it again once it ends; Slack's lane holds no clear, and a
+  message sent there during the deletion is queued as before);
   the conversation and session are taken only from the triggering message, never from the
   command's text. The deletion itself is the chat system's: the `threadDelete` capability
   (`none` / `own` / `everyone`) and the `deleteThreadMessages` adapter service
@@ -110,25 +112,32 @@ unchanged; each chat system words the same decisions (`src/slack/command-replies
   people's messages always stay. The source of those message ids is the gateway's own record,
   `platform_own_messages` (migration 72, `src/gateway/own-messages-store.ts`): every message the
   Teams / Google Chat intake posts in a session (answers, working and command replies, errors),
-  question cards, a request's answer delivered from another conversation and no-response nudges.
+  question cards, a request's answer delivered from another conversation and no-response nudges
+  (recorded only on the chat systems whose `threadDelete` is `own`: Slack's `/delete` reads the
+  thread itself, so nothing is recorded there). The rows are ids only and are kept until `/delete`
+  removes their messages, like the reply-session rows beside them.
   It cannot see people's messages, messages the gateway posted before 0.7.3, or notices posted
   outside those paths (approval cards, automation posts), which stay. The answer always states the
   limit: how many messages were removed, how many could not be (one failure never stops the rest;
-  a message already gone counts as removed), that the chat system does not let the app remove
+  a message already gone counts as neither), that the chat system does not let the app remove
   other people's messages, that a removed message may leave a "deleted" marker (Teams shows "This
   message has been deleted."), and that the session was reset — always, on these two, because
   what people wrote stays and the agent starts fresh. Which session a message names: a direct
-  message's one session, a reply inside a thread, or, in a Google Chat space without threads, the
-  session of the message it quotes; a top-level unquoted message is refused in words.
+  message's one session, a reply inside a thread, or, in a chat without threads (a Teams group
+  chat, a Google Chat space without threads), the session of the bot message it quotes; a
+  top-level unquoted message, or one quoting a message the gateway never recorded, is refused in
+  words. A removal of 10 or more messages first says "🗑️ Removing N messages of mine from this
+  session; this takes a moment." (Google Chat paces writes to one per second per space).
 - **`/followups` is removed** with the plain words `followups`, `follow-ups`, `my followups` and
   `my follow-ups` (Slack's extra names for `/pending`): they reach the agent as ordinary text.
   `/pending` stays on every chat system and the plain word `pending` on Slack; the follow-up
   digest, nudges and dismissal are unchanged.
 - **`/menu`** on Teams and Google Chat: the sentence above the menu names exactly its buttons —
   Files, Variables, Settings, Dashboard, and Call only while voice calls are available — built
-  from the same menu (`replyMenuSentence`, `src/gateway/reply-menu.ts`). **`/resume <id>`** reads
-  the session's lane again right before it pins the harness and right before it saves the
-  session, so a request that started while the id was looked up keeps its session; a member's
+  from the same menu (`replyMenuSentence`, `src/gateway/reply-menu.ts`). **`/resume <id>`** holds
+  the session's lane from its first check until the harness pin and the session are both
+  written, so a request cannot start between them (it is asked to send the message again) and a
+  refusal leaves no pin behind; a member's
   `/resume <id>` searches only the conversation's container (the project lane), never the
   daemon's own history.
 - Help: the Teams and Google Chat guides list `/delete` (the Teams help card joins commands

@@ -179,7 +179,8 @@ opens (it applies only migrations newer than the stored version).
   gateway posted before this version are not known to it and stay. Slack's `/delete` is
   unchanged (the bot's messages and, with the admin user token, everyone's; silent on success).
   It is refused for anyone who is not an organization admin, outside a thread (in a Google Chat
-  space without threads, quote one of the session's messages), and while the session works.
+  space without threads or a Teams group chat, quote one of the session's messages), and while
+  the session works. A removal of 10 or more messages says so before it starts.
   FEATURES.md "`/delete` on every chat system; the typed `/followups` is gone".
 - Removed: the typed `/followups` and the plain words `followups`, `follow-ups`, `my followups`
   and `my follow-ups` on Slack: they are ordinary requests now. Use `/pending` (or the plain word

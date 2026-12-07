@@ -42,7 +42,7 @@ import { logEvent } from "../util/logger.js";
 import { platformOfConversation } from "./ids.js";
 import { platformOr, platformSupports } from "./registry.js";
 import { rememberReplySession } from "./reply-sessions.js";
-import { recordOwnMessage } from "../gateway/own-messages-store.ts";
+import { rememberOwnMessage } from "./own-messages-delete.ts";
 import { readUiSubmission, UiSubmissionError, type UiForm, type UiNotice, type UiRawSubmission } from "./ui-intent.ts";
 import { TurnRefusal } from "../gateway/turn-refusal.ts";
 
@@ -128,7 +128,7 @@ export async function postQuestionForm(context: QuestionContext, input: unknown,
     // Stop or clear may have cancelled the request while the card was being posted.
     const flatSession = record.threadKey ? "" : cardSession(context.channelId, Boolean(meta.isDM), sent);
     // The card is the gateway's own message in its session: what `/delete` may remove there.
-    try { recordOwnMessage(context.channelId, sent.messageId, context.sessionThreadKey || record.threadKey || flatSession); } catch { /* the card is already up */ }
+    try { rememberOwnMessage(context.channelId, sent.messageId, context.sessionThreadKey || record.threadKey || flatSession); } catch { /* the card is already up */ }
     record = bindQuestionMessage(record.id, sent.messageId, flatSession) as QuestionRecord;
     if (record.status !== "pending") {
       await Promise.resolve(surface.settle(record, questionFormNotice(record))).catch(() => {});

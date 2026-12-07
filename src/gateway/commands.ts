@@ -100,6 +100,8 @@ export type CommandReply =
   | { kind: "delete-working" }
   /** The chat system could not read or reach the thread: nothing was decided. */
   | { kind: "delete-failed"; error: string }
+  /** A deletion of `count` messages that will take noticeable time has begun. */
+  | { kind: "delete-started"; count: number }
   // `othersKept`: the chat system lets the bot remove only its own messages, so people's stay.
   // `left`: messages it could not remove. `sessionReset`: the session starts fresh.
   | { kind: "deleted"; deleted: number; left: number; othersKept: boolean; sessionReset: boolean; chatSystem: string };

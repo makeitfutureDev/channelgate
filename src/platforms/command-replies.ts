@@ -232,6 +232,8 @@ export function sessionCommandReplyText(reply: CommandReply): string | null {
       return "This session is working — stop it first with `/stop`, then `/delete`.";
     case "delete-failed":
       return `I couldn't remove the messages of this session: ${reply.error}`;
+    case "delete-started":
+      return `🗑️ Removing ${reply.count} messages of mine from this session; this takes a moment.`;
     case "deleted":
       return deletedText(reply);
     // The typed grammar is the answer on these surfaces; a native picker is a chat system's own.

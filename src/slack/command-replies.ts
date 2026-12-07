@@ -96,6 +96,7 @@ export function slackCommandReplyText(reply: CommandReply): string | null {
     case "delete-failed":
       return `Couldn't delete this thread: ${reply.error}`;
     // A successful delete is silent on Slack: never repopulate the thread or post a summary.
+    case "delete-started":
     case "deleted":
       return null;
     // Nothing in these names a session: they read as on every chat system.

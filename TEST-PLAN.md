@@ -150,16 +150,21 @@ npm run check:static && npm run check:types
   session is reset and the records forgotten; a member is refused and nothing is removed; a
   working session is refused; a top-level unquoted message is refused and text naming another
   conversation removes nothing there; one message the chat system refuses is counted while the
-  rest go, and one already gone (404) is not a failure. The capability and service are declared
-  on all three chat systems.
+  rest go, and one already gone (404) is not a failure; a removal of 10 or more messages is
+  announced before the first one goes; in a direct message the conversation's one session is
+  removed; in a group chat or a space without threads a quoted bot reply removes only its own
+  session's messages and leaves another session's, while an unquoted `/delete` or one quoting an
+  unrecorded message is refused. Messages are recorded only on Teams and Google Chat, never on
+  Slack. The capability and service are declared on all three chat systems.
 - [x] `test/typed-commands-xplat.test.ts`: `/followups`, `/follow-ups`, `followups`,
   `follow-ups`, `my followups` and `my follow-ups` are no command on any intake (Teams and Google
   Chat send `/followups` to the agent) while `/pending` and the word `pending` still are; the
   `/menu` sentence names exactly the menu's buttons (Call only with voice calls); a member's
   `/resume <id>` on Teams and Google Chat resolves the member's runtime, searches only the
   conversation's container and is refused in words for a session only the daemon's history holds,
-  while an admin finds it; a request that starts during `/resume <id>` keeps its session
-  (`test/fixtures/chat-resume-member.mjs`).
+  while an admin finds it; `/resume <id>` holds the session's lane until the pin and the session
+  are both written (a request arriving mid-write finds it held), and a working or already held
+  lane refuses with no pin left behind (`test/fixtures/chat-resume-member.mjs`).
 - [x] `test/slack-in-thread-commands.test.ts`: `/followups`, `my followups` and `follow-ups` are
   requests for the engine on Slack; `test/help-text.test.js`: the Teams guide lists `/delete` and
   the help card stays under 24,000 bytes with email accounts off and on.

@@ -25,7 +25,7 @@ import { parseConversationId, platformOfConversation } from "./ids.js";
 import { liveConnector } from "./live.js";
 import { formatOutboundFor, platformLabel, platformOr } from "./registry.js";
 import { rememberReplySession } from "./reply-sessions.js";
-import { recordOwnMessage } from "../gateway/own-messages-store.ts";
+import { rememberOwnMessage } from "./own-messages-delete.ts";
 import type { TurnEvent } from "../engines/events.ts";
 
 /** The chat system's own "is this account a member of this conversation right now" check. Throws when it is not. */
@@ -213,7 +213,7 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
   // person quotes their way back into it.
   // Every such message is also the gateway's own in that session: what `/delete` may remove.
   const remembers = (channelId: string, threadKey: string, isDM: boolean) => (sent: { messageId?: string } | null | undefined) => {
-    if (sent?.messageId) try { recordOwnMessage(channelId, sent.messageId, threadKey); } catch { /* the answer is already posted */ }
+    if (sent?.messageId) try { rememberOwnMessage(channelId, sent.messageId, threadKey); } catch { /* the answer is already posted */ }
     if (!isDM && sent?.messageId) try { rememberReplySession(channelId, sent.messageId, threadKey); } catch { /* the answer is already posted */ }
   };
 

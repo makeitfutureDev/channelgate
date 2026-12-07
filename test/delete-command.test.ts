@@ -234,6 +234,37 @@ for (const platform of ["msteams", "googlechat"]) {
   });
 }
 
+for (const platform of ["msteams", "googlechat"]) {
+  const label = platform === "msteams" ? "Microsoft Teams" : "Google Chat";
+  test(`${label} /delete: a long removal says so before it starts`, async () => {
+    const { ANNOUNCED_DELETE } = await import("../src/platforms/own-messages-delete.ts");
+    const t = platformThread(platform);
+    await t.send("a request", { threadReply: false });
+    for (let i = 0; i < ANNOUNCED_DELETE; i += 1) recordOwnMessage(t.conversationId, `${t.rawConversationId}/messages/old-${i}`, t.threadKey, 1 + i);
+    const own = ownMessagesOf(t.conversationId, t.threadKey).length;
+    const before = t.said.length;
+    let removedWhenAnnounced = -1;
+    const post = t.said.push.bind(t.said);
+    t.said.push = (...items: Row[]) => { if (removedWhenAnnounced < 0) removedWhenAnnounced = t.removed.length; return post(...items); };
+    await t.send("/delete");
+    const lines = t.said.slice(before).map((m) => String(m.text));
+    assert.equal(lines.length, 2, lines.join("\n"));
+    assert.equal(lines[0], `🗑️ Removing ${own} messages of mine from this session; this takes a moment.`);
+    assert.equal(removedWhenAnnounced, 0, "announced before the first removal");
+    assert.match(lines[1], new RegExp(`^🗑️ Removed ${own} messages of mine`));
+  });
+}
+
+test("the gateway's own messages are recorded only where /delete reads them", async () => {
+  const { rememberOwnMessage } = await import("../src/platforms/own-messages-delete.ts");
+  rememberOwnMessage("C_OWNREC_SLACK", "111.222", "111.000");
+  assert.deepEqual(ownMessagesOf("C_OWNREC_SLACK", "111.000"), [], "Slack's /delete reads the thread itself");
+  rememberOwnMessage("teams:19:ownrec@thread.tacv2", "m-1", "1000");
+  rememberOwnMessage("gchat:spaces/OWNREC", "spaces/OWNREC/messages/m-1", "spaces/OWNREC/threads/t");
+  assert.deepEqual(ownMessagesOf("teams:19:ownrec@thread.tacv2", "1000"), ["m-1"]);
+  assert.deepEqual(ownMessagesOf("gchat:spaces/OWNREC", "spaces/OWNREC/threads/t"), ["spaces/OWNREC/messages/m-1"]);
+});
+
 // What "this session" means where a message is not a reply in a thread: a direct message's one
 // session; in a chat without threads (a Teams group chat, an unthreaded Google Chat space, where
 // every top-level message opens a session of its own) the session of the bot message `/delete`

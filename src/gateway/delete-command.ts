@@ -33,7 +33,7 @@ export type DeletionTarget = {
   botUserId?: string;
 };
 type Deletion = { deleted: number; left: number; threadGone: boolean };
-type DeleteService = (request: { conversationId: string; sessionKey: string; connection: unknown; botUserId: string }) => Promise<Deletion>;
+type DeleteService = (request: { conversationId: string; sessionKey: string; connection: unknown; botUserId: string; announce: (count: number) => Promise<void> }) => Promise<Deletion>;
 
 const failureText = (error: unknown): string => {
   const failure = error as { data?: { error?: string }; message?: string } | null;
@@ -46,8 +46,10 @@ export async function runDeleteCommand(context: CommandContext, lane: SessionLan
   if (!target?.inThread || !sessionKey) { await emit({ kind: "delete-outside-thread" }); return; }
   // Requests accepted for this session but not yet in its lane are its work too.
   const waiting = lane ? (await lane.waiting()).count : 0;
-  // Read and held with no await in between: a request that starts after this check waits for the
-  // deletion (a lane that holds clears refuses new work until it ends).
+  // Read and held with no await in between. Where the lane holds a clear (Microsoft Teams and
+  // Google Chat), a request that arrives during the deletion is asked to send it again once it
+  // ends. Slack's lane does not hold one: there a message sent during the deletion is queued like
+  // any other, as it was before `/delete` moved here.
   if (lane && (waiting > 0 || lane.work().active.length > 0 || lane.isClearing() || !lane.beginClear())) {
     await emit({ kind: "delete-working" });
     return;
@@ -58,7 +60,9 @@ export async function runDeleteCommand(context: CommandContext, lane: SessionLan
     let result: Deletion;
     try {
       const service = platformService(platform, "deleteThreadMessages") as DeleteService;
-      result = await service({ conversationId: channelId, sessionKey, connection: target.connection, botUserId: target.botUserId || "" });
+      // A deletion that will take a while says so first (a waiting state announces itself).
+      const announce = async (count: number) => { await emit({ kind: "delete-started", count }); };
+      result = await service({ conversationId: channelId, sessionKey, connection: target.connection, botUserId: target.botUserId || "", announce });
     } catch (error) {
       await emit({ kind: "delete-failed", error: failureText(error) });
       return;

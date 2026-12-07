@@ -308,12 +308,14 @@ export const PLATFORM_STATUSES = Object.freeze(["ga", "beta", "preview", "scaffo
 //     normalizeContextItems, isEligibilityError), each pinned to the code channel the gateway
 //     registered. The chat system's implementation loads on the first call. A "space" surface
 //     opens its code spaces through its live connector instead (src/mcp/tools/code-spaces.ts).
-//   deleteThreadMessages({ conversationId, sessionKey, connection, botUserId }) — `/delete`'s
+//   deleteThreadMessages({ conversationId, sessionKey, connection, botUserId, announce }) — `/delete`'s
 //     deletion in ONE session of one conversation, both taken from the triggering message only
 //     (`threadDelete` says whose messages). `connection` is the chat system's client or connector
 //     the message came through. Resolves { deleted, left, threadGone }: `left` the messages it
 //     could not remove (a refusal counts; a message already gone does not), `threadGone` true when
 //     the thread's root itself was removed. A failure to read the thread at all throws.
+//     `announce(count)` says a deletion that will take noticeable time has begun; an
+//     implementation that may run long calls it once, before it starts.
 export const ADAPTER_SERVICES = Object.freeze({
   workspaceAccess: Object.freeze({ capability: null, purpose: "open their workspace from here" }),
   postQuestionForm: Object.freeze({ capability: "questionForms", purpose: "show question forms" }),

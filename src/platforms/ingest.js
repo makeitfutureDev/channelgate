@@ -26,7 +26,7 @@ import { logUnauthorizedMessage } from "../gateway/turn-hooks.ts";
 import { platformOr, platformSupports } from "./registry.js";
 import { deliverConversationAnswer as deliver } from "./answer-delivery.js";
 import { sessionKeyForMessage, rememberReplySession, recordedReplySession } from "./reply-sessions.js";
-import { recordOwnMessage } from "../gateway/own-messages-store.ts";
+import { rememberOwnMessage } from "./own-messages-delete.ts";
 import { acknowledgeReaction, reopenReaction } from "./reaction-controls.js";
 import { admitsOwnPostReply, adoptOwnPostSession } from "./own-posts.ts";
 import { admitsVoiceAutoStart } from "./voice-auto-start.ts";
@@ -276,7 +276,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       const rememberReply = (sent) => {
         // Every message posted here is the gateway's own in this session: what `/delete` may remove.
         if (sent?.messageId) {
-          try { recordOwnMessage(message.conversationId, sent.messageId, sessionKey); }
+          try { rememberOwnMessage(message.conversationId, sent.messageId, sessionKey); }
           catch (error) { log.warn?.(`[${adapter.id}] own message not recorded: ${error?.message || error}`); }
         }
         if (message.kind !== "dm" && sent?.messageId) {
