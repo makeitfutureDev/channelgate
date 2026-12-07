@@ -15,10 +15,10 @@ admins also see and revoke every token on the Admin UI → API page. A channel t
 - belongs to **one conversation** — a run it starts is posted there as a thread; `channel` may be
   omitted or must name that conversation, otherwise the request answers 403;
 - belongs to **one person** — the run acts as its creator with their *current* role: an admin's
-  token has what an admin's Slack message has (Admin-mode bypass in an Admin channel, admin-only
+  token has what an admin's message has (Admin-mode bypass in an Admin channel, admin-only
   tools), a member's token is a member. Their channel authorization is re-checked at every run
   (403 when they lost access), and their personal connections, secrets and skills apply exactly as
-  in Slack. The body's `author` field is ignored; attribution is the creator;
+  in chat. The body's `author` field is ignored; attribution is the creator;
 - is shown **once**, stored only as a hash, and stops working the moment it is revoked (401);
 - can read the status of, list, and stop only the runs of its own conversation. `GET /api/runs`
   with a channel token narrows to that conversation first and applies `status` and `limit` after,
@@ -39,12 +39,25 @@ and id, never its value — so the other people in the conversation see it and c
 ### Deprecated: the organization-wide key
 
 The admin **API** page shows the organization-wide key only when one is configured. Existing automations can continue using it. It is
-deprecated: it acts as a fixed admin principal in *any* conversation with no person behind it,
-and every use logs a deprecation warning (one per hour). Replace it with channel tokens and revoke
+deprecated: it acts as the fixed admin principal `api` (`src/config/api-principal.js`) in *any*
+conversation, with no person behind it — so no personal connections, secrets, skills or SSH keys,
+only the conversation's own — and every use logs a deprecation warning (one per hour). Work a run
+leaves behind (a background job or agent, a schedule) belongs to the same principal. Replace it with channel tokens and revoke
 it on the API page. To remove an environment-managed key, unset `CG_API_KEY` and restart the daemon. An authenticated admin session also works from the browser.
 
 The Admin UI's HTTP run API page documents message/file inputs, harness and license overrides, polling,
 stopping and completion webhooks.
+
+## What every run goes through
+
+A run is an ordinary turn of the conversation: the same ordered checks as a chat message
+(`src/gateway/run-stages/order.ts`). The per-run choices below (`harness`, `licenses`, `model`,
+`effort`, `mode`) are applied by the turn's settings stage on top of the conversation's own
+settings; they never change what is stored. Then the license is selected and checked against the
+conversation's approved harnesses and its monthly spending limit, and the product license admits
+the turn last, before anything is provisioned, spawned or billed. An admission refusal (harness
+lock, spending limit, product license) completes the job with `taskStatus: "blocked"` and the
+reason in `outcome`, and nothing ran (see Task outcome below).
 
 ## Task outcome and success criteria
 
@@ -107,7 +120,8 @@ API runs appear on the Automations page beside scheduled automations, in the sam
 A run in a Google Chat space or a Teams conversation works the same way: name it in `channel` by
 its full id (`gchat:spaces/AAA…`, `teams:…`), its folder slug or its name — or omit `channel` with
 a channel token created there. A visible run posts its kickoff as a new thread in the space and
-the answer in that thread; there is no live progress card outside Slack. Responses carry
+the answer in that thread. Progress shows the way it does for a message there: a working message
+with a heartbeat, edited into the answer at the end (Slack shows its streamed progress card). Responses carry
 `chatThread: true`, `platform` (`googlechat`, `msteams`) and `threadKey` (the thread's name);
 `slackThread` and `threadTs` stay Slack-only and read `false` / `null`. While that platform's
 transport is disconnected an unkeyed run proceeds headless.
@@ -171,6 +185,14 @@ license does not list:
   starts, after the 202. A model that license cannot serve fails that job with the same message
   in `error`; no model answers in its place.
 - Omit `model` to use the license's default.
+
+### Effort and mode for one run: `effort`, `mode`
+
+`effort` sets the reasoning effort for this run. `mode` (`read`, `worker`, `auto`, `full`, `lean`;
+`bash`, `admin`, `autonomous` and `clean` are aliases) can only narrow what the conversation
+allows: it never grants Admin mode, shell commands or Auto beyond what the conversation's own
+mode permits, never turns Lean off, and never chooses the runtime or what the container mounts. An unknown `mode` returns
+400.
 
 ### More licenses for one run: `licenses`
 

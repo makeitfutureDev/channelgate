@@ -2,9 +2,10 @@
 
 The optional operator helper provisions a dedicated rootless Podman OpenVPN 3 Linux service and an
 unprivileged MySQL verification/extractor container. Ordinary channel containers keep their existing
-capabilities, mounts, image and bridge network. There is no Docker/Podman socket inside either
+capabilities, mounts, image and network (`--network none` behind the egress proxy). There is no Docker/Podman socket inside either
 service container and no published port. Provisioning is operator-only; a channel manager or
-organization admin can then switch the prepared service on/off through chat or settings.
+organization admin can then switch the prepared service on/off through chat or settings (the
+conversation setting `vpn.enabled`).
 
 Only the VPN service has `/dev/net/tun` and `NET_ADMIN`. Its private D-Bus services also
 receive the limited UID/GID/capability-transition and file-access capabilities they need; no
@@ -20,16 +21,23 @@ tunnel traffic, and blocks tunnel IPv6. Public traffic retains the rootless inte
 After the operator completes setup below, use any of these controls:
 
 - Type `/vpn` (status), `/vpn on` or `/vpn off` in the conversation (on Slack after mentioning
-  the bot), or change **VPN** in any settings screen; since 0.7.3 VPN is a conversation setting
-  (`vpn.enabled`), refused while Network is off, a needed secret is missing or the service is busy.
+  the bot), or change **VPN** in any settings screen: Settings on Slack, Microsoft Teams and
+  Google Chat, the admin dashboard's conversation editor and the Activity dashboard's thread
+  Settings. Since 0.7.3 VPN is a conversation setting (`vpn.enabled`), the same on every door,
+  refused while Network is off, a needed secret is missing or the service is busy. It is never
+  changed by voice.
 - Ask the channel agent to “turn VPN on”, “turn VPN off”, or “check VPN status”. Claude and Codex
-  use `change_setting` (key `vpn.enabled`, value on or off) and `list_settings` for the current
-  channel, only in a turn a person started (never from a schedule, background work or a loop).
+  use `change_setting` (key `vpn.enabled`, value on or off) and `list_settings`, which lists the
+  setting with its status, for the current channel, only in a turn a person started (never from a
+  schedule, background work or a loop).
 - In the admin web UI, open the channel and use **VPN** beside **Network**. Changes save immediately.
 - In Slack, open the channel's **⚙️ Settings → General Settings**; the **VPN** row sits under the
   Auto/Lean/Network switches, with **Turn on** / **Turn off** / **Refresh**.
 
-Channel managers and organization admins may switch it; admitted members may read its status.
+Channel managers and organization admins may switch it; in a direct message its owner may when
+its stored manager rule admits them (an older direct message without one reads as admins-only).
+Admitted members may read its status. The **Network** switch it depends on, like **Lean**, is an
+organization admin's alone, on every door.
 Tool calls retain the gateway's normal control-plane approval policy. Every mutation rechecks
 current access at the effect boundary. The web interface requires an active admin session.
 Uploading an `.ovpn` file and adding Secrets alone does not perform the operator setup.
