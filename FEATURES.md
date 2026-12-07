@@ -11479,6 +11479,12 @@ their normal streaming behavior.
   by content hash (no inline script anywhere; the login handler lives in `public/login.js`),
   same-origin styles with inline attributes, same-origin fonts, images and connections,
   `frame-ancestors 'none'`, `object-src 'none'`.
+- **HTML is served as written.** Since 0.7.3 every HTML page the gateway serves (both dashboards,
+  the sign-in page, the grant pages, the approval page) adds `no-transform` to its `Cache-Control`,
+  whatever else the page set (`src/web/html-no-transform.ts`). A proxy or content network in front
+  of the gateway may otherwise rewrite the page: the usual case hides e-mail addresses and adds its
+  own decoding script, which the pages' Content-Security-Policy blocks, so every page load reported
+  a policy violation the gateway did not cause. Scripts, styles, JSON and files are not marked.
 - **No stack traces.** One Express error handler answers unexpected failures with a bare 500 (logged
   server-side) and keeps exposable client errors such as a malformed JSON body as their 4xx with
   the message only; the systemd unit also sets `NODE_ENV=production`. `/resume` requires the admin
