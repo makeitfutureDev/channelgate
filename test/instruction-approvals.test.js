@@ -137,6 +137,19 @@ test("denial and change-request comments never change instructions", async () =>
   }
 });
 
+// The live restart-dialog step in TEST-PLAN.md quotes this repaint: a member's own Comment decides
+// the durable instruction card and the card names the tool and the request.
+test("a member's comment repaints the durable instruction card as a change request", async () => {
+  const f = await fixture();
+  const id = await ask(f);
+  assert.equal((await decide(f, id, { decision: "comment", comment: "Not now, please" })).ok, true);
+  assert.equal(getApprovalRequest(id).status, "denied");
+  const painted = JSON.stringify(f.updates.at(-1));
+  assert.match(painted, /💬 update_channel_instructions/);
+  assert.match(painted, new RegExp(`Changes requested by <@${f.authorId}>:\\\\nNot now, please`));
+  assert.equal(await readFile(f.file, "utf8"), "Existing instructions.\n");
+});
+
 test("changing the file or destination while pending fails closed", async () => {
   for (const drift of ["contents", "workDir", "channelId"]) {
     const f = await fixture();

@@ -1046,7 +1046,7 @@ same checks. Teams and Google Chat comments are clicks named by the verified env
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/slack-ui-actions.test.ts test/teams-ui-actions.test.ts test/googlechat-ui-actions.test.ts test/approval-card.test.ts test/admin-turn-approval-cards.test.ts test/control-plane-cards-auto-mode.test.ts test/card-action-seal.test.ts
+node scripts/run-tests.mjs test/slack-ui-actions.test.ts test/teams-ui-actions.test.ts test/googlechat-ui-actions.test.ts test/approval-card.test.ts test/admin-turn-approval-cards.test.ts test/control-plane-cards-auto-mode.test.ts test/card-action-seal.test.ts test/instruction-approvals.test.js
 npm run check:static && npm run check:types && npm run test:security-coverage
 ```
 
@@ -1061,11 +1061,13 @@ Live (not yet executed). Each case runs once with Claude and once with Codex as 
 harness, in a Slack test channel (Auto off), the tester a non-admin approved member. Restarting the
 gateway is an operator step on the test deployment.
 
-- [ ] Claude: "Start a background shell job that runs `sleep 60` and tell me when it is done." On
-  the durable card, click **Comment**: a dialog with the request and a comment box opens. Leave it
-  open, restart the gateway and wait until it is back, then type "Not now, please" and send.
-  Expected: the dialog closes, the card reads "💬 Background shell job (in this channel's
-  container)" / "Changes requested by @you: Not now, please", and no job runs. Repeat with two Comment dialogs opened before the restart
+- [ ] Claude: "Add a standing rule to this channel's instructions: always end a reply with a
+  one-line summary." On the durable card (an appended rule is a card anyone working in the channel
+  decides; a container background shell job posts none), click **Comment**: a dialog with the
+  request and a comment box opens. Leave it open, restart the gateway and wait until it is back,
+  then type "Not now, please" and send. Expected: the dialog closes, the card reads
+  "💬 update_channel_instructions" / "Changes requested by @you: Not now, please", and the channel's
+  standing instructions are unchanged. Repeat with two Comment dialogs opened before the restart
   (two browser windows or devices): the second one sent reads "✅ This durable approval was already
   handled and cannot be used twice." Pass: all, and no "This dialog expired" line.
 - [ ] Codex: the same with the harness set to Codex. Pass: the same evidence.
@@ -8130,9 +8132,10 @@ and `/\host` URLs throw while relative, same-origin and `https:` ones pass; `tar
 re-renders, and a controlled one keeps the caret while each keystroke re-renders it; click (with
 its data), change, and a prevented submit with its values are delegated, an open `<details>`
 survives, a running action is busy and ignores a second trigger, and a re-render keeps the busy
-state; a 1,000-row keyed re-render has a median under 16 ms (or, on a machine loaded by a
-parallel run, under three times the browser's plain DOM build of the same rows timed in between;
-up to three samples, the first within its budget kept) and a reorder moves the same row
+state; a 1,000-row keyed re-render has a median under the larger of 16 ms and three times the
+browser's plain DOM build of the same rows timed in between (so a machine loaded by a parallel run,
+or one whose plain build alone takes over 5.3 ms, is held to its own pace; up to three samples, the
+first within its budget kept) and a reorder moves the same row
 elements; moving one keyed row to the end touches only that row and a focused field in a row that
 stays keeps focus and selection (and, where the browser has `moveBefore`, a focused row that moves
 keeps focus too); a checkbox rendered with `checked: false` is unchecked again after a click and a
@@ -25694,9 +25697,10 @@ npm run check:static
   4. Set the channel's approved list to leave `claude` out (Codex only), open a new SSH session and
      run `claude`. Pass: it says it is not signed in and gives the reason (no Claude license usable
      in this channel). Restore the approved list.
-  5. Take the Codex sign-in license out of the channel's license pool for this step (with another
-     Codex license in the pool the turn moves to it instead of refusing) and pin a new thread to
-     the gateway's own Codex sign-in (`/model` → just this thread → Codex, the default Codex
+  5. Leave only the gateway's own Codex sign-in (the default Codex license) in the channel's Codex
+     license pool for this step: remove every added Codex license (`codex-lic-…`, `codex-api-…`),
+     because with one present the turn moves to it instead of refusing. Pin a new thread to the
+     gateway's own Codex sign-in (`/model` → just this thread → Codex, the default Codex
      license). On the testing host, as the testing gateway's user, rename the gateway's Codex
      `auth.json` (`mv ~/.codex/auth.json ~/.codex/auth.json.bak`; the gateway looks in
      `~/.channelgate/engine-state/codex/home/.codex/auth.json` first, so rename that one too if it
