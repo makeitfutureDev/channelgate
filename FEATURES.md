@@ -14311,7 +14311,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   `mode` override narrows tools only. The container, its mounts and the operator-home grant follow
   the channel's own mode, so an override never recreates the container. API runs join their
   thread's per-thread queue (Slack follow-ups get Steer / Queue / Cancel, and a Slack stop or steer
-  stops the API run), and the returned `resumeCommand` enters the channel's container. The run
+  stops the API run), and the returned `resumeCommand` enters the channel's container: the one the
+  run's session lives in, which is the project container for a channel token owned by a member
+  and the admin container for an admin's token and for the API principal. The run
   API's own stop (`POST /api/runs/:id/stop`) ends the run on every engine: a turn's abort signal
   is the one stop contract, and a warm Claude session in the middle of a turn honours it by ending
   its process group, tool processes included, as a Slack stop does. Per-user

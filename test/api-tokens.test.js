@@ -106,10 +106,16 @@ test("the run acts as the token's creator (trusted), while the legacy key keeps 
   const spoof = await startApiRun({ message: "who am I", author: "U_SOMEONE_ELSE", principal: { ...principal, createdBy: "U_TOK_MEMBER" }, driver, slack: null });
   assert.equal(spoof.ok, true, spoof.error);
   assert.equal(seen.at(-1).job.author, "U_TOK_MEMBER");
+  // The resume command names the container the run's session lives in: the admin lane for an
+  // admin's token, the project lane (`cgp2-`) for a member's, as the turn itself resolves it.
+  assert.match(started.resumeCommand, / exec -it -w /);
+  assert.doesNotMatch(started.resumeCommand, /cgp2-/, "an admin's run is in the admin container");
+  assert.match(spoof.resumeCommand, / exec -it -w .* cgp2-/, "a member's run is in the project container");
   // Legacy key / no principal: the fixed API principal, attribution only.
   const legacy = await startApiRun({ message: "who am I", author: "U_TOK_MEMBER", channel: main.channelId, driver, slack: null });
   assert.equal(legacy.ok, true, legacy.error);
   assert.equal(seen.at(-1).job.principalKind, "api");
+  assert.doesNotMatch(legacy.resumeCommand, /cgp2-/, "the API principal is an admin: the admin container");
   assert.equal(seen.at(-1).job.author, "U_TOK_MEMBER", "attribution label only");
   // A revoked-looking creator (un-approved) is refused even with a direct principal.
   const refused = await startApiRun({ message: "x", principal: { ...principal, createdBy: "U_TOK_NOBODY" }, driver, slack: null });

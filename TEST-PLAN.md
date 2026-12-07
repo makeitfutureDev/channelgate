@@ -21765,6 +21765,9 @@ Unit coverage:
       handle's controller) stops it before the engine spawns, a Slack steer supersedes it with a
       `steered` error, and a completed run returns a container `exec -it` resume command naming its
       session and queues the memory review as `api` (`test/api-runs-channel-parity.test.js`).
+- [x] The resume command follows the run's author (QA qa073, found on TOKEN-API-01): an admin's
+      channel token and the API principal get the admin container, a member's channel token the
+      project container (`cgp2-`) its session was minted in (`test/api-tokens.test.js`).
 - [x] A per-run `mode` of read/worker/auto/lean/full on an Admin channel resolves the runtime target
       with the channel's Admin posture (operator-home grant unchanged)
       (`test/runtime-integration-run.test.js`).

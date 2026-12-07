@@ -277,6 +277,9 @@ POST, GET status/list and completion webhooks expose:
 
 For keyed jobs, `sessionId` and `resumeCommand` are null in the initial response. Poll
 `statusUrl` until completion for the actual engine session and container resume command.
+The resume command names the container the run's session lives in: a run started with a
+member's channel token runs in the conversation's project container, an admin's token and the
+organization key in its admin container.
 Queued events report `status:queued`; they run after the preceding thread turn finishes.
 
 On reuse the bot checks only the mapped root's exact timestamp using `conversations.history`.

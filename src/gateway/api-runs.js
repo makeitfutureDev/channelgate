@@ -478,12 +478,16 @@ export async function saveAttachment({ cwd, jobId, file, fileUrl, fileName }) {
 // The same command the thread's Resume Session control shows: a channel that runs in a container
 // keeps its engine sessions in that container's HOME volume, so the command execs into it — a bare
 // host `cd … && claude -r …` answers "No conversation found". Resolved from the CHANNEL's stored
-// settings (a per-run override never changes where the channel runs).
-async function buildResumeCommand({ slug, cwd, sessionId, engine }) {
+// settings (a per-run override never changes where the channel runs). WHICH of the channel's two
+// containers follows the run's author, as the turn itself resolves it (`trustedAdminAuthor` in
+// run-stages/settings.ts): the API principal is an admin, a channel token's owner has their LIVE
+// rank, so a member's run names the project container its session was minted in.
+async function buildResumeCommand({ slug, cwd, sessionId, engine, principalKind = "api", author = "" }) {
   let target = null;
   try {
     const stored = await getChannelMeta(slug);
-    target = resolveRuntime(slug, effectiveMeta(stored || {}), { isAdminAuthor: true });
+    const isAdminAuthor = principalKind === "user" ? await isAdmin(author) : true;
+    target = resolveRuntime(slug, effectiveMeta(stored || {}), { isAdminAuthor });
   } catch {
     /* the host form below */
   }
@@ -872,7 +876,7 @@ async function startClaimedRun({ author, channel, file, fileUrl, fileName, webho
   // Pre-minting here would overwrite prior history (or a simultaneous event's new session).
   const presetSessionId = conversationKey ? null : randomUUID();
   const engine = engineOv || (ENGINES.includes(meta.engine) ? meta.engine : "") || getEngine();
-  const resumeCommand = presetSessionId ? await buildResumeCommand({ slug, cwd, sessionId: presetSessionId, engine }) : null;
+  const resumeCommand = presetSessionId ? await buildResumeCommand({ slug, cwd, sessionId: presetSessionId, engine, principalKind: principal ? "user" : "api", author: authorId }) : null;
 
   const baseText = buildTextForRun({ msg, authorId, attachmentPath });
   const textForRun = outcomeOptions.reportOutcome ? automationPrompt(baseText, { successCriteria: outcomeOptions.successCriteria }) : baseText;
@@ -1159,7 +1163,7 @@ async function runInBackground(job, { textForRun, attachmentPath, client, alertC
     // command and session id are accurate on completion even if the engine differed from the guess.
     if (result.sessionId) job.sessionId = result.sessionId;
     if (result.cwd) job.cwd = result.cwd;
-    job.resumeCommand = await buildResumeCommand({ slug: job.slug, cwd: job.cwd, sessionId: job.sessionId, engine: job.engine });
+    job.resumeCommand = await buildResumeCommand({ slug: job.slug, cwd: job.cwd, sessionId: job.sessionId, engine: job.engine, principalKind: job.principalKind, author: job.author });
     // Bank the usage BEFORE persisting the job: the ledger is what prices a Codex run, and its
     // answer is the cost this job publishes (see settleRunCost).
     const ledger = await recordUsage({ channelId: job.channelId, slug: job.slug, authorId: job.author, engine: result.engine, taskKind: "api", result }).catch(() => null);

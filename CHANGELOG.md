@@ -259,6 +259,10 @@ opens (it applies only migrations newer than the stored version).
   section, which still refuses when that section changed. A card saved before this version applies
   while the file is unchanged; after the update rewrote the managed block it is refused, and the
   request has to be made again.
+- Fixed: the HTTP run API's `resumeCommand` names the container the run's session is in. For a run
+  started with a member's channel token it named the conversation's admin container, where that
+  session does not exist ("No conversation found"); the run itself was in the project container.
+  It now follows the token owner's current rank, as the run does.
 - Fixed: `remove_credential` with type `api_token` or `skill_token` accepts the token's number
   sent as text. The tool's published arguments allow text for `id` (an SSH key's id is text), so
   Claude Code could send `"74"`, and the per-type check refused it ("expected number, received
