@@ -54,3 +54,17 @@ test("no Slack-posting MCP tool passes the raw session key as thread_ts", async 
     assert.match(code, /slackThreadFor/, `${rel} should use the shared resolver`);
   }
 });
+
+test("a scheduled run's tables, charts and files go to the run's own thread, not the channel", async () => {
+  const { toolThreadTs } = await import("../src/mcp/tools/slack-native.js");
+  const { ctxFromClaims } = await import("../src/mcp/gateway-server.js");
+  const fire = "sched-9f2c1a7b-1700000000.000100";
+  // The scheduler's signed capability names the run's delivery thread (the "Running" post).
+  assert.equal(toolThreadTs(ctxFromClaims({ channelId: "C1", slug: "s", authorId: "U1", threadKey: fire, origin: "schedule", questionThreadKey: "1796630400.123456", principalTrusted: true })), "1796630400.123456");
+  // Delivered straight to the channel (no thread): still top-level.
+  assert.equal(toolThreadTs({ threadKey: fire, origin: "schedule", questionThreadKey: "" }), "");
+  // A real thread always wins, and the fallback is a schedule's only: nothing else borrows it.
+  assert.equal(toolThreadTs({ threadKey: "1700000000.000100", origin: "schedule", questionThreadKey: "1796630400.123456" }), "1700000000.000100");
+  assert.equal(toolThreadTs({ threadKey: "api-job-1", origin: "api", questionThreadKey: "1796630400.123456" }), "");
+  assert.equal(toolThreadTs({ threadKey: fire, origin: "schedule", questionThreadKey: "not-a-ts" }), "");
+});

@@ -15,13 +15,22 @@ import { downloadChannelFile, formatBytes, uploadsSubFor } from "../../slack/dow
 import { resolveSlackConfig } from "../../config/settings.js";
 import { effectiveWorkDir } from "../../gateway/folders.js";
 import { channelFileRoot } from "../../gateway/channel-file-root.js";
-import { slackThreadFor } from "../../slack/thread-keys.js";
+import { isSlackTs, slackThreadFor } from "../../slack/thread-keys.js";
 import { platformOfConversation } from "../../platforms/ids.js";
 
 // ctx.threadKey is the RUN's session key, not necessarily a Slack thread_ts: a scheduled run uses
 // `sched-<id>-<ts>` and a background agent `<realTs>::agent-<id>`. Passing one straight to Slack
 // returned invalid_thread_ts, so every table/chart/snippet from a scheduled or background run
 // failed. Resolve it to the launching thread when there is one, or "" to post top-level.
+//
+// A scheduled run's key is fully synthetic (a fresh session every fire), yet the run HAS a thread:
+// the "Running" announcement or the delivery thread its result goes to. The scheduler passes that
+// thread in the run's signed capability (`questionThreadKey`, a validated Slack ts or ""), so a
+// table, chart, snippet or shared file lands beside the run's answer instead of top-level in the
+// channel. A run delivered straight to the channel has no thread there and still posts top-level.
+export function toolThreadTs({ threadKey, origin, questionThreadKey } = {}) {
+  return slackThreadFor(threadKey) || (origin === "schedule" && isSlackTs(questionThreadKey) ? questionThreadKey : "");
+}
 
 export function register(server, ctx) {
   const { channelId, text, threadKey, slug, loadMeta, createdBy } = ctx;
@@ -30,7 +39,7 @@ export function register(server, ctx) {
   if (platformOfConversation(channelId) !== "slack") return;
   // Injectable only so the tests can observe what reaches Slack; production uses the real upload.
   const uploadFile = ctx.uploadOpenedFile || uploadOpenedFile;
-  const currentThreadTs = () => slackThreadFor(threadKey) || "";
+  const currentThreadTs = () => toolThreadTs(ctx);
 
   // ── Slack Lists (any allowed user) ──────────────────────────────────────────────
   // Create and edit Slack "Lists" (the native table/tracker in a channel) via the workspace bot
