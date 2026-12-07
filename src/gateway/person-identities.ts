@@ -17,15 +17,29 @@ export type PersonIdentity = { userId: string; platform: string };
 
 const links = (user: any): string[] => Array.isArray(user?.activityIdentities) ? user.activityIdentities : [];
 
-/** The person's accounts, the asked one first. An unlinked account is a group of one. */
-export async function personIdentities(userId: string): Promise<PersonIdentity[]> {
+// The group in the order the records hold it: the main account (the one the links are stored on)
+// first, then the linked accounts in the order an administrator listed them.
+async function linkedGroup(userId: string): Promise<{ users: Record<string, any>; group: string[] }> {
   const users = (await getUsers()) as Record<string, any>;
   const owner = Object.keys(users).find((id) => id !== userId && links(users[id]).includes(userId)) || userId;
   // activityIdentityIds re-checks approval and assignment on every read, so a revoked or removed
   // link stops contributing at once.
   const linked: string[] = await activityIdentityIds(owner);
-  const group = linked.includes(userId) ? [userId, ...linked.filter((id) => id !== userId)] : [userId];
-  return group.map((id) => ({ userId: id, platform: activityIdentityPlatform(id, users[id]) || DEFAULT_PLATFORM }));
+  return { users, group: linked.includes(userId) ? linked : [userId] };
+}
+
+const identity = (users: Record<string, any>) => (id: string): PersonIdentity => ({ userId: id, platform: activityIdentityPlatform(id, users[id]) || DEFAULT_PLATFORM });
+
+/** The person's accounts, the asked one first. An unlinked account is a group of one. */
+export async function personIdentities(userId: string): Promise<PersonIdentity[]> {
+  const { users, group } = await linkedGroup(userId);
+  return [userId, ...group.filter((id) => id !== userId)].map(identity(users));
+}
+
+/** The person's accounts in link order: the main account first, then the linked ones as an administrator listed them. */
+export async function personIdentitiesInLinkOrder(userId: string): Promise<PersonIdentity[]> {
+  const { users, group } = await linkedGroup(userId);
+  return group.map(identity(users));
 }
 
 /** The chat system one account belongs to: its stored record or its id's shape; an account that names none is the default system's. */

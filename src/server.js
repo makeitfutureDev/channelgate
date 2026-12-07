@@ -617,8 +617,8 @@ async function main() {
 
   // Hourly watch on the Claude login the gateway authenticates with: it hard-expires every few
   // weeks and only a new interactive `claude` sign-in moves the date, so the three-day warning has
-  // to reach an admin in Slack instead of waiting for the next boot log.
-  claudeLoginWatch = startClaudeLoginWatch({ slack });
+  // to reach an admin on their own chat system instead of waiting for the next boot log.
+  claudeLoginWatch = startClaudeLoginWatch();
 
   // Personal pending-response follow-up digests (DM each approved user at 08:00 & 14:00).
   startFollowupDigest({ slack });
@@ -626,7 +626,7 @@ async function main() {
   startPlatformFollowupDigest();
 
   // Scheduled two-way Google Drive ↔ channel-folder sync (dormant unless enabled + configured).
-  startDriveSync({ slack }); // DMs admins when a channel's sync is wedged
+  startDriveSync(); // DMs admins (each on their own chat system) when a channel's sync is wedged
 
   // Hourly scan for engine usage the gateway did NOT launch — a terminal/VS Code/desktop session on
   // this host, or one inside a channel container someone SSH'd into. Read-only, deferred past boot,

@@ -40,9 +40,9 @@ import {
   getDriveSyncConflict,
   getDriveSyncRclonePath,
 } from "../config/settings.js";
-import { listChannels, getUsers } from "../config/store.js";
+import { listChannels } from "../config/store.js";
 import { metaGet, metaSet } from "../db/index.js";
-import { postDirectMessage } from "../platforms/notify.js";
+import { alertAdmins } from "./admin-alerts.ts";
 import { effectiveWorkDir } from "./folders.js";
 import { gatewayRoot, configDir, workspaceRoot } from "../config/paths.js";
 import { getContainerRuntime } from "../config/settings.js";
@@ -553,23 +553,9 @@ export const NEEDS_RESYNC_SUMMARY = "This channel's sync state is damaged and ev
 
 // Tell every admin, at most once a day per channel, that a channel's sync is wedged — a wedged
 // sync otherwise fails quietly on every tick (it did, for weeks). The day mark survives restarts.
+// Each admin is told on their own chat system (./admin-alerts.ts); the count is people reached.
 const wedgedMarkKey = (slug) => `drivesync_wedged_notice:${slug}`;
-async function adminUserIds() {
-  const users = await getUsers();
-  return Object.entries(users).filter(([, u]) => u?.isAdmin).map(([userId]) => userId);
-}
-let slackHandle = null;
-async function dmAdminsThroughSlack(text) {
-  const client = slackHandle?.snapshot?.().connected ? slackHandle.getClient?.() ?? null : null;
-  if (!client) return 0;
-  let sent = 0;
-  for (const userId of await adminUserIds()) {
-    try { if (await postDirectMessage(client, { userId, text })) sent += 1; } catch {}
-  }
-  return sent;
-}
-let notifyAdmins = dmAdminsThroughSlack;
-export function __setDriveSyncNotifier(fn) { notifyAdmins = fn || dmAdminsThroughSlack; }
+const notifyAdmins = async (text) => (await alertAdmins(text, { tag: "drivesync" })).sent;
 async function noticeWedged({ slug, channelId, name }) {
   const last = Date.parse(metaGet(wedgedMarkKey(slug)) || "");
   if (Number.isFinite(last) && Date.now() - last < WEDGED_NOTICE_MS) return;
@@ -579,8 +565,8 @@ async function noticeWedged({ slug, channelId, name }) {
     "Fix: admin UI → Channels → this channel → *Resync*. A resync merges both sides, so files deleted on only one side since the last good sync can come back — check the Drive folder afterwards.",
   ].join("\n");
   let sent = 0;
-  try { sent = await notifyAdmins(text, { slug, channelId }); } catch {}
-  // Mark only a delivered notice, so a disconnected Slack is retried on the next pass.
+  try { sent = await notifyAdmins(text); } catch {}
+  // Mark only a delivered notice, so a notice that reached nobody is retried on the next pass.
   if (sent) metaSet(wedgedMarkKey(slug), new Date().toISOString());
   await logEvent("drivesync_needs_resync", { slug, channel: channelId, notified: sent });
 }
@@ -810,8 +796,7 @@ export function driveSyncResultOutput(result = {}) {
 
 // Start the periodic sweep. Interval is read live each tick, so admin changes take effect without a
 // restart. Returns the timer. A single sweep is non-overlapping via the per-slug inFlight guard.
-export function startDriveSync({ slack = null } = {}) {
-  slackHandle = slack;
+export function startDriveSync() {
   mkdirSync(driveSyncDir(), { recursive: true });
   const tick = () => runSweep("schedule"); // don't stack sweeps if one runs long
   // Re-read the interval each fire by scheduling the next tick from within (a fixed setInterval

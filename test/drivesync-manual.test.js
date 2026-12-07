@@ -10,18 +10,22 @@ import { ensureTestEnv, tempDir } from "./helpers.js";
 
 ensureTestEnv();
 
-const { syncChannelNow, syncAllNow, driveSyncStatus, driveSyncStatusAll, handleDriveSyncIpc, resolveSyncConfig, __setDriveSyncLauncher, __setDriveSyncContainerProbe, __setDriveSyncNotifier, HOST_LAUNCHER, NEEDS_RESYNC_SUMMARY } = await import("../src/gateway/drivesync.js");
+const { syncChannelNow, syncAllNow, driveSyncStatus, driveSyncStatusAll, handleDriveSyncIpc, resolveSyncConfig, __setDriveSyncLauncher, __setDriveSyncContainerProbe, HOST_LAUNCHER, NEEDS_RESYNC_SUMMARY } = await import("../src/gateway/drivesync.js");
 // The fake rclone runs on the host; production launches the pass in a confined container
 // (drivesync.test.js covers that argv).
 __setDriveSyncLauncher(HOST_LAUNCHER);
 // No container runtime is consulted: a test lists the "running" pass containers it wants seen.
 const probe = { running: [], removed: [], list: async () => probe.running.slice(), remove: async (names) => { probe.removed.push(...names); probe.running = []; } };
 __setDriveSyncContainerProbe(probe);
-// Admin notices are recorded, never sent.
+// Admin notices go through the one admin-alert helper (src/gateway/admin-alerts.ts); its
+// direct messages are recorded here, never sent.
 const notices = [];
-__setDriveSyncNotifier(async (text, info) => { notices.push({ text, ...info }); return 1; });
+const { __setAdminAlertTransport } = await import("../src/gateway/admin-alerts.ts");
+__setAdminAlertTransport({ connectorFor: (platform) => ({ platform }), directMessage: async (connector, message) => { notices.push({ ...message, platform: connector.platform }); return { messageId: String(notices.length) }; } });
 const { saveSettings } = await import("../src/config/settings.js");
-const { upsertChannelEntry, saveChannelMeta, defaultChannelMeta } = await import("../src/config/store.js");
+const { upsertChannelEntry, saveChannelMeta, defaultChannelMeta, setUser } = await import("../src/config/store.js");
+await setUser("UDSADMIN1", { name: "Drive Admin", isAdmin: true, approved: true });
+await setUser("UDSMEMBER", { name: "Drive Member", approved: true });
 
 const SA_JSON = JSON.stringify({
   type: "service_account",
@@ -187,8 +191,8 @@ test("a wedged sync says so, DMs the admins once a day, and an admin Resync reco
     assert.equal(failed.status.last.needsResync, true);
     assert.equal(failed.status.last.summary, NEEDS_RESYNC_SUMMARY);
     assert.doesNotMatch(readCalls()[0], /--resync/, "the gateway never resyncs a wedged channel on its own");
-    assert.equal(notices.length, 1);
-    assert.equal(notices[0].slug, slug);
+    assert.equal(notices.length, 1, "one direct message, to the one admin");
+    assert.equal(notices[0].userId, "UDSADMIN1");
     assert.match(notices[0].text, /ds-wedge/);
     assert.match(notices[0].text, /Resync/);
 

@@ -58,15 +58,16 @@ export async function checkBotScopes(botToken) {
   }
 }
 
-// A Slack-mrkdwn message telling an admin exactly which scopes to add and how to apply them.
-export function formatScopeWarning(missing) {
+// A message telling an admin exactly which scopes to add and how to apply them. Slack mrkdwn by
+// default; `slackLinks: false` writes the link out for an admin reached on another chat system.
+export function formatScopeWarning(missing, { slackLinks = true } = {}) {
   const n = missing.length;
   const list = missing.map((s) => `• \`${s}\``).join("\n");
   return (
     `⚠️ *This Slack app is missing ${n} OAuth scope${n === 1 ? "" : "s"}* that the current gateway needs:\n` +
     `${list}\n\n` +
     `Some features won't work until ${n === 1 ? "it's" : "they're"} added. To fix:\n` +
-    `1. Open <https://api.slack.com/apps|api.slack.com/apps> → this app → *App Manifest* and paste the latest \`slack-app-manifest.json\` (or add the scope${n === 1 ? "" : "s"} above under *OAuth & Permissions*).\n` +
+    `1. Open ${slackLinks ? "<https://api.slack.com/apps|api.slack.com/apps>" : "https://api.slack.com/apps"} → this app → *App Manifest* and paste the latest \`slack-app-manifest.json\` (or add the scope${n === 1 ? "" : "s"} above under *OAuth & Permissions*).\n` +
     `2. *Reinstall to Workspace* to apply.`
   );
 }
