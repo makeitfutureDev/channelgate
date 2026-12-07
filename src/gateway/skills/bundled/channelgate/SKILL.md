@@ -9,12 +9,12 @@ description: >-
   headless MCP configuration, or server sizing and hosting-provider choice for a deployment. Do not
   use for ordinary work merely performed through ChannelGate.
 metadata:
-  version: 3.6.2
+  version: 3.7.0
   category: claude-code
   complexity: advanced
   tags: channelgate, containers, claude-code, codex, mcp, skills, memory, security
   created: 2026-06-16
-  updated: 2026-11-16
+  updated: 2026-12-07
 ---
 
 # ChannelGate
@@ -27,13 +27,15 @@ chat identity as separate layers; confusing them is the usual source of unsafe a
 
 Read only the references needed for the request:
 
-- Container boundary, mounts, modes, network truth, authorization, engine selection, or recovery:
+- Container boundary, mounts, modes, network truth, authorization, admin standing on each chat
+  system, dashboard sign-in, engine selection, or recovery:
   [architecture and security](references/architecture-security.md).
 - VPN/OpenVPN profiles, private networks or databases, SSH bastions/local port forwards,
   connection verification, cleanup, or operator handoff:
   [VPN and SSH access](references/vpn-ssh-access.md).
-- `/secrets`, provider tokens, saved CLI sessions, device-login links, Claude/Codex sign-in, or
-  VS Code attachment: [credentials and CLI connections](references/credentials-connections.md).
+- `/secrets`, provider tokens, saved CLI sessions, device-login links, Claude/Codex sign-in and
+  engine licenses, or VS Code attachment:
+  [credentials and CLI connections](references/credentials-connections.md).
 - MCP identities and allowlists, Composio, the skill catalog, grants, templates, sources,
   authoring, or Claude/Codex discovery: [MCP and skills](references/mcp-skills.md).
 - Finding an existing specialist channel agent: use the injected `gateway-usage` guide's
@@ -49,8 +51,9 @@ Read only the references needed for the request:
   conversation going with `continue_agent_conversation` until the result is in (10 messages max).
 - Persistent facts, standing rules, compact catalog recall, search/read, writes, or the background
   reviewer: [channel memory](references/channel-memory.md).
-- Background agents/jobs, schedules, attachments, chat-platform behavior, progress, or operational
-  status: [conversation operations](references/conversation-operations.md).
+- Conversation settings and who may change them (mode, Auto, Lean, network, folders, VPN,
+  connections), background agents/jobs, schedules, attachments, chat-platform behavior, progress,
+  or operational status: [conversation operations](references/conversation-operations.md).
 - Creating a gated folder manually or composing `claude -p` with strict MCP configuration:
   [folder and headless configuration](references/folder-headless.md).
 - Recommended server configuration, sizing tiers, or which hosting provider to use and what it
