@@ -374,7 +374,9 @@ A login *session* expires every few weeks and only a new interactive `claude` lo
 The daemon prints the source and the date at boot (`[gateway] claude login: operator (…), session
 expires …`), warns three days ahead, and shows the same line in `/status` and `/api/health`. Because
 a daemon that has been up for weeks would otherwise never say it again, an hourly watch re-checks
-the login while it runs: the gateway DMs every admin daily from three days before the login expires,
+the login while it runs: the gateway DMs every admin — on their own chat system (Slack, Microsoft
+Teams or Google Chat), once per person when an administrator linked their accounts — daily from
+three days before the login expires,
 and daily while it is missing (once per UTC day per message class, remembered in the database so a
 restart cannot turn it into a spam loop). The DM names the login, its expiry in UTC and in the
 gateway's local timezone, and the remedy — never any token material. When it lapses, run `claude` as

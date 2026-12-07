@@ -156,6 +156,16 @@ opens (it applies only migrations newer than the stored version).
 - A rollback onto 0.7.0 is verified as 0.7.0 verifies it: Slack and the health endpoint only.
   Check Microsoft Teams, Google Chat and the dashboards by hand afterwards.
 
+- Admin alerts reach admins on every chat system. The hourly sign-in watch (the gateway's Claude
+  login and the added sign-in licenses) and the Google Drive sync alert went only to admins on the
+  default chat system, so an admin on Microsoft Teams or Google Chat never saw one. They now go to
+  every organization admin by direct message on their own chat system, once per person when an
+  administrator linked their accounts (main account first, then the next connected one), through
+  one core helper (`src/gateway/admin-alerts.ts`). A chat system that is not connected or cannot
+  open the direct message is skipped and logged; an alert is never posted into a shared
+  conversation. Wording and throttling are unchanged, and Slack admins see no change. FEATURES.md
+  "Admin alerts reach each admin on their own chat system".
+
 - Security: only a person's own message sends requests into their other conversations. The
   agent's `my_conversations` action `send` posts a request in the person's name with no card, so
   it now works only in a turn the person's own message started (on any chat system, also when

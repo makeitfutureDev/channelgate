@@ -11,7 +11,8 @@ ensureTestEnv();
 
 type Loose = any;
 
-const { claudeLoginWatchTick, loginAlertText, CLAUDE_LOGIN_ALERT_META_KEY } = await import("../src/gateway/login-watch.js");
+// The watch is typed from its JavaScript defaults; its test seams take loose fakes here.
+const { claudeLoginWatchTick, loginAlertText, CLAUDE_LOGIN_ALERT_META_KEY }: Loose = await import("../src/gateway/login-watch.js");
 const { createPlatformTransports } = await import("../src/platforms/boot.js");
 const { resetTransports } = await import("../src/platforms/live.js");
 const { setUser } = await import("../src/config/store.js");
@@ -35,12 +36,11 @@ test("a Slack admin gets the sign-in alert as one direct message, exactly as bef
   metaSet(CLAUDE_LOGIN_ALERT_META_KEY, "");
   await setUser("UCHARADMIN1", { name: "Char Admin", isAdmin: true, approved: true });
   const { calls, manager } = fakeSlack();
-  // The daemon registers Slack's live connection at boot (src/platforms/boot.js); the watch is
-  // also handed the Slack manager, as server.js does.
-  createPlatformTransports({ slack: manager, log: { log() {}, warn() {}, error() {} } as Loose });
+  // The daemon registers Slack's live connection at boot (src/platforms/boot.js), and the alert
+  // goes through it.
+  createPlatformTransports({ slack: manager, log: { log() {}, warn() {}, error() {} } } as Loose);
   const login = { kind: "operator", configDir: "/home/op/.claude", expiresAt: NOW + 30 * HOUR };
   const result = await claudeLoginWatchTick({
-    slack: manager,
     now: () => NOW,
     log: { warn() {} },
     resolve: () => login,

@@ -11,6 +11,62 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Admin alerts reach each admin on their own chat system (0.7.3, 2026-12-07)
+
+Change (FEATURES.md, same heading). Automated:
+
+```sh
+node scripts/run-tests.mjs test/admin-alerts.test.ts test/admin-alerts-slack-characterization.test.ts test/claude-login-alert.test.js test/license-login-watch.test.js test/agy-login.test.ts test/drivesync-manual.test.js test/person-identities.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/admin-alerts-slack-characterization.test.ts` (written and passing BEFORE the change,
+  then unchanged in what it asserts): a Slack admin gets the sign-in alert as exactly one
+  `conversations.open({ users })` and one `chat.postMessage({ channel, text })` with the alert's
+  text, nothing else.
+- [x] `test/admin-alerts.test.ts`, three fake connections (Slack, Teams, Google Chat): an admin on
+  each gets exactly one message on their own system; a linked person (Slack main account, Teams
+  linked account, both admins) gets one, on the main account; non-admins none; Slack disconnected
+  → its admin is skipped and reported (`not-connected`, logged) and the linked person is reached
+  on Teams; a connection reporting not ready counts as not connected; an unopenable direct message
+  (`no-direct-message`) and a failing post (`failed`) for two admins do not stop the others, and
+  no post ever goes outside a direct message; the sign-in watch's daily mark holds across chat
+  systems for one person (told on Teams, not again on Slack the same day); the license half of the
+  watch reaches admins on all three systems.
+- [x] `test/drivesync-manual.test.js`: the wedged-sync notice goes through the helper (its seam
+  replaces the former `__setDriveSyncNotifier`): one direct message to the one admin, none to the
+  approved member, at most once a day per channel.
+- [x] `test/claude-login-alert.test.js`, `test/license-login-watch.test.js`, `test/agy-login.test.ts`:
+  unchanged and passing through the helper.
+
+Live (not yet executed). Engine-independent: the gateway writes these alerts, no harness runs. Run
+on the scratch testing gateway, never on a production one. Fixtures: one admin account on each
+chat system (Slack, the Teams test tenant, the Google Chat test space's member, who has messaged
+the app once so their `users/NNN` is recorded); for the linked case, a Slack admin whose Teams
+account (also an admin) is linked on the Users page.
+
+- [ ] Slack — sign-in watch: Settings → Licenses → add a Codex (ChatGPT sign-in) license named
+  `QA alert probe` and switch it on; do NOT sign it in (production logins stay untouched). Wait
+  for the hourly watch after the one-hour grace (up to two hours). Pass: the Slack admin gets one
+  direct message "⚠️ ChannelGate — a sign-in license needs a new sign-in" naming `QA alert probe`
+  and its sign-in command, as before this change; nothing is posted in any channel. Delete the
+  license afterwards.
+- [ ] Microsoft Teams — same trigger, observed by the Teams admin: the same message arrives in
+  their personal chat with the app; the service log shows no `could not DM admin` line for them.
+  Pass: one message, in the personal chat only.
+- [ ] Google Chat — same trigger, observed by the Google Chat admin: the message arrives in their
+  direct message with the app. Pass: one message, in the direct message only.
+- [ ] Linked person: with the linked Slack + Teams admin, the same trigger delivers ONE message,
+  on Slack. Repeat with a second probe license while Slack is disconnected (Settings → Slack →
+  Disconnect on the testing gateway): ONE message, on Teams, and the log reads
+  `[license-login] could not DM admin <slack id> — its chat system (slack) is not connected`.
+- [ ] Drive sync alert, one chat system per run: on a scratch channel of the testing gateway whose
+  Drive folder synced once, delete the two `*.path1.lst` / `*.path2.lst` listing files in that
+  channel's bisync state directory under the runtime root's `drivesync/` (keep `.resync-complete`),
+  then press *Sync now*. Pass: every admin gets one "⚠️ Google Drive sync for *<channel>* has
+  stopped" direct message on their own chat system; a second *Sync now* the same day sends none;
+  *Resync* recovers the channel.
+
 ## Google Chat: direct messages reach a person by the id the gateway knows them by (0.7.3, 2026-12-07)
 
 Fix (FEATURES.md, same heading). Automated:

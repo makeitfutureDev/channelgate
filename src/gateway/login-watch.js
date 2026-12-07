@@ -9,8 +9,9 @@
 // wrong harness before anyone noticed).
 //
 // So: an hourly watch that resolves the login and, while it is inside the warning window or missing
-// altogether, DMs every admin — once per UTC day per message class, remembered in the shared `_meta`
-// table so a restart cannot turn the reminder into a spam loop. The LOG line is written on every
+// altogether, DMs every admin on their own chat system (./admin-alerts.ts) — once per UTC day per
+// message class, remembered in the shared `_meta` table so a restart cannot turn the reminder into
+// a spam loop. The LOG line is written on every
 // tick (an operator reading journalctl should see the state continuously); the DM is the rationed
 // half. A login that goes healthy again clears the class, so a later expiry notifies afresh.
 //
@@ -23,18 +24,17 @@
 // after turn, until somebody opened the settings page. `licenseLoginWatchTick` below is their half
 // of the same hourly pass.
 import { isEngineEnabled } from "../config/settings.js";
-import { getUsers } from "../config/store.js";
 import { listLicenseRecords, licenseStatusFor } from "../config/engine-licenses.js";
 import { metaGet, metaSet } from "../db/index.js";
 import { logEvent } from "../util/logger.js";
-import { postDirectMessage } from "../platforms/notify.js";
+import { alertAdmins } from "./admin-alerts.ts";
 import { engineDisplayName } from "../engines/registry.js";
 import { isProviderKind, licenseLoginCommand } from "../engines/license-state.js";
 import { resolveClaudeLogin, claudeLoginExpiryWarning, claudeLoginHint, CLAUDE_LOGIN_EXPIRY_WARNING_MS } from "./claude-login.js";
 
 export const CLAUDE_LOGIN_WATCH_INTERVAL_MS = 60 * 60 * 1000;
-// Not at boot: Slack connects a few seconds in, and an alert posted into a disconnected manager
-// would be dropped and then rationed away for the rest of the day.
+// Not at boot: the chat systems connect a few seconds in. (An alert that reached nobody is not
+// marked as delivered, so it would only wait for the next tick.)
 export const CLAUDE_LOGIN_WATCH_FIRST_DELAY_MS = 60 * 1000;
 
 // Durable "already told the admins today" marker, in the same shared `_meta` key-value table the
@@ -109,8 +109,8 @@ function localStamp(ms) {
 }
 
 /**
- * The DM body. Slack mrkdwn (the connector posts `text` as-is), and deliberately only: which login,
- * when it dies, and what to do about it.
+ * The DM body, posted as-is on every chat system (`*bold*` and `code` spans), and deliberately only:
+ * which login, when it dies, and what to do about it.
  */
 export function loginAlertText({ login, alertClass, warning = "", now = Date.now() } = {}) {
   const remedy = `Fix: ${claudeLoginHint()}. The gateway picks the new login up on its next turn — no restart needed.`;
@@ -138,36 +138,23 @@ export function loginAlertText({ login, alertClass, warning = "", now = Date.now
   ].filter(Boolean).join("\n");
 }
 
-async function adminUserIds() {
-  const users = await getUsers();
-  return Object.entries(users).filter(([, u]) => u?.isAdmin).map(([userId]) => userId);
-}
-
-// Default delivery. Slack is the only surface that has admins today (user records are not
-// platform-stamped), and it reaches them through the platform-neutral postDirectMessage — the same
-// call the follow-up digest and the scheduler's acknowledgements use, so a second surface is a
-// connector swap here and nothing else. Failure THROWS rather than returning null, because the tick
-// counts a non-throwing delivery as delivered.
-async function dmThroughSlack(slack, { userId, text }) {
-  const connected = slack?.snapshot?.().connected;
-  const client = connected ? slack.getClient?.() ?? null : null;
-  if (!client) throw new Error("Slack is not connected");
-  const posted = await postDirectMessage(client, { userId, text });
-  if (!posted) throw new Error("could not open a DM");
-  return posted;
-}
+// Delivery is ./admin-alerts.ts: every admin, once per person, on their own chat system. `admins`
+// (account ids) and `notify` (one recipient; throwing means "not delivered") are the test seams.
+const adminDelivery = (admins, notify, extra) => ({
+  admins,
+  deliver: notify ? (recipient) => notify({ ...recipient, ...extra }) : null,
+});
 
 /**
  * One pass. Exported so a test (and `startClaudeLoginWatch().tick()`) can drive it directly.
  * Every dependency is injectable: clock, resolver, warning, admin list, delivery, marker store.
  */
 export async function claudeLoginWatchTick({
-  slack = null,
   now = Date.now,
   log = console,
   resolve = resolveClaudeLogin,
   warn = claudeLoginExpiryWarning,
-  admins = adminUserIds,
+  admins = undefined,
   notify = null,
   readMark = () => metaGet(CLAUDE_LOGIN_ALERT_META_KEY) || "",
   writeMark = (value) => metaSet(CLAUDE_LOGIN_ALERT_META_KEY, value),
@@ -204,28 +191,18 @@ export async function claudeLoginWatchTick({
   if (!decision.send) return { alertClass, sent: 0, notified: false };
 
   const text = loginAlertText({ login, alertClass, warning, now: at });
-  const deliver = notify || ((recipient) => dmThroughSlack(slack, recipient));
-  const recipients = await admins();
-  let sent = 0;
-  for (const userId of recipients) {
-    try {
-      await deliver({ userId, text, alertClass, login });
-      sent += 1;
-    } catch (error) {
-      // One unreachable admin (or an unwired transport) must never cost the others their alert.
-      log?.warn?.(`[claude-login] could not DM admin ${userId} — ${error?.message || error}`);
-    }
-  }
+  const delivery = await alertAdmins(text, { tag: "claude-login", log, ...adminDelivery(admins, notify, { alertClass, login }) });
+  const sent = delivery.sent;
 
   if (sent > 0) {
-    // Only once somebody actually heard it: a tick that reached nobody (Slack down, no admins yet)
+    // Only once somebody actually heard it: a tick that reached nobody (chat systems down, no admins yet)
     // stays due and retries on the next one.
     writeMark(decision.mark);
     logEvent("claude_login_alert", { kind: login?.kind || "none", alert: alertClass, admins: sent }).catch(() => {});
   } else {
-    log?.warn?.(`[claude-login] no admin could be told (${recipients.length} admin(s)) — retrying on the next tick`);
+    log?.warn?.(`[claude-login] no admin could be told (${delivery.people} admin(s)) — retrying on the next tick`);
   }
-  return { alertClass, sent, notified: sent > 0, recipients: recipients.length };
+  return { alertClass, sent, notified: sent > 0, recipients: delivery.people, skipped: delivery.skipped };
 }
 
 // ── Added sign-in licenses ─────────────────────────────────────────────────────────────────────
@@ -286,10 +263,9 @@ export function licenseAlertText({ problems = [], now = Date.now() } = {}) {
  * @returns {Promise<{problems:Array<{id:string,alertClass:string}>, fresh:number, sent:number, notified:boolean}>}
  */
 export async function licenseLoginWatchTick({
-  slack = null,
   now = Date.now,
   log = console,
-  admins = adminUserIds,
+  admins = undefined,
   notify = null,
   licenseRecords = listLicenseRecords,
   licenseStatus = licenseStatusFor,
@@ -343,26 +319,17 @@ export async function licenseLoginWatchTick({
   }
 
   const text = licenseAlertText({ problems: [...fresh, ...known.filter((problem) => !fresh.includes(problem))], now: at });
-  const deliver = notify || ((recipient) => dmThroughSlack(slack, recipient));
-  const recipients = await admins();
-  let sent = 0;
-  for (const userId of recipients) {
-    try {
-      await deliver({ userId, text, alertClass: "license", licenses: fresh.map((problem) => problem.id) });
-      sent += 1;
-    } catch (error) {
-      log?.warn?.(`[license-login] could not DM admin ${userId} — ${error?.message || error}`);
-    }
-  }
+  const delivery = await alertAdmins(text, { tag: "license-login", log, ...adminDelivery(admins, notify, { alertClass: "license", licenses: fresh.map((problem) => problem.id) }) });
+  const sent = delivery.sent;
   if (sent > 0) {
     save({ ...kept, ...Object.fromEntries(fresh.map((problem) => [problem.id, problem.alertClass])) });
     logEvent("license_login_alert", { licenses: fresh.map((problem) => problem.id), alerts: fresh.map((problem) => problem.alertClass), admins: sent }).catch(() => {});
   } else {
-    // Nobody heard it (Slack down, no admins yet): the new ones stay due for the next tick.
+    // Nobody heard it (chat systems down, no admins yet): the new ones stay due for the next tick.
     save(kept);
-    log?.warn?.(`[license-login] no admin could be told (${recipients.length} admin(s)) — retrying on the next tick`);
+    log?.warn?.(`[license-login] no admin could be told (${delivery.people} admin(s)) — retrying on the next tick`);
   }
-  return { problems: summary, fresh: fresh.length, sent, notified: sent > 0, recipients: recipients.length };
+  return { problems: summary, fresh: fresh.length, sent, notified: sent > 0, recipients: delivery.people, skipped: delivery.skipped };
 }
 
 /**
@@ -397,7 +364,7 @@ export function startClaudeLoginWatch(options = {}) {
     safeTick();
   }, firstDelayMs);
   first.unref?.();
-  log?.log?.("[claude-login] login expiry watch started (hourly; DMs every admin once a day from three days out; added sign-in licenses once per lapse)");
+  log?.log?.("[claude-login] login expiry watch started (hourly; DMs every admin on their own chat system once a day from three days out; added sign-in licenses once per lapse)");
   return {
     tick,
     stop() {

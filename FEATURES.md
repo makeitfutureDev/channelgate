@@ -1,5 +1,41 @@
 # ChannelGate — Features
 
+## Admin alerts reach each admin on their own chat system (0.7.3, 2026-12-07)
+
+The gateway's unattended alerts for "the admins" went only through the default chat system's
+client: an admin who works on Microsoft Teams or Google Chat never saw one, and a gateway without
+Slack connected told nobody. They now go through one core helper, `alertAdmins`
+(`src/gateway/admin-alerts.ts`, no chat system imported):
+
+- **Who:** every account the gateway's own user records mark as an organization admin.
+- **Where:** each admin account on the chat system it belongs to (its record or its id's shape,
+  `accountPlatform`), through that system's live connection (`src/platforms/live.js`) and
+  `postDirectMessage` (`src/platforms/notify.js`). Google Chat people are addressed by the id the
+  gateway knows them by; the connector opens the direct message.
+- **Once per person:** a person whose accounts an administrator linked (Users page) is told once.
+  Their admin accounts are tried in link order — the main account (the one the links are stored
+  on) first, then the linked accounts as listed — and the first whose chat system is connected and
+  opens a direct message gets it. A linked account that is not itself an admin gets no admin alert
+  (a link transfers no role).
+- **Never into a shared conversation:** a chat system that is not connected (or reports itself not
+  ready), or that cannot open the direct message, is skipped with a log line
+  (`[<alert>] could not DM admin <id> — …`) and reported in the result (`skipped`, `unreached`);
+  one admin's failure never stops the others.
+- **Alerts routed through it:** the hourly sign-in watch — the gateway's own Claude login
+  expiring or missing, and the added sign-in licenses (`src/gateway/login-watch.js`) — and the
+  Google Drive sync alert for a channel whose sync stopped (`src/gateway/drivesync.js`). Their
+  wording and throttling are unchanged: the Claude login is told once per UTC day per message
+  class, a license once per problem, a wedged channel at most once a day; "told" means at least
+  one person received it, otherwise the alert stays due for the next tick. Slack admins receive
+  exactly the same direct message as before.
+- **Not admin alerts, unchanged:** schedule, reminder and API-run notices go to their creator;
+  the follow-up digest to each approved user; self-diagnosis, restart and approval cards to the
+  thread they concern; the admin sign-in and identity codes to the one administrator signing in
+  (`src/web/app.js`); the passkey notice to its owner. `src/ee/` sends no direct message.
+- Engine-independent (the gateway writes these alerts). Tests `test/admin-alerts.test.ts`,
+  `test/admin-alerts-slack-characterization.test.ts`.
+  → TEST-PLAN: Admin alerts reach each admin on their own chat system.
+
 ## Google Chat: direct messages reach a person by the id the gateway knows them by (0.7.3, 2026-12-07)
 
 Google Chat people are keyed in the gateway by their e-mail (the transport records their Chat
