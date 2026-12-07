@@ -2771,6 +2771,10 @@ proxy's first-use host card are unchanged. `stage_file_for_composio` stays its o
   `remove_credential` revokes one by `id`. A share link still asks for a human Approve click
   answered inside the turn (an inline card: the model needs the URL); an upload link, a listing and
   a revocation post no card. The share answer now names `remove_credential` for revoking early.
+  A person who asks for a download link to pass on to someone outside the conversation (a client,
+  a supplier) gets this share link, not the file posted into the thread: the `gateway-usage`
+  sharing page and the descriptions of `share_file` and of the `public_link` type say so (after
+  the tool merge both harnesses answered such a request with `share_file`, QA case FSHARE-04).
 - **`secret`**: `list_credentials` lists the three scopes' names in one call (with `scope` and the
   unprotected finding); `add_credential` (`name`, `value`, `scope`, `hosts`, `mode`, `headers`,
   `format`) and `remove_credential` (`name`, `scope`) write and remove personal or organization

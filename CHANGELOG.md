@@ -262,6 +262,12 @@ opens (it applies only migrations newer than the stored version).
 - Fixed: revealing a conversation's secret for a conversation that does not exist is refused
   ("unknown conversation") and audited as a refused reveal. It answered with an empty value and
   wrote a `secret_revealed` audit row, so the audit trail recorded a reveal that revealed nothing.
+- Fixed: asked for "a download link I can send to the client", the agent posted the file into the
+  thread (`share_file`) instead of creating a public share link, on Claude Code and on Codex. The
+  operating manual's file-sharing page and the two tools' descriptions now say that a link for
+  someone outside the conversation is the public share link (`add_credential`, type `public_link`,
+  24 hours unless a duration is named, one Approve click). An installation that overrides
+  `references/sharing-files.md` of the `gateway-usage` skill keeps its own text.
 - Fixed: the HTTP run API's `resumeCommand` names the container the run's session is in. For a run
   started with a member's channel token it named the conversation's admin container, where that
   session does not exist ("No conversation found"); the run itself was in the project container.
