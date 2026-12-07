@@ -588,12 +588,14 @@ export function register(server, ctx) {
   // delete_skill, publish_skill, set_skill_scope, set_skill_governance), and still checks who the
   // author is itself.
 
-  // `from_displaced`: the files of a skill written straight into this conversation's skill folder
-  // and moved aside by the workspace reconciliation (gateway/skills/displaced.ts). Read by the
-  // daemon from its own archive of THIS conversation's workspaces; the archive stays, so a refused
-  // create can be retried. Returns { files, skippedLine } or { refusal }.
+  // `from_displaced`: the files of a skill written straight into this conversation's skill folder,
+  // or into a skill folder of its container's HOME, and moved aside by the turn's reconciliation
+  // (gateway/skills/displaced.ts). Read by the daemon from its own archive of THIS conversation's
+  // workspaces and container HOMEs; the archive stays, so a refused create can be retried.
+  // Returns { files, skippedLine } or { refusal }.
   const displacedFiles = async (name) => {
-    const dirs = slug ? await conversationSkillBackupDirs(slug, await loadMeta()) : [];
+    // An admin's turns run in the admin lane, whose container HOME a member never reads.
+    const dirs = slug ? await conversationSkillBackupDirs(slug, await loadMeta(), { adminLane: await isAdminUser() }) : [];
     let found;
     try {
       found = dirs.length ? await readDisplacedSkill(dirs, name) : null;

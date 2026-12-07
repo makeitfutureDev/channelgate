@@ -122,7 +122,7 @@ import { getAgentsFile, getAgentsInstructions, getComposioMode, getOrgAccessGran
 import { memoryEnabled, MEM_FILE, applyChannelMemory } from "./channel-memory.js";
 import { isLibraryStub, splitFavorites, ensureCodexSkillsLink, pruneLegacyLibraryStubs } from "./library-skills.js";
 import { MANAGED_SKILL_MARKER, materializeSkill, pruneManagedSkills } from "./skills/materialize.js";
-import { displacedSkillsOf, settleDisplacedSkills } from "./skills/displaced.ts";
+import { displaceHomeSkills, displacedSkillsOf, settleDisplacedSkills } from "./skills/displaced.ts";
 import { getSkill as getCatalogSkill, listSkills as listCatalogSkills } from "./skills/catalog.js";
 import { withDependencies } from "./skills/resolve.js";
 import { channelSkillGrants } from "./skills/templates.js";
@@ -920,11 +920,22 @@ export function workspaceSkillBackupDir(cwd) {
   return path.join(gatewayRoot(), "skill-backups", createHash("sha256").update(path.resolve(cwd)).digest("hex").slice(0, 24));
 }
 
+// The archive of what a turn moved out of a conversation's container HOME skill folders
+// (skills/displaced.ts displaceHomeSkills), one per HOME volume: per conversation AND lane, because
+// the admin lane and the project lane each have a HOME of their own and a member must never read
+// what was moved out of an admin's. Keyed like the runtime target that swept it.
+export function homeSkillBackupDir({ slug, platform, runtimeScope }) {
+  const lane = runtimeScope === "admin" ? "admin" : "project";
+  const key = `home\0${platformOr(platform).id}\0${slug}\0${lane}`;
+  return path.join(gatewayRoot(), "skill-backups", `home-${createHash("sha256").update(key).digest("hex").slice(0, 24)}`);
+}
+
 // The backup folders of the workspaces this conversation's turns reconcile, resolved as
 // ensureChannelFolder resolves them: its durable work folder (a linked workspace's owner respected)
-// and its clean-mode workspace. `skill` create `from_displaced` reads moved skills from these only,
-// so another conversation's archives are out of reach.
-export async function conversationSkillBackupDirs(slug, meta) {
+// and its clean-mode workspace; then the archive of its project lane's container HOME, and of its
+// admin lane's only for `adminLane` (an organization admin now). `skill` create `from_displaced`
+// reads moved skills from these only, so another conversation's archives are out of reach.
+export async function conversationSkillBackupDirs(slug, meta, { adminLane = false } = {}) {
   const { getChannelMeta } = await import("../config/store.js");
   const { workspaceSetup } = await import("../config/workspace-links.js");
   const storedMeta = await getChannelMeta(slug);
@@ -932,7 +943,9 @@ export async function conversationSkillBackupDirs(slug, meta) {
   if (storedMeta?.workspaceLink) current = { ...current, ...storedMeta };
   current = workspaceSetup(current);
   const dirs = [effectiveWorkDir(slug, { ...current, cleanMode: false }), effectiveWorkDir(slug, { ...current, cleanMode: true })];
-  return [...new Set(dirs.map(workspaceSkillBackupDir))];
+  const platform = (meta || storedMeta || {}).platform;
+  const homes = [homeSkillBackupDir({ slug, platform, runtimeScope: "project" }), ...(adminLane ? [homeSkillBackupDir({ slug, platform, runtimeScope: "admin" })] : [])];
+  return [...new Set([...dirs.map(workspaceSkillBackupDir), ...homes])];
 }
 
 async function entryInfo(file) {
@@ -972,8 +985,11 @@ async function prepareWorkspaceSkills(cwd, backupDir) {
 // `takeDisplaced`: set by the turn's own provisioning (run-stages/runtime.ts) only. The returned
 // `displaced` then lists every skill moved out of these workspaces that no turn has announced yet
 // (an earlier call — intake, a settings save, the sync pass — may have moved it), and clears that
-// list; any other caller gets the skills it moved itself, kept pending for the next turn.
-export async function ensureChannelFolder(slug, meta, { runMeta = meta, target = null, workspaceConflictsChecked = false, renamedFrom = /** @type {string | undefined} */ (undefined), takeDisplaced = false } = {}) {
+// list; any other caller gets the skills it moved itself, kept pending for the next turn. With a
+// `target` whose runtime has a persistent HOME, that turn also moves aside what was written into
+// the HOME skill folders an engine loads on its own (skills/displaced.ts displaceHomeSkills),
+// announcing a slow container start through `announce` and stopping on `signal`.
+export async function ensureChannelFolder(slug, meta, { runMeta = meta, target = null, workspaceConflictsChecked = false, renamedFrom = /** @type {string | undefined} */ (undefined), takeDisplaced = false, announce = null, signal = null } = {}) {
   const { assertWorkspaceSkillsCompatible } = await import("./skills/workspace-sync.js");
   const { getChannelMeta } = await import("../config/store.js");
   const { workspaceSetup } = await import("../config/workspace-links.js");
@@ -1063,6 +1079,10 @@ export async function ensureChannelFolder(slug, meta, { runMeta = meta, target =
   if (cwd !== durableCwd) {
     const runSync = await configureWorkspace(cwd, runMeta, runMeta.cleanMode ? [] : channelSkills);
     displaced = [...displaced, ...runSync.displaced];
+  }
+  // The turn's own lane only: its HOME volume is the one this target names.
+  if (takeDisplaced && target) {
+    displaced = [...displaced, ...await displaceHomeSkills(target, homeSkillBackupDir(target), { announce, signal })];
   }
 
   return {

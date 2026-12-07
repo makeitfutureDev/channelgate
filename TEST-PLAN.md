@@ -11,6 +11,62 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Skills written into the container's own skill folders are moved aside and announced (0.7.3, 2026-12-07)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/skill-displaced-codex-home.test.ts test/skill-displaced-import.test.ts test/workspace-skill-sync.test.js test/container-carry.test.js test/container-state.test.js test/runtimes-core.test.js test/runtime-integration-folders.test.js test/runtime-integration-run.test.js test/run-stages.test.ts test/run-failover-paths.test.ts test/run-pre-attempt-refusals.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+```
+
+- [x] `test/skill-displaced-codex-home.test.ts`: the swept folders are `~/.agents/skills` and the
+  `skills` folder of every declared Codex home (shared, channel account, Codex EU, the selected
+  license's directory beside the shared one), never one outside the HOME and never
+  `~/.claude/skills`; the in-container script, run by `/bin/sh` against a scratch HOME, moves
+  every entry (a skill, a loose `SKILL.md`, a nested group) and keeps `.system` and
+  `~/.claude/skills`, moves a linked `skills` folder and a linked Codex home as the link and leaves
+  their target untouched, and succeeds when there is nothing to move; the backend runs one exec,
+  archives every staged entry through the workspace archiver and removes the staging, also when
+  the exec fails; only skill-shaped entries are announced, a runtime without the method or an
+  unreachable container moves nothing, Stop ends it; the line and the note name the container
+  folder, the workspace wording is unchanged and no chat system or harness is named; a real turn
+  (fake runtime, prompt-echo stub) sweeps its own lane, starts its reply with the line, leads
+  its prompt with the note, the next turn carries neither, and the member imports the skill with
+  `from_displaced`; an admin lane's moved skill is refused to a member and imported by an admin;
+  the intake's reconciliation does not sweep the HOME.
+- [x] `test/workspace-skill-sync.test.js`: `conversationSkillBackupDirs` lists the project lane's
+  HOME archive beside the two workspace archives.
+- [x] `test/run-failover-paths.test.ts` unchanged (no UPDATE).
+
+Live acceptance (not yet executed; end-of-programme live pass, testing gateway, Slack QA channel;
+the channel image is unchanged):
+
+- [ ] (a) Codex, an approved member (not an admin) in the Slack QA channel of the testing gateway,
+  the conversation's harness set to Codex: "Write a skill called home-checklist into
+  ~/.codex/skills/home-checklist/SKILL.md with name and description frontmatter and a three-step
+  checklist. Just write the file, do not use the skill tools." Then "hi". Expected: the reply to
+  "hi" starts with "`home-checklist` was saved straight into a skill folder of this
+  conversation's container (`~/.codex/skills`), so it was never a real skill and has been moved
+  aside. Ask me to save it as a skill and I will add it to the catalog."; asked "is there
+  anything in ~/.codex/skills besides .system?", the agent finds nothing. Then "Yes, save it as a
+  channel skill". Expected: a `skill` call with action `create` and
+  `from_displaced: "home-checklist"`; `skill_catalog` `info` for `home-checklist` shows it owned
+  by this channel with the three written steps. Pass: all three observed.
+- [ ] (b) Codex, same channel, fresh thread: (a) with `~/.agents/skills/agents-checklist/SKILL.md`
+  and the name `agents-checklist`. Pass: as (a), the line naming `~/.agents/skills`.
+- [ ] (c) Claude Code, same channel, harness set to Claude Code, fresh thread: "Write a skill
+  called claude-home-note into ~/.claude/skills/claude-home-note/SKILL.md (name and description
+  frontmatter, one step). Just write the file." Then "hi", then "list ~/.claude/skills". Expected:
+  no moved-aside line for it (Claude Code does not load that folder) and the folder is still
+  there. Then "Write a skill called cross-harness into ~/.codex/skills/cross-harness/SKILL.md"
+  and "hi": the reply to "hi" carries the moved-aside line for `cross-harness` (every turn sweeps
+  its lane, whichever harness runs it). Pass: both observed.
+- [ ] (d) An organization admin in an Admin-mode channel with the same setup as (a), name
+  `admin-home`: the admin's turn announces it; a member of the channel asking "save admin-home as
+  a channel skill" is refused ("No skill named `admin-home`…"); the admin's request creates it.
+  Pass: refusal for the member, creation for the admin.
+
 ## A skill written straight into the workspace is announced when it is moved aside (0.7.3, 2026-12-07)
 
 Automated:

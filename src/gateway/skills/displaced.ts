@@ -8,6 +8,10 @@
 // so the next turn can say so (whichever caller of ensureChannelFolder moved them: intake, a
 // settings save, the sync pass), and reads one back for `skill` create `from_displaced`.
 //
+// The same holds for the skill folders an engine loads from the conversation's container HOME
+// (Codex's `$CODEX_HOME/skills` and `~/.agents/skills`, runtimes/container/home-volume.ts): the
+// turn's own provisioning moves their entries into a per-lane archive and announces the skills.
+//
 // Everything here reads the daemon's own archive, never a workspace. The archive is not trusted
 // to hold still: a folder moved by rename keeps its inode, so a process whose working directory
 // was inside it can still change its entries after the move. Every directory is therefore opened
@@ -21,7 +25,7 @@ import path from "node:path";
 import { isValidSlug } from "./catalog.js";
 import { isSkillManifestPath, MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES } from "./files.js";
 import { PLUGIN_MANIFESTS } from "./plugin-package.js";
-import { directoryPath, openWorkspaceDirectory } from "./workspace-backup.js";
+import { archiveWorkspaceEntry, directoryPath, openWorkspaceDirectory } from "./workspace-backup.js";
 import { parseFrontmatter, skillMetadata } from "./frontmatter.js";
 import { readNoFollow, writeNoFollow } from "../safe-fs.js";
 
@@ -30,6 +34,11 @@ export interface ArchivedEntry {
   name: string;
   /** Where workspace-backup.js moved it. */
   archivePath: string;
+  /**
+   * The container HOME skill folder it came from, as a person reads it (`~/.codex/skills`);
+   * absent for the workspace's own `.claude/skills`.
+   */
+  folder?: string;
 }
 
 export interface DisplacedSkill extends ArchivedEntry {
@@ -97,7 +106,7 @@ export async function isSkillShapedArchive(dir: string): Promise<boolean> {
 export async function displacedSkillsOf(archived: readonly ArchivedEntry[], at = new Date()): Promise<DisplacedSkill[]> {
   const out: DisplacedSkill[] = [];
   for (const entry of archived) {
-    if (displaceableName(entry.name) && await isSkillShapedArchive(entry.archivePath)) out.push({ name: entry.name, archivePath: entry.archivePath, at: at.toISOString() });
+    if (displaceableName(entry.name) && await isSkillShapedArchive(entry.archivePath)) out.push({ name: entry.name, archivePath: entry.archivePath, ...(entry.folder ? { folder: entry.folder } : {}), at: at.toISOString() });
   }
   return out;
 }
@@ -137,20 +146,71 @@ export async function settleDisplacedSkills(backupDir: string, moved: readonly D
 }
 
 const names = (list: readonly DisplacedSkill[]) => [...new Set(list.map((e) => e.name))].slice(0, DISPLACED_LIST_LIMIT);
+const inWorkspace = (list: readonly DisplacedSkill[]) => list.filter((e) => !e.folder);
+const inHome = (list: readonly DisplacedSkill[]) => list.filter((e) => e.folder);
+// The moved HOME skills, one per folder and name, at most DISPLACED_LIST_LIMIT.
+const homePlaces = (list: readonly DisplacedSkill[]) => {
+  const seen = new Set<string>();
+  return inHome(list).filter((e) => !seen.has(`${e.folder}\0${e.name}`) && Boolean(seen.add(`${e.folder}\0${e.name}`))).slice(0, DISPLACED_LIST_LIMIT);
+};
 
 /** The line the person sees on the turn that found them; "" when nothing was moved. */
 export function displacedSkillWarning(list: readonly DisplacedSkill[]): string {
-  const found = names(list);
-  if (!found.length) return "";
+  const found = names(inWorkspace(list));
   const quoted = found.map((n) => `\`${n}\``).join(", ");
-  return found.length === 1
+  const workspace = !found.length ? "" : found.length === 1
     ? `${quoted} was saved straight into this conversation's skill folder, so it was never a real skill and has been moved aside. Ask me to save it as a skill and I will add it to the catalog.\n\n`
     : `${quoted} were saved straight into this conversation's skill folder, so they were never real skills and have been moved aside. Ask me to save them as skills and I will add them to the catalog.\n\n`;
+  const home = homePlaces(list);
+  const homeNames = [...new Set(home.map((e) => e.name))];
+  const folders = [...new Set(home.map((e) => `\`${e.folder}\``))].join(", ");
+  const homeQuoted = homeNames.map((n) => `\`${n}\``).join(", ");
+  const homeLine = !homeNames.length ? "" : homeNames.length === 1
+    ? `${homeQuoted} was saved straight into a skill folder of this conversation's container (${folders}), so it was never a real skill and has been moved aside. Ask me to save it as a skill and I will add it to the catalog.\n\n`
+    : `${homeQuoted} were saved straight into skill folders of this conversation's container (${folders}), so they were never real skills and have been moved aside. Ask me to save them as skills and I will add them to the catalog.\n\n`;
+  return workspace + homeLine;
 }
 
 /** The note every attempt of that turn leads with; "" when nothing was moved. */
 export function displacedSkillPreamble(list: readonly DisplacedSkill[]): string {
-  return names(list).map((n) => `[Gateway note: before this turn the skill folder \`.claude/skills/${n}\` was moved out of the workspace: skills are saved in the catalog, not written to disk, and it is not active. If the person wants it, save it with the \`skill\` tool, action \`create\`, \`from_displaced: "${n}"\` (the gateway reads the moved copy; you cannot), confirming scope as for any new skill.]\n\n`).join("");
+  const workspace = names(inWorkspace(list)).map((n) => `[Gateway note: before this turn the skill folder \`.claude/skills/${n}\` was moved out of the workspace: skills are saved in the catalog, not written to disk, and it is not active. If the person wants it, save it with the \`skill\` tool, action \`create\`, \`from_displaced: "${n}"\` (the gateway reads the moved copy; you cannot), confirming scope as for any new skill.]\n\n`);
+  const home = homePlaces(list).map((e) => `[Gateway note: before this turn the skill folder \`${e.folder}/${e.name}\` was moved out of this conversation's container home: skills are saved in the catalog, not written to disk or into an engine's own skill folder, and it is not active. If the person wants it, save it with the \`skill\` tool, action \`create\`, \`from_displaced: "${e.name}"\` (the gateway reads the moved copy; you cannot), confirming scope as for any new skill.]\n\n`);
+  return [...workspace, ...home].join("");
+}
+
+/**
+ * The turn's sweep of its container's HOME skill folders (runtimes/container/home-volume.ts): every
+ * entry an engine would load from there is moved aside into `backupDir`, the daemon's own archive
+ * of this lane's HOME, and the skill-shaped ones come back to be announced on this turn. A runtime
+ * that has no persistent HOME to sweep (the host, a fake) answers nothing. Never fails the turn:
+ * an unreachable container is logged and the turn goes on to its own start, which names the
+ * remedy; only the turn's Stop ends it here.
+ */
+export interface HomeSweepTarget {
+  slug?: string;
+  runtime?: { moveAsideHomeSkills?: (target: HomeSweepTarget, options: Record<string, unknown>) => Promise<unknown> } | null;
+}
+
+export async function displaceHomeSkills(target: HomeSweepTarget | null | undefined, backupDir: string, { announce = null, signal = null }: { announce?: ((text: string) => void) | null; signal?: AbortSignal | null } = {}): Promise<DisplacedSkill[]> {
+  const sweep = target?.runtime?.moveAsideHomeSkills;
+  if (!target || typeof sweep !== "function" || !backupDir) return [];
+  let archived: unknown;
+  try {
+    archived = await sweep.call(target.runtime, target, {
+      announce,
+      signal,
+      archive: async (entry: { name: string; folder: string; stagedPath: string }): Promise<ArchivedEntry> => ({
+        name: entry.name, folder: entry.folder, archivePath: await archiveWorkspaceEntry(entry.stagedPath, backupDir),
+      }),
+    });
+  } catch (error: any) {
+    if (signal?.aborted) throw signal.reason;
+    console.warn(`[skills] could not move skills out of the container home of ${target?.slug || "(unknown)"}: ${error?.message || error}`);
+    return [];
+  }
+  const moved = (Array.isArray(archived) ? archived : []) as ArchivedEntry[];
+  if (moved.length) console.log(`[skills] ${target?.slug || "(unknown)"}: moved ${moved.length} entr${moved.length === 1 ? "y" : "ies"} out of the container home's skill folders`);
+  return displacedSkillsOf(moved);
 }
 
 interface ArchiveRow { name: string; archivePath: string; stamp: number }

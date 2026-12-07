@@ -65,9 +65,14 @@ export async function resolveRuntimeTarget(ctx: AfterProductLicense): Promise<Ru
 }
 
 export async function provisionChannelFolder(ctx: AfterRuntime): Promise<FolderFacts> {
-  const { entry, provisionMeta, meta, target } = ctx;
+  const { entry, provisionMeta, meta, target, onEvent, signal } = ctx;
   // This turn says which skills were moved out of the workspace since the last turn said so
-  // (skills/displaced.ts): taking them here clears them, so only this turn announces them.
-  const { cwd, settingsFile, adminSettingsFile, displaced } = await (ensureChannelFolder as Untyped)(entry.slug, provisionMeta, { runMeta: meta, target, takeDisplaced: true });
+  // (skills/displaced.ts): taking them here clears them, so only this turn announces them. It also
+  // moves aside what was written into its container's HOME skill folders, which can mean starting
+  // the container: the backend's own words say so when that is slow, and Stop cancels the wait.
+  const announce = (text: string) => {
+    try { onEvent?.({ kind: "notice", scope: "gateway", text }); } catch { /* best-effort progress */ }
+  };
+  const { cwd, settingsFile, adminSettingsFile, displaced } = await (ensureChannelFolder as Untyped)(entry.slug, provisionMeta, { runMeta: meta, target, takeDisplaced: true, announce, signal });
   return { cwd, settingsFile, adminSettingsFile, displacedSkills: (displaced || []) as DisplacedSkill[] };
 }

@@ -14,6 +14,7 @@ import { createContainerLifecycle, buildMounts, containerFingerprint, volumeHost
 import { createContainerExec } from "./exec.js";
 import { createContainerCarry, shellQuote } from "./carry.js";
 import { createContainerState } from "./state.js";
+import { createContainerHomeVolume } from "./home-volume.ts";
 import { createContainerReaper } from "./reaper.js";
 import { codexAuthCandidates, codexAuthIdentity, credentialError, credentialNotes, intendedCredentialModes } from "./credentials.js";
 import { containerImagePaths, IMAGE_HELPERS, IMAGE_SPEC_VERSION } from "./image-paths.js";
@@ -63,6 +64,7 @@ function buildContext({ exec = undefined, now = undefined, pollMs = undefined, s
   holder.exec = createContainerExec({ cli: holder.cli, lifecycle: holder.lifecycle, reaper: holder.reaper, log, pollMs });
   holder.carry = createContainerCarry({ exec: holder.exec, lifecycle: holder.lifecycle, log });
   holder.state = createContainerState({ exec: holder.exec, lifecycle: holder.lifecycle, log });
+  holder.homeVolume = createContainerHomeVolume({ exec: holder.exec, lifecycle: holder.lifecycle, log });
   return holder;
 }
 
@@ -299,6 +301,18 @@ export const containerBackend = Object.freeze({
   // and renamed into place inside the HOME volume, which the daemon cannot open directly.
   async writeHomeFile(target, entry) {
     return runtime().carry.writeHomeFile(target, entry);
+  },
+
+  // The HOME skill folders an engine loads on its own (contract.js OPTIONAL_METHODS): moved aside
+  // through the artifact dir under a lease of its own, so the idle reaper cannot stop the
+  // container mid-move. See ./home-volume.ts.
+  async moveAsideHomeSkills(target, options) {
+    const lease = runtime().reaper.acquireLease(target, { kind: "run" });
+    try {
+      return await runtime().homeVolume.moveAsideHomeSkills(target, { ...options, lease });
+    } finally {
+      lease.release();
+    }
   },
 
   // The read-only twin (contract.js OPTIONAL_METHODS): which engine state files this channel's

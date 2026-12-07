@@ -42,6 +42,11 @@
   `[local_smtp]`): check scripts kept in channel work folders. `--linked`/`--project-ref` still
   work with a warning until Supabase CLI 4.
 
+- Added: skills written into the skill folders Codex loads from the conversation's container
+  (`~/.codex/skills` of every Codex home, `~/.agents/skills`) are moved aside by each turn and
+  announced the same way, so they no longer stay active outside the catalog; `from_displaced`
+  imports them, from an admin's container only for an admin. Claude Code loads no such folder
+  (`--setting-sources ""`), so `~/.claude/skills` is left alone.
 - Added: a skill written straight into a conversation's skill folder no longer vanishes silently.
   The turn after it was moved aside says so ("`<name>` was saved straight into this conversation's
   skill folder, so it was never a real skill and has been moved aside…") and tells the agent, and

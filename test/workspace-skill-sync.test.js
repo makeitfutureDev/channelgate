@@ -5,7 +5,7 @@ import path from "node:path";
 import { ensureTestEnv } from "./helpers.js";
 
 const scratch = ensureTestEnv();
-const { ensureChannelFolder, workspaceSkillBackupDir, conversationSkillBackupDirs } = await import("../src/gateway/folders.js");
+const { ensureChannelFolder, workspaceSkillBackupDir, conversationSkillBackupDirs, homeSkillBackupDir } = await import("../src/gateway/folders.js");
 const { ensureCodexSkillsLink } = await import("../src/gateway/library-skills.js");
 const { saveSettings } = await import("../src/config/settings.js");
 const { putSkillRevision } = await import("../src/gateway/skills/catalog.js");
@@ -116,5 +116,6 @@ test("ensureChannelFolder reports skills moved out of the durable and the run wo
   const again = await ensureChannelFolder(slug, meta, { runMeta: { ...meta, cleanMode: true }, takeDisplaced: true });
   assert.deepEqual(again.displaced.map((entry) => entry.name).sort(), ["clean-draft", "durable-draft"]);
   for (const entry of again.displaced) assert.ok(path.isAbsolute(entry.archivePath) && entry.at);
-  assert.deepEqual((await conversationSkillBackupDirs(slug, meta)).sort(), [workspaceSkillBackupDir(durable), workspaceSkillBackupDir(clean.cwd)].sort());
+  // Plus the archive of the conversation's project-lane container HOME (skill-displaced-codex-home.test.ts).
+  assert.deepEqual((await conversationSkillBackupDirs(slug, meta)).sort(), [workspaceSkillBackupDir(durable), workspaceSkillBackupDir(clean.cwd), homeSkillBackupDir({ slug, platform: meta.platform, runtimeScope: "project" })].sort());
 });
