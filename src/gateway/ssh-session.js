@@ -28,6 +28,14 @@
 //     it are the real login's; they are not secrets). Claude re-reads it on every request, so the
 //     20-minute refresh keeps a long session signed in.
 //
+//   • Antigravity (`agy`), when the channel may use an Antigravity sign-in license: a private
+//     session HOME per developer (agy-run-home.ts, under <artifactDir>/agy/) with the session's MCP
+//     payload as its mcp_config.json and NO approval hook — the person at the terminal answers
+//     agy's own review prompts — plus a COPY of the license's sign-in file (agy-login.ts), copied
+//     back by the same newer-expiry rule when that developer's last session here ends, and an
+//     `agy` wrapper that starts the pinned CLI in that home through containers/bin/cg-agy. A
+//     license that is not signed in gets a wrapper that refuses with the terminal command.
+//
 // The files live per DEVELOPER under <artifactDir>/ssh/users/<userId>/ (the wrapper picks the dir
 // by CG_SSH_USER, which sshd sets from the developer's key line), and are removed when that
 // developer's last session in that runtime ends; the login file goes when the container's last
@@ -40,7 +48,7 @@ import { allowedFsRoot } from "../web/security.js";
 import { workspaceRoot } from "../config/paths.js";
 import { safeSpawnEnv } from "../config/channel-env.js";
 import { requireAdapter } from "../engines/registry.js";
-import { CONTAINER_CLAUDE_CONFIG_DIR, CONTAINER_EGRESS_CA, CONTAINER_EGRESS_PORT } from "../runtimes/container/image-paths.js";
+import { CONTAINER_AGY, CONTAINER_AGY_LAUNCHER, CONTAINER_CLAUDE_CONFIG_DIR, CONTAINER_EGRESS_CA, CONTAINER_EGRESS_PORT } from "../runtimes/container/image-paths.js";
 import { EGRESS_UNSET_ENV_NAMES } from "../runtimes/container/egress-env.js";
 import { egressActive } from "../runtimes/container/egress-hook.js";
 import { installVscodeClaudeRelay, installSshClaudeWrapper, installSshCodexWrapper, clearVscodeClaudeRelay, CLAUDE_ONBOARDING_FILE, CLAUDE_ONBOARDING_SEED, sshUsersDirOf } from "../runtimes/container/vscode.js";
@@ -49,7 +57,7 @@ import { claudeProviderEnvStrip } from "../engines/claude.js";
 import { buildCodexArgs, codexLoginEnvStrip, codexSecretBundle, headerHelperSource, installRelayedCodexLogin, OPENAI_ROUTING_NAMES } from "../engines/codex.js";
 import { containerPaths, isIsolatedTarget } from "../engines/runtime-target.js";
 import { adapterFor, isDefaultLicense, isEngineId, licenseLabel, modelBelongsToEngine } from "../engines/registry.js";
-import { isProviderKind, licenseContainerDir, licenseKindOfId } from "../engines/license-state.js";
+import { isProviderKind, LICENSE_KINDS, licenseContainerDir, licenseKindOfId } from "../engines/license-state.js";
 import { getDefaultModel, getEngine } from "../config/settings.js";
 import { isChannelCodex, isDedicatedCodex } from "./channel-codex-paths.js";
 import { engineRuntimeTarget } from "./engine-target.js";
@@ -65,6 +73,10 @@ import { SSH_TOOLSET } from "../mcp/gateway-server.js";
 import { containerSshDir, EGRESS_CONNECT_HELPER, sessionEgressEnv } from "./ssh-access.js";
 import { clearRemoteMcps, hasRemoteMcps, releaseRemoteMcps } from "../mcp/remote-mcp-registry.js";
 import { licenseAdmission, settleLicenseAdmission } from "../ee/limits.js";
+import { agySettings } from "../engines/agy-args.ts";
+import { AGY_IDENTITY_STRIP, AGY_IDENTITY_STRIP_PREFIXES } from "../engines/agy-env.ts";
+import { agyMcpConfig, createAgyRunHome } from "./agy-run-home.ts";
+import { AGY_LOGIN_KIND, agyLoginMissingMessage, agyLoginState, isAgyLoginLicense, seedAgyRunHome, settleAgyRunHome } from "./agy-login.ts";
 
 // Native Codex TUI fields, ordered so model/effort and context survive narrow terminals.
 export const SSH_CODEX_STATUS_LINE = ["model-with-reasoning", "context-used", "current-dir", "git-branch", "five-hour-limit", "weekly-limit"];
@@ -491,6 +503,163 @@ async function prepareCodexSessionFiles({ base, target, engine, userDir, integra
   return { ready: true, mcpServers: servers.sort(), reason: "", relayJti: runtime.relayJti || "" };
 }
 
+// ── Which Antigravity license the terminal's `agy` is ──────────────────────────────────────────
+// Only the personal Google sign-in is available in this build, so only those licenses are placed.
+// The license the channel is set to (its own engine, else the gateway default) when it is one the
+// channel may use; otherwise the first usable one that is signed in, else the first usable one
+// (whose wrapper then names the terminal command); "" when the channel may use none — the approved
+// harnesses leave Antigravity out, or no license is added, switched on and available here — and
+// then nothing of Antigravity is prepared at all.
+const AGY_HARNESS = LICENSE_KINDS[AGY_LOGIN_KIND]?.harness || "";
+export function sshAgyLicense(meta = {}, { gatewayEngine = getEngine() } = {}) {
+  if (!AGY_HARNESS) return "";
+  const usable = selectableLicenses(AGY_HARNESS, meta).filter((id) => isAgyLoginLicense(id));
+  const selected = [meta?.engine, gatewayEngine].find((id) => isEngineId(id)) || "";
+  if (usable.includes(selected)) return selected;
+  return usable.find((id) => agyLoginState(id) === "signed-in") || usable[0] || "";
+}
+
+// The `agy` an SSH session runs, written to ~/.local/bin ahead of the image's binary on the PATH.
+// In an SSH session whose files the gateway prepared (agy-login.sh in the developer's dir) it
+// sources the developer's secrets and the proxy environment, then agy-login.sh — which drops every
+// name that could pick another Google account or server, and names the session home — and starts
+// the PINNED binary in that home through cg-agy. Anything else (an editor attach, a shell with no
+// prepared session) falls straight through to the pinned binary: no session home, no sign-in.
+export function renderAgyWrapper({ usersDir, launcher = CONTAINER_AGY_LAUNCHER, agyBin = CONTAINER_AGY }) {
+  const quote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
+  return [
+    "#!/bin/sh",
+    "# Generated by ChannelGate — the agy an SSH session in this channel runs (docs/SSH-ACCESS.md).",
+    `d=${quote(usersDir)}/"\${CG_SSH_USER:-}"`,
+    'if [ -n "${CG_SSH_USER:-}" ] && [ -r "$d/agy-login.sh" ]; then',
+    '  if [ -r "$d/env" ]; then set -a; . "$d/env"; set +a; fi',
+    '  cg_agy_home=""',
+    // After the secrets, so no key, project or endpoint from them picks the account.
+    '  . "$d/agy-login.sh"',
+    '  [ -n "$cg_agy_home" ] || exit 1',
+    `  exec ${quote(launcher)} "$cg_agy_home" -- ${quote(agyBin)} "$@"`,
+    "fi",
+    `exec ${quote(agyBin)} "$@"`,
+    "",
+  ].join("\n");
+}
+
+// agy-login.sh, in the developer's 0700 dir and sourced by the `agy` wrapper after the session's
+// secrets. Placed: the identity names a turn strips (engines/agy-env.ts) are dropped, the browser
+// opener is disabled, the pinned binary never updates itself, `--settings` is a turn's, and
+// `cg_agy_home` names the session home. Not placed: the reason, and the wrapper stops.
+export function renderAgyLoginScript({ home = "", notice = "" }) {
+  const quote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
+  if (!home) {
+    return [
+      "# Generated by ChannelGate — why this SSH session's agy cannot start; sourced by the agy wrapper.",
+      `printf 'agy: %s\\n' ${quote(notice || "Antigravity is not prepared in this session")} >&2`,
+      "exit 1",
+      "",
+    ].join("\n");
+  }
+  return [
+    "# Generated by ChannelGate — which Antigravity license this SSH session's agy is; sourced by the agy wrapper.",
+    `unset ${AGY_IDENTITY_STRIP.join(" ")}`,
+    ...AGY_IDENTITY_STRIP_PREFIXES.filter((prefix) => SHELL_NAME.test(prefix)).map((prefix) => `for cg_name in $(env | sed -n 's/^\\(${prefix}[A-Za-z0-9_]*\\)=.*/\\1/p'); do unset "$cg_name"; done; unset cg_name`),
+    "BROWSER=/bin/false; export BROWSER",
+    "AGY_CLI_DISABLE_AUTO_UPDATE=true; export AGY_CLI_DISABLE_AUTO_UPDATE",
+    `cg_agy_home=${quote(home)}`,
+    `set -- ${quote(`--settings=${JSON.stringify(agySettings(null))}`)} "$@"`,
+    "",
+  ].join("\n");
+}
+
+// One developer's Antigravity session home per container, kept across refreshes (a running agy
+// holds it as its HOME, and may have refreshed the sign-in copy in it): a refresh rewrites only its
+// MCP files. → { license, run }.
+const sessionAgyHomes = new Map();
+// agy-run-home.ts's bundle the secret bridge reads, relative to the home.
+const AGY_SESSION_SECRETS = ".channelgate-run/mcp-secrets.json";
+
+async function dropAgySessionHome(key) {
+  const held = sessionAgyHomes.get(key);
+  if (!held) return;
+  sessionAgyHomes.delete(key);
+  // A refreshed sign-in goes back to the license first (agy-login.ts: the newer-expiry rule), then
+  // the home — the copy, the capability and the MCP files — goes.
+  try { await settleAgyRunHome(held.run.home); } catch { /* never throws; bookkeeping */ }
+  try { held.run.sweep(); } catch { /* the next attempt's stale sweep is the backstop */ }
+}
+
+// Antigravity's half of a prepared session. `null` when the channel may use no Antigravity license
+// (nothing is prepared and any earlier home is settled and removed); else what `agy` here is.
+async function prepareAgySessionFiles({ base, target, entry, meta, user, userDir, integrations, clean, threadKey, now, buildMcpRuntime, exec }) {
+  const key = relayKey(target, user.id);
+  const loginFile = path.join(userDir, "agy-login.sh");
+  const license = sshAgyLicense(meta);
+  if (!license) {
+    await dropAgySessionHome(key);
+    removeSharedPath(base, loginFile);
+    return null;
+  }
+  const refuse = async (reason) => {
+    await dropAgySessionHome(key);
+    writePrivate(base, loginFile, renderAgyLoginScript({ notice: reason.slice(0, 300) }));
+    return { ready: false, license, reason: reason.slice(0, 160), mcpServers: [], relayJti: "" };
+  };
+  try {
+    await exec(["exec", "-i", target.container.name, "sh", "-c", "umask 077; mkdir -p /home/agent/.local/bin; cat > /home/agent/.local/bin/agy; chmod 700 /home/agent/.local/bin/agy"],
+      { input: renderAgyWrapper({ usersDir: sshUsersDir(target) }) });
+  } catch (error) {
+    return refuse(`Antigravity not prepared: ${String(error?.message || error)}`);
+  }
+  if (agyLoginState(license) !== "signed-in") return refuse(agyLoginMissingMessage(license));
+  // Minted for this license: the capability names the engine that holds it.
+  const runtime = await buildMcpRuntime({
+    clean, engine: license, target, allowedMcps: meta[requireAdapter(license).mcpMetaKey] || [], pluginRuntime: null, fingerprintNow: now(),
+    composioUserEndpoint: integrations.composioUserEndpoint, composioEndpoint: integrations.composioEndpoint,
+    composioUserToken: integrations.composioUserToken, composioToken: integrations.composioToken,
+    makeToolboxUrl: integrations.makeToolboxUrl, makeToolboxKey: integrations.makeToolboxKey, customMcps: integrations.customMcps || {},
+    channelId: entry.channelId, slug: entry.slug, authorId: user.id, threadKey, origin: SSH_SESSION_ORIGIN,
+    progressReport: false, principalTrusted: true,
+    gatewayFsRoot: allowedFsRoot(), gatewayWorkspaceRoot: workspaceRoot(),
+    toolset: SSH_TOOLSET, ttlMs: SSH_CAPABILITY_TTL_MS,
+  });
+  const helperCommand = target.runtime?.helperCommand;
+  const secretBridge = isIsolatedTarget(target) && typeof helperCommand === "function" ? helperCommand(target, "secret-env-bridge") : null;
+  let held = sessionAgyHomes.get(key);
+  if (held && held.license !== license) {
+    await dropAgySessionHome(key);
+    held = null;
+  }
+  let rejected = [];
+  try {
+    if (held) {
+      // agy reads its MCP config once at start: a running agy keeps what it started with.
+      const mapping = agyMcpConfig(runtime.mcpConfigJson, { clean, secretBridge, bundlePath: path.join(held.run.home, AGY_SESSION_SECRETS) });
+      if (Object.keys(mapping.secrets).length) writePrivate(base, path.join(held.run.home, AGY_SESSION_SECRETS), JSON.stringify(mapping.secrets));
+      else removeSharedPath(base, path.join(held.run.home, AGY_SESSION_SECRETS));
+      writePrivate(base, held.run.configFile, `${JSON.stringify(mapping.config, null, 2)}\n`);
+      rejected = mapping.rejected;
+    } else {
+      // No hook: interactive agy asks the person at the terminal, who holds the channel's SSH grant.
+      const run = createAgyRunHome({ artifactDir: base, mcpConfigJson: runtime.mcpConfigJson, clean, hook: null, secretBridge });
+      try {
+        seedAgyRunHome(run, license, { target });
+      } catch (error) {
+        try { run.sweep(); } catch { /* the stale sweep is the backstop */ }
+        if (runtime.relayJti) releaseRemoteMcps(runtime.relayJti);
+        return refuse(String(error?.message || error));
+      }
+      held = { license, run };
+      sessionAgyHomes.set(key, held);
+      rejected = run.rejected;
+    }
+  } catch (error) {
+    if (runtime.relayJti) releaseRemoteMcps(runtime.relayJti);
+    return refuse(`Antigravity not prepared: ${String(error?.message || error)}`);
+  }
+  writePrivate(base, loginFile, renderAgyLoginScript({ home: held.run.home }));
+  const servers = Object.keys(JSON.parse(runtime.mcpConfigJson || "{}").mcpServers || {}).filter((name) => !rejected.some((drop) => drop.name === name));
+  return { ready: true, license, reason: "", mcpServers: servers.sort(), relayJti: runtime.relayJti || "" };
+}
+
 /**
  * Prepare (or refresh) one developer's session in one channel. Every step past the relay is best
  * effort and REPORTED, never fatal: a session with plain Claude beats no session, and the status
@@ -613,7 +782,9 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
   // `codex`: Codex gets the same session as Claude (QA-0925: over SSH it had no gateway MCP, no
   // Composio and no secrets). Best effort and separate from `problems`: a Codex failure never costs
   // the developer the Claude session.
-  const result = { claude, toolset: SSH_TOOLSET, mcpServers: [], secrets: [], rejectedMcps: [], userDir, problems: [], codex: { ready: false, mcpServers: [], reason: "", license: "" } };
+  // `agy`: null when the channel may use no Antigravity license (nothing prepared), else the same
+  // shape as `codex`. Best effort like Codex.
+  const result = { claude, toolset: SSH_TOOLSET, mcpServers: [], secrets: [], rejectedMcps: [], userDir, problems: [], codex: { ready: false, mcpServers: [], reason: "", license: "" }, agy: null };
   const relayJtis = [];
   ensureSharedDir(base, userDir);
   writeClaudeLogin();
@@ -702,6 +873,18 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
         codexOff(error?.message || error);
       }
     }
+    try {
+      const agy = await prepareAgySessionFiles({ base, target, entry, meta, user, userDir, integrations, clean, threadKey, now, buildMcpRuntime, exec });
+      if (agy) {
+        const { relayJti: agyRelayJti = "", ...rest } = agy;
+        if (agyRelayJti) relayJtis.push(agyRelayJti);
+        result.agy = rest;
+        if (rest.reason) log?.warn?.(`[ssh] ${slug}/${user.id}: Antigravity session files not prepared — ${rest.reason}`);
+      }
+    } catch (error) {
+      result.agy = { ready: false, mcpServers: [], reason: String(error?.message || error).slice(0, 160), license: "" };
+      log?.warn?.(`[ssh] ${slug}/${user.id}: Antigravity session files not prepared — ${result.agy.reason}`);
+    }
   } catch (error) {
     result.problems.push(`mcp: ${String(error?.message || error).slice(0, 160)}`);
   }
@@ -749,6 +932,14 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
     writeCodexLogin();
     // …and which license `claude` is: a session without its tools is not on another account.
     writeClaudeLogin();
+    // Antigravity's home holds this preparation's capability: it goes, and `agy` says why.
+    await dropAgySessionHome(relayKey(target, user.id));
+    let agyLicense = result.agy?.license || "";
+    if (!agyLicense) try { agyLicense = sshAgyLicense(meta); } catch { agyLicense = ""; }
+    if (agyLicense) {
+      result.agy = { ready: false, mcpServers: [], reason: "the session files were not prepared", license: agyLicense };
+      writePrivate(base, path.join(userDir, "agy-login.sh"), renderAgyLoginScript({ notice: "Antigravity is not prepared: this session's files could not be prepared" }));
+    }
     result.mcpServers = [];
     result.secrets = [];
     log?.warn?.(`[ssh] ${slug}/${user.id}: session files not prepared — ${result.problems.join("; ")}`);
@@ -770,8 +961,14 @@ export async function releaseSshSession({ target, entry = null, user, cliBin, la
     const key = relayKey(target, user.id);
     for (const jti of sessionRelayJtis.get(key)?.all || []) clearRemoteMcps(jti);
     sessionRelayJtis.delete(key);
+    // Antigravity's session home: a sign-in the CLI refreshed goes back to the license, then the
+    // home (the copy included) is removed.
+    await dropAgySessionHome(key);
   }
   if (!lastInChannel) return;
+  // Any Antigravity home still held in this container (a developer whose release was missed).
+  const prefix = `${target.container.name}\u0000`;
+  for (const key of [...sessionAgyHomes.keys()]) if (key.startsWith(prefix)) await dropAgySessionHome(key);
   // First, and host-side: it needs no container, so a container that is already gone still loses it.
   try { clearEditorToken(target); } catch (error) { log?.log?.(`[ssh] ${target.slug}: editor token cleanup failed (${String(error?.message || error).slice(0, 120)})`); }
   const exec = async (args) => {

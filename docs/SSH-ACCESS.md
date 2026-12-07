@@ -227,6 +227,21 @@ applies. Like Claude's claude.ai connectors, the ChatGPT connectors of the share
 (`codex_apps`) are off in a session except apps the channel selected — they belong to the
 operator's account. For any other command, `with-secrets <command>`
 runs it with your channel secrets (bare `with-secrets` prints how to load them into the shell).
+
+`agy` (Antigravity, Beta) in a session is the channel's **Antigravity personal Google sign-in
+license** when the channel may use one: the license the channel is set to, else the first
+admitted one that is signed in. It starts the image's pinned CLI in a private session home under
+the channel's artifact folder (`agy/home-…`) holding the session's MCP servers (the gateway tools
+for you on the `ssh` toolset, `composio-user`, the channel's selected servers) and a copy of the
+license's sign-in. No approval hook is installed: Antigravity asks you in the terminal, in its own
+review mode. The Google identity names of your secrets (`GEMINI_API_KEY`, `GOOGLE_*` project and
+endpoint names, `AGY_*`) are dropped for it, as for a turn. A sign-in the CLI refreshed goes back
+to the license (later expiry, same sign-in only) when your last session in the channel ends, and
+the session home is removed then. A license that is not signed in makes `agy` refuse with the
+terminal command (`npm run agy-login -- <id>`). In a channel whose Approved harnesses leave
+Antigravity out, or with no usable Antigravity license, nothing is prepared. The VS Code editor
+attach gets no `agy` session (a known limit).
+
 Everyone in a container is that one `agent` user: set your
 git identity per session, and expect to see other sessions' processes. A daemon restart drops
 brokered sessions — reconnect.

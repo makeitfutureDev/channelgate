@@ -1,5 +1,40 @@
 # ChannelGate — Features
 
+## Antigravity in SSH sessions (0.7.3, 2026-12-07)
+
+An interactive SSH session into a channel container now prepares `agy` (Antigravity, Beta) the way
+it prepares `claude` and `codex`, when the channel may use an Antigravity personal Google sign-in
+license (`agy-login`; the only Antigravity kind in this release).
+
+- Which license: the one the channel is set to (its own engine, else the gateway default) when it
+  is a usable Antigravity sign-in license; otherwise the first usable one that is signed in, else
+  the first usable one. "Usable" is the same rule as for Codex (`selectableLicenses`: added,
+  switched on, admitted by the channel's Approved harnesses, available in the conversation). With
+  none, nothing of Antigravity is prepared and no `agy` wrapper is written.
+- Per developer and container: a private session home under the artifact dir (`agy/home-…`,
+  `gateway/agy-run-home.ts`) whose `mcp_config.json` is the session's MCP payload, minted for the
+  license, this developer and the `ssh` toolset (the capability in the secret bridge's 0600 bundle
+  when the image provides the bridge), an empty `hooks.json` — no approval hook: interactive agy
+  asks the person in the terminal, who holds the channel's SSH grant — and a 0600 copy of the
+  license's sign-in file with the sign-in rule (`seedAgyRunHome`). Antigravity's Google endpoints
+  are admitted for the channel while the home is held. A refresh keeps the home (a running agy
+  holds it as HOME and may have refreshed the copy) and rewrites only its MCP files.
+- The `agy` wrapper in `~/.local/bin` sources the session's secrets and proxy environment, then
+  the developer's `agy-login.sh`, which drops the identity names a turn strips (`GEMINI_API_KEY`,
+  `GOOGLE_*` project/endpoint/credential names, `AGY_*`, `ANTIGRAVITY_*`, `BROWSER`, the desktop
+  bus), sets `BROWSER=/bin/false` and `AGY_CLI_DISABLE_AUTO_UPDATE=true`, and starts
+  `cg-agy <session home> -- /opt/channelgate/bin/agy --settings=<a turn's settings> …`. A license
+  that is not signed in gets an `agy-login.sh` that refuses: "This Antigravity license is not
+  signed in: an admin runs `npm run agy-login -- <id>` on the gateway server." Outside a prepared
+  SSH session (the VS Code editor attach, a plain shell) the wrapper runs the pinned binary as is:
+  the editor attach gets no Antigravity session (a known limit).
+- When the developer's last session in the container ends, a copy the CLI refreshed goes back to
+  the license by the same rule as a turn's (same sign-in, later expiry, under the license's lock),
+  then the session home is removed and the endpoints are closed.
+- `containers/bin/cg-agy`: a leading argument naming the pinned binary is the program, not an
+  argument (the runner and the wrapper both pass it; it was handed to agy as an extra argument
+  before), and with a terminal on stdin agy runs in the foreground so Ctrl+C and Ctrl+\ reach it.
+
 ## Antigravity personal Google sign-in from the server terminal (0.7.3, 2026-12-07)
 
 An Antigravity license of the kind `agy-login` ("Google sign-in (personal)") can now be added and

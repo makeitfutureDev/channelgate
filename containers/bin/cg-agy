@@ -21,6 +21,13 @@
 # agy runs as a CHILD so its links can be checked when it exits: a persistent link it replaced
 # with a real directory is merged back into the channel HOME, re-linked, and said on stderr; a
 # copied-in file it changed is copied back. Signals are forwarded and the exit status is agy's.
+#
+# The argv after `--` may name the program first, as the runner and the SSH session's `agy`
+# wrapper do (`-- /opt/channelgate/bin/agy -p= …`): that word is dropped, and the pinned binary is
+# what runs, never another program. In a terminal (an SSH session's interactive `agy`: stdin is a
+# tty) agy runs in the FOREGROUND instead, so it keeps the terminal's interrupt and quit keys an
+# asynchronous child of a non-interactive shell would have ignored; the launcher only waits, and
+# its own traps just keep it alive for the copy-back.
 set -u
 home="${1:-}"
 [ -n "$home" ] && [ "${2:-}" = "--" ] || { echo "usage: cg-agy <run-home> -- <agy argv>" >&2; exit 64; }
@@ -29,7 +36,9 @@ case "$home" in /*) ;; *) echo "cg-agy: the run home must be an absolute path" >
 if [ -L "$home" ] || [ ! -d "$home" ]; then echo "cg-agy: $home is not a directory" >&2; exit 64; fi
 src="${HOME:-/home/agent}"
 # The binary the image pins; overridable only so a test can run this script against a stub.
-agy="${CG_AGY_BIN:-/opt/channelgate/bin/agy}"
+pinned="/opt/channelgate/bin/agy"
+agy="${CG_AGY_BIN:-$pinned}"
+[ "${1:-}" = "$pinned" ] && shift
 store="$src/.gemini/antigravity-cli"
 cli="$home/.gemini/antigravity-cli"
 persist_dirs="conversations brain implicit cache"
@@ -54,21 +63,28 @@ for name in $seed_files; do
 done
 
 unset DBUS_SESSION_BUS_ADDRESS
-# An asynchronous command's stdin would be /dev/null without job control, and the prompt may come
-# on stdin: hand the real one over on fd 3.
-exec 3<&0
-HOME="$home" "$agy" "$@" 0<&3 3<&- &
-child=$!
-exec 3<&-
-trap 'kill -TERM "$child" 2>/dev/null' TERM
-trap 'kill -INT "$child" 2>/dev/null' INT
-trap 'kill -HUP "$child" 2>/dev/null' HUP
-while :; do
-  wait "$child"
+if [ -t 0 ]; then
+  # A caught signal is reset to its default in agy (an ignored one would stay ignored).
+  trap ':' INT QUIT HUP TERM
+  HOME="$home" "$agy" "$@"
   rc=$?
-  # A trapped signal interrupts `wait` while agy is still running (or not yet reaped): wait again.
-  kill -0 "$child" 2>/dev/null || break
-done
+else
+  # An asynchronous command's stdin would be /dev/null without job control, and the prompt may
+  # come on stdin: hand the real one over on fd 3.
+  exec 3<&0
+  HOME="$home" "$agy" "$@" 0<&3 3<&- &
+  child=$!
+  exec 3<&-
+  trap 'kill -TERM "$child" 2>/dev/null' TERM
+  trap 'kill -INT "$child" 2>/dev/null' INT
+  trap 'kill -HUP "$child" 2>/dev/null' HUP
+  while :; do
+    wait "$child"
+    rc=$?
+    # A trapped signal interrupts `wait` while agy is still running (or not yet reaped): wait again.
+    kill -0 "$child" 2>/dev/null || break
+  done
+fi
 
 for name in $persist_dirs; do
   [ -L "$cli/$name" ] && continue

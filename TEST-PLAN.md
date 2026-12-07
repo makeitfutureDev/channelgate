@@ -11,6 +11,39 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Antigravity in SSH sessions (0.7.3, 2026-12-07)
+
+```sh
+node scripts/run-tests.mjs test/ssh-session-agy.test.ts test/ssh-session.test.js test/cg-agy-launcher.test.ts test/agy-login.test.ts
+```
+
+- [x] `test/ssh-session-agy.test.ts`: a channel on an Antigravity sign-in license gets a session
+  home with the MCP payload (a capability for this developer, the license and the ssh origin), an
+  empty `hooks.json` and no hook capability, a 0600 copy of the sign-in, the Google endpoints held
+  for the channel, and a wrapper started through the real `cg-agy` against a stub binary: HOME is
+  the session home, the turn's `--settings` is the first argument, `GEMINI_API_KEY` and `AGY_*`
+  from the secrets are unset, the proxy and the other secrets are set, and no token value is in the
+  wrapper, `agy-login.sh` or any session file; a refresh keeps the home and the refreshed copy;
+  the last session's end writes the refreshed copy back, removes the home and the session files
+  and closes the endpoints. A license not signed in: no home, the wrapper exits 1 naming
+  `npm run agy-login -- <id>`. Approved harnesses without Antigravity, or the license switched
+  off: no wrapper, no files, no home. The Claude and Codex results, files and container commands
+  are the same with and without Antigravity. `cg-agy` in a pseudo-terminal runs agy in the
+  foreground with SIGINT/SIGQUIT not ignored, and drops a leading pinned-binary argument.
+- [ ] Live, Antigravity over SSH (engine-independent for Claude and Codex: their session halves are
+  covered by the unchanged-preparation test; not executed): on the testing gateway, in a private
+  test channel whose Approved harnesses include a signed-in "Google sign-in (personal)" license,
+  open `ssh <channel>` and run `agy`, then ask "list the gateway tools you have". Expected: an
+  interactive Antigravity session that names gateway tools, asks in the terminal before running a
+  command, and `printenv GEMINI_API_KEY` inside it prints nothing even with a channel secret of
+  that name. Exit and disconnect. Expected: `<artifacts>/agy/` holds no `home-…` left by the
+  session. Then sign the license out (`npm run agy-login -- <id> --logout`), reconnect and run
+  `agy`. Expected: "agy: This Antigravity license is not signed in: an admin runs
+  `npm run agy-login -- <id>` on the gateway server." Pass: all hold.
+- [ ] Live, Claude and Codex over SSH (not executed): in the same session run `claude` and
+  `codex` and ask each "list the gateway tools you have". Expected: both answer as before this
+  change (gateway tools listed, signed in). Pass: both hold.
+
 ## Antigravity personal Google sign-in from the server terminal (0.7.3, 2026-12-07)
 
 ```sh
