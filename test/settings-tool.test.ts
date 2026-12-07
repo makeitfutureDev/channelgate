@@ -273,6 +273,8 @@ test("an unknown setting and a value the setting cannot take are refused in word
   assert.equal(await refused("runtime.effort", "no-such-effort"), "🚫 Choose an effort from: low, medium, high, xhigh, default. Nothing was changed.");
   assert.equal(await refused("runtime.model", "gpt-6.2-sol"), "🚫 That model does not belong to the selected harness. Nothing was changed.");
   assert.equal(await refused("runtime.harness", "no-such-harness"), "🚫 That harness is not one this conversation can run on. Nothing was changed.");
+  // A harness declared before this build can run it (Antigravity) is refused as any other word.
+  assert.equal(await refused("runtime.harness", "agy"), "🚫 That harness is not one this conversation can run on. Nothing was changed.");
   assert.equal(await refused("runtime.license", "Work"), "🚫 Claude Code has a single license here, so there is nothing to choose. Nothing was changed.");
   assert.deepEqual(fx.threadRows(claims.slug, claims.threadKey), {});
   assert.equal(audits().length, before);

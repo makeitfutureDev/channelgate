@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { ensureTestEnv } from "./helpers.js";
+import type { HarnessId } from "../src/engines/events.ts";
 
 ensureTestEnv();
 const { saveSettings, getSettings } = await import("../src/config/settings.js");
@@ -163,6 +164,12 @@ test("the registry names its personal sign-in kind for the container credential 
   assert.equal(registry.signInKindOf("codex-lic-0123abcd"), "codex-license");
 });
 
+test("the engine event type's harness ids are HARNESS_IDS", () => {
+  // Keyed by the union, so type-checking fails on a missing or extra id; compared with the facts.
+  const declared: Record<HarnessId, true> = { claude: true, codex: true, agy: true };
+  assert.deepEqual(Object.keys(declared), [...state.HARNESS_IDS]);
+});
+
 test("gemini-* model ids have a valid shape", () => {
   for (const model of ["gemini-4-neon-high", "gemini-3.1-pro-low", "gemini-3.8-flash-medium", "GEMINI-3.1-PRO-LOW"]) assert.ok(isValidModel(model), model);
   for (const model of ["gemini-", "gemini-live now", "gemini_3"]) assert.equal(isValidModel(model), false, model);
@@ -170,6 +177,9 @@ test("gemini-* model ids have a valid shape", () => {
 
 test("a harness declared before it can run is offered nowhere a choice is made", async () => {
   assert.deepEqual(registry.offeredHarnessIds(), ["claude", "codex"]);
+  // The one test a word or a click is held to before it is read as a harness: a declared harness
+  // without an adapter is not one (the settings layer and /model then refuse or read it as before).
+  assert.deepEqual(["claude", "codex", "agy", "agy-api-0123abcd", "gemini", ""].map((id) => registry.isOfferedHarness(id)), [true, true, false, false, false, false]);
   const { approvedHarnessOptions } = await import("../src/gateway/approved-harnesses.js");
   const { normalizeApprovedEngines } = await import("../src/gateway/channel-engines.js");
   const values = approvedHarnessOptions().map((option: Loose) => option.value);

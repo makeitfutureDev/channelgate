@@ -11,8 +11,8 @@
 // are data: each chat surface words them (src/platforms/command-replies.ts,
 // src/slack/command-replies.ts).
 import { getChannelMeta } from "../config/store.js";
-import { harnessLabel, isHarnessId } from "../engines/license-state.js";
-import { effortsForModel, harnessOf, isEngineId, modelsForEngine, refreshEngineModels } from "../engines/registry.js";
+import { harnessLabel } from "../engines/license-state.js";
+import { effortsForModel, harnessOf, isEngineId, isOfferedHarness, modelsForEngine, refreshEngineModels } from "../engines/registry.js";
 import type { CommandContext, CommandEmit, CommandReply, SessionKeeps, SessionLane } from "./commands.ts";
 import { licensePicker, selectableHarnesses } from "./license-pool.js";
 import { conversationSelection, sessionSelection } from "./session-selection.ts";
@@ -150,7 +150,7 @@ export async function runRuntimeCommand(command: RuntimeCommand, context: Comman
     // No harness word: the level stays on its selection and only the model changes. A harness
     // word is a bare harness pick, and a license id pins that one license. The license step a
     // native picker already ran travels beside the harness word; typed text has none.
-    if (isHarnessId(parts[0])) {
+    if (isOfferedHarness(parts[0])) {
       changes.push({ key: RUNTIME_HARNESS, value: parts.shift() });
       if (context.picked) changes.push({ key: RUNTIME_LICENSE, value: [context.picked.license, ...context.picked.also] });
     } else if (isEngineId(parts[0])) changes.push({ key: RUNTIME_HARNESS, value: parts.shift() });

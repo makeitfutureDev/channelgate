@@ -46,7 +46,8 @@ export const sameHarness = (a, b) => Boolean(harnessOf(a)) && harnessOf(a) === h
 // The harnesses a person may choose, approve or be told to switch to: those whose own id is a
 // registered engine. A harness declared before this build can run it (license-state.js) is
 // offered nowhere until then.
-export const offeredHarnessIds = () => HARNESS_IDS.filter((id) => isEngineId(id));
+export const isOfferedHarness = (id) => isHarnessId(id) && isEngineId(id);
+export const offeredHarnessIds = () => HARNESS_IDS.filter(isOfferedHarness);
 // A model value an older picker posted for this engine's harness (license-state.js
 // `legacyPickerModels`): still a valid click on a button or dropdown already sitting in a chat.
 export function isLegacyPickerModel(engine, value) {
