@@ -23,6 +23,10 @@ for production and pilot configurations, concurrency, storage, and backups.
   claude login          # or set ANTHROPIC_API_KEY
   claude --version      # must work
   ```
+- **Antigravity (Beta) needs nothing on the host:** Google's Antigravity CLI ships pinned in the
+  channel image. To use it, add a "Google sign-in (personal)" license under Settings → Licenses and
+  sign it in as the service user with `npm run agy-login -- <license id>`
+  ([docs/OPERATIONS.md](./docs/OPERATIONS.md#antigravity-beta-licenses)).
 - **(Optional) OpenAI Codex CLI** — only if you'll use the Codex engine. Its host sign-in is
   relayed into the channel containers through the egress proxy — each container gets an access-only
   stand-in, never the host's login file (sessions stay per channel):

@@ -67,6 +67,12 @@ gateway host. On a service-account/VPS deployment, follow that host's operations
 injecting the API key and restarting the service rather than attempting interactive OAuth from a
 chat turn.
 
+An Antigravity (Beta) license is a personal Google sign-in that an organization admin signs in on
+the gateway host, as the gateway's service user: `npm run agy-login -- <license id>` (the refusal
+names the id). Nobody can sign it in from a chat turn or a browser, and you never print, read out or
+copy the sign-in copy your run holds. API-key and Google Cloud Antigravity licenses come in a later
+release.
+
 This section is for engine credentials only. For an ordinary provider CLI's browser/device flow,
 use `references/cli-device-login.md`: its waiting process must remain alive in the same assistant
 turn until CLI confirmation and identity verification.

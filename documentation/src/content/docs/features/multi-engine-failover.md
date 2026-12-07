@@ -39,6 +39,8 @@ For example, if you need Codex specifically, start with:
 
 If that harness fails on every selected license, repair it or deliberately choose another one. A successful default fallback becomes the thread's live session for subsequent replies.
 
+Antigravity (Beta) has no edge to another harness, as a default or as a pin: when every selected Antigravity license fails, the turn ends with Antigravity's own error and the hint to switch by hand. Claude Code and Codex never fail over to Antigravity either.
+
 The move to the other harness starts from a harness's own sign-in or from a license an administrator added, and it lands on the other harness's own sign-in. The other built-in licenses, including Codex EU, Claude Extra, the Qwen providers, and a conversation's own Codex login, are outside it in both directions.
 
 Related: [engine licenses](/docs/features/engine-licenses), [models and effort](/docs/features/models-and-effort), [engine authentication](/docs/configuration/engine-authentication), and [gateway settings](/docs/configuration/gateway-settings).

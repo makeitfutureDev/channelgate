@@ -41,13 +41,27 @@
   and cannot load a `supabase/config.toml` that still has an `[inbucket]` section (rename it to
   `[local_smtp]`): check scripts kept in channel work folders. `--linked`/`--project-ref` still
   work with a warning until Supabase CLI 4.
-- The channel image (spec 1.7.0) now carries Google's Antigravity CLI 1.5.25 for the coming
-  Antigravity harness: a pinned release binary at `/opt/channelgate/bin/agy`, root-owned, its
+- The channel image (spec 1.7.0) now carries Google's Antigravity CLI 1.5.25 for the Antigravity
+  (Beta) harness: a pinned release binary at `/opt/channelgate/bin/agy`, root-owned, its
   self-updater off. The build downloads it from `storage.googleapis.com` and fails if its sha512
   differs from the one recorded in `containers/versions.json`; the image grows by about 320 MB.
   The update rebuilds the image and recreates each container on its next run, and the updater's
   image check now also requires `agy --version` to print the pinned version. A nightly canary
   (`scripts/agy-cli-canary.ts`) probes the pinned and the latest release offline.
+- **Antigravity (Beta), a third harness.** Google's Antigravity CLI runs turns beside Claude Code
+  and Codex, in the channel container only, on a license an organization admin adds. This release
+  has one kind, the personal Google sign-in: add a "Google sign-in (personal)" license under
+  Settings → Licenses, then, as the gateway's service user in its checkout (with the gateway's
+  runtime root), run `npm run agy-login -- <license id>`; nothing is installed on the host. Every
+  conversation that selects the license uses that one sign-in, and each turn gets a copy of the
+  sign-in file inside its container (redacted from replies); Google's terms for individual
+  accounts are shown when the license is added and when it is signed in. With Allow network off,
+  Antigravity's Google endpoints are admitted for a channel while an Antigravity attempt is live
+  there, to every process in that channel. Antigravity is never the gateway default and never
+  switched to another harness automatically; it has no `/sudo` threads, warm pool, steer, fork or
+  `/compact`, and records tokens without a cost. Gemini API key and Google Cloud licenses come in a
+  later release. FEATURES.md "Antigravity (Beta) harness" lists every limit; TEST-PLAN.md carries
+  the live acceptance set (AGY-01 to AGY-38).
 
 - Automations: `/automation` is now listed in `/help` and the manuals next to `/dashboard` and
   `/call`. Text after it that is not an automation's id (`/automation please`) answers how the
@@ -659,8 +673,8 @@
   prompt, unknown tools, and web search with network off are always refused, under the admin
   bypass too. "This thread" and "Always" are offered only for a step Antigravity's own output
   reported, so a request the run makes itself is decided once. Card previews are masked by the
-  same rule as Claude's (`src/gateway/permission-input-mask.ts`). Any hook failure is a deny. No
-  Antigravity license kind can be added yet. Contributors: `src/gateway/tool-posture.ts` (the one
+  same rule as Claude's (`src/gateway/permission-input-mask.ts`). Any hook failure is a deny.
+  Contributors: `src/gateway/tool-posture.ts` (the one
   posture `buildSettings` now reads, output unchanged), `src/gateway/agy-tool-policy.ts`,
   `src/gateway/hooks/agy-pretool.ts` (image helper `agy-pretool-hook`; the image bundle digest
   changes, so the image is rebuilt on update), the signed toolset `approval-hook` and its only tool
@@ -670,7 +684,7 @@
   default) with no Antigravity license answers "Antigravity runs through an added license. An
   organization admin adds one on the gateway's Licenses page, then picks Antigravity again." It
   appears in no picker or license lock until a license of it exists; the Licenses page shows an
-  "Add an Antigravity license" button, disabled while none can be added. It is
+  "Add an Antigravity license" button. It is
   never the gateway default, refuses `/sudo` threads ("runs only in the channel container"), and a
   failure of it is never answered by another harness: the reply carries its own error and the
   manual-switch hint. Settings gain `defaultAgyModel` / `defaultAgyEffort`. Contributors: the
@@ -682,8 +696,8 @@
   through Claude's lister (its connections are Claude Code's).
 - Contributors: Google's Antigravity CLI is declared as a third harness, as facts only
   (`agy` in `HARNESSES` of `src/engines/license-state.js`, Beta, outside the failover graph) with
-  three license kinds (`agy-login`, `agy-api`, `agy-gcp`) that are `available: false`: no license
-  of them can be added, edited or verified, a stored one gets no adapter and opens no egress
+  three license kinds (`agy-login`, `agy-api`, `agy-gcp`) that were `available: false` at that
+  step (the personal sign-in became available later in this release): no license of them could be added, edited or verified, a stored one gets no adapter and opens no egress
   destination, and the admin form does not offer them. The two-way Claude-or-Codex branches of
   the license facts became kind facts (`loginCommand`, `endpoint`) and harness facts
   (`vendorApiHost`, `planPatterns`), with Claude and Codex answers pinned to the old expressions
@@ -693,7 +707,7 @@
   The harness-name guard rail now also covers `agy`, and the test suite puts an `agy` that refuses
   to run in front of `PATH`.
 - Contributors: the Antigravity runner exists (`src/engines/agy.ts` with `agy-args.ts`,
-  `agy-stream.ts`, `agy-env.ts`) but no adapter calls it yet. The prompt rides stdin as one
+  `agy-stream.ts`, `agy-env.ts`), called by the Antigravity adapter. The prompt rides stdin as one
   stream-json `user` event (a prompt over 180,000 bytes is handed over as a file the model is told
   to read); `--sandbox`, `--mode` and `--dangerously-skip-permissions` are never passed; the
   environment strips every Gemini/Google identity redirector a channel or the daemon could carry,
@@ -746,11 +760,9 @@
   personal variables named `AGY_*` or `ANTIGRAVITY_*` are refused on save (Antigravity reads them
   for its sign-in and configuration) and dropped at every engine spawn; `GEMINI_*` and `GOOGLE_*`
   names stay available. Contributors: the container credential gate refuses an Antigravity
-  personal sign-in license before spawn ("This Antigravity Google sign-in is not signed in or has
-  expired: sign in again under Admin → Licenses.") until its sign-in can be read
-  (`agyLicenseLoginState` in `src/runtimes/container/credentials.js` answers `unsupported`).
-- Contributors: the groundwork for running Antigravity turns, not yet reachable (no Antigravity
-  license has an adapter). A third MCP transport, `home-file` (`MCP_TRANSPORTS` in
+  personal sign-in license before spawn while it is not signed in ("This Antigravity license is
+  not signed in: an admin runs `npm run agy-login -- <id>` on the gateway server.").
+- Contributors: the groundwork for running Antigravity turns. A third MCP transport, `home-file` (`MCP_TRANSPORTS` in
   `src/engines/contract.js`; an adapter declaring any other value is refused, and
   `mcpTransportOf()` replaces `usesMcpConfigFile()`), gives every attempt its own private HOME
   under the channel's artifact dir (`src/gateway/agy-run-home.ts`). That HOME holds the MCP plan

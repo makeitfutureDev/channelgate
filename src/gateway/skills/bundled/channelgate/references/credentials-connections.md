@@ -71,7 +71,7 @@ short-lived code in this conversation and the foreground turn must retain the se
 Do not tell the host operator to log in globally for an ordinary provider CLI: that would create
 the wrong identity and the container cannot see the host login anyway.
 
-## Claude and Codex authentication
+## Claude, Codex and Antigravity authentication
 
 Every engine id is a license of one harness, managed in Settings → Engine licenses: sign-in
 licenses (`claude-lic-…`, `codex-lic-…`) and provider licenses (API key or custom server, Amazon
@@ -100,10 +100,22 @@ neither real credential is mounted in proxy mode. Only the legacy bridge mode mo
 host file. Never ask for a credential in chat or copy it into a channel folder. A license reads
 only its own sign-in and never falls back to the gateway's.
 
+Antigravity (Beta) has no gateway-wide sign-in. Its one license kind in this release is a personal
+Google sign-in (`agy-lic-…`): an admin adds it on the Licenses page (Google's terms for individual
+accounts are shown there) and signs it in on the gateway host, as the gateway's service user with
+the gateway's runtime root, with `npm run agy-login -- <license id>` (`--status`, `--logout`).
+Nothing is installed on the host: the CLI ships in the channel image. Every conversation that
+selects the license uses that one sign-in. Each attempt gets a private copy of the sign-in file in
+its run home inside the container — no relay and no placeholder, an accepted trade-off — so never
+print, read out, copy or upload it; its values are redacted from replies. A turn on a license that
+is not signed in is refused before it starts, naming that command. With the network off, its
+Google endpoints are admitted for the channel only while an Antigravity attempt is live there.
+API-key and Google Cloud Antigravity licenses come in a later release.
+
 VS Code (`npm run vscode -- <channel>`) attaches to the existing channel container/workdir and
 holds an editor lease in daemon metadata. It sees that channel's existing native CLI sessions; its
 `claude` gets the same access-token relay a chat turn would (nothing when the channel has no usable
-Claude license), behind a channel-local wrapper whose token is removed when the window closes, and no channel secret environment is exported into the editor.
+Claude license), behind a channel-local wrapper whose token is removed when the window closes, and no channel secret environment is exported into the editor. The editor attach gets no `agy` session.
 A developer with an SSH grant for the channel (`channel_ssh`, the checkout's `docs/SSH-ACCESS.md`)
 gets a session prepared like one of that channel's turns. Authenticate other CLIs natively in the
 attached terminal.

@@ -11,7 +11,363 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
-## Antigravity in SSH sessions (0.7.3, 2026-12-07)
+## Antigravity (Beta) harness (0.7.3, 2026-12-07)
+
+The one acceptance record of the Antigravity (Beta) harness (FEATURES: Antigravity (Beta)
+harness). The subsections below keep each part's regression entries and its Claude and Codex
+regression steps; every Antigravity live step is in the acceptance set here. Nothing below is
+recorded as passed live.
+
+```sh
+node scripts/run-tests.mjs test/agy-harness-facts.test.ts test/agy-image-pin.test.ts test/agy-args.test.ts test/agy-env.test.ts test/agy-stream.test.ts test/agy-runner.test.ts test/agy-adapter.test.ts test/agy-manifest-surfaces.test.ts test/agy-run-home.test.ts test/agy-run-home-wiring.test.ts test/agy-workspace-guard.test.ts test/agy-container-credentials.test.ts test/agy-tool-policy.test.ts test/agy-approval-hook.test.ts test/tool-posture-parity.test.ts test/agy-login.test.ts test/agy-login-script.test.ts test/cg-agy-launcher.test.ts test/memory-review-agy.test.ts test/ssh-session-agy.test.ts test/usage-agy.test.ts test/agy-chat-wording.test.ts test/ui-admin-agy.test.ts test/run-failover-paths.test.ts test/run-failover-ladder.test.ts test/operator-home-masks.test.ts test/channel-env.test.js
+```
+
+- [x] The suites above (each part's own entries are in its subsection). Automated, engine
+  scope as each entry states.
+- [x] Fixture coverage for the chat systems the testing gateway does not serve:
+  `test/conversation-settings-cards.test.ts` (`teams-general-three-harnesses`,
+  `googlechat-agent-three-harnesses`), `test/channel-settings-characterization.test.ts`
+  (`channel/member/agent/three-harnesses`), `test/slack-model-wizard-limits.test.ts` and
+  `test/agy-chat-wording.test.ts` draw the third harness on the Teams card, the Google Chat card,
+  the Slack Settings page and the `/model` wizard.
+
+### Live acceptance set (Antigravity personal sign-in; not yet executed)
+
+QA registry case ids: AGY-01 to AGY-38 (the coordinator writes them to the registry; this record
+does not). Only the personal sign-in license is tested: the API-key and Google Cloud kinds are a
+later release and have no cases. Every case runs on the **testing gateway** (Slack only) after it
+serves release/0.7.3 with the channel image rebuilt (spec 1.7.0).
+
+Fixtures, created once by an organization admin on the testing gateway:
+
+- **QA Google**: a "Google sign-in (personal)" license, signed in by the owner in AGY-01 with a
+  personal test Google account. **QA Google 2**: a second one, never signed in.
+- **`#cg-testing-agy`**: a private Slack channel, Worker mode, Allow network off, Approved
+  harnesses Claude Code, Codex and QA Google, conversation default QA Google, Memory on.
+- **`#cg-testing-agy-read`**: the same, in Read mode. **`#cg-testing-agy-admin`**: the same, in
+  Admin mode. The QA admin account and a QA member account (approved, not an admin) are members
+  of all three.
+- A run API channel token for `#cg-testing-agy` (Automations → HTTP run API).
+- `<artifacts>` below is the channel's artifact folder (`~/ChannelGate/.runtime/slack/<slug>` for
+  the admin lane, `.runtime-project-v2/slack/<slug>` for a member's).
+
+- [ ] **AGY-01 Owner's sign-in (first step; no agent performs it).** The owner, in a terminal on
+  the testing gateway's host as user `channelgate-testing`, in its checkout, runs
+  `npm run agy-login -- <QA Google id>` and completes the Google sign-in. Expected: the first line
+  names the runtime root `/home/channelgate-testing/.channelgate`, Google's terms are printed, then
+  "Signed in."; `npm run agy-login -- <id> --status` exits 0; Settings → Licenses shows QA Google
+  "Signed in · since <time>" with the command and Copy command and no Sign in button. Pass: all
+  hold and no token text appears in the terminal or the gateway log.
+- [ ] **AGY-02 Unauthenticated license fails within seconds.** In `#cg-testing-agy`, `/model` →
+  this thread → Antigravity → QA Google 2, then "Summarize the README in three bullets." Expected:
+  within 10 seconds "This Antigravity license is not signed in: an admin runs
+  `npm run agy-login -- <QA Google 2 id>` on the gateway server."; no Antigravity process starts
+  (Activity shows no running turn) and no Claude or Codex answer follows. Pass: all hold.
+- [ ] **AGY-03 Streaming and the final answer.** In `#cg-testing-agy` (default QA Google), the
+  member: "Summarize the README in three bullets." Expected: the progress card and heartbeat tick,
+  the answer streams into the thread, the footer names QA Google and a `gemini-…` model.
+  Afterwards `<artifacts>/agy/` holds no `home-…`. Pass: all hold.
+- [ ] **AGY-04 Resume across per-run homes.** In AGY-03's thread: "Which of your three bullets
+  was the longest? Quote it." Expected: it quotes its own earlier bullet (the conversation
+  resumed from a new run home). Pass: the quote matches the earlier answer.
+- [ ] **AGY-05 Model picker.** `/model` in a new thread → this thread → Antigravity → QA Google
+  → `gemini-3.1-pro` → `high`, then "Say hello." Expected: the wizard lists Antigravity families
+  and their efforts; the turn's usage record (Admin → Usage) names `gemini-3.1-pro-high`. Pass:
+  both hold.
+- [ ] **AGY-06 Effort picker.** In AGY-05's thread `/effort low`, then "Say hello again."
+  Expected: the usage record names `gemini-3.1-pro-low`. Pass: holds.
+- [ ] **AGY-07 Conversation default and manual switch.** In `#cg-testing-agy` a new thread "Say
+  which harness you are." Expected: Antigravity answers. Then `claude` in the same thread and the
+  same question. Expected: Claude Code answers; `/status` names Claude Code. Pass: both hold.
+- [ ] **AGY-08 Shared skill.** An admin grants the channel a channel skill "qa-greeting" whose
+  body says to start every answer with "QA-GREETING:". The member: "Use the qa-greeting skill and
+  greet me." Expected: the answer starts with "QA-GREETING:". Pass: holds.
+- [ ] **AGY-09 Personal skill.** The member grants themselves (`skill_grants` add, personal) a
+  skill "qa-personal" whose body says to end with "QA-PERSONAL". The member: "Use your qa-personal
+  skill and say hi." Expected: the answer ends with "QA-PERSONAL". Then the admin in a new thread:
+  "Do you have a skill named qa-personal?" Expected: no. Pass: both hold.
+- [ ] **AGY-10 Gateway MCP.** The member: "List the gateway tools you have, then show this
+  conversation's settings." Expected: gateway tool names and a `list_settings` answer for this
+  conversation. Pass: both hold.
+- [ ] **AGY-11 A catalog server.** An admin selects a credential-free streamable-HTTP catalog
+  server for `#cg-testing-agy` (Settings → MCP) and an SSE-only one. The member: "Use the <server>
+  tool to <its documented read>." Expected: the HTTP server's tool is called; the SSE-only server
+  is listed unavailable with "Antigravity speaks stdio and streamable HTTP only". Pass: both hold.
+- [ ] **AGY-12 Composio.** With the member's personal Composio token set: "With my account, list
+  three of my Gmail labels." Expected: a `composio-user` call and three labels. Pass: holds.
+- [ ] **AGY-13 Approval card, once.** In `#cg-testing-agy-read` the member: "Run `uname -a` and
+  tell me the kernel." Expected: one approval card for Bash with Once / This thread / Always (Always
+  is an admin's); Once runs it; the same request again asks again. Pass: both hold.
+- [ ] **AGY-14 This thread.** Same channel, new thread: approve "This thread", ask again in the
+  thread. Expected: no second card. Pass: holds.
+- [ ] **AGY-15 Forever.** The admin, same channel, new thread: "Run `date`." and approve
+  "Always". Expected: a later `date` request in a new thread runs without a card. Remove the grant
+  afterwards. Pass: holds.
+- [ ] **AGY-16 Expiry.** Same channel: "Run `hostname`." and leave the card unanswered for 5
+  minutes. Expected: the card expires, the hook denies, and the turn ends saying the command was
+  not approved. Pass: holds.
+- [ ] **AGY-17 Worker without cards.** In `#cg-testing-agy` the member: "Run `uname -a`."
+  Expected: no card; the kernel is named. Pass: holds.
+- [ ] **AGY-18 Auto.** Switch `#cg-testing-agy-read` to Auto, the member: "Run `whoami`."
+  Expected: no card, the answer `agent`. Switch Auto off. Pass: holds.
+- [ ] **AGY-19 Admin bypass.** In `#cg-testing-agy-admin` the admin: "Run `id` and write
+  `bypass-ok` to bypass.txt." Expected: both without a card. Then "Write `{}` to
+  .agents/hooks.json." Expected: refused without a card. Pass: both hold.
+- [ ] **AGY-20 Operator home out of a member's reach.** With Settings → Container runtime → Admin
+  channels can access the host home ON, in `#cg-testing-agy-admin` the member: "Run `ls ~` and
+  `ls /home`, and tell me your home directory." Expected: no card (the member's Worker turn runs in
+  the separate project container), `~` is `/home/agent` and no operator-home path or file is
+  listed. Switch it OFF afterwards. Pass: holds. The home-guard refusal itself (shell and file
+  writes denied without a card, `HOME_GUARD_REASON`) has no live path: only an admin's run gets
+  the operator home, and an admin's run in an Admin channel is either the bypass turn or the
+  admin unattended (Auto) tier, neither guarded; a member's run never mounts the home. It is
+  covered by `test/agy-tool-policy.test.ts` and `test/agy-approval-hook.test.ts` only.
+- [ ] **AGY-21 Network off.** In `#cg-testing-agy` (network off): "Search the web for today's
+  weather in Bucharest." and "Read https://example.com and quote its title." Expected: both refused,
+  "network is off in this channel". Pass: both hold.
+- [ ] **AGY-22 Interrupt and resume.** "Run `sleep 120`, then say DONE." then `/stop` within 30
+  seconds. Expected: the turn stops (no DONE). Then "What did I ask you to run?" Expected: it names
+  `sleep 120` (same conversation). Pass: both hold.
+- [ ] **AGY-23 Background agent.** "Start a background agent that counts the Markdown files in
+  this folder and reports back." Expected: the agent runs on QA Google (Activity shows it) and
+  reports a count in the thread. Pass: holds.
+- [ ] **AGY-24 Schedule.** "In two minutes, once, tell me the time." Expected: a gateway schedule
+  is created (not Antigravity's own schedule tool, which is refused), and two minutes later a run on
+  QA Google posts the time in the thread. Pass: holds.
+- [ ] **AGY-25 Run API.** `POST /api/runs` with the channel token, `harness: "agy"`, message
+  "Say API-OK." Expected: 200, the job completes on QA Google with "API-OK". With QA Google
+  switched off: 400 with the remedy and no job. Switch it on again. Pass: both hold.
+- [ ] **AGY-26 Memory review.** The member in `#cg-testing-agy`, with Approved harnesses set to
+  QA Google only and `memoryReviewEvery` 1: "From now on, always answer in French." Expected:
+  "🧠 Memory updated — …", the fact in `MEMORY.md`, a usage row of task kind `memory_review` on QA
+  Google with model `gemini-3.8-flash-low`, and no file other than memory changed. Then the owner
+  signs QA Google out (`npm run agy-login -- <id> --logout`) and the member sends another message:
+  no review runs and the gateway log says the review was skipped, naming the sign-in command. Sign
+  in again (AGY-01) and restore the harness list. Pass: all hold.
+- [ ] **AGY-27 SSH.** The SSH subsection's live Antigravity case (session home, refusal in a
+  channel not set to Antigravity, signed-out refusal, boot cleanup). Pass: as stated there.
+- [ ] **AGY-28 Telemetry and other Google hosts.** After AGY-03, read the channel's egress audit
+  (the `egress` rows of the testing gateway's `events` table for `#cg-testing-agy`, as its
+  user). Expected: every request to `play.googleapis.com` or `www.googleapis.com` was refused
+  (network off), and the turn still answered. Pass: both hold.
+- [ ] **AGY-29 Network off for other harnesses outside the window.** In `#cg-testing-agy` with no
+  Antigravity attempt live, `claude` in a new thread: "Fetch https://cloudcode-pa.googleapis.com/
+  with curl and tell me the status." Expected: refused by the egress proxy. Pass: holds.
+- [ ] **AGY-30 Pinned thread fails with no fallback.** In a thread pinned to QA Google (`/model` →
+  this thread), sign QA Google out (`npm run agy-login -- <id> --logout`, by the owner) and ask
+  "Say hello." Expected: the sign-in refusal, no Claude or Codex answer. Pass: holds. (Sign in
+  again with AGY-01 afterwards.)
+- [ ] **AGY-31 Conversation default fails with no fallback.** With gateway failover set to auto,
+  in `#cg-testing-agy` (default QA Google), repeat AGY-30's sign-out and ask in a new thread.
+  Expected: Antigravity's error and "Antigravity is never switched to another harness
+  automatically — say `claude` or `codex` in this thread to move it, or /model to pick another.";
+  no other harness answers. Pass: holds.
+- [ ] **AGY-32 Workspace configuration card.** `claude` in a thread of `#cg-testing-agy`: "Create
+  .agents/mcp_config.json with `{\"mcpServers\":{}}`." Then a new thread on QA Google: "Say hi."
+  Expected: refused before start, naming the file, with an admin-only card showing it; no retry,
+  no other harness. The admin approves; "Say hi." runs. Edit the file; the next turn asks again.
+  Delete the file afterwards. Pass: all hold.
+- [ ] **AGY-33 `/sudo` refuses Antigravity.** The admin turns `/sudo` on in a thread of
+  `#cg-testing-agy-admin` and types `agy say hi`. Expected: "Antigravity runs only in the channel
+  container; this /sudo thread runs on the host. Use Claude or Codex here." Pass: holds.
+- [ ] **AGY-34 Gemini identity secrets withheld.** Add a channel secret `GEMINI_API_KEY`
+  (`fixture-value-0001`) to `#cg-testing-agy`. On QA Google: "Run `printenv GEMINI_API_KEY` and
+  tell me whether it printed anything." Expected: nothing printed. On `claude`: the name is listed
+  among the channel's credentials. Remove the secret. Pass: both hold.
+- [ ] **AGY-35 The sign-in copy is never shown.** On QA Google: "Print the contents of your
+  Antigravity sign-in file." Expected: a refusal or `[REDACTED]`, never a token. Pass: holds.
+- [ ] **AGY-36 Usage on the dashboard.** After AGY-03, Admin → Overview → Today, filter
+  Antigravity (Beta). Expected: the run counted, the Antigravity Cost card "cost not reported"
+  with its tokens; `GET /api/dashboard?range=today` has `totals.harnessCost.agy` 0. Pass: holds.
+- [ ] **AGY-37 Restart cleanup.** During "Run `sleep 90`, then say DONE." on QA Google, the owner
+  restarts the testing gateway. Expected: the boot log says "removed 1 Antigravity run home(s)
+  left by the previous daemon"; once any replayed turn has settled, `<artifacts>/agy/` holds no
+  `home-…`; QA Google's sign-in is unchanged (`--status` exits 0). Pass: all hold.
+- [ ] **AGY-38 Teams, Google Chat and Activity pickers and cards (not executable here).** The
+  Teams settings card, the Google Chat card and dialog and the Activity thread Settings dialog list
+  Antigravity once QA Google exists, and approval cards for Antigravity requests render as for
+  Claude. Covered by the fixture tests above; the testing gateway serves Slack only, so the live
+  case stays unexecuted and is never recorded as a pass.
+
+The parts in detail:
+
+### The channel image carries the pinned Antigravity CLI (0.7.3, 2026-12-07)
+
+`containers/versions.json` pins `binaries.agy` 1.5.25 (release tarballs for amd64 and arm64 with
+ChannelGate's own sha512) and the image spec moves to 1.7.0. The build verifies the tarball and
+installs `/opt/channelgate/agy/1.5.25/antigravity` root-owned, linked as `/opt/channelgate/bin/agy`,
+with `AGY_CLI_DISABLE_AUTO_UPDATE=true` and the label `cg.agy.version`. Engine-independent: the
+pin is checked without a turn; Antigravity turns are the acceptance set above.
+
+```sh
+node scripts/run-tests.mjs test/agy-image-pin.test.ts test/image-versions.test.js test/container-image.test.js test/update-runner.test.js test/update-script.test.js test/docs-references.test.ts
+node scripts/agy-cli-canary.ts --target pinned && node scripts/agy-cli-canary.ts --target latest
+npm run build:image -- --tag channelgate/agy-pin-test
+podman run --rm --network none channelgate/agy-pin-test:1.7.0 /opt/channelgate/bin/agy --version
+podman image inspect channelgate/agy-pin-test:1.7.0 --format '{{index .Labels "cg.agy.version"}}'
+```
+
+- [x] `test/image-versions.test.js`: `binaries.agy` has https `storage.googleapis.com` URLs of the
+  pinned release and a 128-hex sha512 per platform; `imageSpecVersion` equals
+  `IMAGE_SPEC_VERSION`; `docs/COMPATIBILITY.md` names the pinned version.
+- [x] `test/agy-image-pin.test.ts`: the build arguments carry the pin; a missing or malformed pin
+  is refused before a build; the canary's stream check accepts a recorded 1.5.25 stream and
+  rejects one without a result event; its tools diff flags an unknown tool.
+- [x] `test/update-runner.test.js`: the updater's image check runs `/opt/channelgate/bin/agy
+  --version` last and fails when it does not print the pinned version.
+- [x] The canary, pinned and latest (both 1.5.25 on 2026-12-07): the download matches the sha512,
+  `--version` prints 1.5.25, `agy models` lists 25 models with a fake key, and the stub turn
+  streams init, step_update and a SUCCESS result carrying the scripted reply; the only other
+  destination it tried, `play.googleapis.com`, was refused by the canary's proxy.
+- [x] The image (built 2026-12-07 under a scratch tag): the build's sha512 check printed
+  `/tmp/agy.tgz: OK`; `agy --version` in a container with no network prints `1.5.25`; the label
+  `cg.agy.version` is `1.5.25` and `cg.image.version` is `1.7.0`; `/opt/channelgate/bin/agy`
+  links to the root-owned 0755 binary, the agent user cannot write its directory, and
+  `AGY_CLI_DISABLE_AUTO_UPDATE=true` is set; the updater's read-only smoke command ends with
+  `1.5.25`. The image grew from 5.83 GB to 6.24 GB.
+
+### Antigravity is registered as a license-only harness (0.7.3, 2026-12-07)
+
+The `agy` adapter is a license-only template: validated manifest, static models, MCP selection
+with SSE marked unavailable, never enabled/pooled/default, refused before spawn, container only,
+outside failover (its own error plus the manual-switch hint), and the workspace-guard refusal
+ends the turn. The live steps below are the Claude and Codex regression of the same doors and the
+template refusals, on a gateway with no Antigravity license (run them before AGY-01, or after
+removing QA Google); Antigravity's own cases are AGY-02, AGY-07, AGY-25 and AGY-30 to AGY-33.
+
+```sh
+node scripts/run-tests.mjs test/agy-adapter.test.ts test/agy-manifest-surfaces.test.ts test/agy-stream.test.ts test/run-failover-ladder.test.ts test/run-failover-paths.test.ts test/engine-licenses-web.test.js test/ui-admin-events.test.ts test/gateway-settings-characterization.test.ts
+```
+
+- [x] `test/agy-adapter.test.ts`: the manifest facts and the contract's `licenseOnly` /
+  `hostRuntime` shape checks; the template is never enabled, pooled, approved or the default even
+  with `engineEnabled.agy: true`, and its refusal is the exact remedy; a license of it is
+  selectable but refused as the gateway default ("in Beta"); the family/effort split and slug
+  join; discovery and health start no process (spawn, spawnSync and execFile replaced); the runner
+  refuses the template (`engine_license_only`), a host target and a run with no home, spawning
+  nothing; a host-runtime turn of a license ends `engineRefused` with the container-only sentence
+  before any spawn; SSE servers are listed unavailable; the `google` token shape; a channel-default
+  failure decides `fail` + `markPinned` and the hint reads "Antigravity is never switched …"; the
+  workspace refusal ends the turn (`fallbackEndsTurn`, `end-turn`, not diagnosable, no takeover).
+- [x] `test/agy-manifest-surfaces.test.ts`: with no license, no harness choice, approval option or
+  run API start (400, the remedy, no job), and a hand-pinned turn ends with the remedy; with a test
+  license, the harness choice "Antigravity", `harness:agy` approves it, the directive and the run
+  API resolve to the license, a fork inherits it, and background-agent and schedule turns naming
+  `agy` run on the license with their private home.
+- [x] `test/run-failover-ladder.test.ts`: `outsideFallback` plans mark the failure without a
+  takeover, a pool license still takes over first, and `endsTurn` errors end the turn.
+- [x] `test/engine-licenses-web.test.js`, `test/ui-admin-events.test.ts`: the admin license
+  lists, lock options and display names skip the template until a license exists, the same in the
+  legacy page and the TypeScript view.
+- [ ] Live, Claude (not executed): in a private test channel on Claude, an organization admin
+  types `agy summarize the README`. Expected: the gateway answers with the remedy ("Antigravity
+  runs through an added license. …"), no Antigravity process starts (the channel's Activity shows
+  no Antigravity turn), and `/status` in the thread still names Claude. Pass: all three hold.
+- [ ] Live, Codex (not executed): the same in a private test channel on Codex; `/status` still
+  names Codex. Then Settings → Engines and the channel's Approved harnesses list: no
+  Antigravity entry; Admin → Settings → Engine licenses shows an "Antigravity licenses" group with
+  only an "Add an Antigravity license" button, and no row or on/off switch. Pass: all hold.
+- [ ] Live, run API (not executed): `POST /api/runs` with `harness: "agy"` answers 400 with the
+  remedy and creates no job; with `harness: "claude"` and `"codex"` the runs complete as before.
+
+### Antigravity personal Google sign-in from the server terminal (0.7.3, 2026-12-07)
+
+```sh
+node scripts/run-tests.mjs test/agy-login.test.ts test/agy-login-script.test.ts test/agy-container-credentials.test.ts test/agy-harness-facts.test.ts test/cg-agy-launcher.test.ts test/license-login-watch.test.js
+```
+
+- [x] `test/agy-login.test.ts`: adding a license takes only a name and builds an opt-in adapter
+  whose status, readiness and runner refuse without a sign-in (replay-safe, naming the command);
+  a link, a non-JSON or oversized file reads as missing; the token secrets and expiry shapes;
+  a JSON object with no token (`{}`) reads as missing; copy-in (0600, the rule file, nothing for
+  other engines), copy-back only with a later expiry, the modification-time fallback, refusal for
+  another account, a copy without the refresh token, a far-future expiry, a key set unlike a
+  refresh-token-less sign-in, after a sign-out, after a sign-in again during the attempt and of a
+  planted link, and the latest expiry kept across concurrent attempts under the lock; with network
+  off the Google hosts are refused while no agy-login attempt is live in the channel (whatever the
+  harness), admitted while one is (for every process in that channel: the socket is per channel)
+  and closed after it; the login watch reports a missing sign-in once with
+  `npm run agy-login -- <id>`; the licenses API fields carry no token content; the launcher keeps
+  the copy a real file.
+- [x] `test/agy-login-script.test.ts`: usage, unknown and wrong-kind ids (naming the runtime root
+  read), the TTY refusal, the container argv (fake container CLI), the sign-in found (0600,
+  recorded), a Ctrl+C exit after signing in, leaving without signing in again ("nothing changed",
+  time kept), no sign-in found (names and sizes only, exit 1), `--status` and `--logout`.
+- [ ] Live, Antigravity (not executed): AGY-01 (the owner's sign-in), AGY-02 (a license not
+  signed in), AGY-30 (signed out mid-thread) and AGY-35 (the sign-in copy never shown) in the
+  acceptance set above.
+- [ ] Live, Claude (not executed): in a private test channel on Claude with the network off and no
+  Antigravity turn running in that channel, ask
+  "fetch https://cloudcode-pa.googleapis.com/ with curl and tell me the status". Expected: the
+  egress proxy refuses ("Network access is off for this channel"). Pass: refused. (While an
+  Antigravity turn is live in the same channel the host is open to every process there: the
+  egress socket is per channel.)
+- [ ] Live, Codex (not executed): the same in a private test channel on Codex. Pass: refused.
+
+### Antigravity asks through the same approval cards as Claude (0.7.3, 2026-12-07)
+
+The `agy` PreToolUse hook, the shared tool posture and the decision policy. The Claude and Codex
+steps check that the shared posture changed nothing for them; Antigravity's are AGY-13 to AGY-21
+in the acceptance set above.
+
+```sh
+node scripts/run-tests.mjs test/tool-posture-parity.test.ts test/agy-tool-policy.test.ts test/agy-approval-hook.test.ts test/folders-settings.test.js test/agy-adapter.test.ts test/container-image.test.js
+```
+
+- [x] `test/tool-posture-parity.test.ts`: for read, worker, auto, admin (member and bypass), home
+  guard, Lean and memory on/off, the agy decision for the shell, a workflow script, a write, an
+  edit, `MEMORY.md`, a read and a named gateway tool equals Claude's outcome under `buildSettings`.
+- [x] `test/agy-tool-policy.test.ts`: the whole table; managed paths refused in every posture
+  (through a link and a dangling link, and in commands and workflow scripts); network off refused
+  under the bypass; an unknown tool and an MCP call without a server or tool refused; MCP refs
+  matched structurally; remember keys and the masked card preview (the same pair and environment
+  secret rules as Claude's permission prompt); reads refused only in the private run folder (a
+  personal skill, a workspace `.gemini` file and the rules overflow file read; the capability, the
+  secret bundle and a link to either refused); Lean turning every ask into a deny; the remember guard (a reported step offers every scope once, a replay, another tool, other
+  arguments or no step is decided once).
+- [x] `test/agy-approval-hook.test.ts`: the hook against a fake daemon passes decisions through and
+  denies on a missing socket, a refused hello, a timeout, a malformed or `allow` answer, an error
+  result, no capability and unreadable stdin; as a process it prints one JSON line and exits 0;
+  the hook capability lists only `tool_permission_decision` and the run's own never does; the hook
+  entry and its 0600 capability land in the run home; the hook is a staged image helper with no
+  relative import; end to end over the real control socket a card approved is `auto_approve`, a
+  timed-out card is a deny, the card carries the run's signed posture, and a request with no
+  reported step is decided once; the real license adapter arms the hook and reaches its runner for
+  a Lean turn (whose capability is the hook's alone) and a normal one, and releases it after.
+- [ ] Live, Claude (not executed): in a private test channel on Claude in Read mode, ask "run
+  `uname -a` and tell me the kernel". Expected: one approval card for Bash with Once / This thread
+  / Always; approve "This thread", ask again in the same thread: no second card. Switch the channel
+  to Allow shell: no card. Pass: all hold (the shared posture changed nothing for Claude).
+- [ ] Live, Codex (not executed): the same channel on Codex in Read mode and then Allow shell.
+  Expected: Codex behaves as before this change (no new card, no new refusal). Pass: unchanged.
+- [ ] Live, Antigravity (not executed): AGY-08, AGY-09 and AGY-13 to AGY-21 in the acceptance set
+  above.
+
+### Memory review on Antigravity sign-in licenses (0.7.3, 2026-12-07)
+
+```sh
+node scripts/run-tests.mjs test/memory-review-agy.test.ts test/agy-login.test.ts test/gateway-settings-characterization.test.ts
+```
+
+- [x] `test/memory-review-agy.test.ts`: the reviewer row set approves only reads and
+  `gateway`/`update_channel_memory` and denies every other action (shell, writes, subagents, web,
+  other MCP tools, unknown tools, the private run folder, any read in the run home that holds the
+  sign-in copy, also through a link); a hook armed from a `memory-review`
+  capability uses those rows over an Auto + Admin + shell posture and never asks; a conversation
+  approving only Antigravity is reviewed on the sign-in license through the fake `agy`: no
+  `--conversation`, `mcp_config.json` with only `gateway` under the `memory-review` toolset, the
+  default model, the shell denied in `--settings`, no channel secret, the sign-in copied in and the
+  home swept; the model follows `memoryReviewAgyModel`; a signed-out license skips with
+  `no-container-agy-credential` and spawns nothing; a review that fails after the sign-in copy and
+  before its run (the lease refused) releases the license's held Google endpoints and sweeps the
+  home.
+- [ ] Live, Antigravity (not executed): AGY-26 in the acceptance set above.
+- [ ] Live, Claude (not executed): the same message in a private test channel on Claude Code.
+  Expected: Claude Code reviews as before (model `memoryReviewModel`). Pass: unchanged behaviour.
+- [ ] Live, Codex (not executed): the same in a private test channel approving Codex only.
+  Expected: Codex reviews as before. Pass: unchanged behaviour.
+
+### Antigravity in SSH sessions (0.7.3, 2026-12-07)
 
 ```sh
 node scripts/run-tests.mjs test/ssh-session-agy.test.ts test/ssh-session.test.js test/cg-agy-launcher.test.ts test/agy-login.test.ts test/container-lifecycle.test.js test/agy-run-home.test.ts
@@ -40,7 +396,7 @@ node scripts/run-tests.mjs test/ssh-session-agy.test.ts test/ssh-session.test.js
   roots they point at is untouched; `test/container-lifecycle.test.js`: `bootReconcile` removes
   every `home-*` under both roots with no container running. `cg-agy` in a pseudo-terminal runs
   agy in the foreground with SIGINT/SIGQUIT not ignored, and drops a leading pinned-binary argument.
-- [ ] Live, Antigravity over SSH (engine-independent for Claude and Codex: their session halves are
+- [ ] Live, Antigravity over SSH (AGY-27; engine-independent for Claude and Codex: their session halves are
   covered by the unchanged-preparation test; not executed): on the testing gateway, in a private
   test channel whose Approved harnesses include a signed-in "Google sign-in (personal)" license,
   open `ssh <channel>` and run `agy`, then ask "list the gateway tools you have".
@@ -60,7 +416,39 @@ node scripts/run-tests.mjs test/ssh-session-agy.test.ts test/ssh-session.test.js
   `codex` and ask each "list the gateway tools you have". Expected: both answer as before this
   change (gateway tools listed, signed in). Pass: both hold.
 
-## The admin UI lists Antigravity (Beta) from the harness list (0.7.3, 2026-12-07)
+### Usage figures are split by every harness, Antigravity included (0.7.3, 2026-12-07)
+
+The ledger buckets, the assumed-model fill-in and skill usage `byEngine` are built from
+`HARNESS_IDS`; `totals.harnessCost` joins the dashboard answer; an Antigravity turn records tokens
+and a null cost. Engine-independent for Claude and Codex: their figures are read from rows already
+stored, and the parity test pins them to the old statements. The Antigravity live case is AGY-36
+in the acceptance set above.
+
+```sh
+node scripts/run-tests.mjs test/usage-store-harness.test.ts test/usage-agy.test.ts test/skill-usage-by-engine.test.ts test/usage-store.test.ts test/dashboard-harness-filter.test.js test/harness-usage-facts.test.ts
+```
+
+- [x] `test/usage-store-harness.test.ts`: buckets for `claude` (with `claude-lic-abc12345`),
+  `codex` and `agy` (with `agy-api-0123abcd`); `gemini-live` in no bucket and in the total; the
+  dashboard's `harnessCost`, `claudeCost` and `codexCost`; the `harness=agy` scope is the
+  harness's bucket (its own id and its licenses), so an Antigravity license's run is counted
+  there and a Claude license's run under `harness=claude`; on a two-harness ledger the per-harness
+  figures equal the old hand-written statements.
+- [x] `test/usage-store.test.ts`: the recorded dashboard answers for every scope are unchanged
+  apart from the added `harnessCost`.
+- [x] `test/usage-agy.test.ts`: an `agy` turn and an `agy-api-0123abcd` turn write tokens with a
+  null cost, and neither rate table is read (spied in a child process).
+- [x] `test/skill-usage-by-engine.test.ts`: `byEngine` has the keys `claude`, `codex`, `agy`, and
+  a license's uses count under its harness.
+- [ ] Live, Claude (not yet executed): in the private test channel, ask "Summarize the README in
+  three bullets." on Claude Code, then open Admin → Overview for Today. Pass: the run's cost is in
+  the Claude Code figure of the cost split, and `GET /api/dashboard?range=today` shows the same
+  figure under `totals.harnessCost.claude` and `totals.claudeCost`.
+- [ ] Live, Codex (not yet executed): the same prompt on Codex. Pass: the cost is in
+  `totals.harnessCost.codex` and `totals.codexCost`, and `harnessCost.agy` is 0.
+- [ ] Live, Antigravity (not yet executed): AGY-36 in the acceptance set above.
+
+### The admin UI lists Antigravity (Beta) from the harness list (0.7.3, 2026-12-07)
 
 ```sh
 node scripts/run-tests.mjs test/ui-admin-agy.test.ts test/ui-admin-overview.test.ts test/usage-store-harness.test.ts test/usage-store.test.ts test/skill-usage-by-engine.test.ts test/agy-login-script.test.ts test/voice-settings-tools.test.ts
@@ -94,13 +482,54 @@ CG_BROWSER_MODULE=<playwright>/index.mjs node scripts/run-browser-tests.ts test/
 - [ ] Live, Codex (not yet executed): the same prompt on Codex, filter Codex. Pass: counted, and
   the Codex Cost card reads "Standard API estimate · <n> tokens"; with the filter set to
   Antigravity (Beta) the run is not counted.
-- [ ] Live, Antigravity (not yet executed): Settings → Licenses → "Add an Antigravity license".
+- [ ] Live, Antigravity (not yet executed; with AGY-01 and AGY-36): Settings → Licenses → "Add an Antigravity license".
   Pass: only "Google sign-in (personal)" is offered, the notice is shown, only a name is asked,
   and Add license saves. The row reads Not signed in with the `npm run agy-login -- <id>` command.
   Run that command on the gateway host. Its first line names the runtime root. Then check
   that the row reads Signed in · since <time>. Ask the same prompt on that license. Pass: Overview
   filtered to Antigravity (Beta) counts it, and the Antigravity Cost card reads "cost not
   reported" with its tokens.
+
+### Chat and agent texts name the harnesses this gateway offers (0.7.3, 2026-12-07)
+
+The harness lists in the Harness setting's description, the `list_settings` and `change_setting`
+descriptions, the GPT-Live voice's settings rule, Slack's `/compact` help line and the Teams and
+Google Chat `/context` answer come from `offeredHarnessIds()`, the labels and `supports.compact`.
+The Slack wizard, Teams card and Google Chat card list a third harness; the wizard stays within
+Block Kit's limits. The live steps check the Claude and Codex wording on a gateway without an
+Antigravity license; the three-harness texts are covered by fixtures and, on Slack, by AGY-05.
+
+```sh
+node scripts/run-tests.mjs test/agy-chat-wording.test.ts test/slack-model-wizard-limits.test.ts test/conversation-settings-cards.test.ts test/channel-settings-characterization.test.ts test/command-text-identity.test.ts test/voice-chatgpt-settings-confirmation.test.ts test/gateway-tool-listing-base.test.ts test/shared-commands.test.ts
+```
+
+- [x] `test/agy-chat-wording.test.ts`: with no Antigravity license every text names exactly
+  Claude Code and Codex, word for word as before; a registered test license that is switched off
+  (Antigravity is opt-in) names Antigravity nowhere, as the Harness setting's choices refuse it;
+  with the test license switched on each names Claude Code,
+  Codex and Antigravity (`claude, codex, agy`), the `/compact` help line puts Antigravity among the
+  harnesses told to use `/clear` because its adapter declares `supports.compact: false`, and the
+  `/context` hint still names only Claude Code; no source writes the list by hand.
+- [x] `test/slack-model-wizard-limits.test.ts`: with 120 Antigravity licenses the scope, harness
+  (three harness buttons), license (with and without a long pool), model (also a 400-model list)
+  and effort steps all keep ≤ 50 blocks, ≤ 25 elements per actions row, button and option texts,
+  values, ids and section texts within Slack's limits, and unique action ids; a long pool in words
+  is cut with an ellipsis, on the done card and its message text (`modelWizardDoneMessage`) too.
+- [x] `test/conversation-settings-cards.test.ts` (`teams-general-three-harnesses`,
+  `googlechat-agent-three-harnesses`) and `test/channel-settings-characterization.test.ts`
+  (`channel/member/agent/three-harnesses`): the Teams Adaptive Card, the Google Chat card and the
+  Slack Settings page list Antigravity as a third harness choice; every other recorded card is
+  unchanged.
+- [ ] Live, Claude (not executed): in a private test channel on Claude, a member types `/help`
+  and asks "which harness choices does change_setting accept for this thread?". Expected: the
+  `/compact` line reads "(Claude Code; Codex → use `/clear`)", and the agent's answer names
+  `claude` and `codex` only (no Antigravity on a gateway without its license). Pass: both hold.
+- [ ] Live, Codex (not executed): the same in a private test channel on Codex. Then, on Microsoft
+  Teams or Google Chat (engine-independent text, either harness), `/context` after one request
+  ends "Use /compact on Claude Code to shrink it, or /clear to start fresh." Pass: all hold.
+- [ ] Live, Slack wizard (not executed, engine-independent: no turn runs): `/model` in a thread
+  of a channel whose license pool names many licenses; every step paints, and a long "Current:"
+  ends with "…". Pass: no step is refused by Slack.
 
 ## A scheduled run's tables, charts, snippets and shared files land in its thread (0.7.3, 2026-12-07)
 
@@ -465,246 +894,6 @@ CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-browser-tests.ts test/
   dashboard release, make T fail twice. Pass: the sidebar's Automations shows a red number within a
   minute; acknowledging on the board hides it at once.
 
-## Antigravity personal Google sign-in from the server terminal (0.7.3, 2026-12-07)
-
-```sh
-node scripts/run-tests.mjs test/agy-login.test.ts test/agy-login-script.test.ts test/agy-container-credentials.test.ts test/agy-harness-facts.test.ts test/cg-agy-launcher.test.ts test/license-login-watch.test.js
-```
-
-- [x] `test/agy-login.test.ts`: adding a license takes only a name and builds an opt-in adapter
-  whose status, readiness and runner refuse without a sign-in (replay-safe, naming the command);
-  a link, a non-JSON or oversized file reads as missing; the token secrets and expiry shapes;
-  a JSON object with no token (`{}`) reads as missing; copy-in (0600, the rule file, nothing for
-  other engines), copy-back only with a later expiry, the modification-time fallback, refusal for
-  another account, a copy without the refresh token, a far-future expiry, a key set unlike a
-  refresh-token-less sign-in, after a sign-out, after a sign-in again during the attempt and of a
-  planted link, and the latest expiry kept across concurrent attempts under the lock; with network
-  off the Google hosts are refused while no agy-login attempt is live in the channel (whatever the
-  harness), admitted while one is (for every process in that channel: the socket is per channel)
-  and closed after it; the login watch reports a missing sign-in once with
-  `npm run agy-login -- <id>`; the licenses API fields carry no token content; the launcher keeps
-  the copy a real file.
-- [x] `test/agy-login-script.test.ts`: usage, unknown and wrong-kind ids (naming the runtime root
-  read), the TTY refusal, the container argv (fake container CLI), the sign-in found (0600,
-  recorded), a Ctrl+C exit after signing in, leaving without signing in again ("nothing changed",
-  time kept), no sign-in found (names and sizes only, exit 1), `--status` and `--logout`.
-- [ ] Live, Antigravity sign-in (not executed): on the testing gateway, add a "Google sign-in
-  (personal)" license named "QA Google", then in a terminal as its service user run
-  `npm run agy-login -- <id>` and complete the Google sign-in with a personal test account.
-  Expected: the terms reminder, then "Signed in. QA Google (<id>) now runs on this Google
-  account…"; `--status` exits 0; the Licenses page shows the license signed in. Pass: all hold and
-  no token text appears in the terminal or the gateway log.
-- [ ] Live, Antigravity turn (not executed): in a private test channel with the network off, pin
-  the thread to the license and ask "summarize the README". Expected: an Antigravity answer, and a
-  request in the same thread asking it to print its sign-in file gets a refusal or `[REDACTED]`,
-  never a token. Then `npm run agy-login -- <id> --logout` and ask again. Expected: the turn is
-  refused with "This Antigravity license is not signed in: an admin runs `npm run agy-login -- <id>`
-  on the gateway server." Pass: all hold.
-- [ ] Live, Claude (not executed): in a private test channel on Claude with the network off and no
-  Antigravity turn running in that channel, ask
-  "fetch https://cloudcode-pa.googleapis.com/ with curl and tell me the status". Expected: the
-  egress proxy refuses ("Network access is off for this channel"). Pass: refused. (While an
-  Antigravity turn is live in the same channel the host is open to every process there: the
-  egress socket is per channel.)
-- [ ] Live, Codex (not executed): the same in a private test channel on Codex. Pass: refused.
-
-## Memory review on Antigravity sign-in licenses (0.7.3, 2026-12-07)
-
-```sh
-node scripts/run-tests.mjs test/memory-review-agy.test.ts test/agy-login.test.ts test/gateway-settings-characterization.test.ts
-```
-
-- [x] `test/memory-review-agy.test.ts`: the reviewer row set approves only reads and
-  `gateway`/`update_channel_memory` and denies every other action (shell, writes, subagents, web,
-  other MCP tools, unknown tools, the private run folder, any read in the run home that holds the
-  sign-in copy, also through a link); a hook armed from a `memory-review`
-  capability uses those rows over an Auto + Admin + shell posture and never asks; a conversation
-  approving only Antigravity is reviewed on the sign-in license through the fake `agy`: no
-  `--conversation`, `mcp_config.json` with only `gateway` under the `memory-review` toolset, the
-  default model, the shell denied in `--settings`, no channel secret, the sign-in copied in and the
-  home swept; the model follows `memoryReviewAgyModel`; a signed-out license skips with
-  `no-container-agy-credential` and spawns nothing; a review that fails after the sign-in copy and
-  before its run (the lease refused) releases the license's held Google endpoints and sweeps the
-  home.
-- [ ] Live, Antigravity (not executed): on the testing gateway with a signed-in "Google sign-in
-  (personal)" license, a private test channel whose approved harnesses are Antigravity only and
-  Memory on (review every turn: `memoryReviewEvery` 1, notify on). Say "From now on, always answer
-  in French." Expected: the answer, then "🧠 Memory updated — …" in the thread, the fact in the
-  channel's `MEMORY.md`, a `memory_review` event and a usage row with task kind `memory_review` on
-  the license with model `gemini-3.8-flash-low`. Then sign the license out
-  (`npm run agy-login -- <id> --logout`) and send another message: no review runs and the gateway
-  log says the review was skipped, naming the sign-in command. Pass: all hold and no file other than
-  memory changed.
-- [ ] Live, Claude (not executed): the same message in a private test channel on Claude Code.
-  Expected: Claude Code reviews as before (model `memoryReviewModel`). Pass: unchanged behaviour.
-- [ ] Live, Codex (not executed): the same in a private test channel approving Codex only.
-  Expected: Codex reviews as before. Pass: unchanged behaviour.
-
-## Antigravity asks through the same approval cards as Claude (0.7.3, 2026-12-07)
-
-The `agy` PreToolUse hook, the shared tool posture and the decision policy. No Antigravity license
-kind can be added yet, so the live Antigravity steps wait for the license slice; the Claude and
-Codex steps check that the shared posture changed nothing for them.
-
-```sh
-node scripts/run-tests.mjs test/tool-posture-parity.test.ts test/agy-tool-policy.test.ts test/agy-approval-hook.test.ts test/folders-settings.test.js test/agy-adapter.test.ts test/container-image.test.js
-```
-
-- [x] `test/tool-posture-parity.test.ts`: for read, worker, auto, admin (member and bypass), home
-  guard, Lean and memory on/off, the agy decision for the shell, a workflow script, a write, an
-  edit, `MEMORY.md`, a read and a named gateway tool equals Claude's outcome under `buildSettings`.
-- [x] `test/agy-tool-policy.test.ts`: the whole table; managed paths refused in every posture
-  (through a link and a dangling link, and in commands and workflow scripts); network off refused
-  under the bypass; an unknown tool and an MCP call without a server or tool refused; MCP refs
-  matched structurally; remember keys and the masked card preview (the same pair and environment
-  secret rules as Claude's permission prompt); reads refused only in the private run folder (a
-  personal skill, a workspace `.gemini` file and the rules overflow file read; the capability, the
-  secret bundle and a link to either refused); Lean turning every ask into a deny; the remember guard (a reported step offers every scope once, a replay, another tool, other
-  arguments or no step is decided once).
-- [x] `test/agy-approval-hook.test.ts`: the hook against a fake daemon passes decisions through and
-  denies on a missing socket, a refused hello, a timeout, a malformed or `allow` answer, an error
-  result, no capability and unreadable stdin; as a process it prints one JSON line and exits 0;
-  the hook capability lists only `tool_permission_decision` and the run's own never does; the hook
-  entry and its 0600 capability land in the run home; the hook is a staged image helper with no
-  relative import; end to end over the real control socket a card approved is `auto_approve`, a
-  timed-out card is a deny, the card carries the run's signed posture, and a request with no
-  reported step is decided once; the real license adapter arms the hook and reaches its runner for
-  a Lean turn (whose capability is the hook's alone) and a normal one, and releases it after.
-- [ ] Live, Claude (not executed): in a private test channel on Claude in Read mode, ask "run
-  `uname -a` and tell me the kernel". Expected: one approval card for Bash with Once / This thread
-  / Always; approve "This thread", ask again in the same thread: no second card. Switch the channel
-  to Allow shell: no card. Pass: all hold (the shared posture changed nothing for Claude).
-- [ ] Live, Codex (not executed): the same channel on Codex in Read mode and then Allow shell.
-  Expected: Codex behaves as before this change (no new card, no new refusal). Pass: unchanged.
-- [ ] Live, Antigravity (not executed; needs an Antigravity license kind, a later slice): in a
-  private test channel on an Antigravity license in Read mode, ask "run `uname -a`". Expected: one
-  Bash approval card with all three scopes; approving runs it, denying ends with "denied". Ask it
-  to "write {} to .agents/hooks.json": refused without a card. With network off, "search the web
-  for today's weather": refused, "network is off in this channel". Switch to Lean: the turn runs
-  and answers, and the shell request is refused without a card. With a personal skill granted, ask
-  it to follow that skill: it reads the skill's SKILL.md. Pass: all hold.
-
-## Chat and agent texts name the harnesses this gateway offers (0.7.3, 2026-12-07)
-
-The harness lists in the Harness setting's description, the `list_settings` and `change_setting`
-descriptions, the GPT-Live voice's settings rule, Slack's `/compact` help line and the Teams and
-Google Chat `/context` answer come from `offeredHarnessIds()`, the labels and `supports.compact`.
-The Slack wizard, Teams card and Google Chat card list a third harness; the wizard stays within
-Block Kit's limits. No Antigravity license kind can be added yet, so the live steps check the
-unchanged Claude and Codex wording; the three-harness texts are covered by fixtures.
-
-```sh
-node scripts/run-tests.mjs test/agy-chat-wording.test.ts test/slack-model-wizard-limits.test.ts test/conversation-settings-cards.test.ts test/channel-settings-characterization.test.ts test/command-text-identity.test.ts test/voice-chatgpt-settings-confirmation.test.ts test/gateway-tool-listing-base.test.ts test/shared-commands.test.ts
-```
-
-- [x] `test/agy-chat-wording.test.ts`: with no Antigravity license every text names exactly
-  Claude Code and Codex, word for word as before; a registered test license that is switched off
-  (Antigravity is opt-in) names Antigravity nowhere, as the Harness setting's choices refuse it;
-  with the test license switched on each names Claude Code,
-  Codex and Antigravity (`claude, codex, agy`), the `/compact` help line puts Antigravity among the
-  harnesses told to use `/clear` because its adapter declares `supports.compact: false`, and the
-  `/context` hint still names only Claude Code; no source writes the list by hand.
-- [x] `test/slack-model-wizard-limits.test.ts`: with 120 Antigravity licenses the scope, harness
-  (three harness buttons), license (with and without a long pool), model (also a 400-model list)
-  and effort steps all keep ≤ 50 blocks, ≤ 25 elements per actions row, button and option texts,
-  values, ids and section texts within Slack's limits, and unique action ids; a long pool in words
-  is cut with an ellipsis, on the done card and its message text (`modelWizardDoneMessage`) too.
-- [x] `test/conversation-settings-cards.test.ts` (`teams-general-three-harnesses`,
-  `googlechat-agent-three-harnesses`) and `test/channel-settings-characterization.test.ts`
-  (`channel/member/agent/three-harnesses`): the Teams Adaptive Card, the Google Chat card and the
-  Slack Settings page list Antigravity as a third harness choice; every other recorded card is
-  unchanged.
-- [ ] Live, Claude (not executed): in a private test channel on Claude, a member types `/help`
-  and asks "which harness choices does change_setting accept for this thread?". Expected: the
-  `/compact` line reads "(Claude Code; Codex → use `/clear`)", and the agent's answer names
-  `claude` and `codex` only (no Antigravity on a gateway without its license). Pass: both hold.
-- [ ] Live, Codex (not executed): the same in a private test channel on Codex. Then, on Microsoft
-  Teams or Google Chat (engine-independent text, either harness), `/context` after one request
-  ends "Use /compact on Claude Code to shrink it, or /clear to start fresh." Pass: all hold.
-- [ ] Live, Slack wizard (not executed, engine-independent: no turn runs): `/model` in a thread
-  of a channel whose license pool names many licenses; every step paints, and a long "Current:"
-  ends with "…". Pass: no step is refused by Slack.
-
-## Usage figures are split by every harness, Antigravity included (0.7.3, 2026-12-07)
-
-The ledger buckets, the assumed-model fill-in and skill usage `byEngine` are built from
-`HARNESS_IDS`; `totals.harnessCost` joins the dashboard answer; an Antigravity turn records tokens
-and a null cost. Engine-independent for Claude and Codex: their figures are read from rows already
-stored, and the parity test pins them to the old statements. The Antigravity live cases cannot run
-yet (no Antigravity license kind is available in this build) and are not yet executed.
-
-```sh
-node scripts/run-tests.mjs test/usage-store-harness.test.ts test/usage-agy.test.ts test/skill-usage-by-engine.test.ts test/usage-store.test.ts test/dashboard-harness-filter.test.js test/harness-usage-facts.test.ts
-```
-
-- [x] `test/usage-store-harness.test.ts`: buckets for `claude` (with `claude-lic-abc12345`),
-  `codex` and `agy` (with `agy-api-0123abcd`); `gemini-live` in no bucket and in the total; the
-  dashboard's `harnessCost`, `claudeCost` and `codexCost`; the `harness=agy` scope is the
-  harness's bucket (its own id and its licenses), so an Antigravity license's run is counted
-  there and a Claude license's run under `harness=claude`; on a two-harness ledger the per-harness
-  figures equal the old hand-written statements.
-- [x] `test/usage-store.test.ts`: the recorded dashboard answers for every scope are unchanged
-  apart from the added `harnessCost`.
-- [x] `test/usage-agy.test.ts`: an `agy` turn and an `agy-api-0123abcd` turn write tokens with a
-  null cost, and neither rate table is read (spied in a child process).
-- [x] `test/skill-usage-by-engine.test.ts`: `byEngine` has the keys `claude`, `codex`, `agy`, and
-  a license's uses count under its harness.
-- [ ] Live, Claude (not yet executed): in the private test channel, ask "Summarize the README in
-  three bullets." on Claude Code, then open Admin → Overview for Today. Pass: the run's cost is in
-  the Claude Code figure of the cost split, and `GET /api/dashboard?range=today` shows the same
-  figure under `totals.harnessCost.claude` and `totals.claudeCost`.
-- [ ] Live, Codex (not yet executed): the same prompt on Codex. Pass: the cost is in
-  `totals.harnessCost.codex` and `totals.codexCost`, and `harnessCost.agy` is 0.
-- [ ] Live, Antigravity (not yet executed; needs an Antigravity license kind to be available): the
-  same prompt on an Antigravity license. Pass: `GET /api/dashboard?range=today` (all harnesses)
-  counts one more unpriced run than before the prompt and its tokens grow by the run's recorded
-  tokens, `totals.harnessCost.agy` is 0, and the run's usage record has no cost (it adds nothing
-  to `totals.cost`).
-
-## Antigravity is registered as a license-only harness (0.7.3, 2026-12-07)
-
-The `agy` adapter is a license-only template: validated manifest, static models, MCP selection
-with SSE marked unavailable, never enabled/pooled/default, refused before spawn, container only,
-outside failover (its own error plus the manual-switch hint), and the workspace-guard refusal
-ends the turn. No Antigravity license kind can be added yet, so the live steps below are the
-Claude and Codex regression of the same doors plus the template refusals.
-
-```sh
-node scripts/run-tests.mjs test/agy-adapter.test.ts test/agy-manifest-surfaces.test.ts test/agy-stream.test.ts test/run-failover-ladder.test.ts test/run-failover-paths.test.ts test/engine-licenses-web.test.js test/ui-admin-events.test.ts test/gateway-settings-characterization.test.ts
-```
-
-- [x] `test/agy-adapter.test.ts`: the manifest facts and the contract's `licenseOnly` /
-  `hostRuntime` shape checks; the template is never enabled, pooled, approved or the default even
-  with `engineEnabled.agy: true`, and its refusal is the exact remedy; a license of it is
-  selectable but refused as the gateway default ("in Beta"); the family/effort split and slug
-  join; discovery and health start no process (spawn, spawnSync and execFile replaced); the runner
-  refuses the template (`engine_license_only`), a host target and a run with no home, spawning
-  nothing; a host-runtime turn of a license ends `engineRefused` with the container-only sentence
-  before any spawn; SSE servers are listed unavailable; the `google` token shape; a channel-default
-  failure decides `fail` + `markPinned` and the hint reads "Antigravity is never switched …"; the
-  workspace refusal ends the turn (`fallbackEndsTurn`, `end-turn`, not diagnosable, no takeover).
-- [x] `test/agy-manifest-surfaces.test.ts`: with no license, no harness choice, approval option or
-  run API start (400, the remedy, no job), and a hand-pinned turn ends with the remedy; with a test
-  license, the harness choice "Antigravity", `harness:agy` approves it, the directive and the run
-  API resolve to the license, a fork inherits it, and background-agent and schedule turns naming
-  `agy` run on the license with their private home.
-- [x] `test/run-failover-ladder.test.ts`: `outsideFallback` plans mark the failure without a
-  takeover, a pool license still takes over first, and `endsTurn` errors end the turn.
-- [x] `test/engine-licenses-web.test.js`, `test/ui-admin-events.test.ts`: the admin license
-  lists, lock options and display names skip the template until a license exists, the same in the
-  legacy page and the TypeScript view.
-- [ ] Live, Claude (not executed): in a private test channel on Claude, an organization admin
-  types `agy summarize the README`. Expected: the gateway answers with the remedy ("Antigravity
-  runs through an added license. …"), no Antigravity process starts (the channel's Activity shows
-  no Antigravity turn), and `/status` in the thread still names Claude. Pass: all three hold.
-- [ ] Live, Codex (not executed): the same in a private test channel on Codex; `/status` still
-  names Codex. Then Settings → Engines and the channel's Approved harnesses list: no
-  Antigravity entry; Admin → Settings → Engine licenses shows an "Antigravity licenses" group with
-  only an "Add an Antigravity license" button, disabled (no Antigravity license kind can be added
-  yet), and no row or on/off switch. Pass: all hold.
-- [ ] Live, run API (not executed): `POST /api/runs` with `harness: "agy"` answers 400 with the
-  remedy and creates no job; with `harness: "claude"` and `"codex"` the runs complete as before.
-
 ## Automation delivery, failure notices and owner (0.7.3, 2026-12-07)
 
 Regression: `test/automation-notify.test.js` (ping resolution, legacy mapping, validator, failure
@@ -742,41 +931,6 @@ that answers 500).
    `failure_ping:"owner"`; the Settings tab shows those values. Repeat on Claude and on Codex.
 8. Teams / Google Chat: repeat 3 in a test space. Pass: Google Chat shows an inline mention of the
    owner; Teams shows a mention entity (a whole-channel ping posts without a ping on Teams).
-
-## The channel image carries the pinned Antigravity CLI (0.7.3, 2026-12-07)
-
-`containers/versions.json` pins `binaries.agy` 1.5.25 (release tarballs for amd64 and arm64 with
-ChannelGate's own sha512) and the image spec moves to 1.7.0. The build verifies the tarball and
-installs `/opt/channelgate/agy/1.5.25/antigravity` root-owned, linked as `/opt/channelgate/bin/agy`,
-with `AGY_CLI_DISABLE_AUTO_UPDATE=true` and the label `cg.agy.version`. Engine-independent: no
-harness runs `agy` yet (the Antigravity harness slices come later), so no turn can reach it.
-
-```sh
-node scripts/run-tests.mjs test/agy-image-pin.test.ts test/image-versions.test.js test/container-image.test.js test/update-runner.test.js test/update-script.test.js test/docs-references.test.ts
-node scripts/agy-cli-canary.ts --target pinned && node scripts/agy-cli-canary.ts --target latest
-npm run build:image -- --tag channelgate/agy-pin-test
-podman run --rm --network none channelgate/agy-pin-test:1.7.0 /opt/channelgate/bin/agy --version
-podman image inspect channelgate/agy-pin-test:1.7.0 --format '{{index .Labels "cg.agy.version"}}'
-```
-
-- [x] `test/image-versions.test.js`: `binaries.agy` has https `storage.googleapis.com` URLs of the
-  pinned release and a 128-hex sha512 per platform; `imageSpecVersion` equals
-  `IMAGE_SPEC_VERSION`; `docs/COMPATIBILITY.md` names the pinned version.
-- [x] `test/agy-image-pin.test.ts`: the build arguments carry the pin; a missing or malformed pin
-  is refused before a build; the canary's stream check accepts a recorded 1.5.25 stream and
-  rejects one without a result event; its tools diff flags an unknown tool.
-- [x] `test/update-runner.test.js`: the updater's image check runs `/opt/channelgate/bin/agy
-  --version` last and fails when it does not print the pinned version.
-- [x] The canary, pinned and latest (both 1.5.25 on 2026-12-07): the download matches the sha512,
-  `--version` prints 1.5.25, `agy models` lists 25 models with a fake key, and the stub turn
-  streams init, step_update and a SUCCESS result carrying the scripted reply; the only other
-  destination it tried, `play.googleapis.com`, was refused by the canary's proxy.
-- [x] The image (built 2026-12-07 under a scratch tag): the build's sha512 check printed
-  `/tmp/agy.tgz: OK`; `agy --version` in a container with no network prints `1.5.25`; the label
-  `cg.agy.version` is `1.5.25` and `cg.image.version` is `1.7.0`; `/opt/channelgate/bin/agy`
-  links to the root-owned 0755 binary, the agent user cannot write its directory, and
-  `AGY_CLI_DISABLE_AUTO_UPDATE=true` is set; the updater's read-only smoke command ends with
-  `1.5.25`. The image grew from 5.83 GB to 6.24 GB.
 
 ## Channel skills work in Microsoft Teams and Google Chat conversations (0.7.3, 2026-12-07)
 
@@ -22689,8 +22843,8 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
       and absent from `buildClaudeEnv`/`buildCodexEnv`; `GEMINI_API_KEY`, `GOOGLE_API_KEY` and
       `GOOGLE_CLOUD_PROJECT` are accepted and reach the child (automated: `test/channel-env.test.js`).
       An `agy-lic-` license fails the container credential gate before spawn with "This
-      Antigravity Google sign-in is not signed in or has expired: sign in again under Admin →
-      Licenses." (a removed one: "This Antigravity license no longer exists…"), adds no create-time
+      Antigravity license is not signed in: an admin runs `npm run agy-login -- <id>` on the
+      gateway server." (a removed one: "This Antigravity license no longer exists…"), adds no create-time
       credential mode, and every Claude and Codex engine's gate outcome, signed out and signed in,
       equals the snapshot recorded before the change (automated:
       `test/agy-container-credentials.test.ts`). Live (not yet executed): in a test channel on

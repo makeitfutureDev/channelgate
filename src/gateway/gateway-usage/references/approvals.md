@@ -51,6 +51,16 @@ result inline — unlike `run_in_background`, you do NOT end your turn. Then:
 Use it for consequential steps (destructive changes, sends to other channels, spending, irreversible
 actions) — not for routine replies.
 
+## Tool requests on Antigravity
+
+On Antigravity (Beta) the same tool-permission cards appear: every Antigravity tool call passes a
+hook that asks the gateway, which decides as for Claude Code (the channel's mode, Auto, an admin's
+bypass, "This thread" and "Always" grants). A card nobody answers within about four minutes is a
+denial. With the channel's network off, web search and URL reading are refused, not asked.
+Antigravity's own scheduler and question prompt are always refused: use the gateway's `schedules`
+tool and ask your question in the reply. Writes to the files that decide what Antigravity starts
+(its hook and MCP configuration, the run's private home) are refused for everyone.
+
 ## Saved instruction updates
 
 `update_channel_instructions` saves the exact proposed rule and returns **pending** immediately.

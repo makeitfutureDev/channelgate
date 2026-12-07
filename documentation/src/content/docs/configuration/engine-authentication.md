@@ -3,7 +3,7 @@ title: Engine authentication
 description: Configure Claude, Codex, and optional provider credentials without mixing them with app accounts, and choose a login that fits European data handling.
 ---
 
-An engine login authenticates the model answering a turn. It is independent of Slack credentials, connected business apps, and environment variables used to deploy a project. Each login is a [license](/docs/features/engine-licenses) of one of the two harnesses, Claude Code or Codex: a credential plus the server it talks to. Switching a license on does not sign it in.
+An engine login authenticates the model answering a turn. It is independent of Slack credentials, connected business apps, and environment variables used to deploy a project. Each login is a [license](/docs/features/engine-licenses) of one of the harnesses, Claude Code, Codex or Antigravity (Beta): a credential plus the server it talks to. Antigravity has no built-in login; its licenses are added and signed in as described in [engine licenses](/docs/features/engine-licenses#add-an-antigravity-license-beta). Switching a license on does not sign it in.
 
 This page covers the built-in licenses. Licenses that an administrator adds, how they are verified, and how a conversation selects between licenses are described in [engine licenses](/docs/features/engine-licenses). An engine license is a provider credential; it is not the ChannelGate product license key described in [license keys and limits](/docs/features/licensing).
 

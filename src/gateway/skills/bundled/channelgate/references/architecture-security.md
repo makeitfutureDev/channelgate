@@ -80,6 +80,8 @@ when the operator has enabled its separate gateway-wide switch. There are three 
 - Admin: only an organization admin author's own live turn gets the bypass (Claude
   `--dangerously-skip-permissions`, Codex `--dangerously-bypass-approvals-and-sandbox`); everyone
   else runs as Worker with the selected options, and the run still stays inside its container.
+  Antigravity (Beta) has no bypass flag here: its hook asks the gateway about every tool call, and
+  the gateway answers from the same posture as Claude (the admin bypass is the hook approving).
 
 Two options sit beside the mode, plus the network switch described above:
 
@@ -150,9 +152,13 @@ each change sends the owner a direct message on their own chat system.
 
 The engine registry owns capabilities, session identity, MCP transport, model/effort settings,
 context limits, and credential fingerprints. Each engine id is a license of one harness (Claude
-Code or Codex): a selection is a harness plus an optional pool of more licenses of that harness,
-walked before any cross-harness failover. Channel/gateway defaults may fail over when safe; an
-explicit per-thread/per-run pin never silently changes harness.
+Code, Codex, or Antigravity in Beta): a selection is a harness plus an optional pool of more
+licenses of that harness, walked before any cross-harness failover. Channel/gateway defaults may
+fail over between Claude Code and Codex when safe; an explicit per-thread/per-run pin never silently
+changes harness. Antigravity is never switched automatically, even as a default: its failure ends
+with its own error and the manual-switch hint. It runs only in the channel container (`/sudo`
+threads refuse it), in a private per-run home, and a work-folder `.agents` hook or MCP file refuses
+its turns until an admin approves that exact content.
 
 A quiet run is not killed merely for taking time. The shared watchdog checks process liveness,
 reports continuing waits, and keeps the user informed through heartbeat/status updates. A run ends
