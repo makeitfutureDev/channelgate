@@ -23,6 +23,7 @@ import {
   ledgerTotals, externalTotals, ledgerBucketSums, externalBucketSums, ledgerModelBucketSums, externalModelBucketSums,
   ledgerModelTotals, externalModelTotals, ledgerModelSplit, externalOriginModelSplit, ledgerUserTotals,
   ledgerUserModelSplit, ledgerChannelTotals, externalChannelTotals, ledgerChannelModelSplit, externalChannelModelSplit,
+  LEDGER_HARNESSES, assumedModelBindings,
 } from "./usage-store.ts";
 
 // Codex reports no dollar cost — derive an ESTIMATE from the per-model $/1M rates in Settings
@@ -99,8 +100,10 @@ export function normalizeUsage(result = {}) {
   // A `!== "codex"` test here would have handed a third engine Claude's cost semantics silently.
   if (engineSupports(result.engine, "realCost")) return { inTok, outTok, cachedTok, cacheWriteTok, costUSD: null, estimated: false };
   // Neither a real cost NOR a configured rate of its own (the Qwen harness, whose adapter drops
-  // the Anthropic-priced figure its CLI reports): record the tokens and no dollar figure. Falling
-  // through to the Codex estimator here would price QwenCloud usage with OpenAI's rate table.
+  // the Anthropic-priced figure its CLI reports; every Antigravity license, whose CLI reports
+  // Google-shaped tokens and no cost): record the tokens and no dollar figure, which every surface
+  // shows as not reported. Falling through to the Codex estimator here would price QwenCloud or
+  // Gemini usage with OpenAI's rate table.
   if (!engineCostRateKey(result.engine)) return { inTok, outTok, cachedTok, cacheWriteTok, costUSD: null, estimated: false };
   const est = estimateCodexCost(u, resolveCurrentModel(result), result.usageRequests);
   return { inTok, outTok, cachedTok, cacheWriteTok, costUSD: est.costUSD, estimated: est.estimated };
@@ -485,7 +488,7 @@ export const USAGE_ORIGINS = ["gateway", "terminal", "vscode", "desktop", "ssh",
 // charts stay stable; KPI totals + per-user/per-channel breakdowns use the same [start, end) window.
 //
 // Three dimensions scope it:
-//   `harness`  all | claude | codex   — which engine's rows count.
+//   `harness`  all | a harness id (LEDGER_HARNESSES) — which engine's rows count.
 //   `source`   all | gateway | external — chat-driven runs, usage the gateway never launched
 //              (../gateway/external-usage.js), or both.
 //   `range`    the named window.
@@ -496,7 +499,7 @@ export const USAGE_ORIGINS = ["gateway", "terminal", "vscode", "desktop", "ssh",
 // with the external scan's own per-model rows.
 export function usageDashboard({ range = "last30", harness = "all", source = "all" } = {}) {
   const r = DASHBOARD_RANGES.includes(range) ? range : "last30";
-  const selectedHarness = ["claude", "codex"].includes(harness) ? harness : "all";
+  const selectedHarness = LEDGER_HARNESSES.includes(harness) ? harness : "all";
   const selectedSource = ["gateway", "external"].includes(source) ? source : "all";
   const withGateway = selectedSource !== "external";
   const withExternal = selectedSource !== "gateway";
@@ -514,8 +517,7 @@ export function usageDashboard({ range = "last30", harness = "all", source = "al
   const harnessBinding = selectedHarness === "all" ? {} : { harness: selectedHarness };
   const params = { start: start.toISOString(), end: end.toISOString(), ...harnessBinding };
   // Only the MODEL queries bind these (node:sqlite rejects a parameter a statement does not use).
-  const assumed = getAssumedModels();
-  const assumedBinding = { assumedClaude: assumed.claude || "", assumedCodex: assumed.codex || "" };
+  const assumedBinding = assumedModelBindings(getAssumedModels());
   const modelParams = { ...params, ...assumedBinding };
   const extParams = { bucketStart, bucketEnd, ...harnessBinding };
   const extModelParams = { ...extParams, ...assumedBinding };
@@ -671,6 +673,10 @@ export function usageDashboard({ range = "last30", harness = "all", source = "al
 
   const gatewayCost = Number(totals?.cost || 0);
   const externalCost = Number(extTotals?.cost || 0);
+  // The cost in each harness's bucket, keyed by every harness id. A harness whose turns report no
+  // cost (Antigravity) sits at 0 here and its runs count in `unpricedRuns`.
+  const harnessCost = Object.fromEntries(LEDGER_HARNESSES.map((id) =>
+    [id, round4(Number(totals?.harness_cost?.[id] || 0) + Number(extTotals?.harness_cost?.[id] || 0))]));
   return {
     range: r,
     historyDays: historyStart ? 30 : null,
@@ -685,8 +691,10 @@ export function usageDashboard({ range = "last30", harness = "all", source = "al
       tokensIn: (totals?.tokens_in || 0) + (extTotals?.tokens_in || 0),
       tokensOut: (totals?.tokens_out || 0) + (extTotals?.tokens_out || 0),
       cost: round4(gatewayCost + externalCost),
-      claudeCost: round4(Number(totals?.claude_cost || 0) + Number(extTotals?.claude_cost || 0)),
-      codexCost: round4(Number(totals?.codex_cost || 0) + Number(extTotals?.codex_cost || 0)),
+      harnessCost,
+      // The two fixed fields harnessCost replaces, kept for one release (0.7.3) for older readers.
+      claudeCost: harnessCost.claude ?? 0,
+      codexCost: harnessCost.codex ?? 0,
       unpricedRuns: (totals?.unpriced_runs || 0) + (extTotals?.unpriced_rows || 0),
       // Runs charted under an assumed model because none was recorded. Reported so the Models card
       // can say which part of a band was filled in rather than measured.

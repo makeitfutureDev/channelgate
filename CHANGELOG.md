@@ -613,6 +613,15 @@
   tokens counted as output, no cost), and `isSessionNotFound` / `isUsageLimited` know Antigravity's
   missing-conversation and Google's quota wording. Recorded stream shapes:
   `test/fixtures/agy-event-streams.json`; the fake CLI: `test/fixtures/agy`.
+- The usage ledger, the Overview's cost split and skill usage are built from the harness list:
+  `GET /api/dashboard` answers `totals.harnessCost` with one figure per harness (`claude`,
+  `codex`, `agy`), a license's spend in its harness's figure, and still carries `claudeCost` and
+  `codexCost` for this release. An Antigravity turn
+  records its tokens and no cost (shown as not reported, counted in the unpriced runs); nothing
+  prices it with OpenAI's or Anthropic's rates. The voice engine (`gemini-live`) counts in the
+  total only. Skill usage `byEngine` has one key per harness and now counts a license's uses under
+  its harness. Asking the outside-usage scan for Antigravity answers "Antigravity usage outside
+  ChannelGate is not scanned".
 - Admin containers with the host home now also hide any Antigravity or Google Cloud sign-in the
   operator made on the host, where it exists inside the home: Antigravity's
   `~/.gemini/antigravity-cli/antigravity-oauth-token`, `~/.config/antigravity/` and global
