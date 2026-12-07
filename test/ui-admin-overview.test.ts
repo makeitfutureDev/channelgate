@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
-  activeRow, activeRunsFor, barStack, bucketTip, chartData, columnRects, compact, dashboardPath, externalScanNote, harnessChoices, kpis,
+  activeRow, activeRunsFor, barStack, bucketTip, NO_MODEL_LABEL, chartData, columnRects, compact, dashboardPath, externalScanNote, harnessChoices, kpis,
   MODEL_OTHER, MODEL_OTHER_KEY, MODEL_PALETTE, modelBars, modelColorMap, RANGES, readActiveRuns, readApprovals, readDashboard, SOURCES,
   stackKeys, stackValue, usd,
 } from "../ui/admin-pages/dashboard/model.ts";
@@ -41,6 +41,22 @@ test("model bars expose the total and the breakdown in their accessible name and
   assert.equal(split.total, "5");
   assert.deepEqual(split.parts.map((part) => [part.label, part.value, part.share, part.color]),
     [["Model A", "3", "60.00%", "#111111"], ["Model B", "2", "40.00%", "#222222"]]);
+  // UI-DASH-02 (QA qa073): a row counts runs that reached no model; the readout says the row's
+  // own total, as the figure beside the bar does, and names the rest in the neutral colour.
+  const short = barStack({ name: "Busy channel", runs: 8, tokens: 900, cost: 1.5, models: { a: { runs: 3, tokens: 600, cost: 1 }, b: { runs: 2, tokens: 300, cost: 0.5 } } },
+    [{ key: "a", label: "Model A", color: "#111111" }, { key: "b", label: "Model B", color: "#222222" }], "runs")!;
+  assert.equal(short.total, "8");
+  assert.equal(short.label, "Busy channel, Runs: 8. Model A: 3, Model B: 2, No model recorded: 3");
+  assert.deepEqual(short.parts.map((part) => [part.label, part.value, part.share, part.color]),
+    [["Model A", "3", "37.50%", "#111111"], ["Model B", "2", "25.00%", "#222222"], [NO_MODEL_LABEL, "3", "37.50%", MODEL_OTHER]]);
+  // A row whose parts already add up, a cost (a run without a model has none) and a row that
+  // names no total of its own keep the breakdown as it was.
+  const keys2 = [{ key: "a", label: "Model A", color: "#111111" }, { key: "b", label: "Model B", color: "#222222" }];
+  const full = { name: "Busy channel", runs: 5, tokens: 900, cost: 1.75, models: { a: { runs: 3, tokens: 600, cost: 1 }, b: { runs: 2, tokens: 300, cost: 0.5 } } };
+  assert.deepEqual(barStack(full, keys2, "runs")!.parts.map((part) => part.label), ["Model A", "Model B"]);
+  assert.deepEqual(barStack(full, keys2, "cost")!.parts.map((part) => part.label), ["Model A", "Model B"]);
+  assert.equal(barStack(full, keys2, "cost")!.total, "$1.50");
+  assert.equal(barStack({ name: "Empty", runs: 4, models: {} }, keys2, "runs"), null, "a row with no model at all keeps its single-colour bar");
   assert.equal(barStack({ name: "Empty", models: {} }, [{ key: "a", label: "A", color: "#111111" }], "cost"), null);
   assert.match(barStack({ models: { a: { cost: 0.5 } } }, [{ key: "a", label: "A", color: "#111" }], "cost")!.label, /^Usage, Token cost: \$0\.5000\./);
   // The page draws the readout from this and shows it on hover and focus (admin stylesheet).

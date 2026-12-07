@@ -8443,6 +8443,11 @@ test/vscode-container.test.js`.
   shows Archived, a settings save answers 409 and the log holds `[slack] processed departure of
   <bot> from <channel>`. Re-invite and repeat the prompt. Slack only: Microsoft Teams and Google
   Chat report a removal through their own membership events.
+- [x] 0.7.3 (QA qa073, UI-DASH-02): a bar whose row counts more runs than its per-model parts
+  shows the row's total and a "No model recorded" part; a row that adds up, a cost bar and a row
+  with no model keep their readout (`test/ui-admin-overview.test.ts`). Live, engine-independent:
+  UI-DASH-02 (Overview, Last 30 days: each Runs readout equals `byChannel[n].runs` /
+  `byUser[n].runs` of `GET /api/dashboard`).
 - [x] 0.7.3 (QA qa073, MY-SETTINGS-03): `add_credential` (type `secret`) with a name containing
   "COMPOSIO" in a shared conversation, or in somebody else's direct message, saves nothing, writes
   no `user_env_set` event, never repeats the value and says to delete the message; another personal

@@ -291,6 +291,10 @@ opens (it applies only migrations newer than the stored version).
   minutes. The gateway now handles the two events Slack sends an app about its own removal,
   `channel_left` and `group_left`, and archives the conversation at once. The Slack app must
   subscribe to them: see "After updating".
+- Fixed: on the admin Overview, the hover readout of a channel's or a person's Runs bar could
+  total a few runs less than the number beside the bar, because runs that ended before a model
+  answered are in no model's part. The readout now shows the row's own total and lists those runs
+  as "No model recorded".
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
   answered "<Harness> has no license this conversation can use." It now gives the sentence every
   other door gives: the harness is not approved here, what is approved, and who can change it.

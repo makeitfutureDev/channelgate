@@ -335,10 +335,17 @@ export interface BarStack {
   label: string;
 }
 const METRIC_NAMES: Readonly<Record<Metric, string>> = { cost: "Token cost", tokens: "Tokens", runs: "Runs" };
-export function barStack(row: ModelSplit & { name?: string }, keys: readonly StackKey[], metric: Metric): BarStack | null {
-  const parts = keys.map(entry => ({ entry, value: stackValue(row, entry, metric) })).filter(part => part.value > 0);
+// A row counts every run, and a run that ended before a model answered (refused, failed at
+// start) belongs to no model: the per-model parts then add up to less than the row's own count.
+// The readout says the row's total, as the figure beside the bar does, and names the rest.
+export const NO_MODEL_LABEL = "No model recorded";
+export function barStack(row: ModelSplit & { name?: string } & Partial<Record<Metric, number>>, keys: readonly StackKey[], metric: Metric): BarStack | null {
+  const parts = keys.map(entry => ({ entry: { label: entry.label, color: entry.color }, value: stackValue(row, entry, metric) })).filter(part => part.value > 0);
+  const split = parts.reduce((sum, part) => sum + part.value, 0);
+  if (!split) return null;
+  const rest = metric === "cost" ? 0 : Math.round((Number(row[metric]) || 0) - split);
+  if (rest >= 1) parts.push({ entry: { label: NO_MODEL_LABEL, color: MODEL_OTHER }, value: rest });
   const total = parts.reduce((sum, part) => sum + part.value, 0);
-  if (!total) return null;
   const format = metric === "cost" ? usd : metric === "tokens" ? compact : count;
   const metricName = METRIC_NAMES[metric] || metric;
   return {

@@ -281,11 +281,19 @@ export function bucketTip(data, index, metric, format) {
     };
 }
 const METRIC_NAMES = { cost: "Token cost", tokens: "Tokens", runs: "Runs" };
+// A row counts every run, and a run that ended before a model answered (refused, failed at
+// start) belongs to no model: the per-model parts then add up to less than the row's own count.
+// The readout says the row's total, as the figure beside the bar does, and names the rest.
+export const NO_MODEL_LABEL = "No model recorded";
 export function barStack(row, keys, metric) {
-    const parts = keys.map(entry => ({ entry, value: stackValue(row, entry, metric) })).filter(part => part.value > 0);
-    const total = parts.reduce((sum, part) => sum + part.value, 0);
-    if (!total)
+    const parts = keys.map(entry => ({ entry: { label: entry.label, color: entry.color }, value: stackValue(row, entry, metric) })).filter(part => part.value > 0);
+    const split = parts.reduce((sum, part) => sum + part.value, 0);
+    if (!split)
         return null;
+    const rest = metric === "cost" ? 0 : Math.round((Number(row[metric]) || 0) - split);
+    if (rest >= 1)
+        parts.push({ entry: { label: NO_MODEL_LABEL, color: MODEL_OTHER }, value: rest });
+    const total = parts.reduce((sum, part) => sum + part.value, 0);
     const format = metric === "cost" ? usd : metric === "tokens" ? compact : count;
     const metricName = METRIC_NAMES[metric] || metric;
     return {
