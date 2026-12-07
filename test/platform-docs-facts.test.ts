@@ -60,3 +60,23 @@ test("the reminder Acknowledge button follows the buttons capability, so Google 
   assert.match(gchatCell, /Pub\/Sub/);
   assert.match(gchat, /Acknowledge on the HTTP endpoint connection[^|]*over Pub\/Sub no button/);
 });
+
+test("the parity pages list Slack's in-message runtime selectors, which only Slack's intake parses", () => {
+  // Slack reads `:shortcut [:effort]` / `:low|:mid|:high` from an ordinary message; outside src/slack
+  // only `/fork` parses a shortcut, and only where the adapter declares forkShortcuts.
+  assert.match(read("src/slack/turn/runtime-selection.ts"), /parseModelShortcut\(prompt\)/);
+  for (const file of ["src/platforms/ingest.js", "src/platforms/conversation-turn.ts", "src/gateway/message-flow.ts", "src/gateway/chat-feature.ts"]) {
+    assert.doesNotMatch(read(file), /parseModelShortcut|effortShortcut/, `${file} does not parse runtime selectors`);
+  }
+  assert.doesNotMatch(read("src/platforms/msteams.js"), /forkShortcuts/, "Teams leaves forkShortcuts at its default (false)");
+  assert.match(read("src/platforms/googlechat.js"), /forkShortcuts: true/);
+  for (const [name, text] of [["TEAMS-PARITY.md", teams], ["GOOGLE-CHAT-PARITY.md", gchat]]) {
+    const section = text.split("## Typed commands only Slack has")[1].split("\n## ")[0];
+    const row = section.split("\n").find((line) => line.startsWith("| `@agent :shortcut [:effort] <message>`"));
+    assert.ok(row, `${name} lists the in-message runtime selectors`);
+    assert.match(row, /:low\\\|:mid\\\|:high/, name);
+    assert.match(row, /\/model/, name);
+  }
+  assert.match(teams, /`\/fork :shortcut <message>` is refused with the `\/model` hint/);
+  assert.match(gchat, /`\/fork :shortcut \[:effort\] <message>` does work here/);
+});

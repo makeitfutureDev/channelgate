@@ -123,6 +123,7 @@ agent as an ordinary request.
 | `/next <message>` | Not needed: any message sent while the session works is queued automatically, with the queued-message card | Not built on Teams (no gap in effect) |
 | `/menu` | No typed command. Every answer carries the reply menu (Files, Variables, Settings, Dashboard, Call); `/settings`, `/files`, `/secrets`, `/dashboard` open the same windows | Not built on Teams yet |
 | `/followups`, and the plain words `pending` / `my followups` | Type `/pending` (same list, sent to the personal chat) | Slack's extra names for `/pending`; not built on Teams |
+| `@agent :shortcut [:effort] <message>` and `@agent :low\|:mid\|:high <message>` (pick an admin's model shortcut, or only the effort, for this thread inside the message) | Not parsed: the selector goes to the agent as part of the request, which runs on the thread's current runtime and effort. Change the runtime first with `/model` or `/effort` (or the settings window), then send the request. `/fork :shortcut <message>` is refused with the `/model` hint (Teams does not declare `forkShortcuts`, `platforms/channel-forks.ts`): fork with `/fork <message>`, then change the new thread's runtime there | Not built on Teams yet (Google Chat accepts `/fork :shortcut`) |
 
 ## Microsoft integration constraints and separate permission work
 
