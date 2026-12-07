@@ -10,7 +10,7 @@
 // The allowlist below is the whole point: the endpoint resolves a NAMED field to a getter, so it
 // can never be turned into "read me an arbitrary property of the config".
 import { getSettings } from "../config/settings.js";
-import { getUsers, getChannelMeta } from "../config/store.js";
+import { getUsers, getChannelMeta, getChannelsIndex } from "../config/store.js";
 
 // scope → field → how to read it. `id` is the user id / channel slug for the scoped kinds.
 const READERS = {
@@ -84,6 +84,10 @@ export async function readSecret({ scope, field, id = "" }) {
     if (!user) throw new Error("unknown user");
     return String(read(user) || "");
   }
-  const meta = (await getChannelMeta(id)) || {};
-  return String(read(meta) || "");
+  const meta = await getChannelMeta(id);
+  // A conversation with no stored settings has nothing to reveal (""), but only a conversation
+  // that exists: an unknown slug (or a channel id sent in place of the slug) is refused like an
+  // unknown user, so the audit trail never records a reveal that revealed nothing.
+  if (!meta && !Object.values(await getChannelsIndex()).some((entry) => entry?.slug === id)) throw new Error("unknown conversation");
+  return String(read(meta || {}) || "");
 }

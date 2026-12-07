@@ -259,6 +259,9 @@ opens (it applies only migrations newer than the stored version).
   section, which still refuses when that section changed. A card saved before this version applies
   while the file is unchanged; after the update rewrote the managed block it is refused, and the
   request has to be made again.
+- Fixed: revealing a conversation's secret for a conversation that does not exist is refused
+  ("unknown conversation") and audited as a refused reveal. It answered with an empty value and
+  wrote a `secret_revealed` audit row, so the audit trail recorded a reveal that revealed nothing.
 - Fixed: the HTTP run API's `resumeCommand` names the container the run's session is in. For a run
   started with a member's channel token it named the conversation's admin container, where that
   session does not exist ("No conversation found"); the run itself was in the project container.
