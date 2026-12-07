@@ -3907,6 +3907,11 @@ node documentation/scripts/check-functionality.mjs
   and Google Chat file controls unchanged on both engines.
 - `test/gateway-mcp-authz.test.js`: through the stdio entry (a host run), the history and download
   tools on Slack are listed and pinned, and the older names are refused with the new call.
+- `test/slack-share-file.test.js` (QA qa073, FSHARE-04): the guide's routing table, the
+  file-sharing page and the descriptions of `share_file` and of the `public_link` type each say
+  that a download link for someone outside the conversation is the public share link, and the
+  page no longer calls that link "the fallback, not the habit" for a person. Live: FSHARE-04 on
+  Claude Code and Codex (the case's own prompt, no follow-up hint).
 - `test/slack-share-file.test.js`, `test/public-link-protected-names.test.js`: Slack's
   `share_file` sends a PDF's exact bytes into the thread, refuses paths outside the folder,
   symlinks and protected names before any upload, and posts top-level for a scheduled run.

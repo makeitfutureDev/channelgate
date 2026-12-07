@@ -101,8 +101,9 @@ export const PUBLIC_LINK_LINES = Object.freeze({
   list: "READ ONLY: this channel's public file links that are still live, with their id, file, purpose, expiry and fetch count; a link's URL is never shown again.",
   add:
     "Mint a TEMPORARY public download URL for one file in this channel's working folder (`path`, `purpose`, optional `minutes`) — anyone holding the " +
-    "link can fetch it, with no login. Use it only when the destination cannot take the file any other way: " +
-    "for Composio destinations use stage_file_for_composio instead, which publishes nothing. " +
+    "link can fetch it, with no login. Use it when a person asks for a download link to give to someone outside this " +
+    "conversation (a client, a supplier: sending the file into this thread does not reach them), or when an API can only " +
+    "ingest by URL. For Composio destinations (Drive, an email attachment) use stage_file_for_composio instead, which publishes nothing. " +
     `purpose \"upload\": for an API that ingests by URL (e.g. GOOGLEDRIVE_UPLOAD_FROM_URL). Lives ` +
     `${UPLOAD_LINK_DEFAULT_MINUTES} minutes by default, ${UPLOAD_LINK_MAX_MINUTES} at most, and may be fetched ` +
     `${UPLOAD_LINK_MAX_DOWNLOADS} times. Hand it to the API and do NOT post it in the conversation. ` +

@@ -23,6 +23,7 @@ export function register(server, ctx) {
     ? `Send a workspace file into THIS ${adapter.label} conversation as native private file controls. ` +
       "The requester can preview text and download the complete file from these controls. " +
       "Use when asked to send or attach a file here. No Composio account or public file link is needed. " +
+      "Not for a recipient outside this conversation who needs a link to open: that is `add_credential` with type `public_link`, purpose `share`. " +
       "Requires the gateway Public URL for authenticated browser downloads. Does not upload to OneDrive."
     : `Share a FILE from this conversation's working folder into THIS ${adapter.label} thread as a real ${adapter.label} file, posted ` +
       "by the app with its bot token. Use it whenever the user asks for a file here — 'send it', 'share the file', 'attach the " +
@@ -30,7 +31,10 @@ export function register(server, ctx) {
       "unchanged, so nothing passes through your context. `path` is relative to the working folder (the same path you would " +
       `name in inline code); \`comment\` is an optional message posted with it. Limit ${limit}. Only files inside this ` +
       "conversation's folder qualify: not the operator home, not through a symlink. Prefer this over a Composio upload for this " +
-      "thread — no account choice is needed. After it succeeds, reply with one line; do not paste the content.";
+      "thread — no account choice is needed. After it succeeds, reply with one line; do not paste the content. " +
+      "NOT for a recipient outside this conversation: when the person asks for a download link to pass on (to a client, a " +
+      "supplier, anyone who is not here), posting the file in this thread does not help them — use `add_credential` with type " +
+      "`public_link`, purpose `share`.";
   server.registerTool(
     "share_file",
     audience("everyone", {

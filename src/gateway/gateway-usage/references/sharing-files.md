@@ -20,6 +20,10 @@ type, up to 25 MB; on Microsoft Teams and Google Chat it posts private file cont
 opens. It needs no Composio account, so it never raises a "which account?" question —
 do not route a file for THIS thread through Composio.
 
+That reaches only the people in this conversation. When the person asks for a **link** to hand to
+someone who is not here ("a download link I can send to the client", "a link for the supplier"),
+posting the file in the thread does not help the recipient: go to route 3 and make a share link.
+
 ## 2. Anywhere reachable through Composio → `stage_file_for_composio`
 
 **This is the default for Drive, Gmail attachments, Slack uploads to OTHER channels or DMs,
@@ -69,13 +73,17 @@ project API key. Past that, say the file is too large to stage rather than split
 
 ## 3. A URL is the only way in → `add_credential` with type `public_link`
 
-Some APIs ingest by URL rather than by body (`GOOGLEDRIVE_UPLOAD_FROM_URL` and friends), and
-sometimes a person simply wants a link. This mints a **temporary public download URL**: anyone
+Two cases: a person asks for a download link to give to someone outside this conversation (a
+client, a supplier, anyone without access to this chat), or an API ingests by URL rather than by
+body (`GOOGLEDRIVE_UPLOAD_FROM_URL` and friends). This mints a **temporary public download URL**: anyone
 holding it can fetch the file, with no login, until it expires. A public link is a type of the
 credential tools: `add_credential` mints it, `list_credentials` lists, `remove_credential` revokes.
 
-Treat it as the fallback, not the habit. It requires an admin to have enabled public file links
-and set the gateway's Public URL; when it is off, say so rather than working around it.
+For a machine it is the fallback, not the habit: a Composio destination takes the file through
+route 2, which publishes nothing. For a person who asked for a link to pass on it is the answer:
+make the share link (do not post the file in the thread instead, and do not offer Drive or email
+first). It requires an admin to have enabled public file links and set the gateway's Public URL;
+when it is off, say so rather than working around it.
 
 ### `purpose: "upload"` — a machine is fetching it
 

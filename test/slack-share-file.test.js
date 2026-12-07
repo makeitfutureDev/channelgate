@@ -104,3 +104,21 @@ test("the guide routes 'send me the file' to share_file, not a Composio account 
   assert.match(replies, /## Sending the file itself[\s\S]*share_file[\s\S]*No Composio account/);
   assert.match(sharing, /share_file[\s\S]{0,400}do not route a file for THIS thread through Composio/);
 });
+
+// QA qa073 FSHARE-04: asked for "a download link … to send to the client", both harnesses posted
+// the file into the thread with share_file. A link for someone outside the conversation is the
+// public share link; the guide and both tool descriptions say so.
+test("the guide and the tools route a link for someone outside the conversation to the public share link", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const root = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "src");
+  const skill = await readFile(path.join(root, "gateway", "gateway-usage", "SKILL.md"), "utf8");
+  const sharing = await readFile(path.join(root, "gateway", "gateway-usage", "references", "sharing-files.md"), "utf8");
+  assert.match(skill, /download link to pass on to someone outside this conversation[^\n]*add_credential` with type `public_link`/);
+  assert.match(sharing, /someone who is not here[\s\S]{0,200}go to route 3 and make a share link/);
+  assert.match(sharing, /For a person who asked for a link to pass on it is the answer/);
+  assert.doesNotMatch(sharing, /Treat it as the fallback, not the habit/);
+  const { PUBLIC_LINK_LINES } = await import("../src/mcp/tools/file-sharing.js");
+  assert.match(PUBLIC_LINK_LINES.add, /a person asks for a download link to give to someone outside this conversation/);
+  const shareTool = await readFile(path.join(root, "mcp", "tools", "teams-native.js"), "utf8");
+  assert.match(shareTool, /NOT for a recipient outside this conversation[\s\S]{0,300}public_link/);
+});
