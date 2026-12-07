@@ -19,7 +19,7 @@ test("the run origins, in the order the refusal message lists them", () => {
   assert.deepEqual([...contract.RUN_ORIGINS], [
     "slack_foreground", "googlechat_foreground", "msteams_foreground", "msteams_meeting_transcript",
     "api_foreground", "voice_call", "dm_request", "ssh_session", "schedule", "background_agent",
-    "agent_message", "continuation", "recovery", "diagnosis", "memory_review",
+    "agent_message", "continuation", "approved_continuation", "recovery", "diagnosis", "memory_review",
   ]);
   assert.ok(Object.isFrozen(contract.RUN_ORIGINS));
   assert.equal(run.RUN_ORIGINS, contract.RUN_ORIGINS);
@@ -30,7 +30,7 @@ test("the principal kind each origin is audited as", () => {
     slack_foreground: "user", googlechat_foreground: "user", msteams_foreground: "user",
     api_foreground: "user", voice_call: "user", dm_request: "user", ssh_session: "user",
     schedule: "daemon", background_agent: "daemon", agent_message: "daemon",
-    msteams_meeting_transcript: "daemon", continuation: "daemon", recovery: "daemon",
+    msteams_meeting_transcript: "daemon", continuation: "daemon", approved_continuation: "daemon", recovery: "daemon",
     memory_review: "daemon", diagnosis: "daemon",
   });
   assert.ok(Object.isFrozen(contract.PRINCIPAL_KIND_BY_ORIGIN));
@@ -84,7 +84,9 @@ test("the foreground origin of each chat system", () => {
 
 test("the origins a person's own message started (only these may send into their other conversations)", async () => {
   const origins = await import("../src/gateway/origins.ts");
-  assert.deepEqual(sorted(origins.PERSON_MESSAGE_ORIGINS), ["googlechat_foreground", "msteams_foreground", "recovery", "slack_foreground"]);
+  // ssh_session and approved_continuation since the owner decision of 2026-12-07.
+  assert.deepEqual(sorted(origins.PERSON_MESSAGE_ORIGINS), ["approved_continuation", "googlechat_foreground", "msteams_foreground", "recovery", "slack_foreground", "ssh_session"]);
+  assert.equal(origins.isPersonMessageOrigin("continuation"), false);
   assert.ok(Object.isFrozen(origins.PERSON_MESSAGE_ORIGINS));
   assert.equal(origins.isPersonMessageOrigin("schedule"), false);
   assert.equal(origins.isPersonMessageOrigin("toString"), false);

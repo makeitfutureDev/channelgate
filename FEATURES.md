@@ -5,17 +5,41 @@
 `my_conversations` action `send` posts a request into another thread in the person's name with no
 confirmation card: their message is the approval. So it is accepted only from a turn the person's
 own message started — the origin fact `personMessage` in `src/gateway/origins.ts`: each chat
-system's foreground turn (Slack, Microsoft Teams, Google Chat) and that same message run again after
-a restart (`recovery`); the one automatic resume after a process death keeps the turn's own
+system's foreground turn (Slack, Microsoft Teams, Google Chat), that same message run again after
+a restart (`recovery`), and since the owner decision of 2026-12-07 two more cases with the person
+behind them (below); the one automatic resume after a process death keeps the turn's own
 origin, and an approval clicked or a question answered inside the turn does not change it. One
 rule, in the daemon handler (`src/gateway/dm-conversations.ts`), for every chat system and harness:
 
+- **An SSH session** (`ssh_session`): what a developer, authenticated by their own registered
+  key, types in their terminal is their own request. The session is offered `my_conversations`
+  (it was not before). It sends only from the session of the person's OWN direct message's
+  conversation — an SSH session can be opened into a direct message when its owner holds an SSH
+  grant there — because the handler's direct-message rule is unchanged (stored owner = author)
+  and a channel's requests are collected in the thread they are asked from, which a session does
+  not have: from a channel container `send` is refused ("From an SSH session, requests are sent
+  only in the session of your own direct message's conversation…") while `list`, `read` and
+  `done` work. A session has no chat thread, so nothing is reported back into it: the outcome is
+  collected in the destination channel's hub thread (the tool's answer says so and links it).
+- **The continuation after a server approval for a secret** (`approved_continuation`, a row of
+  its own with `continuation`'s facts except `personMessage` and `startedBy` "your own message,
+  continued after an approval"): when an approval card for a hidden secret's new server is
+  posted, the daemon records with the card the origin of the paused turn — read from its own run
+  queue (the holder of that turn's thread for its author: the origin the turn's run capability is
+  signed with), never from the refused request, the container or a tool argument. The continued
+  turn runs as `approved_continuation` only when that recorded origin is a person-message origin;
+  every other paused turn continues as `continuation`, and so does a card saved before this
+  change (no recorded origin — never guessed). An SSH session never gets this continuation: no
+  card is posted while any SSH session is open in the channel. The continuation exists where the
+  gateway queues the thread's turns (Slack); Teams and Google Chat keep the approve-and-say-continue
+  path. Activity shows it as any continuation.
 - **Refused**, before anything is read, admitted, posted, reserved or run: a schedule (reminders
   and `/loop` ticks fire as schedules), a background agent, an automatic continuation (after a
-  background job's or agent's report, another agent's answer, or a server approval for a secret —
-  whoever clicked it, no person wrote that turn), a delegated request (`dm_request`, `voice_call`:
-  a request sent on someone's behalf sends no further ones), memory review, diagnosis, agent mail,
-  a meeting transcript, the run API, an SSH session, and a missing or unknown origin. The answer
+  background job's or agent's report, another agent's answer, or a server approval when the paused
+  turn was not a person's own message — whoever clicked it), a delegated request (`dm_request`,
+  `voice_call`: a request sent on someone's behalf sends no further ones), memory review,
+  diagnosis, agent mail, a meeting transcript, the run API, and a missing or unknown origin. A
+  `/sudo` thread is refused whoever asks. The answer
   names what started the turn in words (`startedBy`): "Requests to your other conversations are
   sent only when you ask for them yourself in a message. This turn was started by a schedule, so
   nothing was sent."
@@ -26,7 +50,8 @@ rule, in the daemon handler (`src/gateway/dm-conversations.ts`), for every chat 
 - **Unchanged:** `list`, `read` and `done` for every caller that may use them (a scheduled
   "summarise my open conversations" keeps working); voice calls dispatch tasks through their own
   door. The tool's description and the manual (`references/my-conversations.md`) say sending needs
-  the person's own message. Tests `test/my-conversations-send-origin.test.ts`.
+  the person's own message. Tests `test/my-conversations-send-origin.test.ts`,
+  `test/thread-turn-view.test.ts`.
   → TEST-PLAN: Only a person's own message sends requests into their other conversations.
 
 ## A delegated request never runs in a `/sudo` thread (0.7.3, 2026-12-07)

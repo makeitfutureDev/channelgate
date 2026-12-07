@@ -94,7 +94,10 @@ const sourceLabels: Record<string, string> = {
   googlechat_foreground: "Google Chat", msteams_foreground: "Teams", agent_message: "Agent",
   continuation: "Continuation", recovery: "Recovery", loop_tick: "Loop",
 };
+// The continuation of a person's own turn after a server approval is shown as any continuation.
+const sameSource: Record<string, string> = { approved_continuation: "continuation" };
 function source(item: Item) {
+  if (Object.hasOwn(sameSource, item.origin)) return sameSource[item.origin];
   if (Object.hasOwn(sourceLabels, item.origin)) return item.origin;
   return "chat";
 }

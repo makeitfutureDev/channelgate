@@ -42,11 +42,12 @@ function callersOf(place: ListingPlace): [Caller, Record<string, unknown>][] {
 // settings tools instead of becoming tools of their own). Teams and Google Chat turns list the same
 // count with one tool apart (Google Chat has code_channel, Teams has no code channel but lists
 // ask_questions where Google Chat's fixture thread does not); an SSH session never gets
-// ask_questions, so Teams's is one tool shorter.
+// ask_questions, so Teams's is one tool shorter. An SSH session was offered my_conversations on
+// 2026-12-07 (owner decision: what the developer types there is their own request): +1 per SSH caller.
 const BUDGET: Record<string, Record<Caller, number>> = {
-  slack: { admin: 50, manager: 46, member: 46, "member, own DM": 46, "SSH admin": 40, "SSH manager": 36, "SSH member": 36, "agent message": 12, "memory review": 1 },
-  msteams: { admin: 42, manager: 38, member: 38, "member, own DM": 38, "SSH admin": 32, "SSH manager": 28, "SSH member": 28, "agent message": 5, "memory review": 1 },
-  googlechat: { admin: 42, manager: 38, member: 38, "member, own DM": 38, "SSH admin": 33, "SSH manager": 29, "SSH member": 29, "agent message": 5, "memory review": 1 },
+  slack: { admin: 50, manager: 46, member: 46, "member, own DM": 46, "SSH admin": 41, "SSH manager": 37, "SSH member": 37, "agent message": 12, "memory review": 1 },
+  msteams: { admin: 42, manager: 38, member: 38, "member, own DM": 38, "SSH admin": 33, "SSH manager": 29, "SSH member": 29, "agent message": 5, "memory review": 1 },
+  googlechat: { admin: 42, manager: 38, member: 38, "member, own DM": 38, "SSH admin": 34, "SSH manager": 30, "SSH member": 30, "agent message": 5, "memory review": 1 },
 };
 
 test("each caller kind on each chat system is offered exactly its budgeted number of gateway tools", async () => {

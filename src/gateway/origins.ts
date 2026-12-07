@@ -39,9 +39,11 @@ export type OriginFacts = {
   /** What the orchestrator files a failed-over or failed attempt's usage under (gateway/run.js). */
   readonly runTaskKind: "interactive" | "scheduled" | "background-agent" | "agent-message";
   /**
-   * A person's own message to the agent started this turn: a chat system's foreground turn, or
-   * that same message run again after a restart. Only such a turn may send a request into the
-   * person's other conversations in their name (gateway/dm-conversations.ts).
+   * A person's own message to the agent started this turn: a chat system's foreground turn, that
+   * same message run again after a restart, the continuation of such a turn after a server
+   * approval for a secret, or what a developer types in their own SSH session. Only such a turn
+   * may send a request into the person's other conversations in their name
+   * (gateway/dm-conversations.ts).
    */
   readonly personMessage: boolean;
   /** What started a turn of this origin, in words a person reads ("a schedule"). */
@@ -75,8 +77,9 @@ const TABLE = {
   dm_request: { principalKind: "user", interactive: true, escalatable: false, foregroundOf: null, automated: false, delegated: true, runTaskKind: "interactive", personMessage: false, startedBy: "a request sent on your behalf from another conversation" },
   // An interactive SSH / VS Code Remote-SSH session inside a channel container. The developer was
   // authenticated by their registered key and authorized like a poster (gateway/ssh-broker.js);
-  // the gateway prepares the session the way it prepares a turn, so its tool calls are theirs.
-  ssh_session: { principalKind: "user", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: false, startedBy: "an SSH session" },
+  // the gateway prepares the session the way it prepares a turn, so its tool calls are theirs —
+  // and what they type there is their own request (owner decision 2026-12-07).
+  ssh_session: { principalKind: "user", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: true, startedBy: "an SSH session" },
   // Escalates only as a separately validated explicit sudo schedule (mayEscalate), never by origin.
   schedule: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "scheduled", personMessage: false, startedBy: "a schedule" },
   background_agent: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "background-agent", personMessage: false, startedBy: "a background agent" },
@@ -87,6 +90,13 @@ const TABLE = {
   // server approval for a secret (background.js, agent-mail.js, secret-host-continuation.js): no
   // person wrote it, whoever clicked an approval.
   continuation: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: false, startedBy: "an automatic continuation of earlier work" },
+  // The continuation after a server approval for a secret of a turn a person's own message
+  // started (secret-host-continuation.js): the same automatic turn as `continuation` in every
+  // fact but one — it goes on with that person's own request. Chosen only when the paused turn's
+  // origin, recorded by the daemon with the approval, was a person-message origin; anything else
+  // (a schedule's, an agent's, a delegated request's, an approval saved before the origin was
+  // recorded) continues as `continuation`.
+  approved_continuation: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: true, startedBy: "your own message, continued after an approval" },
   // A person's own foreground message run again after a restart (slack/run-recovery.ts,
   // platforms/conversation-turn.ts). A delegated request and an automated turn keep their own origin.
   recovery: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: true, startedBy: "your own message, run again after a restart" },

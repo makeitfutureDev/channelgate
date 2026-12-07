@@ -49,6 +49,7 @@ const UNATTENDED: Record<string, string> = {
   loop_tick: "a scheduled or looping run",
   background_agent: "a background agent",
   continuation: "a follow-up turn the gateway started on its own (a finished background job, a reminder or a nudge)",
+  approved_continuation: "a follow-up turn the gateway started on its own after a server approval",
   recovery: "a turn the gateway replayed after a restart",
   diagnosis: "the gateway's own diagnosis run",
   memory_review: "the memory review",

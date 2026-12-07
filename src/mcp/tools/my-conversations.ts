@@ -123,7 +123,8 @@ export function register(server: ServerLike, ctx: Context): void {
           + "(not send_agent_message, which is agent-to-agent mail with a confirmation card). "
           + "Pass `id` (from `list`) to continue a thread, or `channel` to open a new one — "
           + "exactly one of the two. Use it only when the person asked for this work to be done there: their message is the approval, so it works only in a turn "
-          + "their own message started — a schedule, a background agent or a request sent on their behalf cannot send (post the result in this thread instead). The request is posted "
+          + "their own message started (or their own SSH session in their direct message's conversation, or that turn's automatic continuation after a server approval) — "
+          + "a schedule, a background agent or a request sent on their behalf cannot send (post the result in this thread instead). The request is posted "
           + "visibly in that thread under the person's name with a link back to this chat, and that channel's agent answers there with its own tools, memory "
           + "and permissions, on the person's access. Everything sent into a channel is collected in one hub thread there (this thread, when you are in that "
           + "channel), and the outcome is posted back here when it finishes. So: call it once per request, say what you sent and where (give the link), then "
@@ -133,7 +134,9 @@ export function register(server: ServerLike, ctx: Context): void {
           const out = await run("send", { id, channel, request });
           if (!out.ok) return failed(`Request not sent: ${out.error}`);
           return ctx.text(`💬 ${out.data.opened ? "Started a new conversation" : "Sent the request into the conversation"} in ${out.data.conversation} (id \`${out.data.id}\`${out.data.link ? `, ${out.data.link}` : ""}). `
-            + `Its agent is working on it there; the outcome is posted back here when it finishes${out.data.hub ? ` and collected in the channel's hub thread (${out.data.hub})` : ""}.`);
+            + (out.data.reportedHere === false
+              ? `Its agent is working on it there; the outcome is collected in the channel's hub thread${out.data.hub ? ` (${out.data.hub})` : ""}. Read it there, or with action \`read\`.`
+              : `Its agent is working on it there; the outcome is posted back here when it finishes${out.data.hub ? ` and collected in the channel's hub thread (${out.data.hub})` : ""}.`));
         },
       },
       done: {
