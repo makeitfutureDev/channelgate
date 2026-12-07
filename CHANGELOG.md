@@ -49,6 +49,16 @@
   image check now also requires `agy --version` to print the pinned version. A nightly canary
   (`scripts/agy-cli-canary.ts`) probes the pinned and the latest release offline.
 
+- Changed: the gateway starts faster after a restart or an update. Containers that kept running
+  are swept side by side (up to 8 at a time) instead of one after another, and a sweep stops
+  waiting as soon as the previous daemon's runs are gone instead of always waiting 5 seconds; a
+  process that ignores the stop still gets the full 5 seconds and is then killed — now including
+  one that had left its run's process group and session. The skills catalog reads several skill
+  folders at once (about 3.8 s → 0.9 s for 600 unchanged skills). One journal line now says where
+  the start went: `[boot] ready in 9.4s (modules 2.1s, …, containers 2.0s, chat 1.3s)`. The sweep
+  helpers live in the channel image, so the update rebuilds it; a container still running from
+  the old image keeps the fixed 5-second wait until it is recreated.
+
 - Automations: the settings page is reorganized around two plain questions. **Delivery** has
   three dropdowns side by side: where the result goes, whether the start is announced (the
   former "Silent start" checkbox) and who gets pinged — the whole conversation, the owner, a

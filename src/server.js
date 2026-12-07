@@ -83,6 +83,7 @@ import { startLicenseVerification } from "./ee/license.js";
 import { startUsageReporting } from "./ee/limits.js";
 import { startSystemHealth } from "./gateway/system-health.js";
 import { WHISPER_REPAIR_HINT, whisperStatus } from "./gateway/whisper-status.ts";
+import { createBootTimer } from "./gateway/boot-timing.ts";
 
 // One warn line per channel whose stored custom work folder the boundary refuses.
 async function auditStoredWorkDirs() {
@@ -220,12 +221,16 @@ async function stopRuntimeServices(reason) {
 }
 
 async function main() {
+  // One "[boot] ready in …" line once the chat systems are connected (src/gateway/boot-timing.ts).
+  const boot = createBootTimer();
+  boot.mark("modules");
   // The ChannelGate rename migration runs FIRST — before ensureRoot() opens the database and long
   // before Slack connects — because it may move the runtime root that every path below resolves
   // against. It never throws: a refusal or a failure pins the process back onto the pre-rename
   // roots and the daemon serves from there (see scripts/migrate-channelgate.mjs).
   const { migrateChannelGateAtBoot } = await import("../scripts/migrate-channelgate.mjs");
   await migrateChannelGateAtBoot();
+  boot.mark("migrate");
 
   const root = await ensureRoot();
   const lock = acquireSingletonLock(root);
@@ -263,11 +268,13 @@ async function main() {
   slack.onConnected(() => membershipRecovery.reconcile());
   // Before catalog boot can touch a workspace: persist the unknown state for MCP children too.
   await membershipRecovery.invalidate();
+  boot.mark("database");
   // Skills platform (src/gateway/skills): fill the local catalog from the bundled starter library
   // and the host's skill folders, and seed the built-in channel templates. Never fatal — a turn
   // runs without a catalog exactly as it did before, on host-folder copies.
   const { bootSkillsPlatform, startSkillsSync } = await import("./gateway/skills/index.js");
   await bootSkillsPlatform({ log: (m) => console.log(m) }).catch((e) => console.error("[skills] catalog boot failed (continuing):", e?.message || e));
+  boot.mark("skills");
   // One warning per admin-saved page of the chat operating manual that hides newer shipped text
   // (src/gateway/guide-overrides.ts). Never awaited and never thrown: its git calls are time-boxed
   // and it must not hold up or fail the boot.
@@ -336,6 +343,7 @@ async function main() {
   }
   console.log(`[gateway] runtime root: ${root}`);
   console.log(`[gateway] singleton lock: ${lock.file}`);
+  boot.mark("setup");
 
   const engineHealth = await getEngineHealth();
   for (const [id, check] of Object.entries(engineHealth)) {
@@ -362,11 +370,13 @@ async function main() {
   // Prime the shared picker/admin catalog from each harness before chat connects. Discovery is
   // best-effort and self-contained: an unavailable/old CLI leaves the bundled fallback intact.
   await refreshEngineModels();
+  boot.mark("engines");
   // Container backend — the only runtime: probe the CLI, reconcile containers left by the previous
   // daemon, start the idle reaper. A host with no usable container CLI cannot run a single turn,
   // so the boot stops here with the remedy instead of coming up as a daemon that answers every
   // message with an error.
   await bootContainerRuntimeOrDie();
+  boot.mark("containers");
 
   const PORT = Number(process.env.PORT ?? 4747);
   // Bind loopback by default — the admin surface can flip users to admin and point channel
@@ -412,6 +422,7 @@ async function main() {
   // SSH access to channel containers (src/gateway/ssh-broker.js): binds its attach socket only when
   // the root installer has set the host up, and re-checks by itself otherwise — never fails the boot.
   await startSshBroker({ log: console });
+  boot.mark("control");
 
   // Daemon-owned background jobs: the run_in_background MCP tool hands long shell work here; on
   // completion we re-inject a turn into the originating thread so the agent continues on its own.
@@ -511,6 +522,7 @@ async function main() {
   });
   const shown = HOST === "0.0.0.0" || HOST === "::" ? "localhost" : HOST;
   console.log(`[gateway] admin + health on http://${shown}:${PORT} (bound to ${HOST})`);
+  boot.mark("http");
   // Not a bind-shape warning any more: the lockdown refuses the privileged API on every bind
   // without a password, so this says the admin surface is simply unusable until one exists.
   if (!getAdminPassword())
@@ -571,6 +583,8 @@ async function main() {
   // The other surfaces, on the same terms: connect what is configured, and never let a bad
   // credential stop the daemon from coming up.
   await connectConfiguredPlatforms(transports).catch((e) => console.error("[gateway] platform connect failed:", e?.message || e));
+  boot.mark("chat");
+  console.log(boot.line());
 
   stopTurnAnswerRecovery = startTurnAnswerRecovery(slack);
 
