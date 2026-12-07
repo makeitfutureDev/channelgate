@@ -23,7 +23,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { imageBuildArgs } from "./image-build-args.mjs";
+import { agyPinProblem, imageBuildArgs } from "./image-build-args.mjs";
 
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const containersDir = path.join(repoRoot, "containers");
@@ -119,6 +119,8 @@ function main() {
   }
   const versions = JSON.parse(readFileSync(path.join(containersDir, "versions.json"), "utf8"));
   const specVersion = String(versions.imageSpecVersion || "0.0.0");
+  const agyProblem = agyPinProblem(versions);
+  if (agyProblem) throw new Error(`cannot build the channel image: ${agyProblem}`);
   const uid = typeof process.getuid === "function" ? process.getuid() : 1000;
   const gid = typeof process.getgid === "function" ? process.getgid() : 1000;
   if (uid === 0) {

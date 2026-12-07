@@ -8,7 +8,7 @@
 // pins the two together. The daemon COMPARES it at boot: an image built from an older spec still
 // runs, but the operator is told to rebuild rather than left wondering why a channel is missing
 // this build's toolchain.
-export const IMAGE_SPEC_VERSION = "1.6.4";
+export const IMAGE_SPEC_VERSION = "1.7.0";
 
 export const CONTAINER_HOME = "/home/agent";
 // One deployment-owned outbound identity; the channel's remaining ~/.ssh stays private.
@@ -35,6 +35,12 @@ export const CONTAINER_BUNDLE_ROOT = "/opt/channelgate";
 export const CONTAINER_BROWSERS_DIR = "/opt/channelgate/browsers";
 export const CONTAINER_CHROMIUM = "/opt/channelgate/browsers/bin/chromium";
 export const CONTAINER_BIN_DIR = "/opt/channelgate/bin";
+// Google's Antigravity CLI (spec 1.7.0): the pinned binary lives root-owned under
+// CONTAINER_AGY_DIR/<version>/, and CONTAINER_AGY links to it. Always exec this ABSOLUTE path:
+// CONTAINER_PATH puts ~/.local/bin (the per-channel volume, where agy's own installer writes) ahead
+// of /opt/channelgate/bin, so a bare `agy` could be a binary the channel put there itself.
+export const CONTAINER_AGY_DIR = "/opt/channelgate/agy";
+export const CONTAINER_AGY = "/opt/channelgate/bin/agy";
 // VS Code servers shared by every channel (spec 1.5.0): <dir>/<commit>/{server,cli/code}, root-owned,
 // linked into ~/.vscode-server by cg-init so the per-channel volume holds links, not ~650 MB copies.
 export const CONTAINER_VSCODE_SERVER_DIR = "/opt/channelgate/vscode-server";

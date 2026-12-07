@@ -61,6 +61,23 @@ jobs:
       - name: Run Codex adapter + stub transport regression
         run: node --test test/codex-args.test.js test/codex-message-to-reply-e2e.test.js
 
+  # The Antigravity CLI is a standalone binary, not an npm package: the canary itself downloads the
+  # release tarball containers/versions.json pins, checks ChannelGate's own sha512, and probes the
+  # CLI offline (no credentials, a local model stub, every other destination refused).
+  agy-cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - name: Probe the pinned Antigravity CLI (provider-free)
+        run: node scripts/agy-cli-canary.ts --target pinned
+      - name: Run the pin and canary unit checks
+        run: node --test test/agy-image-pin.test.ts test/image-versions.test.js
+
   # Non-blocking drift probes: the pinned jobs above prove OUR environment still works against a
   # frozen CLI; these show when a NEW upstream release breaks the adapters, without making the
   # nightly flaky. Job-level continue-on-error keeps them out of failure().
@@ -96,8 +113,21 @@ jobs:
       - name: Probe latest Codex CLI surface (provider-free)
         run: node scripts/codex-cli-canary.mjs
 
+  agy-cli-latest:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - name: Probe the LATEST Antigravity CLI (drift probe)
+        run: node scripts/agy-cli-canary.ts --target latest
+
   report-failure:
-    needs: [claude-cli, codex-cli]
+    needs: [claude-cli, codex-cli, agy-cli]
     if: failure()
     runs-on: ubuntu-latest
     permissions:

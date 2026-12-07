@@ -614,11 +614,29 @@ export function expectedImageSpecVersion(repoRoot) {
   }
 }
 
-// Local executable checks only: no login, token relay, MCP or provider request.
+// The Antigravity CLI version the CANDIDATE pins (`binaries.agy` in containers/versions.json), read
+// from disk for the same reason as expectedImageSpecVersion. "" when the candidate pins none.
+export function expectedAgyVersion(repoRoot) {
+  try {
+    return String(readJson(path.join(repoRoot, "containers", "versions.json")).binaries?.agy?.version || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+// Local executable checks only: no login, token relay, MCP or provider request. The image's
+// Antigravity CLI runs last, by its absolute path, and must print exactly the pinned version.
 export async function verifyImageExecutables({ cli, image, repoRoot = REPO_ROOT, run = runCommand }) {
-  await run(cli, ["run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
-    "--entrypoint", "/bin/sh", image, "-c", "node --version && claude --version && codex --version"],
+  const agyVersion = expectedAgyVersion(repoRoot);
+  const checks = "node --version && claude --version && codex --version";
+  const result = await run(cli, ["run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
+    "--entrypoint", "/bin/sh", image, "-c", agyVersion ? `${checks} && /opt/channelgate/bin/agy --version` : checks],
   { cwd: repoRoot, timeoutMs: 60_000, quiet: true });
+  if (!agyVersion) return;
+  const printed = String(result?.stdout || "").trim().split("\n").pop()?.trim() || "";
+  if (printed !== agyVersion) {
+    throw new Error(`the channel image's Antigravity CLI reports "${printed}", not the pinned ${agyVersion}`);
+  }
 }
 
 export async function defaultImageBuild({

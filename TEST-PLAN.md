@@ -11,6 +11,41 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The channel image carries the pinned Antigravity CLI (0.7.3, 2026-12-07)
+
+`containers/versions.json` pins `binaries.agy` 1.5.25 (release tarballs for amd64 and arm64 with
+ChannelGate's own sha512) and the image spec moves to 1.7.0. The build verifies the tarball and
+installs `/opt/channelgate/agy/1.5.25/antigravity` root-owned, linked as `/opt/channelgate/bin/agy`,
+with `AGY_CLI_DISABLE_AUTO_UPDATE=true` and the label `cg.agy.version`. Engine-independent: no
+harness runs `agy` yet (the Antigravity harness slices come later), so no turn can reach it.
+
+```sh
+node scripts/run-tests.mjs test/agy-image-pin.test.ts test/image-versions.test.js test/container-image.test.js test/update-runner.test.js test/update-script.test.js test/docs-references.test.ts
+node scripts/agy-cli-canary.ts --target pinned && node scripts/agy-cli-canary.ts --target latest
+npm run build:image -- --tag channelgate/agy-pin-test
+podman run --rm --network none channelgate/agy-pin-test:1.7.0 /opt/channelgate/bin/agy --version
+podman image inspect channelgate/agy-pin-test:1.7.0 --format '{{index .Labels "cg.agy.version"}}'
+```
+
+- [x] `test/image-versions.test.js`: `binaries.agy` has https `storage.googleapis.com` URLs of the
+  pinned release and a 128-hex sha512 per platform; `imageSpecVersion` equals
+  `IMAGE_SPEC_VERSION`; `docs/COMPATIBILITY.md` names the pinned version.
+- [x] `test/agy-image-pin.test.ts`: the build arguments carry the pin; a missing or malformed pin
+  is refused before a build; the canary's stream check accepts a recorded 1.5.25 stream and
+  rejects one without a result event; its tools diff flags an unknown tool.
+- [x] `test/update-runner.test.js`: the updater's image check runs `/opt/channelgate/bin/agy
+  --version` last and fails when it does not print the pinned version.
+- [x] The canary, pinned and latest (both 1.5.25 on 2026-12-07): the download matches the sha512,
+  `--version` prints 1.5.25, `agy models` lists 25 models with a fake key, and the stub turn
+  streams init, step_update and a SUCCESS result carrying the scripted reply; the only other
+  destination it tried, `play.googleapis.com`, was refused by the canary's proxy.
+- [x] The image (built 2026-12-07 under a scratch tag): the build's sha512 check printed
+  `/tmp/agy.tgz: OK`; `agy --version` in a container with no network prints `1.5.25`; the label
+  `cg.agy.version` is `1.5.25` and `cg.image.version` is `1.7.0`; `/opt/channelgate/bin/agy`
+  links to the root-owned 0755 binary, the agent user cannot write its directory, and
+  `AGY_CLI_DISABLE_AUTO_UPDATE=true` is set; the updater's read-only smoke command ends with
+  `1.5.25`. The image grew from 5.83 GB to 6.24 GB.
+
 ## Channel skills work in Microsoft Teams and Google Chat conversations (0.7.3, 2026-12-07)
 
 Automated:
