@@ -153,11 +153,13 @@ test("the release board's Settings tab saves a failure route: host only, fields 
 test("the legacy admin shell shows the Automations badge: the count, 99+, hidden at zero, dropped by the board's own count", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
   // A shell without a dashboard release: an anchor whose files hold none.
   const { base, page, errors, csp } = await adminServer(t, { current: () => ({ anchor: "legacy", files: new Map() }), previous: () => [] });
-  const answers = [140, 0, 4];
+  // One answer per page load, set before the load: a page that asks twice (its minute refresh, a
+  // visibility change under load) still gets the same count.
+  let attention = 140;
   const asked: Record<string, string>[] = [];
   await page.route(/\/api\/automation-board\/attention$/, (route: any) => {
     asked.push(route.request().headers());
-    return route.fulfill({ json: { attention: answers.length > 1 ? answers.shift() : answers[0] } });
+    return route.fulfill({ json: { attention } });
   });
   await page.route(/\/api\/automation-board\/board\?days=\d+$/, (route: any) => route.fulfill({ json: board(0) }));
   const badge = page.locator(".sidebar [data-automation-attention]");
@@ -169,11 +171,13 @@ test("the legacy admin shell shows the Automations badge: the count, 99+, hidden
   assert.equal(await badge.getAttribute("aria-label"), "140 automations need attention");
   assert.equal(asked[0]["x-cg-request"], "1", "the admin marker");
 
+  attention = 0;
   await page.reload();
   // Empty at zero, not "0": a hidden 0 would still be part of the menu item's text.
   await page.waitForFunction(() => { const node = globalThis.document.querySelector("[data-automation-attention]") as HTMLElement | null; return node?.hidden === true && node.textContent === ""; });
   assert.equal(await badge.isVisible(), false, "hidden at zero");
 
+  attention = 4;
   await page.reload();
   await page.waitForFunction(() => globalThis.document.querySelector("[data-automation-attention]")?.textContent === "4");
   assert.equal(await badge.isVisible(), true);
