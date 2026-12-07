@@ -1,11 +1,11 @@
 // The versioned dashboard's boundary (scripts/static-ui-boundary.mjs, run by `npm run check:static`):
 // the server never imports the dashboard, a release source loads only its neighbours, uses no HTML
 // string sink, worker or browser storage, names no chat system, its stylesheets import nothing, and
-// a frozen legacy page module stays frozen. Fixtures are source TEXT; nothing here is executed.
+// a frozen legacy dashboard file stays frozen. Fixtures are source TEXT; nothing here is executed.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tempDir } from "./helpers.js";
@@ -129,7 +129,9 @@ test("(f) a changed frozen legacy module fails; an unchanged one passes; a gone 
   const frozen = readLegacyBaseline(JSON.stringify({ frozen: { "src/web/legacy-page.js": { sha256, page: "subscriptions", reason: "replaced by the kit page" } } }));
   assert.deepEqual(findFrozenChanges(t.root, frozen), []);
   t.write("src/web/legacy-page.js", legacy + "// a fix in the wrong copy\n");
-  assert.match(findFrozenChanges(t.root, frozen)[0], /src\/web\/legacy-page\.js is frozen: its kit page subscriptions has shipped/);
+  const [message] = findFrozenChanges(t.root, frozen);
+  assert.match(message, /src\/web\/legacy-page\.js is frozen: its release replacement subscriptions has shipped, so build the behaviour there, under ui\//);
+  assert.match(message, /record its new sha256 in scripts\/ui-legacy-baseline\.json and state the reason in the pull request/);
   assert.match(findFrozenChanges(t.root, { "src/web/gone.js": { sha256, page: "x", reason: "r" } })[0], /but gone: remove its entry/);
   assert.throws(() => readLegacyBaseline(JSON.stringify({ frozen: { "src/web/legacy-page.js": { sha256, page: "subscriptions", reason: " " } } })), /a stated reason/);
 });
@@ -149,6 +151,33 @@ test("the tree scan applies every rule, and wires the baseline", () => {
   for (const expected of [/src\/web\/x\.ts:1: imports ui\/kit\/dom\.ts/, /ui\/kit\/dom\.ts:1: innerHTML/, /ui\/kit\/dom\.ts:1: names the chat system "slack"/,
     /x\.page\.json: names the chat system "Google Chat"/, /kit\.css:1: @import/, /public\/app\.js:1: imports "cg-ui\/kit\/dom\.js"/, /src\/web\/legacy\.js is frozen/]) {
     assert.match(errors, expected);
+  }
+});
+
+// The older Activity page and automation board are frozen: each entry names a release page or view
+// that exists, and only frozen files and the two routes that serve the no-release fallback import
+// one, so no live feature still depends on a frozen file.
+test("the legacy dashboard files are frozen behind existing release replacements", () => {
+  const frozen: Record<string, { page: string }> = readLegacyBaseline(readFileSync(path.join(repoRoot, LEGACY_BASELINE_FILE), "utf8"));
+  for (const file of ["src/web/activity-page.js", "src/web/automation-board.js", "src/web/skills-page.js", "public/activity/call-history.ts"]) {
+    assert.ok(frozen[file], `${file} is frozen`);
+  }
+  for (const [file, { page }] of Object.entries(frozen)) {
+    assert.match(page, /^ui\/(?:activity|views)\/.+\.ts$/, `${file} names its release replacement`);
+    assert.ok(existsSync(path.join(repoRoot, page)), `${file}: ${page} exists`);
+  }
+  const fallbackRoutes = new Set(["src/web/activity.js", "src/web/app.js"]);
+  const code = (dir: string): string[] => readdirSync(path.join(repoRoot, dir), { withFileTypes: true }).flatMap((item) => {
+    const rel = `${dir}/${item.name}`;
+    return item.isDirectory() ? code(rel) : /\.(?:js|ts)$/.test(item.name) ? [rel] : [];
+  });
+  for (const file of code("src")) {
+    if (frozen[file] || fallbackRoutes.has(file)) continue;
+    for (const { specifier } of rule.moduleReferences(file, readFileSync(path.join(repoRoot, file), "utf8"))) {
+      if (!specifier?.startsWith(".")) continue;
+      const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier));
+      assert.ok(!frozen[target], `${file} imports the frozen ${target}; build on its release replacement instead`);
+    }
   }
 });
 
