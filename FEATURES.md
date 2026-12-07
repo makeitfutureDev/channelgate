@@ -1234,7 +1234,7 @@ every chat system and with either harness.
   naming other managers is an organization admin's. Before, an older direct message's owner could
   turn it on on every door but the agent's tool (whose gate asked `canManage`), and an
   organization admin could not change it in somebody else's direct message.
-- **The Audit page** shows an admin keeping or resetting a saved page of the chat operating manual
+- **Admin → Activity's *Admin & security events* list** shows an admin keeping or resetting a saved page of the chat operating manual
   (`gateway_guide_kept`, `gateway_guide_reset`) in its default view, labelled "Chat operating
   manual page kept" and "Chat operating manual page reset".
   → TEST-PLAN: The agent's `change_setting` refuses in the settings layer's words.
@@ -2006,7 +2006,7 @@ format). Slack's Block Kit card is unchanged in this step and moves onto the mod
 
 ## Slack's Settings page sets the VPN, the folders and the agent profile through the settings layer (0.7.3, 2026-12-06)
 
-Slack's Settings → Agent page (`src/slack/app.js`, `src/slack/channel-settings.js`) shows and
+Slack's Settings → Agent page (`src/slack/settings-modal/`, `src/slack/channel-settings.js`) shows and
 changes a conversation's VPN, work folder, additional folders, Google Drive folder and
 agent-directory profile as settings of the settings layer (owner decision 3; Slack is the
 reference where chat systems differ). No harness starts for any of these changes; the next turn of
@@ -2412,7 +2412,7 @@ now one card in the neutral model (`src/platforms/ui-intent.ts`), rendered by ea
 - Acknowledging a Slack reminder with the ✅ reaction closes the reminder and repaints every
   notice of it the way the button does (no button left, "✅ Acknowledged by … — reminder closed."),
   through the live Slack connection (`closeReminderCards` from the reaction handler in
-  `src/slack/app.js`).
+  `src/slack/handlers/reactions.ts`).
 - The look on Teams and Google Chat of the started notice and the reminder cards is now the generic
   renderer's (a title line, the body, the button); the private status card and `/jobs` look as
   before.
@@ -3050,7 +3050,7 @@ the conversation's configuration ("This conversation"), not these.
   these two controls from it too (see "The admin conversation editor offers what the settings
   layer accepts").
 - **Slack's Settings page offers what the layer accepts** (0.7.3, 2026-12-06,
-  `src/slack/app.js` `settingsModalViews`). Building the page asks the layer once, through the
+  `src/slack/settings-modal/snapshot.ts` `settingsModalViews`). Building the page asks the layer once, through the
   door its controls write through, for the person who opened it. The Agent page's mode dropdown
   lists the modes that person may pick (a stored mode they could not pick again stays listed as
   the current one), its checkboxes are the options they may switch (an organization admin in their
@@ -3076,7 +3076,7 @@ the conversation's configuration ("This conversation"), not these.
   choice, marked no longer offered, and saving the other voice preferences keeps it. The
   answer's older closed sets (`styles`, `patience_options`, `task_speeds`, `providers`) stay for one
   release, for a page opened before the update.
-- **Slack's runtime choices are the layer's** (0.7.3, 2026-12-06, `src/slack/app.js`
+- **Slack's runtime choices are the layer's** (0.7.3, 2026-12-06, `src/slack/settings-modal/snapshot.ts`
   `runtimeScopes`, `src/slack/model-wizard.js`, `src/slack/license-controls.js`). The Settings
   page's Harness, License, Model and Effort rows (the conversation's and the thread's) and every
   step of the `/model` wizard list what the layer lists for that person on the door the control
@@ -3688,7 +3688,7 @@ and starts no harness.
 
 - **Already shipped, verified here.** `/license` and `/effort` are in `slack-app-manifest.json`
   beside `/model` since the typed runtime grammar (next section): same fields, a usage hint that
-  is the typed grammar, `should_escape: false`, and a handler each in `src/slack/app.js`. This
+  is the typed grammar, `should_escape: false`, and a handler each in `src/slack/handlers/commands.ts`. This
   slice adds no manifest entry and changes none.
 - **Fixed: `/help` and the manifest disagreed.** Slack's guide called `/status` a registered
   command, which the manifest registers as `/status-cg` (`/status` is Slack's own command), and
@@ -5392,7 +5392,7 @@ codes, error codes, approval enforcement and conversation-limit diagnostics are 
   "I couldn't reach you privately"). The installer manifest (`slack-app-manifest.json`) also
   registers `/home` beside `/menu`, `/stop`, `/status-cg`, `/secrets` and `/model` (and since the
   typed runtime grammar `/license` and `/effort`), handled in
-  `app.js`: an ephemeral response, answered only where the conversation admits the person
+  `src/slack/handlers/commands.ts`: an ephemeral response, answered only where the conversation admits the person
   (`isAuthorized()`), otherwise it says where to ask. Slack declares `homeOverview: "command"`;
   App Home, Slack's own `/pending` and the follow-up digest are unchanged. No engine starts.
 - **Anyone in the conversation can stop its work on Teams and Google Chat, as on Slack**
@@ -13031,7 +13031,7 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
 - **No-build admin modules**: the browser entrypoint delegates same-origin/CSRF-aware requests to
   `admin-api.js`, reusable DOM/dialog/secret-field rendering to `admin-view.js`, and pure save
   reconciliation/routing state to the existing `admin-state.js` / `admin-routes.js` modules.
-- **Slack ingress boundaries**: Bolt registration remains in `slack/app.js`; pure control-text,
+- **Slack ingress boundaries**: Bolt registration remains in `slack/app.js` and `slack/handlers/`; pure control-text,
   mention, subtype, and trusted-bot normalization lives in `message-normalize.js`; process-lifetime
   queue/dedupe ownership lives in `message-lifecycle.js`; status rendering is a controller; the
   message pipeline retains orchestration while preserving its public compatibility exports.

@@ -17,22 +17,15 @@ run the bot in this channel — the original author, another member, or an admin
 also decide the same card from the admin web UI without opening this conversation; you receive that
 exactly like a click, with `decided_by` reading `admin UI`.
 
-A decision can also arrive by **link**. Where this conversation's connection shows no clickable
-card (Google Chat over its Pub/Sub connection, which delivers no clicks), the thread gets a short
-notice and the person who raised the request gets a private message containing one signed,
-single-use URL per action. They open it, read a confirmation page, and press Confirm. It is the
-same decision by a different route — you receive it exactly like a click, with `decided_by`
-reading `link`. Slack, Microsoft Teams and Google Chat over its HTTP endpoint decide on the card's
-own buttons. Nothing about your side of the protocol changes, and you never see or handle the
-links yourself.
 A decision can also arrive by **link**. Where a chat connection's cards deliver no clicks (Google
-Chat over its Pub/Sub connection), the gateway sends the person who raised the request a private
-message containing one signed, single-use URL per action instead, which is how such a connection
-answers at all. Slack, Microsoft Teams and Google Chat's HTTP connection decide on the card's own
-buttons (an operator may add links beside Slack's buttons for designated test accounts). The person
-opens the link, reads a confirmation page, and presses Confirm. It is the same decision by a
-different route — you receive it exactly like a click, with `decided_by` reading `link`. Nothing
-about your side of the protocol changes, and you never see or handle the links yourself.
+Chat over its Pub/Sub connection), the thread gets a short notice and the gateway sends the person
+who raised the request a private message containing one signed, single-use URL per action, which
+is how such a connection answers at all. Slack, Microsoft Teams and Google Chat's HTTP connection
+decide on the card's own buttons (an operator may add links beside Slack's buttons for designated
+test accounts). The person opens the link, reads a confirmation page, and presses Confirm. It is
+the same decision by a different route — you receive it exactly like a click, with `decided_by`
+reading `link`. Nothing about your side of the protocol changes, and you never see or handle the
+links yourself.
 
 **Returns** JSON: `{ approved, feedback, decided_by }`.
 - `approved` — `true` if they clicked Approve, `false` on Deny, Comment, or timeout.
