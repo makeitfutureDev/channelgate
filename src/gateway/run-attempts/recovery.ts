@@ -25,7 +25,7 @@ import {
   sleepUnlessAborted, transientRetryDelayMs,
 } from "./classify.ts";
 import { noteCooldown } from "./cooldowns.ts";
-import { askAfterFailedWalk, capacityContinuationModel, decideFailureAction, failoverWording, fallbackEndsTurn, labelList } from "./failover.ts";
+import { askAfterFailedWalk, capacityContinuationModel, decideFailureAction, failoverWording, fallbackEndsTurn, labelList, pinnedFailureDetails } from "./failover.ts";
 import type { FailureDecision } from "./failover.ts";
 import { walkFallbackQueue } from "./takeover.ts";
 import { parkForRetry, resumeFromRetry, withTransientRetry } from "./transient-retry.ts";
@@ -118,7 +118,7 @@ async function recover(turn: ShellTurn, err: TurnError, initialPromptOverride: s
   // A pinned provider failure still needs the manual move/repin remedy when it is not
   // replay-safe. This is diagnostic metadata only: it must not authorize a fallback.
   if (decision.markPinned) {
-    err.details = { ...(err.details || {}), runtimePinned: true, pinnedEngine: engine, pinnedModel: state.model || "" };
+    err.details = { ...(err.details || {}), ...pinnedFailureDetails({ runtimePinned, engine, model: state.model }) };
   }
   const act = RECOVERY_ACTIONS[decisionKey(decision)] as RecoveryAction<FailureDecision>;
   return act({ turn, err, decision, initialPromptOverride });

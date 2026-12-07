@@ -214,6 +214,11 @@ test("AGY_ERROR reports are parsed and classified by status first", () => {
     [{ message: 'invalid model "x" (valid choices: a)' }, "model_rejected"],
     [{ status: "NOT_FOUND", message: "models/gemini-x is not found" }, "model_rejected"],
     [{ status: "UNKNOWN", message: "tls: failed to verify certificate" }, ""],
+    // The structured facts decide before the wording: a busy or rationed model is not a rejected one.
+    [{ status: "UNAVAILABLE", errorCode: 503, codeKind: "http", message: "model gemini-4-neon is not available right now" }, "transient"],
+    [{ errorCode: 503, codeKind: "http", message: "The model gemini-4-neon is not available" }, "transient"],
+    [{ errorCode: 429, codeKind: "http", message: "model gemini-4-neon is not available for this project" }, "usage_limit"],
+    [{ status: "RESOURCE_EXHAUSTED", message: "model not available" }, "usage_limit"],
   ];
   for (const [input, kind] of cases) assert.equal(classifyAgyFailure(input), kind, JSON.stringify(input));
   assert.equal(agyErrorText("error: agent executor error: generating and executing: Error 400, Message: bad, Status: X, Details: [map[a:b]]"), "Error 400, Message: bad, Status: X");

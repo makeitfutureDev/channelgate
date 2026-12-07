@@ -291,7 +291,9 @@ export function agyWorkspaceRefusal(entries: GuardEntry[], { changed = false, ca
   }
   for (const entry of unapprovable) lines.push(`\`${entry.path}\` cannot be approved (${entry.preview}): replace it with a regular file inside the folder, or remove it.`);
   lines.push("You can also remove the file, or run this turn on another harness.");
-  return Object.assign(new Error(lines.join(" ")), { code: AGY_WORKSPACE_REFUSAL_CODE, entries });
+  // A NAMED refusal (run-attempts/failover.ts `endsTurn`, diagnosis.js `namedRefusal`): it ends the
+  // turn as it is — no retry, no other license takes the same folder over, no root-cause thread.
+  return Object.assign(new Error(lines.join(" ")), { code: AGY_WORKSPACE_REFUSAL_CODE, entries, details: { endsTurn: true, namedRefusal: true } });
 }
 
 /** The exact durable action an approval card carries: the channel, the path and its content's hash. */

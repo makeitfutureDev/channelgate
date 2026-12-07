@@ -66,7 +66,15 @@ test("the manifest table covers each harness, its variants, a provider harness a
 });
 
 test("modelMatchesEngine keeps and drops the same saved models as the harness-name checks did", () => {
-  for (const engine of [...manifests.map((m) => m.id), "", "unknown-engine"]) {
+  // Antigravity's template postdates the harness-name checks: its saved models follow its own
+  // declared vocabulary (gemini-*), pinned below instead of against the old expression.
+  const antigravity = manifests.filter((m) => m.harness === "agy").map((m) => m.id);
+  assert.ok(antigravity.length, "the Antigravity template is listed");
+  for (const engine of antigravity) {
+    assert.equal(newModelMatchesEngine("gemini-3.1-pro-low", engine), true, engine);
+    assert.equal(newModelMatchesEngine("opus", engine), false, engine);
+  }
+  for (const engine of [...manifests.map((m) => m.id).filter((id) => !antigravity.includes(id)), "", "unknown-engine"]) {
     for (const model of MODELS) {
       assert.equal(newModelMatchesEngine(model, engine), oldModelMatchesEngine(manifests, model, engine), `${engine || "(empty)"} / ${JSON.stringify(model)}`);
     }

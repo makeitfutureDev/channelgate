@@ -153,12 +153,20 @@ export function classifyAgyFailure({ status = "", errorCode = 0, codeKind = "", 
   const text = String(message || "");
   const upper = String(status || "").toUpperCase();
   const http = codeKind === "http" ? Number(errorCode) || 0 : 0;
-  if (INVALID_MODEL_RE.test(text) || (upper === "NOT_FOUND" && /\bmodels?\b/i.test(text))) return "model_rejected";
   // A refusal by ChannelGate's own egress proxy is not a credential problem of the license.
   const fromGateway = /channelgate|egress/i.test(text);
-  if (!fromGateway && (upper === "UNAUTHENTICATED" || upper === "PERMISSION_DENIED" || http === 401 || http === 403 || AUTH_TEXT_RE.test(text))) return "authentication";
-  if (upper === "RESOURCE_EXHAUSTED" || http === 429 || QUOTA_TEXT_RE.test(text)) return "usage_limit";
-  if (retryable || TRANSIENT_STATUSES.has(upper) || http === 408 || http >= 500 || TRANSIENT_TEXT_RE.test(text)) return "transient";
+  // 1. The structured status, HTTP code and retryability. A 503 or a 429 whose wording says "model
+  //    ... not available" is the service or the quota speaking, never a rejected model: reading the
+  //    wording first turned a busy model into a dead end with no retry and no failover.
+  if (upper === "NOT_FOUND" && /\bmodels?\b/i.test(text)) return "model_rejected";
+  if (!fromGateway && (upper === "UNAUTHENTICATED" || upper === "PERMISSION_DENIED" || http === 401 || http === 403)) return "authentication";
+  if (upper === "RESOURCE_EXHAUSTED" || http === 429) return "usage_limit";
+  if (retryable || TRANSIENT_STATUSES.has(upper) || http === 408 || http >= 500) return "transient";
+  // 2. The wording, only for what the structured facts left open.
+  if (INVALID_MODEL_RE.test(text)) return "model_rejected";
+  if (!fromGateway && AUTH_TEXT_RE.test(text)) return "authentication";
+  if (QUOTA_TEXT_RE.test(text)) return "usage_limit";
+  if (TRANSIENT_TEXT_RE.test(text)) return "transient";
   return "";
 }
 

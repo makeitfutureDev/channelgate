@@ -11,7 +11,7 @@ process.env.SESSION_KEEPALIVE = "0";
 const { useFakeRuntime, fakeTarget } = await import("./runtime-fake.js");
 const backend = await useFakeRuntime();
 const policy = await import("../src/gateway/channel-engines.js");
-const { ENGINE_IDS } = await import("../src/engines/registry.js");
+const { ENGINE_IDS, isLicenseTemplate } = await import("../src/engines/registry.js");
 const { setUser, upsertChannelEntry, saveChannelMeta, patchChannelMeta, getChannelMeta } = await import("../src/config/store.js");
 const { saveSettings } = await import("../src/config/settings.js");
 const { getDb } = await import("../src/db/index.js");
@@ -36,7 +36,9 @@ async function channel(engine = "claude", approvedEngines = [engine]) {
 const run = (f, extra = {}) => runMessage({ channelId: f.channelId, authorId: "U_APPROVAL", threadKey: "thread", text: "hello", origin: "slack_foreground", preferCold: true, ...extra });
 
 test("policy accepts registry harnesses, rejects invalid/empty lists, and preserves restrictions after downgrade", () => {
-  assert.deepEqual(policy.normalizeApprovedEngines([...ENGINE_IDS, ENGINE_IDS[0]]), ENGINE_IDS);
+  // Every registered license; a license-only template's bare id runs nothing and is refused below.
+  const licenses = ENGINE_IDS.filter((id) => !isLicenseTemplate(id));
+  assert.deepEqual(policy.normalizeApprovedEngines([...licenses, licenses[0]]), licenses);
   assert.equal(policy.normalizeApprovedEngines(null), null);
   for (const invalid of [[], ["missing"], "claude", [null], ["Claude"]]) assert.throws(() => policy.normalizeApprovedEngines(invalid), /nonempty list/);
   assert.throws(() => policy.assertApprovedEnginesUpdate({}, ["claude"], { enterprise: false }), { statusCode: 403 });

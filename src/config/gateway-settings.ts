@@ -270,8 +270,8 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   // The gateway default model and effort of each shipped engine (the adapters' defaultModelKey /
   // defaultEffortKey: engines/adapters.js, engines/qwen.js). A license an admin adds has its own
   // pair under the `licenseDefault…:` families below.
-  { name: "default<Engine>Model", family: { pattern: /^default(?:Claude|Codex|CodexEu|Bedrock|Qwen|QwenEu)Model$/ }, type: "string", writer: "form", write: custom, alsoWrittenBy: ["engine-licenses"], authority: admin, applies: "next-turn", section: "agent" },
-  { name: "default<Engine>Effort", family: { pattern: /^default(?:Claude|Codex|CodexEu|Bedrock|Qwen|QwenEu)Effort$/ }, type: "string", writer: "form", write: custom, alsoWrittenBy: ["engine-licenses"], authority: admin, applies: "next-turn", section: "agent" },
+  { name: "default<Engine>Model", family: { pattern: /^default(?:Claude|Codex|CodexEu|Bedrock|Qwen|QwenEu|Agy)Model$/ }, type: "string", writer: "form", write: custom, alsoWrittenBy: ["engine-licenses"], authority: admin, applies: "next-turn", section: "agent" },
+  { name: "default<Engine>Effort", family: { pattern: /^default(?:Claude|Codex|CodexEu|Bedrock|Qwen|QwenEu|Agy)Effort$/ }, type: "string", writer: "form", write: custom, alsoWrittenBy: ["engine-licenses"], authority: admin, applies: "next-turn", section: "agent" },
   { name: "engineFallback", type: "boolean", default: true, writer: "form", write: custom, authority: admin, applies: "next-turn", section: "agent" },
   { name: "engineFallbackMode", type: "string", default: "auto", writer: "form", write: custom, authority: admin, applies: "next-turn", section: "agent" },
   // The pre-rename failover switch: read only while engineFallback was never written.

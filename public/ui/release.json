@@ -432,7 +432,7 @@
     "views/custom-mcp-editor.js": "07e17090244d703f68e39fa1c6b1ab98c28ca5b87bffb74dc440c3952af2d58e",
     "views/dashboard-access.js": "8b82a2250cb34b89aa6498d7cc1bb91b93517f28ce671241926d4d127b2787eb",
     "views/email-account-editor.js": "ff59d6ba7ff8ce275122043c18a6ed1c67ed9da86800e2f87f68c6e2b21ac2a5",
-    "views/engine-names.js": "d1e516b795180c328622236697f445d1cff198a5cf1bbcc695e3542f395841f0",
+    "views/engine-names.js": "c1691c723521a3eb12f29bb9f0375272eb251972225f83e3fb31c92ea91575d5",
     "views/plugin-summary.js": "3681b758531247b0c18edcf6dba86d8c31662d2b01328ac496d9490beab3b4ff",
     "views/secret-editor.js": "c11db7f4383db15dbea2675aba04906430c5eda361b45006c1b990d80dd6c05b",
     "views/skill-assignment-picker.js": "c0ef665a0cd6f805ea8487cc464afb2604e69dd87a25d4a3f580c008fa46a3e9",

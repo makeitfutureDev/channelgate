@@ -11,6 +11,50 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Antigravity is registered as a license-only harness (0.7.3, 2026-12-07)
+
+The `agy` adapter is a license-only template: validated manifest, static models, MCP selection
+with SSE marked unavailable, never enabled/pooled/default, refused before spawn, container only,
+outside failover (its own error plus the manual-switch hint), and the workspace-guard refusal
+ends the turn. No Antigravity license kind can be added yet, so the live steps below are the
+Claude and Codex regression of the same doors plus the template refusals.
+
+```sh
+node scripts/run-tests.mjs test/agy-adapter.test.ts test/agy-manifest-surfaces.test.ts test/agy-stream.test.ts test/run-failover-ladder.test.ts test/run-failover-paths.test.ts test/engine-licenses-web.test.js test/ui-admin-events.test.ts test/gateway-settings-characterization.test.ts
+```
+
+- [x] `test/agy-adapter.test.ts`: the manifest facts and the contract's `licenseOnly` /
+  `hostRuntime` shape checks; the template is never enabled, pooled, approved or the default even
+  with `engineEnabled.agy: true`, and its refusal is the exact remedy; a license of it is
+  selectable but refused as the gateway default ("in Beta"); the family/effort split and slug
+  join; discovery and health start no process (spawn, spawnSync and execFile replaced); the runner
+  refuses the template (`engine_license_only`), a host target and a run with no home, spawning
+  nothing; a host-runtime turn of a license ends `engineRefused` with the container-only sentence
+  before any spawn; SSE servers are listed unavailable; the `google` token shape; a channel-default
+  failure decides `fail` + `markPinned` and the hint reads "Antigravity is never switched …"; the
+  workspace refusal ends the turn (`fallbackEndsTurn`, `end-turn`, not diagnosable, no takeover).
+- [x] `test/agy-manifest-surfaces.test.ts`: with no license, no harness choice, approval option or
+  run API start (400, the remedy, no job), and a hand-pinned turn ends with the remedy; with a test
+  license, the harness choice "Antigravity", `harness:agy` approves it, the directive and the run
+  API resolve to the license, a fork inherits it, and background-agent and schedule turns naming
+  `agy` run on the license with their private home.
+- [x] `test/run-failover-ladder.test.ts`: `outsideFallback` plans mark the failure without a
+  takeover, a pool license still takes over first, and `endsTurn` errors end the turn.
+- [x] `test/engine-licenses-web.test.js`, `test/ui-admin-events.test.ts`: the admin license
+  lists, lock options and display names skip the template until a license exists, the same in the
+  legacy page and the TypeScript view.
+- [ ] Live, Claude (not executed): in a private test channel on Claude, an organization admin
+  types `agy summarize the README`. Expected: the gateway answers with the remedy ("Antigravity
+  runs through an added license. …"), no Antigravity process starts (the channel's Activity shows
+  no Antigravity turn), and `/status` in the thread still names Claude. Pass: all three hold.
+- [ ] Live, Codex (not executed): the same in a private test channel on Codex; `/status` still
+  names Codex. Then Settings → Engines and the channel's Approved harnesses list: no
+  Antigravity entry; Admin → Settings → Engine licenses shows an "Antigravity licenses" group with
+  only an "Add an Antigravity license" button, disabled (no Antigravity license kind can be added
+  yet), and no row or on/off switch. Pass: all hold.
+- [ ] Live, run API (not executed): `POST /api/runs` with `harness: "agy"` answers 400 with the
+  remedy and creates no job; with `harness: "claude"` and `"codex"` the runs complete as before.
+
 ## Automation delivery, failure notices and owner (0.7.3, 2026-12-07)
 
 Regression: `test/automation-notify.test.js` (ping resolution, legacy mapping, validator, failure

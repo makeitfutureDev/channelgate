@@ -30,14 +30,37 @@ const situation = (over: Partial<FailureSituation> = {}): FailureSituation => ({
 const decide = (details: Record<string, unknown>, over: Partial<FailureSituation> = {}, code = "") => decideFailureAction(fail(details, code), situation(over), classify);
 
 test("the plan: who may take a turn over, and who is asked first", () => {
-  assert.deepEqual(plan([], ["codex"]), { crossEngine: "codex", askEngine: "", fallbackQueue: ["codex"], fallbackEngine: "codex", askFallback: false, canAsk: false, fallbackOn: true });
+  assert.deepEqual(plan([], ["codex"]), { crossEngine: "codex", askEngine: "", fallbackQueue: ["codex"], fallbackEngine: "codex", askFallback: false, canAsk: false, fallbackOn: true, outsideFallback: false });
   // A watched thread asks before the harness changes, and the card names it.
-  assert.deepEqual(plan([], ["codex"], "ask"), { crossEngine: "codex", askEngine: "codex", fallbackQueue: [], fallbackEngine: "codex", askFallback: true, canAsk: true, fallbackOn: false });
+  assert.deepEqual(plan([], ["codex"], "ask"), { crossEngine: "codex", askEngine: "codex", fallbackQueue: [], fallbackEngine: "codex", askFallback: true, canAsk: true, fallbackOn: false, outsideFallback: false });
   // Licenses of the pool are never asked about: the card waits until every one of them failed.
-  assert.deepEqual(plan(["claude-lic-1"], ["codex"], "ask"), { crossEngine: "codex", askEngine: "codex", fallbackQueue: ["claude-lic-1"], fallbackEngine: "claude-lic-1", askFallback: false, canAsk: true, fallbackOn: true });
+  assert.deepEqual(plan(["claude-lic-1"], ["codex"], "ask"), { crossEngine: "codex", askEngine: "codex", fallbackQueue: ["claude-lic-1"], fallbackEngine: "claude-lic-1", askFallback: false, canAsk: true, fallbackOn: true, outsideFallback: false });
   assert.deepEqual(plan(["claude-lic-1"], ["codex", "codex-lic-2"], "auto").fallbackQueue, ["claude-lic-1", "codex", "codex-lic-2"]);
   // No other harness (a pinned thread, or failover off): nothing to switch to and nothing to ask.
-  assert.deepEqual(plan([], [], "ask"), { crossEngine: "", askEngine: "", fallbackQueue: [], fallbackEngine: "", askFallback: false, canAsk: false, fallbackOn: false });
+  assert.deepEqual(plan([], [], "ask"), { crossEngine: "", askEngine: "", fallbackQueue: [], fallbackEngine: "", askFallback: false, canAsk: false, fallbackOn: false, outsideFallback: false });
+});
+
+test("a harness with no failover edge ends like a pinned one: its own error, marked for the hint", () => {
+  const outside = planFailover({ poolEngines: [], crossEngines: [], fallbackPolicy: "auto", outsideFallback: true });
+  assert.equal(outside.outsideFallback, true);
+  assert.equal(outside.fallbackOn, false);
+  // A default (not pinned) still gets the manual-switch remedy, never a takeover.
+  assert.deepEqual(decide({ switchKind: "usage_limit" }, { plan: outside }), { action: "fail", markPinned: true });
+  assert.deepEqual(decide({ providerError: true }, { plan: outside }), { action: "fail", markPinned: true });
+  // A pool license of the same harness still takes over first.
+  const pooled = planFailover({ poolEngines: ["agy-api-00000001"], crossEngines: [], fallbackPolicy: "auto", outsideFallback: true });
+  assert.equal(decide({ switchKind: "usage_limit" }, { plan: pooled, hasPool: true }).action, "next-license");
+  // A plan that can switch harness is never "outside" the graph.
+  assert.equal(planFailover({ poolEngines: [], crossEngines: ["codex"], fallbackPolicy: "auto", outsideFallback: true }).outsideFallback, false);
+  // Nothing else marks: an ordinary default with no provider error stays unmarked.
+  assert.deepEqual(decide({}, { plan: outside }), { action: "fail", markPinned: false });
+});
+
+test("a named refusal ends the turn: no retry, no takeover", () => {
+  const named = { endsTurn: true, switchKind: "authentication", sessionGone: true, capacity: true };
+  assert.deepEqual(decide(named), { action: "fail", markPinned: false });
+  assert.equal(fallbackEndsTurn(fail({ endsTurn: true })), true);
+  assert.equal(decideWalkStep(fail({ endsTurn: true }), { spawned: false, last: false }), "end-turn");
 });
 
 test("a native compact and the spending limit end the turn before any other rung", () => {

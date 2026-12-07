@@ -26,18 +26,39 @@ const manifestOf = (env, id) => list(env?.manifests).find((m) => m.id === id) ||
 export const harnessOf = (manifest) => String(manifest?.harness || manifest?.cli || manifest?.id || "");
 export const licenseLabelOf = (manifest) => String(manifest?.licenseLabel || manifest?.label || manifest?.id || "");
 
+// A license-only TEMPLATE (manifest `licenseOnly`: Antigravity's own id) names no credential: it
+// is never a license to pick, lock or list, and its harness appears only once a license of it
+// exists. The licenses page offers adding one from it on its own.
+export const isLicenseTemplate = (manifest) => manifest?.licenseOnly === true;
+const runnable = (manifests) => list(manifests).filter((m) => !isLicenseTemplate(m));
+
 // The harnesses the manifest knows, in manifest order: [{ id, label }].
 export function harnessList(manifests) {
   const out = [];
-  for (const m of list(manifests)) {
+  for (const m of runnable(manifests)) {
     const id = harnessOf(m);
     if (id && !out.some((h) => h.id === id)) out.push({ id, label: String(m.harnessLabel || id) });
   }
   return out;
 }
 
+// The groups of the gateway's licenses page: every harness above, then each harness known only from
+// its license-only template, whose group offers adding its first license (the manifest's
+// `addLicenseLabel`, "Add an Antigravity license") and holds no row and no on/off switch.
+export function licenseGroups(manifests) {
+  const groups = harnessList(manifests).map((h) => ({ ...h, template: false, addLabel: "Add license" }));
+  for (const m of list(manifests).filter(isLicenseTemplate)) {
+    const id = harnessOf(m);
+    if (id && !groups.some((g) => g.id === id)) {
+      groups.push({ id, label: String(m.harnessLabel || id), template: true, addLabel: String(m.addLicenseLabel || "Add license") });
+    }
+  }
+  return groups;
+}
+
 export function harnessLabelOf(manifests, harness) {
-  return harnessList(manifests).find((h) => h.id === harness)?.label || String(harness || "");
+  return harnessList(manifests).find((h) => h.id === harness)?.label
+    || String(list(manifests).find((m) => harnessOf(m) === harness)?.harnessLabel || harness || "");
 }
 
 // Mirrors isChannelEngineApproved (src/gateway/channel-engines.js): null admits everything; a list
@@ -60,7 +81,7 @@ export const fitsConversation = (env, m) => !m?.limitedToChannel || list(env?.ch
 //   channelIds       the conversation the picker is for: its id and, for a code channel, the id
 //                    of the channel it was opened from (absent = no conversation: a template, the
 //                    gateway default)
-const usableHere = (env, m) => env?.enabled?.[m.id] !== false
+const usableHere = (env, m) => !isLicenseTemplate(m) && env?.enabled?.[m.id] !== false
   && (!m.channelScoped || env?.codexAuthSource === "channel")
   && fitsConversation(env, m)
   && policyAdmits(env?.policy, m);
@@ -149,7 +170,7 @@ export function engineDisplayName(manifests, id) {
   const manifest = list(manifests).find((m) => m.id === id);
   if (!manifest) return String(id || "");
   const harness = harnessOf(manifest);
-  if (list(manifests).filter((m) => harnessOf(m) === harness).length < 2) return harnessLabelOf(manifests, harness);
+  if (runnable(manifests).filter((m) => harnessOf(m) === harness).length < 2) return harnessLabelOf(manifests, harness);
   // A harness's own sign-in reads as the harness until an administrator names it.
   return manifest.builtin === false || manifest.customName ? `${harnessLabelOf(manifests, harness)} · ${licenseLabelOf(manifest)}` : String(manifest.label || id);
 }
@@ -172,7 +193,7 @@ export function lockOptionGroups(manifests) {
     label: h.label,
     entry: harnessPolicyEntry(h.id),
     entryLabel: `${h.label} — any license`,
-    licenses: list(manifests).filter((m) => harnessOf(m) === h.id).map((m) => ({ id: m.id, label: licenseLabelOf(m) })),
+    licenses: runnable(manifests).filter((m) => harnessOf(m) === h.id).map((m) => ({ id: m.id, label: licenseLabelOf(m) })),
   }));
 }
 
@@ -1230,16 +1251,18 @@ export function mountLicensesManager({
     // What the whole gateway can run on: not a channel's own sign-in, not a license limited to one conversation.
     const onCount = manifests.filter((m) => !m.channelScoped && !m.limitedToChannel && enabled?.[m.id] !== false).length;
     const atMax = catalog?.max != null && licenses.length >= catalog.max;
-    const groups = harnessList(manifests).map((h) => {
+    const groups = licenseGroups(manifests).map((h) => {
       const group = make("div", "lic-group");
       group.dataset.harness = h.id;
       const head = make("div", "lic-group-head");
-      const add = button("Add license", "ghost lic-add", () => openForm(h.id));
-      add.disabled = !catalog || atMax || !list(catalog?.kinds).some((kind) => kind.harness === h.id);
-      add.title = atMax ? `No more than ${catalog.max} licenses can be stored.` : "";
+      const add = button(h.addLabel, "ghost lic-add", () => openForm(h.id));
+      const addable = list(catalog?.kinds).some((kind) => kind.harness === h.id);
+      add.disabled = !catalog || atMax || !addable;
+      add.title = atMax ? `No more than ${catalog.max} licenses can be stored.` : !addable && h.template ? `No ${h.label} license can be added in this release yet.` : "";
       head.append(make("strong", "lic-group-title", `${h.label} licenses`), add);
       const rows = make("div", "lic-rows");
-      rows.append(...manifests.filter((m) => harnessOf(m) === h.id).map((m) => licenseRow(m, recordOf(m.id), { onCount })));
+      rows.append(...runnable(manifests).filter((m) => harnessOf(m) === h.id).map((m) => licenseRow(m, recordOf(m.id), { onCount })));
+      if (h.template) rows.append(make("div", "state lic-empty", `No ${h.label} license yet.`));
       group.append(head, rows);
       const gone = removed.filter((entry) => entry.harness === h.id);
       if (gone.length) {

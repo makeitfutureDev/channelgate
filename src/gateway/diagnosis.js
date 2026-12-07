@@ -42,6 +42,7 @@ export function isDiagnosableRunError(err) {
   if (err?.code === "channel_spending_limit" || err?.code === "enterprise_required") return false;
   const details = err?.details || {};
   if (details.explicitStop === true || err?.name === "AbortError") return false; // the user ended it
+  if (details.namedRefusal === true) return false; // a refusal that names its own remedy (agy-workspace-guard.ts)
   if (details.providerError === true && PROVIDER_STATE_KINDS.has(String(details.providerKind || ""))) return false;
   return !PROVIDER_LIMIT_TEXT.test(String(err?.message || ""));
 }

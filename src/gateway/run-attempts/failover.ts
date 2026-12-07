@@ -74,6 +74,12 @@ export interface FailoverPlan {
   /** A person is watching, so a failure nothing could answer may be handed back as a choice. */
   canAsk: boolean;
   fallbackOn: boolean;
+  /**
+   * The turn's harness has no cross-harness failover edge at all (registry harnessOutsideFailover:
+   * Antigravity). A failure no pool license takes over then ends like a pinned one — the harness's
+   * own error plus the manual-switch hint — whether a person pinned it or a default chose it.
+   */
+  outsideFallback: boolean;
 }
 
 /**
@@ -81,7 +87,7 @@ export interface FailoverPlan {
  * every unattended origin) switches; "ask" (a watched thread) asks. Licenses of the selection's
  * pool are never asked about: with a pool, the card appears only once every license of it failed.
  */
-export function planFailover({ poolEngines, crossEngines, fallbackPolicy }: { poolEngines: readonly string[]; crossEngines: readonly string[]; fallbackPolicy: string }): FailoverPlan {
+export function planFailover({ poolEngines, crossEngines, fallbackPolicy, outsideFallback = false }: { poolEngines: readonly string[]; crossEngines: readonly string[]; fallbackPolicy: string; outsideFallback?: boolean }): FailoverPlan {
   const crossEngine = crossEngines[0] || "";
   const askEngine = crossEngine && fallbackPolicy === "ask" ? crossEngine : "";
   const fallbackQueue = [...poolEngines, ...(crossEngine && !askEngine ? crossEngines : [])];
@@ -89,7 +95,7 @@ export function planFailover({ poolEngines, crossEngines, fallbackPolicy }: { po
   const askFallback = Boolean(askEngine) && !poolEngines.length;
   const canAsk = Boolean(crossEngine) && (fallbackPolicy === "ask" || fallbackPolicy === "auto");
   const fallbackOn = fallbackQueue.length > 0;
-  return { crossEngine, askEngine, fallbackQueue, fallbackEngine, askFallback, canAsk, fallbackOn };
+  return { crossEngine, askEngine, fallbackQueue, fallbackEngine, askFallback, canAsk, fallbackOn, outsideFallback: Boolean(outsideFallback) && !crossEngine };
 }
 
 // ── After the turn's own attempt threw ───────────────────────────────────────────────────────
@@ -145,11 +151,14 @@ export type FailureDecision =
 
 /**
  * `markPinned`: the error is stamped `runtimePinned` (with the pinned license and model) before
- * the action. It is diagnostic only, for the manual-switch hint, and never authorizes a move.
+ * the action — or `outsideFallback` when nobody pinned it and its harness has no failover edge
+ * (`pinnedFailureDetails`). It is diagnostic only, for the manual-switch hint, and never
+ * authorizes a move.
  */
 export function decideFailureAction(error: TurnError, situation: FailureSituation, classify: FailureClassifiers): FailureDecision {
   const { engine, model, plan } = situation;
-  if (situation.nativeCompact || error.code === "channel_spending_limit") return { action: "fail", markPinned: false };
+  // `endsTurn`: a named refusal (the Antigravity workspace check) is the answer itself, never retried.
+  if (situation.nativeCompact || error.code === "channel_spending_limit" || error?.details?.endsTurn === true) return { action: "fail", markPinned: false };
   if (classify.capacityContinuation(error) && !situation.aborted) return { action: "retry-same", how: "continue-session", markPinned: false };
   // A thread or per-run model is an explicit choice: its provider error is kept, never substituted.
   const defaultModel = classify.gatewayDefaultModel(error, { engine, model, defaultModel: situation.gatewayDefaultModel });
@@ -162,8 +171,10 @@ export function decideFailureAction(error: TurnError, situation: FailureSituatio
   // for both: nothing of the turn ran, so somebody else may answer.
   const switchKind = classify.replaySafeFallbackKind(error, engine) || (error?.details?.transientRetries ? classify.transientProviderFailure(error, engine) : "");
   const fallbackKind = plan.fallbackOn ? switchKind : "";
-  // A pinned provider failure still needs the manual move or repin remedy when nothing takes over.
-  const markPinned = !fallbackKind && situation.runtimePinned && Boolean(switchKind || error?.details?.providerError === true);
+  // A pinned provider failure still needs the manual move or repin remedy when nothing takes over;
+  // so does one of a harness no other harness ever takes over from (`plan.outsideFallback`), even
+  // when only a default chose it. Never derived from a harness name: from the empty failover edge.
+  const markPinned = !fallbackKind && (situation.runtimePinned || plan.outsideFallback === true) && Boolean(switchKind || error?.details?.providerError === true);
   // Ask mode: the decision goes to the person watching. No cooldown is written, so "try again"
   // stays a real re-probe.
   if (plan.askFallback && switchKind) return { action: "ask", to: plan.askEngine, kind: switchKind, markPinned };
@@ -173,6 +184,15 @@ export function decideFailureAction(error: TurnError, situation: FailureSituatio
   }
   if (!situation.fresh && classify.sessionNotFound(error)) return { action: "retry-same", how: "fresh-session", markPinned };
   return { action: "fail", markPinned };
+}
+
+/**
+ * The diagnostic facts a marked failure is stamped with (`markPinned`, and the terminal error of a
+ * turn whose credential gate failed): `runtimePinned` when a person pinned the runtime, else
+ * `outsideFallback` for a harness that is never moved away from automatically.
+ */
+export function pinnedFailureDetails({ runtimePinned, engine, model }: { runtimePinned: boolean; engine: string; model: string }): Record<string, unknown> {
+  return { ...(runtimePinned ? { runtimePinned: true } : { outsideFallback: true }), pinnedEngine: engine, pinnedModel: model || "" };
 }
 
 /**
@@ -237,11 +257,14 @@ export function walkOrder(queue: readonly string[], coolingDown: (engine: string
 
 /**
  * A takeover that failed ends the whole turn only when it cannot be repeated: the channel's
- * spending limit, or a turn that stopped part-way through real work. A license refused before any
+ * spending limit, a named refusal, or a turn that stopped part-way through real work. A license refused before any
  * tool ran reports an incomplete turn too, but a replay-safe one: the next license may try.
  */
 export function fallbackEndsTurn(error: TurnError | null | undefined): boolean {
   return error?.code === "channel_spending_limit"
+    // A named refusal (`details.endsTurn`, e.g. unapproved Antigravity configuration in the work
+    // folder): the next license would meet the same folder, so the refusal is the turn's answer.
+    || error?.details?.endsTurn === true
     || Boolean(error?.details?.incompleteTurn && error.details.replaySafe !== true);
 }
 
