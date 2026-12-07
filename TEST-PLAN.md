@@ -8417,6 +8417,16 @@ test/vscode-container.test.js`.
   in a conversation whose list admits only Claude answer the shared refusal, with a license entry
   and with a `harness:` entry (`test/settings-runtime-characterization.test.ts`); a harness that is
   switched off keeps its own sentence. Live: HARNESS-APPROVALS-01 on Claude Code and Codex.
+- [x] 0.7.3 (QA qa073, BOT-ARCHIVE-01): `channel_left` and `group_left` are bot events of the
+  manifest and registered handlers; each archives the named conversation at once, keeps its
+  record, is applied once when `member_left_channel` tells the same departure, and ignores an
+  unknown conversation (`test/slack-bot-left-events.test.ts`; registration order in
+  `test/fixtures/slack-app-registrations.json`).
+- [ ] 0.7.3 live, after the Slack app's manifest is re-imported (BOT-ARCHIVE-01, Claude Code and
+  Codex): remove the agent from a private fixture channel; within ten seconds the admin list
+  shows Archived, a settings save answers 409 and the log holds `[slack] processed departure of
+  <bot> from <channel>`. Re-invite and repeat the prompt. Slack only: Microsoft Teams and Google
+  Chat report a removal through their own membership events.
 - [x] 0.7.3 (QA qa073, MY-SETTINGS-03): `add_credential` (type `secret`) with a name containing
   "COMPOSIO" in a shared conversation, or in somebody else's direct message, saves nothing, writes
   no `user_env_set` event, never repeats the value and says to delete the message; another personal

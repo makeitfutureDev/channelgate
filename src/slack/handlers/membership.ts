@@ -41,6 +41,14 @@ const defaultChannelMeta = defaultChannelMetaJs as (facts: { channelId: string; 
   => ReturnType<typeof defaultChannelMetaJs>;
 const handleMemberLeftChannel = handleMemberLeftChannelJs as (event: MembershipEvent, deps: Record<string, unknown>) => Promise<boolean>;
 
+/** The two events that tell an app it left a conversation itself (see register()). */
+export const BOT_LEFT_EVENTS = ["channel_left", "group_left"] as const;
+interface BotLeftEvent { channel: string; event_ts?: string; actor_id?: string }
+/** A "you left" event as the departure it is: the bot's, from the conversation the event names. */
+export function botLeft(args: { event: BotLeftEvent }, botUserId: string): MembershipArgs {
+  return { ...args, event: { ...args.event, user: botUserId } } as unknown as MembershipArgs;
+}
+
 /** What the membership handlers need from src/slack/app.js connectAndWire. */
 export interface MembershipDeps {
   botUserId: string;
@@ -158,6 +166,13 @@ async function onPersonJoined({ event }: MembershipArgs): Promise<void> {
 
 export function register(app: App, deps: MembershipDeps) {
   app.event("member_left_channel", (args) => onMemberLeft(args as unknown as MembershipArgs, deps));
+  // The bot's OWN removal: Slack sends member_left_channel to a conversation's members, which a
+  // removed app no longer is, and tells the app itself with channel_left (a public channel) or
+  // group_left (a private one). Both name the conversation only, so the one who left is the bot.
+  // Without them a removal was noticed by the membership sweep alone, up to five minutes later.
+  for (const name of BOT_LEFT_EVENTS) {
+    app.event(name, (args) => onMemberLeft(botLeft(args as unknown as { event: BotLeftEvent }, deps.botUserId), deps));
+  }
 
   // When the bot is added to a channel, seed that channel's allowedUsers with its current
   // MakeItFuture members. When a MIF member later joins, add just them. Non-MIF members are

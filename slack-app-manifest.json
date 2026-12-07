@@ -127,6 +127,8 @@
         "app_context_changed",
         "app_home_opened",
         "app_mention",
+        "channel_left",
+        "group_left",
         "member_joined_channel",
         "member_left_channel",
         "message.channels",

@@ -82,5 +82,7 @@
   "action \"/^cg_home_threads_(filter|page|prev|next|refresh|history|done|reopen|doneall)$/\"",
   "event \"reaction_removed\"",
   "event \"member_left_channel\"",
+  "event \"channel_left\"",
+  "event \"group_left\"",
   "event \"member_joined_channel\""
 ]

@@ -102,7 +102,10 @@ rollback to 0.7.0 leaves behind.
     rebuild.
 13. **Slack apps:** re-import `slack-app-manifest.json`, or add `/license` and `/effort` under
     Slash Commands (`INSTALL.md`, section 4). Until then only the typed form after a mention works;
-    the gateway cannot detect an app that lacks them. Teams and Google Chat need nothing.
+    the gateway cannot detect an app that lacks them. Teams and Google Chat need nothing. The same
+    re-import adds the bot events `channel_left` and `group_left` (or add them under Event
+    Subscriptions → Subscribe to bot events; no new scope): with them a conversation the agent was
+    removed from is archived at once, without them within five minutes as before.
 14. **Saved texts:** run `node scripts/retired-tool-names.mjs` (`--json` for machines) and update
     every manual page and catalog skill it names. Admin → Settings → Chat operating manual lists
     the admin-saved manual pages that are older than the shipped page or name a retired tool
@@ -273,6 +276,11 @@ opens (it applies only migrations newer than the stored version).
   personal Composio key setting. `add_credential` now refuses a personal secret whose name contains
   "COMPOSIO" outside the person's own direct message, saves nothing, writes no event, and says where
   the key belongs and to delete the message.
+- Fixed: on Slack, removing the agent from a channel was noticed only by the periodic membership
+  check, so the conversation could stay active (settings saved, runs started) for up to five
+  minutes. The gateway now handles the two events Slack sends an app about its own removal,
+  `channel_left` and `group_left`, and archives the conversation at once. The Slack app must
+  subscribe to them: see "After updating".
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
   answered "<Harness> has no license this conversation can use." It now gives the sentence every
   other door gives: the harness is not approved here, what is approved, and who can change it.
