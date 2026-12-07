@@ -256,6 +256,8 @@ export const slackAdapter = validatePlatformAdapter({
     mixedThreading: false,
     ephemeral: true,
     deleteMessage: true,
+    // `/delete` removes the bot's messages and, with the admin user token, everyone's (src/slack/thread-delete.ts).
+    threadDelete: "everyone",
     reactions: true,
     maxMessageChars: MAX_SLACK_CHARS,
     markdown: "mrkdwn",
@@ -354,6 +356,14 @@ export const slackAdapter = validatePlatformAdapter({
   async workspaceAccess(grant, options) {
     const { slackWorkspaceAccess } = await import("../slack/workspace-access.ts");
     return slackWorkspaceAccess(grant, options);
+  },
+  // `/delete` (`threadDelete: "everyone"`): the bot's messages of the thread and, with the admin
+  // user token (Settings → Slack credentials), everyone's. `connection` is the Web API client the
+  // message came through. Loaded on first use, like the modules above.
+  async deleteThreadMessages({ conversationId, sessionKey, connection, botUserId }) {
+    const [{ deleteThreadMessages }, { getSlackAdminUserToken }] = await Promise.all([import("../slack/thread-delete.ts"), import("../config/settings.js")]);
+    const result = await deleteThreadMessages(connection, { channelId: conversationId, threadTs: sessionKey, botUserId, userToken: getSlackAdminUserToken() });
+    return { deleted: result.deleted, left: result.left, threadGone: result.parentDeleted };
   },
   // Native code channels (`codeChannels: "native"`): the calls above, loaded on first use.
   codeChannels: () => slackCodeChannels,

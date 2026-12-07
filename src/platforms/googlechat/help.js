@@ -48,10 +48,11 @@ const ALL_TOPICS = [
     '`/clear` — Stop and clear this session. Your next request starts fresh.',
     '`/resume [command or id]` — This session’s terminal command, or continue a local session from this folder.',
     '`/clean [off] [message]` — Run this session bare: no connections, skills or gateway context.',
+    '`/delete` — Admins: remove my messages in this session (other people’s stay) and reset it.',
     '`/fork <new message>` — In a threaded space, start a new thread from a copy of this thread’s session and send it that message. It waits for this thread’s current work first. Ask me to “split these topics into forks” to get one approval card for several at once.',
     '`/fork :shortcut [:effort] <new message>` — Fork onto the runtime an admin model shortcut names. Another license or harness starts fresh from this thread’s recent messages, which needs the Workspace administrator’s approval of the app’s message-history scope; without it the fork is refused and says why.',
     'Anyone who may talk here can stop a session’s work, whoever asked for it. New requests for the same session queue while I work, with Steer and Cancel buttons.',
-    'In a threaded space, send `/stop`, `/status`, `/tasks`, `/loop` or `/clear` in the request’s thread. In a group chat or a space without threads, quote my reply (or your request) when you send it.',
+    'In a threaded space, send `/stop`, `/status`, `/tasks`, `/loop`, `/clear` or `/delete` in the request’s thread. In a group chat or a space without threads, quote my reply (or your request) when you send it.',
   ] },
   { title: 'Files & voice notes', rows: [
     'Attach a file or image and tell me what to do with it. Downloadable Chat uploads are saved into this conversation’s workspace.',

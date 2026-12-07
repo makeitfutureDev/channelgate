@@ -119,4 +119,125 @@ test("Slack /delete: a thread that cannot be read is reported with Slack's own e
   assert.equal(t.said(), "Couldn't delete this thread: missing_scope");
 });
 
-void getChannelEntry;
+// ── Microsoft Teams and Google Chat: only the bot's own messages of the session ──────────────
+
+const createIngest = (await import("../src/platforms/ingest.js")).createIngest as unknown as (options: Row) => (message: Row) => Promise<Row>;
+const { ownMessagesOf, recordOwnMessage } = await import("../src/gateway/own-messages-store.ts");
+const quiet = { error() {}, warn() {}, info() {}, log() {} };
+
+let platformSeq = 0;
+/** A Teams channel or Google Chat space with one thread, a recording connector that can remove. */
+function platformThread(platform: string, { failRemove = new Map<string, number>() } = {}) {
+  const name = `DELOWN${++platformSeq}${platform.toUpperCase()}`;
+  const rawConversationId = platform === "googlechat" ? `spaces/${name}` : `19:${name.toLowerCase()}@thread.tacv2`;
+  const conversationId = platform === "googlechat" ? `gchat:${rawConversationId}` : `teams:${rawConversationId}`;
+  const threadKey = platform === "googlechat" ? `${rawConversationId}/threads/work` : "1000";
+  const said: Row[] = [], removed: Row[] = [], runs: Row[] = [];
+  let release: () => void = () => {};
+  let hold: Promise<void> | null = null;
+  const connector: Row = { platform, deliveryIdentity: `test:${name}`,
+    async post(message: Row) { said.push(message); return { conversationId: rawConversationId, messageId: `${rawConversationId}/messages/bot-${said.length}`, threadKey }; },
+    async edit(message: Row) { said.push(message); },
+    async remove(request: Row) {
+      const status = failRemove.get(String(request.messageId));
+      if (status) throw Object.assign(new Error(`HTTP ${status}`), { status });
+      removed.push(request);
+    } };
+  const ingest = createIngest({ connector, log: quiet, diagnoseRunError: () => null, queueMemoryReview: () => null,
+    run: async (args: Row) => { runs.push(args); if (hold) await hold; return { content: "an answer", engine: "claude" }; } });
+  let count = 0;
+  const send = (text: string, { user = ADMIN, threadReply = true, replyToId = "" } = {}) => ingest({ platform, rawConversationId, conversationId, threadKey,
+    isDM: false, kind: "channel", threadReply, ...(replyToId ? { replyToId } : {}), conversationName: name, userId: user, userName: "Person",
+    mentionsBot: true, trigger: "message", messageId: `${rawConversationId}/messages/person-${++count}`, text, attachments: [], mentions: [] });
+  const slug = async () => String((await getChannelEntry(conversationId))?.slug || "");
+  const busy = () => { hold = new Promise<void>((resolve) => { release = () => { hold = null; resolve(); }; }); };
+  return { conversationId, rawConversationId, threadKey, said, removed, runs, send, slug, busy, release: () => release(), last: () => String(said.at(-1)?.text || "") };
+}
+
+for (const platform of ["msteams", "googlechat"]) {
+  const label = platform === "msteams" ? "Microsoft Teams" : "Google Chat";
+
+  test(`${label} /delete: an admin removes the bot's own messages of this session, the answer states the limit, the session is reset`, async () => {
+    const t = platformThread(platform);
+    await t.send("first request", { threadReply: false });
+    await t.send("second request");
+    const slug = await t.slug();
+    const own = ownMessagesOf(t.conversationId, t.threadKey);
+    assert.ok(own.length >= 2, "every answer posted here is recorded as the gateway's own");
+    await saveSession(slug, t.threadKey, "11111111-aaaa-4bbb-8ccc-0000000000e1", "claude");
+    const before = t.said.length;
+    await t.send("/delete");
+    assert.deepEqual(t.removed.map((r) => r.messageId).sort(), [...own].sort(), "exactly the recorded messages, nothing a person wrote");
+    assert.ok(t.removed.every((r) => r.conversationId === t.rawConversationId));
+    assert.equal(t.said.length, before + 1);
+    const answer = t.last();
+    assert.match(answer, new RegExp(`^🗑️ Removed ${own.length} messages of mine from this session\\. ${label} does not let me remove other people's messages, so theirs stay`));
+    assert.match(answer, /The session was reset: my next answer here starts fresh\./);
+    assert.ok(!(await getSession(slug, t.threadKey)), "the session was reset");
+    // Removed messages are forgotten; the answer to `/delete` is the session's one message of mine now.
+    assert.deepEqual(ownMessagesOf(t.conversationId, t.threadKey), [`${t.rawConversationId}/messages/bot-${t.said.length}`]);
+  });
+
+  test(`${label} /delete: a member is refused in words and nothing is removed`, async () => {
+    const t = platformThread(platform);
+    await t.send("a request", { user: MEMBER, threadReply: false });
+    await t.send("/delete", { user: MEMBER });
+    assert.equal(t.last(), "Only organization admins can use `/delete`.");
+    assert.equal(t.removed.length, 0);
+    assert.ok(ownMessagesOf(t.conversationId, t.threadKey).length > 0);
+  });
+
+  test(`${label} /delete: a working session is refused until it is stopped`, async () => {
+    const t = platformThread(platform);
+    await t.send("a request", { threadReply: false });
+    t.busy();
+    const running = t.send("a long request");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    try {
+      await t.send("/delete");
+      assert.equal(t.last(), "This session is working — stop it first with `/stop`, then `/delete`.");
+      assert.equal(t.removed.length, 0);
+    } finally { t.release(); await running; }
+  });
+
+  test(`${label} /delete: the command text never names another conversation, and a top-level message names no session`, async () => {
+    const t = platformThread(platform);
+    const other = platformThread(platform);
+    await other.send("elsewhere", { threadReply: false });
+    const otherOwn = ownMessagesOf(other.conversationId, other.threadKey).length;
+    await t.send("a request", { threadReply: false });
+    await t.send(`/delete ${other.conversationId} ${other.threadKey}`, { threadReply: false });
+    assert.match(t.last(), /^`\/delete` needs the session it is about/);
+    assert.equal(t.removed.length, 0);
+    await t.send(`/delete ${other.rawConversationId}`);
+    assert.ok(t.removed.length > 0);
+    assert.ok(t.removed.every((r) => r.conversationId === t.rawConversationId));
+    assert.equal(other.removed.length, 0);
+    assert.equal(ownMessagesOf(other.conversationId, other.threadKey).length, otherOwn, "the other conversation's records are untouched");
+  });
+
+  test(`${label} /delete: one message that cannot be removed is counted and the rest still go; one already gone is not a failure`, async () => {
+    const failRemove = new Map<string, number>();
+    const t = platformThread(platform, { failRemove });
+    await t.send("a request", { threadReply: false });
+    // Two more recorded messages of the session: one the chat system refuses, one already gone.
+    const refused = `${t.rawConversationId}/messages/old-refused`, gone = `${t.rawConversationId}/messages/old-gone`;
+    recordOwnMessage(t.conversationId, refused, t.threadKey, 1);
+    recordOwnMessage(t.conversationId, gone, t.threadKey, 2);
+    failRemove.set(refused, 403);
+    failRemove.set(gone, 404);
+    const own = ownMessagesOf(t.conversationId, t.threadKey).length;
+    await t.send("/delete");
+    assert.equal(t.removed.length, own - 2);
+    assert.match(t.last(), new RegExp(`Removed ${own - 2} messages? of mine from this session; 1 message could not be removed\\.`));
+    assert.deepEqual(ownMessagesOf(t.conversationId, t.threadKey).filter((id) => !id.endsWith(`/bot-${t.said.length}`)), [refused], "only the refused one stays recorded");
+  });
+}
+
+test("the chat systems declare how far /delete reaches, and each that reaches offers the service", async () => {
+  const { platformSupports, platformService } = await import("../src/platforms/registry.js");
+  assert.equal(platformSupports("slack", "threadDelete"), "everyone");
+  assert.equal(platformSupports("msteams", "threadDelete"), "own");
+  assert.equal(platformSupports("googlechat", "threadDelete"), "own");
+  for (const platform of ["slack", "msteams", "googlechat"]) assert.equal(typeof platformService(platform, "deleteThreadMessages"), "function");
+});

@@ -22,6 +22,8 @@ const { effectiveMeta } = await import("../src/gateway/effective-meta.js");
 const slackApp: any = await import("../src/slack/app.js");
 const wizard: any = await import("../src/slack/model-wizard.js");
 const { slackRuntimeDoor, storeSlackRuntime } = await import("../src/slack/runtime-door.ts");
+// `/resume` is the registry's on every chat system; its door is the command's own.
+const { resumeDoor } = await import("../src/gateway/session-commands.ts");
 const { resolvedChanges } = await import("../src/gateway/runtime-pick.ts");
 const { DoorResolved, RUNTIME_EFFORT, RUNTIME_LICENSE, RUNTIME_MODEL } = await import("../src/gateway/settings/runtime.ts");
 const { applyEngineDirective }: any = await import("../src/gateway/engine-directive.ts");
@@ -97,10 +99,10 @@ test("Any license and a pool are stored as the door resolved them, not read agai
   // since: the pin is rewritten with its pool as it was, and run time skips what cannot run.
   await pins.setThreadEngine(entry.slug, thread, work, { licensePool: [second] });
   switchOff(second);
-  await storeSlackRuntime(slackRuntimeDoor("resume", { actor: ADMIN }), at, { selection: { engine: work, licensePool: [second] } });
+  await storeSlackRuntime(resumeDoor({ intake: "slack-pipeline", actor: ADMIN }), at, { selection: { engine: work, licensePool: [second] } });
   assert.deepEqual(await selection(), [work, [second]]);
   const from = mark();
-  await storeSlackRuntime(slackRuntimeDoor("resume", { actor: ADMIN }), at, { selection: { engine: "codex", licensePool: "" } });
+  await storeSlackRuntime(resumeDoor({ intake: "slack-pipeline", actor: ADMIN }), at, { selection: { engine: "codex", licensePool: "" } });
   assert.deepEqual(await selection(), ["codex", ""]);
   assert.deepEqual(auditSince(from).map((row: any) => [row.source, row.changed.map((change: any) => change.key)]), [["slack-resume", ["runtime.license"]]]);
 });
@@ -134,7 +136,8 @@ test("a door a click opens must hand over its own admission; only a door a messa
     assert.throws(() => (slackRuntimeDoor as any)(kind, { actor: MEMBER }), /needs its own admission of the clicking person/, kind);
     assert.equal(slackRuntimeDoor(kind, { actor: MEMBER, admission: admitted }).admission, admitted);
   }
-  for (const kind of ["shortcut", "resume"] as const) assert.equal(typeof slackRuntimeDoor(kind, { actor: MEMBER }).admission, "function");
+  assert.equal(typeof slackRuntimeDoor("shortcut", { actor: MEMBER }).admission, "function");
+  assert.equal(typeof resumeDoor({ intake: "slack-pipeline", actor: MEMBER }).admission, "function");
   // The Settings writes that only the handler makes refuse to run without its check.
   const entry = { slug: "rd-none" }, state = { channelId: "C_RD_NONE", slug: "rd-none", threadTs: "1910000000.000070", ownerId: MEMBER };
   return Promise.all([

@@ -62,8 +62,8 @@ test("the shared ingest answers every migrated command exactly as before the reg
 // `/automation` (the typed twin of an automation post's ⏰ Automation button).
 const OLD_HELP_LINE = "Commands: /help, /home, /pending, /dashboard, /call, /automation, /my, /status, /tasks, /context, /compact, /loop [stop], /stop (or /cancel), /clear, /model [channel] [harness] [model|default], /license [channel] [any|name[, name…]|default], /effort [channel] [level|default], /harnesses [all|entry[, entry…]] (what this conversation may run on; admins change it). In a group chat, quote the message or bot reply to control its session and include the bot mention. A new unquoted group message starts a new session.";
 // The settings definitions' commands the registry serves since (src/gateway/settings/setting-commands.ts).
-// And `/resume`, `/menu` and `/clean`, Slack's own until 0.7.3.
-const HELP_LINE = OLD_HELP_LINE.replace("admins change it).", "admins change it), /resume [command or session id], /menu, /clean [off] [message], /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off], "
+// And `/resume`, `/menu`, `/delete` and `/clean`, Slack's own until 0.7.3.
+const HELP_LINE = OLD_HELP_LINE.replace("admins change it).", "admins change it), /resume [command or session id], /menu, /delete (admins: remove my messages in this session and reset it), /clean [off] [message], /mode [read|worker|admin], /auto [on|off], /lean channel [on|off], /network [on|off], "
   + "/workdir [path|none], /folders [add <path> [ro|rw]|remove <path>|none], /drive [link|off], /agent-description <text>, /agent-examples <one; two; three>, /agent-hidden [on|off], /vpn [on|off].");
 
 test("the shared /help line is generated from the registry and reads as it did", () => {
@@ -143,6 +143,9 @@ const REWORDED_SLACK_TEXT = [
     "• `/compact` — compact this thread's history on engines that support it (Claude Code, including Qwen; Codex → use `/clear`)"],
   // The sentence naming the registered commands is built from Slack's one list of them
   // (src/slack/slash-commands.ts; test/slack-slash-commands.test.ts holds it to the manifest).
+  // `/followups` and the words `my followups` were removed in 0.7.3 (`/pending` stays).
+  ["• `/pending` — threads where I'm waiting on your decision (the bare word `pending` works too)",
+    "• `/pending` — threads where I'm waiting on your decision (alias `/followups`; bare `pending` / `my followups` work too)"],
   [slackSlashCommandsGuide(),
     "The registered `/menu`, `/secrets`, `/model`, `/status`, and `/stop` Slack commands run at conversation top level without a mention."],
 ];

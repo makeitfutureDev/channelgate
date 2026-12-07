@@ -42,6 +42,15 @@ export const CAPABILITY_SPEC = Object.freeze({
   // Deleting a message leaves a visible "message deleted" marker behind (Google Chat, Teams). Cleanup of a
   // leftover working message then edits it into a short closing line instead of deleting it.
   deleteTombstone: { default: false },
+  // Whose messages the admin-only `/delete` removes from one thread or session
+  // (src/gateway/delete-command.ts, through the `deleteThreadMessages` service below):
+  //   "none"     — `/delete` is refused here
+  //   "own"      — only the bot's own messages, the ones the gateway recorded posting in that
+  //                session (an owner-approved limit: the chat system gives an app no way to
+  //                remove a person's message); the answer says so every time
+  //   "everyone" — the bot's messages and, with an admin's own token where the chat system
+  //                offers one, everybody's (Slack with the admin user token)
+  threadDelete: { default: "none", values: ["none", "own", "everyone"] },
   reactions: { default: false },
   reactionTriggers: { default: false },
   maxMessageChars: { default: 4_000, type: "number" },
@@ -299,12 +308,19 @@ export const PLATFORM_STATUSES = Object.freeze(["ga", "beta", "preview", "scaffo
 //     normalizeContextItems, isEligibilityError), each pinned to the code channel the gateway
 //     registered. The chat system's implementation loads on the first call. A "space" surface
 //     opens its code spaces through its live connector instead (src/mcp/tools/code-spaces.ts).
+//   deleteThreadMessages({ conversationId, sessionKey, connection, botUserId }) — `/delete`'s
+//     deletion in ONE session of one conversation, both taken from the triggering message only
+//     (`threadDelete` says whose messages). `connection` is the chat system's client or connector
+//     the message came through. Resolves { deleted, left, threadGone }: `left` the messages it
+//     could not remove (a refusal counts; a message already gone does not), `threadGone` true when
+//     the thread's root itself was removed. A failure to read the thread at all throws.
 export const ADAPTER_SERVICES = Object.freeze({
   workspaceAccess: Object.freeze({ capability: null, purpose: "open their workspace from here" }),
   postQuestionForm: Object.freeze({ capability: "questionForms", purpose: "show question forms" }),
   health: Object.freeze({ capability: null, purpose: "report their health" }),
   adminRouter: Object.freeze({ capability: null, purpose: "add admin console routes" }),
   codeChannels: Object.freeze({ capability: "codeChannels", value: "native", purpose: "open native code channels" }),
+  deleteThreadMessages: Object.freeze({ capability: "threadDelete", purpose: "delete a thread's messages" }),
 });
 
 function normalizeCapabilities(id, declared) {

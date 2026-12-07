@@ -56,6 +56,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '`/clear` — Stop and clear this session. Your next request starts fresh.',
         '`/resume [command or id]` — This session’s terminal command, or continue a local session from this folder.',
         '`/clean [off] [message]` — Run this session bare: no connections, skills or gateway context.',
+        '`/delete` — Admins: remove my messages here (others’ stay) and reset this session.',
         'Anyone who may talk here can stop a session’s work, whoever asked for it. New requests for the same session queue while I work, with Steer and Cancel buttons.',
       ] },
     ] },
@@ -170,9 +171,12 @@ export function teamsHelpTopicText(name, activationReactions) {
 
 // `spacing` is left at the Adaptive Card default (Default): spelling it out on every row cost
 // about 1.7 KB of the card's 24 KB budget.
+// Commands listed together (`/home`, `/pending`) become ONE monospace run, commas included: the
+// same words, about 80 bytes less per name, which keeps the card under Teams' limit.
+const joinCommandLists = text => text.replace(/`[^`]+`(?:, `[^`]+`)+/g, list => `\`${list.replaceAll('`', '')}\``);
 function helpParagraph(text) {
   return { type: 'RichTextBlock',
-    inlines: text.split(/(`[^`]+`|\*\*[^*]+\*\*)/).filter(Boolean).map(part => {
+    inlines: joinCommandLists(text).split(/(`[^`]+`|\*\*[^*]+\*\*)/).filter(Boolean).map(part => {
       if (part.startsWith('`')) return { type: 'TextRun', text: part.slice(1, -1), fontType: 'Monospace' };
       if (part.startsWith('**')) return { type: 'TextRun', text: part.slice(2, -2), weight: 'Bolder' };
       return { type: 'TextRun', text: part };

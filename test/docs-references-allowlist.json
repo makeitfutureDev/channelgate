@@ -396,6 +396,10 @@
       "kind": "value",
       "reason": "tool of the image's Perplexity helper server (containers/bin/cg-perplexity-research.py)"
     },
+    "platform_own_messages": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
     "project_id": {
       "kind": "external",
       "reason": "field of a Google service-account key file"
