@@ -106,6 +106,24 @@ faster and says where its start went.
   any edit, run, acknowledgement or deletion on either board. The page refreshes it every minute
   while visible, an open board pushes its fresh count at once (`ui/views/automation-attention.ts`,
   event `cg-automation-attention`), and the badge is hidden at zero and reads "99+" above 99.
+- **Both boards edit where a failure goes.** The release board (`ui/views/automation-board.ts`,
+  Activity and the admin console with a dashboard release) has the legacy board's **When a run
+  fails** section on a task's Settings tab: *Post the failure* (the run's own thread, a new
+  message, an existing thread, the owner's direct message, a webhook, or nowhere), *Ping about the
+  failure* (the conversation, the owner, a person chosen from the board's people, nobody) and the
+  thread or webhook field only when it applies, saved through the same `update` write and decided
+  by the same validator (`buildNotifyPatch`). The saved webhook is shown by its host only, as the
+  field's placeholder; the field starts empty, and leaving it empty keeps the saved URL. The
+  choices and words live in `ui/views/automation-failure.ts`, which a test compares with the
+  legacy board's; Key facts name where failures go in the same words on both boards. The old
+  "Post a notice when a run fails" checkbox is gone from the release board, so reminders and
+  thread loops there no longer offer a failure switch (the legacy board never did).
+- **The admin console's badge without a dashboard release.** A console whose shell has no UI
+  release draws the same sidebar badge with the legacy component's twin, imported from
+  `/automation-board.js` (`automationAttentionBrowser`, `src/web/automation-attention-badge.ts`, the
+  one the legacy Activity pages use): `GET /api/automation-board/attention` with the admin marker,
+  hidden at zero, "99+" above 99, refreshed every minute while visible, and dropped at once when
+  the open legacy board reports its own count.
 - **Two kinds of failure, labelled apart** on the Settings tab: *Post → Only when the answer
   reports a problem* filters a finished run's answer; **When a run fails** covers a run that could
   not finish (it errored, timed out or was interrupted by a restart). A note under the failure
@@ -123,11 +141,6 @@ faster and says where its start went.
     inside it does not fit. Reminders without an Acknowledge card carry the button.
   - Google Chat over Pub/Sub has no clicks and there is no typed command for Automation, so its
     typed reply lines skip it and a failure or reminder posted there has no Automation control.
-  - The admin console shows the sidebar badge only when it runs a UI release (`UI_RELEASE.rev`);
-    the legacy admin page without one shows none.
-  - The release board (`ui/views/automation-board.ts`) has no failure-delivery section (only the
-    legacy board does), so its Settings tab shows the failure note under the failure checkbox and
-    the hint on *Post*.
 
 ## Antigravity personal Google sign-in from the server terminal (0.7.3, 2026-12-07)
 

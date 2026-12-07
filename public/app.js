@@ -1247,10 +1247,16 @@ const loadSchedules = () => mountBoard("ab-root", {}, "automations");
 // The sidebar's red badge on Automations: how many automations need attention, the board's own
 // count (GET /api/automation-board/attention, cached a minute), drawn by the served release's
 // views/automation-attention.js. The open board reports its fresh count to it after every load. A
-// shell without a release shows no badge.
+// shell without a release draws the same badge with the legacy component's twin from
+// /automation-board.js (src/web/automation-attention-badge.ts): same endpoint, same rules.
 async function mountAutomationAttention() {
   const badge = document.querySelector("[data-automation-attention]");
-  if (!badge || !UI_RELEASE.rev) return;
+  if (!badge) return;
+  if (!UI_RELEASE.rev) {
+    const { automationAttentionBrowser } = await import("/automation-board.js");
+    automationAttentionBrowser({ attentionUrl: "/api/automation-board/attention", attentionHeaders: { "X-CG-Request": "1" } }, window);
+    return;
+  }
   const [{ mountAutomationAttention: mount }, { adminSurface }] = await Promise.all([
     import("cg-ui/views/automation-attention.js"), import("cg-ui/kit/page.js")]);
   releaseSurface ??= adminSurface();

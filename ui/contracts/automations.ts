@@ -66,14 +66,25 @@ export interface AutomationLastRun {
   summary?: string | null; error?: string | null; costUsd?: number | null;
 }
 
+/** Someone the settings can name (the owner, who to ping), from the board's `people`. */
+export interface AutomationPerson { id: string; name: string; isAdmin: boolean }
+
+/**
+ * Where a failed run's notice goes (src/gateway/automation-notify.ts FAILURE_DESTINATIONS). The
+ * webhook URL itself never leaves the gateway: an item carries only its host
+ * (`failureWebhookHost`), and a new URL replaces the saved one.
+ */
+export type AutomationFailureDestination = "run-thread" | "channel" | "thread" | "dm" | "webhook" | "none";
+
 /** One automation on the board: a schedule (Task, Reminder, Thread loop) or an API source (API). */
 export interface AutomationItem {
-  id: string; channelId: string; conversation: string; personal?: boolean;
+  id: string; channelId: string; conversation: string; personal?: boolean; platform?: string;
   kind: string; trigger: string; title: string; instructions: string; successCriteria: string; recurrence: string;
   timing: { cron: string; once: boolean; runAt: string | null; intervalDays: number; loop: boolean };
   nextRun: string | null; enabled: boolean;
   delivery: string; deliveryWords: string; posting: string; resultPolicy: string; executionVisibility: string;
   notify: string; notifyUserId: string; failureNotify: boolean; hasMatchPrefix: boolean; deliveryThread: string; sudo: boolean;
+  failureDelivery: AutomationFailureDestination; failureThread: string; failureWebhookHost: string; failurePing: string; failurePingUserId: string;
   createdBy: string; createdByName: string; mine: boolean;
   canEdit: boolean; canDelete: boolean; canRunNow: boolean; canAcknowledge: boolean; canEditRoi: boolean;
   engine: { engine: string; model: string } | null;
@@ -86,6 +97,8 @@ export interface AutomationItem {
 }
 
 export interface AutomationBoard {
+  /** The people the settings can name, per chat system on this board. */
+  people?: Record<string, AutomationPerson[]>;
   viewer: { isAdmin: boolean; adminConsole: boolean; userId: string };
   windowDays: number; generatedAt: string; botName?: string; teamId?: string;
   kpis: AutomationStats;

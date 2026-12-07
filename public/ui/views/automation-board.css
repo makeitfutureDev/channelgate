@@ -153,8 +153,9 @@
 .ab-form{display:flex;flex-direction:column;gap:14px;max-width:880px}
 .ab-form-head{margin:8px 0 0;font-size:13px;color:var(--ab-muted);text-transform:uppercase;letter-spacing:.06em}
 .ab-form-grid,.ab-timing{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
-.ab-field{display:flex;flex-direction:column;gap:5px}.ab-field>span{font-weight:600}.ab-field small{color:var(--ab-faint)}
-.ab-field input[type=text],.ab-field input[type=time],.ab-field input[type=number],.ab-field input[type=datetime-local],.ab-field select,.ab-field textarea{padding:8px 10px;border:1px solid var(--ab-line);border-radius:8px;background:var(--ab-panel-2);width:100%}
+.ab-field{display:flex;flex-direction:column;gap:5px}
+.ab-form .ab-field[hidden]{display:none}.ab-field>span{font-weight:600}.ab-field small{color:var(--ab-faint)}
+.ab-field input[type=text],.ab-field input[type=url],.ab-field input[type=time],.ab-field input[type=number],.ab-field input[type=datetime-local],.ab-field select,.ab-field textarea{padding:8px 10px;border:1px solid var(--ab-line);border-radius:8px;background:var(--ab-panel-2);width:100%}
 .ab-field textarea{resize:vertical;line-height:1.5}
 .ab-field.ab-inline{flex-direction:row;align-items:center;gap:9px}.ab-field.ab-inline>span{font-weight:400}
 .ab-form-error{margin:0;padding:8px 12px;border-radius:8px;background:color-mix(in srgb,var(--ab-fail) 14%,transparent);color:var(--ab-fail)}
