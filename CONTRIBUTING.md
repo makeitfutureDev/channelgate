@@ -44,20 +44,28 @@ when substantially extending a module, migrate it or extract the new implementat
 module. A feature does not require a rewrite of unrelated JavaScript. Shell and Python helpers
 keep their appropriate language.
 
-The current daemon and tooling execute JavaScript directly. Before adding the first executable
-TypeScript module, include the mixed JavaScript/TypeScript build and execution support in that
-change, with reproducible checks on the supported Node versions. Cover test discovery, browser
-assets, container helper staging, installation/update/release paths, and the existing static and
-security checks wherever affected. Type checking must run in CI. Do not introduce a `.ts` file
-that these paths cannot execute, ship, or check; do not raise the Node minimum implicitly. This
-policy establishes the language choice; it does not claim that runtime TypeScript support has
-already shipped.
+Server, script and test TypeScript runs as written: Node strips the types when it loads a `.ts`
+file, with no build step. `tsconfig.json` therefore sets `erasableSyntaxOnly`: no `enum`, no
+parameter properties, no `namespace`, nothing that would need code generated. Import a
+neighbour with its real extension (`./x.ts`, `./y.js`), as the files around it do, and use
+`import type` for types only. `npm run check:types` runs `tsc` over `src/`, `test/` and `ui/`
+and checks the generated browser modules; CI runs it. A new `.js`, `.mjs` or `.cjs` file under
+`src/` fails `npm run check:static` (its guard rails are listed in `AGENTS.md`); an edit to an existing `.js` file
+stays JavaScript unless the change moves the file, when converting it is welcome. Do not raise
+the Node minimum implicitly: it is declared once in `src/config/node-floor.ts`, and
+`test/node-floor.test.ts` keeps every copy of it equal.
 
 ## Dashboard pages
 
 Every new or rewritten dashboard page, admin or Activity, is a kit page in the versioned release
 (`public/ui`, served at `/ui/<revision>/`). Such a release ships through the dashboard-only
-update path without a gateway restart, the same on every chat system.
+update path without a gateway restart, the same on every chat system. The server reads every
+served byte from verified Git objects of the commit it serves (`src/web/dashboard-release.ts`),
+never from the working tree: a page change is served once it is committed and the gateway runs
+that commit (a restart, or the dashboard-only updater pinning it). On the
+admin dashboard a release page mounts into the shell `public/app.js`; a page that needs the
+shell's own state gets it through the shell's `RELEASE_PAGE_HOSTS` entry for its view. The
+older `public/admin-*.js` modules take no new code beyond fixes.
 
 - Write TypeScript under `ui/kit/`, `ui/views/`, `ui/activity/`, `ui/admin-pages/` or
   `ui/contracts/` (lower-case `<name>.ts`; import neighbours by relative path, with the `.ts`
@@ -99,11 +107,46 @@ A change landed as a dashboard-only release must qualify: run
 release stylesheets, page declarations, `ui/security.json`, `public/ui/release.json`, the project
 records, and, together with one of those, `test/ui-*.test.ts`, `test/*-browser.test.{js,ts}` or
 `test/fixtures/ui/**`. Anything else (server code, scripts, package files) is a restart release.
+The rules are the updater's own: `src/gateway/dashboard-diff.ts` classifies a diff, and
+`src/gateway/dashboard-update.ts` builds and pins a dashboard-only target.
+
+## Where a change goes
+
+A feature is written once in the core and reaches every chat system (Slack, Microsoft Teams,
+Google Chat) and every harness (Claude Code, Codex) the same way. `AGENTS.md` ("Where things
+live") is the map; the usual homes:
+
+- **A typed command**: one `defineCommand` entry in `src/gateway/commands.ts` (or a setting's
+  `command`, below), answered as data that each chat system words.
+- **A setting a person or an agent changes**: a definition and its writer in
+  `src/gateway/settings/`; every door (typed commands, chat menus, the dashboards, voice, the
+  `change_setting` tool) reaches it through `src/gateway/settings/service.ts`. A key of the
+  gateway's `settings.json` is declared in `src/config/gateway-settings.ts`, a channel record
+  field in `src/config/channel-settings.ts`.
+- **A card, a button or a form**: a `uiCard` (`src/platforms/ui-intent.ts`) that each chat
+  system's renderer draws, and a `defineCardAction` in `src/gateway/card-action-handlers.ts`
+  for its clicks; never a per-platform handler or native card markup in the core.
+- **A gateway tool**: a module under `src/mcp/tools/` that declares its audience
+  (`src/mcp/tool-audience.ts`), a family of operations as one `actionTool`
+  (`src/mcp/tool-actions.ts`), a control-plane gate entry if it changes anything, and its name in
+  the documentation it is cited in. A renamed tool's old name goes in `RETIRED_TOOLS`
+  (`src/mcp/tool-names.ts`), where it is refused with the new call named.
+- **A check before a turn runs**: a stage in `src/gateway/run-stages/`, placed in
+  `PRE_ATTEMPT_STAGES` (`src/gateway/run-stages/order.ts`); what happens between attempts is
+  `src/gateway/run-attempts/`.
+- **A difference between chat systems**: a capability in the adapter's descriptor, or an adapter
+  service (`ADAPTER_SERVICES` in `src/platforms/contract.js`). **A difference between
+  harnesses**: a fact on the adapter's manifest or in `HARNESSES` (`src/engines/license-state.js`).
+- **SQL**: a `<module>-store.ts` beside the module that owns the table; a chat system or a web
+  route never prepares a statement.
+
+If something genuinely cannot work on one chat system or one harness, say so in the pull
+request and record the limit in `FEATURES.md`.
 
 ## Run the checks
 
 ```bash
-npm test                   # full node:test suite (test/*.test.js)
+npm test                   # full node:test suite (test/*.test.js and test/*.test.ts)
 npm run test:coverage      # the same suite with the enforced coverage floors — what CI runs
 npm run test:browser       # the page tests in a real Chromium (needs Playwright; CI installs the pinned one)
 npm run check:static       # syntax, undeclared identifiers, whitespace, no import of a chat system from outside it, the four zero-tolerance guard rails and the two shrinking file lists, the dashboard boundary and release
@@ -180,9 +223,11 @@ Open a pull request directly for:
 - **Tests** covering existing behaviour, especially the security-critical modules.
 - **Platform adapters and engine runners** that follow the registry pattern described in
   `AGENTS.md`: a chat surface is an adapter plus a connector in `src/platforms/` with a complete
-  capability descriptor; an engine is a runner plus an entry in `src/engines/registry.js`. Adding a
+  capability descriptor (and the adapter services it offers); an engine is a runner plus a
+  manifest in `src/engines/adapters.js`, read through `src/engines/registry.js`. Adding a
   `platform === "slack"` or `engine === "codex"` branch anywhere else is the thing those registries
-  exist to prevent, and it will be sent back.
+  exist to prevent: `npm run check:static` fails on it outside the chat folders and
+  `src/engines/`.
 
 **Ask first** — open an issue or a discussion before writing code — for:
 
@@ -194,8 +239,8 @@ Open a pull request directly for:
   to take bug reports and security findings about it; we cannot take patches to it without a prior
   discussion and a signed CLA covering that directory. The same applies to the enforcement call
   site (`licenseAdmission()`: the `admitProductLicense` stage in
-  `src/gateway/run-stages/product-license.ts` and its place in the ordered list in
-  `src/gateway/run.js`) and to the `license_usage` schema;
+  `src/gateway/run-stages/product-license.ts` and its place in `PRE_ATTEMPT_STAGES`, the ordered
+  list in `src/gateway/run-stages/order.ts`) and to the `license_usage` schema;
 - licensing, CLA, or trademark text (`LICENSE.md`, `CLA.md`, `TRADEMARK.md`, `docs/LICENSING-*`);
 - new runtime dependencies — the project is deliberately close to dependency-free outside the
   Slack, MCP, and Composio SDKs;
@@ -229,9 +274,11 @@ These are not style preferences; a change that breaks one of them does not merge
   this boundary and must remain off unless deliberately selected by the operator. Every channel
   folder still gets the lockdown settings — automatic memory off, curated permission allowlist,
   the MCP allowlist — as policy, never a `sandbox` block. An engine is never exec'd outside a
-  container, and nothing a run can do changes what its container mounts. The boundary is
-  filesystem and process isolation, not egress: *Allow network* is a per-channel switch the
-  engines are told about, not a filter.
+  container except in a thread an organization admin explicitly turned into a `/sudo` thread,
+  and nothing a run can do changes what its container mounts. Containers run with
+  `--network none`; their only way out is the gateway's egress proxy, which enforces the
+  per-channel *Allow network* switch and swaps secret placeholders for real values only on
+  their declared hosts.
 - **Secrets never ride a listing response.** Listing endpoints return `has*` and `last4` only. A
   value is fetched one at a time through the reveal endpoint, which re-checks the admin password
   and audit-logs what was revealed, never the value. New secret fields go in the reveal allowlist.
