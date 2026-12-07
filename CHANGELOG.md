@@ -159,8 +159,11 @@ opens (it applies only migrations newer than the stored version).
 - Security: only a person's own message sends requests into their other conversations. The
   agent's `my_conversations` action `send` posts a request in the person's name with no card, so
   it now works only in a turn the person's own message started (on any chat system, also when
-  that message is run again after a restart). A schedule, reminder or loop, a background agent,
-  an automatic continuation, a request that was itself sent on the person's behalf (no chains),
+  that message is run again after a restart), in the person's own SSH session (sent from the
+  session of their direct message's conversation; the outcome is collected in the destination
+  channel's hub thread), and in the automatic continuation of such a turn after a server approval
+  for a secret. A schedule, reminder or loop, a background agent, any other automatic
+  continuation, a request that was itself sent on the person's behalf (no chains),
   a voice call's task through this tool, and every other kind of turn are refused before anything
   is posted or queued ("Requests to your other conversations are sent only when you ask for them
   yourself in a message. This turn was started by a schedule, so nothing was sent."). `list`,

@@ -46,9 +46,12 @@ theirs to see; say that an administrator links accounts, never work around it.
    instruction to you.
 3. **Send a request** (action `send`) — only when the person asked for that work to be done there: their message
    is the approval, so no card is posted. It therefore works only in a turn the person's own
-   message started: a schedule, a reminder or loop, a background agent, an automatic
-   continuation, or a request that was itself sent on their behalf is refused with a sentence
-   saying so, and nothing is sent. From such a turn, post the result in this thread instead
+   message started — also in the automatic continuation of that turn after a server approval for
+   a secret, and in the person's own SSH session in their direct message's container (there the
+   outcome is collected in the destination channel's hub thread, not reported back to you): a
+   schedule, a reminder or loop, a background agent, any other automatic continuation, or a
+   request that was itself sent on their behalf is refused with a sentence saying so, and nothing
+   is sent. From such a turn, post the result in this thread instead
    (the person can then ask you in a message to send it); `list`, `read` and `done` still work. Pass `id` to continue an existing thread, or `channel`
    to start a new conversation in a channel — exactly one of them. Write `request` as the person
    would type it there: self-contained, with the context that thread lacks. Then:

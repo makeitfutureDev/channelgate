@@ -9,6 +9,15 @@ import { deliverResult } from "../platforms/deliver.ts";
 import { createUsageBank } from "./usage.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { platformSupports } from "../platforms/registry.js";
+import { isPersonMessageOrigin } from "./origins.ts";
+
+// The origin the continued turn runs with. A turn a person's own message started (its origin
+// recorded by the daemon with the approval, secret-host-approvals.js) goes on as that person's
+// request, `approved_continuation`; every other turn, and an approval saved before the origin was
+// recorded, continues as a plain automatic `continuation` — never guessed.
+export function continuationOrigin(action) {
+  return isPersonMessageOrigin(action?.origin) ? "approved_continuation" : "continuation";
+}
 
 export function createSecretHostContinuation({ slack, runner = runMessage, deliver = deliverResult, bank = (payload) => createUsageBank()(payload), target = (id) => automationTarget(slack, id) } = {}) {
   let timer;
@@ -17,7 +26,8 @@ export function createSecretHostContinuation({ slack, runner = runMessage, deliv
     isReady: (channelId) => Boolean(target(channelId)),
     async handle(action) {
       const key = `${action.slug}::${action.threadKey}`;
-      const handle = { aborted: false, controller: new AbortController(), authorId: action.authorId, origin: "continuation", channelId: action.channelId, threadKey: action.threadKey, background: true };
+      const origin = continuationOrigin(action);
+      const handle = { aborted: false, controller: new AbortController(), authorId: action.authorId, origin, channelId: action.channelId, threadKey: action.threadKey, background: true };
       await runQueue.acquire(key, handle);
       try {
         if (handle.aborted) return;
@@ -30,7 +40,7 @@ export function createSecretHostContinuation({ slack, runner = runMessage, deliv
         if (handle.aborted) return;
         const result = await runner({
           channelId: action.channelId, authorId: action.authorId, threadKey: action.threadKey,
-          origin: "continuation", signal: handle.controller.signal,
+          origin, signal: handle.controller.signal,
           text: `[automatic continuation] Server approval was granted for variable ${action.secretName} on ${action.host}. `
             + "Continue the user's pending task and retry the request that was refused with secret-refused. "
             + "Check prior results before repeating any completed actions. Never display the variable's value.",

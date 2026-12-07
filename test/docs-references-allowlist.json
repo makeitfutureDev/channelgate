@@ -36,6 +36,10 @@
       "kind": "table",
       "reason": "a gateway.db table the schema and store descriptions name"
     },
+    "approved_continuation": {
+      "kind": "value",
+      "reason": "turn origin of a secret-server approval's continuation of a person's own turn (src/gateway/origins.ts)"
+    },
     "authentication_failed": {
       "kind": "value",
       "reason": "channel VPN error class (src/gateway/vpn-service.js)"
@@ -547,6 +551,10 @@
     "ssh_self_grant_approved": {
       "kind": "event",
       "reason": "audit event of an approved SSH self-grant (src/mcp/tools/ssh-access.js)"
+    },
+    "ssh_session": {
+      "kind": "value",
+      "reason": "turn origin of an interactive SSH session (src/gateway/origins.ts)"
     },
     "ssh_session_end": {
       "kind": "event",

@@ -66,8 +66,10 @@ test("the same instructions keep a channel thread on agent mail, where my_conver
 });
 
 test("toolsets without my_conversations never advertise it", async () => {
+  // An SSH session lists the tool (owner decision 2026-12-07) and reads its own description; the
+  // chat routing rule is a chat turn's and stays out of the session's instructions.
   const ssh = await payload("claude", SSH_TOOLSET);
-  assert.ok(!ssh.tools.includes("my_conversations"));
+  assert.ok(ssh.tools.includes("my_conversations"));
   assert.doesNotMatch(ssh.instructions, /my_conversations/);
   for (const toolset of ["agent-message", "memory-review"]) {
     assert.doesNotMatch(gatewayServerInstructions({ toolset }), /my_conversations|send_agent_message/, toolset);

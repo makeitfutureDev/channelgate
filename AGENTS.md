@@ -394,8 +394,11 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   origin `dm_request` (a user principal, interactive, never escalatable), sent without a
   confirmation card because the person's own message in their direct message is the approval
   (so `send` is accepted only from a turn whose SIGNED origin a person's own message started,
-  `personMessage` in `src/gateway/origins.ts`, never from a schedule, background agent,
-  continuation or delegated request), authored by them, and reported back into the direct message thread (`reportDelegatedResult`).
+  `personMessage` in `src/gateway/origins.ts`: a chat system's foreground turn, `recovery`, the
+  person's own `ssh_session` (in their direct message only; no report back, the hub collects it)
+  and `approved_continuation` — a secret-server approval's continuation of a turn whose origin,
+  recorded by the daemon with the card, was one of these — never from a schedule, background
+  agent, other continuation or delegated request), authored by them, and reported back into the direct message thread (`reportDelegatedResult`).
 - `src/gateway/voice/` + `src/web/call-overlay.js` + `src/slack/call-button.js` — voice calls
   (`docs/VOICE-CALLS.md`): `gemini-live.js` is the Gemini Live WebSocket client (setup, binary
   PCM frames, transcription, function calls, usage deltas, resumption on `goAway`); `calls.js`

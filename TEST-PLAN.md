@@ -57,9 +57,26 @@ was sent."
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/my-conversations-send-origin.test.ts test/dm-conversations.test.ts test/my-conversations-tools.test.ts test/origin-tables.test.ts test/origins.test.ts test/delegated-sudo-refusal.test.ts test/gateway-tool-listing-base.test.ts test/gateway-mcp-authz.test.js
+node scripts/run-tests.mjs test/my-conversations-send-origin.test.ts test/dm-conversations.test.ts test/my-conversations-tools.test.ts test/origin-tables.test.ts test/origins.test.ts test/delegated-sudo-refusal.test.ts test/gateway-tool-listing-base.test.ts test/gateway-mcp-authz.test.js test/gateway-tool-counts.test.ts test/ssh-session.test.js test/dm-ask-server-instructions.test.ts test/secret-host-continuation.test.js test/egress-secret-approval.test.js test/thread-turn-view.test.ts
 npm run check:static && npm run check:types && npm run test:security-coverage
 ```
+
+- [x] Owner decision 2026-12-07, `test/my-conversations-send-origin.test.ts`: `send` is also
+  accepted from `ssh_session` and `approved_continuation`; `approved_continuation` has
+  `continuation`'s facts except `personMessage` and `startedBy`; an SSH session in the person's
+  own direct message sends with `reportedHere: false` (one report, the hub's), and in a channel
+  container `send` is refused (403, nothing admitted) while `list`, `read` and `done` work; over a
+  real MCP connection the SSH toolset lists `my_conversations` and the daemon receives the signed
+  `ssh_session` whatever the argument says; a `/sudo` thread is refused for both new origins. The
+  secret-server card records the paused turn's origin from the run queue's holder of that thread
+  for its author: `slack_foreground`, `recovery` and `approved_continuation` continue as
+  `approved_continuation`; schedule, background agent, `dm_request`, `voice_call`, agent mail,
+  `continuation`, API, an undeclared origin, no holder and another author's holder continue as
+  `continuation`; an `origin` in the refused request changes nothing; an action without a recorded
+  origin (a card saved before the change) continues as `continuation`. Mutation checks run (the
+  SSH fact, the continuation fact, the selection, the author check, the request-origin source,
+  the channel refusal, the hub-only report, the SSH tool registration). `test/thread-turn-view.test.ts`:
+  Activity shows an approved continuation as "Continuation".
 
 - [x] `test/my-conversations-send-origin.test.ts`: `send` is accepted from `slack_foreground`,
   `googlechat_foreground`, `msteams_foreground` and `recovery`; refused with the sentence (403)
@@ -93,6 +110,22 @@ channel `#sales` they may post in with an open thread of theirs.
 - [ ] Scheduled summary: a schedule in the DM "every morning, summarise my open conversations".
   At the fire it lists and reads the conversations and posts the summary in its thread. Pass: no
   refusal.
+- [ ] SSH session (owner decision 2026-12-07; Claude Code and Codex in the session): the member
+  grants themselves SSH access in their DM ("enable SSH access for me"), connects to the DM's
+  container and asks the CLI "send 'post the pipeline' to #sales". Pass: the request is posted in
+  `#sales` under their name and the outcome appears in `#sales`'s hub thread ("<name>'s chat with
+  the agent"); the terminal answer says the outcome is collected there; nothing is posted into the
+  DM. In an SSH session into `#sales`'s own container the same ask is refused with "From an SSH
+  session, requests are sent only in the session of your own direct message's conversation…".
+- [ ] Continuation after a server approval (Slack): in the DM a hidden secret `DEMO_API_TOKEN`
+  (no declared server); ask "call https://api.example.com/v1/me with DEMO_API_TOKEN, then send
+  'post the pipeline' to #sales". The first request is refused and an approval card is posted;
+  an admin approves. Pass: the automatic continuation retries the call and sends the request into
+  `#sales` (posted under the member's name), the outcome is posted back in the DM thread.
+- [ ] A schedule's continuation stays refused: the same two steps as a schedule in the DM ("in 2
+  minutes, call … then send 'post the pipeline' to #sales"); approve the card. Pass: the
+  continuation retries the call but answers with the sentence naming an automatic continuation;
+  nothing appears in `#sales`.
 
 ## A delegated request never runs in a `/sudo` thread (0.7.3, 2026-12-07)
 

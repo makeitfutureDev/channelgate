@@ -14,8 +14,10 @@
 // Authority is the person, never the agent. The handler runs in the daemon and accepts only the
 // identity the verified run capability carried; the person's message is the approval, so no card
 // asks again — which is why a request is sent only from a turn the person's own message started
-// (the capability's signed origin, ./origins.ts `personMessage`): never from a schedule, a
-// background agent, an automatic continuation or a request that was itself sent on their behalf. Every operation is admitted by the Activity page's rule for the account they hold
+// (the capability's signed origin, ./origins.ts `personMessage`; that includes the person's own
+// SSH session and the continuation of their own turn after a server approval): never from a
+// schedule, a background agent, another automatic continuation or a request that was itself sent
+// on their behalf. Every operation is admitted by the Activity page's rule for the account they hold
 // where the conversation lives (or the channel-wide rule above), exactly as it is for a call. A
 // request is posted visibly in the target thread under the person's name with a link back to the
 // chat's hub — the chat's own thread in a channel, or one hub thread per channel for a chat in a
@@ -57,6 +59,10 @@ type Deps = {
 const clean = (value: unknown, max: number) => String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").trim().slice(0, max);
 const refuse = (status: number, message: string) => Object.assign(new Error(message), { status });
 const isDirect = (entry: any) => Boolean(entry?.isDM || entry?.type === "im");
+// An SSH session (gateway/ssh-session.js SSH_SESSION_ORIGIN) runs on a placeholder thread key: it
+// has no chat thread to report an outcome into or to link to. Decided from the signed origin.
+const SSH_SESSION = "ssh_session";
+const SSH_IN_CHANNEL = "From an SSH session, requests are sent only in the session of your own direct message's conversation: in a channel they are collected in the thread you ask from, and a session has none.";
 
 export function createDmConversations(overrides: Partial<Deps> = {}) {
   const deps = { service: overrides.service || conversationService(), connection: (platform) => conversationSurface(platform).connection(), loadEntry: getChannelEntry, loadMeta: getChannelMeta,
@@ -137,6 +143,8 @@ export function createDmConversations(overrides: Partial<Deps> = {}) {
   async function prepare(body: Body) {
     ownMessage(body);
     const { person, home, scope } = await caller(body);
+    const terminal = body.origin === SSH_SESSION;
+    if (terminal && scope) throw refuse(403, SSH_IN_CHANNEL);
     const shown = clean(body.request, MAX_REQUEST_CHARS);
     if (!shown) throw refuse(400, "The request was empty.");
     if (!home.threadKey) throw refuse(400, scope ? IN_THREAD : "This turn has no thread to report the result back to.");
@@ -150,20 +158,20 @@ export function createDmConversations(overrides: Partial<Deps> = {}) {
       const admitted = await service.admit(person, channelId, threadKey, "You are not authorized to send a request into that conversation.", { channelWide: true });
       // A `/sudo` thread takes no request from here: refused before the hub or the thread sees anything.
       await service.refuseSudo(admitted.entry.slug, threadKey);
-      return { person, home, scope, shown, channelId, threadKey, admitted };
+      return { person, home, scope, shown, channelId, threadKey, admitted, terminal };
     }
     const entry = await service.resolveChannel(byChannel, person).catch((error: any) => { throw refuse(404, error?.message || "That channel was not found."); });
     inScope(scope, entry.channelId);
     const admitted = await service.admit(person, entry.channelId, "", "You are not authorized to start a conversation in that channel.");
-    return { person, home, scope, shown, channelId: entry.channelId as string, threadKey: "", admitted };
+    return { person, home, scope, shown, channelId: entry.channelId as string, threadKey: "", admitted, terminal };
   }
 
   /** The chat's hub for the destination channel: the chat's own thread in a channel, or this
    *  direct-message chat's hub thread in that channel (opened the first time). */
   async function hubFor(prepared: Awaited<ReturnType<typeof prepare>>) {
-    const { person, home, scope, channelId, admitted } = prepared;
+    const { person, home, scope, channelId, admitted, terminal } = prepared;
     if (scope) return { channelId: home.channelId, threadKey: home.threadKey, link: await service.link(person, home.channelId, home.threadKey), own: true };
-    const dmLink = await service.link(person, home.channelId, home.threadKey);
+    const dmLink = terminal ? "" : await service.link(person, home.channelId, home.threadKey);
     const name = person.name || "Someone";
     const hub = await deps.hubs.ensure(admitted.actor, { session: chatSession(home.channelId, home.threadKey), kind: "chat", channelId, slug: admitted.entry.slug,
       title: `${name}'s chat with the agent`,
@@ -173,7 +181,7 @@ export function createDmConversations(overrides: Partial<Deps> = {}) {
 
   async function send(body: Body) {
     const prepared = await prepare(body);
-    const { person, home, scope, shown, channelId, admitted } = prepared;
+    const { person, home, scope, shown, channelId, admitted, terminal } = prepared;
     // The account the person holds where the conversation lives: the request is posted, queued
     // and run as it.
     const { actor } = admitted;
@@ -185,12 +193,13 @@ export function createDmConversations(overrides: Partial<Deps> = {}) {
     if (opened) threadKey = await service.openThread(actor, { channelId, slug: admitted.entry.slug, shown, words, via });
     const runId = `dm:${deps.newId()}`;
     const label = admitted.channelName;
-    const from = scope ? `another thread of this channel${hub.link ? ` (${hub.link})` : ""}` : "their direct message with the agent";
+    const from = scope ? `another thread of this channel${hub.link ? ` (${hub.link})` : ""}` : terminal ? "an SSH session in their direct message's conversation" : "their direct message with the agent";
     const request = { runId, origin: DM_REQUEST_ORIGIN, channelId, slug: admitted.entry.slug as string, isDM: admitted.isDM, threadKey, shown,
       text: `${shown}\n\n${NOTE(person.name || "Someone", from)}`, posted: opened, via, taskKind: kind().taskKind,
       answerAccess: kind().answerAccess, words };
     // Told how it ended: the chat (a direct message, or the channel thread that is its own hub).
-    const reportTo = { channelId: home.channelId, threadKey: home.threadKey, label };
+    // An SSH session has no thread to be told in: the destination channel's hub collects it.
+    const reportTo = terminal ? null : { channelId: home.channelId, threadKey: home.threadKey, label };
     const reservation = service.reserve(actor, { ...request, reportTo });
     if (!reservation.accepted) {
       await reservation.acquired;
@@ -208,7 +217,7 @@ export function createDmConversations(overrides: Partial<Deps> = {}) {
     void service.run(actor, request, reservation).then(async (outcome) => {
       if (outcome.preserved) { preserved = true; return; }
       const ended = { result: outcome.result, failure: outcome.failure === "stopped" ? "it was stopped" : outcome.failure };
-      await deps.report(actor.client, { channelId, threadKey, reportTo }, ended);
+      if (reportTo) await deps.report(actor.client, { channelId, threadKey, reportTo }, ended);
       if (!hub.own) await deps.report(actor.client, { channelId, threadKey, reportTo: { channelId: hub.channelId, threadKey: hub.threadKey, label } }, ended);
     }).catch((error) => deps.log("dm_request_error", { runId, error: error?.name || "Error" }).catch(() => {}))
       .finally(() => {
@@ -217,7 +226,8 @@ export function createDmConversations(overrides: Partial<Deps> = {}) {
         return service.release(reservation, runId, { preserved });
       });
     await deps.log("dm_request", { runId, authorId: actor.userId, ...(actor.userId !== person.userId ? { requestedBy: person.userId } : {}), channel: channelId, threadKey, opened, from: scope ? "channel" : "dm", hub: hub.threadKey }).catch(() => {});
-    return { ok: true, status: "started", id: `${channelId}:${threadKey}`, conversation: label, opened, ...(targetLink ? { link: targetLink } : {}), ...(!hub.own && hub.link ? { hub: hub.link } : {}) };
+    return { ok: true, status: "started", id: `${channelId}:${threadKey}`, conversation: label, opened, ...(targetLink ? { link: targetLink } : {}), ...(!hub.own && hub.link ? { hub: hub.link } : {}),
+      ...(reportTo ? {} : { reportedHere: false }) };
   }
 
   async function done(body: Body) {

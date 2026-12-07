@@ -1277,7 +1277,10 @@ export function createGatewayMcpServer(ctx) {
     registerSkills(server, ctx);
     registerAgentDirectory(server, ctx);
     registerAgentMail(server, ctx);
-    if (ctx.toolset === "full") registerMyConversations(server, ctx);
+    // An SSH session too: what the developer types there is their own request (gateway/origins.ts
+    // `personMessage`), and a request sent from it reports into the channel's hub thread, never
+    // into the session's thread (it has none).
+    registerMyConversations(server, ctx);
     registerQuestions(server, ctx);
     registerSshAccess(server, ctx);
     registerFileSharing(server, ctx);

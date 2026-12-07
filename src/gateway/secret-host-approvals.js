@@ -22,6 +22,8 @@ import { hostMatches, normalizeHost } from "./egress/rules.js";
 import { isValidRuleHost } from "./egress/catalog-rules.js";
 import { approvalTurnIn } from "./egress/liveness.js";
 import { getDb, fromJson } from "../db/index.js";
+import { runQueue } from "./thread-turn-owner.ts";
+import { isRunOrigin } from "./origins.ts";
 import { logEvent } from "../util/logger.js";
 
 export const SECRET_HOST_ACTION = "secret_host";
@@ -74,7 +76,22 @@ function pendingCardsIn(channelId) {
   }
 }
 
-export function buildSecretHostAction({ channelId, slug, authorId = "", threadKey = "", secretName, scope, ownerId = "", host, entrySetAt = 0 }) {
+// The origin of the turn a card pauses, as the DAEMON knows it: the run-queue entry that holds
+// the turn's thread for its author (every turn on a real thread joins that queue, holding the
+// origin its run capability is signed with). Nothing the refused request, the container or a tool
+// argument says can set it. "" when the thread's holder is not that turn's (a schedule or
+// background agent runs on its own synthetic key, so none is found) — and "" continues as a plain
+// `continuation` (secret-host-continuation.js).
+function pausedTurnOrigin(slug, turn) {
+  try {
+    const active = runQueue.snapshot(`${slug}::${turn.threadKey}`).active;
+    return active && active.authorId === turn.ownerId && isRunOrigin(active.origin) ? active.origin : "";
+  } catch {
+    return "";
+  }
+}
+
+export function buildSecretHostAction({ channelId, slug, authorId = "", threadKey = "", secretName, scope, ownerId = "", host, entrySetAt = 0, origin = "" }) {
   return {
     kind: SECRET_HOST_ACTION,
     channelId: String(channelId || ""),
@@ -88,6 +105,9 @@ export function buildSecretHostAction({ channelId, slug, authorId = "", threadKe
     // Which VERSION of the secret was asked about: a card approved after the secret was deleted and
     // re-created (or re-set) under the same name must not bless the new credential.
     entrySetAt: Number(entrySetAt) || 0,
+    // The paused turn's origin (pausedTurnOrigin): decides whether the automatic continuation
+    // goes on with a person's own request. Only a declared origin id is kept.
+    origin: isRunOrigin(origin) ? origin : "",
   };
 }
 
@@ -110,6 +130,8 @@ function describe(action) {
 // awaited.
 export async function requestSecretHostApprovals(refusals, { channelId, slug, hostname, target = null } = {}) {
   const { turn } = target || approvalTurnIn(channelId);
+  // Read now, before anything is awaited: the turn the card is attributed to still holds its thread.
+  const origin = turn?.threadKey ? pausedTurnOrigin(slug, turn) : "";
   const host = normalizeHost(hostname);
   if (!requester || !channelId || !slug || !isValidRuleHost(host) || (await neverApprovable(host))) return [];
   const now = Date.now();
@@ -132,7 +154,7 @@ export async function requestSecretHostApprovals(refusals, { channelId, slug, ho
     if (!entry) continue;
     const action = buildSecretHostAction({
       channelId, slug, authorId: turn.ownerId, threadKey: turn.threadKey,
-      secretName: refusal.secretName, scope: refusal.scope, ownerId: refusal.owner || "", host, entrySetAt: entry.setAt,
+      secretName: refusal.secretName, scope: refusal.scope, ownerId: refusal.owner || "", host, entrySetAt: entry.setAt, origin,
     });
     out.push(await requester({
       channelId, slug, authorId: turn.ownerId, threadKey: turn.threadKey,

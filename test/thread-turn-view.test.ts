@@ -59,3 +59,16 @@ test("a running turn outranks a stored Done or Later, and a turn that starts reo
   runQueue.release(key, run);
   assert.deepEqual(started, [channel + "/" + thread]);
 });
+
+test("the continuation of a person's own turn after an approval is shown as any continuation", async () => {
+  const channel = "CCONT", thread = "66.001", key = "slug::66.001";
+  for (const origin of ["continuation", "approved_continuation"]) {
+    const run = { authorId: "U_A", runId: `${origin}-id`, origin, channelId: channel, threadKey: thread };
+    await runQueue.acquire(key, run);
+    try {
+      const view = activityTurnProjection()(channel, thread, "U_A", "idle");
+      assert.deepEqual(view.turnState?.active, { origin: "continuation", mine: true }, origin);
+      assert.equal(view.turnState?.label, "Continuation (yours)", origin);
+    } finally { runQueue.release(key, run); }
+  }
+});
