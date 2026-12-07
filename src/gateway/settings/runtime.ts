@@ -19,9 +19,9 @@
 import type { ChannelSettings } from "../../config/channel-settings.ts";
 import { getChannelMeta } from "../../config/store.js";
 import { getDefaultModel, getEnabledEngines, getEngine } from "../../config/settings.js";
-import { harnessLabel, isHarnessId, readLicensePool, storeLicensePool } from "../../engines/license-state.js";
+import { harnessLabel, readLicensePool, storeLicensePool } from "../../engines/license-state.js";
 import { isValidModel } from "../../engines/model-shape.ts";
-import { effortBelongsToModel, effortsForModel, harnessOf, isEngineId, isLicenseListedModel, modelBelongsToEngine, modelsForEngine, refreshEngineModels } from "../../engines/registry.js";
+import { effortBelongsToModel, effortsForModel, harnessOf, isEngineId, isLicenseListedModel, isOfferedHarness, modelBelongsToEngine, modelsForEngine, refreshEngineModels } from "../../engines/registry.js";
 import { assertEngineSelectable } from "../../engines/selection.js";
 import { readLicenseChoice } from "../../platforms/license-choice.js";
 import { conversationEngine, effectiveMeta } from "../effective-meta.js";
@@ -276,7 +276,7 @@ async function draftEngine(ctx: ReadContext, draft: Record<string, SettingValue>
   const license = Array.isArray(draft[RUNTIME_LICENSE]) ? (draft[RUNTIME_LICENSE] as string[])[0] || "" : "";
   const harness = str(draft[RUNTIME_HARNESS]);
   if (engineId(license) && (!harness || harnessOfEngine(license) === harness)) return { engine: license, pool: "", harness: harnessOfEngine(license) };
-  if (isHarnessId(harness) && harness !== harnessOfEngine(current.engine)) {
+  if (isOfferedHarness(harness) && harness !== harnessOfEngine(current.engine)) {
     const first = (primaryLicenseOf as (harness: string, meta: Meta) => string)(harness, meta);
     return { engine: first || current.engine, pool: "", harness };
   }
@@ -522,7 +522,7 @@ async function planLevel(input: WriterInput, level: Level): Promise<(Selection &
   const picked = Array.isArray(asked.license) && asked.license.length ? asked.license : null;
   if (asked.harness) {
     const wanted = asked.harness;
-    if (isHarnessId(wanted)) {
+    if (isOfferedHarness(wanted)) {
       if (!usableLicenses(wanted, meta).length) {
         // No license of that harness can run here. Its own sign-in says why when it is the reason.
         await admit(wanted);

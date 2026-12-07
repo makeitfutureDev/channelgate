@@ -38,12 +38,15 @@ export interface ThinkingEvent {
   summary?: string;
 }
 
+/** A harness id: one of license-state.js HARNESS_IDS (Claude Code, Codex, Antigravity). */
+export type HarnessId = "claude" | "codex" | "agy";
+
 /** One native subagent's lifecycle. A child can be reported under several ids (`aliasIds`). */
 export interface AgentActivityEvent {
   kind: "agent_activity";
   id: string;
-  /** The harness that reported it: the Claude Code stream or Codex. */
-  engine: "claude" | "codex";
+  /** The harness that reported it. */
+  engine: HarnessId;
   status: "running" | EndedStatus;
   name?: string;
   description?: string;

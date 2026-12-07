@@ -37,6 +37,9 @@ export class EngineLicenseError extends Error {
   }
 }
 const refuse = (message, status = 400) => { throw new EngineLicenseError(message, status); };
+// A kind this build cannot run yet (license-state.js `available`) is never stored, edited or checked.
+const unavailableText = (kind) => `${kind.label} licenses are not available in this build yet.`;
+const assertAvailable = (kind) => { if (kind.available === false) refuse(unavailableText(kind)); };
 
 const stored = (settings = getSettings()) => normalizeLicenseRecords(settings.engineLicenses);
 export const listLicenseRecords = () => stored();
@@ -55,6 +58,9 @@ export function licenseCatalog() {
         // What the form asks for, in order, and how: the same facts the validation below reads.
         provider: kind.provider, credential: kind.credential, fields: [...kind.fields], authSchemes: [...kind.authSchemes],
         defaultBaseUrl: kind.defaultBaseUrl, modelsOptional: kind.modelsOptional, hints: { ...kind.hints },
+        // Whether a license of it can be added in this build (a form hides one that cannot), and the
+        // plain statement shown beside it.
+        available: kind.available !== false, notice: kind.notice,
       };
     }),
     types: LICENSE_TYPES.map((type) => ({ ...type })),
@@ -100,7 +106,10 @@ export function licenseForApi(record) {
 // The live verdict for one license: is it usable, and does the declared type hold up?
 export async function licenseStatusFor(id) {
   const adapter = adapterFor(id);
-  if (typeof adapter?.licenseStatus !== "function") return { ready: false, signedIn: false, method: "", plan: null, detail: "This license is not registered." };
+  if (typeof adapter?.licenseStatus !== "function") {
+    const kind = licenseKindOfId(id);
+    return { ready: false, signedIn: false, method: "", plan: null, detail: kind?.available === false ? unavailableText(kind) : "This license is not registered." };
+  }
   try {
     const { fingerprint: _fingerprint, ...status } = await adapter.licenseStatus();
     return status;
@@ -236,6 +245,7 @@ function channelLimit(input, previous = null) {
 export function createLicense(input = {}) {
   const kind = LICENSE_KINDS[input.kind];
   if (!kind) refuse("Choose what kind of license this is.");
+  assertAvailable(kind);
   const type = input.type === undefined || input.type === "" ? kind.types[0] : input.type;
   if (!kind.types.includes(type)) refuse(`A ${kind.label} license is one of: ${kind.types.map(licenseTypeLabel).join(", ")}.`);
   const label = cleanLabel(input.label);
@@ -269,6 +279,7 @@ export function updateLicense(id, input = {}) {
     if (index < 0) refuse("That license no longer exists.", 404);
     const previous = records[index];
     const kind = LICENSE_KINDS[previous.kind];
+    assertAvailable(kind);
     const label = input.label === undefined ? previous.label : cleanLabel(input.label);
     assertLabel(label, records, id);
     const type = input.type === undefined ? previous.type : input.type;
@@ -460,6 +471,7 @@ export function restoreBuiltinLicense(id) {
 export async function verifyLicense(id, { fetchImpl = publicPinnedFetch } = {}) {
   const record = getLicenseRecord(id);
   if (!record) refuse("That license no longer exists.", 404);
+  assertAvailable(LICENSE_KINDS[record.kind]);
   if (!isProviderKind(record.kind)) {
     const status = await licenseStatusFor(id);
     return { license: licenseForApi(record), status, verification: { ok: status.ready, verified: status.plan?.matches === true, detail: status.plan?.detail || status.detail || "" } };

@@ -581,7 +581,9 @@ export function mountLicensesManager({
     try {
       const body = await api("/api/engine-licenses");
       if (ticket !== loads) return;
-      catalog = body.catalog || null;
+      // A kind no license can be added of in this build (`available: false`) is not offered, and
+      // neither is a harness left with no kind to add.
+      catalog = body.catalog ? { ...body.catalog, kinds: list(body.catalog.kinds).filter((kind) => kind.available !== false) } : null;
       licenses = list(body.licenses);
       removed = list(body.removed);
       defaults = body.defaults?.licenses && typeof body.defaults.licenses === "object" ? body.defaults.licenses : {};

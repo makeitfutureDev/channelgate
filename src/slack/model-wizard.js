@@ -35,8 +35,8 @@ import { getThreadEngine, getThreadLicensePool, getThreadModel, getThreadEffort 
 // Which harness MINTED the thread's live session. A channel-scope pick made inside a thread has
 // to know that before it can move the thread — see the done card below.
 import { getSessionEngine } from "../gateway/sessions.js";
-import { ENGINE_IDS, adapterFor, harnessOf, isLegacyPickerModel, requireAdapter, isLicenseListedModel, modelBelongsToEngine, effortBelongsToModel, effortsForModel, modelsForEngine, refreshEngineModels } from "../engines/registry.js";
-import { HARNESS_IDS, LICENSE_POOL_ANY, harnessLabel, isHarnessId } from "../engines/license-state.js";
+import { ENGINE_IDS, adapterFor, harnessOf, isLegacyPickerModel, offeredHarnessIds, requireAdapter, isLicenseListedModel, modelBelongsToEngine, effortBelongsToModel, effortsForModel, modelsForEngine, refreshEngineModels } from "../engines/registry.js";
+import { LICENSE_POOL_ANY, harnessLabel, isHarnessId } from "../engines/license-state.js";
 import { ALSO_USE_LABEL, LICENSE_HELP_TEXT, choosable, clipLabel, harnessChoices, licenseChoices, namedSelection, nextLicenseSelection, selectionLabel, storedSelectionFor } from "./license-controls.js";
 // What each step offers is the settings layer's answer for this person on this wizard's door: the
 // harness, license, model and effort lists of settingOptions, under a draft holding the picks so far.
@@ -168,7 +168,7 @@ function wizardScopeLabel(scope, isDM) {
 // reads — and is drawn synchronously where the wizard is first posted.
 const ENGINE_LABELS = (meta = {}) => {
   const offered = harnessChoices(meta).map((choice) => choice.label);
-  return (offered.length ? offered : HARNESS_IDS.map(harnessLabel)).join(" / ");
+  return (offered.length ? offered : offeredHarnessIds().map(harnessLabel)).join(" / ");
 };
 export const modelWizardText = (meta = {}) => `Change the model: pick scope, then harness (${ENGINE_LABELS(meta)}), then model, then effort.`;
 

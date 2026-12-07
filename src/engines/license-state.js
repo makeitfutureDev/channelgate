@@ -1,6 +1,7 @@
 // Harnesses and licenses — the dependency-free facts.
 //
-// A HARNESS is a coding CLI the gateway drives: Claude Code or Codex. There are only those. A
+// A HARNESS is a coding CLI the gateway drives: Claude Code, Codex, and — declared here, not yet
+// runnable — Google's Antigravity (`agy`). A
 // LICENSE is one credential + server a harness can run on: the operator's own sign-in, a second
 // ChatGPT workspace, a separate Claude subscription, an API key for an Anthropic-compatible
 // endpoint. An administrator adds as many as they hold; a channel picks a harness, then one
@@ -37,28 +38,57 @@ import { engineStateDir } from "../config/paths.js";
 //                          families accept beyond the listed ones, or null for the dashboard's
 //                          default (Claude-shaped) test
 //   gatewaySignIn          the flow its default license's sign-in runs (subscription-signin.ts
-//                          `flow`): what the Licenses page's "Sign in" on that row starts
+//                          `flow`), or "" when its sign-in is a per-license flow only: what the
+//                          Licenses page's "Sign in" on that row starts
 //   channelLicenseFirst    the harness "Add a license for this channel" opens on
+//   beta                   offered as a Beta harness (a badge on every surface that lists it)
+// What the license facts below read (licenseIsVendorApi, licenseTypeFromPlan):
+//   vendorApiHost          the host of the harness vendor's OWN API, the one place the harness knows
+//                          the model catalog and the prices without being told
+//   planPatterns           what a sign-in's reported plan means, as ordered { source, flags, type }
+//                          tests over the trimmed, lower-cased plan; the first match wins
+// The tokenShape "google" (Antigravity) reports input, output, thinking and cache-read tokens apart.
+const pattern = (source, type) => Object.freeze({ source, flags: "", type });
+// The plan words both the Claude and the ChatGPT sign-ins share, tested before their own.
+const SHARED_PLAN_PATTERNS = Object.freeze([
+  pattern("enterprise", "enterprise"), pattern("^(?:edu|education|k12)", "education"), pattern("^(?:team|business)", "business"),
+]);
 export const HARNESSES = Object.freeze([
   Object.freeze({
     id: "claude", label: "Claude Code",
     historyDir: "projects", tokenShape: "anthropic", cumulativeSessionCost: true, defaultModel: "reported", modelAliases: Object.freeze([]),
     legacyPickerModels: Object.freeze(["best", "opus", "opus[1m]", "sonnet", "sonnet[1m]", "haiku", "fable", "opusplan"]),
-    modelIdPattern: null, gatewaySignIn: "claude-code", channelLicenseFirst: false,
+    modelIdPattern: null, gatewaySignIn: "claude-code", channelLicenseFirst: false, beta: false,
+    vendorApiHost: "api.anthropic.com", planPatterns: Object.freeze([...SHARED_PLAN_PATTERNS, pattern("^(?:free|pro|max)", "subscription")]),
   }),
   Object.freeze({
     id: "codex", label: "Codex",
     historyDir: "sessions", tokenShape: "openai", cumulativeSessionCost: false, defaultModel: "catalog-first", modelAliases: Object.freeze(["codex"]),
     legacyPickerModels: Object.freeze([]),
-    modelIdPattern: Object.freeze({ source: "^(?:gpt-|o[0-9]|codex)", flags: "i" }), gatewaySignIn: "codex-device", channelLicenseFirst: true,
+    modelIdPattern: Object.freeze({ source: "^(?:gpt-|o[0-9]|codex)", flags: "i" }), gatewaySignIn: "codex-device", channelLicenseFirst: true, beta: false,
+    vendorApiHost: "api.openai.com", planPatterns: Object.freeze([...SHARED_PLAN_PATTERNS, pattern("^(?:free|go|plus|pro|prolite|pro_lite)$", "subscription")]),
+  }),
+  // Google's Antigravity CLI. Its transcripts are SQLite files under
+  // ~/.gemini/antigravity-cli/conversations/; its personal sign-in is a per-license flow only, so
+  // the harness has no gateway-wide one. No license kind of it is available in this build yet.
+  Object.freeze({
+    id: "agy", label: "Antigravity",
+    historyDir: "conversations", tokenShape: "google", cumulativeSessionCost: false, defaultModel: "reported", modelAliases: Object.freeze([]),
+    legacyPickerModels: Object.freeze([]),
+    modelIdPattern: Object.freeze({ source: "^gemini-", flags: "i" }), gatewaySignIn: "", channelLicenseFirst: false, beta: true,
+    vendorApiHost: "generativelanguage.googleapis.com",
+    planPatterns: Object.freeze([pattern("enterprise", "enterprise"), pattern("\\b(?:free|plus|pro|ultra)\\b", "subscription")]),
   }),
 ]);
 export const HARNESS_IDS = Object.freeze(HARNESSES.map((harness) => harness.id));
 export const isHarnessId = (value) => HARNESS_IDS.includes(value);
 export const harnessLabel = (id) => HARNESSES.find((harness) => harness.id === id)?.label || String(id || "");
+const harnessFacts = (id) => HARNESSES.find((harness) => harness.id === id) || null;
 // The harnesses whose CLI calls the gateway's permission tool on its own, for a tool it stopped
 // (Claude Code's `--permission-prompt-tool`). On every other CLI a call to that tool can only be
-// the model's (src/gateway/direct-permission-requests.ts).
+// the model's (src/gateway/direct-permission-requests.ts). Antigravity is not one of them: its
+// approval hook is a gateway-installed hook asking the gateway, not the CLI calling
+// permission_prompt, so a permission_prompt call on it stays the model's own.
 const PERMISSION_PROMPT_HARNESSES = Object.freeze(["claude"]);
 export const harnessCallsPermissionPrompt = (cli) => PERMISSION_PROMPT_HARNESSES.includes(cli);
 
@@ -88,11 +118,25 @@ export const licenseTypeLabel = (id) => LICENSE_TYPES.find((type) => type.id ===
 //   • vertex  — Google Vertex AI: project + location + a service-account key the DAEMON turns into
 //               short-lived access tokens; the key itself never leaves the gateway
 //   • azure   — Microsoft Azure: the resource endpoint + key (Foundry for Claude, Azure OpenAI for Codex)
+// Beside those, every kind declares:
+//   available     false while this build cannot run the kind yet: no license of it can be added or
+//                 edited (src/config/engine-licenses.js), and a stored one gets no adapter
+//   notice        a plain statement the add form shows beside the kind ("" for none)
+//   loginCommand  (quoted login directory) → the command an operator runs to sign a SIGN-IN kind
+//                 in on the gateway host, or "" when it is signed in some other way
+//   endpoint      (record) → the base URL a PROVIDER kind's harness is pointed at, or ""
 const SIGN_IN_TYPES = Object.freeze(["subscription", "business", "enterprise"]);
 const PROVIDER_TYPES = Object.freeze(["api", "business", "enterprise"]);
+const noLoginCommand = () => "";
+const baseUrlEndpoint = (record) => record.baseUrl || "";
+// Bedrock and Vertex endpoints follow from the region: the admin never types a hostname for them.
+const vertexHost = (record) => (record.region === "global" ? "aiplatform.googleapis.com" : `${record.region}-aiplatform.googleapis.com`);
+const regional = (build) => (record) => (record.region ? build(record) : "");
+const projectRegional = (build) => (record) => (record.region && record.projectId ? build(record) : "");
 const kindFacts = (facts) => Object.freeze({
   provider: "", credential: "login", fields: Object.freeze([]), authSchemes: Object.freeze([]), relayHeaders: Object.freeze([]),
   defaultBaseUrl: "", modelsOptional: false, hints: Object.freeze({}),
+  available: true, notice: "", loginCommand: noLoginCommand, endpoint: baseUrlEndpoint,
   ...facts,
   types: Object.freeze([...facts.types]),
   ...(facts.fields ? { fields: Object.freeze([...facts.fields]) } : {}),
@@ -105,6 +149,7 @@ export const LICENSE_KINDS = Object.freeze({
     id: "codex-login", harness: "codex", prefix: "codex-lic-", relay: "CODEX_LICENSE_ACCESS_TOKEN:", label: "ChatGPT sign-in",
     description: "A separate ChatGPT sign-in for Codex, kept in its own directory on the gateway host.",
     types: [...SIGN_IN_TYPES, "education"],
+    loginCommand: (home) => `install -d -m 700 ${home} && CODEX_HOME=${home} codex -c cli_auth_credentials_store='"file"' login --device-auth`,
   }),
   "codex-api": kindFacts({
     id: "codex-api", harness: "codex", prefix: "codex-api-", relay: "CODEX_LICENSE_API_KEY:", label: "API key or custom server",
@@ -120,6 +165,7 @@ export const LICENSE_KINDS = Object.freeze({
     types: PROVIDER_TYPES, provider: "bedrock", credential: "key",
     fields: ["region", "apiKey", "models"], authSchemes: ["bearer"], relayHeaders: ["authorization"],
     hints: { region: "eu-central-1", models: "The Bedrock model ids to offer, e.g. openai.gpt-5.6-sol." },
+    endpoint: regional((record) => `https://bedrock-mantle.${record.region}.api.aws/openai/v1`),
   }),
   "codex-gcp": kindFacts({
     id: "codex-gcp", harness: "codex", prefix: "codex-gcp-", relay: "CODEX_LICENSE_GCP_TOKEN:", label: "Google Vertex AI",
@@ -127,6 +173,7 @@ export const LICENSE_KINDS = Object.freeze({
     types: PROVIDER_TYPES, provider: "vertex", credential: "service-account",
     fields: ["projectId", "region", "serviceAccount", "models"], authSchemes: ["bearer"], relayHeaders: ["authorization"],
     hints: { region: "global", models: "The Vertex model ids to offer, e.g. gpt-6.2-sol." },
+    endpoint: projectRegional((record) => `https://aiplatform.googleapis.com/v1/projects/${record.projectId}/locations/${record.region}/publishers/openai/v1`),
   }),
   "codex-azure": kindFacts({
     id: "codex-azure", harness: "codex", prefix: "codex-azure-", relay: "CODEX_LICENSE_AZURE_KEY:", label: "Microsoft Azure",
@@ -139,6 +186,7 @@ export const LICENSE_KINDS = Object.freeze({
     id: "claude-login", harness: "claude", prefix: "claude-lic-", relay: "CLAUDE_LICENSE_OAUTH_TOKEN:", label: "Claude sign-in",
     description: "A separate Claude sign-in for Claude Code, kept in its own directory on the gateway host.",
     types: SIGN_IN_TYPES,
+    loginCommand: (home) => `install -d -m 700 ${home} && CLAUDE_CONFIG_DIR=${home} claude`,
   }),
   "claude-api": kindFacts({
     id: "claude-api", harness: "claude", prefix: "claude-api-", relay: "CLAUDE_LICENSE_API_KEY:", label: "API key or custom server",
@@ -154,6 +202,7 @@ export const LICENSE_KINDS = Object.freeze({
     types: PROVIDER_TYPES, provider: "bedrock", credential: "key",
     fields: ["region", "apiKey", "models"], authSchemes: ["bearer"], relayHeaders: ["authorization"], modelsOptional: true,
     hints: { region: "eu-central-1", models: "Optional: Bedrock model or inference-profile ids. Blank offers Opus, Sonnet and Haiku as Claude Code maps them." },
+    endpoint: regional((record) => `https://bedrock-runtime.${record.region}.amazonaws.com`),
   }),
   "claude-gcp": kindFacts({
     id: "claude-gcp", harness: "claude", prefix: "claude-gcp-", relay: "CLAUDE_LICENSE_GCP_TOKEN:", label: "Google Vertex AI",
@@ -161,6 +210,7 @@ export const LICENSE_KINDS = Object.freeze({
     types: PROVIDER_TYPES, provider: "vertex", credential: "service-account",
     fields: ["projectId", "region", "serviceAccount", "models"], authSchemes: ["bearer"], relayHeaders: ["authorization"], modelsOptional: true,
     hints: { region: "global", models: "Optional: Vertex model ids. Blank offers Opus, Sonnet and Haiku as Claude Code maps them." },
+    endpoint: projectRegional((record) => `https://${vertexHost(record)}/v1`),
   }),
   "claude-azure": kindFacts({
     id: "claude-azure", harness: "claude", prefix: "claude-azure-", relay: "CLAUDE_LICENSE_AZURE_KEY:", label: "Microsoft Azure",
@@ -168,6 +218,32 @@ export const LICENSE_KINDS = Object.freeze({
     types: PROVIDER_TYPES, provider: "azure", credential: "key",
     fields: ["baseUrl", "apiKey", "authScheme", "models"], authSchemes: ["x-api-key", "bearer"], relayHeaders: ["authorization", "x-api-key"], modelsOptional: true,
     hints: { baseUrl: "https://YOUR-RESOURCE.services.ai.azure.com/anthropic", models: "Optional: your deployment names. Blank offers Opus, Sonnet and Haiku as Claude Code maps them." },
+  }),
+  // Antigravity: declared so a stored id reads for what it is, NOT available until this build can
+  // run it. The personal sign-in is signed in inside a maintenance container, not by a host command.
+  "agy-login": kindFacts({
+    id: "agy-login", harness: "agy", prefix: "agy-lic-", relay: "AGY_LICENSE_ACCESS_TOKEN:", label: "Google sign-in (personal)",
+    description: "A personal Google sign-in for Antigravity, kept apart from every other license.",
+    types: SIGN_IN_TYPES, available: false,
+    notice: "Google's Antigravity terms say that sharing, pooling or reselling individual entitlements across multiple users is not permitted, "
+      + "and that Antigravity credentials such as OAuth tokens may not be used directly inside third-party software; Google recommends a "
+      + "Gemini API key for that. Violations may result in suspension of your Antigravity access.",
+  }),
+  "agy-api": kindFacts({
+    id: "agy-api", harness: "agy", prefix: "agy-api-", relay: "AGY_LICENSE_API_KEY:", label: "Gemini API key or model gateway",
+    description: "A Gemini API key, or a key for a model gateway that speaks the Gemini API. Antigravity is pointed at that server with this key.",
+    types: PROVIDER_TYPES, provider: "custom", credential: "key", available: false,
+    fields: ["baseUrl", "apiKey", "authScheme", "models"], authSchemes: ["x-goog-api-key", "bearer"], relayHeaders: ["x-goog-api-key", "authorization"],
+    defaultBaseUrl: "https://generativelanguage.googleapis.com", modelsOptional: true,
+    hints: { baseUrl: "https://generativelanguage.googleapis.com", models: "Optional for generativelanguage.googleapis.com. Any other server: the model ids it serves." },
+  }),
+  "agy-gcp": kindFacts({
+    id: "agy-gcp", harness: "agy", prefix: "agy-gcp-", relay: "AGY_LICENSE_GCP_TOKEN:", label: "Google Cloud project (Vertex AI / Gemini Enterprise)",
+    description: "Gemini on a Google Cloud project (Vertex AI or Gemini Enterprise). Needs the project, the location and a service-account key.",
+    types: PROVIDER_TYPES, provider: "vertex", credential: "service-account", available: false,
+    fields: ["projectId", "region", "serviceAccount", "models"], authSchemes: ["bearer"], relayHeaders: ["authorization"], modelsOptional: true,
+    hints: { region: "global", models: "Optional: the Gemini model ids to offer." },
+    endpoint: projectRegional((record) => `https://${vertexHost(record)}`),
   }),
 });
 export const LICENSE_KIND_IDS = Object.freeze(Object.keys(LICENSE_KINDS));
@@ -178,7 +254,7 @@ export function channelLicenseHarness() {
   return HARNESSES.find((harness) => harness.channelLicenseFirst && kinds.some((kind) => kind.harness === harness.id))?.id || kinds[0]?.harness || "";
 }
 // Every way a key can be sent, across kinds; each kind lists the ones ITS server accepts.
-export const API_AUTH_SCHEMES = Object.freeze(["bearer", "x-api-key", "api-key"]);
+export const API_AUTH_SCHEMES = Object.freeze(["bearer", "x-api-key", "api-key", "x-goog-api-key"]);
 export const MAX_LICENSE_MODELS = 40;
 export const MAX_SERVICE_ACCOUNT_BYTES = 16 * 1024;
 // A provider kind stores a credential and a server; a sign-in kind stores neither.
@@ -415,13 +491,12 @@ export function licenseContainerDir(id, containerHome = "/home/agent") {
 }
 
 const shellQuote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
-// The command an operator runs on the gateway host, as the service user, to sign a license in.
+// The command an operator runs on the gateway host, as the service user, to sign a license in
+// (the kind's `loginCommand`), or "" for a provider kind and a kind signed in some other way.
 export function licenseLoginCommand(record) {
-  if (!record || isProviderKind(record.kind)) return "";
-  const home = shellQuote(licenseLoginHome(record.id));
-  return record.kind === "codex-login"
-    ? `install -d -m 700 ${home} && CODEX_HOME=${home} codex -c cli_auth_credentials_store='"file"' login --device-auth`
-    : `install -d -m 700 ${home} && CLAUDE_CONFIG_DIR=${home} claude`;
+  const kind = LICENSE_KINDS[record?.kind];
+  if (!kind || kind.provider) return "";
+  return kind.loginCommand(shellQuote(licenseLoginHome(record.id)));
 }
 
 // ── Relay names (src/gateway/egress/) ─────────────────────────────────────────────────────────
@@ -444,23 +519,12 @@ export function licenseOfRelaySecret(secretName) {
   return null;
 }
 
-// The base URL a provider license's harness is pointed at, or "" (nothing usable stored). For
-// Bedrock and Vertex it follows from the region: the admin never types a hostname for them.
+// The base URL a provider license's harness is pointed at (the kind's `endpoint`), or "" (nothing
+// usable stored). For Bedrock and Vertex it follows from the region.
 export function licenseEndpoint(record) {
   const kind = LICENSE_KINDS[record?.kind];
   if (!kind?.provider) return "";
-  if (kind.provider === "bedrock") {
-    if (!record.region) return "";
-    return kind.harness === "codex" ? `https://bedrock-mantle.${record.region}.api.aws/openai/v1` : `https://bedrock-runtime.${record.region}.amazonaws.com`;
-  }
-  if (kind.provider === "vertex") {
-    if (!record.region || !record.projectId) return "";
-    const host = record.region === "global" || kind.harness === "codex" ? "aiplatform.googleapis.com" : `${record.region}-aiplatform.googleapis.com`;
-    return kind.harness === "codex"
-      ? `https://${host}/v1/projects/${record.projectId}/locations/${record.region}/publishers/openai/v1`
-      : `https://${host}/v1`;
-  }
-  return record.baseUrl || "";
+  return kind.endpoint(record);
 }
 // The hosts a provider license's credential is sent to: where its placeholder is swapped, and what
 // the egress proxy admits as an engine destination with the network switch off.
@@ -472,30 +536,29 @@ export function licenseHosts(record) {
     return [];
   }
 }
-// Is this the harness vendor's OWN API (Anthropic's for Claude Code, OpenAI's for Codex)? Only
-// there does the harness know the model catalog and the prices without being told.
-const VENDOR_API_HOSTS = Object.freeze({ claude: "api.anthropic.com", codex: "api.openai.com" });
+// Is this the harness vendor's OWN API (its `vendorApiHost`: Anthropic's for Claude Code, OpenAI's
+// for Codex, Google's Gemini API for Antigravity)? Only there does the harness know the model
+// catalog and the prices without being told.
 export function licenseIsVendorApi(record) {
   const kind = LICENSE_KINDS[record?.kind];
-  return kind?.provider === "custom" && licenseHosts(record)[0] === VENDOR_API_HOSTS[kind.harness];
+  const host = harnessFacts(kind?.harness)?.vendorApiHost || "";
+  return kind?.provider === "custom" && Boolean(host) && licenseHosts(record)[0] === host;
 }
 // The first of them, or "" (kept for callers that name one endpoint host).
 export const licenseApiHost = (record) => licenseHosts(record)[0] || "";
-// Every provider license's hosts: destinations the engine itself needs, with network off too.
-export const licenseApiHosts = () => [...new Set(licenseRecords().flatMap(licenseHosts))];
+// Every provider license's hosts: destinations the engine itself needs, with network off too. A
+// license of a kind this build cannot run yet (`available: false`, a hand-edited record) opens none.
+export const licenseApiHosts = () => [...new Set(licenseRecords().filter((record) => LICENSE_KINDS[record.kind]?.available !== false).flatMap(licenseHosts))];
 
 // ── Plan → type ───────────────────────────────────────────────────────────────────────────────
-// What the provider's own sign-in says the plan is, as one of LICENSE_TYPE_IDS; "" when the plan
-// is absent or not one this table knows (reported as "could not be verified", never as a match).
+// What the provider's own sign-in says the plan is, as one of LICENSE_TYPE_IDS (the harness's
+// `planPatterns`); "" when the plan is absent or not one this table knows (reported as "could not
+// be verified", never as a match), and for a harness that declares no patterns.
 export function licenseTypeFromPlan(harness, plan) {
   const value = String(plan || "").trim().toLowerCase();
   if (!value) return "";
-  if (/enterprise/.test(value)) return "enterprise";
-  if (/^(?:edu|education|k12)/.test(value)) return "education";
-  if (/^(?:team|business)/.test(value)) return "business";
-  if (harness === "codex" && /^(?:free|go|plus|pro|prolite|pro_lite)$/.test(value)) return "subscription";
-  if (harness === "claude" && /^(?:free|pro|max)/.test(value)) return "subscription";
-  return "";
+  const patterns = harnessFacts(harness)?.planPatterns || [];
+  return patterns.find((entry) => new RegExp(entry.source, entry.flags).test(value))?.type || "";
 }
 
 // The verdict the admin sees beside a license's declared type.

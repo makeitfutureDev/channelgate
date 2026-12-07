@@ -4,7 +4,7 @@
 // importing any src module that opens the DB, so getDb() opens the scratch file — never the real
 // ~/.channelgate one.
 import { generateKeyPairSync, sign as edSign } from "node:crypto";
-import { accessSync, constants, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -94,17 +94,37 @@ echo "codex: not found" >&2
 exit 127
 `;
 
+// The test process's own directory in front of PATH: a sibling of the scratch root, like TMPDIR —
+// never inside the daemon root, and under a name the scratch sweeper
+// (scripts/test-scratch-sweep.mjs) clears after a crash. Created and prepended once.
+function testBinDir(scratch) {
+  const bin = path.join(path.dirname(scratch), `cg-tmp-bin-${path.basename(scratch)}`);
+  if (!existsSync(bin)) {
+    trackTempDir(bin);
+    mkdirSync(bin, { recursive: true });
+    process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
+  }
+  return bin;
+}
+
 function keepShippedModelLists(scratch) {
   const onPath = (process.env.PATH || "").split(path.delimiter).some((dir) => {
     try { accessSync(path.join(dir, "codex"), constants.X_OK); return true; } catch { return false; }
   });
   if (!onPath) return;
-  // A sibling of the scratch root, like TMPDIR: never inside the daemon root, and under a name
-  // the scratch sweeper (scripts/test-scratch-sweep.mjs) clears after a crash.
-  const bin = trackTempDir(path.join(path.dirname(scratch), `cg-tmp-bin-${path.basename(scratch)}`));
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(path.join(bin, "codex"), CODEX_WITHOUT_DISCOVERY, { mode: 0o755 });
-  process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
+  writeFileSync(path.join(testBinDir(scratch), "codex"), CODEX_WITHOUT_DISCOVERY, { mode: 0o755 });
+}
+
+// ── Antigravity (`agy`) ───────────────────────────────────────────────────────────────────────
+// No test ever runs the developer's real Antigravity CLI (a sign-in in the OS keyring, a model
+// call billed to it): every test process gets an `agy` in front of PATH that refuses to run. A
+// test that needs one prepends its own fake after ensureTestEnv(), which is then first.
+const AGY_REFUSED = `#!/bin/sh
+echo "agy: the real Antigravity CLI is not run by the test suite" >&2
+exit 127
+`;
+function noRealAgy(scratch) {
+  writeFileSync(path.join(testBinDir(scratch), "agy"), AGY_REFUSED, { mode: 0o755 });
 }
 
 export function ensureTestEnv() {
@@ -151,6 +171,7 @@ export function ensureTestEnv() {
     mkdirSync(tmp, { recursive: true });
     process.env.TMPDIR = tmp;
     keepShippedModelLists(dir);
+    noRealAgy(dir);
   }
   process.env.CG_APPROVAL_SECRET ||= "test-only-gateway-signing-secret";
   ensureTestLicense();

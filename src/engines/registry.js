@@ -2,7 +2,7 @@ import { BUILTIN_ENGINE_ADAPTERS, licenseAdaptersFor } from "./adapters.js";
 import { createAdapterRegistry } from "./contract.js";
 import { NON_TEXT_RE, QWEN_MODEL_RE } from "./qwen.js";
 import {
-  DEFAULT_LICENSE_NAME, HARNESSES, LICENSE_POOL_ANY, builtinLicenseName, harnessLabel, harnessOfLicenseId, isHarnessId, isRemovedLicenseId,
+  DEFAULT_LICENSE_NAME, HARNESSES, HARNESS_IDS, LICENSE_POOL_ANY, builtinLicenseName, harnessLabel, harnessOfLicenseId, isHarnessId, isRemovedLicenseId,
   licenseChannelOf, licenseKindOfId, normalizeLicenseRecords, readLicensePool, removedLicenseIds, setLicenseRecords,
 } from "./license-state.js";
 
@@ -25,15 +25,17 @@ export function utilityTurnOf(engine) {
   return turn && turn.engine === adapter.id ? turn : null;
 }
 // What an engine id is called on its own. A shipped license an administrator renamed answers to
-// that name; a harness's own sign-in stays the harness here (its name is a LICENSE name, below).
+// that name; a harness's own sign-in stays the harness here (its name is a LICENSE name, below). A
+// harness declared before it can run (no adapter yet) is called by its harness label.
 export function engineLabel(engine) {
   const adapter = adapterFor(engine);
-  if (!adapter) return String(engine || "");
+  if (!adapter) return isHarnessId(engine) ? harnessLabel(engine) : String(engine || "");
   return (adapter.id !== adapter.cli && engineRegistry.isBuiltin(adapter.id) && builtinLicenseName(adapter.id)) || adapter.label;
 }
 
 // ── Harness and license (license-state.js) ────────────────────────────────────────────────────
-// Every engine id is a LICENSE of one of the two harnesses; the harness is the CLI that runs it.
+// Every engine id is a LICENSE of one harness (license-state.js HARNESSES); the harness is the CLI
+// that runs it.
 // A license-shaped id of a license deleted since still answers, so a stored reference can be
 // explained ("a removed Codex license") instead of read as an unknown engine.
 export function harnessOf(engine) {
@@ -41,6 +43,11 @@ export function harnessOf(engine) {
   return isHarnessId(cli) ? cli : harnessOfLicenseId(String(engine || ""));
 }
 export const sameHarness = (a, b) => Boolean(harnessOf(a)) && harnessOf(a) === harnessOf(b);
+// The harnesses a person may choose, approve or be told to switch to: those whose own id is a
+// registered engine. A harness declared before this build can run it (license-state.js) is
+// offered nowhere until then.
+export const isOfferedHarness = (id) => isHarnessId(id) && isEngineId(id);
+export const offeredHarnessIds = () => HARNESS_IDS.filter(isOfferedHarness);
 // A model value an older picker posted for this engine's harness (license-state.js
 // `legacyPickerModels`): still a valid click on a button or dropdown already sitting in a chat.
 export function isLegacyPickerModel(engine, value) {
@@ -352,11 +359,12 @@ export function isBuiltinClaude(engine) { return engine === "claude"; }
 // Which gateway-managed sign-in the container credential gate checks before an engine spawns
 // (src/runtimes/container/credentials.js credentialError): the relay of the gateway's own Claude
 // login, the channel's own Codex account, Codex EU's isolated login, an admin-added ChatGPT
-// sign-in license (a removed one included, so it is refused as one), or the shared Codex sign-in.
-// "" for every other engine: its credential is not one of these sign-ins (a provider key, a
-// Claude license's own login), so the gate has nothing to check for it.
+// sign-in license (a removed one included, so it is refused as one), an Antigravity personal
+// sign-in license (which the gate does not check yet, so it refuses it in words), or the shared
+// Codex sign-in. "" for every other engine: its credential is not one of these sign-ins (a
+// provider key, a Claude license's own login), so the gate has nothing to check for it.
 const BUILTIN_SIGN_IN_KINDS = Object.freeze({ claude: "claude-relay", "codex-channel": "codex-channel", "codex-eu": "codex-eu", codex: "codex-shared" });
-const LICENSE_SIGN_IN_KINDS = Object.freeze({ "codex-login": "codex-license" });
+const LICENSE_SIGN_IN_KINDS = Object.freeze({ "codex-login": "codex-license", "agy-login": "agy-license" });
 export function signInKindOf(engine) {
   if (typeof engine !== "string") return "";
   if (Object.hasOwn(BUILTIN_SIGN_IN_KINDS, engine)) return BUILTIN_SIGN_IN_KINDS[engine];
@@ -374,7 +382,7 @@ export function engineCodexHome(engine, container) {
 // one per model), else the harness's own fallback. Claude Code takes its default from the provider
 // per account, which the gateway cannot read, so a Claude run is given this level explicitly — the
 // effort a status shows is then the effort the run actually has.
-const HARNESS_FALLBACK_EFFORT = Object.freeze({ claude: "high", codex: "medium" });
+const HARNESS_FALLBACK_EFFORT = Object.freeze({ claude: "high", codex: "medium", agy: "medium" });
 export function fallbackEffortFor(engine, model = "") {
   const declared = modelsForEngine(engine).find((entry) => entry.value === String(model || "").trim())?.defaultEffort || "";
   const efforts = effortsForModel(engine, model);
@@ -453,7 +461,8 @@ export function syncLicenseAdapters(records) {
 // terminal node would mean "primary engine at its usage limit = every turn in that channel fails
 // until the quota resets". Ping-pong is impossible because the failover runs the target adapter
 // directly (it never re-enters the orchestrator), so a target that also fails just rethrows the
-// original error.
+// original error. Antigravity (a Beta harness) is no node of it, by the owner's decision: it is
+// chosen explicitly and never moved to, or away from, automatically.
 const FALLBACK_GRAPH = Object.freeze({ claude: Object.freeze(["codex"]), codex: Object.freeze(["claude"]) });
 // A license an administrator ADDED fails over across harnesses the way its harness's own sign-in
 // does. The other built-in licenses (dedicated logins, provider endpoints) stay outside the graph.

@@ -541,7 +541,11 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   dependency-free facts (harnesses, license kinds and types, id shapes `<kind prefix><8 hex>` —
   the sign-in kinds `codex-lic-`/`claude-lic-` and the PROVIDER kinds `claude-api-`/`-aws-`/`-gcp-`/
   `-azure-` and `codex-api-`/`-aws-`/`-gcp-`/`-azure-`, each declaring the fields it asks for, its
-  key schemes, relay headers and hosts — pool reader, sign-in directories, relay names);
+  key schemes, relay headers and hosts — pool reader, sign-in directories, relay names). A third
+  harness, Antigravity (`agy`, kinds `agy-lic-`/`agy-api-`/`agy-gcp-`), is declared there as facts
+  only, its kinds `available: false` until its runner lands: `isHarnessId('agy')` is true, so a
+  word or click is read as a harness only through `registry.isOfferedHarness()` /
+  `offeredHarnessIds()` (a declared harness with a registered adapter);
   `src/gateway/vertex-token.js` mints a Vertex license's access tokens from its stored
   service-account key (Google's fixed token endpoint only), so neither reaches a container;
   `license-adapters.js`

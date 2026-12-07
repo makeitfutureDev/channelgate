@@ -1,5 +1,5 @@
 // The engine adapter behind each license an administrator added (license-state.js explains the
-// model: two harnesses, any number of licenses per harness).
+// model: a few harnesses, any number of licenses per harness).
 //
 // Nothing here is a new way to run a turn. Each kind is the generalization of a harness the
 // gateway already shipped as a one-off, built from the SAME base adapter and the same guarantees:
@@ -672,15 +672,31 @@ function codexProviderLicense(codex, record) {
   };
 }
 
-const FACTORIES = Object.freeze({
+// The factory a kind's adapter is built by: each sign-in kind has its own, the provider kinds one
+// per harness. A kind with none — a harness this build cannot run yet, or a kind declared
+// `available: false` — gets NO adapter, never another harness's: its stored licenses are listed
+// as not available (src/config/engine-licenses.js licenseStatusFor) and no turn can select them.
+const SIGN_IN_FACTORIES = Object.freeze({
   "codex-login": (bases, record) => codexLoginLicense(bases.codex, record),
   "claude-login": (bases, record) => claudeLoginLicense(bases.claude, record),
 });
-const factoryFor = (kind) => FACTORIES[kind.id] || (kind.harness === "codex" ? (bases, record) => codexProviderLicense(bases.codex, record) : (bases, record) => claudeProviderLicense(bases.claude, record));
+const PROVIDER_FACTORIES = Object.freeze({
+  codex: (bases, record) => codexProviderLicense(bases.codex, record),
+  claude: (bases, record) => claudeProviderLicense(bases.claude, record),
+});
+export function licenseFactoryFor(kind) {
+  if (!kind || kind.available === false) return null;
+  if (Object.hasOwn(SIGN_IN_FACTORIES, kind.id)) return SIGN_IN_FACTORIES[kind.id];
+  return kind.provider && Object.hasOwn(PROVIDER_FACTORIES, kind.harness) ? PROVIDER_FACTORIES[kind.harness] : null;
+}
 
-// One unvalidated adapter per record; the registry validates and freezes them as a set.
+// One unvalidated adapter per record that has a factory; the registry validates and freezes them
+// as a set.
 export function buildLicenseAdapters(bases, records) {
-  return (records || []).map((record) => factoryFor(LICENSE_KINDS[record.kind])(bases, record));
+  return (records || []).flatMap((record) => {
+    const factory = licenseFactoryFor(LICENSE_KINDS[record.kind]);
+    return factory ? [factory(bases, record)] : [];
+  });
 }
 
 // ── Verification ──────────────────────────────────────────────────────────────────────────────
@@ -708,6 +724,9 @@ function verifyRequest(record, credential) {
 const VERIFY_CREDENTIAL_HEADERS = new Set(["authorization", "x-api-key", "api-key"]);
 
 export async function verifyProviderLicense(record, { fetchImpl, timeoutMs = 15_000, credentialValue = null } = {}) {
+  // A kind this build cannot run is never checked: its credential is sent nowhere.
+  const declared = LICENSE_KINDS[record?.kind];
+  if (declared && !licenseFactoryFor(declared)) return { ok: false, verified: false, detail: `${declared.label} licenses are not available in this build yet.` };
   const problem = providerLicenseProblem(record);
   if (problem) return { ok: false, verified: false, detail: `Not configured — ${problem}.` };
   const kind = LICENSE_KINDS[record.kind];

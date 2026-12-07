@@ -225,6 +225,8 @@ test("while the session works: its own pin and the conversation's default are bo
   // A value that is wrong is refused for what it is.
   assert.equal((await type("platform-ingest", at, "/effort no-such-level", busy))?.kind, "effort-unknown");
   assert.equal((await type("slack-pipeline", at, "/model not-a-model", busy))?.kind, "model-usage");
+  // A harness declared before this build can run it (Antigravity) is read as a model, as before.
+  assert.equal((await type("slack-pipeline", at, "/model agy", busy))?.kind, "model-usage");
   assert.deepEqual([threadRows(at.slug, "root"), defaultAudits(at.slug)], [{}, []]);
   // A valid one is saved: the request that is running finishes on what it started with.
   assert.deepEqual(await type("platform-ingest", at, "/effort high", busy), { kind: "effort-saved", effort: "high", working: true });

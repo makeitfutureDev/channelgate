@@ -11,7 +11,7 @@
 //                     outside the chat folders and the adapter descriptor files. A difference
 //                     between chat systems is a declared capability, read through
 //                     platformSupports()/capabilitiesFor(), never a comparison with a name.
-//   harnessLiterals   a comparison with a harness or engine name ("claude", "codex", "qwen")
+//   harnessLiterals   a comparison with a harness or engine name ("claude", "codex", "qwen", "agy")
 //                     outside src/engines/, `adapter.cli === "codex"` included, in src/ and in
 //                     the dashboard sources (ui/ and the hand-written files under public/). An
 //                     engine difference is a fact on the adapter's manifest. Zero-tolerance; the
@@ -63,7 +63,7 @@ export const BASELINE_FILE = "scripts/guard-rail-baseline.json";
 const PRUNE = "node scripts/static-guard-rails.mjs --prune";
 
 export const PLATFORM_IDS = Object.freeze(["slack", "msteams", "googlechat"]);
-export const HARNESS_IDS = Object.freeze(["claude", "codex", "qwen"]);
+export const HARNESS_IDS = Object.freeze(["claude", "codex", "qwen", "agy"]);
 
 /** The chat systems' own folders: the only place a chat system's id is compared with a name. */
 export const CHAT_FOLDERS = Object.freeze(["src/slack/", "src/platforms/msteams/", "src/platforms/googlechat/"]);

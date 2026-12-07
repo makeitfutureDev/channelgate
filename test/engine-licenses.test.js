@@ -379,7 +379,7 @@ test("the admin API adds, lists, edits, verifies and removes licenses without ev
   const listed = await call("GET", "/engine-licenses");
   assert.equal(listed.status, 200);
   assert.deepEqual(listed.body.licenses, []);
-  assert.deepEqual(listed.body.catalog.harnesses.map((h) => h.id).sort(), ["claude", "codex"]);
+  assert.deepEqual(listed.body.catalog.harnesses.map((h) => h.id).sort(), ["agy", "claude", "codex"]);
   assert.ok(listed.body.catalog.kinds.some((kind) => kind.id === "codex-login" && kind.harness === "codex"));
 
   const bad = await call("POST", "/engine-licenses", { kind: "codex-login", label: "" });

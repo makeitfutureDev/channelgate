@@ -77,8 +77,9 @@ const CODEX_ID = "019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5b";
 const dirs = { claude: STATE, codex: CODEX_STATE };
 const locate = (engine: string, id: string) => adopt.locateSession(engine, id, { dirs });
 
-test("every harness has a session locator, in the bare-id search order", () => {
-  assert.deepEqual(Object.keys(adopt.SESSION_LOCATORS), [...HARNESS_IDS]);
+test("every runnable harness has a session locator, in the bare-id search order", () => {
+  // Antigravity is declared before it can run: nothing of it can be adopted yet.
+  assert.deepEqual(Object.keys(adopt.SESSION_LOCATORS), HARNESS_IDS.filter((id: string) => id !== "agy"));
   assert.ok(Object.isFrozen(adopt.SESSION_LOCATORS));
 });
 

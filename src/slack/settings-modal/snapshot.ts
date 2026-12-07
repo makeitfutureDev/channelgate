@@ -8,9 +8,9 @@ import { getComposioMode, getComposioSdkApiKey, getDefaultModel, getEngine, getE
 import { listForChannel } from "../../config/schedules.js";
 import { listChannelEnv } from "../../config/channel-env.js";
 import { hasComposioSdkEntitlement } from "../../ee/composio-entitlement.js";
-import { ENGINE_IDS, effortBelongsToModel, engineLabel, harnessOf, isRemovedLicense, licenseLabel, modelBelongsToEngine, modelsForEngine } from "../../engines/registry.js";
+import { ENGINE_IDS, effortBelongsToModel, engineLabel, harnessOf, isRemovedLicense, licenseLabel, modelBelongsToEngine, modelsForEngine, offeredHarnessIds } from "../../engines/registry.js";
 import { MODEL_REFRESH_BUDGET_MS } from "../../engines/model-refresh.ts";
-import { HARNESS_IDS, harnessLabel, isHarnessId } from "../../engines/license-state.js";
+import { harnessLabel, isHarnessId } from "../../engines/license-state.js";
 import { resolveAccessGrants, sharedSkillGrants as sharedSkillGrantsJs } from "../../gateway/access-grants.js";
 import { conversationTokensFor as conversationTokensForJs } from "../../gateway/api-tokens.js";
 import { harnessPolicyEntry, isChannelEngineApproved, licenseFitsConversation } from "../../gateway/channel-engines.js";
@@ -119,7 +119,7 @@ export function channelSettingsSnapshot(meta: Loose = {}): Loose {
       // What a channel can be locked to: a whole harness (every license of it, including ones
       // added later) or single licenses (channel-engines.js).
       harnessOptions: [
-        ...HARNESS_IDS.map((harness) => ({ value: harnessPolicyEntry(harness), label: `${harnessLabel(harness)} (any license)` })),
+        ...(offeredHarnessIds() as string[]).map((harness) => ({ value: harnessPolicyEntry(harness), label: `${harnessLabel(harness)} (any license)` })),
         // A single license is named with its harness: "Codex · Default sign-in" beside "Codex (any license)".
         // A removed license is offered only while the stored lock still names it (so it can be read
         // and unticked), never as something new to approve.
