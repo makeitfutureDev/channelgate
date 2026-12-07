@@ -126,6 +126,24 @@ test("the reads answer for a Microsoft Teams and a Google Chat conversation's id
   }
 });
 
+// ADMIN-RUNTIME-05 (QA qa073): the refusal names the HARNESS. A conversation on a license an
+// administrator added used to be told "the selected <that license's own name> model".
+test("an effort refusal names the harness, not the name an administrator gave the license", async (t) => {
+  const { request, cookie } = await served(t);
+  const { createLicense, deleteLicense } = await import("../src/config/engine-licenses.js");
+  const license = (createLicense as unknown as (input: Json) => { id: string })({ kind: "claude-login", label: "Team seat north" });
+  t.after(async () => { await (deleteLicense as unknown as (id: string) => Promise<unknown>)(license.id); });
+  const model = models(license.id)[0];
+  const refusedEffort = ["none", "ultra", "max", "minimal"].find((level) => !efforts(license.id, model).includes(level));
+  assert.ok(refusedEffort, "the fixture: an effort this model does not take");
+  const channel = await conversation("C_ADM_READS_LICENSE_LABEL", { engine: license.id });
+  const refused = await request(`/api/channels/${channel.id}/meta`, { Cookie: cookie }, { method: "PUT", body: JSON.stringify({ model, effort: refusedEffort }) });
+  assert.equal(refused.status, 400);
+  assert.equal(refused.body.error, `effort "${refusedEffort}" is not supported by the selected Claude model`);
+  assert.doesNotMatch(refused.body.error, /Team seat/);
+  assert.equal(((await getChannelMeta(channel.slug)) as Json).effort || "", "");
+});
+
 // The limit owner decision 11 left on this door is closed by decision 15: the save judges an
 // effort against the model that WILL RUN. With none chosen (the editor's "gateway default
 // (Settings)") that is the model the conversation then follows — its template's, else the

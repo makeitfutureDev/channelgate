@@ -8417,6 +8417,10 @@ test/vscode-container.test.js`.
   in a conversation whose list admits only Claude answer the shared refusal, with a license entry
   and with a `harness:` entry (`test/settings-runtime-characterization.test.ts`); a harness that is
   switched off keeps its own sentence. Live: HARNESS-APPROVALS-01 on Claude Code and Codex.
+- [x] 0.7.3 (QA qa073, ADMIN-RUNTIME-05): the admin door's effort refusal names the harness for
+  a conversation on an administrator-added license, never the license's own name
+  (`test/admin-runtime-reads.test.ts`). Live: ADMIN-RUNTIME-05 on a Claude Code fixture that runs
+  on a named license and on a Codex fixture.
 - [x] 0.7.3 (QA qa073, MY-SETTINGS-03): `add_credential` (type `secret`) with a name containing
   "COMPOSIO" in a shared conversation, or in somebody else's direct message, saves nothing, writes
   no `user_env_set` event, never repeats the value and says to delete the message; another personal
