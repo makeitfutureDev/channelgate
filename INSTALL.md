@@ -179,6 +179,20 @@ restored build. See `~/.channelgate/logs/update.log` and
 asks for login if the restart cleared the admin session, retains the last result across refreshes, and reports a dead updater as interrupted with completion
 and rollback unverified. Check the log and service before retrying an interrupted update.
 
+A release that changes only the dashboards takes a shorter path: the updater verifies the new
+commit's dashboard files, runs the checks, and switches the served dashboards without restarting
+the daemon or touching running turns (a failure restores the previous dashboards). The dashboards
+are always served from verified commits, never from the checkout's working tree, so a landed or
+uncommitted dashboard change shows only after a dashboard-only update or a restart. When the
+updater takes the full path instead, `update-state.json` says why (`dashboardSkipReason`). See
+[the operations runbook](./docs/OPERATIONS.md#upgrade-and-rollback-canary).
+
+**Updating from 0.7.0:** upgrade the host's Node to 24.22.3 or newer and point the service at it
+BEFORE running the update. The 0.7.0 updater does not check the new version's Node floor, so the
+update would restart into the refusal and roll back. The runbook's *Updating a 0.7.0 gateway to
+0.7.3* covers the order, keeping the previous Node for a rollback, and what a rollback to 0.7.0
+changes for Microsoft Teams and Google Chat people's Activity sign-ins.
+
 ## 4. Create the Slack app (from the manifest)
 
 For an existing app, add `/menu` from the updated `slack-app-manifest.json` to its App Manifest
@@ -239,10 +253,17 @@ required for the daemon to run, and an unlicensed or unreachable state never kil
 
 In the admin UI:
 - **Users** — approve the people who may use the bot (set their Composio token if they have one).
-  Bot users only respond to *approved* users; unknown users are denied even in DMs.
+  There is one kind of user: the bot answers only admins and *approved* users, in channels and DMs
+  alike. When someone who is not approved writes to it in a channel, the organization's admins get
+  a card there to approve them as a user (or decide it on the Approvals page).
 - **Channels** — once the bot is invited to a channel and has seen a message there, it appears
-  here. operator-approved members in a channel are auto-added to its allow-list on join. Set MCPs,
-  skills, working folder, admin mode, or a channel-wide Composio token as needed.
+  here. Choose who it admits: *Approved members*, *Admins only* or *Locked — named members only*
+  (named members are admins and approved users the channel admits whatever the setting; on Slack,
+  approved people in a channel open to approved members are added to them when they join). Set
+  MCPs, skills, working folder, mode, or a channel-wide Composio token as needed. A shared
+  channel's mode, Auto, Lean and network switch are an organization admin's; anyone who may talk
+  there can change its harness, license, model and effort. The full rules are in
+  [the operations runbook](./docs/OPERATIONS.md#who-may-change-a-conversations-settings).
 
 ## 7. Use it
 
@@ -256,7 +277,11 @@ In the admin UI:
   shortcut or mention the bot with `/files`.
 - Stop a run: `/stop`, react 🛑 on a message, or send `stop` in the thread — in a channel that
   message must @mention the bot (a DM needs no mention).
-- Switch engine (Claude ↔ Codex) any time in **Settings**.
+- Switch harness (Claude Code ↔ Codex), license, model or effort for a thread or the conversation
+  with `/model`, `/license` or `/effort`, or in the conversation's **Settings**, on Slack,
+  Microsoft Teams and Google Chat alike; `/help` lists the other typed commands.
+- Open your own Activity dashboard with `/dashboard` (or a reply's **Dashboard** button), once the
+  **Public URL** is set.
 
 ### Set up a first team workflow
 
@@ -294,12 +319,13 @@ client — without it, all remote logins share one backoff bucket. See
 
 ## Backup & restore config (encrypted)
 
-Your config (`~/.channelgate/config` + each channel's `meta.json`) holds the Slack and
-Composio tokens, user approvals, and channel settings. Back it up **encrypted, outside the
+The gateway's state (the database `~/.channelgate/gateway.db`, `~/.channelgate/config` and the
+channel metadata under `~/.channelgate/channels`) holds the chat and Composio tokens, user
+approvals, channel settings and admin-saved manual pages. Back it up **encrypted, outside the
 repo** — credential blobs never belong in git history, even encrypted:
 
 ```bash
-npm run backup     # AES-256 encrypts config → ~/.channelgate/backups/config.tar.gz.enc
+npm run backup     # AES-256 encrypts a database snapshot + config → ~/.channelgate/backups/config.tar.gz.enc
 ```
 
 - The key is never stored with the blob:
@@ -340,7 +366,10 @@ sudo systemctl start channelgate
 The backup holds the gateway database, `config/` and the channel metadata. It does **not** hold the
 engine sign-ins (the Claude Code and Codex logins of the operator or service account, and the
 gateway's own sign-in directories under `engine-state/`): sign the engines in again on the new
-machine before the first message.
+machine before the first message. `docs/OPERATIONS.md` → *Backup and restore* lists every entry
+of the runtime root as backed up, deliberately excluded or regenerable. After an update, take a
+fresh backup before `npm run restore:drill`: the drill requires the restored schema to match the
+installed release.
 
 > ⚠️ Without the key the backup cannot be decrypted. If you used the generated
 > `~/.channelgate/.backup-key`, copy that file somewhere safe — it's the only way to restore.
