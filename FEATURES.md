@@ -5670,6 +5670,9 @@ API admission (403), background-agent admission, channel/thread selections and t
 `channelEngineRefusal` message. Nested `claude` and editor sign-in diagnostics use it too. License
 labels are shown instead of internal license ids; removed licenses are omitted. Existing status
 codes, error codes, approval enforcement and conversation-limit diagnostics are preserved.
+Since 0.7.3 the typed `/model <harness>` (and every settings door that names a harness) gives the
+same sentence when the list leaves that harness out entirely; before, it answered
+"<Harness> has no license this conversation can use." and named neither the list nor its choices.
 → TEST-PLAN: Harness refusals name the approved choices.
 
 ## Slack `/home`; anyone in the conversation stops its work on Teams and Google Chat (0.7.1, 2026-12-03)

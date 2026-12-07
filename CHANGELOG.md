@@ -259,6 +259,9 @@ opens (it applies only migrations newer than the stored version).
   section, which still refuses when that section changed. A card saved before this version applies
   while the file is unchanged; after the update rewrote the managed block it is refused, and the
   request has to be made again.
+- Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
+  answered "<Harness> has no license this conversation can use." It now gives the sentence every
+  other door gives: the harness is not approved here, what is approved, and who can change it.
 - Fixed: the HTTP run API's `resumeCommand` names the container the run's session is in. For a run
   started with a member's channel token it named the conversation's admin container, where that
   session does not exist ("No conversation found"); the run itself was in the project container.

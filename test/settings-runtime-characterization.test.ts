@@ -125,13 +125,17 @@ test("a harness with one license: the bare commands, and /license has nothing to
 });
 
 test("a harness with no license this conversation can use", async () => {
-  // Not approved here: the harness has a sign-in, and none of its licenses may run in this conversation.
+  // Not approved here: the harness has a sign-in, and none of its licenses may run in this
+  // conversation. The answer is the sentence every other door gives for the Approved harnesses
+  // list (QA qa073, HARNESS-APPROVALS-01: the typed command said "Codex has no license this
+  // conversation can use." and named neither the list nor what it admits).
   reset();
   const slug = nextSlug();
-  assert.deepEqual(await run(slug, "/model codex", { engine: "claude", approvedEngines: ["claude"] }),
-    one({ kind: "harness-unlicensed", harness: "Codex" }, "Codex has no license this conversation can use.", {}));
-  assert.deepEqual(await run(slug, "/model codex gpt-6-sol", { engine: "claude", approvedEngines: ["claude"] }),
-    one({ kind: "harness-unlicensed", harness: "Codex" }, "Codex has no license this conversation can use.", {}));
+  const notApproved = "Codex is not approved for this conversation. Approved here: Claude. Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings.";
+  assert.deepEqual(await run(slug, "/model codex", { engine: "claude", approvedEngines: ["claude"] }), one({ kind: "said", text: notApproved }, notApproved, {}));
+  assert.deepEqual(await run(slug, "/model codex gpt-6-sol", { engine: "claude", approvedEngines: ["claude"] }), one({ kind: "said", text: notApproved }, notApproved, {}));
+  const anyClaude = "Codex is not approved for this conversation. Approved here: Claude Code (any license). Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings.";
+  assert.deepEqual(await run(slug, "/model codex", { engine: "claude", approvedEngines: ["harness:claude"] }), one({ kind: "said", text: anyClaude }, anyClaude, {}));
   // Switched off: its own refusal says why.
   saveSettings({ engineEnabled: { claude: true, codex: false } });
   assert.deepEqual(await run(slug, "/model codex", { engine: "claude" }),

@@ -8408,6 +8408,11 @@ Automated: `node scripts/run-tests.mjs test/harness-refusals.test.js test/channe
 test/api-runs-harness.test.js test/bg-agent-jobs.test.js test/nested-claude-login.test.js
 test/vscode-container.test.js`.
 
+- [x] 0.7.3 (QA qa073, HARNESS-APPROVALS-01): the typed `/model codex` and `/model codex <model>`
+  in a conversation whose list admits only Claude answer the shared refusal, with a license entry
+  and with a `harness:` entry (`test/settings-runtime-characterization.test.ts`); a harness that is
+  switched off keeps its own sentence. Live: HARNESS-APPROVALS-01 on Claude Code and Codex.
+
 - [x] In both directions (Claude-only policy refusing Codex, Codex-only policy refusing Claude),
   the real `POST /api/runs` router returns 403 and `{ok:false,error:<shared refusal>}`. The body
   names the approved harness with `(any license)`; no job, kickoff or engine spawn occurs.
