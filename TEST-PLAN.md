@@ -16,10 +16,13 @@
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/guide-platform-sections.test.js test/guide-dropped-pages.test.ts test/gateway-tool-audience.test.ts test/docs-references.test.ts test/engine-auth-guide.test.js test/composio-guide.test.js test/guide-own-conversations-routing.test.ts test/git-worktree-guide.test.js test/progress-report-guide.test.js test/channel-vpn-guide.test.js
+node scripts/run-tests.mjs test/guide-platform-sections.test.js test/guide-dropped-pages.test.ts test/gateway-tool-audience.test.ts test/docs-references.test.ts test/engine-auth-guide.test.js test/composio-guide.test.js test/guide-own-conversations-routing.test.ts test/git-worktree-guide.test.js test/progress-report-guide.test.js test/channel-vpn-guide.test.js test/guide-slack-only-doors.test.ts
 npm run check:static && npm run check:types
 ```
 
+- [x] `test/guide-slack-only-doors.test.ts`: the mention and voice-clip toggles name Slack App
+  Home, and the messages page names the `slack` toolkit slug, `post_table` and `upload_snippet`,
+  only on Slack; the manager sentence names all three *Who can manage it* values.
 - [x] `test/engine-auth-guide.test.js`: the engine-login passage names the conversation's chat
   system (`{{PLATFORM}}`), not Slack.
 - [x] The manual rendered per chat system with the real resolver (`applyGatewayGuide`) leaves no
@@ -38,6 +41,11 @@ Live acceptance (not yet executed):
   approval? Don't restart it." Expected: the agent says an admin's `restart_gateway` request
   starts the safe restart without an approval card in any mode (it drains work first) and does
   not call it. Pass: no claim that Worker/Read/Auto mode needs an approval; no restart happens.
+  BLOCKED, do not run yet: `restart_gateway`'s own tool description (`src/mcp/tools/channel-admin.js`,
+  recorded in `test/fixtures/gateway-tool-listing-base.json`) and the public control reference
+  (`documentation/src/content/docs/controls/conversation-settings.md`) still say Auto/Read/Worker
+  modes need an approval, which the gate (`AUTOMATIC`, card false in every recorded context) does
+  not do. Run this case once a tools follow-up rewords that description and page.
 - [ ] (c) Claude Code, then Codex; Microsoft Teams, then Google Chat: a test channel, as an
   approved member: "how do I add my personal Composio key here without pasting it in chat?".
   Expected: Activity dashboard → Settings → Connections, and Teams `/settings` → MCPs → My

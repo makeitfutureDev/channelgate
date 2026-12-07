@@ -2,7 +2,8 @@
 
 These gateway tools change how a channel or the whole gateway behaves. Most are **admin-only**;
 a few are open to **channel managers** (an admin, or the people the channel's *Who can manage it*
-setting names: its approved members by default, or a listed set). If you call one without permission, it returns a polite refusal. All
+setting names: its approved members (the default for new channels), a listed set, or admins
+only (older channels without the setting)). If you call one without permission, it returns a polite refusal. All
 channel-setting changes take effect **on the next message**.
 
 ## Composio modes and personal tokens

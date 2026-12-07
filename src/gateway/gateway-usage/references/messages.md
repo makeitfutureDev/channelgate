@@ -67,9 +67,10 @@ the identity rules in `SKILL.md` → “Tool identities”:
 
 ## Prerequisite: the selected account has {{PLATFORM}} connected
 An account exposes {{PLATFORM}} actions only if {{PLATFORM}} is connected inside it — call that
-account's `COMPOSIO_SEARCH_TOOLS` and look for its {{PLATFORM}} entry in
-`toolkit_connection_statuses[]` with `has_active_connection` true. Never use
-`COMPOSIO_MANAGE_CONNECTIONS` (`list`) for that check: on an account with no such connection it
+account's `COMPOSIO_SEARCH_TOOLS` and look in `toolkit_connection_statuses[]` for the entry of
+this chat system's toolkit with `has_active_connection` true.
+On Slack that is the entry whose toolkit slug is `slack`. <!--platform:slack-->
+Never use `COMPOSIO_MANAGE_CONNECTIONS` (`list`) for that check: on an account with no such connection it
 starts a pending authorization instead of answering. If the requested account or action is
 unavailable, explain that exact prerequisite; do not silently act as the other account. A
 requester connects their personal account in a private form (`references/administration.md` →
@@ -82,7 +83,10 @@ separate {{PLATFORM}} login beyond these paths.
 Even with no Composio: replying in-thread, sharing a file here (`share_file`), reading THIS
 channel's history (`references/reading.md`) and, where this chat system has them
 (`references/platform.md`), native tables, charts, lists and table snippets — those are gateway
-bot tools, always on. Posting to OTHER channels / scheduling sends / search uses the
+bot tools, always on.
+On Slack: native tables (`post_table`), native charts (`references/charts.md`), Slack Lists <!--platform:slack-->
+(`references/tables.md`) and table snippets (`upload_snippet`). <!--platform:slack-->
+Posting to OTHER channels / scheduling sends / search uses the
 intended Composio account for writes; searches may use either or both unless restricted.
 
 ## Don't leak secrets
