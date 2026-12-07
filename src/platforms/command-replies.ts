@@ -206,6 +206,9 @@ export function sessionCommandReplyText(reply: CommandReply): string | null {
       return "This session is working — stop it first with `/stop`, then `/resume`.";
     case "resume-clean-session":
       return "This session is running `/clean`, so it can only continue a session built the same way. Send `/clean off` first if you want to adopt an existing session here.";
+    // The text the reply menu rides under (conversation-controls.js `replyWithMenu`).
+    case "menu":
+      return "Menu for this session: Files, Variables, Settings, Dashboard.";
     case "clean-on":
       return "🧼 This session is now **clean** — a fresh session with no connections, skills or gateway context; just the base model and your message. Send the message (or `/clean off` to revert).";
     case "clean-off":

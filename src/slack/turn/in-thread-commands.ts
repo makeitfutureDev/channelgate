@@ -175,6 +175,7 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
     lane: pipeline.threadLane(client, { channelId: event.channel, slug: entry.slug, threadKey, actor: event.user }) as never },
   async (described) => {
     if (described.kind === "model-picker") { await postModelWizard(client, { channel: event.channel, threadTs: threadKey, meta }); return; }
+    if (described.kind === "menu") { await post(buildMenuCard(event.channel, threadKey, event.user)); return; }
     const text = slackCommandReplyText(described);
     if (text) await reply(text);
   })) return HANDLED;
@@ -304,8 +305,6 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
       } finally {
         pendingForkSources.delete(runKey);
       }
-    } else if (sc.cmd === "menu") {
-      await client.chat.postMessage({ channel: event.channel, ...threadOpts, ...buildMenuCard(event.channel, threadKey, event.user) });
     } else if (sc.cmd === "delete") {
       // Wipe THIS thread's messages (deleteThreadMessages is hard-scoped to the triggering
       // event's channel + thread — it can never touch any other conversation). Org-admin only —

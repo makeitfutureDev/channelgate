@@ -11,12 +11,12 @@
 // available to more people: that is a product decision, not a refactor.
 //
 // Declared here: /help, /status, /tasks, /context, /compact, /loop [status|stop], /stop (and
-// /cancel), /clear, /model, /license, /effort, /harnesses, /resume and /clean (read from the
+// /cancel), /clear, /model, /license, /effort, /harnesses, /resume, /menu and /clean (read from the
 // request, after its directives: a message-stage command), and the settings
 // definitions' own /mode, /auto, /lean, /network, /workdir, /folders, /drive, /agent-description,
 // /agent-examples, /agent-hidden and /vpn (settings/setting-commands.ts). The handlers with more
 // than a few lines live beside this file (runtime-commands.ts, session-work-commands.ts,
-// session-commands.ts). Still executed per intake path: Slack's /fork, /menu, /delete, /update,
+// session-commands.ts). Still executed per intake path: Slack's /fork, /delete, /update,
 // /sudo, /next and
 // its retired /engine and /files pointers (src/slack/message-pipeline.js); the personal
 // commands (gateway/chat-home.ts); and each chat system's own settings, files and jobs commands.
@@ -92,7 +92,9 @@ export type CommandReply =
   // `/clean`: the session now runs bare, waiting for its message; `/clean off`: it runs as the
   // conversation does again from its next message.
   | { kind: "clean-on" }
-  | { kind: "clean-off" };
+  | { kind: "clean-off" }
+  // `/menu`: this session's reply menu, drawn by each chat system under its answer.
+  | { kind: "menu" };
 /**
  * What a session still runs on where the conversation's new default does not reach it: its own
  * pin (`pin`), or the license its live session started on (`session`).
@@ -541,6 +543,22 @@ const resume = defineCommand({
   run: (ctx, arg, emit) => runResumeCommand(ctx, ctx.lane ?? null, arg, emit),
 });
 
+// `/menu`: the reply menu (gateway/reply-menu.ts) on its own, for this session and the person who
+// asked. What follows the name is ignored, as Slack always did.
+const menu = defineCommand({
+  name: "menu",
+  summary: "Show this session's reply menu: Files, Variables, Settings, Dashboard and Call.",
+  control: true,
+  may: "participant",
+  intakes: BOTH,
+  help: {
+    "slack-pipeline": "• `/menu` — show only the Files, Variables, and Settings buttons; use `@agent /menu` inside a channel thread",
+    "platform-ingest": "/menu",
+  },
+  parse: noArguments,
+  run: async (_ctx, _args, emit) => { await emit({ kind: "menu" }); },
+});
+
 // `/clean [off|message]`: read from the request itself, after the message's own directives, so
 // `@agent codex /clean …` and `/clean` with files attached work as they always did on Slack.
 const clean = defineCommand({
@@ -561,7 +579,7 @@ const clean = defineCommand({
 // Declaration order is the order /help lists them in.
 // The settings definitions' typed commands (/mode, /auto, /lean, /network, /workdir, /folders,
 // /drive, the three /agent-… commands and /vpn) follow, generated once.
-export const COMMANDS = createCommandRegistry([help, status, tasks, context, compact, loop, stop, clear, model, license, effort, harnesses, resume, clean, ...settingCommands()]);
+export const COMMANDS = createCommandRegistry([help, status, tasks, context, compact, loop, stop, clear, model, license, effort, harnesses, resume, menu, clean, ...settingCommands()]);
 
 // Slack recognizes a typed command by its name from SLACK_PIPELINE_COMMAND_NAMES
 // (command-names.ts), without loading this file. The two must say the same, or a command served

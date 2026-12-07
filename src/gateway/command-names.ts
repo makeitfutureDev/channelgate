@@ -25,6 +25,7 @@ export const CONTROL_COMMANDS: readonly ControlCommandSpec[] = Object.freeze([
   { name: "harnesses", args: "any" },
   // `/resume` prints this session's terminal command, or adopts a local session into it.
   { name: "resume", args: "any", session: true },
+  { name: "menu", args: "any", session: true },
   // The settings definitions' own commands (gateway/settings/setting-commands.ts).
   { name: "mode", args: "any" },
   { name: "auto", args: "any" },
@@ -62,7 +63,7 @@ export const CONTROL_COMMAND_NAMES: readonly string[] = Object.freeze(CONTROL_CO
 // (src/slack/message-normalize.js), so the names are listed here, dependency-free; the registry
 // refuses to load when this list and its own declarations differ, so a command it serves on
 // Slack can never again be missing from Slack's names and reach the model as a prompt.
-export const SLACK_PIPELINE_COMMAND_NAMES: readonly string[] = Object.freeze(["help", "tasks", "context", "compact", "loop", "clear", "model", "license", "effort", "harnesses", "resume", "mode", "auto", "lean", "network",
+export const SLACK_PIPELINE_COMMAND_NAMES: readonly string[] = Object.freeze(["help", "tasks", "context", "compact", "loop", "clear", "model", "license", "effort", "harnesses", "resume", "menu", "mode", "auto", "lean", "network",
   "workdir", "folders", "drive", "agent-description", "agent-examples", "agent-hidden", "vpn"]);
 
 function alternative({ name, args }: ControlCommandSpec): string {

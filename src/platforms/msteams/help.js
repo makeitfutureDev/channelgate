@@ -31,9 +31,9 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
   return [
     { id: 'commands', title: 'All commands', sections: [
       { title: 'Explore & configure', rows: [
-        '`/help` — Show this guide.',
+        '`/help`, `/menu` — Show this guide, or this session’s reply menu.',
         '`/settings` — Open General, Variables, MCPs, Skills, Automations and Resume.',
-        '`/secrets` — Open Variables. Stored credential values are never shown or prefilled.',
+        '`/secrets` — Open Variables. Stored credential values are never shown.',
         '`/files [folder]` — Browse, download, edit or upload files.',
         '`/sendfile <path>` — Download a workspace file here.',
         '`/home`, `/pending` — Your conversations and open work, or the threads waiting on your decision, sent to our personal chat.',
@@ -42,7 +42,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
       ] },
       { title: 'Your current session', rows: [
         '`/status` — See the harness, model, effort and active/queued requests.',
-        '`/fork <request>` — Start a separate thread from the current session in a Teams channel.',
+        '`/fork <request>` — Fork this session into a new Teams channel thread.',
         '`/jobs` — List running background jobs.',
         '`/model` — Open the harness, model and effort picker.',
         '`/model [channel] [harness] [model|default]` — Change this session’s runtime, or with `channel` first the conversation’s default.',
@@ -50,7 +50,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '`/harnesses [all|entry, …]` — What this conversation may run on; an admin changes it.',
         '`/mode`, `/auto`, `/lean`, `/network` — Show or set mode and options; `/workdir /folders /drive` the folders, `/agent-description /agent-examples /agent-hidden` the directory entry; `/vpn [on|off]` a prepared VPN.',
         '`/effort [channel] [level|default]` — Show or change this session’s reasoning effort, or with `channel` first the conversation’s default.',
-        '`/tasks`, `/context`, `/loop [stop]` — This session’s running and queued requests and its loop; how much of the context window the last turn used; stop the loop.',
+        '`/tasks`, `/context`, `/loop [stop]` — This session’s running and queued requests and loop; the context window the last turn used; stop the loop.',
         '`/compact` — Compact this session on Claude Code; on Codex use `/clear`.',
         '`/stop` or `/cancel` — Stop this session’s work and its loop; `stop active` keeps queued requests.',
         '`/clear` — Stop and clear this session. Your next request starts fresh.',

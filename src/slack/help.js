@@ -32,7 +32,7 @@ const GUIDE =
 // plain lines are the commands Slack still executes itself (its registered slash commands and the
 // rest of src/slack/message-pipeline.js) and the personal commands of gateway/chat-home.ts.
 const COMMAND_LIST = [
-  "• `/menu` — show only the Files, Variables, and Settings buttons; use `@agent /menu` inside a channel thread",
+  { command: "menu" },
   { command: "help" },
   { command: "clear" },
   "• `/fork [:model-shortcut] <new message>` — branch from a completed Claude or Codex container session into a linked new Slack thread; same-engine shortcuts fork the session, other-engine shortcuts start a new session with Slack history (busy threads queue the fork automatically)",

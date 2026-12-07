@@ -360,7 +360,9 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       if (typed && onCommand && await onCommand({ message, sessionKey, entry, meta, authorIsAdmin, reply, replyCard, controls, ...pendingControls })) return { command: true };
       // The registry's typed commands (gateway/commands.ts), /tasks, /loop [status|stop] and the
       // /compact refusal on engines that cannot compact among them.
-      if (typed && await controls.command({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, ...pendingControls })) return { command: true };
+      // `/menu` posts its text with this session's reply menu under it, bound to this requester.
+      const replyWithMenu = async (text) => deliver(connector, message, null, text, rememberReply, "", replyMenu());
+      if (typed && await controls.command({ message, sessionKey, slug: entry.slug, meta, authorIsAdmin, reply, replyWithMenu, ...pendingControls })) return { command: true };
       if (typed && message.trigger !== "reaction") {
         let directive;
         try {

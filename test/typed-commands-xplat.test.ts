@@ -1,5 +1,5 @@
 // The typed commands that were Slack's own and are now the registry's on every chat system
-// (src/gateway/commands.ts): `/resume [command or session id]` and `/clean [off|message]`. Slack's answers are pinned by
+// (src/gateway/commands.ts): `/resume [command or session id]`, `/menu` and `/clean [off|message]`. Slack's answers are pinned by
 // test/slack-in-thread-commands.test.ts and test/slack-runtime-selection.test.ts; here the same
 // declarations are reached through the intake Microsoft Teams and Google Chat share
 // (platforms/ingest.js → conversation-controls.js), with the same decisions, and through the
@@ -210,5 +210,35 @@ for (const platform of PLATFORMS) {
     assert.equal(c.runs.length, 1);
     assert.equal(c.runs[0].text, "list the files");
     assert.equal(await getThreadClean(await c.slug(), c.threadKey), true);
+  });
+}
+
+// ── /menu ────────────────────────────────────────────────────────────────────────────────────
+
+test("/menu is one declaration on both intakes: a session control whose answer each chat system draws", async () => {
+  const command = COMMANDS.get("menu");
+  assert.deepEqual([command!.control, command!.may, command!.intakes], [true, "participant", ["slack-pipeline", "platform-ingest"]]);
+  const at = await registryConversation("MENU");
+  for (const intake of ["slack-pipeline", "platform-ingest"] as const) {
+    // What follows the name is ignored, as Slack always did.
+    for (const text of ["/menu", "/MENU please"]) {
+      assert.ok(CONTROL_COMMAND.test(text) && SESSION_SCOPED_CONTROL_COMMAND.test(text), text);
+      assert.deepEqual((await viaRegistry(intake, at, text)).replies, [{ kind: "menu" }]);
+    }
+  }
+  assert.equal(slackCommandReplyText({ kind: "menu" }), null, "Slack posts its own menu card");
+  assert.equal(sessionCommandReplyText({ kind: "menu" }), "Menu for this session: Files, Variables, Settings, Dashboard.");
+});
+
+for (const platform of PLATFORMS) {
+  test(`${platform}: /menu posts this session's reply menu, bound to the person who asked, and starts no turn`, async () => {
+    const c = chat(platform, "MENU");
+    await c.send("/menu");
+    const posted = c.said.at(-1)!;
+    assert.equal(posted.text, "Menu for this session: Files, Variables, Settings, Dashboard.");
+    assert.ok(posted.menu, "the reply menu rides the answer");
+    assert.deepEqual([posted.menu.conversationId, posted.menu.sessionKey, posted.menu.authorId, posted.menu.dashboard], [c.conversationId.replace(/^(teams|gchat):/, ""), c.threadKey, MEMBER, true]);
+    assert.deepEqual(posted.menu.files, []);
+    assert.equal(c.runs.length, 0);
   });
 }
