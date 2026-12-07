@@ -259,6 +259,13 @@ opens (it applies only migrations newer than the stored version).
   section, which still refuses when that section changed. A card saved before this version applies
   while the file is unchanged; after the update rewrote the managed block it is refused, and the
   request has to be made again.
+- Fixed: `remove_credential` with type `api_token` or `skill_token` accepts the token's number
+  sent as text. The tool's published arguments allow text for `id` (an SSH key's id is text), so
+  Claude Code could send `"74"`, and the per-type check refused it ("expected number, received
+  string. Nothing was changed."), every time: a person could not revoke their own token from chat
+  on Claude Code, while the same request on Codex worked. `"74"` is now read as 74; anything that
+  is not a whole number is still refused before the handler runs, in clearer words ("a token's id
+  is its number from list_credentials").
 - Fixed: after a restart, a slow recovery reply for one background job no longer delays
   monitoring the other running jobs. Container jobs that finished while the daemon was down keep
   their recorded success or failure instead of being reported as an unknown result.

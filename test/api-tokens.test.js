@@ -265,6 +265,11 @@ test("MCP tools: a person creates and sees their own tokens; managers/admins see
   // The member owns "mine" (created above) and "member flow"; an admin's token is not theirs.
   const adminTok = tokens.createApiToken({ name: "admin-owned", channelId: main.channelId, slug: main.slug, createdBy: "U_TOK_ADMIN" });
   assert.match(text(await member.get("remove_credential")({ type: "api_token", id: adminTok.record.id })), /Only the token's owner/);
+  // The published schema lets `id` be a number or text, so a harness may send the number as text.
+  const asText = tokens.createApiToken({ name: "id sent as text", channelId: main.channelId, slug: main.slug, createdBy: "U_TOK_MEMBER" });
+  assert.match(text(await member.get("remove_credential")({ type: "api_token", id: "not-a-number" })), /`id`: a token's id is its number from list_credentials[\s\S]*Nothing was changed/);
+  assert.equal(tokens.listApiTokens({ channelId: main.channelId }).find((t) => t.id === asText.record.id)?.revokedAt || null, null, "a refused call revokes nothing");
+  assert.match(text(await member.get("remove_credential")({ type: "api_token", id: String(asText.record.id) })), /revoked/);
   assert.match(text(await member.get("remove_credential")({ type: "api_token", id: memberOwn })), /revoked/);
   assert.match(text(await admin.get("remove_credential")({ type: "api_token", id: mineId })), /revoked/);
   assert.equal(tokens.resolveApiToken(value), null);

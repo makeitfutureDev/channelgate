@@ -2824,6 +2824,9 @@ and the thread notice are unchanged.
 - **`remove_credential`**: `type` and `id` (a token's number; an SSH key's fingerprint or id).
   Revokes the caller's own; another person's API token only for a manager or an admin; a skill
   token or an SSH key only its owner.
+  A token's number may arrive as a number or as its digits in text (`74` or `"74"`: the published
+  `id` argument allows both, and a harness picks either); anything else is refused in words ("a
+  token's id is its number from list_credentials … Nothing was changed.").
 - **Arguments are checked per type**: a field of another type, a missing one or a wrong kind of
   `id` is answered in words ("`add_credential` with type `ssh_key`: `name` is not an argument of
   this type … Nothing was changed.") and nothing is created.

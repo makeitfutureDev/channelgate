@@ -61,7 +61,12 @@ const LABELS: Record<CredentialType, string> = {
 // Each type's own fields, per tool, checked strictly on every call.
 const API_TOKEN_NAME = z.string().describe("A short label, e.g. 'Make.com invoice flow'");
 const SKILL_TOKEN_NAME = z.string().describe("A label, e.g. 'work laptop'");
-const TOKEN_ID = z.number().int();
+// A token's number, as the listing prints it. The tool's published schema lets `id` be a number
+// or text (an SSH key's id is text), so a harness may send the number as text: "74" is read as 74.
+const TOKEN_ID = z.preprocess(
+  (value) => (typeof value === "string" && /^\d{1,15}$/.test(value) ? Number(value) : value),
+  z.number({ error: "a token's id is its number from list_credentials" }).int(),
+);
 type TypeFields = Partial<Record<CredentialType, z.ZodRawShape>>;
 const FIELDS: Record<"list" | "add" | "remove" | "change", TypeFields> = {
   list: {
