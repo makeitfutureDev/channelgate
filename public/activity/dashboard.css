@@ -73,6 +73,7 @@ a:hover{text-decoration:none}
 .page-nav a{padding:4px 9px;border-radius:6px;font-size:12px;color:var(--ink-2)}
 .page-nav a:hover{color:var(--ink)}
 .page-nav a[aria-current=page]{background:var(--panel-2);color:var(--ink);font-weight:600;box-shadow:none}
+.nav-attention{display:inline-block;min-width:16px;height:16px;margin-left:5px;padding:0 5px;border-radius:8px;background:#e5484d;color:#fff;font-size:10px;font-weight:700;line-height:16px;text-align:center;vertical-align:1px}.nav-attention[hidden]{display:none}
 .icon-button{display:grid;place-items:center;flex:none;width:28px;height:28px;padding:0;border:1px solid var(--line-2);border-radius:7px;background:transparent;color:var(--muted)}
 .icon-button,.icon-button,.open-link,.call-link,.toggle,.more-toggle{position:relative}
 .icon-button::before,.open-link::before,.call-link::before,.toggle::before,.more-toggle::before{content:"";position:absolute;inset:0;margin:auto;width:14px;height:14px;background:currentColor;-webkit-mask:var(--icon) center/contain no-repeat;mask:var(--icon) center/contain no-repeat}

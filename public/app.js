@@ -23,6 +23,7 @@ import { api } from "./admin-api.js";
 import { setSystemHealthActive } from "./admin-system-health.js";
 import { setSubscriptionsActive } from "./admin-subscriptions.js";
 import { mountTeamsDoctor } from "./admin-teams-doctor.js";
+import { mountAutomationAttention } from "./admin-ui-automation-attention.js";
 import { attachReveal, confirmDialog, escapeHtml, infoDialog, openDialog, revealSecret, tokenValue } from "./admin-view.js";
 import { freshAdminAuth, mountAdminAccess, mountUserDashboardAccess } from "./admin-access.js";
 import { mountOrganizationGrants } from "./admin-organization-grants.js";
@@ -5377,6 +5378,7 @@ async function init() {
   await loadHealth();
   startActiveRunsStream();
   loadUpdateStatus().catch(() => {}); // version chip + update button — off the critical path
+  mountAutomationAttention(); // the sidebar's red Automations badge — off the critical path
   bindSettings();
   const { skills, personalSkills = [] } = await api("/api/skills");
   try {

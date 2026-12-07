@@ -11,7 +11,7 @@ export { footerText } from "../gateway/reply-stats.js";
 import { actionValue as fileActionValue, FILES_ACTION_ID } from "./file-explorer.js";
 import { actionValue as secretActionValue, SECRETS_ACTION_ID } from "./secret-explorer.js";
 import { actionValue as settingsActionValue, CHANNEL_SETTINGS_ACTION_ID } from "./channel-settings.js";
-import { REPLY_DASHBOARD_ACTION_ID } from "./reply-dashboard.js";
+import { REPLY_AUTOMATION_ACTION_ID, REPLY_DASHBOARD_ACTION_ID } from "./reply-dashboard.js";
 import { REPLY_CALL_ACTION_ID } from "./call-button.js";
 import { slackThreadSudoOn, sudoOffButton } from "./sudo-button.js";
 import { voiceCallsAvailable } from "../config/settings.js";
@@ -112,6 +112,29 @@ export function dashboardButton(channelId, threadTs, authorId = "") {
   };
 }
 
+// Opens THIS automation's settings in the clicker's Activity dashboard. It rides first on every post
+// an automation makes (its result, its failure notice, a reminder). Like Dashboard the value carries
+// no credential: the click mints the clicker's own private link (slack/reply-dashboard.js).
+export function automationButton(channelId, threadTs, automationId) {
+  if (!channelId || !automationId) return null;
+  return {
+    type: "button",
+    action_id: REPLY_AUTOMATION_ACTION_ID,
+    text: { type: "plain_text", text: "⏰ Automation", emoji: true },
+    accessibility_label: "Open this automation's settings in your dashboard",
+    value: JSON.stringify({ o: "automation", c: channelId, t: threadTs || "", s: String(automationId) }),
+  };
+}
+
+// The automation button alone under a notice (a reminder, a failure notice posted outside the run
+// thread), as one message's blocks; null when the text cannot ride a section block.
+export function noticeWithAutomationBlocks(text, { channel = "", threadTs = "", automationId = "" } = {}) {
+  const body = String(text || "").trim();
+  const button = automationButton(channel, threadTs, automationId);
+  if (!body || !button || body.length > MAX_SECTION_CHARS) return null;
+  return [{ type: "section", text: { type: "mrkdwn", text: body } }, { type: "actions", elements: [button] }];
+}
+
 // Opens a voice call with this channel's agent, bound to this thread (slack/call-button.js). Like
 // Dashboard it is viewer-specific: the click mints the clicker's own private launch. Rendered only
 // while the gateway has voice calls configured, so the menu stays the fixed four otherwise.
@@ -130,10 +153,12 @@ export function callButton(channelId, threadTs, authorId = "") {
 // LEADS with 🔓 Sudo off (slack/sudo-button.js), read live at render time, so every answer there
 // shows the host posture and a one-click way back to the container. `sudo` overrides the live read
 // (tests, or a caller that already knows the state).
-export function menuButtons({ channel = "", threadTs = "", authorId = "", sudo } = {}) {
+// An automation's post (`automationId`) leads with ⏰ Automation, ahead of everything else.
+export function menuButtons({ channel = "", threadTs = "", authorId = "", sudo, automationId = "" } = {}) {
   if (!channel) return [];
   const sudoOn = typeof sudo === "boolean" ? sudo : slackThreadSudoOn(channel, threadTs);
   return [
+    ...(automationId ? [automationButton(channel, threadTs, automationId)] : []),
     ...(sudoOn ? [sudoOffButton(channel, threadTs, authorId)] : []),
     filesButton(channel, threadTs, authorId),
     secretsButton(channel, threadTs, authorId),
@@ -175,8 +200,8 @@ export function reviewFileButtons(result, { channel = "", threadTs = "", authorI
   }));
 }
 
-export function footerButtons(result, { channel = "", threadTs = "", authorId = "", sudo } = {}) {
-  const menu = menuButtons({ channel, threadTs, authorId, sudo });
+export function footerButtons(result, { channel = "", threadTs = "", authorId = "", sudo, automationId = "" } = {}) {
+  const menu = menuButtons({ channel, threadTs, authorId, sudo, automationId });
   if (!menu.length) return [];
   return [...menu, ...reviewFileButtons(result, { channel, threadTs, authorId })];
 }

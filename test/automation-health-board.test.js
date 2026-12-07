@@ -293,10 +293,15 @@ test("admin console routes: board, edit, validation errors, unknown automation",
     assert.equal((await fetch(`${base}/automation-board/${target.channelId}/nope/runs`)).status, 200); // unknown id: empty history, not an error
     assert.equal((await fetch(`${base}/automation-board/CNOPE/x/run`, { method: "POST" })).status, 404);
     const digest = board.automations.find((a) => a.title === "Weekly Make error digest");
+    // The sidebar's red badge is the board's own count, and an acknowledgement clears it at once.
+    const before = await (await fetch(`${base}/automation-board/attention`)).json();
+    assert.equal(before.attention, (await (await fetch(`${base}/automation-board/board?days=7`)).json()).attention);
+    assert.ok(before.attention > 0);
     const ack = await fetch(`${base}/automation-board/${digest.channelId}/${digest.id}/acknowledge`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
     assert.equal(ack.status, 200); assert.equal((await ack.json()).acknowledged, 2);
     const after = await (await fetch(`${base}/automation-board/board?days=30`)).json();
     assert.equal(after.automations.find((a) => a.id === digest.id).health, "healthy");
+    assert.equal((await (await fetch(`${base}/automation-board/attention`)).json()).attention, before.attention - 1);
     const badRun = await fetch(`${base}/automation-board/${digest.channelId}/${digest.id}/acknowledge`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ runId: 7 }) });
     assert.equal(badRun.status, 400);
   } finally { server.close(); }

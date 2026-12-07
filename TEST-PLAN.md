@@ -1,5 +1,47 @@
 # ChannelGate — Test Plan
 
+## Automation button on automation posts and the Automations badge (0.7.1, 2026-12-07)
+
+Regression:
+- `test/activity.test.js`: the button comes first; the private launch lands on the Settings tab;
+  gone, elsewhere, `/sudo` and forged clicks are refused; the hash shape is the only accepted
+  landing path.
+- `test/automation-notify.test.js`: the result, the failure in the run thread, the failure posted
+  as a new message and the reminder each carry the button with their own automation id.
+- `test/slack-followup-ack-regression.test.js`: a Slack reminder's only control is this button.
+- `test/automation-attention.test.js`: per-viewer cache, dedupe and clear; the badge's show, hide
+  and 99+ states and the board event.
+- `test/automation-health-board.test.js`: the admin attention endpoint equals the board's count
+  and drops right after an acknowledgement.
+- `test/activity-automations.test.js`: the nav badge markup and its URL.
+
+The button and the badge are engine-independent: they are gateway posts and pages, and no harness
+decides them. The result post itself comes from a run, so check step 1 once on Claude and once on
+Codex.
+
+Fixtures: the Slack test channel with the bot, approved member M, admin A, an agent task T owned by
+M that can be made to fail ("Run `exit 1` with the shell and report failed"), a reminder R, and a
+Public URL configured.
+
+1. Run T now on Claude, then switch the channel to Codex and run it again. Pass: each result's
+   button row starts with **⏰ Automation**, before Files, Variables, Settings and Dashboard.
+2. As M click ⏰ Automation. Pass: only M sees a private message "This link expires in 10 minutes"
+   with **Open automation settings**. Opening it lands on Activity → Automations with T open on its
+   **Settings** tab.
+3. Make T fail. Pass: the failure notice carries ⏰ Automation (first in the menu when posted in
+   the run thread; alone when *Post the failure* = As a new message), and it opens T's settings.
+4. Let R fire. Pass: the reminder shows ⏰ Automation and no Acknowledge card; reacting ✅ still
+   acknowledges it.
+5. Delete T, then click an older ⏰ Automation of T. Pass: "This automation no longer exists.", no
+   link. A `/sudo` automation's button clicked by M answers "not authorized".
+6. Leave a failed run unacknowledged. Pass: a red badge with the count shows on **Automations** in
+   the Activity top menu (as M) and in the admin sidebar (as A). Acknowledge the error on the
+   board. Pass: the badge drops right away (hidden at zero); on another page it follows within a
+   minute.
+7. Settings tab of T. Pass: *Which results post* offers "Only when the answer reports a problem"
+   with a hint that a run that could not finish is handled under **When a run fails**, and that
+   section explains the difference.
+
 ## Automation delivery, failure notices and owner (0.7.1, 2026-12-07)
 
 Regression: `test/automation-notify.test.js` (ping resolution, legacy mapping, validator, failure

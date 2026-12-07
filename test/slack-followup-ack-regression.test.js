@@ -38,7 +38,9 @@ test("a Slack reminder with acknowledgement keeps its text, has no card and trac
   assert.equal(posts[0].channel, "C_SLACK_ACK");
   assert.equal(posts[0].text, "<@U_TARGET> ⏰ *Reminder:* file the report\n\n_React :white_check_mark: to acknowledge._");
   assert.equal(posts[0].thread_ts, undefined);
-  assert.equal(posts[0].blocks, undefined);
+  // No Acknowledge card on Slack (the ✅ reaction acknowledges): the only control is ⏰ Automation.
+  assert.equal(posts[0].blocks[0].text.text, posts[0].text);
+  assert.deepEqual(posts[0].blocks.slice(1).flatMap(b => b.elements.map(e => e.action_id)), ["cg_reply_automation"]);
   assert.equal(posts[0].attachments, undefined);
   const ack = getAcks().find(row => row.channelId === "C_SLACK_ACK");
   assert.equal(ack.messageTs, "1700000000.000001");

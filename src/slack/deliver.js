@@ -13,7 +13,7 @@ import { getDirectory } from "./directory.js";
 import { mdToMrkdwn, resolveMentions } from "./format.js";
 import { answerImageBlocks, shareAnswerImageFiles } from "./images.js";
 import { isSlackInvalidBlocksError, postChunkedReply } from "./util.js";
-import { footerBlocks, footerButtons, footerText, menuBlocks, noticeWithMenuBlocks } from "./footer.js";
+import { footerBlocks, footerButtons, footerText, menuBlocks, noticeWithAutomationBlocks, noticeWithMenuBlocks } from "./footer.js";
 import { asConnector, postNotice } from "../platforms/notify.js";
 import { slackThreadFor } from "./thread-keys.js";
 import { rememberPostedOwn } from "../platforms/own-posts.ts";
@@ -23,7 +23,7 @@ import { withNotifyMention } from "../platforms/notify-mentions.ts";
 // without a mention on surfaces that declare `ownPostReplies` (src/platforms/own-posts.ts).
 // `notifyMention` is the same trusted ping for another surface, already in its native form
 // (platforms/notify-mentions.ts); it goes in front of the first chunk with its entities.
-export async function deliverResult(client, { channel, threadKey, result, dir, footer = false, trustedPrefix = "", notifyMention = null, uploadFile, ownPost = null } = {}) {
+export async function deliverResult(client, { channel, threadKey, result, dir, footer = false, trustedPrefix = "", notifyMention = null, uploadFile, ownPost = null, automationId = "" } = {}) {
   if (client?.platform && typeof client.post === "function") {
     const directory = dir !== undefined ? dir : await client.directory(channel).catch(() => null);
     // The prefix is renderer-specific trusted markup; Slack controls never reach another platform.
@@ -48,7 +48,7 @@ export async function deliverResult(client, { channel, threadKey, result, dir, f
   // last message when that fits one section — a channel-level scheduled post must not grow a second
   // top-level message — and a trailer below a longer one.
   const threadTs = slackThreadFor(threadKey) || "";
-  const context = { channel, threadTs };
+  const context = { channel, threadTs, automationId };
   const buttons = footerButtons(result, context);
   const trailer = footer ? footerBlocks(result, context) : buttons.length ? [{ type: "actions", elements: buttons }] : null;
   await postChunkedReply(client, channel, threadTs, md, footer ? footerText(result) : "", buttons, { footerBlocks: trailer, answerBlocks });
@@ -59,8 +59,8 @@ export async function deliverResult(client, { channel, threadKey, result, dir, f
 // an answer does. Slack only: another surface gets the plain text through postNotice, which drops
 // Block Kit it cannot render. A notice too long for one section posts plainly with the menu in its
 // own message below; a rejected menu never costs the notice itself.
-export async function postNoticeWithMenu(client, { channel, threadKey = "", text, authorId = "" } = {}) {
-  const context = { channel, threadTs: slackThreadFor(threadKey) || "", authorId };
+export async function postNoticeWithMenu(client, { channel, threadKey = "", text, authorId = "", automationId = "" } = {}) {
+  const context = { channel, threadTs: slackThreadFor(threadKey) || "", authorId, automationId };
   const blocks = noticeWithMenuBlocks(text, context);
   if (blocks) {
     try {
@@ -77,4 +77,19 @@ export async function postNoticeWithMenu(client, { channel, threadKey = "", text
       .catch(() => {});
   }
   return posted;
+}
+
+// A notice an automation posts on its own (a reminder, a failure notice outside the run thread)
+// carries only ⏰ Automation. Slack only, like the menu; a rejected button never costs the notice.
+export async function postNoticeWithAutomation(client, { channel, threadKey = "", text, automationId = "", ...rest } = {}) {
+  const blocks = asConnector(client)?.capabilities?.richCards === "block-kit"
+    ? noticeWithAutomationBlocks(text, { channel, threadTs: slackThreadFor(threadKey) || "", automationId }) : null;
+  if (blocks) {
+    try {
+      return await postNotice(client, { conversationId: channel, threadKey, text, blocks, ...rest });
+    } catch (error) {
+      if (!isSlackInvalidBlocksError(error)) throw error;
+    }
+  }
+  return postNotice(client, { conversationId: channel, threadKey, text, ...rest });
 }

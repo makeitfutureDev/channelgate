@@ -38,7 +38,8 @@ import { applyUserSettingsChange, userSettingsSnapshot, UserSettingsError } from
 import { registerActivityConnectionRoutes } from "./activity-connections.js";
 import { CALL_WORKLET_PATH, CALL_WORKLET_SOURCE } from "./call-overlay.js";
 import { callManager as defaultCallManager } from "../gateway/voice/calls.js";
-import { automationChannels, checkedChannel, channelAutomations, automationRuns, deleteAutomation, automationBoard, updateAutomation, runAutomationNow, acknowledgeAutomation, setAutomationRoi } from "../gateway/automations-view.js";
+import { clearAttentionCounts } from "../gateway/automation-attention.ts";
+import { automationAttention, automationChannels, checkedChannel, channelAutomations, automationRuns, deleteAutomation, automationBoard, updateAutomation, runAutomationNow, acknowledgeAutomation, setAutomationRoi } from "../gateway/automations-view.js";
 import { roiOverview, setSkillRoi, setDefaultRate } from "../gateway/roi-view.js";
 import { PERSONAL_SKILLS_ID, channelSkillsView, personalSkillsView, saveSkillSelection, skillChannels } from "../gateway/skills-view.js";
 import { listCallHistory, readCallHistory } from "../gateway/voice/history.js";
@@ -93,7 +94,13 @@ function prune(now) {
 // A launch may carry ONE in-app destination, opened after the exchange: today the dashboard with
 // the voice-call overlay bound to a conversation (and optionally its thread). Anything else is
 // refused at mint time, so a grant can never redirect outside the session's own path.
-export const ACTIVITY_NEXT_PATTERN = /^\?call=[A-Z0-9_]{1,32}(?:&thread=\d{1,13}\.\d{1,6})?$/;
+// Where a launch link may land after the grant: a call bound to a conversation (and thread), or one
+// automation's tab on the Automations page (the ⏰ Automation button, slack/reply-dashboard.js).
+export const ACTIVITY_NEXT_PATTERN = /^(?:\?call=[A-Z0-9_]{1,32}(?:&thread=\d{1,13}\.\d{1,6})?|\/automations#automation=[A-Za-z0-9%._~-]{1,300}&tab=(?:overview|runs|settings))$/;
+export function activityAutomationPath(channelId, scheduleId, tab = "settings") {
+  const path = `/automations#automation=${encodeURIComponent(`${channelId || ""}/${scheduleId || ""}`)}&tab=${tab}`;
+  return channelId && scheduleId && ACTIVITY_NEXT_PATTERN.test(path) ? path : "";
+}
 export function activityCallPath(channelId, threadTs = "") {
   const path = `?call=${encodeURIComponent(String(channelId || ""))}${threadTs ? `&thread=${encodeURIComponent(String(threadTs))}` : ""}`;
   return ACTIVITY_NEXT_PATTERN.test(path) ? path : "";
@@ -748,6 +755,16 @@ export function createActivityRouter({
       return res.json(board);
     } catch (error) { return unavailable(res, error.status || 503); }
   });
+  // The menu's red badge: how many automations need this viewer's attention (cached a minute).
+  // Registered before /api/automations/:channelId, which would otherwise take "attention".
+  router.get("/:id/api/automations/attention", async (req, res) => {
+    try {
+      const { session, client } = await context(req);
+      const attention = await automationAttention(await accessContext(client, session.ownerId), session.ownerId);
+      await context(req);
+      return res.json({ attention });
+    } catch (error) { return unavailable(res, error.status || 503); }
+  });
   // The ROI page: automations, API sources and skills in the same scope as the board.
   router.get("/:id/api/automations/roi", async (req, res) => {
     try {
@@ -808,6 +825,7 @@ export function createActivityRouter({
         const access = await accessContext(client, session.ownerId);
         const entry = await checkedChannel(access, session.ownerId, req.params.channelId);
         await context(req);
+        clearAttentionCounts();
         return res.json(await handler(access, session.ownerId, entry, String(req.params.scheduleId).slice(0, 64), req));
       } catch (error) {
         if (error.userFacing) return res.status(error.status || 400).json({ error: error.message });
@@ -822,6 +840,7 @@ export function createActivityRouter({
       const access = await accessContext(client, session.ownerId);
       const entry = await checkedChannel(access, session.ownerId, req.params.channelId);
       await context(req);
+      clearAttentionCounts();
       return res.json({ ok: deleteAutomation(access, session.ownerId, entry, String(req.params.scheduleId).slice(0, 64)) });
     } catch (error) { return unavailable(res, error.status || 503); }
   });

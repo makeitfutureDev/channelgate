@@ -141,6 +141,8 @@ code {
 }
 .nav-item svg, .nav-item .ico { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.7; opacity: .9; }
 .nav-item:hover { background: var(--panel); color: var(--ink); }
+.nav-attention { margin-left: auto; min-width: 18px; height: 18px; padding: 0 6px; border-radius: 9px; background: #e5484d; color: #fff; font: 700 11px/18px var(--font); text-align: center; }
+.nav-attention[hidden] { display: none; }
 .nav-item.active { background: var(--panel-2); color: var(--ink); }
 .nav-item.active::before {
   content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--orange);

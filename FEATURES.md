@@ -1,5 +1,36 @@
 # ChannelGate — Features
 
+## Automation button on automation posts and the Automations badge (0.7.1, 2026-12-07)
+
+- **⏰ Automation** leads the controls of every post an automation makes in Slack: a scheduled
+  task's result (first in the reply menu, ahead of Sudo off, Files, Variables, Settings, Dashboard
+  and Call), its failure notice (in the run thread with the menu; posted elsewhere with this button
+  alone) and a reminder (this button alone, so a Slack reminder still has no Acknowledge card; ✅
+  acknowledges). The button carries only the conversation, thread and automation id. A click is
+  handled like 📊 Dashboard (`src/slack/reply-dashboard.js`): the clicker must be an approved user
+  allowed in that conversation, the automation must still live there, and a `/sudo` automation
+  opens for administrators only. The clicker then gets a private 10-minute link that lands on
+  `/activity/<session>/automations#automation=<channel>/<id>&tab=settings`, the automation's
+  **Settings** tab. The grant's landing path is checked against `ACTIVITY_NEXT_PATTERN`, which now
+  also accepts that one hash shape (`activityAutomationPath`). Anything else is refused in words,
+  with no link.
+- **Red badge on "Automations"** in the Activity dashboard's top menu and in the admin console's
+  sidebar: the number of automations that need attention, from the board's own count (the same
+  number as the board's "Needs attention" list, in the viewer's scope). The endpoints are
+  `GET /activity/<id>/api/automations/attention` and `GET /api/automation-board/attention`. Each
+  viewer's count is cached for one minute (`src/gateway/automation-attention.ts`) and cleared by
+  any edit, run, acknowledgement or deletion on either board. The page refreshes it every minute
+  while visible. An open board pushes its fresh count to the badge, so acknowledging an error
+  clears the badge at once. The badge is hidden at zero and shows "99+" above 99.
+- **Two kinds of failure, labelled apart** on the Settings tab. *Which results post → Only when the
+  answer reports a problem* filters the answer of a run that finished, when the agent reported
+  failed or blocked. **When a run fails** covers a run that could not finish (it errored, timed
+  out or was interrupted by a restart). The two never post the same run twice.
+- **Approved limit (Slack only on this line):** the Activity Automations board lists Slack
+  conversations only, and Teams and Google Chat automation posts carry no reply menu on 0.7.1. The
+  button is therefore Slack-only here. The 0.7.3 line carries it on all three chat systems through
+  the shared reply menu.
+
 ## Automation delivery, failure notices and owner (0.7.1, 2026-12-07)
 
 The Settings tab of an automation (Automations page in the admin console and in Activity →
