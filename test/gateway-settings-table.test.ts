@@ -121,16 +121,18 @@ function savedKeys(): Map<string, Set<string>> {
       const arg = parts(balanced(src, found.index + found[0].length - 1))[0] ?? ""; // the patch, not the options
       const keys = out.get(file) ?? new Set<string>();
       out.set(file, keys);
+      // A named patch: its literal and every `name.key =` in the file.
+      const namedPatch = (name: string) => {
+        const literal = new RegExp(`\\b(?:const|let)\\s+${name}\\s*=\\s*\\{`).exec(src);
+        if (literal) for (const key of objectKeys(balanced(src, literal.index + literal[0].length - 1))) keys.add(key);
+        for (const assign of src.matchAll(new RegExp(`\\b${name}\\.([A-Za-z_$][\\w$]*)\\s*=(?!=)`, "g"))) keys.add(assign[1]);
+      };
       if (arg.startsWith("{")) for (const key of objectKeys(balanced(arg, 0))) keys.add(key);
       else if (/^\(?[\w$, ]*\)?\s*=>/.test(arg)) {
-        // A function patch: the literals it returns.
+        // A function patch: the literals it returns, and a named patch it returns.
         for (const ret of arg.matchAll(/\breturn\s+\{/g)) for (const key of objectKeys(balanced(arg, ret.index + ret[0].length - 1))) keys.add(key);
-      } else if (/^[A-Za-z_$][\w$]*$/.test(arg)) {
-        // A named patch: its literal and every `name.key =` in the file.
-        const literal = new RegExp(`\\b(?:const|let)\\s+${arg}\\s*=\\s*\\{`).exec(src);
-        if (literal) for (const key of objectKeys(balanced(src, literal.index + literal[0].length - 1))) keys.add(key);
-        for (const assign of src.matchAll(new RegExp(`\\b${arg}\\.([A-Za-z_$][\\w$]*)\\s*=(?!=)`, "g"))) keys.add(assign[1]);
-      }
+        for (const ret of arg.matchAll(/\breturn\s+([A-Za-z_$][\w$]*)\s*;/g)) namedPatch(ret[1]);
+      } else if (/^[A-Za-z_$][\w$]*$/.test(arg)) namedPatch(arg);
     }
   }
   return out;

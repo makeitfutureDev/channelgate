@@ -16,6 +16,7 @@ import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { testEnvironment } from "./test-env.mjs";
+import { containerCli, findTestContainers, removeTestContainers } from "./test-containers.mjs";
 
 // Enforced coverage floors. Baseline measured 2026-08-04: lines 69.13 / branches 68.98 /
 // functions 68.61 — floors sit 1-2 points under so real regressions fail CI without flaking on
@@ -107,6 +108,17 @@ function homeSnapshot() {
 // The live updater also passes the daemon's whole configuration (Slack tokens, public URL,
 // license payloads, secrets); scripts/test-env.mjs strips every deployment setting.
 const testEnv = testEnvironment(process.env);
+const runStartedAt = Date.now() - 1000; // container clocks report whole-second precision on some CLIs
+
+// ── Container leak guard ──────────────────────────────────────────────────────────────────────
+// A test that reaches the REAL container backend starts a rootless container for its scratch root
+// that nothing stops once the test process exits. Each one holds a kernel session keyring of the
+// sub-uid every container's root maps to (200 per uid, host-wide), so leaks accumulated across runs
+// stop the production daemon from starting channel containers ("unable to create session key: disk
+// quota exceeded"). After the run, a gateway container created during it whose suite scratch roots
+// are all gone (scripts/test-containers.mjs) is a leak: it is removed and the run fails. Live
+// container tests stop their own; a production container never mounts the system temp dir.
+const leakCli = containerCli();
 
 // The folder-generator test deliberately uses this one named home folder. Include its children
 // in the before/after leak guard so a missed cleanup fails the suite.
@@ -119,6 +131,9 @@ const result = spawnSync(process.execPath, [...nodeFlags, "--test", ...files], {
 });
 const leaked = [...homeSnapshot()].filter((entry) => !before.has(entry)).sort();
 
+const leakedContainers = leakCli ? findTestContainers({ cli: leakCli, orphansOnly: true, createdAfter: runStartedAt }) : [];
+removeTestContainers(leakedContainers, { cli: leakCli });
+
 if (result.error) {
   console.error(result.error.message);
   process.exit(1);
@@ -128,6 +143,14 @@ if (leaked.length) {
   for (const entry of leaked) console.error(`    ${path.join(os.homedir(), entry)}`);
   console.error("  Use ensureTestEnv() for runtime paths. Register custom workdir fixtures with");
   console.error("  trackTempDir() so ChannelGate Testing is empty after the test process exits.");
+  process.exit(1);
+}
+if (leakedContainers.length) {
+  console.error(`\n✖ Tests started real runtime containers and left them behind (removed now):`);
+  for (const c of leakedContainers) console.error(`    ${c.name}`);
+  console.error("  A test reached the real container backend. Install the fake runtime (test/runtime-fake.js)");
+  console.error("  and make sure every spawn site on that path uses the injected resolver, or stop the");
+  console.error("  container in the test's own cleanup (live container tests).");
   process.exit(1);
 }
 process.exit(result.status ?? 1);

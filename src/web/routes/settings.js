@@ -18,6 +18,7 @@ import { Router } from "express";
 import { realpathSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { forbiddenWorkDirReason } from "../../gateway/workdir-boundary.js";
 import { allowedFsRoot, allowedFsRoots, allowedRootFor, listSubfolderNames, resolveWithinRoots, resolveWithinRoot, pathWithin, hashPassword, verifyPassword } from "../security.js";
 import { listAvailableSkills } from "../../gateway/folders.js";
@@ -655,12 +656,33 @@ export function createSettingsRouter({
       }
       const defaultBefore = getEngine();
       const storedBefore = structuredClone(getSettings());
+      const templateChanges = [];
+      const session = adminSession(req);
+      const actor = session?.accountId ? `admin:${session.accountId}` : ADMIN_UI_ACTOR;
       try {
-        saveSettings(patch, { expectVersion });
+        saveSettings(() => {
+          // Compare effective templates under the settings write lock. The cleaner supplies the
+          // field allowlist: audit field names only, never template values or request-body keys.
+          const before = { channel: getChannelTemplate(), ...getDmTemplates() };
+          const after = { channel: patch.channelTemplate, ...patch.dmTemplates };
+          for (const [template, value] of Object.entries(after)) {
+            if (!value) continue;
+            const previous = cleanConversationTemplate(before[template]);
+            const next = cleanConversationTemplate(value);
+            const keys = Object.keys(next).filter((key) => !isDeepStrictEqual(previous[key], next[key]));
+            if (keys.length) templateChanges.push({ template, keys });
+          }
+          return patch;
+        }, { expectVersion });
       } catch (e) {
         if (e?.code !== "settings_version_conflict") throw e;
         // Hand back the CURRENT settings so the page can show what it now has instead of guessing.
         return res.status(409).json(staleSettingsResponse());
+      }
+      // The write has committed. Record it before reconnecting or syncing projections, which
+      // can fail independently of the already-persisted template change.
+      for (const change of templateChanges) {
+        await logEvent("conversation_template_changed", { ...change, actor, author: actor, source: "admin-ui" });
       }
       // What the save changed decides what happens next: each changed key's declared effects
       // (src/config/gateway-settings.ts `effects`; the default-license move follows the effective
