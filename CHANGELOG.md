@@ -49,6 +49,15 @@
   image check now also requires `agy --version` to print the pinned version. A nightly canary
   (`scripts/agy-cli-canary.ts`) probes the pinned and the latest release offline.
 
+- Automations: `/automation` is now listed in `/help` and the manuals next to `/dashboard` and
+  `/call`. Text after it that is not an automation's id (`/automation please`) answers how the
+  command is used instead of "This automation no longer exists.". Over Google Chat Pub/Sub a
+  reminder's Acknowledge card lists `Automation: /automation <id>` instead of a button that could
+  not work. On the rebuilt Automations page, *Who gets pinged* offers the owner and a person chosen
+  by name (no more typing a user id), and reminders and thread loops have their "Post a notice in
+  the conversation when a run fails" switch back (a reminder's stays on); both Automations pages
+  show the same words for these choices.
+
 - Fixed: what a scheduled task posts besides its answer now lands in the task's own thread (its
   "Running" post, the day's thread or the configured thread), next to the answer: tables, charts
   and file snippets on Slack, and shared files (file controls on Microsoft Teams and Google Chat)

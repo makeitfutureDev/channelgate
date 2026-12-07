@@ -41,14 +41,23 @@ export function replyMenuCard({ footer = '', menu = null, capabilities = null } 
 // launch buttons — ⏰ Automation — first in the card's button row (a row of their own when it has
 // none). Their click is answered with a card only the clicker sees (controls.js), never by
 // replacing this one; the card's own buttons keep their data and order. A card without a menu (or
-// a menu with no launch button) is returned unchanged, the very same object.
-export function withLaunchButtons(card, menu = null) {
+// a menu with no launch button) is returned unchanged, the very same object. `capabilities` is the
+// connection's: one without click delivery (Pub/Sub) gets no launch button at all (its finalizer
+// would only strip it again), but the typed twins of the same launches under the card
+// (`Automation: /automation <id>`), as its reply menu lists them.
+export function withLaunchButtons(card, menu = null, capabilities = null) {
   if (!card || !menu?.conversationId) return card;
   const launch = core.replyMenu({ platform: PLATFORM, menu }).buttons.filter(item => item.launch).map(item => chatAction(item.label, item.action, '', item.data));
   const sections = Array.isArray(card.sections) ? card.sections : [];
   if (!launch.length || !sections.length) return card;
   const last = sections[sections.length - 1];
   const widgets = Array.isArray(last.widgets) ? last.widgets : [];
+  // The finalizer's own rule: only a declared `buttons: true` keeps a button (undeclared is the
+  // least capable value), so anything else gets the typed lines.
+  if (capabilities && capabilities.buttons !== true) {
+    const typed = core.replyMenuLaunchLines(menu).map(line => chatText(line));
+    return { ...card, sections: [...sections.slice(0, -1), { ...last, widgets: [...widgets, ...typed] }] };
+  }
   const row = widgets.findLastIndex(widget => Array.isArray(widget?.buttonList?.buttons));
   const merged = row < 0 ? [...widgets, chatButtons(launch)]
     : widgets.map((widget, index) => (index === row ? { ...widget, buttonList: { ...widget.buttonList, buttons: [...launch, ...widget.buttonList.buttons] } } : widget));

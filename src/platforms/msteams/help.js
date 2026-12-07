@@ -38,7 +38,7 @@ function helpTopics(activationReactions = DEFAULT_TEAMS_ACTIVATION_REACTIONS) {
         '`/sendfile <path>` — Open a workspace file for download from this conversation.',
         '`/home` — Your conversations, open work and Activity link, sent to our personal chat.',
         '`/pending` — Threads waiting on your decision, sent to our personal chat.',
-        '`/dashboard` — Your own sign-in link to the Activity dashboard, sent to our personal chat.',
+        '`/dashboard`, `/automation [id]` — Your sign-in link to Activity or to an automation’s settings, sent to our personal chat.',
         '`/call` — A private link to a voice call about this conversation (when calls are enabled), sent to our personal chat.',
         '`/my` — Your own settings (reminders, summaries, mentions, voice); `/my reminders off` changes one. Answered in our personal chat.',
       ] },

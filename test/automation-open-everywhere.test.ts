@@ -27,7 +27,7 @@ const { privateReplyFor } = await load("../src/platforms/private-reply.ts");
 const { rememberOwnPost } = await load("../src/platforms/own-posts.ts");
 const { reminderAckUi, REMINDER_ACK_ACTION } = await load("../src/gateway/reminder-acks.ts");
 const { replyMenuTypedLines } = await load("../src/gateway/reply-menu.ts");
-const { dispatchPersonalCommand, AUTOMATION_COMMAND_USAGE } = await load("../src/gateway/chat-home.ts");
+const { dispatchPersonalCommand, AUTOMATION_COMMAND_TEXT_USAGE } = await load("../src/gateway/chat-home.ts");
 const { PERSONAL_COMMAND, SHARED_PERSONAL_COMMAND } = await load("../src/gateway/personal-commands.ts");
 const { CONTROL_COMMAND } = await load("../src/gateway/command-names.ts");
 const { activityLaunch, automationOfThread, LAUNCH_AUTOMATION_DENIED, LAUNCH_AUTOMATION_GONE } = await load("../src/gateway/dashboard-launch.ts");
@@ -183,7 +183,7 @@ for (const c of CASES) {
     await ask(`/automation ${task.id}`, c.user, { threadKey: "", nativeThreadKey: "" });
     assert.match(s.privately.at(-1).text, GRANT);
     await ask("/automation open it please");
-    assert.equal(s.privately.at(-1).text.replace(/\\/g, ""), AUTOMATION_COMMAND_USAGE.replace(/\\/g, ""));
+    assert.equal(s.privately.at(-1).text.replace(/\\/g, ""), AUTOMATION_COMMAND_TEXT_USAGE.replace(/\\/g, ""));
     await ask("/automation", c.user, { threadKey: "elsewhere" });
     assert.match(s.privately.at(-1).text, /Send `?\/automation`? in the thread/);
 

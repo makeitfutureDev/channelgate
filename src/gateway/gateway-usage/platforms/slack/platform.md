@@ -35,7 +35,8 @@ a takeaway and its visuals arrive as one message.
   (plus 📞 Call while the gateway offers voice calls, and a 📄 button per file you named) and native
   👍/👎 feedback controls. Dashboard and Call answer whoever clicks, privately, with a sign-in link
   for their own account when they may talk in this conversation; `/dashboard` and `/call` do the
-  same when typed. A 👎 is recorded and the reader is invited to say what was off in the thread —
+  same when typed. An automation's post leads with ⏰ **Automation** (a private link to its
+  settings); `/automation` typed in the post's thread, or `/automation <id>`, does the same. A 👎 is recorded and the reader is invited to say what was off in the thread —
   treat that follow-up as a correction request.
 
 ## Mentions and broadcasts

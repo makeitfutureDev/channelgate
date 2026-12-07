@@ -38,9 +38,12 @@ test("the release section offers the legacy board's destinations, pings and word
   assert.equal(failureWebhookPlaceholder(""), "https://example.com/hooks/automation-failed");
 });
 
-test("the stop-gap is gone: no failure checkbox, no old note or hint, no failureNotify in the save body", () => {
-  assert.doesNotMatch(release, /failureNotify/);
-  assert.doesNotMatch(release, /Post a notice in the conversation when a run fails/);
+test("the stop-gap is gone for tasks: no failure checkbox, no old note or hint, no failureNotify in a task's save body", () => {
+  // Only a reminder or thread loop keeps the old switch (test/automation-followups.test.ts); a task's
+  // failures are the section above, so the switch is never drawn or sent for one.
+  assert.equal(release.match(/failureNotify/g)?.length, 5, "only the reminder/loop switch: its state and lock, the !task save line (twice) and the hint");
+  assert.ok(release.includes("if (!task && failureSwitch.checked !== a.failureNotify) body.failureNotify = failureSwitch.checked;"));
+  assert.ok(release.includes("!task ? el(\"label\", { class: \"ab-field ab-inline\" }, failureSwitch, el(\"span\", { text: SIMPLE_FAILURE_LABEL })) : null,"));
   assert.doesNotMatch(release, /A run that could not finish is a failure: see below/);
   assert.doesNotMatch(release, /posts a notice when a run fails/);
   // The webhook input starts empty: the saved URL is never put into the page.
