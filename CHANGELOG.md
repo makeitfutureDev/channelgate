@@ -65,7 +65,9 @@ rollback to 0.7.0 leaves behind.
 8. **The first update to 0.7.3 is run by the installed (older) update runner.** It runs the full
    test suites (quick checks apply from the next update), does not check the Node floor (step 1),
    and its image check does not yet run `agy --version`: that smoke applies from the update after
-   this one.
+   this one. Nor does it check that Microsoft Teams and Google Chat reconnect or that the
+   dashboards are served again: those checks also apply from the next update, so check both by
+   hand after this one.
 9. **Database schema 65 → 71** (migrations 66 to 71), applied during the update's *provisioning*
    step, before the restart: `scripts/update-provision.sh` runs `scripts/migrate-workspace.mjs`,
    which opens the live database with the new code while the old daemon still serves. A card or
@@ -140,7 +142,8 @@ opens (it applies only migrations newer than the stored version).
   connections a conversation is stored with once 0.7.3 writes it (0.7.0 reads a separate Codex
   list, so such a conversation's Codex turns have no catalog connections on 0.7.0 until they are
   selected again).
-- The update's transport and dashboard checks hold a rollback onto 0.7.0 to Slack only.
+- A rollback onto 0.7.0 is verified as 0.7.0 verifies it: Slack and the health endpoint only.
+  Check Microsoft Teams, Google Chat and the dashboards by hand afterwards.
 
 - **Antigravity (Beta), a third harness.** Google's Antigravity CLI runs turns beside Claude Code
   and Codex, in the channel container only, on a license an organization admin adds. This release
