@@ -1,4 +1,5 @@
 // Generated from ui/admin-pages/dashboard/model.ts by npm run build:ui.
+import { harnessEntries } from "../../views/engine-names.js";
 // ---------------------------------------------------------------------------------------------
 // Reading the answers. Each keeps only what the page shows; a missing list is an empty one.
 const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -90,7 +91,11 @@ export const UNIT_WORD = { hour: "hour", day: "day", month: "month" };
 // ---------------------------------------------------------------------------------------------
 // The filters, as the legacy toolbar offered them.
 export const DASH_TOP_N = 12;
-export const HARNESSES = [["all", "All harnesses"], ["claude", "Claude"], ["codex", "Codex"]];
+// The harness filter: every harness the engine manifests name, a Beta one marked so. Its scope is
+// the harness's bucket on the server (its own id and its licenses), the same as its cost card.
+export function harnessChoices(manifests) {
+    return [["all", "All harnesses"], ...harnessEntries(manifests).map(({ id, label, beta }) => [id, beta ? `${label} (Beta)` : label])];
+}
 export const SOURCES = [["all", "Gateway + outside"], ["gateway", "Chat gateway only"], ["external", "Outside the gateway"]];
 export const RANGES = [
     ["today", "Today"], ["last7", "Last 7 days"], ["last30", "Last 30 days"], ["month", "This month"], ["lastmonth", "Last month"],
@@ -117,7 +122,29 @@ export function activeRow(run, now) {
     };
 }
 export const activeSub = (count) => (count ? "running now — view" : "none running now");
-export function kpis(answer, activeCount) {
+// Where a harness's cost comes from, under its card.
+const COST_BASIS = { reported: "provider-reported", estimated: "Standard API estimate", none: "" };
+export const COST_NOT_REPORTED = "cost not reported";
+// One cost card per harness in the answer's harnessCost, named from the harness list. A harness
+// that used tokens in the window but none of whose runs carries a cost reads "cost not reported",
+// with its tokens, never $0; a harness that did not run reads its $0 like any other. A harness with
+// no license that can run (only its template is listed) and nothing in the window has no card. An
+// older answer without harnessCost still has its two fixed fields.
+function harnessCostKpis(t, harnesses) {
+    const costs = t.harnessCost ?? { claude: num(t.claudeCost), codex: num(t.codexCost) };
+    return Object.entries(costs).flatMap(([id, cost]) => {
+        const used = t.harnessTokens ? num(t.harnessTokens[id]) > 0 : false;
+        const entry = harnesses.find(item => item.id === id);
+        if (entry?.licensed === false && !used && !num(cost))
+            return [];
+        const priced = !(used && t.harnessPricedRuns && num(t.harnessPricedRuns[id]) === 0);
+        const tokens = t.harnessTokens ? `${compact(t.harnessTokens[id])} tokens` : "";
+        const sub = [priced ? COST_BASIS[t.harnessCostBasis?.[id] ?? ""] ?? "" : "", tokens].filter(Boolean).join(" · ");
+        const label = entry?.label || id;
+        return [{ label: `${label} Cost`, value: priced ? usd(cost) : COST_NOT_REPORTED, cost: priced, sub, view: "audit" }];
+    });
+}
+export function kpis(answer, activeCount, harnesses = []) {
     const t = answer.totals;
     // Rate-per-day only reads sensibly for multi-day ranges; for Today it is just the total.
     const spanDays = Math.max(1, (Date.parse(answer.end) - Date.parse(answer.start)) / 86400000 || 0);
@@ -128,8 +155,7 @@ export function kpis(answer, activeCount) {
     const outsideShare = cost > 0 ? Math.round((num(t.externalCost) / cost) * 100) : 0;
     return [
         { label: "Token Est Cost", value: usd(t.cost), cost: true, sub: multiDay ? `≈ ${usd(cost / spanDays)}/day · ${pricingCoverage}` : pricingCoverage, view: "audit" },
-        { label: "Claude Cost", value: usd(t.claudeCost), cost: true, sub: "provider-reported", view: "audit" },
-        { label: "Codex Cost", value: usd(t.codexCost), cost: true, sub: "Standard API estimate", view: "audit" },
+        ...harnessCostKpis(t, harnesses),
         // What was spent on these engines WITHOUT going through a conversation. Zero is a real answer,
         // so the tile is always shown.
         { label: "Outside the gateway", value: usd(t.externalCost), cost: true, sub: `${count(t.externalSessions || 0)} session${t.externalSessions === 1 ? "" : "s"} · ${outsideShare}% of spend` },

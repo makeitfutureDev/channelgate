@@ -1513,13 +1513,47 @@ function paintEngineLicenses(root) {
 
 // What the Settings page's engine controls ask of this shell: the license manager and picker of
 // admin-licenses.js and the model lists its conversation editor shares.
+// The gateway default never offers a license whose harness cannot be everyone's default (a Beta
+// harness: `gatewayDefaultRefusal`); the Agent defaults say why beside the picker.
+const gatewayDefaultEnv = () => {
+  const env = licenseEnv();
+  return { ...env, manifests: env.manifests.filter((m) => !m.gatewayDefaultRefusal) };
+};
+
+// The harnesses the manifests name, in their order, each read off its own license's manifest (its
+// default-model keys, its utility-turn key) and, for a license-only template, off its licenses for
+// why none can be the gateway default.
+function settingsHarnesses() {
+  const out = [];
+  for (const m of ENGINE_MANIFESTS) {
+    const id = m.harness || m.cli || m.id;
+    if (!id || out.some((entry) => entry.id === id)) continue;
+    const own = ENGINE_MANIFESTS.find((entry) => entry.id === id) || m;
+    const licenses = ENGINE_MANIFESTS.filter((entry) => (entry.harness || entry.cli || entry.id) === id);
+    const refusal = (licenses.find((entry) => !entry.licenseOnly && entry.gatewayDefaultRefusal) || (own.harnessBeta || own.licenseOnly ? own : {})).gatewayDefaultRefusal || "";
+    out.push({
+      id,
+      label: own.harnessLabel || own.shippedLabel || id,
+      shortLabel: own.shippedLabel || own.label || own.harnessLabel || id,
+      beta: own.harnessBeta === true,
+      template: own.licenseOnly === true,
+      defaultModelKey: own.defaultModelKey || "",
+      defaultEffortKey: own.defaultEffortKey || "",
+      utilityModelKey: own.utilityModelKey || "",
+      defaultRefusal: refusal,
+    });
+  }
+  return out;
+}
+
 const SETTINGS_ENGINES = {
   licenses: paintEngineLicenses,
   defaultPicker(harnessSelect) {
     if (!ENGINE_MANIFESTS.length) return null;
-    gatewayEnginePicker ||= mountLicensePicker({ harnessSelect, env: () => licenseEnv() });
+    gatewayEnginePicker ||= mountLicensePicker({ harnessSelect, env: gatewayDefaultEnv });
     return gatewayEnginePicker;
   },
+  harnesses: settingsHarnesses,
   models: (modelSelect, engine, value, blankLabel) => syncModelOptions({ modelSelect, engine, value, blankLabel }),
   efforts: (modelSelect, effortSelect, engine, value) => syncDefaultEffort(modelSelect, effortSelect, engine, value),
   choices: () => engineChoices(licenseEnv()),

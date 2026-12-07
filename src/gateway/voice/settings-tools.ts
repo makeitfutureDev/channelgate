@@ -37,6 +37,7 @@
 import { doorRuleOf } from "../settings/authority.ts";
 import { NOT_BY_VOICE } from "../settings/personal.ts";
 import { SETTINGS, type SettingsRegistry } from "../settings/registry.ts";
+import { harnessListText, offeredHarnesses } from "../settings/runtime.ts";
 import * as settingsService from "../settings/service.ts";
 import type { DoorContext, PreparedChange, SettingOption, SettingTarget, SettingView } from "../settings/types.ts";
 import { SPOKEN_YES_EXAMPLES, isSpokenYes } from "./request-check.ts";
@@ -96,13 +97,14 @@ export function voiceSettingKeys(registry: SettingsRegistry = SETTINGS, scope: V
   return registry.all().filter((definition) => (scope ? open(definition, scope) : open(definition, "thread") || open(definition, "channel"))).map((definition) => definition.key);
 }
 
-export const VOICE_SETTINGS_RULE = "What the current thread runs on (its harness, meaning Claude Code or Codex, its license, model and effort) is read with read_settings and changed with change_setting, never through run_task. The same two tools read and change the DEFAULT of the conversation the call is in (scope conversation): what every thread there runs on unless it has a choice of its own. Use scope conversation only when the caller asked for the conversation, the channel or the default, and always at the top level of a conversation, where no thread is open; otherwise the change is for the thread. change_setting changes nothing on its first call: it answers with a sentence that says what would change. Say that sentence to the caller, wait until they have answered, and only after they said yes call change_setting again with the same scope, setting and value. Never make the second call before the caller answered, and never say a setting changed unless the tool returned changed:true. By voice only these settings can be changed: not a conversation's mode, Auto or network, and none of the caller's own settings (reminders, summaries, reply mentions, voice preferences, their Composio account): for those, say they change them on their Activity page or with /my in their direct message with you.";
+// The harnesses are named as this gateway offers them when the call starts (settings/runtime.ts).
+export const voiceSettingsRule = (): string => `What the current thread runs on (its harness, meaning ${harnessListText(offeredHarnesses())}, its license, model and effort) is read with read_settings and changed with change_setting, never through run_task. The same two tools read and change the DEFAULT of the conversation the call is in (scope conversation): what every thread there runs on unless it has a choice of its own. Use scope conversation only when the caller asked for the conversation, the channel or the default, and always at the top level of a conversation, where no thread is open; otherwise the change is for the thread. change_setting changes nothing on its first call: it answers with a sentence that says what would change. Say that sentence to the caller, wait until they have answered, and only after they said yes call change_setting again with the same scope, setting and value. Never make the second call before the caller answered, and never say a setting changed unless the tool returned changed:true. By voice only these settings can be changed: not a conversation's mode, Auto or network, and none of the caller's own settings (reminders, summaries, reply mentions, voice preferences, their Composio account): for those, say they change them on their Activity page or with /my in their direct message with you.`;
 
 export function voiceSettingsTools(registry: SettingsRegistry = SETTINGS): readonly Record<string, unknown>[] {
   return Object.freeze([
     {
       name: "read_settings",
-      description: "Say what the thread the call is in runs on: its harness (Claude Code or Codex), its license when there are several, its model and its effort, each with the choices change_setting accepts. With scope conversation: the default of the conversation the call is in instead. Use it when the caller asks which model, harness or effort is used, and before change_setting. Changes nothing.",
+      description: `Say what the thread the call is in runs on: its harness (${harnessListText(offeredHarnesses())}), its license when there are several, its model and its effort, each with the choices change_setting accepts. With scope conversation: the default of the conversation the call is in instead. Use it when the caller asks which model, harness or effort is used, and before change_setting. Changes nothing.`,
       parameters: { type: "object", properties: {
         scope: { type: "string", enum: Object.values(SCOPE_WORDS), description: "thread (the thread the call is in; the usual one) or conversation (the conversation's default). At the top level of a conversation there is no thread: conversation is used." },
       } },
@@ -112,8 +114,8 @@ export function voiceSettingsTools(registry: SettingsRegistry = SETTINGS): reado
       description: "Change ONE setting of the thread the call is in, or with scope conversation of the default of the conversation it is in, only when the caller asked for it. The FIRST call changes nothing: it returns `say`, a sentence telling what would change. Say it to the caller and wait for their answer. After they said yes, call change_setting AGAIN with the same scope, setting and value: that call makes the change (changed:true). The value `default` removes the thread's own choice so it follows the conversation again (for a conversation: so it follows the gateway default again). To move to another harness and one of its models, change the harness first, then the model.",
       parameters: { type: "object", properties: {
         scope: { type: "string", enum: Object.values(SCOPE_WORDS), description: "thread (the thread the call is in; the usual one) or conversation (the default every thread of the conversation follows unless it has its own choice). At the top level of a conversation there is no thread: conversation is used." },
-        setting: { type: "string", enum: voiceSettingKeys(registry), description: "Which setting: runtime.harness (Claude Code or Codex), runtime.license, runtime.model or runtime.effort." },
-        value: { type: "string", description: "The new value as the caller said it or as read_settings lists it (a model or license name, an effort level, claude or codex), or default." },
+        setting: { type: "string", enum: voiceSettingKeys(registry), description: `Which setting: runtime.harness (${harnessListText(offeredHarnesses())}), runtime.license, runtime.model or runtime.effort.` },
+        value: { type: "string", description: `The new value as the caller said it or as read_settings lists it (a model or license name, an effort level, ${offeredHarnesses().join(" or ")}), or default.` },
       }, required: ["setting", "value"] },
     },
   ]);

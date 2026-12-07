@@ -14,12 +14,12 @@ import type { DashboardAnswer, DashboardPoint } from "../contracts/dashboard.ts"
 import type { ActionEvent } from "../kit/actions.ts";
 import { type Child, h, svg } from "../kit/dom.ts";
 import { definePage, mountPage, type PageContext, resource, type Surface } from "../kit/page.ts";
-import { readEngineManifests } from "../views/engine-names.ts";
+import { harnessEntries, readEngineManifests } from "../views/engine-names.ts";
 import { approvalsCard, decisionErrorDialog } from "./dashboard/approvals.ts";
 import { barList, channelBars, modelLegend, modelList, moreNote, note, stackedChartCard } from "./dashboard/charts.ts";
 import {
   activeRow, activeRunsFor, approvalPath, bucketLabel, chartData, compact, count, DASH_TOP_N, dashboardPath, externalScanNote,
-  HARNESSES, kpis, ORIGIN_LABEL, RANGES, readActiveRuns, readApprovals, readDashboard, SOURCES, threadChoicePath, UNIT_WORD, usd,
+  harnessChoices, kpis, ORIGIN_LABEL, RANGES, readActiveRuns, readApprovals, readDashboard, SOURCES, threadChoicePath, UNIT_WORD, usd,
 } from "./dashboard/model.ts";
 
 export interface OverviewHost {
@@ -66,7 +66,7 @@ function choice(id: string, action: string, title: string, label: string | null,
 const visibleRuns = (ctx: Ctx) => activeRunsFor(ctx.data.runs.value?.runs ?? [], ctx.state.harness, ctx.data.engines.value);
 
 function kpiRow(ctx: Ctx, answer: DashboardAnswer): Child {
-  return h("div", { class: "kpi-row" }, kpis(answer, visibleRuns(ctx).length).map(kpi => {
+  return h("div", { class: "kpi-row" }, kpis(answer, visibleRuns(ctx).length, harnessEntries(ctx.data.engines.value)).map(kpi => {
     const link = Boolean(kpi.view || kpi.action);
     return h("div", {
       class: ["kpi", link && "kpi-link"],
@@ -168,7 +168,7 @@ function view(ctx: Ctx, host: OverviewHost): Child {
       h("div", null, h("h2", null, "Overview"),
         h("p", { class: "hint" }, "Usage on this gateway — every interactive, scheduled and background run, plus engine sessions driven outside chat.")),
       h("div", { class: "dash-tools" },
-        choice("dash-harness", "harness", "Harness", "Harness", state.harness, HARNESSES),
+        choice("dash-harness", "harness", "Harness", "Harness", state.harness, harnessChoices(ctx.data.engines.value)),
         choice("dash-source", "source", "Where the usage came from", "Usage source", state.source, SOURCES),
         choice("dash-range", "range", "Date range", null, state.range, RANGES),
         h("button", { class: "ghost icon-btn", attrs: { id: "dash-refresh", type: "button", title: "Refresh" }, aria: { label: "Refresh" }, dataset: { action: "refresh" } }, REFRESH_ICON()))),

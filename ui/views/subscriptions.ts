@@ -90,10 +90,15 @@ export const hasNoQuota = (row: SubscriptionRow) => row.status === "unsupported"
 const STATUS_LABELS: Readonly<Record<string, string>> = {
   ok: "Connected", expired: "Login expired", "not-connected": "Not connected", "api-key": "API billing", unavailable: "Usage unavailable", unsupported: "Not supported",
 };
-const HARNESS_LABELS: Readonly<Record<string, string>> = { claude: "Claude Code", codex: "Codex" };
-const SHORT_HARNESS: Readonly<Record<string, string>> = { claude: "Claude", codex: "Codex" };
+// A group is headed by the names its rows carry (the answer's harness list, readSubscriptionList).
+// An answer from a gateway before 0.7.3 carries none: these were its two harnesses' names.
+const OLDER_ANSWER_LABELS: Readonly<Record<string, string>> = { claude: "Claude Code", codex: "Codex" };
+const OLDER_ANSWER_SHORT: Readonly<Record<string, string>> = { claude: "Claude", codex: "Codex" };
 const harnessOf = (row: SubscriptionRow) => (typeof row.harness === "string" && row.harness ? row.harness : "other");
-const harnessLabel = (key: string, labels: Readonly<Record<string, string>>) => labels[key] ?? (key === "other" ? "Other" : key);
+function harnessLabel(key: string, items: readonly SubscriptionRow[], short: boolean): string {
+  const named = items.map(row => text(short ? row.harnessShortLabel : row.harnessLabel) || text(row.harnessLabel)).find(Boolean);
+  return named || (short ? OLDER_ANSWER_SHORT : OLDER_ANSWER_LABELS)[key] || (key === "other" ? "Other" : key);
+}
 
 // Rows by harness, in first-seen order.
 function byHarness(rows: readonly SubscriptionRow[]): [string, SubscriptionRow[]][] {
@@ -107,9 +112,15 @@ function byHarness(rows: readonly SubscriptionRow[]): [string, SubscriptionRow[]
 }
 
 // The answer as this view reads it: rows without a name are dropped, never guessed.
+// Each row carries its harness's names from the answer's harness list, so a group is headed by them.
 export function readSubscriptionList(value: unknown): SubscriptionList {
   if (!isRecord(value) || !Array.isArray(value.subscriptions)) throw new TypeError("The subscription list has no subscriptions");
-  const subscriptions = value.subscriptions.filter((row): row is SubscriptionRow => isRecord(row) && typeof row.name === "string");
+  const harnesses = (Array.isArray(value.harnesses) ? value.harnesses : []).filter(isRecord);
+  const named = (row: SubscriptionRow): SubscriptionRow => {
+    const entry = harnesses.find(item => item.id === row.harness);
+    return entry ? { ...row, harnessLabel: text(entry.label) || undefined, harnessShortLabel: text(entry.shortLabel) || undefined } : row;
+  };
+  const subscriptions = value.subscriptions.filter((row): row is SubscriptionRow => isRecord(row) && typeof row.name === "string").map(named);
   return { ...value, subscriptions } as SubscriptionList;
 }
 
@@ -144,7 +155,7 @@ function meter(window: SubscriptionWindow): Child[] {
 // subscription; the details are in data-tip (the page's own tooltip) and the aria-label.
 export function subscriptionSummary(rows: readonly SubscriptionRow[]): HTMLElement[] {
   return byHarness(rows.filter(isSubscription)).map(([key, items]) => h("div", { class: "subscription-quick-group", dataset: { harness: key, key } },
-    h("span", { class: "subscription-quick-harness", aria: { hidden: true } }, harnessLabel(key, SHORT_HARNESS)),
+    h("span", { class: "subscription-quick-harness", aria: { hidden: true } }, harnessLabel(key, items, true)),
     items.map(row => {
       const all = windowsOf(row).sort((a, b) => b.usedPercent - a.usedPercent);
       const strongest = all[0];
@@ -243,8 +254,8 @@ export function subscriptionCard(row: SubscriptionRow, options: CardOptions): HT
 
 // Cards under one heading per harness (Claude Code, Codex, …), in first-seen order.
 export function subscriptionGroups(rows: readonly SubscriptionRow[], options: CardOptions): HTMLElement[] {
-  return byHarness(rows).map(([key, items]) => h("section", { class: "subscription-group", aria: { label: harnessLabel(key, HARNESS_LABELS) }, dataset: { key } },
-    h("h2", { class: "subscription-group-title" }, `${harnessLabel(key, HARNESS_LABELS)} `, h("span", null, String(items.length))),
+  return byHarness(rows).map(([key, items]) => h("section", { class: "subscription-group", aria: { label: harnessLabel(key, items, false) }, dataset: { key } },
+    h("h2", { class: "subscription-group-title" }, `${harnessLabel(key, items, false)} `, h("span", null, String(items.length))),
     h("div", { class: "subscription-grid" }, items.map(row => subscriptionCard(row, options)))));
 }
 

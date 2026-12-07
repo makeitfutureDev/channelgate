@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { codexEuLoginHome } from "./channel-codex-paths.js";
 import { adapterFor, engineDisplayName } from "../engines/registry.js";
-import { isProviderKind, licenseKindOfId } from "../engines/license-state.js";
+import { HARNESSES, isProviderKind, licenseKindOfId } from "../engines/license-state.js";
 import { resolveExtraClaudeProvider } from "../engines/bedrock.js";
 import { resolveClaudeLogin } from "./claude-login.js";
 import { readDaemonClaudeAccessToken } from "./claude-token-relay.js";
@@ -121,10 +121,14 @@ export function createSubscriptionUsageReader({ credentials = daemonCredentials,
     });
     return entry.pending;
   }
+  /** @returns {Promise<{ subscriptions: any[], refreshAfterSeconds: number, harnesses?: Array<{ id: string, label: string, shortLabel: string }> }>} */
   return async () => {
     const enabled = [...new Set(engines())];
     for (const engine of cache.keys()) if (!enabled.includes(engine)) cache.delete(engine);
-    return { subscriptions: await Promise.all(enabled.map(readProvider)), refreshAfterSeconds: CACHE_MS / 1000 };
+    // The harnesses' names, for the pages that head their groups with them: the harness label and
+    // the shorter one its own adapter ships with (from the harness list, never written in a page).
+    const harnesses = HARNESSES.map((entry) => ({ id: entry.id, label: entry.label, shortLabel: adapter(entry.id)?.label || entry.label }));
+    return { subscriptions: await Promise.all(enabled.map(readProvider)), refreshAfterSeconds: CACHE_MS / 1000, harnesses };
   };
 }
 

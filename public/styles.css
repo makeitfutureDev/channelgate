@@ -302,6 +302,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--orange); }
 .lic-detail, .lic-notice { flex-basis: 100%; font-size: 11.5px; color: var(--faint); font-style: normal; line-height: 1.5; }
 .lic-notice { margin-top: 6px; color: var(--muted); }
 .lic-notice.bad { color: var(--danger); }
+.lic-kind-notice { margin: 4px 0 2px; padding: 8px 10px; border: 1px solid rgba(232, 176, 75, .4); border-radius: 6px; font-size: 12px; line-height: 1.5; color: var(--ink); }
+.lic-terminal-signin { flex-basis: 100%; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+.lic-terminal-signin .lic-terminal-state { font-weight: 600; }
+.lic-terminal-signin .lic-terminal-state.ok { color: var(--ok); }
+.lic-terminal-signin .lic-terminal-state.warn { color: var(--warn); }
+.lic-terminal-signin pre { margin: 4px 0; padding: 6px 8px; white-space: pre-wrap; word-break: break-all; border: 1px solid var(--line); border-radius: 6px; }
+.harness-beta { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--warn); }
 .lic-removed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line-soft); font-size: 11.5px; font-style: normal; color: var(--muted); }
 .lic-removed-item { display: inline-flex; align-items: center; gap: 6px; }
 .lic-form, .lic-panel { flex-basis: 100%; box-sizing: border-box; margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }

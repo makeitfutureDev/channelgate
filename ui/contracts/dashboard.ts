@@ -80,6 +80,12 @@ export interface DashboardTotals {
   cost?: number;
   /** The cost per harness id; claudeCost/codexCost repeat two of its figures until 0.7.4 removes them. */
   harnessCost?: Record<string, number>;
+  /** The tokens per harness id. */
+  harnessTokens?: Record<string, number>;
+  /** How many runs of each harness carry a cost (0: its cost is not reported). */
+  harnessPricedRuns?: Record<string, number>;
+  /** Where each harness's cost comes from: the CLI's own figure, a rate-table estimate, or nowhere. */
+  harnessCostBasis?: Record<string, "reported" | "estimated" | "none">;
   /** @deprecated read harnessCost.claude; removed in 0.7.4. */
   claudeCost?: number;
   /** @deprecated read harnessCost.codex; removed in 0.7.4. */

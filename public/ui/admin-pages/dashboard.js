@@ -1,10 +1,10 @@
 // Generated from ui/admin-pages/dashboard.ts by npm run build:ui.
 import { h, svg } from "../kit/dom.js";
 import { definePage, mountPage, resource } from "../kit/page.js";
-import { readEngineManifests } from "../views/engine-names.js";
+import { harnessEntries, readEngineManifests } from "../views/engine-names.js";
 import { approvalsCard, decisionErrorDialog } from "./dashboard/approvals.js";
 import { barList, channelBars, modelLegend, modelList, moreNote, note, stackedChartCard } from "./dashboard/charts.js";
-import { activeRow, activeRunsFor, approvalPath, bucketLabel, chartData, compact, count, DASH_TOP_N, dashboardPath, externalScanNote, HARNESSES, kpis, ORIGIN_LABEL, RANGES, readActiveRuns, readApprovals, readDashboard, SOURCES, threadChoicePath, UNIT_WORD, usd, } from "./dashboard/model.js";
+import { activeRow, activeRunsFor, approvalPath, bucketLabel, chartData, compact, count, DASH_TOP_N, dashboardPath, externalScanNote, harnessChoices, kpis, ORIGIN_LABEL, RANGES, readActiveRuns, readApprovals, readDashboard, SOURCES, threadChoicePath, UNIT_WORD, usd, } from "./dashboard/model.js";
 const data = {
     dashboard: resource((state) => dashboardPath(state), { validate: readDashboard }),
     // Each `active-runs` event of the admin stream is a complete snapshot's invalidation: read it.
@@ -20,7 +20,7 @@ function choice(id, action, title, label, value, options) {
 }
 const visibleRuns = (ctx) => activeRunsFor(ctx.data.runs.value?.runs ?? [], ctx.state.harness, ctx.data.engines.value);
 function kpiRow(ctx, answer) {
-    return h("div", { class: "kpi-row" }, kpis(answer, visibleRuns(ctx).length).map(kpi => {
+    return h("div", { class: "kpi-row" }, kpis(answer, visibleRuns(ctx).length, harnessEntries(ctx.data.engines.value)).map(kpi => {
         const link = Boolean(kpi.view || kpi.action);
         return h("div", {
             class: ["kpi", link && "kpi-link"],
@@ -81,7 +81,7 @@ function view(ctx, host) {
     const { state } = ctx;
     const dashboard = ctx.data.dashboard;
     return [
-        h("div", { class: "view-head dash-head" }, h("div", null, h("h2", null, "Overview"), h("p", { class: "hint" }, "Usage on this gateway — every interactive, scheduled and background run, plus engine sessions driven outside chat.")), h("div", { class: "dash-tools" }, choice("dash-harness", "harness", "Harness", "Harness", state.harness, HARNESSES), choice("dash-source", "source", "Where the usage came from", "Usage source", state.source, SOURCES), choice("dash-range", "range", "Date range", null, state.range, RANGES), h("button", { class: "ghost icon-btn", attrs: { id: "dash-refresh", type: "button", title: "Refresh" }, aria: { label: "Refresh" }, dataset: { action: "refresh" } }, REFRESH_ICON()))),
+        h("div", { class: "view-head dash-head" }, h("div", null, h("h2", null, "Overview"), h("p", { class: "hint" }, "Usage on this gateway — every interactive, scheduled and background run, plus engine sessions driven outside chat.")), h("div", { class: "dash-tools" }, choice("dash-harness", "harness", "Harness", "Harness", state.harness, harnessChoices(ctx.data.engines.value)), choice("dash-source", "source", "Where the usage came from", "Usage source", state.source, SOURCES), choice("dash-range", "range", "Date range", null, state.range, RANGES), h("button", { class: "ghost icon-btn", attrs: { id: "dash-refresh", type: "button", title: "Refresh" }, aria: { label: "Refresh" }, dataset: { action: "refresh" } }, REFRESH_ICON()))),
         h("div", { attrs: { id: "dash-body" } }, dashboard.status === "error"
             ? h("p", { class: "hint" }, `Couldn't load dashboard: ${dashboard.error?.message ?? ""}`)
             : dashboard.value ? body(ctx, dashboard.value, host) : "Loading…"),

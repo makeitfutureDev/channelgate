@@ -801,9 +801,11 @@ export function usageSummary({ channelSlug = "", since = "", until = "", engine 
     where.push("ts >= ?");
     args.push(since);
   }
+  // A harness counts its licenses' uses too: the same bucket as the usage ledger's harness scope
+  // (usage-store.ts harnessEngineSql), its own id or a license id that carries it as a prefix.
   if (engine) {
-    where.push("engine = ?");
-    args.push(engine);
+    where.push("(engine = ? OR engine LIKE ? ESCAPE '\\')");
+    args.push(engine, `${String(engine).replace(/[\\%_]/g, (c) => `\\${c}`)}-%`);
   }
   if (until) {
     where.push("ts <= ?");

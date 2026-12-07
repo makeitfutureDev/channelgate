@@ -1,5 +1,54 @@
 # ChannelGate — Features
 
+## The admin UI lists Antigravity (Beta) from the harness list (0.7.3, 2026-12-07)
+
+Every admin page that lists harnesses draws them from the engine manifests (`engineUiManifest`:
+`harnessBeta`, `shippedLabel`, `licenseOnly`, `gatewayDefaultRefusal`, `utilityModelKey`). It no
+longer uses the names "Claude" and "Codex" written into the page. Platform scope: an admin web UI
+feature, independent of the chat surface. Harness scope: every harness. Antigravity is the Beta
+one, signed in only from the server terminal.
+
+- **Settings → Agent.** Each harness gets a "Default <name> model" and "Default <name> effort"
+  row, keyed by its own license's declared settings keys (`defaultAgyModel` / `defaultAgyEffort`
+  for Antigravity, marked Beta). The default harness picker offers no Antigravity license, even
+  after one is added. The gateway's reason ("Antigravity runs through an added license…") is
+  shown beside it (`#set-engine-refusals`). The memory-review model rows are named after their
+  harness. A harness that declares another utility model key gets a row of its own.
+- **Overview.** The harness filter lists every harness ("Antigravity (Beta)"). There is a cost
+  card per harness in `totals.harnessCost`, with the cost basis (provider-reported, Standard API
+  estimate) and the harness's tokens under it. A harness that used tokens without a priced run
+  reads "cost not reported" instead of a dollar figure (`totals.harnessPricedRuns`); one that did
+  not run reads $0. A harness with only its template (no license) and nothing in the window has
+  no card. The harness scope (and the
+  skill-usage engine filter) counts a harness's own id and its licenses, the same rule as
+  `harnessCost`.
+- **Subscriptions** (admin and Activity) head each harness group with the names the answer's
+  `harnesses` list carries. An answer from an older gateway falls back to the two names it had.
+- **Licenses** (Settings → Licenses and a conversation's own license form):
+  - Only the kinds this build can add are offered. For Antigravity that is the personal Google
+    sign-in; the API-key and Cloud kinds come in a later release.
+  - The kind's `notice` is shown plainly as a note. It never blocks saving.
+  - A terminal sign-in kind asks only for a name: the sign-in type selector is hidden.
+  - An `agy-login` row shows Signed in · since <when> or Not signed in, and the
+    `npm run agy-login -- <id>` command in a code block with a Copy command button. There is no
+    browser Sign in button.
+  - The `x-goog-api-key` scheme reads "Gemini API key (x-goog-api-key)".
+  - A provider server address must be https, the admin API's own rule (localhost included).
+    Otherwise the form refuses before sending the key.
+  - The Antigravity template group offers "Add an Antigravity license", with no on/off switch.
+- **API reference.** `harness: "agy"` is listed as a harness value. It resolves to the
+  conversation's usable Antigravity license, or is refused with 400 and the remedy.
+- **Texts.** The GPT-Live voice's settings rule (`voiceSettingsRule()`), its `read_settings` /
+  `change_setting` descriptions and the Licenses introduction name the offered harnesses from the
+  harness list.
+- **`npm run agy-login`** loads the checkout's `.env` the way `src/server.js` does (a variable
+  already set wins). When no `CHANNELGATE_DIR` is set, it takes the one the first gateway systemd
+  unit sets (`~/.config/systemd/user/channelgate.service`, `claude-gateway.service`,
+  `/etc/systemd/system/channelgate.service`). Its first output line names the runtime root and
+  where it came from, and notes a unit whose value differs.
+
+→ TEST-PLAN: The admin UI lists Antigravity (Beta) from the harness list.
+
 ## A scheduled run's tables, charts, snippets and shared files land in its thread (0.7.3, 2026-12-07)
 
 A scheduled run's engine session key is synthetic and new on every fire (`sched-<id>-<ts>`), so the
@@ -343,10 +392,10 @@ harness list (`HARNESS_IDS` in `src/engines/license-state.js`), not from two han
   `agy`): a harness's own id and every license prefixed with it (`agy-api-0123abcd` is
   Antigravity's). `claudeCost` and `codexCost` stay in the answer for 0.7.3 only. The voice
   engine's rows (`gemini-live`) are in no harness's figure, only in the total. The API's harness
-  scope accepts every harness id (`harness=agy`) but, as for the others, matches the engine id
-  exactly: Antigravity runs only through licenses, so `harness=agy` shows none of its runs (read
-  them in the all scope and `harnessCost.agy`). The Overview's harness menu still offers only All,
-  Claude and Codex.
+  scope accepts every harness id (`harness=agy`) and uses the same bucket as `harnessCost`: the
+  harness's own id plus every license prefixed with it. So `harness=agy` shows Antigravity's
+  license runs, and `harness=claude` includes a Claude license's runs. The Overview's harness menu
+  lists every harness (see "The admin UI lists Antigravity" above).
 - An Antigravity turn records its tokens (fresh input plus cache reads in, output plus thinking
   out) and no cost: the harness declares no rate table and reports no real cost, so neither the
   Codex estimator nor an Anthropic table is asked. Its cost is null in every record (not
@@ -354,7 +403,8 @@ harness list (`HARNESS_IDS` in `src/engines/license-state.js`), not from two han
   assumed-model fill-in (a run that recorded no model) matches a harness's own engine id only, as
   before, so it never applies to a license's run, Antigravity's included.
 - Skill usage `byEngine` (the skill usage report, the catalog listing) has one key per harness and
-  counts a license's uses under its harness; an engine that is no harness's counts in the total.
+  counts a license's uses under its harness. An engine that belongs to no harness counts in the
+  total only. The engine filter (`usageCountsBySlug({ engine })`) uses the same bucket.
 - The outside-usage scan reads no Antigravity history; asked for it, it answers "Antigravity usage
   outside ChannelGate is not scanned".
 

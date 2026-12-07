@@ -60,7 +60,7 @@ export function enginesSection(ctx: SettingsContext): SettingsSection {
     h("details", { class: "setcard", attrs: { open: true } },
       h("summary", null, h("h4", null, "Licenses the gateway may use"), h("span", { class: "setcard-hint" }, "Enabled licenses and sign-ins")),
       h("p", { class: "desc" },
-        "There are two harnesses, Claude Code and Codex. A license is one way a harness reaches a model: a sign-in (a subscription, business or enterprise plan), an API key, a custom server, or a cloud account on Amazon Bedrock, Google Vertex AI or Microsoft Azure. Add as many as you need with ",
+        "A harness is the coding agent CLI that runs a turn; each one below lists its licenses. A license is one way a harness reaches a model: a sign-in (a subscription, business or enterprise plan), an API key, a custom server, or a cloud account on Amazon Bedrock, Google Vertex AI or Microsoft Azure. Add as many as you need with ",
         h("strong", null, "Add license"), "; each one then shows a ", h("strong", null, "Sign in"), " button or command, or is checked against its server with ", h("strong", null, "Verify"), "."),
       h("div", { class: "lic-manager" }, box),
       h("p", { class: "desc" },

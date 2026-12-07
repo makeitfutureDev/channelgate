@@ -41,20 +41,29 @@ export function harnessEngineSql(harness: string, column = "engine"): string {
 // The harness buckets of a cost split, as SQL over the ledger's `engine` column.
 const HARNESS_SQL: Readonly<Record<string, string>> = Object.freeze(Object.fromEntries(LEDGER_HARNESSES.map((id) => [id, harnessEngineSql(id)])));
 
-// The per-harness cost columns of a totals statement (`harness_cost_<id>`), read back into one map.
-const harnessCostColumn = (id: string) => `harness_cost_${id}`;
-function harnessCostColumns(bucket: (id: string) => string, cost: string): string {
-  return LEDGER_HARNESSES.map((id) => `COALESCE(SUM(CASE WHEN ${bucket(id)} THEN ${cost} ELSE 0 END), 0) AS ${harnessCostColumn(id)}`).join(",\n              ");
+// The per-harness columns of a totals statement — its cost (`harness_cost_<id>`), its tokens
+// (`harness_tokens_<id>`) and its priced rows (`harness_priced_<id>`) — read back into three maps.
+type HarnessFigures = { harness_cost: Record<string, number>; harness_tokens: Record<string, number>; harness_priced: Record<string, number> };
+const HARNESS_FIGURES = ["harness_cost", "harness_tokens", "harness_priced"] as const;
+const harnessColumn = (figure: string, id: string) => `${figure}_${id}`;
+function harnessCostColumns(bucket: (id: string) => string, cost: string, tokens: string): string {
+  return LEDGER_HARNESSES.flatMap((id) => [
+    `COALESCE(SUM(CASE WHEN ${bucket(id)} THEN ${cost} ELSE 0 END), 0) AS ${harnessColumn("harness_cost", id)}`,
+    `COALESCE(SUM(CASE WHEN ${bucket(id)} THEN ${tokens} ELSE 0 END), 0) AS ${harnessColumn("harness_tokens", id)}`,
+    `COALESCE(SUM(CASE WHEN ${bucket(id)} AND ${cost} IS NOT NULL THEN 1 ELSE 0 END), 0) AS ${harnessColumn("harness_priced", id)}`,
+  ]).join(",\n              ");
 }
-function withHarnessCost<T extends Record<string, unknown>>(row: T | undefined): (T & { harness_cost: Record<string, number> }) | undefined {
+function withHarnessCost<T extends Record<string, unknown>>(row: T | undefined): (T & HarnessFigures) | undefined {
   if (!row) return undefined;
   const out: Record<string, unknown> = { ...row };
-  const harnessCost: Record<string, number> = {};
-  for (const id of LEDGER_HARNESSES) {
-    harnessCost[id] = Number(out[harnessCostColumn(id)]) || 0;
-    delete out[harnessCostColumn(id)];
+  const figures = { harness_cost: {}, harness_tokens: {}, harness_priced: {} } as HarnessFigures;
+  for (const figure of HARNESS_FIGURES) {
+    for (const id of LEDGER_HARNESSES) {
+      figures[figure][id] = Number(out[harnessColumn(figure, id)]) || 0;
+      delete out[harnessColumn(figure, id)];
+    }
   }
-  return { ...(out as T), harness_cost: harnessCost };
+  return { ...(out as T), ...figures };
 }
 
 // The model a run or an outside bucket that recorded none is charted under, per harness: one named
@@ -330,16 +339,19 @@ export type ExternalModelWindow = ExternalWindow & AssumedModelBindings;
 export type BucketKeyLength = 13 | 10 | 7;
 
 /**
- * `harness_cost`: the cost in each harness's bucket, keyed by every harness id (LEDGER_HARNESSES).
+ * `harness_cost`: the cost in each harness's bucket, keyed by every harness id (LEDGER_HARNESSES);
+ * `harness_tokens` its tokens and `harness_priced` how many of its rows carry a cost.
  * These rows are read by usage.js only, so the retired `claude_cost`/`codex_cost` columns are gone
  * here; the dashboard answer keeps `claudeCost`/`codexCost` for 0.7.3, built from this map.
  */
 export type LedgerTotalsRow = {
   runs: number; tokens: number; tokens_in: number; tokens_out: number; cost: number; harness_cost: Record<string, number>;
+  harness_tokens: Record<string, number>; harness_priced: Record<string, number>;
   unpriced_runs: number | null; users: number; channels: number;
 };
 export type ExternalTotalsRow = {
   runs: number; requests: number; tokens: number; tokens_in: number; tokens_out: number; cost: number; harness_cost: Record<string, number>;
+  harness_tokens: Record<string, number>; harness_priced: Record<string, number>;
   unpriced_rows: number | null; sessions: number;
 };
 type Sums = { runs: number; tokens: number; cost: number };
@@ -353,8 +365,11 @@ export type UserModelSplitRow = Sums & { userId: string; model: string };
 export type ChannelTotalRow = Sums & { channelId: string; slug: string };
 export type ChannelModelSplitRow = Sums & { channelId: string; model: string };
 
-const ledgerWindowSql = (window: LedgerWindow) => "ts >= @start AND ts < @end" + ("harness" in window ? " AND engine = @harness" : "");
-const externalWindowSql = (window: ExternalWindow) => "bucket >= @bucketStart AND bucket < @bucketEnd" + ("harness" in window ? " AND engine = @harness" : "");
+// A harness scope is the harness's bucket, the same rule as its cost column (harnessEngineSql): its
+// own id and every license id it carries as a prefix, so a license's runs count under its harness.
+const HARNESS_SCOPE_SQL = " AND (engine = @harness OR engine LIKE @harness || '-%')";
+const ledgerWindowSql = (window: LedgerWindow) => "ts >= @start AND ts < @end" + ("harness" in window ? HARNESS_SCOPE_SQL : "");
+const externalWindowSql = (window: ExternalWindow) => "bucket >= @bucketStart AND bucket < @bucketEnd" + ("harness" in window ? HARNESS_SCOPE_SQL : "");
 
 /** The window's run count, tokens, canonical cost (in all and per harness), unpriced runs, people and conversations. */
 export function ledgerTotals(window: LedgerWindow): LedgerTotalsRow | undefined {
@@ -365,7 +380,7 @@ export function ledgerTotals(window: LedgerWindow): LedgerTotalsRow | undefined 
               COALESCE(SUM(canonical_tokens_in), 0) AS tokens_in,
               COALESCE(SUM(canonical_tokens_out), 0) AS tokens_out,
               COALESCE(SUM(canonical_cost_usd), 0) AS cost,
-              ${harnessCostColumns((id) => HARNESS_SQL[id], "canonical_cost_usd")},
+              ${harnessCostColumns((id) => HARNESS_SQL[id], "canonical_cost_usd", "(canonical_tokens_in + canonical_tokens_out)")},
               SUM(CASE WHEN canonical_cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced_runs,
               COUNT(DISTINCT author_id) AS users,
               COUNT(DISTINCT channel_id) AS channels
@@ -375,7 +390,8 @@ export function ledgerTotals(window: LedgerWindow): LedgerTotalsRow | undefined 
 
 /**
  * The window's outside turns, requests, tokens, cost (in all and per harness), unpriced rows and
- * sessions. A scanned row's engine is always a harness's own id (external-usage.js), matched exactly.
+ * sessions. A scanned row's engine is always a harness's own id (external-usage.js); the buckets are
+ * the ledger's all the same.
  */
 export function externalTotals(window: ExternalWindow): ExternalTotalsRow | undefined {
   return withHarnessCost(getDb().prepare(
@@ -385,7 +401,7 @@ export function externalTotals(window: ExternalWindow): ExternalTotalsRow | unde
                 COALESCE(SUM(tokens_in), 0) AS tokens_in,
                 COALESCE(SUM(tokens_out), 0) AS tokens_out,
                 COALESCE(SUM(cost_usd), 0) AS cost,
-                ${harnessCostColumns((id) => `engine = '${id}'`, "cost_usd")},
+                ${harnessCostColumns((id) => HARNESS_SQL[id], "cost_usd", "(tokens_in + tokens_out)")},
                 SUM(CASE WHEN cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced_rows,
                 COUNT(DISTINCT session_id) AS sessions
            FROM external_usage WHERE ${externalWindowSql(window)}`

@@ -17,7 +17,7 @@ const { personalDoor } = await import("../src/gateway/personal-settings.ts");
 const { myCommandText, MY_SETTING_NAMES } = await import("../src/gateway/my-command.ts");
 const { dispatchPersonalCommand } = await import("../src/gateway/chat-home.ts");
 const { MY_COMMAND, PERSONAL_COMMAND, SHARED_PERSONAL_COMMAND } = await import("../src/gateway/personal-commands.ts");
-const { createVoiceSettings, voiceSettingKeys, VOICE_SETTINGS_RULE } = await import("../src/gateway/voice/settings-tools.ts");
+const { createVoiceSettings, voiceSettingKeys, voiceSettingsRule } = await import("../src/gateway/voice/settings-tools.ts");
 const { personalSettingsCardRows } = await import("../src/platforms/personal-settings-card.ts");
 const { register: registerSettingsTools } = await import("../src/mcp/tools/settings.ts");
 const { retiredCall, retiredToolAnswer } = await import("../src/mcp/tool-names.ts");
@@ -48,7 +48,7 @@ test("every personal setting is the person's own: scope person, authority self, 
     assert.deepEqual(definition.doors.voice, { excluded: NOT_HANDED_ON, anyIntermediary: true }, definition.key);
   }
   assert.deepEqual(voiceSettingKeys().filter((key) => key.startsWith("personal.")), []);
-  assert.match(VOICE_SETTINGS_RULE, /none of the caller's own settings[\s\S]*\/my/);
+  assert.match(voiceSettingsRule(), /none of the caller's own settings[\s\S]*\/my/);
 });
 
 test("only the person changes their own settings: another account, the run API, an agent and an unvouched run are refused", async () => {
