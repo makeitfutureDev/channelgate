@@ -49,13 +49,15 @@ const postureOf = (meta: Meta | null | undefined): Meta => project(meta || {});
 // admin switches any conversation INTO Admin mode (owner decision 3). A change that keeps the mode
 // is not one. Lean and the network switch are an organization admin's everywhere, a direct message
 // included (owner decision: Lean is a testing switch). An existing Lean-on direct message stays on
-// until an organization admin turns it off. Skill model swap stays with the owner or a channel
-// manager.
+// until an organization admin turns it off. Skill model swap follows the VPN's rule
+// (owner-or-manager-strict): a channel's managers, an organization admin, and in a direct message
+// its owner only when its stored manager rule admits them (an older one without a rule reads as
+// admins-only) — the rule the agent's tool always asked for (canManage), now on every door.
 const intoAdmin = (change: { from: unknown; to: unknown }): boolean => change.to === "admin" && change.from !== "admin";
 const modeAuthority = (_scope: SettingScope, change: { from: unknown; to: unknown }): AuthorityRule => (intoAdmin(change) ? "admin" : "owner-or-admin");
 const ownerOrAdmin = (): AuthorityRule => "owner-or-admin";
 const adminOnly = (): AuthorityRule => "admin";
-const ownerOrManager = (): AuthorityRule => "owner-or-manager";
+const ownerOrManagerStrict = (): AuthorityRule => "owner-or-manager-strict";
 const anyParticipant = (): AuthorityRule => "participant";
 
 // ── What each door does with them ─────────────────────────────────────────────────────────────
@@ -178,7 +180,7 @@ const skillSwap: SettingDefinition<boolean> = {
   label: "Skill model swap",
   description: "Let a skill that prefers another model switch the turn to it when the skill is used.",
   kind: "toggle",
-  authority: ownerOrManager,
+  authority: ownerOrManagerStrict,
   doors: everyDoor({}),
   read: async (ctx) => readPosture(ctx, flag("skillRuntimeSwap")),
   // Turning it on needs the Enterprise entitlement, whoever asks (the store's gate words it the

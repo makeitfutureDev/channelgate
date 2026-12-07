@@ -324,6 +324,10 @@ test("no setting this door offers needs an approval card, and one that did is re
 // the call to use now.
 
 const MERGED = ["set_channel_admin_mode", "set_channel_bash", "set_channel_network", "set_channel_auto_mode", "set_channel_skill_swap", "set_channel_approved_harnesses", "get_channel_approved_harnesses"];
+// The settings layer's refusals (src/gateway/settings/authority.ts), as change_setting answers them.
+const LAYER_ADMINS = "🚫 Only organization admins can change that. Nothing was changed.";
+const LAYER_SHARED_POSTURE = "🚫 Only organization admins change a shared conversation's mode, Auto and Lean. Nothing was changed.";
+const LAYER_MANAGERS = "🚫 Only someone who manages this conversation can change that. Nothing was changed.";
 const conversationAudits = (slug: string) => fx.events("channel_meta_changed").filter((row) => row.slug === slug);
 const flagsOf = async (slug: string) => {
   const meta = await getChannelMeta(slug) as Loose;
@@ -419,8 +423,10 @@ test("who may change a conversation's setting: admin, manager, member, the owner
   const place = await conversation();
   const dm = await fx.directMessage(fx.PEOPLE.owner);
   const dmTurn: Loose = { ...dm, threadKey: "1710000000.000200", origin: "slack_foreground", engine: "claude", principalTrusted: true, toolset: "", authorId: fx.PEOPLE.owner };
-  const ADMINS = (key: string) => `🚫 Only admins can run \`change_setting\` for \`${key}\`. Nothing was changed.`;
-  const MANAGERS = (key: string) => `🚫 Only this channel's managers (or an admin) can run \`change_setting\` for \`${key}\`. Nothing was changed.`;
+  // The gate decides who may ask; its refusal is the settings layer's own, as on every other door.
+  const ADMINS = (_key: string) => LAYER_ADMINS;
+  const SHARED = (_key: string) => LAYER_SHARED_POSTURE;
+  const MANAGERS = (_key: string) => LAYER_MANAGERS;
   type Row = { who: string; claims: Loose; key: string; value: string; said: RegExp | string };
   const rows: Row[] = [
     // An organization admin changes every switch at once, with the old tools' words.
@@ -429,13 +435,13 @@ test("who may change a conversation's setting: admin, manager, member, the owner
     { who: "admin", claims: place.as(fx.PEOPLE.admin), key: "posture.network", value: "off", said: /^(✅ Network OFF|Nothing changed: this conversation already has that\.$)/ },
     { who: "admin", claims: place.as(fx.PEOPLE.admin), key: "posture.auto", value: "off", said: /^✅ Auto mode OFF/ },
     // A channel manager changes skill swapping and nothing else of the posture.
-    { who: "manager", claims: place.as(fx.PEOPLE.manager), key: "posture.mode", value: "read", said: ADMINS("posture.mode") },
-    { who: "manager", claims: place.as(fx.PEOPLE.manager), key: "posture.auto", value: "on", said: ADMINS("posture.auto") },
+    { who: "manager", claims: place.as(fx.PEOPLE.manager), key: "posture.mode", value: "read", said: SHARED("posture.mode") },
+    { who: "manager", claims: place.as(fx.PEOPLE.manager), key: "posture.auto", value: "on", said: SHARED("posture.auto") },
     { who: "manager", claims: place.as(fx.PEOPLE.manager), key: "posture.network", value: "on", said: ADMINS("posture.network") },
     { who: "manager", claims: place.as(fx.PEOPLE.manager), key: "policy.approvedHarnesses", value: "all", said: ADMINS("policy.approvedHarnesses") },
     { who: "manager", claims: place.as(fx.PEOPLE.manager), key: "posture.skillSwap", value: "off", said: /^(✅ Skill engine\/model swapping OFF|Nothing changed: this conversation already has that\.$)/ },
     // A member changes none of it.
-    ...["posture.mode", "posture.auto", "posture.network", "policy.approvedHarnesses"].map((key) => ({ who: "member", claims: place.as(fx.PEOPLE.member), key, value: key === "posture.mode" ? "worker" : key === "policy.approvedHarnesses" ? "all" : "on", said: ADMINS(key) })),
+    ...["posture.mode", "posture.auto", "posture.network", "policy.approvedHarnesses"].map((key) => ({ who: "member", claims: place.as(fx.PEOPLE.member), key, value: key === "posture.mode" ? "read" : key === "policy.approvedHarnesses" ? "all" : "on", said: key.startsWith("posture.") && key !== "posture.network" ? SHARED(key) : ADMINS(key) })),
     { who: "member", claims: place.as(fx.PEOPLE.member), key: "posture.skillSwap", value: "on", said: MANAGERS("posture.skillSwap") },
     // The owner of a direct message who is no organization admin: the mode, Auto and network are an admin's there too.
     { who: "DM owner", claims: dmTurn, key: "posture.mode", value: "worker", said: ADMINS("posture.mode") },
@@ -534,7 +540,7 @@ test("entering or leaving Admin mode is an admin's card: refused in the turn, ap
   assert.equal(approvals.length, 1, "a request that changes nothing posts no card");
   // A member asking for Admin mode is refused before any card.
   const member = await withGatewayClient(place.as(fx.PEOPLE.member), async (client) => bodyText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } })), { handlers });
-  assert.equal(member, "🚫 Only admins can run `change_setting` for `posture.mode`. Nothing was changed.");
+  assert.equal(member, LAYER_ADMINS);
   assert.equal(approvals.length, 1);
 });
 
@@ -600,8 +606,8 @@ test("who may change the work folder, folders, Drive folder, VPN and profile: ad
   const place = await conversation();
   const dm = await fx.directMessage(fx.PEOPLE.owner);
   const dmTurn: Loose = { ...dm, threadKey: "1710000000.000300", origin: "slack_foreground", engine: "claude", principalTrusted: true, toolset: "", authorId: fx.PEOPLE.owner };
-  const ADMINS = (key: string) => `🚫 Only admins can run \`change_setting\` for \`${key}\`. Nothing was changed.`;
-  const MANAGERS = (key: string) => `🚫 Only this channel's managers (or an admin) can run \`change_setting\` for \`${key}\`. Nothing was changed.`;
+  const ADMINS = (_key: string) => LAYER_ADMINS;
+  const MANAGERS = (_key: string) => LAYER_MANAGERS;
   const PROFILE_CALLER = (key: string) => `Couldn't request \`change_setting\` for \`${key}\`: Only this channel's authenticated managers or admins with current channel access can edit its agent profile. No approval card was posted and nothing was changed.`;
   const api = place.as(API_PRINCIPAL, { origin: "api_foreground" });
   const rows: { who: string; claims: Loose; key: string; value: string; said: RegExp | string }[] = [
@@ -801,7 +807,7 @@ test("the VPN answers with its status JSON, bound to this channel, with the cont
   // A member cannot; a manager who lost the authority is refused by the gate before the control is asked.
   const writes = () => calls.filter((entry) => entry[0] === "write").length;
   const before = writes();
-  assert.match(await folded(place.as(fx.PEOPLE.member), "vpn.enabled", "off", { overrides }), /^🚫 Only this channel's managers/);
+  assert.equal(await folded(place.as(fx.PEOPLE.member), "vpn.enabled", "off", { overrides }), LAYER_MANAGERS);
   assert.equal(writes(), before);
   // The listing carries the status words.
   const listed = await withGatewayClient(place.as(fx.PEOPLE.member), async (client) => bodyText(await client.callTool({ name: "list_settings", arguments: {} })), { overrides });
@@ -809,4 +815,106 @@ test("the VPN answers with its status JSON, bound to this channel, with the cont
   const off = await folded(place.as(fx.PEOPLE.admin), "vpn.enabled", "off", { overrides });
   assert.match(off, /^✅ VPN off requested\./);
   assert.equal(JSON.parse(off.slice(off.lastIndexOf("\n") + 1)).state, "off");
+});
+
+// ── 7. Door parity: the gate refuses in the settings layer's words ───────────────────────────
+// One set of functions, many doors: `change_setting` keeps the control-plane gate's per-key check
+// (so nobody it refuses sees an approval card), but a refusal is the settings layer's own, the
+// words every other door shows. Judged for every conversation setting the tool can change, for
+// every kind of caller and conversation, against the layer itself.
+
+test("door parity: change_setting refuses whom the settings layer refuses, in the layer's words, and never posts a card the layer would refuse", async () => {
+  saveSettings({ fsRoots: [FOLD_ROOT] });
+  const { SETTINGS } = await load("../src/gateway/settings/registry.ts");
+  const { prepareSettingsChange } = await load("../src/gateway/settings/service.ts");
+  const { conversationSettingAuthz } = await import("../src/mcp/tools/settings.ts");
+  // A changing value per setting the tool can change for the conversation (a new one must be added here).
+  const SAMPLES: Record<string, string[]> = {
+    "posture.mode": ["admin", "worker", "read"], "posture.auto": ["on"], "posture.network": ["on"], "posture.skillSwap": ["on"],
+    "policy.approvedHarnesses": ["harness:codex"], "workspace.workDir": [FOLD_PROJECT], "workspace.extraFolders": [`add ${FOLD_SHARED} ro`],
+    "workspace.driveFolder": ["https://drive.google.com/drive/folders/parity"], "directory.description": ["Parity."], "directory.examples": ["one"],
+    "directory.hidden": ["on"], "vpn.enabled": ["on"],
+  };
+  const offered = (SETTINGS.all() as { key: string; doors: { tool: unknown } }[])
+    .filter((definition) => settingsToolScope(definition.key) === "channel" && !(typeof definition.doors.tool === "object" && definition.doors.tool && "excluded" in definition.doors.tool))
+    .map((definition) => definition.key);
+  assert.deepEqual([...offered].sort(), Object.keys(SAMPLES).sort(), "every conversation setting the tool can change has a sample here");
+
+  const place = await conversation();
+  const dm = await fx.directMessage(fx.PEOPLE.owner);
+  const olderDm = await fx.directMessage(fx.PEOPLE.owner);
+  await patchChannelMeta(olderDm.slug, { manageAccess: "" });
+  const adminsDm = await fx.directMessage(fx.PEOPLE.owner);
+  await patchChannelMeta(adminsDm.slug, { manageAccess: "admins" });
+  const turn = (where: { channelId: string; slug: string }, who: string, more: Loose = {}): Loose =>
+    ({ ...where, threadKey: `17200${String(++sequence).padStart(5, "0")}.000100`, origin: "slack_foreground", engine: "claude", principalTrusted: true, toolset: "", authorId: who, ...more });
+  const callers: [string, Loose][] = [
+    ["channel admin", place.as(fx.PEOPLE.admin)], ["channel manager", place.as(fx.PEOPLE.manager)], ["channel member", place.as(fx.PEOPLE.member)],
+    ["run API", place.as(API_PRINCIPAL, { origin: "api_foreground" })], ["another channel's agent", place.as(agentPrincipal("other-channel"))],
+    ["DM owner", turn(dm, fx.PEOPLE.owner)], ["admin in somebody's DM", turn(dm, fx.PEOPLE.admin)],
+    ["older DM owner", turn(olderDm, fx.PEOPLE.owner)], ["admin in an older DM", turn(olderDm, fx.PEOPLE.admin)],
+    ["owner of a DM storing admins", turn(adminsDm, fx.PEOPLE.owner)],
+  ];
+  const approvals: Loose[] = [];
+  let refusals = 0, unchanged = 0;
+  for (const [who, claims] of callers) {
+    for (const key of offered) {
+      for (const value of SAMPLES[key]) {
+        const label = `${who}: ${key}=${value}`;
+        const ctx = ctxFromClaims(claims);
+        const tier = conversationSettingAuthz(key);
+        const gateAdmits = tier === "any" || Boolean(await (tier === "admin" ? ctx.requireAdmin() : ctx.requireManage()));
+        // The layer on the same door, judged as if an approval card had been clicked: a card's own
+        // authority is then what decides.
+        const prepared = await prepareSettingsChange({ target: { channelId: claims.channelId, slug: claims.slug }, scope: "channel", changes: [{ key, value }] }, { ...conversationToolDoor(ctx), cardApproved: true });
+        const layerRefusal = "refusal" in prepared && prepared.refusal.code === "authority" ? String(prepared.refusal.text) : "";
+        // A value the conversation already has is no change: the layer judges no authority for it.
+        if (!("refusal" in prepared) && !prepared.outcomes.length) { unchanged += 1; continue; }
+        // The gate never refuses somebody the layer would let change it.
+        if (!layerRefusal) assert.equal(gateAdmits, true, `${label}: the gate refuses what the layer allows`);
+        // No card is posted for a change the click could not apply.
+        const card = gateAdmits && (await buildControlPlane(ctx).get("change_setting").details({ key, value })) !== null;
+        if (card) assert.equal(layerRefusal, "", `${label}: the gate posts a card the layer would refuse`);
+        if (!layerRefusal) continue;
+        // Refused by either: the answer is the layer's words, nothing changes and no card is posted.
+        refusals += 1;
+        const before = JSON.stringify(await metaOf(String(claims.slug)));
+        const posted = approvals.length;
+        assert.equal(await folded(claims, key, value, { approvals }), `🚫 ${layerRefusal} Nothing was changed.`, label);
+        assert.equal(JSON.stringify(await metaOf(String(claims.slug))), before, `${label}: nothing changed`);
+        assert.equal(approvals.length, posted, `${label}: no card`);
+      }
+    }
+  }
+  assert.ok(refusals >= 50 && unchanged <= callers.length, `the matrix holds refusals (${refusals}; ${unchanged} rows changed nothing)`);
+  // The case this was built for: an older direct message's owner asking for its VPN or skill
+  // model swap is told what every other door tells them.
+  for (const key of ["vpn.enabled", "posture.skillSwap"]) {
+    assert.equal(await folded(turn(olderDm, fx.PEOPLE.owner), key, "on"), "🚫 Only an organization admin can change that in this older direct message. Nothing was changed.", key);
+  }
+});
+
+test("door parity: a gate refusal in a run the tool door shuts, or for a value already held, is still the layer's words", async () => {
+  const { DELEGATED_REFUSAL } = await load("../src/gateway/settings/authority.ts");
+  const place = await conversation();
+  const before = JSON.stringify(await metaOf(place.slug));
+  const approvals: Loose[] = [];
+  // A run no person is watching: the tool door's own sentence, before any authority is judged.
+  const UNATTENDED = "🚫 Settings can be changed only from a turn a person started and is watching, not from scheduled or background work. Nothing was changed.";
+  for (const origin of ["schedule", "background_agent"]) {
+    for (const [key, value] of [["posture.mode", "worker"], ["posture.network", "on"], ["posture.skillSwap", "on"]]) {
+      assert.equal(await folded(place.as(fx.PEOPLE.member, { origin }), key, value, { approvals }), UNATTENDED, `${origin}: ${key}`);
+    }
+  }
+  // A request asked through a voice call or a direct message (a delegated origin): the layer's door refusal.
+  for (const origin of ["voice_call", "dm_request"]) {
+    assert.equal(await folded(place.as(fx.PEOPLE.member, { origin }), "posture.mode", "read", { approvals }), `🚫 ${DELEGATED_REFUSAL} Nothing was changed.`, origin);
+  }
+  // A value the conversation already has is no change for the layer: the words of the rule the gate stands for.
+  const meta = await metaOf(place.slug);
+  assert.equal(Boolean(meta.allowNetwork), false);
+  assert.equal(await folded(place.as(fx.PEOPLE.member), "posture.network", "off", { approvals }), LAYER_ADMINS);
+  assert.equal(await folded(place.as(fx.PEOPLE.member), "posture.skillSwap", meta.skillSwap === false ? "off" : "on", { approvals }), LAYER_MANAGERS);
+  assert.equal(JSON.stringify(await metaOf(place.slug)), before, "nothing changed");
+  assert.equal(approvals.length, 0, "no card");
 });

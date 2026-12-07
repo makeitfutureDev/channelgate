@@ -8,6 +8,7 @@ import { namedMembersNote } from "../../config/named-members.ts";
 import { ensureChannelFolder } from "../../gateway/folders.js";
 import { effectiveMeta } from "../../gateway/run.js";
 import { ACCESS_MANAGER_REFUSAL, namedMembersChange } from "../../gateway/settings/access.ts";
+import { authorityRefusal } from "../../gateway/settings/authority.ts";
 import { POSTURE_MODE } from "../../gateway/settings/posture.ts";
 import { changeSettings } from "../../gateway/settings/service.ts";
 import { accessFormChanges, accessSettingsPatch, assertAccessManager, memberCanUse } from "../access-settings.js";
@@ -137,6 +138,17 @@ export async function handleAccessSettingsSubmission({ ack }: Pick<SlackHandlerA
   ) });
 }
 
+/**
+ * A settings-layer refusal of an access save, in the page's words. A manager's rule refused in a
+ * shared conversation (the layer's manager words, whatever the setting's own rule) is the page's
+ * manager sentence; a direct message keeps the layer's own words about its owner.
+ */
+export function accessSaveRefusal(refusal: { code: string; key?: string; needs?: string; text: string }): string {
+  if (refusal.code !== "authority") return refusal.text;
+  if (refusal.needs === "manager" || refusal.needs === "owner-or-manager" || refusal.text === authorityRefusal("manager")) return ACCESS_MANAGER_REFUSAL;
+  return refusal.key === POSTURE_MODE && refusal.needs === "admin" ? "Only administrators can enable Admin mode." : refusal.text;
+}
+
 // Serialize with member-left cleanup, verify selected humans, then re-read authorization and
 // policy at the write boundary. Never accept arbitrary fields from a Slack submission.
 export async function saveAccessSettings(client: SlackClient, state: SettingsState, userId: string, form: Loose) {
@@ -158,8 +170,7 @@ export async function saveAccessSettings(client: SlackClient, state: SettingsSta
     const result = await changeSettings({ target: { channelId: state.channelId, slug: entry.slug }, scope: "channel", changes: accessFormChanges(form) }, door);
     if (!result.ok) {
       const { refusal } = result;
-      throw new Error(refusal.code === "authority" && (refusal.needs === "manager" || refusal.needs === "owner-or-manager") ? ACCESS_MANAGER_REFUSAL
-        : refusal.code === "authority" && refusal.key === POSTURE_MODE && refusal.needs === "admin" ? "Only administrators can enable Admin mode." : refusal.text);
+      throw new Error(accessSaveRefusal(refusal));
     }
     const saved = await getChannelMeta(entry.slug);
     if (!saved) throw new Error(EXPIRED_SETTINGS_VIEW);

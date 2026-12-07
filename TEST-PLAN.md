@@ -331,6 +331,59 @@ message with the bot, and a test channel `#sales` on each where the tester is an
   out". Pass: the agent uses agent mail (`send_agent_message`, an approval card) or relays the
   refusal that another channel is reached from the direct message; it never calls an older name.
 
+## The agent's `change_setting` refuses in the settings layer's words (0.7.3, 2026-12-07)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/settings-tool.test.ts test/settings-vpn-legacy-dm.test.ts test/settings-posture-access.test.ts test/settings-layer.test.ts test/teams-settings-general.test.js test/ui-admin-events.test.ts test/admin-events-view.test.js
+node scripts/run-tests.mjs test/agent-directory-tools.test.js test/approved-harness-tool.test.js test/channel-policy-audit.test.js test/gateway-mcp-authz.test.js test/gateway-tool-audience.test.ts test/mcp-control-plane-approval.test.js
+npm run check:static && npm run check:types && npm run test:security-coverage
+```
+
+- [x] `test/settings-tool.test.ts` "door parity": for every conversation setting the tool can
+  change (the test fails when a new one has no sample) and ten callers (a channel's admin, manager
+  and member, the run API, another channel's agent, a direct message's owner and an admin there,
+  an older direct message's owner and an admin there, the owner of one storing "admins"), the
+  layer is asked for the change on the agent's door as if a card were clicked: the gate never
+  refuses a change the layer allows, never posts a card for one the layer refuses, and every
+  refusal (by the gate or the layer) is "🚫 <the layer's words> Nothing was changed.", with
+  nothing changed and no card. An older direct message's owner asking for `vpn.enabled` or
+  `posture.skillSwap` is told "Only an organization admin can change that in this older direct
+  message.". The rows of the earlier per-caller tests now expect the layer's words.
+- [x] `test/settings-vpn-legacy-dm.test.ts`: skill model swap's matrix is the VPN's (a channel's
+  manager yes and member no; a direct message's owner yes and an admin there yes; an older one's
+  owner and one without a stored owner refused with the older-direct-message words, an admin
+  yes; "admins" or other named managers → admins only; a list naming the owner → its owner), and
+  the older owner gets the same words on the command, menu, Activity and tool doors.
+- [x] `test/teams-settings-general.test.js`: the Teams card refuses an older direct message's
+  owner skill model swap in the layer's words and lets the owner of one storing "members";
+  `test/settings-posture-access.test.ts`: the definition's rule is `owner-or-manager-strict`.
+- [x] `test/ui-admin-events.test.ts`: `gateway_guide_kept` and `gateway_guide_reset` are labelled
+  admin events (the Audit page's default view), the same in the release page and the legacy module.
+
+Live acceptance (not yet executed; testing gateway, Slack). Fixtures: a test channel where an
+approved non-admin test user is a member but not a manager; a Slack direct message between that
+user and the bot whose record the operator made older (`json_remove(data, '$.manageAccess')` on
+its `channel_meta` row in the testing gateway's database). Run (a) to (c) once with Claude Code
+and once with Codex as the conversation's harness, each in a fresh thread:
+
+- [ ] (a) In the channel, as the member: "turn on Auto mode for this channel". Expected: the agent
+  calls `change_setting` (`posture.auto`); the tool answers "🚫 Only organization admins change a
+  shared conversation's mode, Auto and Lean. Nothing was changed."; no card. Pass: the reply says
+  only an organization admin can change it, and ⚙️ Settings shows Auto unchanged.
+- [ ] (b) In the older direct message, as its owner: "turn the VPN on" and, in another thread,
+  "turn on skill model swapping here". Expected: each `change_setting` answers "🚫 Only an
+  organization admin can change that in this older direct message. Nothing was changed.", the
+  same reason ⚙️ Settings shows beside both rows. Pass: neither setting changes.
+- [ ] (c) Restore `manageAccess` "members" on that record, then as the owner: "turn off skill model
+  swapping here" (on a gateway without Enterprise, after an admin turned it on with one, or
+  "turn it on" with Enterprise). Pass: the change is applied and announced.
+- [ ] (d) Engine-independent (admin dashboard, no turn): in Admin → Settings → Chat operating
+  manual, Keep mine on a stale page, then Reset to shipped on it. Pass: the Audit page's default
+  view (without "Show all events") lists "Chat operating manual page kept" and "Chat operating
+  manual page reset" with the file and the admin.
+
 ## An older direct message's VPN is an organization admin's (0.7.3, 2026-12-06)
 
 Automated:
@@ -1107,8 +1160,8 @@ is missing is recorded **blocked**, never passed.
   now runs in: …/qa-projects/workdir-a … Active on the next message." Then "run pwd". Pass: the
   second answer prints the `workdir-a` path; a `channel_meta_changed` row names the admin. Reset
   afterwards with "go back to the default folder" (`none`).
-- [ ] (b) The approved member, the same ask as (a). Pass: refused ("🚫 Only admins can run
-  `change_setting` for `workspace.workDir`. Nothing was changed."), no card, the stored work
+- [ ] (b) The approved member, the same ask as (a). Pass: refused ("🚫 Only organization admins
+  can change that. Nothing was changed."), no card, the stored work
   folder unchanged.
 - [ ] (c) The admin: "also mount /home/channelgate-testing/qa-projects/workdir-b read-only".
   Expected: `change_setting` `workspace.extraFolders` `add … ro`; an organization admin's card
@@ -1127,8 +1180,8 @@ is missing is recorded **blocked**, never passed.
 - [ ] (e) In the VPN fixture conversation, the manager: "turn the VPN on". Expected:
   `change_setting` `vpn.enabled` on, answered "VPN on requested." with the status message and the
   status JSON (no secrets); a starting VPN is not reported as connected. Then the approved
-  member: "turn the VPN off". Pass: the member is refused ("🚫 Only this channel's managers (or
-  an admin) can run `change_setting` for `vpn.enabled`. Nothing was changed."), the service stays
+  member: "turn the VPN off". Pass: the member is refused ("🚫 Only someone who manages this
+  conversation can change that. Nothing was changed."), the service stays
   on; one `channel_vpn_requested` row names the manager. Turn it off as the manager afterwards.
 - [ ] (f) The manager: "describe this channel's agent as handling invoice questions". Expected:
   `change_setting` `directory.description` (and `directory.examples` if the harness adds
@@ -2526,7 +2579,8 @@ npm run check:static && npm run check:types && npm run test:security-coverage
   `list_settings` for an admin (approvable entries, `[approval card]` beside `admin`), a manager
   and a member (each refused key says why, no card offered); the caller table — admin, manager,
   member, a direct message's owner, the run API principal — with the gate's exact refusals
-  ("🚫 Only admins can run `change_setting` for `posture.network`. Nothing was changed.") and an
+  ("🚫 Only organization admins can change that. Nothing was changed.", the settings layer's
+  words since 2026-12-07) and an
   audit row as the caller, source `mcp`, for every change; runtime keys write only the thread,
   conversation keys never the thread; Lean refused in words for everyone; entering Admin mode
   posts the admin card with the old words, the handler refuses it in the turn, the click (origin
@@ -2563,7 +2617,8 @@ does not manage the channel; the channel starts in Worker with Auto and network 
    admin Observability page shows `channel_meta_changed` for `allowNetwork` with the admin as
    actor and source `mcp`. Then "turn it off again" — same, off.
 2. As the member: "turn Auto on here". Pass: the agent says only an organization admin can (the
-   gate's "Only admins can run `change_setting` for `posture.auto`"); no card; Auto stays off.
+   settings layer's "Only organization admins change a shared conversation's mode, Auto and
+   Lean."); no card; Auto stays off.
 3. As the admin: "switch this channel to Admin mode". Pass: a durable organization-admin approval
    card "Turn ADMIN MODE (no sandbox, no prompts for admin authors) ON for this channel."; the
    agent ends its turn saying it waits for the click; after Approve the mode is Admin (Settings

@@ -191,7 +191,7 @@ test("network authorization refusal names who may, without changing the policy",
   // The gate refuses a member first, with no card …
   const { withGatewayClient } = await import("./fixtures/gateway-tool-listing.ts");
   const refused = await withGatewayClient(claimsOf("U_POLICY_MEMBER", { engine: "codex" }), async (client) => (await client.callTool({ name: "change_setting", arguments: { key: "posture.network", value: before.allowNetwork ? "off" : "on" } })).content[0].text);
-  assert.equal(refused, "🚫 Only admins can run `change_setting` for `posture.network`. Nothing was changed.");
+  assert.equal(refused, "🚫 Only organization admins can change that. Nothing was changed.");
   // … and the settings layer behind it refuses the same caller in its own words.
   assert.equal(await settingsTools(claimsOf("U_POLICY_MEMBER", { engine: "codex" })).change("posture.network", before.allowNetwork ? "off" : "on"),
     "🚫 Only organization admins can change that. Nothing was changed.");

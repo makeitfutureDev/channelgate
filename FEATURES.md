@@ -245,6 +245,42 @@ the daemon side (`src/gateway/dm-conversations.ts`, the `conversations` IPC) is 
   `search_agents`, `send_agent_message` and `continue_agent_conversation` are unchanged.
   → TEST-PLAN: A person's own conversations are one tool, `my_conversations`.
 
+## The agent's `change_setting` refuses in the settings layer's words; skill model swap follows the VPN's rule (0.7.3, 2026-12-07)
+
+One set of functions, many doors (owner decision 2026-12-05): the agent's tool door now shows the
+settings layer's own refusal, as the Settings screens, typed commands and Activity dialog do, on
+every chat system and with either harness.
+
+- **The words, not the decision.** `change_setting`'s control-plane gate still asks first, per key,
+  who may ask through the agent for a conversation's setting (organization admins: mode, Auto,
+  network, approved harnesses, work folder, additional folders, Drive folder; the conversation's
+  managers: skill model swap, VPN, agent directory profile), so nobody it refuses sees an approval
+  card. When it refuses, the answer is the layer's (`conversationSettingRefusal` in
+  `src/mcp/tools/settings.ts`, through the gate field `refused` in `src/mcp/gateway-server.js`):
+  what the layer answers this very change on the agent's door, judged as if an approval card had
+  been clicked (so a card's own authority refuses, not the card), or for a value the conversation
+  already has the layer's words for the rule the gate stands for. Examples: "🚫 Only an
+  organization admin can change that in this older direct message. Nothing was changed." (an older
+  direct message's non-admin owner asking for its VPN or skill model swap), "🚫 Only organization
+  admins change a shared conversation's mode, Auto and Lean. Nothing was changed." (a member or
+  manager asking for the mode or Auto), "🚫 Only someone who manages this conversation can change
+  that. Nothing was changed." (a member asking for the VPN, skill model swap or the agent profile),
+  "🚫 Only organization admins can change that. Nothing was changed." (the network, approved
+  harnesses and folders). They replace "Only admins can run `change_setting` for `<key>`." and
+  "Only this channel's managers (or an admin) can run …". `list_settings` gives the same reason
+  for a setting the gate refuses. Every other tool's gate refusal is unchanged.
+- **Skill model swap (`posture.skillSwap`) is `owner-or-manager-strict`**, the VPN's rule (owner
+  question r4_skillswap, recommendation A): a channel's managers; in a direct message its owner
+  when its stored manager rule admits them ("members", or a named list holding them); an
+  organization admin always. An older direct message (no stored rule), one storing "admins" or one
+  naming other managers is an organization admin's. Before, an older direct message's owner could
+  turn it on on every door but the agent's tool (whose gate asked `canManage`), and an
+  organization admin could not change it in somebody else's direct message.
+- **The Audit page** shows an admin keeping or resetting a saved page of the chat operating manual
+  (`gateway_guide_kept`, `gateway_guide_reset`) in its default view, labelled "Chat operating
+  manual page kept" and "Chat operating manual page reset".
+  → TEST-PLAN: The agent's `change_setting` refuses in the settings layer's words.
+
 ## An older direct message's VPN is an organization admin's (0.7.3, 2026-12-06)
 
 Owner decision 2026-12-06: a direct message stored before conversations recorded who may manage
@@ -263,13 +299,14 @@ an organization admin only, on every door and every chat system, whichever harne
   (the VPN service is the folder's), refused as "This direct message shares another conversation's
   work folder: only an organization admin, or this direct message's owner when they manage that
   conversation, can change that."
-  Skill model swap keeps `owner-or-manager`.
+  Skill model swap follows the same rule since 2026-12-07 (see "The agent's `change_setting`
+  refuses in the settings layer's words" above).
 - **The refusal** is the settings layer's own words on the typed `/vpn`, the Slack Settings page,
   the Teams and Google Chat settings card and the Activity thread dialog: "Only an organization
   admin can change that in this older direct message." (the typed command prefixes "Nothing was
   changed: "); the view shows the switch read-only with that reason. The agent's `change_setting`
-  was already refused there by its gate ("Only this channel's managers (or an admin) can change
-  that."), which now agrees with the layer. The voice agent never changes the VPN.
+  was already refused there by its gate, which now agrees with the layer and, since 2026-12-07,
+  says the layer's words too. The voice agent never changes the VPN.
 - **Unchanged:** a direct message whose stored manager rule admits its owner (its owner changes
   its VPN), a channel (its managers), the admin console and the run API's admin principal.
   → TEST-PLAN: An older direct message's VPN is an organization admin's.
@@ -2016,7 +2053,8 @@ the conversation's configuration ("This conversation"), not these.
   own direct message); entering Admin mode is an organization admin's everywhere. **Lean and Allow
   network are an organization admin's everywhere, a direct message included** (Lean since
   2026-12-06, see below; no door ever let a direct message's owner change the network switch).
-  Skill model swap stays with the owner or a channel manager. A refusal of the mode or Auto in a
+  Skill model swap stays with a channel manager, and in a direct message with its owner when its
+  stored manager rule admits them (`owner-or-manager-strict` since 2026-12-07). A refusal of the mode or Auto in a
   shared conversation says "Only organization admins change a shared conversation's mode, Auto and
   Lean."; one in a direct message names its owner. A refusal of Lean or the network switch says
   "Only organization admins can change that." everywhere.
@@ -3111,9 +3149,10 @@ is the list its requester can use. No tool was renamed, merged or removed.
     them outside a direct message would remove something that works. They are `everyone`.
 - **Listing is not authorization.** Only the `tools/list` answer is filtered. Every tool stays
   registered, and a call by name runs the same capability check, gate and handler as before:
-  "🚫 Only admins can run `restart_gateway`. Nothing was changed.", "🚫 Only this channel's
-  managers (or an admin) can run `change_setting` for `posture.skillSwap`. Nothing was changed.", "Only admins can
-  browse the host filesystem." No handler and
+  "🚫 Only admins can run `restart_gateway`. Nothing was changed.", "🚫 Only someone who
+  manages this conversation can change that. Nothing was changed." (`change_setting` for
+  `posture.skillSwap`, in the settings layer's words since 2026-12-07), "Only admins can browse the
+  host filesystem." No handler and
   no gate entry was changed, and nothing reads an audience to decide a call. A saved approval is
   still applied through its tool when the requester is no longer offered it (the handler's own
   refusal answers a requester demoted before the click).

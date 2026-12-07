@@ -138,7 +138,8 @@ test("admin-only MCP tools refuse a non-admin signed principal", async () => {
   await setUser("U_MCP_NONADMIN", { approved: true, isAdmin: false });
   await withGateway({ author: "U_MCP_NONADMIN" }, async (client) => {
     const result = await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } });
-    assert.match(resultText(result), /Only admins/i);
+    // The gate refuses; the words are the settings layer's (src/gateway/settings/authority.ts).
+    assert.equal(resultText(result), "🚫 Only organization admins can change that. Nothing was changed.");
   });
 });
 

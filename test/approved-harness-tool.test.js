@@ -77,7 +77,7 @@ test("someone who is not an admin can read the list and cannot change it", async
   const f = await fixture();
   await f.set(f.admin, "claude, codex");
   const refused = await f.set(f.member, "all");
-  assert.equal(refused, "🚫 Only admins can run `change_setting` for `policy.approvedHarnesses`. Nothing was changed.");
+  assert.equal(refused, "🚫 Only organization admins can change that. Nothing was changed.");
   assert.deepEqual(await f.policy(), ["claude", "codex"]);
 
   const seen = policyLine(await f.member("list_settings"));

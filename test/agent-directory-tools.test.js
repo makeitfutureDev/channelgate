@@ -88,7 +88,7 @@ test("untrusted/API principals, revoked callers and non-managers cannot spend an
     }, { overrides, handlers: { "agent-directory": () => assert.fail("unauthorized daemon call") } });
   }
   await withClient("claude", async (client) => {
-    assert.match(bodyText(await client.callTool({ name: "change_setting", arguments: { key: "directory.hidden", value: "on" } })), /Only this channel's managers/);
+    assert.match(bodyText(await client.callTool({ name: "change_setting", arguments: { key: "directory.hidden", value: "on" } })), /^🚫 Only someone who manages this conversation can change that\. Nothing was changed\.$/);
   }, { overrides: { requireManage: async () => false } });
   assert.equal(JSON.stringify((await getChannelMeta(slug)).agentDirectory), before, "nothing was changed");
 });

@@ -33,7 +33,7 @@ import { adapterFor, harnessOf } from "../engines/registry.js";
 import { register as registerSchedules } from "./tools/schedules.js";
 import { register as registerBackground, registerPermissionPrompt } from "./tools/background.js";
 import { register as registerChannelAdmin, registerMemoryTool, registerMemoryReadTools } from "./tools/channel-admin.js";
-import { conversationSettingAuthz, conversationToolDoor, register as registerSettings, settingsToolScope } from "./tools/settings.ts";
+import { conversationSettingAuthz, conversationSettingRefusal, conversationToolDoor, register as registerSettings, settingsToolScope } from "./tools/settings.ts";
 import { doorRuleOf } from "../gateway/settings/authority.ts";
 import { SETTINGS } from "../gateway/settings/registry.ts";
 import { POSTURE_MODE, parseMode } from "../gateway/settings/posture.ts";
@@ -363,6 +363,7 @@ const summarize = (v, n = 200) => {
 // mode, Auto, network, approved harnesses, work folder, additional folders and Drive folder; the
 // conversation's managers for skill model swap, the VPN and the agent directory profile).
 // A thread's and a person's own settings are anyone's to ask for: the settings layer decides.
+// A refusal is worded by the settings layer (conversationSettingRefusal), as every other door's.
 const changeSettingAuthz = ({ key } = {}) => conversationSettingAuthz(key);
 
 // A secret's scope is an argument (`add_credential` / `remove_credential` with type `secret`); the
@@ -473,6 +474,9 @@ function publicLinkShareCard({ path: p, purpose, minutes }) {
 //   labels         — (durableAction) → { approve, deny }: the card's button texts.
 //   subject        — (args) → how the gate's own answers name the call (default: the tool, and its
 //                    action for a tool with actions).
+//   refused        — (args) → the words of the gate's refusal when its authz check fails, for a
+//                    tool that fronts a layer with refusals of its own (change_setting: the settings
+//                    layer's words, as on every other door). The decision stays the gate's.
 // A tool with an `action` (./tool-actions.ts) declares one entry per action with gateByAction; a
 // tool chosen by `type` alone (./tools/credentials.ts) one entry per type with gateByType.
 export function buildControlPlane(ctx) {
@@ -730,6 +734,7 @@ export function buildControlPlane(ctx) {
       precheck: ({ key } = {}) => (settingsToolScope(key) === "channel" ? postureRun() || (PROFILE_KEYS.has(key) ? profileCaller() : "") : ""),
       details: async ({ key, value } = {}) => (key === POSTURE_MODE ? (doorExcludes(key) ? null : adminModeCard(value)) : key === WORKSPACE_EXTRA_FOLDERS ? extraFoldersCard(value) : null),
       subject: ({ key } = {}) => (typeof key === "string" && key ? `\`change_setting\` for \`${summarize(key, 80)}\`` : "`change_setting`"),
+      refused: ({ key, value } = {}) => conversationSettingRefusal(ctx, key, value, ctx.settingsService),
     }],
 
     // ── Standing instructions (./tools/channel-admin.js) ──────────────────────────────────────
@@ -1131,6 +1136,8 @@ export function createGatewayMcpServer(ctx) {
         // execute a gated change with NO approval at all. Refuse here instead.
         const authz = gateAuthz(entry, args);
         if (!(await passesAuthzPrecheck(authz))) {
+          const words = typeof entry.refused === "function" ? await entry.refused(args ?? {}) : "";
+          if (words) return text(`🚫 ${words} Nothing was changed.`);
           return text(authz === "admin"
             ? `🚫 Only admins can run ${subject}. Nothing was changed.`
             : authz === "worker" ? `🚫 Only authorized channel members with write access can run ${subject}. Nothing was changed.`

@@ -49,7 +49,7 @@ import { describeDriveSyncStatus, driveSyncStatusLine, type DriveSyncStatus } fr
 import { parseDriveFolderId, testChannelSync } from "../../gateway/drivesync.js";
 import { normalizeExtraFolders } from "../../gateway/extra-folders.js";
 import { ownsDirectMessage } from "../../gateway/modes.js";
-import { toolDoorRefusal } from "../../gateway/settings/authority.ts";
+import { authorityRefusal, toolDoorRefusal } from "../../gateway/settings/authority.ts";
 import { DIRECTORY_DESCRIPTION, DIRECTORY_EXAMPLES, DIRECTORY_HIDDEN } from "../../gateway/settings/directory.ts";
 import { PERSONAL_COMPOSIO_LABEL, PERSONAL_COMPOSIO_TOKEN, PERSONAL_REPLY_MENTIONS, PERSONAL_VOICE_AUTO_START } from "../../gateway/settings/personal.ts";
 import { POLICY_APPROVED_HARNESSES } from "../../gateway/settings/policy.ts";
@@ -57,7 +57,7 @@ import { POSTURE_AUTO, POSTURE_MODE, POSTURE_NETWORK, POSTURE_SKILL_SWAP, parseS
 import { SETTINGS } from "../../gateway/settings/registry.ts";
 import { RUNTIME_HARNESS } from "../../gateway/settings/runtime.ts";
 import * as settings from "../../gateway/settings/service.ts";
-import type { DoorContext, SettingActor, SettingOutcome, SettingRefusal, SettingScope, SettingTarget, SettingValue, SettingView } from "../../gateway/settings/types.ts";
+import type { AuthorityRule, DoorContext, SettingActor, SettingOutcome, SettingRefusal, SettingScope, SettingTarget, SettingValue, SettingView } from "../../gateway/settings/types.ts";
 import { VPN_ENABLED, type VpnStatus } from "../../gateway/settings/vpn.ts";
 import { WORKSPACE_DRIVE_FOLDER, WORKSPACE_EXTRA_FOLDERS, WORKSPACE_WORK_DIR } from "../../gateway/settings/workspace.ts";
 import { audience } from "../tool-audience.ts";
@@ -94,7 +94,7 @@ export interface SettingsToolContext {
   text: (message: string) => Reply;
 }
 /** The two service functions the tools call (a test hands over a service of its own). */
-export type SettingsToolService = Pick<settings.SettingsService, "describeSettings" | "changeSettings">;
+export type SettingsToolService = Pick<settings.SettingsService, "describeSettings" | "changeSettings" | "prepareSettingsChange">;
 
 const NO_ACCESS = "The person this turn runs for no longer has access to this conversation.";
 export const NO_ORIGIN = "Settings can be reached only from a turn the gateway started: this run carries no origin.";
@@ -161,16 +161,41 @@ export function conversationSettingAuthz(key: unknown): "admin" | "manage" | "an
   const name = String(key ?? "");
   return Object.hasOwn(CONVERSATION_SETTING_AUTHZ, name) ? CONVERSATION_SETTING_AUTHZ[name] : "any";
 }
-// The gate's words when its check fails, for the listing (the gate itself says them on a call).
-const NOT_YOURS_TO_ASK: Record<"admin" | "manage", string> = {
-  admin: "Only organization admins can change that.",
-  manage: "Only this channel's managers (or an admin) can change that.",
-};
 async function mayAsk(ctx: SettingsToolContext, key: string): Promise<"admin" | "manage" | null> {
   const tier = conversationSettingAuthz(key);
   if (tier === "any") return null;
   const passes = tier === "admin" ? ctx.requireAdmin : ctx.requireManage;
   return passes && (await passes()) ? null : tier;
+}
+/** The settings layer's rule the gate's check stands for: an organization admin, or the setting's own rule for a manager's key. */
+function gateRule(key: string): AuthorityRule {
+  if (conversationSettingAuthz(key) === "admin") return "admin";
+  return SETTINGS.get(key)?.authority("channel", { from: "", to: "" }) || "manager";
+}
+/** The layer's words for that rule, judged on the conversation's stored record (authority.ts authorityRefusal). */
+const gateRuleRefusal = (key: string, meta: Record<string, unknown> | null): string =>
+  authorityRefusal(gateRule(key), meta as Parameters<typeof authorityRefusal>[1]);
+
+/**
+ * Why a caller the control-plane gate refuses for a conversation setting (gateway-server.js, the
+ * per-key check above) may not change it, in the settings layer's own words — what every other
+ * door says. The gate's decision stays its own (it is asked first so that nobody it refuses sees
+ * an approval card); only the words come from here. The layer is asked for this very change on
+ * this door, judged as if an approval card had been clicked, so a card's own authority refuses
+ * rather than the card. Where the layer would not refuse this change for its authority (a value
+ * the conversation already has), its words for the rule the gate stands for.
+ */
+export async function conversationSettingRefusal(ctx: SettingsToolContext, key: unknown, value: unknown, service: Pick<SettingsToolService, "prepareSettingsChange"> = settings): Promise<string> {
+  if (!ctx.origin) return NO_ORIGIN;
+  const door = conversationToolDoor(ctx);
+  const shut = toolDoorRefusal(door);
+  if (shut) return shut;
+  const name = String(key ?? "");
+  try {
+    const prepared = await service.prepareSettingsChange({ target: settingsToolConversation(ctx), scope: "channel", changes: [{ key: name, value: value as SettingValue }] }, { ...door, cardApproved: true });
+    if ("refusal" in prepared && (prepared.refusal.code === "authority" || prepared.refusal.code === "door")) return refusalText(prepared.refusal);
+  } catch { /* the words below */ }
+  return gateRuleRefusal(name, ctx.loadMeta ? await ctx.loadMeta() : null);
 }
 
 /** The thread the capability was signed for, and nothing a caller chose. */
@@ -193,9 +218,10 @@ const SAID: Record<string, (view: SettingView) => string> = {
   [POLICY_APPROVED_HARNESSES]: (view) => `${view.label}: ${(describeApprovedPolicy as (policy: unknown) => string)(view.value === "all" ? null : view.value)}`,
 };
 
-function listed(view: SettingView, refusedByGate: "admin" | "manage" | null = null): string {
-  // Somebody the gate refuses for this key is offered nothing, not even a card to ask for.
-  if (refusedByGate) view = { ...view, editable: false, options: (view.options || []).filter((option) => !option.card), reason: view.editable || !view.reason ? NOT_YOURS_TO_ASK[refusedByGate] : view.reason };
+function listed(view: SettingView, refusedByGate: string | null = null): string {
+  // Somebody the gate refuses for this key is offered nothing, not even a card to ask for; the
+  // layer's own reason is kept, and where it has none the layer's words for the gate's rule.
+  if (refusedByGate !== null) view = { ...view, editable: false, options: (view.options || []).filter((option) => !option.card), reason: view.editable || !view.reason ? refusedByGate : view.reason };
   // The stored value is said already; a value only an approval card accepts is marked.
   const choices = (view.options || []).filter((option) => !option.locked)
     .map((option) => `${option.label && option.label !== option.value ? `${option.value} (${option.label})` : option.value}${option.card ? " [approval card]" : ""}`);
@@ -437,8 +463,9 @@ export function register(server: McpServer, ctx: SettingsToolContext, service: S
       if (!(error instanceof settings.SettingsReadRefused)) throw error;
     }
     const conversationLines: string[] = [];
+    const stored = conversation.length && ctx.loadMeta ? await ctx.loadMeta() : null;
     for (const view of conversation) {
-      const line = listed(view, await mayAsk(ctx, view.key));
+      const line = listed(view, (await mayAsk(ctx, view.key)) ? gateRuleRefusal(view.key, stored) : null);
       // A linked Drive folder also says what the daemon's last sync pass did.
       const pass = view.key === WORKSPACE_DRIVE_FOLDER && view.value ? await lastDrivePass(ctx) : "";
       conversationLines.push(pass ? `${line} ${pass}` : line);
