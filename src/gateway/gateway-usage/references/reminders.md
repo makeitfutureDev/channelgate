@@ -37,8 +37,9 @@ converting or relabelling it.
   `expected_prompt` read from `list_schedules`. Sudo is never inherited from a source `/sudo`
   thread, and `sudo:false` restores the container for future fires.
 - `description` — short title shown in the "Running:" announcement.
-- `notify` — who gets pinged: `"channel"` (@channel, default), `"user"` (pass the person's user id
-  in `notify_user`; it defaults to you), or `"none"` (quiet). The gateway renders the ping in this
+- `notify` — who gets pinged: `"channel"` (@channel, default), `"owner"` (the automation's owner —
+  follows an ownership change), `"user"` (pass the person's user id in `notify_user`; it defaults
+  to you), or `"none"` (quiet). The gateway renders the ping in this
   chat system's own mention form. Teams bots cannot mention a whole channel, so a channel-wide
   reminder there posts without a ping; use `"user"` when one person must be notified on Teams. Leave it unset unless the user asked for a specific person
   or for silence — a plain "remind me" means the default.
@@ -60,7 +61,17 @@ converting or relabelling it.
 - `execution_visibility:"silent"` omits startup announcements. This is independent of destination and notification mentions. Runs still appear in Admin UI → Automations → Runs.
 - `result_policy:"on-result"` omits only an explicit healthy empty check (`no-op`). The scheduler appends outcome-report instructions automatically; do not require users to hand-write them. Failed, blocked and unreported work is never interpreted as an empty success.
 - ROI: when the person says what a run is worth ("each run saves me 20 minutes", "my rate is 80 USD an hour"), pass `roi_minutes_saved` and `roi_hourly_rate` to `create_schedule` / `update_schedule` (0 clears). Use only their numbers — never estimate or invent them. The Automations and ROI pages turn them into time saved, value and ROI against the run's AI cost; without an hourly rate the organization's default rate applies.
-- `failure_notify:false` also hides failure/unreported notices; durable run history still records the problem. Default true keeps actionable failures visible.
+- Failures are their own setting (agent tasks only), set only when the user asks:
+  `failure_delivery` — `"run-thread"` (default: the failed run's own thread), `"channel"` (a new
+  top-level message), `"thread"` (`failure_thread`, defaults to this thread), `"dm"` (the owner's
+  direct message), `"webhook"` (`failure_webhook`, a public http(s) URL that receives a JSON
+  `automation.failed` POST; if it cannot be reached the notice is posted in the conversation
+  instead) or `"none"`; `failure_ping` — `"channel"`, `"owner"`, `"user"` (`failure_ping_user`) or
+  `"none"` (default). A failure webhook needs the owner or an admin. Durable run history always
+  records the problem. `failure_notify:false` is the older spelling of `failure_delivery:"none"`.
+- `owner` (organization admins only, `create_schedule` and `update_schedule`) hands the automation
+  to another approved person of this conversation. It then runs as THEM, with their accounts and
+  personal connections — say so before doing it. A host-access (sudo) automation needs an admin owner.
 - `delivery:"thread"` sends results into `delivery_thread`, defaulting to the current real thread. The destination stays in THIS conversation. Every fire starts a fresh agent session. Use daily-thread to group each day; with silent execution the first useful report creates the day’s anchor.
 - These controls apply to agent tasks, not reminder messages. Keep existing defaults unless the user asks for silence or another destination.
 - `get_schedule_runs` reads this conversation’s health metrics and bounded logs, including

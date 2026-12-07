@@ -1,5 +1,49 @@
 # ChannelGate — Features
 
+## Automation delivery, failure notices and owner (0.7.1, 2026-12-07)
+
+The Settings tab of an automation (Automations page in the admin console and in Activity →
+Automations) is organized around where things post and who hears about them. One module,
+`src/gateway/automation-notify.ts`, owns the rules for every edit surface (the page, the admin
+console, `create_schedule` / `update_schedule`) and for the scheduler that posts.
+
+- **Delivery** (agent tasks): three dropdowns side by side — *Where the result goes* (new thread
+  per run, one thread per day, the channel, an existing thread, DM the owner only on a match),
+  *Announce the start* (yes: "Running…"; no: silent start — the former checkbox) and *Who gets
+  pinged* (the whole conversation, **the owner**, a person, nobody) — then *Which results post*
+  and, when needed, the thread and the person. Reminders show only *Who gets pinged*.
+- **When a run fails** (agent tasks): *Post the failure* — the run's own thread (default and the
+  behavior of every existing automation), a new message in the conversation, an existing thread
+  (`failureThread`), the owner's direct message, a webhook (`failureWebhook`), or nowhere (the
+  Automations page only) — and *Ping about the failure* (conversation, owner, a person, nobody;
+  default nobody, as before). A webhook receives a JSON `POST` (`event: "automation.failed"`,
+  automation id and name, conversation, owner, run id, error, time; `idempotency-key` = run id)
+  over the gateway's pinned public fetch (no private, loopback or metadata address, checked when
+  saved and again when sent). If it answers an error, times out (10 s) or cannot be reached, the
+  failure is posted as a new message in the conversation with a note naming only the webhook's
+  host; a DM that cannot be opened falls back the same way. The webhook URL is write-only: the
+  board, the admin schedule list and `list_schedules` show only its host, and saving without a
+  new URL keeps the saved one. Setting a failure webhook through `update_schedule` needs the owner
+  or an admin. The three-failures-in-a-row DM to the owner is unchanged (off when failures post
+  nowhere).
+- **Owner**: an organization admin can change who owns an automation (page dropdown, admin PUT
+  `owner`, `create_schedule` / `update_schedule` `owner`). The automation then runs as that
+  person, with their accounts. The new owner must be an approved user (or admin) of the same chat
+  system who may use the conversation; in a direct message only its owner; a host-access (sudo)
+  automation needs an admin owner; a thread loop's owner never changes. Members see the owner
+  read-only. An "owner" ping resolves to the current owner at post time.
+- **People are picked by name**: every person field is a dropdown of the approved users of the
+  automation's chat system (`people` on the board payload), never a typed user ID.
+- The form no longer repeats the on/off switch (the header switch remains) and uses the page's
+  full width.
+- Stored on the schedule's JSON record (no migration): `notify` gains `owner`; new
+  `failureDelivery`, `failureThread`, `failureWebhook`, `failurePing`, `failurePingUserId`. A row
+  without `failureDelivery` reads the old `failureNotify` (true → run thread, false → nowhere), and
+  `failureNotify` is kept in step for older readers.
+- Cross-platform: the pings render in each chat system's own mention form (Slack markup, Google
+  Chat inline mention, Teams mention entity; Teams cannot mention a whole channel and posts
+  without that ping, as before). Engine-independent: no harness takes part in where a notice goes.
+
 ## Protocol hardening from the 2026-12-05 security review (0.7.1, 2026-12-05)
 
 Nine places where the gateway accepted a request on less than it could have checked. Each now

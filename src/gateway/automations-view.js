@@ -9,11 +9,14 @@ import { roiOf, roiTotals, roiAssignments, getDefaultRoiRate, setRoiAssignment, 
 import { automationHealth, currentProblem, fixSteps, openProblem, runProblem, runThread } from "./automation-health.js";
 import { logEvent } from "../util/logger.js";
 import { buildSchedulePatch } from "../config/schedule-patch.js";
+import { failureDestination, webhookHost, peopleDirectory } from "./automation-notify.ts";
 import { costHistoryStart } from "../ee/cost-history.js";
 import { scheduleNextRun } from "../mcp/tools/schedules.js";
 import { parseCron } from "../util/cron.js";
 import { daemonTimeZone, isUtcZone, zonedStamp } from "../util/timezone.js";
 import { platformOfConversation } from "../platforms/ids.js";
+import { isPlatformId, DEFAULT_PLATFORM } from "../platforms/registry.js";
+import { isApiPrincipal } from "../config/api-principal.js";
 import { activityChannelName } from "../slack/home-threads.js";
 import { apiSourcesForChannel, apiSourceVisible, isApiSource, API_MAX_INFLIGHT } from "./api-run-history.js";
 
@@ -198,7 +201,7 @@ export function deleteAutomation(access, userId, entry, scheduleId) {
 // unless the caller is the admin console itself.
 export async function updateAutomation(access, userId, entry, scheduleId, body, { allowSudo = false } = {}) {
   const current = ownedSchedule(access, userId, entry, scheduleId);
-  const { patch, error } = await buildSchedulePatch(current, body, { allowSudo });
+  const { patch, error } = await buildSchedulePatch(current, body, { allowSudo, allowOwner: access.user?.isAdmin === true });
   if (error) throw Object.assign(new Error(error), { status: 400, userFacing: true });
   if (!Object.keys(patch).length) return current;
   const updated = updateSchedule(current.id, patch, current);
@@ -281,7 +284,7 @@ function scheduleFacts(s, { access, userId, users, now, entry }) {
   const may = canDelete(s, access, userId, entry);
   const kind = kindOf(s);
   return {
-    schedule: s, id: s.id, kind, trigger: "scheduled", once: isOneTime(s),
+    schedule: s, id: s.id, kind, trigger: "scheduled", once: isOneTime(s), platform: platformOfConversation(s.channelId),
     title: s.description || (s.kind === "reminder" ? "Reminder" : "Scheduled task"),
     instructions: String(s.prompt || "").slice(0, 20_000), successCriteria: String(s.successCriteria || "").slice(0, 2000),
     recurrence: recurrenceWords(s),
@@ -290,7 +293,11 @@ function scheduleFacts(s, { access, userId, users, now, entry }) {
     enabled: s.enabled !== false,
     delivery: s.delivery || "standard", deliveryWords: kind === "Reminder" ? "Channel post" : DELIVERY_WORDS[s.delivery || "standard"] || "New thread", posting: postingWords(s),
     resultPolicy: s.resultPolicy || "always", executionVisibility: s.executionVisibility || "visible",
-    notify: s.notify || "channel", notifyUserId: s.notifyUserId || "", failureNotify: s.failureNotify !== false,
+    notify: s.notify || "channel", notifyUserId: s.notifyUserId || "", failureNotify: failureDestination(s) !== "none",
+    // The failure settings. The webhook URL itself never leaves the gateway (it may carry a token):
+    // the page sees its host and replaces it by entering a new one.
+    failureDelivery: failureDestination(s), failureThread: s.failureThread || "", failureWebhookHost: webhookHost(s.failureWebhook),
+    failurePing: s.failurePing || "none", failurePingUserId: s.failurePingUserId || "",
     hasMatchPrefix: Boolean(s.matchPrefix), deliveryThread: s.deliveryThread || "", sudo: s.sudo === true,
     createdBy: s.createdBy || "", createdByName: users[s.createdBy]?.name || "", mine: Boolean(userId) && s.createdBy === userId,
     canEdit: may, canDelete: may, canRunNow: may && !s.loop, canAcknowledge: may, canEditRoi: may,
@@ -306,7 +313,7 @@ function apiFacts(src, { userId, users, entry, apiRoi }) {
     title: src.title, instructions: "", successCriteria: "", recurrence: apiRecurrence(src),
     timing: { cron: "", once: false, runAt: null, intervalDays: 0, loop: false }, nextRun: null, nextRunText: null,
     enabled: true, delivery: "", deliveryWords: "API caller", posting: "", resultPolicy: "always", executionVisibility: "visible",
-    notify: "none", notifyUserId: "", failureNotify: Boolean(src.createdBy), hasMatchPrefix: false, deliveryThread: "", sudo: false,
+    notify: "none", notifyUserId: "", failureNotify: Boolean(src.createdBy), failureDelivery: "none", failureThread: "", failureWebhookHost: "", failurePing: "none", failurePingUserId: "", hasMatchPrefix: false, deliveryThread: "", sudo: false,
     createdBy: src.createdBy, createdByName: users[src.createdBy]?.name || "", mine: Boolean(userId) && src.createdBy === userId,
     canEdit: false, canDelete: false, canRunNow: false, canAcknowledge: true, canEditRoi: true, revoked: src.revoked,
     roiInput: apiRoi.get(`${entry.channelId}\n${src.id}`) || { minutes: 0, rate: 0 },
@@ -387,7 +394,13 @@ export async function automationBoard(access, userId, { days = 7, now = new Date
   const costSinceMs = historyStart ? Math.max(monthSinceMs, historyStart.getTime()) : monthSinceMs;
   const counts = { broken: 0, degraded: 0, healthy: 0, paused: 0 };
   for (const a of automations) counts[a.health] += 1;
+  // The people the settings can name (owner, who to ping), for the chat systems on this board only.
+  const platforms = new Set(automations.map((a) => a.platform).filter(Boolean));
+  const directory = peopleDirectory(users, { isPlatform: isPlatformId, defaultPlatform: DEFAULT_PLATFORM, skip: isApiPrincipal });
+  const people = Object.fromEntries(Object.entries(directory).filter(([platform]) => platforms.has(platform))
+    .map(([platform, list]) => [platform, list.map(({ id, name, isAdmin }) => ({ id, name, isAdmin }))]));
   return {
+    people,
     viewer: { isAdmin: access.user?.isAdmin === true, adminConsole, userId: userId || "" },
     windowDays, generatedAt: now.toISOString(), botName,
     // The Slack workspace, so a row can open its conversation or its last run in the Slack app.
