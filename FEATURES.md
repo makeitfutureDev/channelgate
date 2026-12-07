@@ -4648,11 +4648,15 @@ review or `/loop` arming, as before.
   no typed `/license` and answered a typed `/effort` with the same pointer; both are served
   since the typed runtime grammar above.) Slack's `/status` and `/stop` are its registered slash
   commands (a channel-wide report and sweep); in a thread, `stop` and 🛑 stop the thread.
-- **Outside the registry:** Slack's `/fork`, `/menu`, `/delete`, `/resume`, `/mode`, `/update`,
-  `/sudo`, `/next`, `/clean` and the retired `/files` and `/engine` pointers
-  (`src/slack/message-pipeline.js`); the personal commands `/home`, `/pending`, `/dashboard`,
-  `/call` (`src/gateway/chat-home.ts`, every chat system); and each chat system's own
-  `/settings`, `/files`, `/secrets`, `/sendfile`, `/jobs` and `/fork`.
+- **Outside the registry:** Slack's `/fork`, `/menu`, `/delete`, `/resume`, `/update`, `/sudo`,
+  `/next`, `/clean`, `/followups` and the retired `/files` and `/engine` pointers
+  (`src/slack/turn/in-thread-commands.ts`, `src/slack/message-pipeline.js`); the personal commands
+  `/home`, `/pending`, `/dashboard`, `/call` (`src/gateway/chat-home.ts`, every chat system); and
+  each chat system's own `/settings`, `/files`, `/secrets`, `/sendfile`, `/jobs` and `/fork`.
+  (`/mode` has since moved into the registry with the other setting commands.) Which of Slack's
+  own commands Teams and Google Chat lack, and what to use there instead: the *Typed commands
+  only Slack has* sections of `docs/TEAMS-PARITY.md` and `docs/GOOGLE-CHAT-PARITY.md` (2026-12-07
+  recheck: only `/sudo` is Slack-only by design; the others are not built there yet).
   → TEST-PLAN: Typed commands declared once.
 
 ## Reply buttons for anyone with access, the harness named in an empty result, and who answered a form (0.7.1, 2026-12-05)

@@ -32,6 +32,22 @@ test("the docs never say Slack asks before queueing a busy-thread message", () =
   assert.match(row, /Added to queue/);
 });
 
+test("the parity pages record Added to queue on Teams and Google Chat, because both post the shared card", () => {
+  const card = read("src/platforms/queue-choice.ts");
+  assert.match(card, /export function queuedCard\([^)]*\{ acknowledge = true \}/, "Added to queue is on unless a caller leaves it out");
+  for (const file of ["src/platforms/msteams/queue-controls.js", "src/platforms/googlechat/queue-controls.js"]) {
+    assert.match(read(file), /queuedCard\(position, queueRef\(queuedEvent\)\)/, `${file} posts the card with Added to queue`);
+  }
+  for (const [name, text] of [["TEAMS-PARITY.md", teams], ["GOOGLE-CHAT-PARITY.md", gchat]]) {
+    const shared = text.split("## Shared with every chat system")[1].split("\n## ")[0];
+    const row = shared.split("\n").find((line) => line.startsWith("| Busy-thread message |"));
+    assert.ok(row, `${name} lists the busy-thread message among the shared behaviours`);
+    assert.match(row, /queued automatically[\s\S]*Added to queue[\s\S]*Steer Conversation[\s\S]*Cancel Request/, name);
+    const gaps = text.split("## Remaining gaps")[1].split("\n## ")[0];
+    assert.doesNotMatch(gaps, /Busy-thread|Added to queue/, `${name} no longer lists the busy-thread card as a gap`);
+  }
+});
+
 test("the reminder Acknowledge button follows the buttons capability, so Google Chat qualifies Pub/Sub", () => {
   const acks = read("src/gateway/reminder-acks.ts");
   const adapter = read("src/platforms/googlechat.js");
