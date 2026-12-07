@@ -170,7 +170,8 @@ test("the legacy admin shell shows the Automations badge: the count, 99+, hidden
   assert.equal(asked[0]["x-cg-request"], "1", "the admin marker");
 
   await page.reload();
-  await page.waitForFunction(() => globalThis.document.querySelector("[data-automation-attention]")?.textContent === "0");
+  // Empty at zero, not "0": a hidden 0 would still be part of the menu item's text.
+  await page.waitForFunction(() => { const node = globalThis.document.querySelector("[data-automation-attention]") as HTMLElement | null; return node?.hidden === true && node.textContent === ""; });
   assert.equal(await badge.isVisible(), false, "hidden at zero");
 
   await page.reload();
