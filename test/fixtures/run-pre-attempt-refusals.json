@@ -25,7 +25,7 @@
     "thrown": {
       "code": "<undefined>",
       "details": "<undefined>",
-      "message": "runMessage requires a valid origin (got \"\"); one of: slack_foreground, googlechat_foreground, msteams_foreground, msteams_meeting_transcript, api_foreground, voice_call, dm_request, ssh_session, schedule, background_agent, agent_message, continuation, recovery, diagnosis, memory_review",
+      "message": "runMessage requires a valid origin (got \"\"); one of: slack_foreground, googlechat_foreground, msteams_foreground, msteams_meeting_transcript, api_foreground, voice_call, dm_request, ssh_session, schedule, background_agent, agent_message, continuation, approved_continuation, recovery, diagnosis, memory_review",
       "name": "Error"
     },
     "events": [],
@@ -36,7 +36,7 @@
     "thrown": {
       "code": "<undefined>",
       "details": "<undefined>",
-      "message": "runMessage requires a valid origin (got \"not_an_origin\"); one of: slack_foreground, googlechat_foreground, msteams_foreground, msteams_meeting_transcript, api_foreground, voice_call, dm_request, ssh_session, schedule, background_agent, agent_message, continuation, recovery, diagnosis, memory_review",
+      "message": "runMessage requires a valid origin (got \"not_an_origin\"); one of: slack_foreground, googlechat_foreground, msteams_foreground, msteams_meeting_transcript, api_foreground, voice_call, dm_request, ssh_session, schedule, background_agent, agent_message, continuation, approved_continuation, recovery, diagnosis, memory_review",
       "name": "Error"
     },
     "events": [],
