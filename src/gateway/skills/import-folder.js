@@ -104,12 +104,23 @@ export async function readSkillDirectory(dir, { dereference = true, plugin = fal
 
 // Import one skill directory as a revision. Returns the catalog result plus the slug used.
 export async function importSkillDirectory(dir, { slug = "", ownerKind = "folder", sourceId = null, sourcePath = dir, sourceRef = "", status = "active", createdBy = "", dereference = true } = {}) {
-  const plugin = await hasPluginManifest(dir);
-  if (plugin && (await lstat(dir)).isSymbolicLink()) throw new Error("plugin source cannot be a symlink");
-  const raw = await readSkillDirectory(dir, { dereference, plugin });
-  const files = plugin ? buildPluginSkill(raw) : raw;
+  const files = await readSkillBundle(dir, { dereference });
   return putSkillRevision({ slug, files, ownerKind, sourceId, sourcePath, sourceRef, status, createdBy });
 }
+
+// The bytes importSkillDirectory stores, read without touching the catalog.
+async function readSkillBundle(dir, { dereference = true, plugin = null } = {}) {
+  if (plugin == null) plugin = await hasPluginManifest(dir);
+  if (plugin && (await lstat(dir)).isSymbolicLink()) throw new Error("plugin source cannot be a symlink");
+  const raw = await readSkillDirectory(dir, { dereference, plugin });
+  return plugin ? buildPluginSkill(raw) : raw;
+}
+
+// How many skill folders a tree import reads at once. Reading is a chain of small awaited
+// filesystem calls per file, so one folder after another left the boot mostly waiting on them
+// (about 6 ms a skill, seconds for a catalog of several hundred). The catalog writes stay one at a
+// time and in name order, exactly as before: only the reads overlap.
+const TREE_READ_CONCURRENCY = 16;
 
 // Import every immediate child of `root` that holds a SKILL.md. The child's name is the slug.
 export async function importSkillTree(root, { ownerKind = "folder", sourceId = null, sourceRef = "", status = "active", createdBy = "", dereference = true, requireRoot = false } = {}) {
@@ -126,25 +137,40 @@ export async function importSkillTree(root, { ownerKind = "folder", sourceId = n
   }
   const rootPlugin = await hasPluginManifest(root);
   if (rootPlugin) entries = [{ name: path.basename(root), pluginRoot: true }];
-  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-    if (SKIP_NAMES.has(entry.name) || entry.name.startsWith(".")) continue;
+  // Read a window of folders concurrently, then store that window's skills in name order.
+  const read = async (entry) => {
     const dir = entry.pluginRoot ? root : path.join(root, entry.name);
-    if (!(await isDirLike(dir, { dereference }))) continue;
+    if (!(await isDirLike(dir, { dereference }))) return null;
     const plugin = await hasPluginManifest(dir);
-    if (!(await hasManifest(dir)) && !plugin) continue;
-    if (!plugin && !isValidSlug(entry.name)) {
-      result.errors.push({ slug: entry.name, error: "folder name is not a valid skill slug" });
-      continue;
-    }
+    if (!(await hasManifest(dir)) && !plugin) return null;
+    if (!plugin && !isValidSlug(entry.name)) return { entry, invalid: true };
     try {
-      const r = await importSkillDirectory(dir, { slug: plugin ? "" : entry.name, ownerKind, sourceId, sourcePath: dir, sourceRef, status, createdBy, dereference });
-      if (r.conflict) result.conflicts.push({ slug: entry.name, reason: r.reason });
-      else {
-        result.presentSlugs.push(r.skill.slug);
-        (r.changed ? result.imported : result.unchanged).push({ slug: r.skill.slug, created: r.created, revisionNo: r.revision?.revisionNo });
+      return { entry, dir, plugin, files: await readSkillBundle(dir, { dereference, plugin }) };
+    } catch (error) {
+      return { entry, error };
+    }
+  };
+  const candidates = entries.sort((a, b) => a.name.localeCompare(b.name)).filter((entry) => !SKIP_NAMES.has(entry.name) && !entry.name.startsWith("."));
+  for (let start = 0; start < candidates.length; start += TREE_READ_CONCURRENCY) {
+    const window = await Promise.all(candidates.slice(start, start + TREE_READ_CONCURRENCY).map(read));
+    for (const item of window) {
+      if (!item) continue;
+      const { entry } = item;
+      if (item.invalid) {
+        result.errors.push({ slug: entry.name, error: "folder name is not a valid skill slug" });
+        continue;
       }
-    } catch (err) {
-      result.errors.push({ slug: entry.name, error: err?.message || String(err) });
+      try {
+        if (item.error) throw item.error;
+        const r = putSkillRevision({ slug: item.plugin ? "" : entry.name, files: item.files, ownerKind, sourceId, sourcePath: item.dir, sourceRef, status, createdBy });
+        if (r.conflict) result.conflicts.push({ slug: entry.name, reason: r.reason });
+        else {
+          result.presentSlugs.push(r.skill.slug);
+          (r.changed ? result.imported : result.unchanged).push({ slug: r.skill.slug, created: r.created, revisionNo: r.revision?.revisionNo });
+        }
+      } catch (err) {
+        result.errors.push({ slug: entry.name, error: err?.message || String(err) });
+      }
     }
   }
   return result;

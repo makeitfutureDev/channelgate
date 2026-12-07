@@ -943,9 +943,21 @@ export function createContainerLifecycle({
         + `(${dead.join(", ")}) — removed; each is recreated on its channel's next message`);
     }
     const running = containers.filter((entry) => entry.status === "running" && !dead.includes(entry.name) && (!(entry.pid > 1) || pidAlive(entry.pid)));
+    // The sweeps run side by side, at most BOOT_SWEEP_CONCURRENCY at a time (rootless podman
+    // serializes on its own locks, so an unbounded fan-out only queues there): one container that
+    // is slow to sweep, fails or times out no longer delays every container after it. The results
+    // are read back in the listing's order, so `swept` and the registrations below keep it.
+    const sweepStarted = performance.now();
+    const results = await mapBounded(running, BOOT_SWEEP_CONCURRENCY, async (entry) => {
+      try {
+        return await cli.runWith(caps, ["exec", entry.name, "cg-sweep", ...sweepKinds], { timeoutMs: 60_000 });
+      } catch (error) {
+        return { code: -1, stdout: "", stderr: String(error?.message || error) };
+      }
+    });
     const swept = [];
-    for (const entry of running) {
-      const result = await cli.runWith(caps, ["exec", entry.name, "cg-sweep", ...sweepKinds], { timeoutMs: 60_000 });
+    for (const [index, entry] of running.entries()) {
+      const result = results[index];
       if (result.code === 0) swept.push({ name: entry.name, ids: String(result.stdout || "").trim().split("\n").filter(Boolean) });
       else log(`[container] boot sweep of ${entry.name} failed: ${String(result.stderr || "").trim()}`);
       // External editor leases survive a daemon restart. Reconstruct the narrow target facts the
@@ -959,7 +971,7 @@ export function createContainerLifecycle({
       reaper.markRunning(entry.name, leaseTarget, { lastActivity: now() });
       if (leaseTarget) sweepRunCredentials(leaseTarget);
     }
-    if (running.length) log(`[container] boot reconcile: ${running.length} running container(s) swept and registered idle`);
+    if (running.length) log(`[container] boot reconcile: ${running.length} running container(s) swept and registered idle in ${((performance.now() - sweepStarted) / 1000).toFixed(1)}s`);
     return { ok: true, reason: "", running: running.map((entry) => entry.name), swept, dead, containers };
   }
 
@@ -967,6 +979,23 @@ export function createContainerLifecycle({
     ensureUp, destroy, stopContainer, removeContainer, listOurContainers, bootReconcile, processLimitStatus,
     inspect: inspectByRef, settleTarget, prepareHostSide,
   };
+}
+
+// How many running containers the boot reconcile sweeps at once.
+export const BOOT_SWEEP_CONCURRENCY = 8;
+
+// Run `task` over `items` with at most `limit` in flight; the results keep the items' order.
+async function mapBounded(items, limit, task) {
+  const results = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await task(items[index], index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
 }
 
 // A slow create/start must SAY it is slow — silence that looks like death is the bug the gateway's

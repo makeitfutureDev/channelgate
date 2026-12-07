@@ -1,5 +1,39 @@
 # ChannelGate — Features
 
+## The gateway starts faster and says where its start went (0.7.3, 2026-12-07)
+
+A restart with several busy channels took about 55 s from process start to Slack connected; most
+of it was the boot sweep of running containers, done one container after another, each waiting a
+fixed 5 s, and the skills catalog reading one skill folder after another.
+
+- **Boot sweep in parallel** (`bootReconcile`, `src/runtimes/container/lifecycle.js`): the
+  running containers are swept concurrently, at most `BOOT_SWEEP_CONCURRENCY` (8) at a time. A
+  slow, failing, throwing or timed-out sweep of one container delays and fails none of the others
+  (a thrown error is logged like a failed exit). The result keeps the listing's order, and every
+  running container is still registered with the reaper and its stale run credentials swept,
+  failed sweeps included. The reconcile log line says how long the sweep took.
+- **The sweep stops waiting once the runs are gone** (`containers/bin/cg-sweep`): after TERM it
+  probes every 0.2 s through `cg-signal <run> ALIVE` (the same process set a signal reaches;
+  zombies do not count) and KILLs and removes the pidfiles as soon as no swept run has a live
+  process. While anything is alive it waits the full 5 s grace as before (ended by 25 steps or
+  6 whole clock seconds, whichever comes first). KILL and the pidfile removal stay strictly after
+  the check, so restart recovery never replays a turn whose old process still runs. Each TERM pass
+  records what it reached (`CG_SIGNAL_MEMO`, pid + kernel start time), so the probe and the KILL
+  still see a process that left the run's session and group and ignored TERM after its leader
+  died — the old sweep's KILL missed it. Background jobs (`bg-*`) are still never swept at boot.
+  A container created from an older image keeps its old sweep until it is recreated.
+- **Skills catalog** (`importSkillTree`, `src/gateway/skills/import-folder.js`): up to 16 skill
+  folders are read at once; the catalog writes stay one at a time in name order, so ownership
+  conflicts and results are unchanged. Measured with 600 unchanged host-folder skills: about
+  3.8 s → 0.9 s.
+- **One boot timing line** (`src/gateway/boot-timing.ts`, `src/server.js`) once the chat systems
+  are connected: `[boot] ready in 9.4s (modules 2.1s, migrate 0.0s, database 0.3s, skills 1.2s,
+  setup 0.1s, engines 1.0s, containers 2.0s, control 0.2s, http 0.1s, chat 1.3s)`. The boot order
+  is unchanged.
+
+Engine-independent: startup does not depend on the harness. → TEST-PLAN: The gateway starts
+faster and says where its start went.
+
 ## Automation button on automation posts and the Automations badge (0.7.3, 2026-12-07)
 
 - **⏰ Automation** leads the controls of an automation's posts on Slack, Microsoft Teams and Google

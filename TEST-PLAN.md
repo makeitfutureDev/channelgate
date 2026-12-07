@@ -11,6 +11,37 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The gateway starts faster and says where its start went (0.7.3, 2026-12-07)
+
+Regression: `test/container-boot-reconcile.test.ts` (the fake container CLI: six 300 ms sweeps
+finish in about one sweep's time, never more than `BOOT_SWEEP_CONCURRENCY` in flight, a failing,
+a throwing and a slow sweep block and fail none of the others, results and reaper registrations in
+the listing's order, every container's stale run credentials swept; the boot timing line) and
+`test/cg-sweep.test.ts` (the real `cg-exec`/`cg-signal`/`cg-sweep` against /proc: runs that die
+on TERM end the sweep well inside the grace and a `bg-` job and its pidfile survive; a process
+ignoring TERM and an escapee that left the run's session get the full 5 s and are killed;
+`cg-signal ALIVE` signals nothing). Engine-independent: startup does not depend on the harness, so
+no Claude or Codex turn can change these results.
+
+```sh
+node scripts/run-tests.mjs test/container-boot-reconcile.test.ts test/cg-sweep.test.ts test/container-lifecycle.test.js test/container-image.test.js test/skills-platform.test.js
+```
+
+- [x] The tests above (2026-12-07).
+- [x] Skills catalog, scratch runtime root with 600 host-folder skills of five files each,
+  steady-state boot (2026-12-07): `importHostSkillFolders` about 3.8-4.0 s before, 0.9-1.0 s
+  after; the full `bootSkillsPlatform` step 3.8-4.8 s before, 0.8-0.9 s after.
+- [ ] Live (not yet executed), on the testing gateway with at least four channels whose containers
+  are running and two of them mid-turn: restart the service (`systemctl --user restart
+  channelgate.service` as its user). Pass: the journal shows `[container] boot reconcile: N
+  running container(s) swept and registered idle in <s>` well under N × 5 s, then one `[boot]
+  ready in …` line with every phase; the two interrupted turns are replayed once each and no
+  answer arrives from the old processes. In one channel first start a background job (`sleep
+  600`) and confirm it still runs after the restart.
+- [ ] Live (not yet executed), same gateway: in one channel run a command that ignores TERM
+  (`trap '' TERM; sleep 600`) as a turn and restart mid-turn. Pass: that container's sweep takes
+  at least 5 s and the process is gone afterwards (`podman exec <container> ps -ef`).
+
 ## Automation button on automation posts and the Automations badge (0.7.3, 2026-12-07)
 
 The ⏰ Automation button leads the controls of an automation's result, failure notice and

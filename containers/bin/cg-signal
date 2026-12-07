@@ -16,6 +16,15 @@
 # is a separate leader with a session of its own, and a process group never spans sessions.
 #
 # Exit status is unchanged: 0 when at least one signal was delivered, 1 when nothing was.
+#
+# `cg-signal <runId> ALIVE` is a PROBE, not a signal: it walks the same set and exits 0 while any
+# process a signal would reach is still alive (zombies do not count), 1 once none is. cg-sweep
+# polls it after TERM so it can stop waiting as soon as the run is really gone.
+#
+# CG_SIGNAL_MEMO=<file> remembers what a signal reached (pid + kernel start time) and adds those
+# processes back on the next call. After TERM kills the leader, an escapee that ignored TERM has
+# re-parented and is no longer in the leader's tree; without the memo the probe would miss it and
+# so would the KILL that follows. The start time keeps a recycled pid out of the set.
 id="$1"
 sig="${2:-TERM}"
 sig="${sig#SIG}"
@@ -24,8 +33,9 @@ dir="${CG_RUN_DIR:-/run/cg}"
 pid=$(cat "$dir/$id.pid" 2>/dev/null) || exit 1
 [ -n "$pid" ] || exit 1
 
-# pid:ppid:pgrp:session for every live process. `comm` is unquoted and may hold spaces and
-# parentheses, so the fields are read from after the LAST ")" — state, ppid, pgrp, session.
+# pid:ppid:pgrp:session:starttime:state for every live process. `comm` is unquoted and may hold
+# spaces and parentheses, so the fields are read from after the LAST ")" — state, ppid, pgrp,
+# session, … starttime (the 20th).
 # The redirection is what fails for a process that exits mid-walk, so its error is suppressed
 # BEFORE it is opened; `2>/dev/null` after the input redirection would print on stderr.
 table=$(
@@ -34,8 +44,8 @@ table=$(
     read -r line 2>/dev/null < "$entry/stat" || continue
     rest=${line##*") "}
     set -- $rest
-    [ $# -ge 4 ] || continue
-    printf '%s:%s:%s:%s\n' "$p" "$2" "$3" "$4"
+    [ $# -ge 20 ] || continue
+    printf '%s:%s:%s:%s:%s:%s\n' "$p" "$2" "$3" "$4" "${20}" "$1"
   done
 )
 
@@ -43,10 +53,22 @@ table=$(
 # which is the tree's depth (the cap only bounds a /proc that changes under us).
 marked=" $pid "
 for row in $table; do
-  [ "${row##*:}" = "$pid" ] || continue
+  session=${row#*:*:*:}; session=${session%%:*}
+  [ "$session" = "$pid" ] || continue
   p=${row%%:*}
   case "$marked" in *" $p "*) ;; *) marked="$marked$p " ;; esac
 done
+memo="${CG_SIGNAL_MEMO:-}"
+if [ -n "$memo" ] && [ -r "$memo" ]; then
+  while IFS= read -r seen; do
+    for row in $table; do
+      p=${row%%:*}
+      start=${row%:*}; start=${start##*:}
+      [ "$seen" = "$p:$start" ] || continue
+      case "$marked" in *" $p "*) ;; *) marked="$marked$p " ;; esac
+    done
+  done < "$memo"
+fi
 depth=0
 while [ "$depth" -lt 64 ]; do
   depth=$((depth + 1))
@@ -70,6 +92,33 @@ for row in $table; do
   [ "$g" -gt 1 ] || continue
   case " $groups " in *" $g "*) ;; *) groups="$groups $g" ;; esac
 done
+
+if [ "$sig" = ALIVE ]; then
+  # /proc unreadable: the leader alone, as below.
+  if [ -z "$table" ]; then
+    kill -s 0 "$pid" 2>/dev/null && exit 0
+    exit 1
+  fi
+  for row in $table; do
+    p=${row%%:*}
+    [ "$p" = "$$" ] && continue
+    [ "${row##*:}" = Z ] && continue
+    g=${row#*:}; g=${g#*:}; g=${g%%:*}
+    case "$marked" in *" $p "*) exit 0 ;; esac
+    [ "$g" = "$pid" ] && exit 0
+    case " $groups " in *" $g "*) exit 0 ;; esac
+  done
+  exit 1
+fi
+
+if [ -n "$memo" ]; then
+  for row in $table; do
+    p=${row%%:*}
+    case "$marked" in *" $p "*) ;; *) continue ;; esac
+    start=${row%:*}; start=${start##*:}
+    printf '%s:%s\n' "$p" "$start"
+  done > "$memo" 2>/dev/null || true
+fi
 
 delivered=0
 kill -s "$sig" -- "-$pid" 2>/dev/null && delivered=1
