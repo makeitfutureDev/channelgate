@@ -91,7 +91,7 @@ test("GET /resume answers a signed-in admin with the policy header that matches 
   assert.ok(nonce, `a nonce policy is sent (got ${JSON.stringify(csp)})`);
   assert.match(csp, /default-src 'none'/);
   assert.match(csp, /frame-ancestors 'none'/);
-  assert.equal(page.headers.get("cache-control"), "no-store");
+  assert.equal(page.headers.get("cache-control"), "no-store, no-transform");
   const html = await page.text();
   assert.ok(html.includes(`<script nonce="${nonce}">`), "the page's script bears the header's nonce");
   assert.ok(html.includes(`<style nonce="${nonce}">`));

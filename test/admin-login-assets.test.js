@@ -26,7 +26,7 @@ test("logged-out sign-in serves its real assets while the dashboard stays gated"
   const page = await fetch(`${base}/login.html`);
   assert.equal(page.status, 200);
   const html = await page.text();
-  assert.equal(page.headers.get("cache-control"), "no-store");
+  assert.equal(page.headers.get("cache-control"), "no-store, no-transform");
   assert.doesNotMatch(html, /\{\{ASSET_V\}\}/);
   const stampedScripts = [...html.matchAll(/src="\/(?:login|passkeys)\.js\?v=([a-f0-9]{12})"/g)];
   assert.equal(stampedScripts.length, 2, "both classic login scripts must bypass stale edge cache entries");
