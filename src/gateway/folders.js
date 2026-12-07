@@ -570,7 +570,7 @@ async function ensureInstructionFiles(cwd, slug, meta, renamedFrom = /** @type {
   if (!getAgentsFile()) return;
   const agents = path.join(cwd, "AGENTS.md");
   const claude = path.join(cwd, "CLAUDE.md");
-  const isDefault = cwd === workspaceFolder(meta.workspaceLink?.slug || slug, meta.workspaceLink?.platform || meta?.platform); // gateway-owned default workspace
+  const isDefault = isDefaultWorkDir(cwd, slug, meta); // gateway-owned default workspace
 
   // Migrate the old layout (AGENTS.md real + CLAUDE.md → AGENTS.md) to the new one (CLAUDE.md the
   // real file, AGENTS.md → CLAUDE.md). Only for gateway-owned default folders; a custom project
@@ -667,11 +667,31 @@ export async function channelInstructionsSnapshot(slug, meta) {
     if (target === LEGACY_MIRROR_TARGET && (await pathKind(agents)) === "file") file = agents;
   }
   const cur = (await readNoFollow(file)) ?? "";
-  // A gateway-assembled project file refreshes its copied guide whenever AGENTS.md changes (every
-  // landed commit); only the channel's own section is what a pending approval reviewed.
+  // A pending approval reviewed the channel's OWN section, so that is what its fingerprint binds.
+  // The gateway rewrites the rest on its own: a gateway-assembled project file refreshes its copied
+  // guide whenever AGENTS.md changes (every landed commit), and a default folder's managed block
+  // follows the mode/Auto/Lean/network switches, the admin's global instructions and every update
+  // that rewords a hard rule. Binding the whole file let any of those refuse every pending durable
+  // card in the channel. A custom folder's file is the project's own, markers or not: whole file.
   const project = splitProjectBlock(cur);
-  const fingerprint = createHash("sha256").update(JSON.stringify([file, project.found ? project.rest.trim() : cur])).digest("hex");
-  return { cwd, file, cur, fingerprint };
+  const managed = isDefaultWorkDir(cwd, slug, meta) ? splitGatewayBlock(cur) : { found: false, rest: "" };
+  const owned = project.found ? project.rest.trim() : managed.found ? managed.rest.trim() : cur;
+  const fingerprint = instructionsFingerprint(file, owned);
+  // What cards saved before 0.7.3 hold for a default folder. It still proves an UNCHANGED file,
+  // so such a card applies until anything in the file moves; it cannot tell the managed block from
+  // the channel's section, so after a block refresh it fails closed and a fresh request is needed.
+  const legacyFingerprint = managed.found ? instructionsFingerprint(file, cur) : fingerprint;
+  return { cwd, file, cur, fingerprint, legacyFingerprint };
+}
+
+function instructionsFingerprint(file, content) {
+  return createHash("sha256").update(JSON.stringify([file, content])).digest("hex");
+}
+
+// Is `cwd` the conversation's gateway-owned default workspace (the folder whose CLAUDE.md carries
+// the managed block)?
+function isDefaultWorkDir(cwd, slug, meta) {
+  return cwd === workspaceFolder(meta?.workspaceLink?.slug || slug, meta?.workspaceLink?.platform || meta?.platform);
 }
 
 export async function assertChannelNotArchived(slug, meta) {
@@ -695,11 +715,11 @@ export async function updateChannelInstructions(slug, meta, options) {
 }
 
 async function writeChannelInstructions(slug, meta, { text, replace = false, expectedFingerprint = "" }) {
-  const { cwd, file, cur, fingerprint } = await channelInstructionsSnapshot(slug, meta);
-  if (expectedFingerprint && fingerprint !== expectedFingerprint) {
+  const { cwd, file, cur, fingerprint, legacyFingerprint } = await channelInstructionsSnapshot(slug, meta);
+  if (expectedFingerprint && expectedFingerprint !== fingerprint && expectedFingerprint !== legacyFingerprint) {
     throw new Error("The channel instructions changed while approval was pending. Submit a fresh request to review the current version.");
   }
-  const isDefault = cwd === workspaceFolder(meta.workspaceLink?.slug || slug, meta.workspaceLink?.platform || meta?.platform);
+  const isDefault = isDefaultWorkDir(cwd, slug, meta);
   const addition = text.replace(/\s+$/, "");
   let next;
   if (isDefault) {

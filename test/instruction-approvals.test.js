@@ -258,3 +258,99 @@ test("the approved canonical AGENTS sibling is preserved and a changed link targ
   assert.equal((await decide(f, pending)).ok, false);
   assert.equal(await readFile(f.file, "utf8"), "Different target.\n");
 });
+
+// A default work folder's CLAUDE.md is [gateway-managed block] + [the channel's own section]. The
+// gateway regenerates the block on its own (a mode/Auto/Lean/network switch, an update that
+// rewords a hard rule, the admin's global instructions), so a durable card must be bound to the
+// section a person reviewed — the channel's own — and not to the gateway's block (QA campaign
+// qa073, SLACK-APPROVAL-CARD-04: a card posted before the 0.7.3 restart was refused after it).
+async function defaultFolderFixture() {
+  const f = await fixture();
+  const { ensureChannelFolder } = await import("../src/gateway/folders.js");
+  const { workspaceFolder } = await import("../src/config/paths.js");
+  const meta = { ...(await getChannelMeta(f.slug)), name: f.slug };
+  delete meta.workDir;
+  await saveChannelMeta(f.slug, meta);
+  const workDir = workspaceFolder(f.slug, undefined);
+  await ensureChannelFolder(f.slug, meta);
+  const file = path.join(workDir, "CLAUDE.md");
+  const { splitGatewayBlock } = await import("../src/gateway/folders.js");
+  assert.equal(splitGatewayBlock(await readFile(file, "utf8")).found, true, "the default folder carries the managed block");
+  return { ...f, workDir, file, meta, ensureChannelFolder, splitGatewayBlock };
+}
+
+async function switchToWorker(f) {
+  const before = await readFile(f.file, "utf8");
+  const meta = { ...(await getChannelMeta(f.slug)), allowBash: true };
+  await saveChannelMeta(f.slug, meta);
+  await f.ensureChannelFolder(f.slug, meta);
+  const after = await readFile(f.file, "utf8");
+  assert.notEqual(after, before, "the mode switch rewrote the managed block");
+  assert.equal(f.splitGatewayBlock(after).rest.trim(), f.splitGatewayBlock(before).rest.trim(), "the channel's own section is unchanged");
+  assert.match(after, /Mode: \*\*worker\*\*/);
+  return after;
+}
+
+test("a pending card on a default folder still applies after the gateway rewrites the managed block", async () => {
+  const f = await defaultFolderFixture();
+  const id = await ask(f, { text: "- Survives a mode switch." });
+  const regenerated = await switchToWorker(f);
+  const result = await decide(f, id);
+  assert.equal(result.ok, true, result.error);
+  assert.equal(getApprovalRequest(id).status, "consumed");
+  const content = await readFile(f.file, "utf8");
+  assert.match(content, /\n\n- Survives a mode switch\.\n$/, "the rule is appended to the channel's own section");
+  const block = regenerated.slice(0, regenerated.indexOf("<!-- GATEWAY-INSTRUCTIONS:END -->"));
+  assert.ok(content.startsWith(block), "the current (regenerated) managed block is kept verbatim");
+  assert.match(content, /Mode: \*\*worker\*\*/);
+});
+
+test("a pending card on a default folder still refuses when the channel's own section changed", async () => {
+  for (const alsoSwitch of [false, true]) {
+    const f = await defaultFolderFixture();
+    const id = await ask(f);
+    const cur = await readFile(f.file, "utf8");
+    await writeFile(f.file, `${cur.replace(/\s+$/, "")}\n\n- Someone else's newer rule.\n`);
+    if (alsoSwitch) await switchToWorker(f);
+    const result = await decide(f, id);
+    assert.equal(result.ok, false, `alsoSwitch=${alsoSwitch}`);
+    assert.match(result.error, /instructions changed while approval was pending/);
+    assert.equal(getApprovalRequest(id).status, "failed");
+    assert.doesNotMatch(await readFile(f.file, "utf8"), /Preserve this exact/);
+  }
+});
+
+// Cards saved before this fix carry the whole-file fingerprint. An unchanged file proves the
+// reviewed section is unchanged, so those still apply; once anything in the file moved, the old
+// fingerprint cannot tell the gateway's block from the channel's section, so it fails closed.
+test("a card saved with the legacy whole-file fingerprint applies only while the whole file is unchanged", async () => {
+  const { createHash } = await import("node:crypto");
+  const { updateChannelInstructions, channelInstructionsSnapshot } = await import("../src/gateway/folders.js");
+  for (const drift of ["none", "block", "own"]) {
+    const f = await defaultFolderFixture();
+    const legacy = createHash("sha256").update(JSON.stringify([f.file, await readFile(f.file, "utf8")])).digest("hex");
+    assert.notEqual((await channelInstructionsSnapshot(f.slug, f.meta)).fingerprint, legacy, "new cards carry the own-section fingerprint");
+    if (drift === "block") await switchToWorker(f);
+    if (drift === "own") await writeFile(f.file, `${(await readFile(f.file, "utf8")).replace(/\s+$/, "")}\n\n- Newer rule.\n`);
+    const meta = await getChannelMeta(f.slug);
+    const apply = updateChannelInstructions(f.slug, meta, { text: `- Legacy card ${drift}.`, expectedFingerprint: legacy });
+    if (drift === "none") await apply;
+    else await assert.rejects(apply, /instructions changed while approval was pending/, drift);
+    assert.equal(/Legacy card/.test(await readFile(f.file, "utf8")), drift === "none", drift);
+  }
+});
+
+test("project-block and custom-folder fingerprints keep their existing shape", async () => {
+  const { createHash } = await import("node:crypto");
+  const { channelInstructionsSnapshot, projectInstructionsBlock } = await import("../src/gateway/folders.js");
+  const hash = (file, value) => createHash("sha256").update(JSON.stringify([file, value])).digest("hex");
+  const f = await fixture();
+  const meta = await getChannelMeta(f.slug);
+  assert.equal((await channelInstructionsSnapshot(f.slug, meta)).fingerprint, hash(f.file, "Existing instructions.\n"), "custom folder: the whole file");
+  // A custom folder that happens to contain the gateway markers is the project's own file: whole file.
+  const marked = "<!-- GATEWAY-INSTRUCTIONS:START -->\nx\n<!-- GATEWAY-INSTRUCTIONS:END -->\n\nOwn.\n";
+  await writeFile(f.file, marked);
+  assert.equal((await channelInstructionsSnapshot(f.slug, meta)).fingerprint, hash(f.file, marked));
+  await writeFile(f.file, `${projectInstructionsBlock("# Guide")}\n\n- Channel rule.\n`);
+  assert.equal((await channelInstructionsSnapshot(f.slug, meta)).fingerprint, hash(f.file, "- Channel rule."), "project file: the channel's own section");
+});
