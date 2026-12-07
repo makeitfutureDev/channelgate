@@ -51,6 +51,7 @@
 // never appear in the parent's stream (P8), so they are always decided once.
 import { lstatSync, readlinkSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { maskPermissionInput } from "./permission-input-mask.ts";
 import type { ToolPosture } from "./tool-posture.ts";
 
 export type AgyDecision = "auto_approve" | "deny";
@@ -99,6 +100,7 @@ const ALWAYS_DENIED: Readonly<Record<string, string>> = Object.freeze({
 const KNOWN_TOOLS = new Set([...SHELL_TOOLS, ...WRITE_TOOLS, ...ALWAYS_APPROVED, ...SUBAGENT_TOOLS, ...URL_TOOLS, ...Object.keys(ALWAYS_DENIED), "search_web", "call_mcp_tool"]);
 
 export const HOME_GUARD_REASON = "this channel mounts the operator home; only an admin author may change files or run commands";
+export const PRIVATE_RUN_FILE_REASON = "this file holds the gateway's own credentials for this run; a run never reads it";
 export const MANAGED_PATH_REASON = "this file decides which tools and servers Antigravity starts; a run never changes it";
 export const NETWORK_OFF_REASON = "network is off in this channel";
 export const LEAN_REASON = "Lean mode has no approval cards; this needs a channel without Lean";
@@ -141,6 +143,22 @@ function managedByName(absolute: string): boolean {
   return false;
 }
 
+// The one file of the private run folder a run is meant to read: the channel rules that did not
+// fit agy's rules file, which those rules tell the model to read (gateway/agy-run-home.ts
+// AGY_RULES_OVERFLOW_FILE; test/agy-tool-policy.test.ts keeps the two names equal).
+export const RULES_OVERFLOW_NAME = "rules-overflow.md";
+
+/** Whether a read of `target` reaches the gateway's private run folder (the hook capability's folder). */
+export function isPrivateRunFile(target: string, paths: AgyPolicyPaths): boolean {
+  if (!paths.hookCapFile) return false;
+  const folders = [path.dirname(paths.hookCapFile), realish(path.dirname(paths.hookCapFile))];
+  const lexical = path.resolve(paths.cwd || "/", target);
+  const real = realish(lexical);
+  const overflow = folders.map((folder) => path.join(folder, RULES_OVERFLOW_NAME));
+  return [lexical, real].some((candidate) => folders.some((folder) => inside(candidate, folder)))
+    && !(overflow.includes(lexical) && overflow.includes(real));
+}
+
 /** Whether a write to `target` (relative to the workspace) would change what agy starts. */
 export function isManagedPath(target: string, paths: AgyPolicyPaths): boolean {
   const lexical = path.resolve(paths.cwd || "/", target);
@@ -162,19 +180,6 @@ function mentionsManagedPath(text: string, paths: AgyPolicyPaths): boolean {
   if (text.includes(".gemini")) return true;
   if (text.includes(".claude/settings.json")) return true;
   return /(?:^|[\s/'"=])[._]agents?\/+(?:hooks|mcp_config)\.json/.test(text);
-}
-
-const SECRET_KEY_RE = /token|secret|password|api[-_]?key|credential/i;
-function maskSecrets(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map((item) => maskSecrets(item));
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      out[key] = SECRET_KEY_RE.test(key) && typeof item === "string" && item ? "(redacted)" : maskSecrets(item);
-    }
-    return out;
-  }
-  return value;
 }
 
 // The lockdown's refs, matched structurally: `mcp__<server>` admits the whole server,
@@ -203,7 +208,9 @@ function describe(tool: string, args: Record<string, unknown>): { rememberKey: s
     case "call_mcp_tool": {
       const server = str(args.ServerName), name = str(args.ToolName);
       const input = args.Arguments && typeof args.Arguments === "object" ? args.Arguments : {};
-      return { rememberKey: `mcp__${server}__${name}`, cardInput: maskSecrets(input) as Record<string, unknown> };
+      const rememberKey = `mcp__${server}__${name}`;
+      // Masked by the same rule as Claude's permission_prompt, under the same tool name.
+      return { rememberKey, cardInput: maskPermissionInput(input, rememberKey) as Record<string, unknown> };
     }
     default: return { rememberKey: tool, cardInput: {} };
   }
@@ -223,8 +230,10 @@ export function agyToolDecision({ posture, network, tool, args, allowRefs = [], 
   if (WRITE_TOOLS.has(name) && isManagedPath(str(a.Path), paths)) return result("deny", MANAGED_PATH_REASON);
   if (name === "run_command" && mentionsManagedPath(str(a.CommandLine), paths)) return result("deny", MANAGED_PATH_REASON);
   if (name === "run_workflow" && [a.Script, a.ScriptPath, a.Cwd].some((field) => mentionsManagedPath(str(field), paths))) return result("deny", MANAGED_PATH_REASON);
-  // The hook's own capability is not the run's to read.
-  if (name === "read_file" && paths.hookCapFile && isManagedPath(str(a.Path), { cwd: paths.cwd, runHome: path.dirname(paths.hookCapFile) })) return result("deny", MANAGED_PATH_REASON);
+  // The gateway's private run folder (the hook's capability, the MCP secret bundle) is not the
+  // run's to read. Everything else is: the personal skills under the home's .gemini, a workspace's
+  // own .gemini or .claude files.
+  if (name === "read_file" && isPrivateRunFile(str(a.Path), paths)) return result("deny", PRIVATE_RUN_FILE_REASON);
 
   // 2. The home guard.
   if (posture.homeGuardDeny && (SHELL_TOOLS.has(name) || WRITE_TOOLS.has(name))) return result("deny", HOME_GUARD_REASON);

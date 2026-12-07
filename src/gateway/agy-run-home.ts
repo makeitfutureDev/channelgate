@@ -46,7 +46,8 @@ export const AGY_RULES_LIMIT_BYTES = 24_000;
 export const AGY_SSE_DROP_REASON = "Antigravity speaks stdio and streamable HTTP only";
 const GATEWAY_RUN_DIR = ".channelgate-run";
 const RULES_FILE = ".gemini/config/rules/channelgate.md";
-const OVERFLOW_FILE = `${GATEWAY_RUN_DIR}/rules-overflow.md`;
+/** The rules that did not fit the rules file; the one file of the gateway's run folder a run reads. */
+export const AGY_RULES_OVERFLOW_FILE = `${GATEWAY_RUN_DIR}/rules-overflow.md`;
 const SECRETS_FILE = `${GATEWAY_RUN_DIR}/mcp-secrets.json`;
 // The generated protocols reach agy through the work folder's .agents/skills like every shared
 // grant; a personal copy of them would list the same skill twice.
@@ -351,10 +352,10 @@ export function createAgyRunHome(input: AgyRunHomeInput): AgyRunHome {
       sharedRelative(base, input.personalSkillsDir); // beneath the artifact dir, or refused
       copyPersonalSkills(base, input.personalSkillsDir, at(".gemini/config/skills"));
     }
-    const rules = agyRulesFile(input.rules, { overflowPath: at(OVERFLOW_FILE) });
+    const rules = agyRulesFile(input.rules, { overflowPath: at(AGY_RULES_OVERFLOW_FILE) });
     if (rules) {
       write(RULES_FILE, rules.text);
-      if (rules.overflow) write(OVERFLOW_FILE, rules.overflow);
+      if (rules.overflow) write(AGY_RULES_OVERFLOW_FILE, rules.overflow);
       for (const warning of rules.warnings) console.warn(`[agy] ${warning}`);
     }
     const writeCredentialFile = (relativePath: string, content: string | Uint8Array) => {

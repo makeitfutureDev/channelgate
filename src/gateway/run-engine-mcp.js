@@ -7,7 +7,7 @@ import { requireAdapter } from "../engines/registry.js";
 import { requirePluginRuntime } from "./plugin-runtime.js";
 import { safeCodexMcpDefinition } from "./mcp-discovery.js";
 import { perplexityResearchMcp } from "./perplexity-research.js";
-import { mintedCapabilityClaims } from "./mcp-capability.js";
+import { mintApprovalHookCapabilityFor, mintedCapabilityClaims } from "./mcp-capability.js";
 import { toolAudienceStampFor } from "../mcp/gateway-server.js";
 
 // Capabilities live for six hours; a persistent Claude process idles out after ten minutes, but a
@@ -22,7 +22,7 @@ const CAPABILITY_FINGERPRINT_BUCKET_MS = 5 * 60 * 60 * 1000;
 export async function buildEngineMcpRuntime({ clean = false, engine = "claude", target = null, allowedMcps = [], connectionList = allowedMcps, pluginRuntime = null, fingerprintNow = Date.now(), ...identity } = {}) {
   if (clean) {
     const mcpConfigJson = JSON.stringify({ mcpServers: {} });
-    return { mcpConfigJson, mcpConfigFingerprint: mcpConfigJson, gatewayCapability: "", relayJti: "", rejectedMcps: [], unavailableConnections: [] };
+    return { mcpConfigJson, mcpConfigFingerprint: mcpConfigJson, gatewayCapability: leanHookCapability(engine, identity), relayJti: "", rejectedMcps: [], unavailableConnections: [] };
   }
   // `allowedMcps` is the conversation's ONE list of selected catalog connections, the same for
   // every harness (config/connection-list.ts); what the harness that is about to run serves of it
@@ -51,6 +51,18 @@ export async function buildEngineMcpRuntime({ clean = false, engine = "claude", 
     if (payload.relayJti) releaseRemoteMcps(payload.relayJti);
     throw error;
   }
+}
+
+// A harness that takes approval cards but has no settings file to lock asks through its own
+// PreToolUse hook (gateway/agy-tool-policy.ts), and that hook needs a capability in Lean too: Lean
+// serves no MCP server, so the model gets none, and the run's capability is the hook's own (its
+// signed toolset lists only the decision tool). Every other harness's Lean run gets none, as before.
+function leanHookCapability(engine, identity) {
+  const adapter = requireAdapter(engine);
+  if (adapter.supports?.permissionPrompt !== true || adapter.supports?.settingsFile !== false) return "";
+  return mintApprovalHookCapabilityFor({
+    ...identity, engine: adapter.id, principalTrusted: identity.principalTrusted !== false,
+  }, { secret: process.env.CG_APPROVAL_SECRET || "" }).token;
 }
 
 function finishEngineMcpRuntime({ payload, optional, managed, engine, pluginRuntime, fingerprintNow, identity, toolAudience }) {

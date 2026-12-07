@@ -178,14 +178,27 @@ export function mintApprovalHookCapability(runCapability, { secret, now = Date.n
   const verified = verifyGatewayCapability(runCapability, { secret, now });
   if (!verified.ok) throw new Error(`the run's capability does not verify: ${verified.reason}`);
   const c = verified.claims;
+  const { token, jti } = mintApprovalHookCapabilityFor({ ...c, ttlMs: Math.max(1, c.exp - now) }, { secret, now });
+  return { token, jti, claims: c };
+}
+
+// The same hook capability straight from a run's identity, for a run that has no capability of
+// its own to derive it from: a Lean run serves no MCP server, so nothing is minted for the model
+// (run-engine-mcp.js), yet its tool calls still pass the hook. The caller is the daemon, holding
+// the turn's resolved identity; the token never reaches the model's MCP configuration.
+/**
+ * @param {{ channelId: string, slug: string, authorId: string, threadKey: string, admissionThreadKey?: string, settingsThreadKey?: string, questionThreadKey?: string, sudoSchedule?: boolean, origin: string, engine: string, principalTrusted?: boolean, approvalPosture?: object, ttlMs?: number }} identity
+ * @param {{ secret?: string, now?: number }} [options]
+ */
+export function mintApprovalHookCapabilityFor(identity, { secret, now = Date.now() } = {}) {
   const jti = randomUUID();
   const token = mintGatewayCapability({
-    secret, channelId: c.channelId, slug: c.slug, authorId: c.authorId, threadKey: c.threadKey,
-    admissionThreadKey: c.admissionThreadKey, settingsThreadKey: c.settingsThreadKey, questionThreadKey: c.questionThreadKey,
-    sudoSchedule: c.sudoSchedule === true, origin: c.origin, engine: c.engine, principalTrusted: c.principalTrusted === true,
-    toolset: APPROVAL_HOOK_TOOLSET, approvalPosture: c.approvalPosture, jti, now, ttlMs: Math.max(1, c.exp - now),
+    secret, channelId: identity.channelId, slug: identity.slug, authorId: identity.authorId, threadKey: identity.threadKey,
+    admissionThreadKey: identity.admissionThreadKey, settingsThreadKey: identity.settingsThreadKey, questionThreadKey: identity.questionThreadKey,
+    sudoSchedule: identity.sudoSchedule === true, origin: identity.origin, engine: identity.engine, principalTrusted: identity.principalTrusted === true,
+    toolset: APPROVAL_HOOK_TOOLSET, approvalPosture: identity.approvalPosture, jti, now, ...(identity.ttlMs ? { ttlMs: identity.ttlMs } : {}),
   });
-  return { token, jti, claims: c };
+  return { token, jti };
 }
 
 // The thread whose own settings a background launch from this run resolves (thread-settings.js).

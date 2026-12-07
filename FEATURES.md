@@ -26,12 +26,17 @@ reachable; this is the decision path such a turn will use.
   one followed), Antigravity's own `schedule` (it dies with the turn: "use the gateway's schedule
   tools"), its `ask_question` (headless it answers nothing), an unknown tool, and an MCP call that
   names no server or tool. The CLI's own bypass flag is never passed: the admin bypass is the hook
-  answering `auto_approve`.
+  answering `auto_approve`. Reads are refused only inside the gateway's private run folder (the
+  hook's capability and the MCP secret bundle; the rules overflow file there stays readable):
+  personal skills under the run home's `.gemini` and a workspace's own `.gemini` or `.claude`
+  files are read like any other file.
 - Cards: an ask goes to the same approval path as Claude's permission prompt, under Claude's tool
   names (`Bash`, `Write`, `Edit`, `WebSearch`, `WebFetch`, `mcp__<server>__<tool>`), with the run's
   signed Auto/Admin posture, so Auto mode, an admin author in an Admin channel, and a tool approved
   for the channel or the thread answer it exactly as for Claude. The hook waits up to 300 s; a card
-  that times out is a deny.
+  that times out is a deny. The card's preview is masked by the one rule Claude's permission prompt
+  uses (`src/gateway/permission-input-mask.ts`: secret-named arguments, the `value` of a pair whose
+  `key` or `name` names a secret, an environment secret's `value`).
 - A remembered grant cannot be forged: the hook's capability (signed toolset `approval-hook`,
   minted per attempt beside the run's) lists only `tool_permission_decision`, which no model
   capability lists. The "this thread" and "forever" scopes are offered only when the engine's own
@@ -40,7 +45,9 @@ reachable; this is the decision path such a turn will use.
   each step used once. A subagent's calls never appear in the parent's stream, so they are always
   decided once; so is any request the run makes itself.
 - The adapter declares `supports.permissionPrompt: true`; a run whose hook cannot be armed is
-  refused before anything is spawned.
+  refused before anything is spawned. A Lean turn serves the model no MCP server, so the daemon
+  mints the hook's capability straight from the turn's identity (`run-engine-mcp.js`, for a harness
+  that takes cards without a settings file); Lean Antigravity turns run with the hook armed.
 
 ## Antigravity is registered as a license-only harness (0.7.3, 2026-12-07)
 

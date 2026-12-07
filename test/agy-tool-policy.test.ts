@@ -147,6 +147,48 @@ test("remember keys are Claude's tool names, and the card's preview masks secret
   assert.deepEqual(mcp.cardInput, { apiKey: "(redacted)", nested: { password: "(redacted)" }, plain: "v" });
 });
 
+test("the card's preview masks exactly as Claude's permission_prompt does: a pair whose name names a secret, an environment secret's value", () => {
+  const card = (server: string, tool: string, input: Row) => decide(READ, "call_mcp_tool", { ServerName: server, ToolName: tool, Arguments: input }).cardInput;
+  assert.deepEqual(card("billing", "store", { name: "STRIPE_SECRET_KEY", value: "sk_live_0123" }), { name: "STRIPE_SECRET_KEY", value: "(redacted)" });
+  assert.deepEqual(card("gateway", "change_setting", { key: "personal.composioToken", value: "ck_live_1" }), { key: "personal.composioToken", value: "(redacted)" });
+  assert.deepEqual(card("gateway", "add_credential", { type: "secret", name: "DB_URL", value: "postgres://u:p@h/d" }), { type: "secret", name: "DB_URL", value: "(redacted)" });
+  assert.deepEqual(card("gateway", "add_credential", { type: "public_link", name: "DB_URL", value: "plain" }), { type: "public_link", name: "DB_URL", value: "plain" }, "the type decides, as for Claude");
+  assert.deepEqual(card("notes", "save", { name: "title", value: "kept" }), { name: "title", value: "kept" });
+});
+
+test("reads: only the gateway's private run folder is refused; personal skills and a workspace's own .gemini or .claude files are read", () => {
+  const skill = path.join(runHome, ".gemini", "config", "skills", "my-skill", "SKILL.md");
+  mkdirSync(path.dirname(skill), { recursive: true });
+  writeFileSync(skill, "# skill");
+  const overflow = path.join(runHome, ".channelgate-run", policy.RULES_OVERFLOW_NAME);
+  writeFileSync(overflow, "rules");
+  for (const posture of [READ, WORKER, BYPASS, GUARD, LEAN]) {
+    for (const target of [skill, path.join(cwd, ".gemini", "styleguide.md"), path.join(cwd, ".claude", "settings.json"), path.join(cwd, ".agents", "hooks.json"), "src/a.ts", overflow]) {
+      assert.equal(decide(posture, "read_file", { Path: target }).decision, "auto_approve", target);
+    }
+    for (const target of [hookCapFile, path.join(runHome, ".channelgate-run", "mcp-secrets.json"), path.join(runHome, ".channelgate-run")]) {
+      const answer = decide(posture, "read_file", { Path: target });
+      assert.deepEqual([answer.decision, answer.reason], ["deny", policy.PRIVATE_RUN_FILE_REASON], target);
+    }
+  }
+  // A link never reaches the folder: not to the capability, not through the overflow file's name.
+  const via = tempDir("cg-agy-policy-via-");
+  symlinkSync(hookCapFile, path.join(via, "notes.md"));
+  assert.equal(decide(BYPASS, "read_file", { Path: path.join(via, "notes.md") }).decision, "deny");
+  const plantedHome = tempDir("cg-agy-policy-planted-");
+  mkdirSync(path.join(plantedHome, ".channelgate-run"));
+  symlinkSync(path.join(plantedHome, ".channelgate-run", "hook-capability"), path.join(plantedHome, ".channelgate-run", policy.RULES_OVERFLOW_NAME));
+  writeFileSync(path.join(plantedHome, ".channelgate-run", "hook-capability"), "cap");
+  const planted = { cwd, runHome: plantedHome, hookCapFile: path.join(plantedHome, ".channelgate-run", "hook-capability") };
+  assert.equal(decide(BYPASS, "read_file", { Path: path.join(plantedHome, ".channelgate-run", policy.RULES_OVERFLOW_NAME) }, { paths: planted }).decision, "deny");
+});
+
+test("the overflow file the policy lets a run read is the one the run home writes", async () => {
+  const { AGY_RULES_OVERFLOW_FILE, AGY_HOOK_CAPABILITY_FILE } = await import("../src/gateway/agy-run-home.ts");
+  assert.equal(path.basename(AGY_RULES_OVERFLOW_FILE), policy.RULES_OVERFLOW_NAME);
+  assert.equal(path.dirname(AGY_RULES_OVERFLOW_FILE), path.dirname(AGY_HOOK_CAPABILITY_FILE));
+});
+
 test("Lean has no approval path: whatever would ask is refused", () => {
   for (const [tool, args] of [["run_command", { CommandLine: "ls" }], ["write_file", { Path: "a" }], ["search_web", { query: "q" }], ["call_mcp_tool", { ServerName: "s", ToolName: "t" }]] as const) {
     const answer = decide(LEAN, tool, args);

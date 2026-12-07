@@ -576,11 +576,12 @@
 - Antigravity asks through the same approval cards as Claude: every `agy` tool call (subagents'
   included) passes a PreToolUse hook that asks the gateway, which answers from the same tool
   posture Claude's lockdown file is built from (Read asks before the shell and writes, Allow
-  shell/Auto/Admin run them, the operator-home guard refuses them, Lean refuses whatever would
-  ask). Writes to the files that decide what Antigravity starts, its own `schedule` and question
+  shell/Auto/Admin run them, the operator-home guard refuses them, Lean turns run and refuse
+  whatever would ask). Writes to the files that decide what Antigravity starts, its own `schedule` and question
   prompt, unknown tools, and web search with network off are always refused, under the admin
   bypass too. "This thread" and "Always" are offered only for a step Antigravity's own output
-  reported, so a request the run makes itself is decided once. Any hook failure is a deny. No
+  reported, so a request the run makes itself is decided once. Card previews are masked by the
+  same rule as Claude's (`src/gateway/permission-input-mask.ts`). Any hook failure is a deny. No
   Antigravity license kind can be added yet. Contributors: `src/gateway/tool-posture.ts` (the one
   posture `buildSettings` now reads, output unchanged), `src/gateway/agy-tool-policy.ts`,
   `src/gateway/hooks/agy-pretool.ts` (image helper `agy-pretool-hook`; the image bundle digest

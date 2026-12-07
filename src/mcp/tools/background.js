@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { progressReportInputSchema } from "../../engines/progress-report.js";
 import { requestedToolName } from "../../gateway/direct-permission-requests.ts";
+import { maskPermissionInput } from "../../gateway/permission-input-mask.ts";
 import { audience } from "../tool-audience.ts";
 import { platformOfConversation } from "../../platforms/ids.js";
 import { platformOr } from "../../platforms/registry.js";
@@ -188,30 +189,10 @@ export function registerPermissionPrompt(server, ctx) {
   // request to the daemon, which posts approval buttons in the conversation and blocks until someone decides,
   // then return Claude's required decision JSON. Fail-safe: anything unexpected → deny.
 
-  // Mask secret-bearing argument values in the COPY of the input that travels to the daemon: it
-  // gets rendered in approval buttons and could end up logged. A value is secret when its own
-  // argument name says so (token/secret/password/api-key), or when it is the `value` of a pair
-  // whose `key` or `name` names a secret — change_setting's `personal.composioToken`, an
-  // environment secret's `value` (add_credential with type `secret`, or the older set_secret). The
-  // original input is still returned untouched in `updatedInput` so the approved tool call runs
-  // with the real value.
-  const SECRET_KEY_RE = /token|secret|password|api[-_]?key|credential/i;
-  const secretPair = (object, toolName) => /(^|__)set_secret$/.test(String(toolName || ""))
-    || (/(^|__)add_credential$/.test(String(toolName || "")) && object.type === "secret")
-    || ["key", "name"].some((field) => typeof object[field] === "string" && SECRET_KEY_RE.test(object[field]));
-  function maskSecrets(value, toolName) {
-    if (Array.isArray(value)) return value.map((item) => maskSecrets(item));
-    if (value && typeof value === "object") {
-      const out = {};
-      const pair = secretPair(value, toolName);
-      for (const [k, v] of Object.entries(value)) {
-        const secret = SECRET_KEY_RE.test(k) || (pair && k === "value");
-        out[k] = secret && typeof v === "string" && v ? "(redacted)" : maskSecrets(v);
-      }
-      return out;
-    }
-    return value;
-  }
+  // Secret-bearing argument values are masked in the COPY of the input that travels to the daemon
+  // (gateway/permission-input-mask.ts): it gets rendered in approval buttons and could end up
+  // logged. The original input is still returned untouched in `updatedInput` so the approved tool
+  // call runs with the real value.
   server.registerTool(
     "permission_prompt",
     audience("always", {
@@ -232,7 +213,7 @@ export function registerPermissionPrompt(server, ctx) {
         // another CLI the caller can only be the model, so the daemon is told: such an approval is
         // decided once and never remembered (gateway/direct-permission-requests.ts). A Claude run
         // is told apart on the daemon's side, from the engine's own output stream.
-        const data = await daemon.call("approval", { channelId, slug, authorId: createdBy, threadKey, toolName, toolInput: maskSecrets(toolInput, toolName), ...(ctx.permissionPromptModelOnly === true ? { modelRequested: true } : {}) }, { timeoutMs: 280_000 });
+        const data = await daemon.call("approval", { channelId, slug, authorId: createdBy, threadKey, toolName, toolInput: maskPermissionInput(toolInput, toolName), ...(ctx.permissionPromptModelOnly === true ? { modelRequested: true } : {}) }, { timeoutMs: 280_000 });
         return decide(Boolean(data.allow), data.reason || `Denied in ${chatLabel}`);
       } catch (e) {
         return decide(false, `Approval request failed: ${e.message}`);

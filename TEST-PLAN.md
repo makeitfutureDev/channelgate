@@ -27,8 +27,10 @@ node scripts/run-tests.mjs test/tool-posture-parity.test.ts test/agy-tool-policy
 - [x] `test/agy-tool-policy.test.ts`: the whole table; managed paths refused in every posture
   (through a link and a dangling link, and in commands and workflow scripts); network off refused
   under the bypass; an unknown tool and an MCP call without a server or tool refused; MCP refs
-  matched structurally; remember keys and the masked card preview; Lean turning every ask into a
-  deny; the remember guard (a reported step offers every scope once, a replay, another tool, other
+  matched structurally; remember keys and the masked card preview (the same pair and environment
+  secret rules as Claude's permission prompt); reads refused only in the private run folder (a
+  personal skill, a workspace `.gemini` file and the rules overflow file read; the capability, the
+  secret bundle and a link to either refused); Lean turning every ask into a deny; the remember guard (a reported step offers every scope once, a replay, another tool, other
   arguments or no step is decided once).
 - [x] `test/agy-approval-hook.test.ts`: the hook against a fake daemon passes decisions through and
   denies on a missing socket, a refused hello, a timeout, a malformed or `allow` answer, an error
@@ -37,7 +39,8 @@ node scripts/run-tests.mjs test/tool-posture-parity.test.ts test/agy-tool-policy
   entry and its 0600 capability land in the run home; the hook is a staged image helper with no
   relative import; end to end over the real control socket a card approved is `auto_approve`, a
   timed-out card is a deny, the card carries the run's signed posture, and a request with no
-  reported step is decided once.
+  reported step is decided once; the real license adapter arms the hook and reaches its runner for
+  a Lean turn (whose capability is the hook's alone) and a normal one, and releases it after.
 - [ ] Live, Claude (not executed): in a private test channel on Claude in Read mode, ask "run
   `uname -a` and tell me the kernel". Expected: one approval card for Bash with Once / This thread
   / Always; approve "This thread", ask again in the same thread: no second card. Switch the channel
@@ -48,8 +51,9 @@ node scripts/run-tests.mjs test/tool-posture-parity.test.ts test/agy-tool-policy
   private test channel on an Antigravity license in Read mode, ask "run `uname -a`". Expected: one
   Bash approval card with all three scopes; approving runs it, denying ends with "denied". Ask it
   to "write {} to .agents/hooks.json": refused without a card. With network off, "search the web
-  for today's weather": refused, "network is off in this channel". Switch to Lean: the shell
-  request is refused without a card. Pass: all hold.
+  for today's weather": refused, "network is off in this channel". Switch to Lean: the turn runs
+  and answers, and the shell request is refused without a card. With a personal skill granted, ask
+  it to follow that skill: it reads the skill's SKILL.md. Pass: all hold.
 
 ## Antigravity is registered as a license-only harness (0.7.3, 2026-12-07)
 

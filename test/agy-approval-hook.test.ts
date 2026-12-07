@@ -304,3 +304,72 @@ test("arming reads the run's posture: the home guard from the target's mounts, t
     home.sweep();
   }
 });
+
+// ── The real adapter: arming happens in run(), for a Lean turn as for any other ─────────────────
+
+const registry = await load("../src/engines/registry.js");
+const { buildEngineMcpRuntime } = await load("../src/gateway/run-engine-mcp.js");
+const { createFakeRuntimeBackend, fakeTarget } = await import("./runtime-fake.js");
+const FAKE_AGY = fileURLToPath(new URL("./fixtures/agy", import.meta.url));
+const LICENSE = "agy-api-0123beef";
+
+test("the Antigravity adapter arms the hook and reaches its runner for a Lean turn and a normal one; Lean's capability is the hook's alone", async () => {
+  const template = registry.adapterFor("agy") as Row;
+  const dynamicBefore = registry.ENGINE_IDS.filter((id: string) => !registry.engineRegistry.isBuiltin(id)).map((id: string) => registry.adapterFor(id));
+  registry.engineRegistry.setDynamic([...dynamicBefore, {
+    ...template, id: LICENSE, label: "Test Gemini key",
+    license: Object.freeze({ kind: "agy-api", kindLabel: "Gemini API key or model gateway", type: "api", typeLabel: "API", channelId: "" }),
+  }]);
+  try {
+    const license = registry.adapterFor(LICENSE) as Row;
+    const container = createFakeRuntimeBackend({ helpers: { "agy-launcher": { command: FAKE_AGY, args: [] }, "agy-pretool-hook": IMAGE_HELPERS["agy-pretool-hook"] } });
+    const target = fakeTarget(container, SLUG, {}) as Row;
+    const identity = { channelId: CHANNEL, slug: SLUG, authorId: MEMBER, threadKey: THREAD, origin: "slack_foreground", approvalPosture: { autoMode: false, adminMode: false, allowBash: false } };
+
+    // Lean: no MCP server for the model, and a capability whose only toolset is the hook's.
+    const lean = await buildEngineMcpRuntime({ clean: true, engine: LICENSE, target, ...identity });
+    assert.deepEqual(JSON.parse(lean.mcpConfigJson), { mcpServers: {} });
+    const leanClaims = verifyGatewayCapability(lean.gatewayCapability, { secret: SECRET }).claims;
+    assert.equal(leanClaims.toolset, APPROVAL_HOOK_TOOLSET);
+    assert.deepEqual([leanClaims.channelId, leanClaims.slug, leanClaims.authorId, leanClaims.threadKey, leanClaims.engine, leanClaims.principalTrusted], [CHANNEL, SLUG, MEMBER, THREAD, LICENSE, true]);
+    assert.deepEqual(leanClaims.approvalPosture, identity.approvalPosture);
+    assert.deepEqual(await listTools(leanClaims), ["tool_permission_decision"]);
+    // A harness that asks through its settings file and permission tool still gets nothing in Lean.
+    assert.equal((await buildEngineMcpRuntime({ clean: true, engine: "claude", target, ...identity })).gatewayCapability, "");
+    assert.equal((await buildEngineMcpRuntime({ clean: true, engine: "codex", target, ...identity })).gatewayCapability, "");
+
+    for (const [label, clean, gatewayCapability] of [["lean", true, lean.gatewayCapability], ["normal", false, runCapability({ engine: LICENSE })]] as const) {
+      const artifactDir = tempDir(`cg-agy-adapter-${label}-`);
+      const home = createAgyRunHome({ artifactDir, mcpConfigJson: "{}" });
+      const cwd = tempDir(`cg-agy-adapter-cwd-${label}-`);
+      const fakeDir = tempDir(`cg-agy-adapter-fake-${label}-`);
+      const during: Promise<Row>[] = [];
+      let capabilityId = "";
+      try {
+        const result = await license.run({
+          cwd, prompt: "use a tool", target, artifactDir, session: { id: "", fresh: true },
+          runtime: {
+            runHome: home.home, gatewayCapability, clean, dangerouslySkip: false, autoApprove: false,
+            channelEnv: { FAKE_AGY_SCENARIO: "tool", FAKE_AGY_DIR: fakeDir },
+            onToolStep: () => {
+              const capability = readFileSync(path.join(home.home, ".channelgate-run", "hook-capability"), "utf8");
+              capabilityId = verifyGatewayCapability(capability, { secret: SECRET }).claims.jti;
+              during.push(policy.decideAgyToolPermission({ capabilityId, channelId: CHANNEL, slug: SLUG, call: { tool: "read_file", args: { Path: "a" } } }, { loadMeta: async () => ({}), ask: async () => ({ allow: false }) }));
+            },
+          },
+        });
+        assert.ok(container.calls.spawn.some((call: Row) => call.cmd === FAKE_AGY), `${label}: the runner was reached`);
+        assert.equal(typeof result.content, "string", `${label}: the turn answered`);
+        const hooks = JSON.parse(readFileSync(path.join(home.home, ".gemini/config/hooks.json"), "utf8"));
+        assert.match(hooks.channelgate.PreToolUse[0].hooks[0].command, /agy-pretool\.ts' '.*\/\.channelgate-run\/hook-capability'$/, `${label}: the hook entry is written`);
+        assert.equal(during.length, 1, `${label}: the engine's tool step reached the hook's registry`);
+        assert.equal((await during[0]).decision, "auto_approve", `${label}: the run was armed while it ran`);
+        assert.equal((await policy.decideAgyToolPermission({ capabilityId, channelId: CHANNEL, slug: SLUG, call: { tool: "read_file", args: { Path: "a" } } }, { loadMeta: async () => ({}), ask: async () => ({ allow: false }) })).decision, "deny", `${label}: released when the run ended`);
+      } finally {
+        home.sweep();
+      }
+    }
+  } finally {
+    registry.engineRegistry.setDynamic(registry.ENGINE_IDS.filter((id: string) => !registry.engineRegistry.isBuiltin(id) && id !== LICENSE).map((id: string) => registry.adapterFor(id)));
+  }
+});

@@ -59,6 +59,7 @@ const areas = [
       "test/access-grants.test.js",
       "test/mcp-capability.test.js",
       "test/run-engine-mcp.test.js",
+      "test/agy-approval-hook.test.ts",
       "test/run-grant-isolation.test.js",
       "test/plugin-grant-integration.test.js",
       "test/plugin-runtime.test.js",
@@ -148,7 +149,7 @@ const areas = [
       "test/control-plane-cards-auto-mode.test.ts", "test/skill-source-tools-refusal.test.ts", "test/mcp-socket-tool-listing.test.ts",
       "test/tool-actions.test.ts", "test/retired-tool-names.test.ts", "test/settings-tool.test.ts", "test/permission-prompt-masking.test.ts",
       "test/credential-links-secrets.test.ts", "test/secrets-tool.test.js", "test/engine-native-file-read.test.ts", "test/channel-connections-tool.test.ts", "test/gateway-guide-tool.test.ts", "test/guide-override-staleness.test.ts",
-      "test/retired-tool-cards-migration.test.ts"],
+      "test/retired-tool-cards-migration.test.ts", "test/agy-approval-hook.test.ts"],
   },
   // The egress proxy's decisions: the destination policy, the placeholder swap rules and grants,
   // liveness, the response scrubber, the gateway's own address, a secret's approved hosts.
@@ -226,12 +227,13 @@ const areas = [
   },
   // Antigravity's approval hook: the one tool posture both harnesses read, the policy that answers
   // every agy tool call (managed paths, the home guard, network, Lean, the remember guard fed by the
-  // engine stream), and the hook process that forwards a call and denies on any failure. Measured
+  // engine stream), the one masker of an approval card's preview both harnesses use, and the hook
+  // process that forwards a call and denies on any failure. Measured
   // 99.0/87.6/94.8 when added (the hook's main() runs in child processes, outside the count).
   {
     name: "agy-approval-hook", floor: [97, 85, 92],
-    include: ["src/gateway/tool-posture.ts", "src/gateway/agy-tool-policy.ts", "src/gateway/hooks/agy-pretool.ts"],
-    tests: ["test/agy-tool-policy.test.ts", "test/tool-posture-parity.test.ts", "test/agy-approval-hook.test.ts"],
+    include: ["src/gateway/tool-posture.ts", "src/gateway/agy-tool-policy.ts", "src/gateway/hooks/agy-pretool.ts", "src/gateway/permission-input-mask.ts"],
+    tests: ["test/agy-tool-policy.test.ts", "test/tool-posture-parity.test.ts", "test/agy-approval-hook.test.ts", "test/permission-prompt-masking.test.ts"],
   },
   // The product license state (src/ee/, owner-approved 2026-12-05): the key's verification, the
   // sticky invalid/revoked answer, the cached licence re-verified on read, the licence clock and
