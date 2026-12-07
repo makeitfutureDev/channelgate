@@ -50,16 +50,21 @@ export async function bootSkillsPlatform({ log = console.log } = {}) {
   } catch {
     /* stats are informational */
   }
+  // The forced pass over every conversation's folder stays ON the boot path: a schedule or a
+  // recovered turn right after boot must find current skills. Its duration is in the line below.
+  const workspacesStarted = performance.now();
   try {
     summary.workspaces = await syncWorkspaceSkills({ log });
     summary.errors.push(...summary.workspaces.failed.map((item) => `workspace ${item.slug}: ${item.error}`));
   } catch (err) {
     summary.errors.push(`workspaces: ${err?.message || err}`);
   }
+  summary.workspacesMs = Math.round(performance.now() - workspacesStarted);
+  const workspaceNote = summary.workspaces ? `, ${summary.workspaces.synced.length} workspaces in ${(summary.workspacesMs / 1000).toFixed(1)}s` : "";
   const hostImported = (summary.host?.results || []).reduce((n, r) => n + r.imported.length, 0);
   const hostSkills = (summary.host?.results || []).reduce((n, r) => n + r.presentSlugs.length, 0);
   log(
-    `[skills] catalog ready: ${summary.stats?.skills ?? "?"} skills (bundled ${summary.bundled?.presentSlugs.length ?? 0}, host folders ${hostSkills}${hostImported ? `, ${hostImported} new/changed` : ""}${summary.host?.tombstoned ? `, ${summary.host.tombstoned} tombstoned` : ""}), ${summary.stats?.sources ?? 0} sources, ${summary.stats?.templates ?? 0} templates${summary.templates.length ? ` (seeded ${summary.templates.join(", ")})` : ""}${summary.errors.length ? ` — errors: ${summary.errors.join("; ")}` : ""}`,
+    `[skills] catalog ready: ${summary.stats?.skills ?? "?"} skills (bundled ${summary.bundled?.presentSlugs.length ?? 0}, host folders ${hostSkills}${hostImported ? `, ${hostImported} new/changed` : ""}${summary.host?.tombstoned ? `, ${summary.host.tombstoned} tombstoned` : ""}), ${summary.stats?.sources ?? 0} sources, ${summary.stats?.templates ?? 0} templates${summary.templates.length ? ` (seeded ${summary.templates.join(", ")})` : ""}${workspaceNote}${summary.errors.length ? ` — errors: ${summary.errors.join("; ")}` : ""}`,
   );
   return summary;
 }

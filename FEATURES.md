@@ -73,6 +73,34 @@ fixed 5 s, and the skills catalog reading one skill folder after another.
 Engine-independent: startup does not depend on the harness. → TEST-PLAN: The gateway starts
 faster and says where its start went.
 
+## A shorter workspace skill pass at boot (0.7.3, 2026-12-07)
+
+The boot provisions every conversation's folder once more before the chat systems connect
+(`bootSkillsPlatform` → `syncWorkspaceSkills`, forced), so a schedule or a recovered turn right
+after boot sees current skills. That pass took about 25-35 ms per conversation, one after
+another, and a large share of each was the same work for every folder: a full license
+verification (signature included) per conversation and again per materialized skill, and the
+chat operating manual's file list, sources, feature switches and rendered pages.
+
+- **A few folders at a time** (`src/gateway/skills/workspace-sync.js`, `PASS_CONCURRENCY` 8): the
+  conversations of one folder (a linked or reused custom work folder) form one lane worked through
+  in channel order, so one folder is never written by two conversations at once (the folder's own
+  lock still covers a record that moved mid-pass). The result and the pass's log lines keep
+  channel order; one conversation's failure stops none of the others.
+- **Asked once per pass** (`src/gateway/skills/pass-scope.ts`): inside one pass the Enterprise
+  entitlements (`skillTemplates`, `skillModelRouting`; still the license plane's own verified
+  answer), the manual's file list, rendered pages and feature switches, and the renamed-tools
+  table are computed once and reused for that pass only — never by the next pass, never stored.
+  A turn provisioning its folder meanwhile is outside the pass and asks everything itself.
+- **Not skipped:** a forced pass still compares every file it owns (write-on-change), so a deleted
+  or edited skill or manual page is repaired; no folder is skipped on a recorded fingerprint.
+- **Boot line:** `[skills] catalog ready: … , N workspaces in X.Xs`; the `[boot] ready` line's
+  `skills` phase includes it.
+
+Measured on a scratch runtime root (one pass, 300 conversations with two granted skills each):
+about 7.6-8.5 s before, 1.4-2.7 s after. Engine-independent: the pass writes folders before any
+turn and no harness takes part. → TEST-PLAN: A shorter workspace skill pass at boot.
+
 ## Automation button on automation posts and the Automations badge (0.7.3, 2026-12-07)
 
 - **⏰ Automation** leads the controls of an automation's posts on Slack, Microsoft Teams and Google
