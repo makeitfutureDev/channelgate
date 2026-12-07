@@ -66,7 +66,7 @@ async function fixture() {
     log: async (kind: string, data: Record<string, unknown>) => { logs.push({ kind, ...data }); }, newId: () => `id-${++ids}`,
   } as any);
   const body = (action: string, more: Record<string, unknown> = {}) =>
-    ({ action, channelId: "D_ADMIN", slug: mine.slug, createdBy: "U_ADMIN", threadKey: HOME, principalTrusted: true, ...more });
+    ({ action, channelId: "D_ADMIN", slug: mine.slug, createdBy: "U_ADMIN", threadKey: HOME, principalTrusted: true, origin: "slack_foreground", ...more });
   return { service, dm, body, work, posted, runs, reports, logs };
 }
 

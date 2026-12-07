@@ -68,7 +68,7 @@ async function fixture({ service: serviceOverrides = {}, ...overrides }: Overrid
     ...overrides,
   });
   const body = (action: string, more: Record<string, unknown> = {}) =>
-    ({ action, channelId: "D_MINE", slug: mine.slug, createdBy: "U_MINE", threadKey: HOME, principalTrusted: true, ...more });
+    ({ action, channelId: "D_MINE", slug: mine.slug, createdBy: "U_MINE", threadKey: HOME, principalTrusted: true, origin: "slack_foreground", ...more });
   const settled = async (count = 1) => { for (let i = 0; i < 200 && reports.length < count; i++) await delay(5); };
   return { dm, service, body, settled, mine, theirs, work, sales, secret, posted, records, delivered, runs, indexed, done, reports, logs, allowedThreads };
 }

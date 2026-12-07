@@ -254,8 +254,8 @@ export function createWebApp({
     if (internalForbidden(req)) return res.status(403).json({ ok: false, error: "forbidden" });
     if (typeof dmConversations !== "function") return res.status(503).json({ ok: false, error: "Your conversations cannot be reached right now." });
     try {
-      const { action, channelId, slug, createdBy, threadKey, principalTrusted, id, channel, request, status, query, limit, everything } = req.body || {};
-      res.json(await dmConversations({ action, channelId, slug, createdBy, threadKey, principalTrusted, id, channel, request, status, query, limit, everything }));
+      const { action, channelId, slug, createdBy, threadKey, principalTrusted, origin, id, channel, request, status, query, limit, everything } = req.body || {};
+      res.json(await dmConversations({ action, channelId, slug, createdBy, threadKey, principalTrusted, origin, id, channel, request, status, query, limit, everything }));
     } catch {
       res.status(500).json({ ok: false, error: "The request could not be handled." });
     }
