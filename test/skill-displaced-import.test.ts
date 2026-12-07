@@ -5,7 +5,7 @@
 // prompt it received, so the agent note and the person's line are both visible in a turn's reply.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { chmod, lstat, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
@@ -24,7 +24,7 @@ const { saveSettings } = await load("../src/config/settings.js");
 const { runMessage } = await load("../src/gateway/run.js");
 const { ensureChannelFolder, effectiveWorkDir, workspaceSkillBackupDir, conversationSkillBackupDirs } = await load("../src/gateway/folders.js");
 const { pruneManagedSkills, MANAGED_SKILL_MARKER } = await load("../src/gateway/skills/materialize.js");
-const { DISPLACED_LEDGER, displacedSkillPreamble, displacedSkillWarning } = await load("../src/gateway/skills/displaced.ts");
+const { DISPLACED_LEDGER, displacedSkillPreamble, displacedSkillWarning, readDisplacedSkill } = await load("../src/gateway/skills/displaced.ts");
 const catalog = await load("../src/gateway/skills/catalog.js");
 const { ctxFromClaims, gateAuthz, gateCardTier, gateEntryFor } = await load("../src/mcp/gateway-server.js");
 const { register: registerSkillTools } = await load("../src/mcp/tools/skills.js");
@@ -160,6 +160,53 @@ test("a symbolic link in the moved copy is skipped and named", async () => {
   assert.match(say(created), /Created channel skill `linked-skill` \(revision 1, 2 file\(s\)\)/);
   assert.match(say(created), /Skipped a symbolic link in the moved copy \(not part of the skill\): `host-file`\./);
   assert.deepEqual(catalog.skillBundle(catalog.getSkill("linked-skill")).files.map((f: any) => f.path).sort(), ["SKILL.md", "notes.md"]);
+});
+
+test("an entry swapped for a symbolic link after the move is never read through", async () => {
+  // A folder moved by rename keeps its inode, so a process whose working directory was inside it
+  // can still change it after the move. Swap a file and a folder for links between the listing
+  // and the read: neither link's target is imported, both are named.
+  const { entry, meta, cwd, skills } = await conversation("C_DISPLACED_RACE", "displaced-race");
+  const secretDir = path.join(scratch, "displaced-race-secret");
+  await mkdir(secretDir, { recursive: true });
+  await writeFile(path.join(secretDir, "settings.json"), "SECRET-BYTES\n");
+  await plantSkill(skills, "racy-skill", async (dir) => {
+    await writeFile(path.join(dir, "notes.md"), "plain notes\n");
+    await mkdir(path.join(dir, "refs"));
+    await writeFile(path.join(dir, "refs", "a.md"), "ref\n");
+  });
+  await ensureChannelFolder(entry.slug, meta);
+  const dirs = await conversationSkillBackupDirs(entry.slug, meta);
+  const swapped: string[] = [];
+  const found = await readDisplacedSkill(dirs, "racy-skill", {
+    beforeOpen: async (relPath: string) => {
+      if (relPath !== "notes.md" && relPath !== "refs") return;
+      const archive = (await readdir(workspaceSkillBackupDir(cwd))).find((name) => name.startsWith("racy-skill-"))!;
+      const target = path.join(workspaceSkillBackupDir(cwd), archive, relPath);
+      await rename(target, `${target}.old`);
+      await symlink(relPath === "refs" ? secretDir : path.join(secretDir, "settings.json"), target);
+      swapped.push(relPath);
+    },
+  });
+  assert.deepEqual(swapped.sort(), ["notes.md", "refs"]);
+  assert.deepEqual(found.files.map((f: any) => f.path).sort(), ["SKILL.md"]);
+  assert.ok(found.files.every((f: any) => !Buffer.from(f.content).toString("utf8").includes("SECRET-BYTES")));
+  assert.deepEqual(found.skipped.sort(), ["notes.md", "refs"]);
+});
+
+test("a nested skill folder in the moved copy is left out and named; links inside it are not", async () => {
+  const { entry, meta, skills } = await conversation("C_DISPLACED_NESTED", "displaced-nested");
+  await plantSkill(skills, "outer-skill", async (dir) => {
+    await mkdir(path.join(dir, "sub"));
+    await writeFile(path.join(dir, "sub", "SKILL.md"), skillMd("sub"));
+    await writeFile(path.join(dir, "sub", "notes.md"), "inner\n");
+    await symlink("/etc/hostname", path.join(dir, "sub", "x"));
+  });
+  await ensureChannelFolder(entry.slug, meta);
+  const created = say(await skillTools("C_DISPLACED_NESTED", entry.slug)("skill", { action: "create", from_displaced: "outer-skill" }));
+  assert.match(created, /Created channel skill `outer-skill` \(revision 1, 1 file\(s\)\)/);
+  assert.match(created, /Left out a folder that is a skill of its own in the moved copy: `sub\/`\./);
+  assert.doesNotMatch(created, /symbolic link/);
 });
 
 test("an unknown name lists what was moved here; files and from_displaced together, or neither, are refused", async () => {

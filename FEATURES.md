@@ -4,7 +4,7 @@
 
 Skills live in the catalog, never on disk: every turn's workspace reconciliation moves anything
 the catalog did not put into a conversation's `.claude/skills` folder (Codex's `.agents/skills`
-links there) to the daemon's `skill-backups/<hash>/` folder, outside every mount. That used to
+links there) to the daemon's `skill-backups/<hash>/` folder, out of the workspace. That used to
 happen silently, so a skill an agent wrote to disk (a generic skill creator's default) simply
 vanished on the next message. It is now said, once, and recoverable, the same on Slack, Microsoft
 Teams and Google Chat and for Claude Code and Codex (`src/gateway/skills/displaced.ts`).
@@ -26,9 +26,13 @@ Teams and Google Chat and for Claude Code and Codex (`src/gateway/skills/displac
 - **`skill` create `from_displaced`:** the name of a moved skill instead of `files` (exactly one
   of the two, refused in words otherwise). The daemon reads the newest moved copy of that name from
   THIS conversation's backup folders (its durable work folder, a linked workspace's owner
-  respected, and its clean-mode workspace) without following links: gateway marker files are left
-  out, a symbolic link is skipped and named in the answer, and the bytes and executable bits are
-  kept. The files then take the ordinary create path (scope, personal and organization rules,
+  respected, and its clean-mode workspace) without trusting any path in it: a folder moved by
+  rename keeps its inode, so a process that was working inside it can still change it, and the
+  daemon therefore opens every folder relative to its parent's descriptor and every file with
+  O_NOFOLLOW, reading from the opened handle (an entry swapped for a link after the listing is
+  refused, never followed). Gateway marker files are left out, a symbolic link is skipped and named
+  in the answer, a nested folder that is a skill of its own is left out and named, a file over the
+  catalog's size cap is refused in words, and the bytes and executable bits are kept. The files then take the ordinary create path (scope, personal and organization rules,
   promotion requests, the ROI question); the slug defaults to the moved folder's name. The moved
   copy stays, so a refused create can be retried. An unknown name is refused with up to 10 moved
   skill names of this conversation, newest first. Conversations sharing one work folder (a linked

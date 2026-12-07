@@ -46,8 +46,8 @@
   The turn after it was moved aside says so ("`<name>` was saved straight into this conversation's
   skill folder, so it was never a real skill and has been moved aside…") and tells the agent, and
   `skill` action `create` takes `from_displaced: "<name>"` instead of `files` to save it to the
-  catalog from the gateway's moved copy (this conversation's only; symbolic links skipped and
-  named; the usual scope rules). The same on every chat system and harness; skills still belong in
+  catalog from the gateway's moved copy (this conversation's only; read without following any
+  link, symbolic links and nested skill folders skipped and named; the usual scope rules). The same on every chat system and harness; skills still belong in
   the catalog, never on disk.
 - Changed: every settings screen offers only what the gateway would accept from the person using
   it, on Slack, Microsoft Teams and Google Chat: Slack's Settings page and `/model`, the Teams and

@@ -594,13 +594,19 @@ export function register(server, ctx) {
   // create can be retried. Returns { files, skippedLine } or { refusal }.
   const displacedFiles = async (name) => {
     const dirs = slug ? await conversationSkillBackupDirs(slug, await loadMeta()) : [];
-    const found = dirs.length ? await readDisplacedSkill(dirs, name) : null;
+    let found;
+    try {
+      found = dirs.length ? await readDisplacedSkill(dirs, name) : null;
+    } catch (err) {
+      return { refusal: `🚫 Could not read the moved copy of \`${name}\`: ${err?.message || err}. Nothing was changed.` };
+    }
     if (!found) {
       const available = dirs.length ? await listDisplacedSkills(dirs) : [];
       return { refusal: `🚫 No skill named \`${name}\` was moved out of this conversation's skill folder. ${available.length ? `Moved skills here, newest first: ${available.map((n) => `\`${n}\``).join(", ")}.` : "No skill has been moved out of it."} Nothing was changed.` };
     }
     const skippedLine = found.skipped.length ? `\nSkipped ${found.skipped.length === 1 ? "a symbolic link" : "symbolic links"} in the moved copy (not part of the skill): ${found.skipped.map((p) => `\`${p}\``).join(", ")}.` : "";
-    return { files: found.files, skippedLine };
+    const nestedLine = found.nested.length ? `\nLeft out ${found.nested.length === 1 ? "a folder that is a skill of its own" : "folders that are skills of their own"} in the moved copy: ${found.nested.map((p) => `\`${p}/\``).join(", ")}.` : "";
+    return { files: found.files, skippedLine: `${skippedLine}${nestedLine}` };
   };
 
   const createSkillAction = async (args) => {

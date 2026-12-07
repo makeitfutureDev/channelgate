@@ -8,14 +8,20 @@
 // so the next turn can say so (whichever caller of ensureChannelFolder moved them: intake, a
 // settings save, the sync pass), and reads one back for `skill` create `from_displaced`.
 //
-// Everything here reads the daemon's own archive, outside every mount, never a workspace: the
-// checks still refuse to follow a symlink, and the import reads with dereference off.
+// Everything here reads the daemon's own archive, never a workspace. The archive is not trusted
+// to hold still: a folder moved by rename keeps its inode, so a process whose working directory
+// was inside it can still change its entries after the move. Every directory is therefore opened
+// relative to its parent's descriptor with O_NOFOLLOW, and every file is opened O_NOFOLLOW and read
+// from the opened handle: an entry swapped for a symbolic link between the listing and the read is
+// refused at open, never followed.
 import { constants } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import { lstat, open, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { isValidSlug } from "./catalog.js";
-import { readSkillDirectory } from "./import-folder.js";
-import { MAX_FILE_BYTES } from "./files.js";
+import { isSkillManifestPath, MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES } from "./files.js";
+import { PLUGIN_MANIFESTS } from "./plugin-package.js";
+import { directoryPath, openWorkspaceDirectory } from "./workspace-backup.js";
 import { parseFrontmatter, skillMetadata } from "./frontmatter.js";
 import { readNoFollow, writeNoFollow } from "../safe-fs.js";
 
@@ -36,7 +42,12 @@ export interface DisplacedImport {
   files: { path: string; content: Buffer; executable: boolean }[];
   /** Paths inside the moved copy that are symbolic links: never read, named in the answer. */
   skipped: string[];
+  /** Folders inside the moved copy that are skills of their own: left out, named in the answer. */
+  nested: string[];
 }
+
+/** Test seam: runs before each entry of the moved copy is opened. */
+export interface ReadArchiveHooks { beforeOpen?: (relPath: string) => Promise<void> | void }
 
 /** The pending list beside the archives: moved skills no turn has announced yet. */
 export const DISPLACED_LEDGER = ".displaced-pending.json";
@@ -48,7 +59,7 @@ export const DISPLACED_LIST_LIMIT = 10;
 const RESERVED = new Set(["gateway-usage", "channel-memory"]);
 // workspace-backup.js names an archive `<entry name (160 chars at most)>-<Date.now()>-<uuid>`.
 const ARCHIVE_NAME = /^(.+)-(\d{13})-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
-// The names readSkillDirectory leaves out of an import, so they are not named as skipped either.
+// The names an import leaves out (as readSkillDirectory does), so they are not named as skipped either.
 const NOT_IMPORTED = new Set([".git", ".DS_Store", "node_modules", "__pycache__"]);
 
 /** A name a moved skill can be announced and imported under: a catalog slug, not a reserved one. */
@@ -167,32 +178,96 @@ export async function listDisplacedSkills(backupDirs: readonly string[], limit =
   return out;
 }
 
-async function symlinksIn(root: string, rel = "", budget = { left: 5000 }): Promise<string[]> {
-  const found: string[] = [];
-  let entries;
-  try { entries = await readdir(path.join(root, rel), { withFileTypes: true }); } catch { return found; }
-  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-    if (--budget.left < 0) break;
-    if (NOT_IMPORTED.has(entry.name) || entry.name.startsWith(".gateway-")) continue;
-    const child = rel ? `${rel}/${entry.name}` : entry.name;
-    if (entry.isSymbolicLink()) found.push(child);
-    else if (entry.isDirectory()) found.push(...await symlinksIn(root, child, budget));
+const DIRECTORY_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+const FILE_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+// What open(2) answers for an entry that became a symbolic link since the listing (O_NOFOLLOW; with
+// O_DIRECTORY Linux answers ENOTDIR instead), or that vanished or changed kind: a link is named as
+// skipped, anything else is left out.
+const LINK_CODES = new Set(["ELOOP"]);
+const GONE_CODES = new Set(["ENOENT", "ENOTDIR"]);
+
+// One file's bytes from its open handle, at most one byte past the per-file cap (the catalog then
+// refuses the oversize file in its own words) and within what is left of the per-skill budget.
+async function readHandle(handle: FileHandle, relPath: string, budget: { left: number }): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for (;;) {
+    const chunk = Buffer.alloc(Math.min(256 * 1024, MAX_FILE_BYTES + 1 - size));
+    const { bytesRead } = await handle.read(chunk, 0, chunk.length, size);
+    if (!bytesRead) break;
+    chunks.push(chunk.subarray(0, bytesRead));
+    size += bytesRead;
+    if ((budget.left -= bytesRead) < 0) throw new Error(`the moved copy is larger than ${MAX_TOTAL_BYTES} bytes`);
+    if (size > MAX_FILE_BYTES) throw new Error(`\`${relPath}\` is larger than ${MAX_FILE_BYTES} bytes`);
   }
-  return found;
+  return Buffer.concat(chunks, size);
+}
+
+async function hasOwnManifest(dir: FileHandle, names: readonly string[]): Promise<boolean> {
+  if (names.some((n) => isSkillManifestPath(n))) return true;
+  for (const manifest of Object.values(PLUGIN_MANIFESTS) as string[]) {
+    if (await lstat(path.join(directoryPath(dir), manifest)).then(() => true, () => false)) return true;
+  }
+  return false;
+}
+
+/**
+ * Read a moved copy as a skill bundle ({ path, content, executable }) without trusting any path in
+ * it: descriptor-relative, no symbolic link followed, special files left out. The same entries are
+ * left out as readSkillDirectory leaves out (gateway markers, VCS and system noise, a nested folder
+ * that is a skill of its own); links and nested skills are reported so the answer can name them.
+ */
+export async function readArchivedSkill(root: string, hooks: ReadArchiveHooks = {}): Promise<Omit<DisplacedImport, "archivePath">> {
+  const files: DisplacedImport["files"] = [];
+  const skipped: string[] = [];
+  const nested: string[] = [];
+  const budget = { left: MAX_TOTAL_BYTES };
+  const walk = async (dir: FileHandle, rel: string) => {
+    const entries = (await readdir(directoryPath(dir), { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (NOT_IMPORTED.has(entry.name) || entry.name.startsWith(".gateway-")) continue;
+      const relPath = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isSymbolicLink()) { skipped.push(relPath); continue; }
+      if (!entry.isDirectory() && !entry.isFile()) continue;
+      await hooks.beforeOpen?.(relPath);
+      const node = path.join(directoryPath(dir), entry.name);
+      let handle: FileHandle;
+      try {
+        handle = await open(node, entry.isDirectory() ? DIRECTORY_FLAGS : FILE_FLAGS);
+      } catch (error: any) {
+        if (!LINK_CODES.has(error?.code) && !GONE_CODES.has(error?.code)) throw error;
+        // With O_DIRECTORY a link answers ENOTDIR, so ask the node itself what it became.
+        if (LINK_CODES.has(error?.code) || (await lstat(node).catch(() => null))?.isSymbolicLink()) skipped.push(relPath);
+        continue;
+      }
+      try {
+        const info = await handle.stat();
+        if (info.isDirectory()) {
+          if (await hasOwnManifest(handle, await readdir(directoryPath(handle)))) { nested.push(relPath); continue; }
+          await walk(handle, relPath);
+          continue;
+        }
+        if (!info.isFile()) continue;
+        if (files.length >= MAX_FILES) throw new Error(`the moved copy has more than ${MAX_FILES} files`);
+        files.push({ path: relPath, content: await readHandle(handle, relPath, budget), executable: (info.mode & 0o111) !== 0 });
+      } finally { await handle.close(); }
+    }
+  };
+  const top = await openWorkspaceDirectory(root);
+  try { await walk(top, ""); } finally { await top.close(); }
+  return { files, skipped, nested };
 }
 
 /**
  * Read the newest moved copy of skill `name` from these backup folders, for `skill` create. The
  * archive is left where it is, so a refused create can be retried. Gateway marker files are not
- * part of the skill; a symbolic link inside it is skipped and named.
+ * part of the skill; a symbolic link inside it is skipped and named, as is a nested skill folder.
  */
-export async function readDisplacedSkill(backupDirs: readonly string[], name: string): Promise<DisplacedImport | null> {
+export async function readDisplacedSkill(backupDirs: readonly string[], name: string, hooks: ReadArchiveHooks = {}): Promise<DisplacedImport | null> {
   if (!displaceableName(name)) return null;
   for (const row of await archivesIn(backupDirs)) {
     if (row.name !== name || !await isSkillShapedArchive(row.archivePath)) continue;
-    const skipped = await symlinksIn(row.archivePath);
-    const files = (await readSkillDirectory(row.archivePath, { dereference: false })) as DisplacedImport["files"];
-    return { archivePath: row.archivePath, files, skipped };
+    return { archivePath: row.archivePath, ...await readArchivedSkill(row.archivePath, hooks) };
   }
   return null;
 }

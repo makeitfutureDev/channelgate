@@ -255,7 +255,7 @@ Create a versioned skill package.
 
 **Restrictions:** Requires `SKILL.md` with name and description. Read the skill-authoring workflow first. Organization scope must reflect an explicit user request; active on the next message.
 
-**Moved-aside skills:** skills are never written to disk. A folder written straight into the conversation’s `.claude/skills` is moved aside by the next turn, which says so and names it to the agent; `from_displaced` saves it from that moved copy, which no run can reach. Symbolic links in it are skipped and named, the copy stays for a retry, an unknown name is refused with the names moved out of this conversation’s folder, and another conversation’s copies are out of reach.
+**Moved-aside skills:** skills are never written to disk. A folder written straight into the conversation’s `.claude/skills` is moved aside by the next turn, which says so and names it to the agent; `from_displaced` saves it from that moved copy, which the gateway reads itself without following any link. Symbolic links in it are skipped and named, as is a nested folder that is a skill of its own, the copy stays for a retry, an unknown name is refused with the names moved out of this conversation’s folder, and another conversation’s copies are out of reach.
 
 ### `update`
 

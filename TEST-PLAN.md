@@ -29,7 +29,9 @@ node documentation/scripts/check-functionality.mjs
   gateway note, and the next turn carries neither; `from_displaced` creates a channel skill with
   the exact bytes (text, a binary file, an executable script), leaves the moved copy, and the next
   reconciliation materializes it with the gateway marker; a symbolic link in the moved copy is
-  skipped and named; an unknown name lists the moved names newest first; `files` together with
+  skipped and named; a file and a folder swapped for symbolic links between the listing and the
+  read (test hook) are named as skipped and their targets' bytes are never imported; a nested
+  folder that is a skill of its own is left out and named, and links inside it are not named; an unknown name lists the moved names newest first; `files` together with
   `from_displaced`, or neither, is refused; another conversation's moved copies are out of reach;
   a member asking for organization scope gets a channel skill and a promotion request; `skill`
   create decides the same in the gate with `from_displaced` as with `files` in every kind of
