@@ -58,7 +58,8 @@ test("adding an Antigravity sign-in license needs only its name; it is a real, o
   assert.equal(registry.isLicenseTemplate(ID), false);
   assert.equal(adapter.optIn, true);
   assert.equal(adapter.license.kind, "agy-login");
-  assert.equal(adapter.utilityTurn, undefined, "the memory reviewer is not declared here");
+  // The memory reviewer's restricted utility turn is this license's own (test/memory-review-agy.test.ts).
+  assert.equal(registry.utilityTurnOf(ID)?.engine, ID, "the memory reviewer is declared for this license");
   signOut();
   const missing = await adapter.licenseStatus();
   assert.deepEqual({ ready: missing.ready, signedIn: missing.signedIn }, { ready: false, signedIn: false });

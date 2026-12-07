@@ -10,6 +10,8 @@ import { getDb } from "../db/index.js";
 import { stripDeadSettings } from "./dead-fields.js";
 import { withOneConnectionList } from "./connection-list.ts";
 import { ENGINE_IDS, adapterOr, gatewayDefaultHarnessRefusal, harnessOf, isGatewayWideLicense, isLicenseTemplate, isRemovedLicense, modelsForEngine, syncLicenseAdapters, utilityTurnOf } from "../engines/registry.js";
+// Value-only (read at call time); the registry above has already loaded it.
+import { AGY_UTILITY_TURN } from "../engines/utility-turn.ts";
 import { builtinLicenseName, licenseChannelOf, licenseRecords, setBuiltinLicenseState } from "../engines/license-state.js";
 // Value-only import (the default endpoint constant). qwen.js reads settings LAZILY, so this
 // direction carries no cycle.
@@ -904,6 +906,13 @@ export function getUtilityTurnModel(engine) {
   const v = getSettings()[turn.modelKey];
   return typeof v === "string" && v.trim() ? v.trim() : turn.model;
 }
+// Antigravity's review model: no adapter of the harness itself declares the turn (the template is
+// license-only), so the setting is read here, its default from the one declaration every
+// Antigravity sign-in license's turn uses (engines/utility-turn.ts AGY_UTILITY_TURN).
+export function getMemoryReviewAgyModel() {
+  const v = getSettings()[AGY_UTILITY_TURN.modelKey];
+  return typeof v === "string" && v.trim() ? v.trim() : AGY_UTILITY_TURN.model;
+}
 export function getMemoryReviewNotify() {
   return declaredValue("memoryReviewNotify", getSettings());
 }
@@ -1391,6 +1400,7 @@ export const GATEWAY_SETTING_READERS = Object.freeze({
   memoryReviewEvery: () => getMemoryReviewEvery(),
   memoryReviewModel: () => getMemoryReviewModel(),
   memoryReviewCodexModel: () => getUtilityTurnModel("codex"),
+  memoryReviewAgyModel: () => getMemoryReviewAgyModel(),
   memoryReviewNotify: () => getMemoryReviewNotify(),
   composioMcpUrl: () => getSettings().composioMcpUrl ?? process.env.COMPOSIO_MCP_URL ?? declaredField("composioMcpUrl").default,
   composioMode: () => getComposioMode(),

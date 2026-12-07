@@ -24,7 +24,7 @@
 import { mkdirSync } from "node:fs";
 import { commandHealth } from "./contract.js";
 import { runClaude } from "./claude.js";
-import { claudeUtilityTurn, codexUtilityTurn } from "./utility-turn.ts";
+import { AGY_UTILITY_TURN, agyUtilityTurn, claudeUtilityTurn, codexUtilityTurn } from "./utility-turn.ts";
 import { isIsolatedTarget, runtimeTargetOr } from "./runtime-target.js";
 import { discoverCodexModels } from "./model-discovery.js";
 import { dedicatedCodexCredentialState, isolatedSignInOpensNoConnections } from "./codex-eu.js";
@@ -678,12 +678,11 @@ function codexProviderLicense(codex, record) {
 // ── Antigravity · personal Google sign-in ─────────────────────────────────────────────────────
 // The template's facts and runner (adapters.js `agy`) with this license's identity. No identity
 // environment: the sign-in FILE is the credential, copied into the attempt's run home by the turn
-// (run-attempts/turn-shell.ts → gateway/agy-login.ts), so the runner is the template's own. The
-// restricted utility turn (the memory reviewer) is not declared here: agy-utility-turn's.
+// (run-attempts/turn-shell.ts → gateway/agy-login.ts), so the runner is the template's own.
 function agyLoginLicense(agy, record) {
   const id = record.id;
   const status = () => agyLoginStatus(record);
-  return {
+  const adapter = {
     ...agy,
     id, label: record.label, license: licenseFacts(record), optIn: true,
     defaultModelKey: licenseDefaultModelKey(id), defaultEffortKey: licenseDefaultEffortKey(id),
@@ -706,8 +705,13 @@ function agyLoginLicense(agy, record) {
       if (!current.ready) throw notReady(id, ctx.target, `${record.label} cannot run: ${current.detail}`);
       return agy.run.call(this, ctx);
     },
+    // The gateway's restricted utility turn (the memory reviewer) on this sign-in, on one fixed
+    // model, read-only through the approval hook's reviewer row set. Declared for THIS license
+    // (registry.js utilityTurnOf); the provider kinds (API key, Google Cloud) wait for a later release.
+    utilityTurn: agyUtilityTurn({ engine: id, modelKey: AGY_UTILITY_TURN.modelKey, model: AGY_UTILITY_TURN.model, adapter: () => adapter }),
     updateSmoke: undefined,
   };
+  return adapter;
 }
 
 // The factory a kind's adapter is built by: each sign-in kind has its own, the provider kinds one

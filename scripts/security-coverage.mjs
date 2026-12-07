@@ -229,11 +229,12 @@ const areas = [
   // every agy tool call (managed paths, the home guard, network, Lean, the remember guard fed by the
   // engine stream), the one masker of an approval card's preview both harnesses use, and the hook
   // process that forwards a call and denies on any failure. Measured
-  // 99.0/87.6/94.8 when added (the hook's main() runs in child processes, outside the count).
+  // 99.0/87.6/94.8 when added (the hook's main() runs in child processes, outside the count). The
+  // memory reviewer's row set (agyReviewerDecision) is proved by its own test.
   {
     name: "agy-approval-hook", floor: [97, 85, 92],
     include: ["src/gateway/tool-posture.ts", "src/gateway/agy-tool-policy.ts", "src/gateway/hooks/agy-pretool.ts", "src/gateway/permission-input-mask.ts"],
-    tests: ["test/agy-tool-policy.test.ts", "test/tool-posture-parity.test.ts", "test/agy-approval-hook.test.ts", "test/permission-prompt-masking.test.ts"],
+    tests: ["test/agy-tool-policy.test.ts", "test/tool-posture-parity.test.ts", "test/agy-approval-hook.test.ts", "test/permission-prompt-masking.test.ts", "test/memory-review-agy.test.ts"],
   },
   // Antigravity's personal Google sign-in (src/gateway/agy-login.ts, the one reader of the
   // license's sign-in file): a link, an oversized or non-JSON file read as missing, the copy each

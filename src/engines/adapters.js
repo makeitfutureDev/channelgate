@@ -533,6 +533,8 @@ const agy = validateEngineAdapter({
       hook = await armAgyApprovalHook({
         runCapability: r.gatewayCapability, secret: process.env.CG_APPROVAL_SECRET || "", artifactDir, runHome: r.runHome, cwd: ctx.cwd, target,
         helper: hookHelper, bypass: r.dangerouslySkip === true, clean: r.clean === true, autoApprove: r.autoApprove === true,
+        // The memory reviewer's utility turn (utility-turn.ts agyUtilityTurn): the reviewer row set.
+        reviewer: r.reviewer === true,
       });
     } catch (error) {
       throw refused(`Antigravity was not started: its approval hook could not be armed (${error?.message || error}).`);
@@ -542,8 +544,10 @@ const agy = validateEngineAdapter({
       r.onToolStep?.(step);
     };
     try {
-      return await runAgy({
-      cwd: ctx.cwd, prompt: ctx.prompt, engine: this.id,
+      // `utilityRunner` is the test seam of a restricted utility turn (utility-turn.ts); an ordinary
+      // turn never sets it.
+      return await (r.utilityRunner || runAgy)({
+      cwd: ctx.cwd, prompt: ctx.prompt, engine: this.id, runId: r.runId || "",
       sessionId: ctx.session?.id, isNewSession: ctx.session?.fresh,
       model: agyModelSlug(r.model || "", r.effort || "", agySlugsOf(this.models)),
       settings: r.agySettings || null,

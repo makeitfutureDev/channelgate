@@ -285,6 +285,8 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "memoryReviewEvery", type: "integer", default: 5, writer: "form", write: { kind: "number", min: 0, floor: true, wrongType: "ignore" }, authority: admin, applies: "next-turn", section: "agent" },
   { name: "memoryReviewModel", type: "string", writer: "form", write: reviewModel, authority: admin, applies: "next-turn", section: "agent" },
   { name: "memoryReviewCodexModel", type: "string", writer: "form", write: reviewModel, authority: admin, applies: "next-turn", section: "agent" },
+  // Antigravity's review model (engines/utility-turn.ts AGY_UTILITY_TURN: its default and key).
+  { name: "memoryReviewAgyModel", type: "string", writer: "form", write: reviewModel, authority: admin, applies: "next-turn", section: "agent" },
   { name: "memoryReviewNotify", type: "boolean", default: true, writer: "form", write: flag, authority: admin, applies: "next-turn", section: "agent" },
 
   // ── Integrations ──
@@ -560,7 +562,7 @@ export const GATEWAY_SETTINGS_LISTING_ORDER: readonly string[] = Object.freeze([
   "containerCpus", "containerFullAccessHome", "fsRoots", "privateMcpHosts", "containerEgressMode",
   "containerEgressSecretsStrict", "hasContainerClaudeOauthToken", "containerClaudeOauthTokenLast4",
   "agentsFile", "agentsInstructions", "agentMemory", "memoryReviewEvery", "memoryReviewModel", "memoryReviewCodexModel",
-  "memoryReviewNotify", "publicFileLinksEnabled", "emailAccountsEnabled",
+  "memoryReviewAgyModel", "memoryReviewNotify", "publicFileLinksEnabled", "emailAccountsEnabled",
   "driveSyncEnabled", "driveSyncKeyFile", "hasDriveSyncKeyJson", "driveSyncKeyEmail", "driveSyncSubject",
   "driveSyncIntervalMinutes", "driveSyncConflict", "driveSyncRclonePath",
   "codexRatePer1MTokens", "codexModelRates", "claudeModelRates", "assumedModels",

@@ -39,6 +39,7 @@ import { buildMcpRuntimePayload } from "./mcp.js";
 import { effectiveWorkDir } from "./folders.js";
 import { createRunGrantArtifacts } from "./run-grant-artifacts.js";
 import { createAgyRunHome } from "./agy-run-home.ts";
+import { seedAgyRunHome, settleAgyRunHome } from "./agy-login.ts";
 import { AGY_WORKSPACE_REFUSAL_CODE, guardAgyWorkspace } from "./agy-workspace-guard.ts";
 import { resolveRuntime } from "../runtimes/resolve.js";
 import { markLive } from "./egress/liveness.js";
@@ -264,30 +265,57 @@ export async function runMemoryReview({
       artifactDir: target.artifactDir, mcpConfigJson: mcp.configJson,
       secretBridge: runtimeSupports(target, "isolated") && target.runtime?.helperCommand ? target.runtime.helperCommand(target, "secret-env-bridge") : null,
     });
+    // On an Antigravity personal sign-in license the home gets a copy of the license's sign-in
+    // file, exactly as a turn's attempt does (run-attempts/turn-shell.ts); its values join the
+    // review's redactor, and a copy the CLI refreshed goes back to the license before the sweep.
+    try {
+      const signIn = seedAgyRunHome(runHome, engine, { target });
+      for (const secret of signIn?.secrets || []) if (!access.secrets.includes(secret)) access.secrets.push(secret);
+    } catch (error) {
+      try { runHome.sweep(); } catch { /* the channel's next Antigravity attempt sweeps a stale home */ }
+      console.warn(`[memory] review skipped in ${slug}: ${error?.message || error}`);
+      return { skipped: `no-container-${adapterFor(engine)?.cli || "engine"}-credential`, saved: 0 };
+    }
   }
   const mcpConfigFile = runHome ? runHome.configFile : transport === "file" ? path.join(target.artifactDir, `cg-mcp-review-${randomUUID()}.json`) : "";
   // The container can write its artifact dir: an exclusive no-follow create (shared-files.ts).
   if (mcpConfigFile && !runHome) writeSharedFile(target.artifactDir, mcpConfigFile, mcp.configJson, { mode: 0o600 });
-  // The container's own HOME plus, for a harness that reads a settings file, a settings copy under
-  // the artifact dir, because neither the daemon's engine state nor the metadata folder is
-  // reachable from inside.
-  const artifacts = await createRunGrantArtifacts({ slug, meta, needsClaudeSettings: engineSupports(engine, "settingsFile"), target });
-  const { claudeHome, claudeConfigDir, codexStateDir } = artifacts;
+  // From here to the try below, a throw must still settle the run home: the sign-in copy, the
+  // license's held Google endpoints and the home itself are released only by that settle.
+  let artifacts = null;
+  let lease = null;
+  let releaseLive;
+  let reviewRunId;
+  try {
+    // The container's own HOME plus, for a harness that reads a settings file, a settings copy under
+    // the artifact dir, because neither the daemon's engine state nor the metadata folder is
+    // reachable from inside.
+    artifacts = await createRunGrantArtifacts({ slug, meta, needsClaudeSettings: engineSupports(engine, "settingsFile"), target });
 
-  // A review is a real engine run in the channel's environment: it must keep that environment up
-  // for its whole life (the idle reaper counts leases, not processes) and must not start before
-  // the environment is ready.
-  // One id for both: the lease the reaper counts and the process group the backend spawns are the
-  // same piece of work, and a shared handle is what lets a stuck review be found from either side.
-  const reviewRunId = newRunId("review");
-  const lease = target.runtime.acquireLease(target, { kind: "review", id: reviewRunId });
-  // Live work in the channel for the egress proxy's swap gate (the relay placeholder swaps only
-  // while something in the channel is running).
-  // Ownerless on purpose: a review carries no personal environment, so it never wakes the
-  // author's personal grants. It names the author it follows from, so their OWN next turn is not
-  // refused its personal secrets because of it; for everybody else it is someone else's process in
-  // the shared container, and their personal grants pause until it ends (liveness.foreignWorkIn).
-  const releaseLive = markLive({ channelId, ownerId: "", onBehalfOf: authorId, kind: "review", id: reviewRunId });
+    // A review is a real engine run in the channel's environment: it must keep that environment up
+    // for its whole life (the idle reaper counts leases, not processes) and must not start before
+    // the environment is ready.
+    // One id for both: the lease the reaper counts and the process group the backend spawns are the
+    // same piece of work, and a shared handle is what lets a stuck review be found from either side.
+    reviewRunId = newRunId("review");
+    lease = target.runtime.acquireLease(target, { kind: "review", id: reviewRunId });
+    // Live work in the channel for the egress proxy's swap gate (the relay placeholder swaps only
+    // while something in the channel is running).
+    // Ownerless on purpose: a review carries no personal environment, so it never wakes the
+    // author's personal grants. It names the author it follows from, so their OWN next turn is not
+    // refused its personal secrets because of it; for everybody else it is someone else's process in
+    // the shared container, and their personal grants pause until it ends (liveness.foreignWorkIn).
+    releaseLive = markLive({ channelId, ownerId: "", onBehalfOf: authorId, kind: "review", id: reviewRunId });
+  } catch (error) {
+    try { lease?.release(); } catch { /* the review never started */ }
+    if (runHome) {
+      await settleAgyRunHome(runHome.home);
+      try { runHome.sweep(); } catch { /* the channel's next Antigravity attempt sweeps a stale home */ }
+    } else if (mcpConfigFile) try { removeSharedPath(target.artifactDir, mcpConfigFile); } catch { /* the stale-file sweep is the backstop */ }
+    await artifacts?.cleanup().catch(() => {});
+    throw error;
+  }
+  const { claudeHome, claudeConfigDir, codexStateDir } = artifacts;
   let saves = 0;
   try {
     await target.runtime.ensureUp(target, { announce: () => {}, lease });
@@ -335,6 +363,7 @@ export async function runMemoryReview({
   } finally {
     try { lease.release(); } catch { /* the review is over either way */ }
     try { releaseLive(); } catch { /* bookkeeping only */ }
+    if (runHome) await settleAgyRunHome(runHome.home); // a no-op for a home no sign-in was copied into
     if (runHome) try { runHome.sweep(); } catch { /* the channel's next Antigravity attempt sweeps a stale home */ }
     else if (mcpConfigFile) try { removeSharedPath(target.artifactDir, mcpConfigFile); } catch { /* the stale-file sweep is the backstop */ }
     await artifacts?.cleanup().catch(() => {});

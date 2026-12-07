@@ -776,6 +776,17 @@
   Antigravity sign-in attempt is live in that channel, for every process in it. Gemini API key and Google Cloud licenses remain unavailable ("later release").
   Contributors: `src/gateway/agy-login.ts` is the only reader of the sign-in file; the command is
   `scripts/agy-login.ts`; the kind facts gain `signIn` and `unavailableReason`.
+- The background memory review now also runs on an Antigravity personal sign-in license, in a
+  conversation that approves Antigravity and neither Claude Code nor Codex. The reviewer is a
+  fresh Antigravity conversation on one fixed model (Settings key `memoryReviewAgyModel`, default
+  `gemini-3.8-flash-low`) with only the gateway server under the memory-review toolset, the
+  license's sign-in copied into its run home as for a turn, and its approval hook armed with the
+  reviewer's own rules: reads and the memory save run, every other action (the shell, writes,
+  subagents, the web, any other tool, any read in its run home where the sign-in copy sits) is
+  refused without a card, whatever the conversation's mode. A review that fails before it starts
+  still releases the sign-in copy and the license's endpoints. A license that is not signed in skips the review (`no-container-agy-credential`). Contributors:
+  `agyUtilityTurn` in `src/engines/utility-turn.ts`, `agyReviewerDecision` in
+  `src/gateway/agy-tool-policy.ts`.
 - Contributors: the Activity Subscriptions browser test that left Make default busy under load
   was the test's own route handling, not the page: removing a Playwright route (`page.unroute`)
   while the page's next request is paused by the interception can leave that request unsent in
