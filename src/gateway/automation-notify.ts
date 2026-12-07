@@ -106,14 +106,17 @@ export function failureWebhookCard(url: string, name: unknown): string {
   let extras: string[] = [];
   try {
     const parsed = new URL(url);
-    const pathname = parsed.pathname.length > 500 ? `${parsed.pathname.slice(0, 500)}…` : parsed.pathname;
-    where = `${parsed.protocol}//${parsed.host}${pathname}`;
-    extras = [parsed.search ? "a query string" : "", parsed.username || parsed.password ? "sign-in details" : ""].filter(Boolean);
+    const hidden = parsed.pathname.length - 500;
+    const pathname = hidden > 0 ? `${parsed.pathname.slice(0, 500)}…` : parsed.pathname;
+    where = `${parsed.protocol}//${parsed.host}${pathname}`.replace(/`/g, "%60");
+    extras = [hidden > 0 ? `${hidden} more characters of the path` : "", parsed.search ? "a query string" : "", parsed.username || parsed.password ? "sign-in details" : ""].filter(Boolean);
   } catch {
     where = "an invalid URL (the call will be rejected)";
   }
-  const label = String(name ?? "").replace(/\s+/g, " ").trim().slice(0, 200) || "this automation";
-  return `Send failures of the automation "${label}" to the webhook \`${where}\`${extras.length ? ` (with ${extras.join(" and ")}, not shown)` : ""}? `
+  // The agent chose the name: the destination comes first, and the name cannot close its own
+  // quotes or open a code span to stage a second, forged destination.
+  const label = String(name ?? "").replace(/["`\u201c\u201d]/g, "'").replace(/\s+/g, " ").trim().slice(0, 200) || "this automation";
+  return `Send failures to the webhook \`${where}\`${extras.length ? ` (with ${extras.join(" and ")}, not shown)` : ""}, for the automation "${label}"? `
     + "Each time it fails, the gateway itself POSTs the automation's name, this conversation, its owner, the run id and the error text there, "
     + "from outside this channel's network switch, until someone changes it. A different URL asks again.";
 }

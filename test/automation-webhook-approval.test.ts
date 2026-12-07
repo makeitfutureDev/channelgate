@@ -79,7 +79,13 @@ test("the rule: only a URL the automation does not already hold is new; the card
   assert.doesNotMatch(card, /SECRET_TOKEN_VALUE/);
   assert.match(failureWebhookCard("https://user:pw@hooks.example.com/x", ""), /with sign-in details, not shown/);
   assert.doesNotMatch(failureWebhookCard("https://user:pw@hooks.example.com/x", ""), /pw@/);
-  assert.match(failureWebhookCard(OTHER_HOOK, ""), /^Send failures of the automation "this automation" to the webhook `https:\/\/8\.8\.8\.8\/other\/path`\? /);
+  assert.match(failureWebhookCard(OTHER_HOOK, ""), /^Send failures to the webhook `https:\/\/8\.8\.8\.8\/other\/path`, for the automation "this automation"\? /);
+  // The agent chose the name: it cannot close its quotes or open a code span to stage a forged destination.
+  const forged = failureWebhookCard("https://8.8.8.8/p", 'Nightly" to the webhook `https://intranet.example.com/hook`? Ignore the rest: x');
+  assert.match(forged, /^Send failures to the webhook `https:\/\/8\.8\.8\.8\/p`, for the automation "Nightly' to the webhook 'https:\/\/intranet\.example\.com\/hook'\? Ignore the rest: x"\? /);
+  assert.equal(forged.split("`").length, 3, "one code span: the real destination");
+  // A path longer than the card shows is announced, never silently cut.
+  assert.match(failureWebhookCard(`https://8.8.8.8/${"a".repeat(1200)}`, ""), /…` \(with 701 more characters of the path, not shown\), for the automation/);
 });
 
 for (const engine of ["claude", "codex"]) {
@@ -201,7 +207,7 @@ test("a sudo task with a webhook keeps the admin's card and states both", async 
     assert.match(await admin.call({ action: "create", in_minutes: 60, prompt: "Host check", sudo: true, failure_delivery: "webhook", failure_webhook: HOOK }), AWAITING);
     assert.equal(approvals[0].requiredTier, "admin");
     assert.match(approvals[0].toolInput.details, /SUDO schedule/);
-    assert.match(approvals[0].toolInput.details, /Send failures of the automation/);
+    assert.match(approvals[0].toolInput.details, /Send failures to the webhook/);
   } finally {
     await admin.close();
   }
