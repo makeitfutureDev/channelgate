@@ -64,6 +64,12 @@ message, a reminder R without Acknowledge and a reminder R2 with Acknowledge.
 - [ ] Live, badge (not executed): make T fail twice. Pass: Activity's top menu and the admin
   sidebar (UI release on) show a red number on Automations within a minute; open the board,
   acknowledge the errors. Pass: the badge drops at once and disappears at zero.
+- [x] `test/automation-health-board.test.js`: the legacy and the release board label the strip's
+  rows *Run* and *Delivery* (*Sent* on cards) and build the legend from the colours present only.
+- [ ] Live, run strip (not executed): Automations board with T's mixed runs (some succeeded, some
+  failed, one not posted by rule), in Activity and in the admin console. Pass: every card's strip
+  labels its rows *Run* and *Sent*; T's detail labels them *Run* and *Delivery* with a legend of
+  only the colours present.
 - [ ] Live, wording (not executed): open T → Settings. Pass: *Post* offers "Only when the answer
   reports a problem" with its hint, and the note under the failure setting explains a run that
   could not finish.

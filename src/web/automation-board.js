@@ -324,8 +324,13 @@ export function automationBoardBrowser(config, browser) {
   }
 
   // ── painting ──────────────────────────────────────────────────────────────────────────────
+  // The two-row strip: each column is one run, oldest first. The top row is the run itself, the
+  // bottom row the delivery of its result; both rows are labelled, and the large strip (the detail
+  // page) adds a legend of the colours it actually shows.
+  const STRIP_RUN = { ok: "Succeeded", noop: "Nothing to do", done: "Finished (not judged)", warn: "Blocked or unreported", fail: "Failed", live: "Running", skip: "Skipped" };
+  const STRIP_DELIVERY = { ok: "Posted", quiet: "Not posted (by rule)", warn: "Pending", fail: "Posting failed", live: "Posting", none: "Nothing posted" };
   function strip(cells, big) {
-    const wrap = h("div", { class: "ab-strip" + (big ? " ab-strip-big" : ""), role: "img", "aria-label": "Last " + cells.length + " runs: top row is the run, bottom row the delivery" });
+    const wrap = h("div", { class: "ab-strip ab-strip-labeled" + (big ? " ab-strip-big" : ""), role: "img", "aria-label": "Last " + cells.length + " runs: top row is the run, bottom row the delivery" });
     const top = h("div", { class: "ab-strip-row" }), bottom = h("div", { class: "ab-strip-row" });
     const pad = Math.max(0, 30 - cells.length);
     for (let i = 0; i < pad; i++) { top.append(h("i", { class: "c-empty" })); bottom.append(h("i", { class: "c-empty" })); }
@@ -335,7 +340,17 @@ export function automationBoardBrowser(config, browser) {
       top.append(h("i", { class: "c-" + c.run + (c.ack ? " is-ack" : ""), title: t }));
       bottom.append(h("i", { class: "c-" + c.delivery + (c.ack ? " is-ack" : ""), title: t }));
     }
-    wrap.append(top, bottom, h("div", { class: "ab-strip-axis" }, h("span", { text: cells.length ? shortDate(cells[0].at) : "No runs yet" }), h("span", { text: cells.length ? "latest" : "" })));
+    const line = (label, row) => h("div", { class: "ab-strip-line" }, h("span", { class: "ab-strip-label", text: label }), row);
+    wrap.append(line("Run", top), line(big ? "Delivery" : "Sent", bottom),
+      h("div", { class: "ab-strip-line" }, h("span"), h("div", { class: "ab-strip-axis" }, h("span", { text: cells.length ? shortDate(cells[0].at) : "No runs yet" }), h("span", { text: cells.length ? "latest" : "" }))));
+    if (big && cells.length) {
+      const legend = (label, names, key) => {
+        const shown = Object.keys(names).filter((tone) => cells.some((c) => c[key] === tone));
+        return shown.length ? h("div", { class: "ab-strip-legend" }, h("b", { text: label }),
+          h("div", null, ...shown.map((tone) => h("span", null, h("i", { class: "c-" + tone }), names[tone])))) : null;
+      };
+      wrap.append(...[legend("Run", STRIP_RUN, "run"), legend("Delivery", STRIP_DELIVERY, "delivery")].filter(Boolean));
+    }
     return wrap;
   }
   function successCell(a) {
@@ -1196,6 +1211,10 @@ export const AUTOMATION_BOARD_CSS = `
 .ab-strip .c-live{background:var(--ab-live)}.ab-strip .c-skip{background:color-mix(in srgb,var(--ab-idle) 45%,transparent)}.ab-strip .c-quiet{background:color-mix(in srgb,var(--ab-idle) 35%,transparent)}
 .ab-strip .c-none{background:var(--ab-line)}.ab-strip .c-empty{background:color-mix(in srgb,var(--ab-line) 45%,transparent)}
 .ab-strip-axis{display:flex;justify-content:space-between;font-family:var(--mono,monospace);font-size:10px;color:var(--ab-faint)}
+.ab-strip-line{display:grid;grid-template-columns:30px minmax(0,1fr);align-items:center;gap:6px}.ab-strip-big .ab-strip-line{grid-template-columns:58px minmax(0,1fr)}
+.ab-strip-label{font-size:10px;line-height:1;color:var(--ab-faint);text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
+.ab-strip-legend{display:grid;grid-template-columns:58px minmax(0,1fr);gap:6px;margin:6px 0 0;font-size:11px;color:var(--ab-muted,var(--muted))}.ab-strip-legend b{font-weight:600}.ab-strip-legend>div{display:flex;flex-wrap:wrap;gap:3px 12px}
+.ab-strip-legend span{display:inline-flex;align-items:center;gap:5px}.ab-strip-legend i{display:inline-block;width:9px;height:9px;border-radius:2px}
 /* switch and menu */
 .ab-switch{position:relative;display:inline-block;width:34px;height:20px;flex:none}.ab-switch input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
 .ab-switch span{position:absolute;inset:0;border-radius:999px;background:var(--ab-line);transition:background .15s;pointer-events:none}

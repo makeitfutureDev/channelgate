@@ -156,6 +156,9 @@ const DELIVERY_LABEL: Record<string, string> = { delivered: "Delivered", suppres
 const HEALTH_LABEL: Record<string, string> = { broken: "Broken", degraded: "Degraded", healthy: "Healthy", paused: "Paused" };
 const runTone = (s: string | null | undefined) => s === "succeeded" || s === "no-op" ? "ok" : s === "running" || s === "queued" ? "live" : s === "blocked" || s === "unreported" ? "warn" : s === "failed" || s === "interrupted" ? "fail" : "idle";
 const deliveryTone = (d: string | null | undefined) => d === "delivered" ? "ok" : d === "failed" ? "fail" : d === "pending" ? "warn" : "idle";
+// What each colour of the run strip means, for the detail page's legend (in the order shown).
+const STRIP_RUN: Record<string, string> = { ok: "Succeeded", noop: "Nothing to do", done: "Finished (not judged)", warn: "Blocked or unreported", fail: "Failed", live: "Running", skip: "Skipped" };
+const STRIP_DELIVERY: Record<string, string> = { ok: "Posted", quiet: "Not posted (by rule)", warn: "Pending", fail: "Posting failed", live: "Posting", none: "Nothing posted" };
 const runLabel = (s: string | null | undefined) => RUN_LABEL[s || ""] || s || "";
 
 // A run's own stored link (an https URL the server supplied), or "".
@@ -458,8 +461,11 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
     if (a.running) return "Running now";
     return "";
   }
+  // The two-row strip: each column is one run, oldest first. The top row is the run itself, the
+  // bottom row the delivery of its result; both rows are labelled, and the large strip (the detail
+  // page) adds a legend of the colours it actually shows.
   function strip(cells: AutomationStripCell[], big?: boolean) {
-    const wrap = el("div", { class: "ab-strip" + (big ? " ab-strip-big" : ""), role: "img", "aria-label": "Last " + cells.length + " runs: top row is the run, bottom row the delivery" });
+    const wrap = el("div", { class: "ab-strip ab-strip-labeled" + (big ? " ab-strip-big" : ""), role: "img", "aria-label": "Last " + cells.length + " runs: top row is the run, bottom row the delivery" });
     const top = el("div", { class: "ab-strip-row" }), bottom = el("div", { class: "ab-strip-row" });
     const pad = Math.max(0, 30 - cells.length);
     for (let i = 0; i < pad; i++) { top.append(el("span", { class: "c-empty" })); bottom.append(el("span", { class: "c-empty" })); }
@@ -469,7 +475,17 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
       top.append(el("span", { class: "c-" + c.run + (c.ack ? " is-ack" : ""), title: t }));
       bottom.append(el("span", { class: "c-" + c.delivery + (c.ack ? " is-ack" : ""), title: t }));
     }
-    wrap.append(top, bottom, el("div", { class: "ab-strip-axis" }, el("span", { text: cells.length ? shortDate(cells[0].at) : "No runs yet" }), el("span", { text: cells.length ? "latest" : "" })));
+    const line = (label: string, row: HTMLElement) => el("div", { class: "ab-strip-line" }, el("span", { class: "ab-strip-label", text: label }), row);
+    wrap.append(line("Run", top), line(big ? "Delivery" : "Sent", bottom),
+      el("div", { class: "ab-strip-line" }, el("span"), el("div", { class: "ab-strip-axis" }, el("span", { text: cells.length ? shortDate(cells[0].at) : "No runs yet" }), el("span", { text: cells.length ? "latest" : "" }))));
+    if (big && cells.length) {
+      const legend = (label: string, names: Record<string, string>, key: "run" | "delivery") => {
+        const shown = Object.keys(names).filter((tone) => cells.some((c) => c[key] === tone));
+        return shown.length ? el("div", { class: "ab-strip-legend" }, el("span", { class: "ab-strip-legend-title", text: label }),
+          el("div", null, ...shown.map((tone) => el("span", { class: "ab-strip-key" }, el("span", { class: "ab-strip-swatch c-" + tone }), names[tone])))) : null;
+      };
+      for (const part of [legend("Run", STRIP_RUN, "run"), legend("Delivery", STRIP_DELIVERY, "delivery")]) if (part) wrap.append(part);
+    }
     return wrap;
   }
   function successCell(a: AutomationItem) {

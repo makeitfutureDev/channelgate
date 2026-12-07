@@ -37,6 +37,13 @@
   reports a problem* filters a finished run's answer; **When a run fails** covers a run that could
   not finish (it errored, timed out or was interrupted by a restart). A note under the failure
   setting says so.
+- **The run strip is labelled.** The two-row strip of recent runs (on each automation card and
+  in an automation's detail, on the legacy board in `src/web/automation-board.js` and the release
+  board in `ui/views/automation-board.ts`) names its rows: **Run** (the run itself: succeeded,
+  nothing to do, finished without a judgement, blocked or unreported, failed, running, skipped)
+  and **Delivery** (*Sent* on the card: posted, not posted by rule, pending, posting failed,
+  posting, nothing posted). The detail's strip adds a legend of only the colours it shows.
+  Hovering a square still gives that run's time, outcome and delivery.
 - **Limits on this line:**
   - Teams and Google Chat reminders with an Acknowledge card keep that card unchanged, without the
     Automation button: the card's click answers by replacing the clicker's card, so a menu button

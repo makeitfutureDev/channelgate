@@ -2,6 +2,7 @@
 // admin console and the Activity dashboard alike.
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import express from "express";
 import { ensureTestEnv } from "./helpers.js";
 
@@ -325,4 +326,19 @@ test("the shared component ships as one module for the admin console and inline 
   assert.match(body, /"slack:\/\/channel\?team=" \+ team \+ "&id=" \+ channelId/);
   assert.match(body, /"&message=" \+ ts \+ "&thread_ts=" \+ ts/);
   assert.match(body, /span\.innerHTML = "<svg viewBox='0 0 16 16'>" \+ \(ICONS\[name\] \|\| ""\) \+ "<\/svg>"/);
+  // The run strip names its two rows, and the large strip explains its colours.
+  assert.match(body, /line\("Run", top\), line\(big \? "Delivery" : "Sent", bottom\)/);
+  assert.match(body, /noop: "Nothing to do"[^}]*fail: "Failed"/);
+  assert.match(body, /quiet: "Not posted \(by rule\)"/);
+});
+
+test("the release board labels the run strip's rows the same way and lists only the colours present", () => {
+  const source = readFileSync(new URL("../ui/views/automation-board.ts", import.meta.url), "utf8");
+  assert.match(source, /line\("Run", top\), line\(big \? "Delivery" : "Sent", bottom\)/);
+  assert.match(source, /noop: "Nothing to do"[^}]*fail: "Failed"/);
+  assert.match(source, /quiet: "Not posted \(by rule\)"/);
+  assert.match(source, /Object\.keys\(names\)\.filter\(\(tone\) => cells\.some\(\(c\) => c\[key\] === tone\)\)/);
+  const css = readFileSync(new URL("../public/ui/views/automation-board.css", import.meta.url), "utf8");
+  assert.match(css, /\.ab-strip-label\{/);
+  assert.match(css, /\.ab-strip-legend\{/);
 });

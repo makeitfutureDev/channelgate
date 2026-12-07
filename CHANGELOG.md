@@ -49,6 +49,10 @@
   image check now also requires `agy --version` to print the pinned version. A nightly canary
   (`scripts/agy-cli-canary.ts`) probes the pinned and the latest release offline.
 
+- Automations: the strip of recent runs now labels its two rows: *Run* is how the run went, and
+  *Delivery* (*Sent* on the cards) is whether its result was posted. An automation's detail also
+  shows a legend of the colours in its strip.
+
 - Automations: every post an automation makes on Slack, Microsoft Teams and Google Chat now starts
   with a **⏰ Automation** button: a task's result, its failure notice and a reminder. A click
   privately sends a 10-minute link that opens that automation's **Settings** tab in the Activity
