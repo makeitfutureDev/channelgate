@@ -1,9 +1,9 @@
 // ⏰ Automation on Microsoft Teams and Google Chat: every post an automation makes there carries the
 // core's reply menu (src/gateway/reply-menu.ts) with the automation's own button first — a task's
 // result, its failure notice (the menu in the run thread, the button alone elsewhere) and a reminder
-// without an Acknowledge card. A reminder WITH an Acknowledge card is posted unchanged: a chat
-// system's card of another feature takes no menu button. A connection without clicks (Google Chat
-// over Pub/Sub) has no typed command for it and gets no lone button. No engine is invoked.
+// (the button alone, or handed with its Acknowledge card so the connector draws it first in the
+// card's own row: test/automation-open-everywhere.test.ts). A connection without clicks (Google Chat
+// over Pub/Sub) lists the typed `/automation <id>` in its place. No engine is invoked.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -53,7 +53,7 @@ const RAW = () => `19:${randomUUID()}@thread.tacv2`;
 // The kinds a drawn Teams menu offers, in order.
 const teamsKinds = (menu) => { const card = teamsMenuCard({ menu }); return [...(card.body.find((b) => b.type === "ActionSet")?.actions || []), ...(card.actions || [])].map((a) => a.title); };
 
-test("a Teams reminder without an Acknowledge card carries ⏰ Automation alone; with the card it is unchanged", async (t) => {
+test("a Teams reminder without an Acknowledge card carries ⏰ Automation alone; with the card the menu rides the card", async (t) => {
   const connector = fakeConnector("msteams", teamsAdapter.capabilities);
   scheduler(t, "msteams", connector);
   const raw = RAW(), now = Date.now();
@@ -70,8 +70,9 @@ test("a Teams reminder without an Acknowledge card carries ⏰ Automation alone;
   await tick(now + 61_000);
   await settle(() => connector.cards.length > 0);
   assert.equal(connector.cards.length, 1);
-  assert.doesNotMatch(JSON.stringify(connector.cards[0]), /Automation/, "the Acknowledge card takes no menu button");
-  assert.ok(acked.id);
+  assert.doesNotMatch(JSON.stringify(connector.cards[0].card), /Automation/, "the Acknowledge card itself is the feature's own");
+  assert.deepEqual(connector.cards[0].menu, { conversationId: raw, sessionKey: "", authorId: "", automationId: acked.id, automationOnly: true },
+    "the connector draws ⏰ Automation into it");
 });
 
 test("a Teams task's result leads its menu with ⏰ Automation; its failure carries the menu in the run thread and the button alone elsewhere", async (t) => {
@@ -108,7 +109,7 @@ test("a Teams task's result leads its menu with ⏰ Automation; its failure carr
   }
 });
 
-test("Google Chat: a result carries the menu with ⏰ Automation; over Pub/Sub a lone button is left out and the typed menu names no command for it", async () => {
+test("Google Chat: a result carries the menu with ⏰ Automation; over Pub/Sub the typed menu names /automation <id>", async () => {
   const http = fakeConnector("googlechat", { ...googleChatAdapter.capabilities, buttons: true });
   await deliverResult(http, { channel: "gchat:spaces/AUTO", threadKey: "spaces/AUTO/threads/T1", result: { content: "done" }, ownPost: { kind: "schedule", sessionKey: "fire-1" }, automationId: "a1b2c3d4" });
   assert.equal(http.posts.at(-1).menu.automationId, "a1b2c3d4");
@@ -123,11 +124,12 @@ test("Google Chat: a result carries the menu with ⏰ Automation; over Pub/Sub a
 
   const pubsub = fakeConnector("googlechat", { ...googleChatAdapter.capabilities, buttons: false });
   await postNoticeWithAutomation(pubsub, { channel: "gchat:spaces/AUTO", text: "⏰ Reminder: stretch", automationId: "a1b2c3d4" });
-  assert.equal(pubsub.posts.at(-1).menu, undefined);
-  assert.equal(automationMenu(pubsub, { channel: "gchat:spaces/AUTO", automationId: "a1b2c3d4", alone: true }), null);
+  assert.equal(pubsub.posts.at(-1).menu.automationOnly, true);
+  const lone = JSON.stringify(chatMenuCard({ menu: pubsub.posts.at(-1).menu, capabilities: { buttons: false } }));
+  assert.match(lone, /Automation: \/automation a1b2c3d4/);
+  assert.doesNotMatch(lone, /Files: \/files/);
   const typed = JSON.stringify(chatMenuCard({ menu: automationMenu(pubsub, { channel: "gchat:spaces/AUTO", automationId: "a1b2c3d4" }), capabilities: { buttons: false } }));
-  assert.match(typed, /Files: \/files/);
-  assert.doesNotMatch(typed, /Automation/);
+  assert.match(typed, /Automation: \/automation a1b2c3d4 · Files: \/files/);
   // A connector that draws no core menu, or a post without an automation, gets none.
   assert.equal(automationMenu({ ...http, replyMenu: false }, { channel: "gchat:spaces/AUTO", automationId: "a1b2c3d4" }), null);
   await deliverResult(http, { channel: "gchat:spaces/AUTO", result: { content: "plain" } });

@@ -394,7 +394,8 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         if (await dispatchMessageText({ text: message.text, channelId: message.conversationId, slug: entry.slug,
           actor: message.userId, threadKey: sessionKey, platform: adapter.id,
           usage: 'Use `ask #space <your question or request>` (quote a name with spaces: `ask #"Sales Team" …`).',
-        }, reply, { connector, actorName: message.userName, privately: privateReplyFor(connector, message, { log }) })) return { command: true };
+        }, reply, { connector, actorName: message.userName, privately: privateReplyFor(connector, message, { log }),
+          nativeThreadKey: message.threadKey || "", replyToId: message.replyToId || "" })) return { command: true };
       }
       // A typed reply from someone whose question form is still up in this session is their answer
       // (as on Slack): the form closes before the turn runs, its card says so, and the turn is

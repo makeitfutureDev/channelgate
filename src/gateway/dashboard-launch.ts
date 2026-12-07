@@ -1,7 +1,9 @@
 // A person's private sign-in link to their Activity dashboard, asked for from a chat system: the
-// typed `/dashboard` and `/call` commands (chat-home.ts) and a reply's own Dashboard and Call
-// buttons where a chat system renders them, and the ⏰ Automation button an automation's post
-// carries (the link lands on that automation's Settings tab of Activity → Automations). One rule for every chat system, the one Slack's
+// typed `/dashboard`, `/call` and `/automation` commands (chat-home.ts) and a reply's own Dashboard
+// and Call buttons where a chat system renders them, and the ⏰ Automation button an automation's
+// post carries (the link lands on that automation's Settings tab of Activity → Automations; the
+// typed `/automation` is its twin, for the automation of the thread it is typed in, or the one
+// whose id follows it, `automationOfThread`). One rule for every chat system, the one Slack's
 // buttons apply (src/slack/reply-dashboard.js, call-button.js):
 //
 //   - the link is minted for ONE account: the verified author of an admitted message, or the
@@ -30,6 +32,9 @@ import { voiceCallsAvailable } from "../config/settings.js";
 import { getChannelMeta } from "../config/store.js";
 import { conversationService, type ConversationService } from "./conversations.ts";
 import { checkMessageAdmission } from "./message-flow.ts";
+import { scheduleIdForThread } from "./schedule-runs.js";
+import { AUTOMATION_ID } from "./reply-menu.ts";
+import { listOwnPosts, type OwnPost } from "../platforms/own-posts.ts";
 
 export type LaunchKind = "dashboard" | "call" | "automation";
 export type LaunchRequest = {
@@ -57,6 +62,10 @@ export type LaunchDeps = {
   loadAutomation(scheduleId: string): Promise<{ id: string; channelId?: string; sudo?: boolean } | null | undefined>;
   /** Why a message this account typed in that thread would be turned away right now, or null. */
   talkDenial(scope: { userId: string; slug: string; isDM: boolean; threadKey: string }): Promise<string | null>;
+  /** The automation whose newest run was posted in one of these threads or messages of the conversation, or "". */
+  runThreadAutomation(channelId: string, keys: string[]): Promise<string>;
+  /** The bot's own remembered posts of the conversation (chat systems that keep them, platforms/own-posts.ts). */
+  ownPosts(channelId: string): Promise<OwnPost[]>;
 };
 
 export const LAUNCH_NOT_APPROVED = "The Activity dashboard is for approved users. An administrator can approve you.";
@@ -84,7 +93,45 @@ const defaultDeps = (): LaunchDeps => ({
     const meta = await (getChannelMeta as (slug: string) => Promise<Record<string, unknown> | null>)(slug);
     return meta ? (await checkMessageAdmission({ actorId: userId, isDM, meta, slug, threadKey })).denial : "unauthorized";
   },
+  runThreadAutomation: async (channelId, keys) => (scheduleIdForThread as (channelId: string, keys: string[]) => string)(channelId, keys),
+  ownPosts: async (channelId) => listOwnPosts(channelId),
 });
+
+// A scheduled fire's own session key (scheduler.js scheduleSessionKey): `sched-<id>-<stamp>`.
+const FIRE_SESSION = /^sched-(.+)-\d+$/;
+const fireAutomation = (key: string): string => {
+  const id = FIRE_SESSION.exec(key)?.[1] || "";
+  return AUTOMATION_ID.test(id) ? id : "";
+};
+
+/**
+ * Which automation a typed `/automation` means when no id follows it: the one whose post the
+ * message answers. `keys` are what the chat system knows of where the message was typed: its
+ * session key, its native thread and the message it quotes. A scheduled fire's session names its
+ * automation; otherwise the newest run posted in (or delivered into) that thread or message, then
+ * the bot's own post that started the thread (a reminder, a notice) by its message id, then an
+ * automation that keeps that thread as its own (a daily thread, a delivery thread, a loop) when
+ * exactly one does. "" when none: the caller asks for the id. Whether the clicker may open it is
+ * `automationDestination`'s rule, unchanged.
+ */
+export async function automationOfThread({ conversationId, keys }: { conversationId: string; keys: readonly unknown[] }, overrides: Partial<LaunchDeps> = {}): Promise<string> {
+  const deps = { ...defaultDeps(), ...overrides };
+  const channelId = String(conversationId || "");
+  const given = [...new Set(keys.map((key) => (typeof key === "string" ? key.trim() : "")).filter(Boolean))];
+  if (!channelId || !given.length) return "";
+  for (const key of given) { const id = fireAutomation(key); if (id) return id; }
+  // The bot's own post a reply answers: the post itself, or the thread it started.
+  let posts: OwnPost[] = [];
+  try { posts = (await deps.ownPosts(channelId)).filter((post) => given.includes(post.id) || (post.root && post.thread && given.includes(post.thread))); } catch { posts = []; }
+  for (const post of posts) { const id = fireAutomation(post.session); if (id) return id; }
+  const all = [...new Set([...given, ...posts.map((post) => post.id)])];
+  const fromRuns = await deps.runThreadAutomation(channelId, all).catch(() => "");
+  if (AUTOMATION_ID.test(fromRuns)) return fromRuns;
+  const owners = (getSchedules as () => Array<Record<string, unknown>>)().filter((row) => row.channelId === channelId
+    && ["executionThread", "deliveryThread", "threadTs"].some((field) => typeof row[field] === "string" && all.includes(row[field] as string)));
+  const only = owners.length === 1 ? String(owners[0].id || "") : "";
+  return AUTOMATION_ID.test(only) ? only : "";
+}
 
 export type AutomationDestination = { ok: true; next: string } | { ok: false; text: string };
 

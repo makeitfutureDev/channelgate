@@ -2,7 +2,7 @@
 import { validateConnector } from "../connector.js";
 import { parseConversationId } from "../ids.js";
 import { createChatApi, isSpaceName, isThreadName, isUserName, isMessageName, isPrivateViewerName } from "./api.js";
-import { replyMenuCard } from "./reply-menu.js";
+import { replyMenuCard, withLaunchButtons } from "./reply-menu.js";
 import { validateChatCard, routeCardActions } from "./cards.js";
 import { finalizeChatCard, optionListText } from "./card-controls.ts";
 import { renderUiCard } from "./ui-render.ts";
@@ -248,12 +248,14 @@ export function createGoogleChatConnector({ auth, capabilities, api = null, botU
         ...(ephemeralTo ? { ephemeral: true } : {}) };
     },
 
-    async postCard({ conversationId, threadKey, card, text = '', privateTo = '', ephemeralTo = '' } = {}) {
+    // `menu`: an automation's reply menu (platforms/notify.js) whose ⏰ Automation leads the card's
+    // button row; a shared post only.
+    async postCard({ conversationId, threadKey, card, text = '', privateTo = '', ephemeralTo = '', menu = null } = {}) {
       const space = toSpaceName(conversationId);
       const thread = scopedThread(space, threadKey);
       const viewer = privateTo || ephemeralTo;
       const res = await chat.createMessage(space, { text: String(text), threadName: thread,
-        cardsV2: cardsFor(card), privateMessageViewer: privateViewer(viewer) });
+        cardsV2: cardsFor(viewer ? card : withLaunchButtons(card, menu)), privateMessageViewer: privateViewer(viewer) });
       return { messageId: res.messageId, conversationId: space, threadKey: res.threadName || thread,
         ...(viewer ? { ephemeral: true } : {}) };
     },

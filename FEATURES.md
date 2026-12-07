@@ -127,8 +127,26 @@ faster and says where its start went.
   `validActivityNext` (`src/web/activity-launch.ts`), and the access page only follows that one
   hash shape. Anything else is refused in a plain sentence ("This automation no longer exists.",
   "You are not authorized to open this automation.", …), with no link.
-- A reminder with an Acknowledge card on Slack shows ⏰ Automation first in the card's button row;
-  a reminder without one carries the button alone on every chat system with clicks.
+- A reminder with an Acknowledge card shows ⏰ Automation first in the card's button row on Slack,
+  Microsoft Teams and Google Chat (HTTP endpoint): on Teams the button opens a task-module window
+  only the clicker sees, on Google Chat a private card, so its click never replaces the reminder,
+  and the Acknowledge button keeps its exact data (`withLaunchActions` /
+  `withLaunchButtons` in each chat system's `reply-menu.js`, drawn by its connector's `postCard`
+  from the `menu` that `postNotice` hands it). Acknowledging closes the card as before, button and
+  all. A reminder without one carries the button alone on every chat system with clicks.
+- **`/automation`** is the button typed, on every chat system (a personal command in
+  `src/gateway/chat-home.ts`, routed past a busy thread like `/dashboard`): typed in the thread of an
+  automation's post it answers with the same private 10-minute link, under the same rule
+  (`automationDestination`), and `/automation <id>` does the same anywhere in that conversation.
+  The thread names its automation through the fire's own session (`sched-<id>-…`), a run posted in
+  that thread or message (`scheduleIdForThread`), the bot's own post that started the thread (a
+  reminder over Google Chat), or the one automation that keeps the thread as its own
+  (`automationOfThread` in `src/gateway/dashboard-launch.ts`); otherwise it says how to ask. The
+  answer is private: Slack's ephemeral message, a Google Chat private message, the person's Teams
+  chat with the bot, or (on a surface with no private answer in place) their direct message through
+  `postDirectMessage`; the shared thread only hears where it went. A connection without clicks —
+  Google Chat over Pub/Sub — lists `Automation: /automation <id>` in its typed reply lines where the
+  others show the button (results, failure notices and reminders).
 - **Red badge on "Automations"** in the Activity dashboard's top menu (the release shell
   `ui/activity/chrome.ts` and the legacy page) and in the admin console's sidebar: the number of
   automations that need attention, the board's own count in the viewer's scope. Endpoints
@@ -149,11 +167,6 @@ faster and says where its start went.
   posting, nothing posted). The detail's strip adds a legend of only the colours it shows.
   Hovering a square still gives that run's time, outcome and delivery.
 - **Limits on this line:**
-  - Teams and Google Chat reminders with an Acknowledge card keep that card unchanged, without the
-    Automation button: the card's click answers by replacing the clicker's card, so a menu button
-    inside it does not fit. Reminders without an Acknowledge card carry the button.
-  - Google Chat over Pub/Sub has no clicks and there is no typed command for Automation, so its
-    typed reply lines skip it and a failure or reminder posted there has no Automation control.
   - The admin console shows the sidebar badge only when it runs a UI release (`UI_RELEASE.rev`);
     the legacy admin page without one shows none.
   - The release board (`ui/views/automation-board.ts`) has no failure-delivery section (only the

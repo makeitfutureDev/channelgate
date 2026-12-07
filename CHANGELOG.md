@@ -56,6 +56,13 @@
   after someone answers the task's question form and for background agents the task starts. A
   task delivered straight to the conversation still posts them there. A background agent's shared
   file on Microsoft Teams and Google Chat now opens in the thread that launched it.
+- Automations: a Microsoft Teams or Google Chat reminder with an Acknowledge card now shows the
+  **⏰ Automation** button first in the card's row, as on Slack; its click opens a window or card
+  only the clicker sees, and Acknowledge works exactly as before. The new typed command
+  **`/automation`**, sent in the thread of an automation's post (or `/automation <id>` anywhere in
+  the conversation), privately answers with the same 10-minute link on Slack, Teams and Google
+  Chat, under the same checks. Google Chat over Pub/Sub, which has no buttons, lists
+  `Automation: /automation <id>` under results, failure notices and reminders.
 
 - Automations: the strip of recent runs now labels its two rows: *Run* is how the run went, and
   *Delivery* (*Sent* on the cards) is whether its result was posted. An automation's detail also
@@ -69,9 +76,7 @@
   **Automations** in the Activity top menu and in the admin sidebar now shows a red badge with
   the number of automations that need attention; it clears as soon as errors are acknowledged. On
   the Settings tab, "Only when it fails" is now "Only when the answer reports a problem", and a note
-  explains that **When a run fails** covers runs that could not finish. Not on this release: a
-  Teams or Google Chat reminder with an Acknowledge card keeps that card without the button, and
-  Google Chat over Pub/Sub (no buttons) has no Automation control.
+  explains that **When a run fails** covers runs that could not finish.
 - Changed: the gateway starts faster after a restart or an update. Containers that kept running
   are swept side by side (up to 8 at a time) instead of one after another, and a sweep stops
   waiting as soon as the previous daemon's runs are gone instead of always waiting 5 seconds; a

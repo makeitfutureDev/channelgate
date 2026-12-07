@@ -60,3 +60,14 @@ export function replyMenuCard({ footer = '', menu = null } = {}) {
   return { $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4', body,
     ...(actions.length ? { actions } : {}) };
 }
+
+// Another feature's card that an automation posted (a reminder's Acknowledge card) with the menu's
+// launch buttons — ⏰ Automation — first in its own action row. They open Teams' task module, a
+// window only the clicker sees, so the card itself is never replaced by their click; the card's own
+// actions keep their data and order. A card without a menu (or a menu with no launch button) is
+// returned unchanged, the very same object.
+export function withLaunchActions(card, menu = null) {
+  if (!card || !menu?.conversationId) return card;
+  const launch = core.replyMenu({ platform: PLATFORM, menu }).buttons.filter(item => item.launch).map(item => button(item.label, taskData(item.action, item.data)));
+  return launch.length ? { ...card, actions: [...launch, ...(Array.isArray(card.actions) ? card.actions : [])] } : card;
+}

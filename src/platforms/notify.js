@@ -62,8 +62,9 @@ export function asConnector(clientOrConnector) {
 // sessionKey, ownerId }`, or `false` for a post nobody replies under. Slack ignores both.
 //
 // `menu` is the core's reply menu (src/gateway/reply-menu.ts, an automation's notice: deliver.ts
-// automationMenu) for a connector that draws it under a post (`replyMenu`); a shared post only,
-// never a card and never a private notice. Everywhere else it is ignored.
+// automationMenu) for a connector that draws it under a post (`replyMenu`), or inside the card a
+// `ui` notice renders to there; a shared post only, never a private notice. Everywhere else it is
+// ignored.
 /** @param {any} target @param {{ conversationId?: string, threadKey?: string, text?: string, ui?: any, keepText?: boolean, blocks?: any, card?: any, chatCard?: any, ephemeralTo?: string, clientMessageId?: string, mentions?: any, ownPost?: any, persona?: any, menu?: any }} [options] */
 export async function postNotice(target, { conversationId, threadKey = "", text, ui = null, keepText = false, blocks = null, card = null, chatCard = null, ephemeralTo = "", clientMessageId = "", mentions = null, ownPost = {}, persona = null, menu = null } = {}) {
   const connector = asConnector(target);
@@ -91,7 +92,10 @@ export async function postNotice(target, { conversationId, threadKey = "", text,
     blocks = null;
     const shown = await renderNoticeUi(connector, ui, mentions, keepText && typeof text === "string" ? text : "");
     if (shown?.card && !ephemeralTo && typeof connector.postCard === "function") {
-      return remember(await connector.postCard({ conversationId, threadKey, card: shown.card, text: text ?? redactSecretValues(ui.text) }));
+      // An automation's menu rides its card where the connector draws the core's menu (its
+      // ⏰ Automation first in the card's own buttons: msteams/googlechat postCard).
+      const cardMenu = menu?.conversationId && connector.replyMenu === true ? { menu } : {};
+      return remember(await connector.postCard({ conversationId, threadKey, card: shown.card, text: text ?? redactSecretValues(ui.text), ...cardMenu }));
     }
     if (shown?.blocks) uiBlocks = shown.blocks;
     // No card here: the whole card as words, mentions in the chat system's own form. A connector

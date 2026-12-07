@@ -128,6 +128,68 @@ node scripts/run-tests.mjs test/container-boot-reconcile.test.ts test/cg-sweep.t
   (`trap '' TERM; sleep 600`) as a turn and restart mid-turn. Pass: that container's sweep takes
   at least 5 s and the process is gone afterwards (`podman exec <container> ps -ef`).
 
+## ⏰ Automation on Acknowledge reminders and the typed `/automation` (0.7.3, 2026-12-07)
+
+A Teams or Google Chat (HTTP endpoint) reminder with an Acknowledge card shows ⏰ Automation first
+in the card's own row, and `/automation` (bare in an automation post's thread, or `/automation
+<id>`) privately answers with the same 10-minute link on Slack, Teams and Google Chat in both modes;
+Google Chat over Pub/Sub lists `Automation: /automation <id>` where the others show the button.
+Engine-independent: no engine turn runs (a reminder posts without one, the command is answered by
+the gateway before any turn), so Claude and Codex cannot change the outcome; the result and failure
+checks that do follow a run are done once on a Claude channel and once on a Codex channel.
+
+```sh
+node scripts/run-tests.mjs test/automation-open-everywhere.test.ts test/automation-button-platforms.test.js test/dashboard-everywhere.test.ts test/command-registry.test.ts
+```
+
+- [x] `test/automation-open-everywhere.test.ts`: the real Teams connector posts the Acknowledge
+  card with ⏰ Automation (a task-module `Action.Submit`, sealed for that conversation and
+  automation) first and the Acknowledge action byte for byte as without it, nothing else changed;
+  a task/fetch of that button answers "Automation settings" in a private window with the clicker's
+  link and posts nothing; the real Google Chat connector puts it first in the same button row, its
+  click posts a card only the clicker sees and never edits the reminder; over Pub/Sub the post
+  lists `Automation: /automation <id>` and carries no button; `/automation` on Slack (ephemeral),
+  Teams (the person's chat with the bot) and Google Chat (private message) returns the link for the
+  asker only, `/automation <id>` works outside the thread, other text gets the usage, a `/sudo`
+  automation is refused to a member and opened for an admin, another conversation's or a deleted
+  automation "no longer exists", and the shared thread never carries the link; with no private
+  path in place the answer goes to the direct message (and an undeliverable one says so without
+  the link); the thread lookup by the fire's session, a run's thread, the bot's own post (a Google
+  Chat reminder's message → its thread), a quoted post and a delivery thread; the command is a
+  personal control on every typed path.
+- [x] `test/command-registry.test.ts`: `/automation` joins the one control list (routed past a busy
+  thread on Teams and Google Chat) and the personal commands.
+
+Fixtures: the test channel of each chat system with the bot, an approved member M, an organization
+admin A, a recurring task T posting its result in a new thread, a `/sudo` task S (created by A), a
+reminder R2 with Acknowledge (posting in a minute), and on Google Chat a second deployment over
+Pub/Sub (or the testing gateway switched to Pub/Sub).
+
+- [ ] Live, Teams (not executed): let R2 post. Pass: the card reads "⏰ Reminder", its text, and
+  the row **⏰ Automation · Acknowledge**. As M click ⏰ Automation: a window only M sees, titled
+  "Automation settings", whose "Open automation settings" link lands on R2's Settings tab; the
+  card in the channel is unchanged for everyone. Then click Acknowledge. Pass: exactly as before
+  this change — the card becomes "✅ Acknowledged by M — reminder closed." without buttons and the
+  escalation stops.
+- [ ] Live, Google Chat HTTP endpoint (not executed): the same with R2 in a test space. Pass: the
+  ⏰ Automation click shows a private card (only M sees it) with the link, the reminder is not
+  edited; Acknowledge closes it as before.
+- [ ] Live, typed `/automation`, Slack / Teams / Google Chat (not executed): after T has posted, as
+  M reply in T's result thread with `/automation` (mention the bot where the surface needs it).
+  Pass: Slack an ephemeral message, Teams a message in M's chat with the bot (and "📬 I sent your
+  `/automation` answer to our personal chat." in the thread), Google Chat a private message; each
+  holds "Open automation settings", valid 10 minutes, landing on T's Settings tab; nobody else sees
+  the link. In the channel's top level send `/automation` alone. Pass: the usage sentence,
+  privately. Send `/automation <S's id>` as M. Pass: "You are not authorized to open this
+  automation." privately; as A: the link. Delete T, reply `/automation` in its thread. Pass: "This
+  automation no longer exists."
+- [ ] Live, Google Chat over Pub/Sub (not executed): let T run and R2 post on the Pub/Sub
+  deployment. Pass: each post ends with the typed line starting `Automation: /automation <T's or
+  R2's id>` and has no buttons; replying `/automation` in the post's thread, or sending the listed
+  `/automation <id>` anywhere in the space, gives M the private link as above.
+- [ ] Live, engines (not executed): repeat the T result checks once on a Claude channel and once on
+  a Codex channel on each chat system. Pass: identical controls and answers.
+
 ## Automation button on automation posts and the Automations badge (0.7.3, 2026-12-07)
 
 The ⏰ Automation button leads the controls of an automation's result, failure notice and
@@ -151,7 +213,8 @@ node scripts/run-tests.mjs test/automation-attention.test.js test/automation-but
 - [x] `test/automation-notify.test.js`, `test/automation-button-platforms.test.js`,
   `test/slack-followup-ack-regression.test.js`: results, run-thread failures, new-message failures
   and reminders carry the button on Slack, Teams and Google Chat over HTTP; a Teams reminder with
-  an Acknowledge card keeps its card unchanged; Google Chat over Pub/Sub gets no button.
+  an Acknowledge card hands its menu with the card (drawn into it: `test/automation-open-everywhere.test.ts`);
+  Google Chat over Pub/Sub lists `Automation: /automation <id>`.
 - [x] `test/automation-attention.test.js`, `test/automation-health-board.test.js`,
   `test/activity-automations.test.js`: the one-minute per-viewer cache and its clearing, the
   release badge module (hidden at zero, "99+"), the admin count equals the board's and drops after
@@ -173,11 +236,12 @@ message, a reminder R without Acknowledge and a reminder R2 with Acknowledge.
   the same.
 - [ ] Live, Teams, Claude and Codex (not executed): repeat T, F and R in a Teams test channel on
   each engine. Pass: ⏰ Automation leads each card; a click opens a window only the clicker sees,
-  titled "Automation settings", whose link lands on the Settings tab. R2's Acknowledge card is
-  unchanged (no Automation button, documented limit).
+  titled "Automation settings", whose link lands on the Settings tab. R2's Acknowledge card: see
+  the section "⏰ Automation on Acknowledge reminders and the typed `/automation`".
 - [ ] Live, Google Chat, Claude and Codex (not executed): repeat T, F and R in a Google Chat test
   space (HTTP endpoint) on each engine. Pass: as on Teams, the private card shows "Open automation
-  settings". On a Pub/Sub deployment: no Automation button or typed line (documented limit).
+  settings". Pub/Sub: see the section "⏰ Automation on Acknowledge reminders and the typed
+  `/automation`".
 - [ ] Live, badge (not executed): make T fail twice. Pass: Activity's top menu and the admin
   sidebar (UI release on) show a red number on Automations within a minute; open the board,
   acknowledge the errors. Pass: the badge drops at once and disappears at zero.

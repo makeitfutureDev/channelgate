@@ -1,7 +1,7 @@
 // The Microsoft Teams ChatConnector.
 import { createTeamsConversationNameResolver } from "./conversation-name.js";
 import { adaptiveCardAttachment } from "./cards.js";
-import { replyMenuCard } from "./reply-menu.js";
+import { replyMenuCard, withLaunchActions } from "./reply-menu.js";
 import { renderUiCard } from "./ui-render.ts";
 import { uiNotice } from "../ui-intent.ts";
 import { validateConnector } from "../connector.js";
@@ -132,8 +132,10 @@ export function createTeamsConnector({ auth, capabilities, api = null, apiForSer
       return { messageId: res.messageId, conversationId: id, threadKey: thread };
     },
 
-    async postCard({ conversationId, threadKey, card, text = "", ephemeralTo = "" } = {}) {
-      const attachment = adaptiveCardAttachment(card);
+    // `menu`: an automation's reply menu (platforms/notify.js) whose ⏰ Automation leads the card's
+    // own actions; a shared post only.
+    async postCard({ conversationId, threadKey, card, text = "", ephemeralTo = "", menu = null } = {}) {
+      const attachment = adaptiveCardAttachment(ephemeralTo ? card : withLaunchActions(card, menu));
       let id = toConversationId(conversationId);
       let thread = threadFor(threadKey) || "";
       if (ephemeralTo) {
