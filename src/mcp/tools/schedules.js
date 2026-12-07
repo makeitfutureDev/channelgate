@@ -13,6 +13,10 @@ import { daemonTimeZone, isUtcZone, zonedStamp } from "../../util/timezone.js";
 import { getScheduleMinIntervalMinutes, getScheduleMaxPerChannel } from "../../config/settings.js";
 import { roiMinutes, roiRate, ROI_MAX_MINUTES, ROI_MAX_RATE } from "../../gateway/roi.js";
 import { nameConversationMentions } from "../../platforms/automation-mentions.ts";
+import { buildNotifyPatch, failureDestination, webhookHost } from "../../gateway/automation-notify.ts";
+import { buildSchedulePatch, scheduleOwnerError } from "../../config/schedule-patch.js";
+import { validDeliveryThreadFor } from "../../config/schedule-options.js";
+import { assertPublicHttpUrl } from "../../web/security.js";
 
 // Every schedule time in this file is the DAEMON's wall clock (the scheduler tick evaluates crons
 // against it). The zone has to travel WITH the time or it gets relabelled on the way to the user:
@@ -74,6 +78,10 @@ export function register(server, ctx) {
         "Use result_policy:'on-result' to suppress only explicitly reported healthy no-op checks; unreported outcomes are never success. " +
         "Use result_policy:'on-failure' (usually with execution_visibility:'silent') to post NOTHING while runs succeed and only a failed, blocked, interrupted or unreported run. " +
         "failure_notify:false hides failure posts but keeps errors in run history. delivery:'thread' sends results to delivery_thread (defaults to THIS thread), with a fresh agent session per fire. " +
+        "`notify:'owner'` pings the automation's owner (follows an ownership change). Failures are a separate setting, only when the user asked: " +
+        "`failure_delivery` = 'run-thread' (default: the run's own thread) | 'channel' (a new top-level message) | 'thread' (failure_thread, defaults to THIS thread) | 'dm' (the owner's direct message) | 'webhook' (failure_webhook, a public http(s) URL that receives a JSON POST; when it cannot be reached the notice is posted in the conversation instead) | 'none'; " +
+        "`failure_ping` = 'channel' | 'owner' | 'user' (failure_ping_user) | 'none' (default). " +
+        "`owner` (organization admins only) makes another approved person of this conversation the owner: the automation then runs as THEM, with their accounts. " +
         "When the user says what a run is worth, pass `roi_minutes_saved` (minutes of manual work ONE successful run saves) and `roi_hourly_rate` (what an hour of that work costs, USD; omit to use the gateway default) — the Automations and ROI dashboards compute time saved, value and ROI from them; never invent these numbers. " +
         "Every task receives a structured outcome-report instruction automatically; pass `success_criteria` (optional goal, e.g. 'a draft reply exists in Gmail for every unread client email') when the user states what a successful run must produce — the agent then checks and reports against it; history exposes engine completion separately from agent-reported task success and connections. " +
         "schedules must fire no more often than the configured minimum interval (default 60 min). " +
@@ -101,8 +109,14 @@ export function register(server, ctx) {
         success_criteria: z.string().max(2000).optional(),
         roi_minutes_saved: z.number().min(0).max(ROI_MAX_MINUTES).optional(),
         roi_hourly_rate: z.number().min(0).max(ROI_MAX_RATE).optional(),
-        notify: z.enum(["channel", "user", "none"]).optional(),
+        notify: z.enum(["channel", "owner", "user", "none"]).optional(),
         notify_user: z.string().optional(),
+        failure_delivery: z.enum(["run-thread", "channel", "thread", "dm", "webhook", "none"]).optional(),
+        failure_thread: z.string().optional(),
+        failure_webhook: z.string().max(2000).optional(),
+        failure_ping: z.enum(["channel", "owner", "user", "none"]).optional(),
+        failure_ping_user: z.string().optional(),
+        owner: z.string().optional(),
         delivery: z.enum(["standard", "daily-thread", "channel", "dm-on-match", "thread"]).optional(),
         match_prefix: z.string().optional(),
         kind: z.enum(["task", "reminder"]).optional(),
@@ -111,24 +125,40 @@ export function register(server, ctx) {
         ack_dm_minutes: z.number().optional(),
       },
     },
-    async ({ execution_visibility, result_policy, failure_notify, sudo, delivery_thread, cron, interval_days, in_minutes, run_at, prompt, description, success_criteria, roi_minutes_saved, roi_hourly_rate, notify, notify_user, delivery, match_prefix, kind, ack, ack_escalate_minutes, ack_dm_minutes }) => {
+    async ({ execution_visibility, result_policy, failure_notify, sudo, delivery_thread, cron, interval_days, in_minutes, run_at, prompt, description, success_criteria, roi_minutes_saved, roi_hourly_rate, notify, notify_user, failure_delivery, failure_thread, failure_webhook, failure_ping, failure_ping_user, owner, delivery, match_prefix, kind, ack, ack_escalate_minutes, ack_dm_minutes }) => {
       if (!channelId) return text("No channel context — cannot schedule here.");
       if (unvouched) return text(UNVOUCHED);
       // A raw provider mention token saved here would be replayed verbatim by the run and posted
       // as escaped text; save the sanctioned "@Name" form the outbound resolver turns into a ping.
       prompt = await nameConversationMentions(prompt, channelId);
       if (description) description = await nameConversationMentions(description, channelId);
-      if (sudo === true && (!(await ctx.requireAdmin?.()) || !(await isAdmin(createdBy)))) return text("Only organization admins can create sudo schedules under their own admin identity.");
+      // The owner an automation runs as: the requester, or — an organization admin's choice only —
+      // another approved person of this conversation.
+      let scheduleOwner = createdBy;
+      if (owner !== undefined && String(owner).replace(/[<@>]/g, "").trim() !== createdBy) {
+        if (!(await ctx.requireAdmin?.())) return text("Only organization admins can create an automation owned by someone else.");
+        const ownerId = String(owner).replace(/[<@>]/g, "").trim();
+        const problem = await scheduleOwnerError({ channelId }, ownerId);
+        if (problem) return text(problem);
+        scheduleOwner = ownerId;
+      }
+      if (sudo === true && (!(await ctx.requireAdmin?.()) || !(await isAdmin(scheduleOwner)))) return text("Only organization admins can create sudo schedules under their own admin identity.");
       const deliveryThread = delivery === "thread" ? String(delivery_thread || ctx.threadKey || "").trim() : "";
-      const optionError = validateTaskOptions({ ...argumentsToOptions({ execution_visibility, result_policy, failure_notify, sudo, delivery_thread: deliveryThread }), delivery }, kind || "task", channelId);
+      const failureInput = Object.fromEntries(Object.entries({ failureDelivery: failure_delivery, failureThread: failure_delivery === "thread" ? String(failure_thread || ctx.threadKey || "").trim() : failure_thread,
+        failureWebhook: failure_webhook, failurePing: failure_ping, failurePingUserId: failure_ping_user }).filter(([, v]) => v !== undefined));
+      const failure = await buildNotifyPatch({ kind: kind || "task", channelId, createdBy: scheduleOwner }, failureInput,
+        { checkUrl: (url) => assertPublicHttpUrl(url), validThread: (key) => validDeliveryThreadFor(channelId, key) });
+      if (failure.error) return text(failure.error);
+      const optionError = validateTaskOptions({ ...argumentsToOptions({ execution_visibility, result_policy, failure_notify, sudo, delivery_thread: deliveryThread }), ...failure.patch, delivery }, kind || "task", channelId);
       if (optionError) return text(optionError);
-      const taskOptions = { executionVisibility: execution_visibility, resultPolicy: result_policy, failureNotify: failure_notify, deliveryThread, sudo, successCriteria: String(success_criteria || "").trim(), roiMinutes: roiMinutes(roi_minutes_saved), roiHourlyRate: roiRate(roi_hourly_rate) };
+      const taskOptions = { executionVisibility: execution_visibility, resultPolicy: result_policy, failureNotify: failure_notify, deliveryThread, sudo, successCriteria: String(success_criteria || "").trim(), roiMinutes: roiMinutes(roi_minutes_saved), roiHourlyRate: roiRate(roi_hourly_rate), ...failure.patch };
       const mode = notify || "channel";
+      if (mode === "owner" && !scheduleOwner) return text("notify \"owner\" needs an owner; name the person with notify:\"user\" and notify_user instead.");
       // The HTTP run API principal is not a person to ping: an API-created user-mode schedule must
       // name its recipient.
-      const notifyUserId = mode === "user" ? String(notify_user || "").replace(/[<@>]/g, "").trim() || (ctx.apiPrincipal ? "" : createdBy) : "";
+      const notifyUserId = mode === "user" ? String(notify_user || "").replace(/[<@>]/g, "").trim() || (ctx.apiPrincipal ? "" : scheduleOwner) : "";
       if (mode === "user" && !notifyUserId) return text("notify \"user\" needs notify_user (a Slack user id) when the schedule is created from an HTTP API run.");
-      const who = mode === "channel" ? "@channel" : mode === "user" ? `<@${notifyUserId}>` : "(quiet, no ping)";
+      const who = mode === "channel" ? "@channel" : mode === "user" ? `<@${notifyUserId}>` : mode === "owner" ? `the owner <@${scheduleOwner}>` : "(quiet, no ping)";
 
       // Reminder-kind fields (no-op for a plain task): a single posted message + optional ✅ chain.
       const reminderFields = {
@@ -145,7 +175,7 @@ export function register(server, ctx) {
         return text(`This channel already has ${maxPer} enabled schedules (the limit). Delete one first with delete_schedule.`);
       }
 
-      if (delivery === "dm-on-match" && (kind === "reminder" || !createdBy || !String(match_prefix || "").trim())) {
+      if (delivery === "dm-on-match" && (kind === "reminder" || !scheduleOwner || !String(match_prefix || "").trim())) {
         return text("dm-on-match requires a task, a requesting user, and a nonempty match_prefix. Only matching results are DM'd; routine checks and errors stay in the schedule status.");
       }
       if (interval_days !== undefined) {
@@ -153,7 +183,7 @@ export function register(server, ctx) {
           return text("interval_days requires 1–365 days, a task, and no cron, in_minutes, run_at, or daily-thread delivery.");
         }
         const when = new Date(Date.now() + interval_days * 24 * 60 * 60_000);
-        const s = addSchedule({ channelId, slug, prompt, description, createdBy, notify: mode, notifyUserId, delivery,
+        const s = addSchedule({ channelId, slug, prompt, description, createdBy: scheduleOwner, notify: mode, notifyUserId, delivery,
           matchPrefix: String(match_prefix || "").trim(), intervalDays: interval_days, runAt: when.toISOString(), ...reminderFields, ...taskOptions });
         return text(`${optionsHint(s)}✅ Scheduled (id ${s.id}): "${description || prompt}" — every ${interval_days} days, next run ${zonedStamp(when)}${delivery === "dm-on-match" ? `; only results beginning with ${JSON.stringify(s.matchPrefix)} are DM'd to the creator, then checks stop` : `, notifies ${who}`}.${zoneHint()}`);
       }
@@ -167,7 +197,7 @@ export function register(server, ctx) {
         else when = new Date(run_at);
         if (!Number.isFinite(when.getTime())) return text(`Couldn't parse the time. Use \`in_minutes\` (e.g. 120) or \`run_at\` ISO like "2026-06-26T15:30".`);
         if (when.getTime() <= Date.now() - 60_000) return text("That time is in the past — pick a future time.");
-        const s = addSchedule({ channelId, slug, prompt, description, createdBy, notify: mode, notifyUserId, delivery, matchPrefix: String(match_prefix || "").trim(), runAt: when.toISOString(), once: true, ...reminderFields, ...taskOptions });
+        const s = addSchedule({ channelId, slug, prompt, description, createdBy: scheduleOwner, notify: mode, notifyUserId, delivery, matchPrefix: String(match_prefix || "").trim(), runAt: when.toISOString(), once: true, ...reminderFields, ...taskOptions });
         const what = reminderFields.kind === "reminder" ? "One-time reminder" : "One-time task";
         // The stamp NAMES the zone and gives the UTC equivalent, so the reply cannot be relabelled
         // by an agent that formats the instant against some other clock (QA ART-002).
@@ -182,7 +212,7 @@ export function register(server, ctx) {
       if (gap !== null && gap < floor) {
         return text(`That cron fires every ~${gap} min, which is more often than the ${floor}-min minimum for gateway schedules. For a short-interval check that stays in THIS thread ("every few minutes until X"), use your harness's own loop pacing (the /loop skill: ScheduleWakeup or CronCreate — the gateway re-arms the thread; see the gateway-usage reference loops.md). Otherwise use a less frequent schedule (e.g. hourly "0 * * * *") or a one-time task.`);
       }
-      const s = addSchedule({ channelId, slug, cron, prompt, description, createdBy, notify: mode, notifyUserId, delivery, matchPrefix: String(match_prefix || "").trim(), ...reminderFields, ...taskOptions });
+      const s = addSchedule({ channelId, slug, cron, prompt, description, createdBy: scheduleOwner, notify: mode, notifyUserId, delivery, matchPrefix: String(match_prefix || "").trim(), ...reminderFields, ...taskOptions });
       const what = reminderFields.kind === "reminder" ? "Reminder" : "Scheduled";
       const next = nextCronRun(cron);
       const nextText = next ? ` · next run ${zonedStamp(next)}` : "";
@@ -199,9 +229,9 @@ export function register(server, ctx) {
       if (id) {
         const schedule = list.find((s) => s.id === id);
         if (!schedule) return text("No schedule in this channel.");
-        const keys = ["id", "prompt", "description", "successCriteria", "roiMinutes", "roiHourlyRate", "createdBy", "kind", "cron", "runAt", "once", "intervalDays", "enabled", "notify", "notifyUserId", "delivery", "deliveryThread", "executionVisibility", "resultPolicy", "failureNotify", "matchPrefix", "loop", "sudo"];
+        const keys = ["id", "prompt", "description", "successCriteria", "roiMinutes", "roiHourlyRate", "createdBy", "kind", "cron", "runAt", "once", "intervalDays", "enabled", "notify", "notifyUserId", "delivery", "deliveryThread", "executionVisibility", "resultPolicy", "failureNotify", "failureDelivery", "failureThread", "failurePing", "failurePingUserId", "matchPrefix", "loop", "sudo"];
         const next = scheduleNextRun(schedule, now);
-        return text(JSON.stringify({ ...Object.fromEntries(keys.map((key) => [key, schedule[key]])),
+        return text(JSON.stringify({ ...Object.fromEntries(keys.map((key) => [key, schedule[key]])), failureWebhookHost: webhookHost(schedule.failureWebhook) || null,
           nextRun: next?.toISOString() ?? null, nextRunLocal: next ? zonedStamp(next) : null }));
       }
       if (!list.length) return text("No schedules in this channel.");
@@ -239,10 +269,13 @@ export function register(server, ctx) {
   });
 
   server.registerTool("update_schedule", {
-    description: "Update an existing task in THIS channel. To change its instructions, first read list_schedules with id, then pass the complete replacement prompt and expected_prompt (the exact old prompt); preserve unrelated instructions. Prompt/title/success_criteria changes require the creator or a gateway admin and apply to future fires. Never delete/recreate the task to edit its prompt. Visibility, result filtering, error notifications and delivery can also be changed. roi_minutes_saved / roi_hourly_rate set the ROI inputs (creator or admin; 0 clears). sudo:true opts an admin-owned ordinary task into gateway-host execution with permission bypass and an admin approval; sudo:false returns it to the container. Sudo configuration and edits require an admin. Supply expected_prompt for every edit that leaves sudo enabled. Sessions remain fresh per fire.",
+    description: "Update an existing task in THIS channel. To change its instructions, first read list_schedules with id, then pass the complete replacement prompt and expected_prompt (the exact old prompt); preserve unrelated instructions. Prompt/title/success_criteria changes require the creator or a gateway admin and apply to future fires. Never delete/recreate the task to edit its prompt. Visibility, result filtering, error notifications and delivery can also be changed, and so can who is pinged: notify ('channel' | 'owner' | 'user' + notify_user | 'none'), failure_delivery ('run-thread' | 'channel' | 'thread' + failure_thread | 'dm' | 'webhook' + failure_webhook | 'none'; a webhook that cannot be reached falls back to a post in the conversation) and failure_ping ('channel' | 'owner' | 'user' + failure_ping_user | 'none'). A failure webhook needs the owner or an admin. owner (organization admins only) hands the automation to another approved person of this conversation; it then runs as them, with their accounts. roi_minutes_saved / roi_hourly_rate set the ROI inputs (creator or admin; 0 clears). sudo:true opts an admin-owned ordinary task into gateway-host execution with permission bypass and an admin approval; sudo:false returns it to the container. Sudo configuration and edits require an admin. Supply expected_prompt for every edit that leaves sudo enabled. Sessions remain fresh per fire.",
     inputSchema: { id: z.string(), prompt: z.string().optional(), expected_prompt: z.string().optional(), description: z.string().optional(), success_criteria: z.string().max(2000).optional(), roi_minutes_saved: z.number().min(0).max(ROI_MAX_MINUTES).optional(), roi_hourly_rate: z.number().min(0).max(ROI_MAX_RATE).optional(), execution_visibility: z.enum(["visible", "silent"]).optional(), result_policy: z.enum(["always", "on-result", "on-failure"]).optional(), failure_notify: z.boolean().optional(),
-      delivery: z.enum(["standard", "daily-thread", "channel", "dm-on-match", "thread"]).optional(), delivery_thread: z.string().optional(), sudo: z.boolean().optional() },
-  }, async ({ id, prompt, expected_prompt, description, success_criteria, roi_minutes_saved, roi_hourly_rate, ...options }) => {
+      delivery: z.enum(["standard", "daily-thread", "channel", "dm-on-match", "thread"]).optional(), delivery_thread: z.string().optional(), sudo: z.boolean().optional(),
+      notify: z.enum(["channel", "owner", "user", "none"]).optional(), notify_user: z.string().optional(),
+      failure_delivery: z.enum(["run-thread", "channel", "thread", "dm", "webhook", "none"]).optional(), failure_thread: z.string().optional(), failure_webhook: z.string().max(2000).optional(),
+      failure_ping: z.enum(["channel", "owner", "user", "none"]).optional(), failure_ping_user: z.string().optional(), owner: z.string().optional() },
+  }, async ({ id, prompt, expected_prompt, description, success_criteria, roi_minutes_saved, roi_hourly_rate, notify, notify_user, failure_delivery, failure_thread, failure_webhook, failure_ping, failure_ping_user, owner, ...options }) => {
     if (unvouched) return text(UNVOUCHED);
     const current = listForChannel(channelId).find((s) => s.id === id);
     if (!channelId || !current) return text("No schedule in this channel.");
@@ -269,15 +302,28 @@ export function register(server, ctx) {
       if (roi_hourly_rate !== undefined) patch.roiHourlyRate = roiRate(roi_hourly_rate);
     }
     if (patch.delivery === "thread" && !patch.deliveryThread) patch.deliveryThread = ctx.threadKey || "";
+    // Who is pinged and where failures go: the same validator as the Automations page. A failure
+    // webhook sends this automation's errors outside the gateway, and a new owner runs it with
+    // their accounts, so neither is open to everyone in the channel.
+    const notifyBody = Object.fromEntries(Object.entries({ notify, notifyUserId: notify_user, failureDelivery: failure_delivery,
+      failureThread: failure_delivery === "thread" && failure_thread === undefined && !current.failureThread ? ctx.threadKey || "" : failure_thread,
+      failureWebhook: failure_webhook, failurePing: failure_ping, failurePingUserId: failure_ping_user, owner: owner === undefined ? undefined : String(owner).replace(/[<@>]/g, "").trim() })
+      .filter(([, v]) => v !== undefined));
+    if (Object.keys(notifyBody).length) {
+      if (notifyBody.failureWebhook !== undefined && (!createdBy || (current.createdBy !== createdBy && !(await ctx.requireAdmin?.())))) return text("Only the automation's owner or a gateway admin can send its failures to a webhook.");
+      const built = await buildSchedulePatch({ ...current, ...patch }, notifyBody, { allowOwner: Boolean(await ctx.requireAdmin?.()) });
+      if (built.error) return text(built.error);
+      Object.assign(patch, built.patch);
+    }
     const next = { ...current, ...patch };
     const error = validateTaskOptions(next, current.kind, channelId);
     if (error) return text(error);
     if (next.delivery === "daily-thread" && current.once) return text("Daily-thread delivery requires a recurring task.");
-    if (next.delivery === "dm-on-match" && (!current.createdBy || !current.matchPrefix)) return text("DM on match requires a creator and match prefix.");
+    if (next.delivery === "dm-on-match" && (!next.createdBy || !current.matchPrefix)) return text("DM on match requires a creator and match prefix.");
     if (patch.delivery && patch.delivery !== current.delivery) Object.assign(patch, { dailyThreadDate: "", dailyThreadTs: "" });
     const updated = updateSchedule(id, patch, { ...current, ...((editingContent || nextSudo) ? { prompt: expected_prompt } : {}) });
     if (!updated) return text("Couldn't update the schedule: it changed or was deleted. Read list_schedules with id again and retry without dropping other changes.");
-    return text(`Updated ${id}: ${editingContent ? "instructions/title saved for future fires; " : ""}${patch.roiMinutes !== undefined || patch.roiHourlyRate !== undefined ? `ROI ${updated.roiMinutes || 0} min/run at ${updated.roiHourlyRate ? `$${updated.roiHourlyRate}/h` : "the default rate"}; ` : ""}${updated.sudo ? "sudo on gateway host; " : ""}${updated.executionVisibility || "visible"}, ${updated.resultPolicy || "always"}, delivery ${updated.delivery}, failure messages ${updated.failureNotify !== false ? "on" : "off"}.`);
+    return text(`Updated ${id}: ${editingContent ? "instructions/title saved for future fires; " : ""}${patch.roiMinutes !== undefined || patch.roiHourlyRate !== undefined ? `ROI ${updated.roiMinutes || 0} min/run at ${updated.roiHourlyRate ? `$${updated.roiHourlyRate}/h` : "the default rate"}; ` : ""}${updated.sudo ? "sudo on gateway host; " : ""}${updated.executionVisibility || "visible"}, ${updated.resultPolicy || "always"}, delivery ${updated.delivery}, pings ${updated.notify || "channel"}, failures → ${failureDestination(updated)}${updated.failurePing && updated.failurePing !== "none" ? ` (pings ${updated.failurePing})` : ""}${patch.createdBy ? `; owner now <@${updated.createdBy}>` : ""}.`);
   });
 
   server.registerTool(

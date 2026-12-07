@@ -2,6 +2,19 @@
 
 ## 0.7.1 — in development
 
+- Automations: the settings page is reorganized around two plain questions. **Delivery** has
+  three dropdowns side by side: where the result goes, whether the start is announced (the
+  former "Silent start" checkbox) and who gets pinged — the whole conversation, the owner, a
+  person or nobody. A new **When a run fails** section chooses where a failure is posted (the
+  run's own thread, a new message, an existing thread, the owner's direct message, a webhook, or
+  nowhere) and who is pinged about it. A failure webhook that cannot be reached posts the failure
+  in the conversation instead, naming the webhook's host. People are chosen by name from a
+  dropdown instead of typing a user ID, and an organization admin can change an automation's
+  owner (it then runs as that person). The duplicate "On" checkbox is gone (the switch in the
+  header remains) and the settings use the page's full width. The agent's `create_schedule` and
+  `update_schedule` tools accept the same options. Existing automations keep their behavior: a
+  failure still posts in the run's thread with no ping unless changed.
+
 - Video analysis: transcript timestamps follow the spoken words, correcting speech reported
   tens of seconds early after long silent gaps.
 

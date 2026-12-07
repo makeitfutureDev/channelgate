@@ -7,7 +7,8 @@
 //          ackEmoji, escalateAfterMin, dmAfterMin, escalationStyle, notify, notifyUserId,
 //          delivery, dailyThreadDate, dailyThreadTs, enabled, createdAt, lastRun, lastStatus,
 //          cronEligibleSince, lastCronFireMs, lastFireMinute, executionState, pendingDelivery, sudo,
-//          roiMinutes, roiHourlyRate }
+//          roiMinutes, roiHourlyRate, failureDelivery, failureThread, failureWebhook, failurePing,
+//          failurePingUserId } — the notification fields are read through gateway/automation-notify.ts.
 // Thread-loop rows (see ../gateway/loops.js) add: { loop, loopId, threadTs, resumeThread,
 //          ticksRemaining, loopReason, loopNoop }. They live in this same table on purpose — one
 //          tick loop, one concurrency cap, one per-channel ceiling — and are declared here so the
@@ -19,7 +20,7 @@ export function getSchedules() {
   return getDb().prepare("SELECT data FROM schedules ORDER BY rowid").all().map((r) => fromJson(r.data, {}));
 }
 
-export function addSchedule({ channelId, slug, cron, prompt, description, createdBy, notify, notifyUserId, delivery, executionVisibility, resultPolicy, failureNotify, deliveryThread, runAt, once, intervalDays, matchPrefix, kind, ack, ackEmoji, escalateAfterMin, dmAfterMin, escalationStyle, loop, loopId, threadTs, resumeThread, ticksRemaining, loopReason, loopNoop, sudo, successCriteria, roiMinutes, roiHourlyRate }) {
+export function addSchedule({ channelId, slug, cron, prompt, description, createdBy, notify, notifyUserId, delivery, executionVisibility, resultPolicy, failureNotify, failureDelivery, failureThread, failureWebhook, failurePing, failurePingUserId, deliveryThread, runAt, once, intervalDays, matchPrefix, kind, ack, ackEmoji, escalateAfterMin, dmAfterMin, escalationStyle, loop, loopId, threadTs, resumeThread, ticksRemaining, loopReason, loopNoop, sudo, successCriteria, roiMinutes, roiHourlyRate }) {
   const sched = {
     id: randomUUID().slice(0, 8),
     channelId,
@@ -49,8 +50,9 @@ export function addSchedule({ channelId, slug, cron, prompt, description, create
     escalateAfterMin: escalateAfterMin ?? 120, // 1st reminder → 2nd reminder delay (minutes)
     dmAfterMin: dmAfterMin ?? 60, // 2nd reminder → DM-the-creator delay (minutes)
     escalationStyle: escalationStyle === "toplevel" ? "toplevel" : "thread",
-    // Where the run is announced: "channel" (@channel ping), "user" (@person ping), "none" (quiet).
-    notify: ["channel", "user", "none"].includes(notify) ? notify : "channel",
+    // Who the run's announcement/result pings: "channel" (@channel), "owner" (the automation's
+    // current owner), "user" (@person), "none" (quiet).
+    notify: ["channel", "owner", "user", "none"].includes(notify) ? notify : "channel",
     notifyUserId: notifyUserId || "",
     // Ordinary tasks announce every run at the top level. Opt-in daily-thread delivery creates one
     // anchor per server-local day and sends every run result beneath it. The anchor state lives in
@@ -58,7 +60,14 @@ export function addSchedule({ channelId, slug, cron, prompt, description, create
     delivery: kind !== "reminder" && ["daily-thread", "channel", "dm-on-match", "thread"].includes(delivery) && (!once || delivery !== "daily-thread") ? delivery : "standard",
     executionVisibility: executionVisibility === "silent" ? "silent" : "visible",
     resultPolicy: ["on-result", "on-failure"].includes(resultPolicy) ? resultPolicy : "always",
-    failureNotify: failureNotify !== false,
+    failureNotify: failureNotify !== false && failureDelivery !== "none",
+    // Where a failure notice goes and whom it pings (gateway/automation-notify.ts). Empty = the
+    // run's own thread (or nowhere when failureNotify is false) and no ping.
+    ...(["run-thread", "channel", "thread", "dm", "webhook", "none"].includes(failureDelivery) ? { failureDelivery } : {}),
+    ...(typeof failureThread === "string" && failureThread ? { failureThread } : {}),
+    ...(typeof failureWebhook === "string" && failureWebhook ? { failureWebhook } : {}),
+    ...(["channel", "owner", "user", "none"].includes(failurePing) ? { failurePing } : {}),
+    ...(typeof failurePingUserId === "string" && failurePingUserId ? { failurePingUserId } : {}),
     deliveryThread: typeof deliveryThread === "string" ? deliveryThread : "",
     dailyThreadDate: "",
     dailyThreadTs: "",

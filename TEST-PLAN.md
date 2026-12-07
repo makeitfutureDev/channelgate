@@ -1,5 +1,43 @@
 # ChannelGate — Test Plan
 
+## Automation delivery, failure notices and owner (0.7.1, 2026-12-07)
+
+Regression: `test/automation-notify.test.js` (ping resolution, legacy mapping, validator, failure
+routing incl. webhook/DM fallback, people directory, owner rules, the board never echoing the
+webhook URL, end-to-end failure posts through the scheduler) and
+`test/schedule-health-browser.test.js` (real Chromium: the new dropdowns save, no second on/off
+control). Engine-independent (the harness never decides where a notice goes); Slack is the
+primary surface, Teams and Google Chat cases check the mention form.
+
+Fixtures: a test channel with the bot, an organization admin A, an approved member M of the same
+chat system, a recurring agent task T owned by M whose instructions make it fail on demand (for
+example "Run `exit 1` with the shell and report failed"), and a request-bin style public HTTPS
+endpoint E (plus an unreachable one, e.g. `https://127.0.0.1.nip.io/x` refused at save, or a host
+that answers 500).
+
+1. As A open Automations → T → Settings. Pass: no "On (runs on its schedule)" checkbox (the
+   header switch is the only one); the form is as wide as the header card; **Delivery** shows
+   *Where the result goes*, *Announce the start*, *Who gets pinged* in one row; **When a run
+   fails** shows *Post the failure* and *Ping about the failure*.
+2. Set *Who gets pinged* = A person… Pass: a *Person to ping* dropdown lists approved users by
+   name (no ID box). Pick M, save, Run now. Pass: the "Running" post pings M.
+3. Set *Post the failure* = As a new message, *Ping about the failure* = The owner, save, Run now.
+   Pass: the failure is a top-level message that @mentions M, not a reply in the run's thread.
+4. *Post the failure* = To a webhook, URL E, save. Pass: the page then shows only E's host
+   ("Saved: host"); Run now; E receives one JSON POST with `event: "automation.failed"` and an
+   `idempotency-key` header. Change E to a host that answers 500, Run now. Pass: the failure is
+   posted in the conversation with "The failure webhook (host) was not reached … Posted here
+   instead." Try saving `http://127.0.0.1/x`. Pass: refused with a private-address error.
+5. *Post the failure* = Don't post. Run now. Pass: nothing is posted; the run shows Failed in Runs.
+6. Owner: as A change *Owner* to A and save. Pass: Key facts → Owner reads A; the next run is
+   authored by A. As M (Activity → Automations) open the same task. Pass: the Owner dropdown is
+   disabled with "Only an organization admin can change the owner."
+7. In chat, ask the agent in the channel: "create a daily 9:00 task that checks X; if it fails
+   post a new message and ping me". Pass: `create_schedule` uses `failure_delivery:"channel"`,
+   `failure_ping:"owner"`; the Settings tab shows those values. Repeat on Claude and on Codex.
+8. Teams / Google Chat: repeat 3 in a test space. Pass: Google Chat shows an inline mention of the
+   owner; Teams shows a mention entity (a whole-channel ping posts without a ping on Teams).
+
 ## Background recovery ordering (0.7.1, 2026-12-05)
 
 - [x] `test/background-recovery-order.test.js`: a blocked continuation for an earlier interrupted
