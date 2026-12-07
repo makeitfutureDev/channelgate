@@ -1,5 +1,70 @@
 # ChannelGate — Features
 
+## Skills written into the container's own skill folders are moved aside and announced too (0.7.3, 2026-12-07)
+
+Codex also loads skills from the conversation's container HOME, where the catalog never puts any:
+an agent (or Codex's own skill installer) writing there made a skill that stayed active in every
+later Codex turn of that conversation's lane, unmanaged and invisible to the catalog. Each turn
+now moves those folders' contents aside and announces the skills among them exactly as it does
+for the workspace's `.claude/skills` (next section), on Slack, Microsoft Teams and Google Chat
+and whichever harness the turn runs (`src/runtimes/container/home-volume.ts`,
+`src/gateway/skills/displaced.ts`).
+
+- **Which folders (verified against the pinned CLIs in a scratch HOME):** Codex 0.174.0 loads
+  every skill under `$CODEX_HOME/skills` of the home it runs with and under `~/.agents/skills`,
+  recursively, through symbolic links, a loose `SKILL.md` at the root included; dot-named entries
+  are not loaded and `.system` is Codex's own bundled set. The turn sweeps `~/.agents/skills` and
+  the `skills` folder of every Codex home an engine declares in the container: the shared
+  `~/.codex`, the channel's own account, Codex EU and each Codex license's directory, read from
+  the engine facts (`engineCodexHome`), so a new license brings its folder. Claude Code 2.1.337
+  under the gateway's `--setting-sources ""` loads neither `~/.claude/skills` nor
+  `~/.agents/skills` (only its `--plugin-dir`), so no Claude folder is swept and
+  `~/.claude/skills` is left as it is.
+- **What moves:** every entry of those folders except dot-named ones (Codex's `.system` stays). A
+  folder, or a folder above it inside the HOME, that is a symbolic link is moved aside as the
+  link; what it points at is never touched. A folder that is a mount point is left alone.
+- **How:** at the turn's own provisioning (`ensureChannelFolder` with `takeDisplaced`), in the lane
+  the turn runs in: the admin lane and the project lane each have their own HOME volume. Only when
+  an engine the conversation may run (the turn's own, or any enabled license its approved
+  harnesses admit, which a failover or a pick may reach) has a Codex home: a conversation that
+  can run Claude Code only is not swept and its container is not touched for it. The daemon
+  cannot open a HOME volume, so one `sh -c` in the container (under a lease, the container started
+  if needed, a slow start announced and Stop honoured) moves the entries into a fresh staging
+  folder the daemon created under the bind-mounted artifact dir; the daemon lists it through a
+  pinned descriptor and archives each entry with the workspace archiver (no path below the
+  artifact dir followed). The archive is the daemon's `skill-backups/home-<hash>/` folder of that
+  conversation AND lane. A container that cannot be reached moves nothing and the turn goes on to
+  its own start; only Stop ends the turn there. Intake, a settings save and the skills sync pass
+  never sweep the HOME.
+- **Nothing is lost on a failed move:** the script never creates a staging folder (one still
+  running after its 60-second bound cannot re-create a folder the daemon removed; it then leaves
+  the entry in the HOME), a failed or timed-out move still archives what it had moved, and the
+  daemon removes only empty staging folders. An entry it could not archive, or one moved in after
+  it looked, stays staged, out of every engine's reach, and a later turn's sweep archives it once
+  that staging is older than the bound, labelled with the folder it came from.
+- **Said on that turn:** the skill-shaped entries (as for the workspace: a real directory, a
+  regular `SKILL.md` with `name` and `description`, a catalog slug name) are announced on the
+  same turn: "`<name>` was saved straight into a skill folder of this conversation's container
+  (`~/.codex/skills`), so it was never a real skill and has been moved aside. Ask me to save it as
+  a skill and I will add it to the catalog.", and every attempt leads with a gateway note naming
+  `~/.codex/skills/<name>` (or `~/.agents/skills/<name>`) and the `from_displaced` call. Anything
+  else is moved aside silently.
+- **`skill` create `from_displaced`:** reads the HOME archive of the conversation's project lane,
+  and of its admin lane only for an organization admin: what was moved out of an admin's
+  container HOME is never a member's to import. Everything else is as for the workspace.
+- **The workspace's `.codex/skills`:** Codex 0.174.0 also loads the skills in the work folder's
+  own `.codex/skills` (verified in the same scratch run). The workspace reconciliation now archives
+  every entry Codex would load there (dot-named ones stay; the rest of `.codex` is left alone; a
+  `.codex` or `.codex/skills` that is a symbolic link is archived as the link) exactly like an
+  unmanaged `.claude/skills` entry: kept pending by intake, a settings save or the sync pass,
+  announced once by the next turn with the workspace line, the agent's note naming
+  `.codex/skills/<name>`, and importable with `from_displaced`. A work folder that is a project
+  checkout with committed `.codex/skills` loses them from the folder the same way as committed
+  `.claude/skills` entries do; the copies stay in the archive.
+- **Not covered:** a direct-host `/sudo` turn runs with the daemon account's own HOME, which is the
+  operator's and is not swept.
+  → TEST-PLAN: Skills written into the container's own skill folders are moved aside and announced.
+
 ## The chat operating manual matches 0.7.3 on every chat system (0.7.3, 2026-12-07)
 
 The `gateway-usage` manual (shared pages, each chat system's own pages, the `{{PLATFORM}}` and
@@ -67,9 +132,8 @@ Teams and Google Chat and for Claude Code and Codex (`src/gateway/skills/displac
   skill names of this conversation, newest first. Conversations sharing one work folder (a linked
   workspace, a code channel and its origin) share its moved copies; any other conversation's are
   out of reach. The gate decides `create` exactly as before.
-- **Not covered:** skill folders written into the container HOME volume (`~/.claude/skills`,
-  `~/.codex/skills`, `~/.agents/skills`) are not part of the workspace reconciliation and are
-  neither moved nor announced.
+- **The container HOME:** the skill folders an engine loads from the conversation's container
+  HOME, and the workspace's `.codex/skills`, are swept as well; see the previous section. `~/.claude/skills` is not one of them.
   → TEST-PLAN: A skill written straight into the workspace is announced when it is moved aside.
 
 ## Admin Settings → Chat operating manual: stale saved pages, compare, keep and reset (0.7.3, 2026-12-07)

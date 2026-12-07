@@ -91,6 +91,11 @@ export const OPTIONAL_METHODS = Object.freeze([
   // written 0600 (0700 for a launcher) and RENAMED into place, never through a mount.
   // `file` is an absolute in-runtime path under the HOME; `body` is never a real credential.
   "writeHomeFile",
+  // moveAsideHomeSkills(target, { archive }) → Promise<unknown[]> — move every entry of the
+  // runtime's persistent-HOME skill folders an engine loads on its own (Codex's `$CODEX_HOME/skills`
+  // and `~/.agents/skills`) out of the engine's reach, handing each moved entry, by a path the
+  // daemon may only open without following links, to `archive`. See src/gateway/skills/displaced.ts.
+  "moveAsideHomeSkills",
 ]);
 
 // Whether a backend can move engine state in and out of itself. Both halves or neither: a backend

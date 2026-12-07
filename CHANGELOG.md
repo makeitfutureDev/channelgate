@@ -50,6 +50,13 @@
   a personal Composio key and personal MCP servers, Slack Settings' current pages, and the admin
   dashboard's Chat operating manual section; Teams and Google Chat pages no longer carry Slack's
   wording.
+- Added: skills written into the skill folders Codex loads from the conversation's container
+  (`~/.codex/skills` of every Codex home, `~/.agents/skills`) are moved aside by each turn and
+  announced the same way, so they no longer stay active outside the catalog; `from_displaced`
+  imports them, from an admin's container only for an admin. The work folder's own `.codex/skills`,
+  which Codex also loads, is moved aside like `.claude/skills`. A failed or timed-out move never
+  deletes what it moved, and a conversation that can run Claude Code only is not swept. Claude
+  Code loads no such HOME folder (`--setting-sources ""`), so `~/.claude/skills` is left alone.
 - Added: a skill written straight into a conversation's skill folder no longer vanishes silently.
   The turn after it was moved aside says so ("`<name>` was saved straight into this conversation's
   skill folder, so it was never a real skill and has been moved aside…") and tells the agent, and
