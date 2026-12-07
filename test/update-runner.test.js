@@ -28,6 +28,7 @@ import {
   containerSettings,
   defaultImageBuild,
   expectedImageSpecVersion,
+  expectedAgyVersion,
   installUpdateDependencies,
   applyPendingServiceReload,
   serviceReloadMarkerFile,
@@ -1431,13 +1432,32 @@ test("unsafe service restart policies do not signal the daemon", async () => {
 
 test("image executable validation has no host mounts, network or provider login", async () => {
   let invocation;
-  await verifyImageExecutables({cli:"podman",image:"fixture:image",run:async(...args)=>{invocation=args;}});
+  const agy = expectedAgyVersion(path.resolve(import.meta.dirname, ".."));
+  await verifyImageExecutables({cli:"podman",image:"fixture:image",run:async(...args)=>{invocation=args;return {code:0,stdout:`v24.22.3\n2.1.337 (Claude Code)\ncodex-cli 0.174.0\n${agy}\n`,stderr:""};}});
   const [command,args]=invocation;
   assert.equal(command,"podman");
   assert.ok(args.includes("none"));
   assert.ok(args.includes("--read-only"));
   assert.ok(args.includes("--rm"));
   assert.doesNotMatch(args.join(" "),/login|auth.json|--volume|--env/);
+});
+
+test("image executable validation runs the image's pinned Antigravity CLI by its absolute path", async () => {
+  const repoRoot = tempDir("cg-update-agy-pin-");
+  mkdirSync(path.join(repoRoot, "containers"), { recursive: true });
+  writeFileSync(path.join(repoRoot, "containers", "versions.json"), JSON.stringify({ imageSpecVersion: "1.7.0", binaries: { agy: { version: "1.5.25" } } }));
+  assert.equal(expectedAgyVersion(repoRoot), "1.5.25");
+  let script = "";
+  const answering = (last) => async (_command, args) => { script = args.at(-1); return { code: 0, stdout: `v24.22.3\n2.1.337 (Claude Code)\ncodex-cli 0.174.0\n${last}\n`, stderr: "" }; };
+  await verifyImageExecutables({ cli: "podman", image: "fixture:image", repoRoot, run: answering("1.5.25") });
+  assert.match(script, /node --version && claude --version && codex --version && \/opt\/channelgate\/bin\/agy --version$/);
+  // A self-updated or wrongly built image reports another version: the smoke fails it.
+  await assert.rejects(verifyImageExecutables({ cli: "podman", image: "fixture:image", repoRoot, run: answering("1.5.26") }), /reports "1\.5\.26", not the pinned 1\.5\.25/);
+  // A candidate that pins no agy (an older checkout) keeps the three-engine check only.
+  const older = candidateCheckout("1.6.4");
+  assert.equal(expectedAgyVersion(older), "");
+  await verifyImageExecutables({ cli: "podman", image: "fixture:image", repoRoot: older, run: answering("") });
+  assert.doesNotMatch(script, /agy/);
 });
 
  test("standard on-failure installations receive a restart signal", async () => {

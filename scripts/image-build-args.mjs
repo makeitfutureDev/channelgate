@@ -14,6 +14,36 @@ export function pullPolicyArgs(bin) {
   return path.basename(String(bin)) === "docker" ? ["--pull"] : ["--pull=newer"];
 }
 
+// The pinned Antigravity CLI (`binaries.agy` in containers/versions.json) as build args: the version
+// plus, per Debian architecture, the release tarball and ChannelGate's own sha512 of it. The
+// Containerfile picks the pair for its TARGETARCH and fails the build on a hash mismatch.
+export function agyBuildArgs(versions) {
+  const agy = versions.binaries?.agy || {};
+  const platform = (arch) => agy.platforms?.[arch] || {};
+  return [
+    "--build-arg", `AGY_VERSION=${agy.version || ""}`,
+    "--build-arg", `AGY_AMD64_URL=${platform("amd64").url || ""}`,
+    "--build-arg", `AGY_AMD64_SHA512=${platform("amd64").sha512 || ""}`,
+    "--build-arg", `AGY_ARM64_URL=${platform("arm64").url || ""}`,
+    "--build-arg", `AGY_ARM64_SHA512=${platform("arm64").sha512 || ""}`,
+  ];
+}
+
+// Why the agy pin cannot be built, or "" when it can: an exact version and, for both architectures,
+// an https storage.googleapis.com tarball and a 128-hex sha512. build-image.mjs refuses early with
+// this reason rather than leaving it to a failed checksum deep in the build.
+export function agyPinProblem(versions) {
+  const agy = versions.binaries?.agy;
+  if (!agy) return "containers/versions.json has no binaries.agy pin";
+  if (!/^\d+\.\d+\.\d+$/.test(String(agy.version || ""))) return `binaries.agy.version must be an exact x.y.z version, got "${agy.version}"`;
+  for (const arch of ["amd64", "arm64"]) {
+    const entry = agy.platforms?.[arch] || {};
+    if (!/^https:\/\/storage\.googleapis\.com\//.test(String(entry.url || ""))) return `binaries.agy.platforms.${arch}.url must be an https://storage.googleapis.com/ release tarball`;
+    if (!/^[0-9a-f]{128}$/.test(String(entry.sha512 || ""))) return `binaries.agy.platforms.${arch}.sha512 must be the tarball's 128-hex sha512`;
+  }
+  return "";
+}
+
 // The `build` argument list, without the context directory.
 export function imageBuildArgs({ bin, containerfile, tag, specVersion, uid, gid, versions, desired, noCache = false }) {
   const npmPins = versions.npm || {};
@@ -39,6 +69,7 @@ export function imageBuildArgs({ bin, containerfile, tag, specVersion, uid, gid,
     "--build-arg", `FASTER_WHISPER_VERSION=${versions.python?.["faster-whisper"]}`,
     "--build-arg", `PERPLEXITY_VERSION=${versions.python?.["perplexity-web-mcp-cli"]}`,
     "--build-arg", `WHISPER_MODEL=${versions.whisperModel}`,
+    ...agyBuildArgs(versions),
     "--build-arg", `IMAGE_SPEC_VERSION=${specVersion}`,
     "--build-arg", `IMAGE_BUILD_DIGEST=${desired.digest}`,
     "--build-arg", `IMAGE_BUNDLE_DIGEST=${desired.bundleDigest}`,

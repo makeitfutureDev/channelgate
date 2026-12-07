@@ -1,5 +1,5 @@
 {
-  "imageSpecVersion": "1.6.4",
+  "imageSpecVersion": "1.7.0",
   "comment": "Pinned toolchain for the channel image. Keep `claude` and `codex` at the versions the gateway host runs, so a channel behaves identically on either runtime backend; bump deliberately, rebuild, and let the image-id fingerprint recreate the containers. `imageSpecVersion` is the image CONTRACT (paths, PATH, baked-in packages), not the pins: bump it when the image gains or moves something the daemon relies on, keep it equal to IMAGE_SPEC_VERSION in src/runtimes/container/image-paths.js (a test pins them together), and the daemon will tell an operator at boot when the built image is older.",
   "base": "node:24-bookworm-slim",
   "npm": {
@@ -18,6 +18,23 @@
     "perplexity-web-mcp-cli": "0.17.1"
   },
   "whisperModel": "small",
+  "binaries": {
+    "agy": {
+      "version": "1.5.25",
+      "executionId": "4542227695927296",
+      "platforms": {
+        "amd64": {
+          "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.25-4542227695927296/linux-x64/cli_linux_x64.tar.gz",
+          "sha512": "b14aeb6be86ba4111ed327e18c6b7b624bb17d34dbf9d72b9e3abb77af7caf1108a45fe6f480764f1e95adeb684bc4112642bc0ce4d5a7637a6eef74edf85e0a"
+        },
+        "arm64": {
+          "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.25-4542227695927296/linux-arm/cli_linux_arm64.tar.gz",
+          "sha512": "dc0b974affde9623b159eec34d72fd48f0d220538a7fa60c68ff78615e65b732a3e02069f0c46c3c7d25493a19f9a6da6fe60dd71d35dc3eb1dc5718b747d446"
+        }
+      }
+    }
+  },
+  "binariesComment": "Standalone binaries the image downloads, not from npm or PyPI. `agy` is Google's Antigravity CLI (Beta harness), installed root-owned under /opt/channelgate/agy/<version>/ with /opt/channelgate/bin/agy linked to it and its self-updater off. The url is the release artifact the auto-updater's /releases list names (<version>-<executionId>); the sha512 is ChannelGate's OWN hash of that tarball, recorded at pin time (Google's manifest only covers the latest release), and the build fails on a mismatch. To move the pin: run `node scripts/agy-cli-canary.ts --target latest`, download both tarballs, record their sha512 here, bump imageSpecVersion if the image contract changes, and follow docs/COMPATIBILITY.md.",
   "vscodeServers": [
     {
       "version": "1.139.0",

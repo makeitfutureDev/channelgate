@@ -41,6 +41,13 @@
   and cannot load a `supabase/config.toml` that still has an `[inbucket]` section (rename it to
   `[local_smtp]`): check scripts kept in channel work folders. `--linked`/`--project-ref` still
   work with a warning until Supabase CLI 4.
+- The channel image (spec 1.7.0) now carries Google's Antigravity CLI 1.5.25 for the coming
+  Antigravity harness: a pinned release binary at `/opt/channelgate/bin/agy`, root-owned, its
+  self-updater off. The build downloads it from `storage.googleapis.com` and fails if its sha512
+  differs from the one recorded in `containers/versions.json`; the image grows by about 320 MB.
+  The update rebuilds the image and recreates each container on its next run, and the updater's
+  image check now also requires `agy --version` to print the pinned version. A nightly canary
+  (`scripts/agy-cli-canary.ts`) probes the pinned and the latest release offline.
 
 - Fixed: channel skills work in Microsoft Teams and Google Chat conversations: `skill` create
   there no longer answers "is not a channel id", and moving a skill into such a conversation's
