@@ -174,7 +174,10 @@ function runtimePatch(record: Meta, sent: Sent, { checksLock }: { checksLock: bo
   const judged = sent.effort !== undefined || sent.model !== undefined;
   const paired = effort !== str(record.effort) || chosen !== str(record.model) || moved;
   if (judged && effort && paired && engines.includes(runs) && !effortFits(effort, runs, chosen || runsModel(next(), runs))) {
-    throw Object.assign(new Error(`effort "${effort}" is not supported by the selected ${labelOf(runs)} model`), { status: 400, statusCode: 400 });
+    // Named by its harness: a license an administrator added answers to a name of their own
+    // choosing, which says nothing about which models there are.
+    const harness = (harnessOf as (engine: unknown) => string)(runs) || runs;
+    throw Object.assign(new Error(`effort "${effort}" is not supported by the selected ${labelOf(harness)} model`), { status: 400, statusCode: 400 });
   }
   return patch;
 }

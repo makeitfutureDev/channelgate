@@ -280,6 +280,9 @@ opens (it applies only migrations newer than the stored version).
 - Fixed: a dashboard page whose script could not be fetched once (a network blip, a blocked
   request) kept saying "This page could not be loaded" on every later visit until the whole
   dashboard was reloaded. The next visit now fetches the page again.
+- Fixed: on the admin console, saving an effort the chosen model does not take for a conversation
+  on an added license was refused with that license's own name in place of the harness ("the
+  selected Team seat model"). The refusal names the harness, as it does everywhere else.
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
   answered "<Harness> has no license this conversation can use." It now gives the sentence every
   other door gives: the harness is not approved here, what is approved, and who can change it.
