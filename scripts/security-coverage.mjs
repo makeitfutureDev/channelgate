@@ -213,7 +213,7 @@ const areas = [
   {
     name: "agy-run-home", floor: [97, 80, 83],
     include: ["src/gateway/agy-run-home.ts", "src/gateway/agy-workspace-guard.ts"],
-    tests: ["test/agy-run-home.test.ts", "test/agy-workspace-guard.test.ts"],
+    tests: ["test/agy-run-home.test.ts", "test/agy-workspace-guard.test.ts", "test/agy-run-home-wiring.test.ts"],
   },
   // The product license state (src/ee/, owner-approved 2026-12-05): the key's verification, the
   // sticky invalid/revoked answer, the cached licence re-verified on read, the licence clock and
