@@ -488,8 +488,10 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
     const preserved = () => hooks.preserved?.() === true || isForceStopping();
     const gone = () => hooks.gone?.() === true;
     let status: any = null, result: any = null, failure = "";
-    // A thread that became a `/sudo` thread while the request waited (in the queue, or across a
-    // restart) refuses it here, before the request is posted; the run core refuses it as well.
+    // A thread that became a `/sudo` thread before this request reached its turn to post (after a
+    // reservation, or across a restart) refuses it here, before the request is posted. One that
+    // became a sudo thread later, while the posted request waits in the thread's queue, is refused
+    // after the wait below; the run core refuses it as well.
     if (await deps.isSudo(request.slug, threadKey).catch(() => true)) {
       hooks.onSettled?.();
       return { result: null, failure: DELEGATED_SUDO_REFUSAL };
@@ -502,6 +504,10 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
       controller.signal.throwIfAborted();
       await acquired;
       if (preserved()) return { preserved: true };
+      // The request line is posted by now. A thread that became a `/sudo` thread while the request
+      // waited behind a running turn is refused here, before any card or run; the run core would
+      // refuse it too.
+      if (await deps.isSudo(request.slug, threadKey).catch(() => true)) throw new Error(DELEGATED_SUDO_REFUSAL);
       if (handle.aborted || gone()) throw Object.assign(new Error(`${words.intermediary} ended before the task started`), { name: "AbortError" });
       hooks.onRunning?.();
       try {

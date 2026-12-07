@@ -126,6 +126,29 @@ test("the service refuses a sudo thread for every caller, and run() refuses one 
   assert.deepEqual([f.posted.length, f.runs.length], [0, 0], "nothing posted in the thread, nothing run");
 });
 
+test("a posted request waiting behind a running turn is refused when the thread became a sudo thread in the meantime", async () => {
+  const f = await fixture();
+  const me = { client: { live: true }, userId: "U_ADMIN", name: "Admin", workspaceId: "T_WORK", botUserId: "U_BOT" };
+  const words = { icon: "💬", via: "via chat", request: "request", task: "task", queued: "request", who: "person", intermediary: "chat" };
+  const make = (runId: string) => ({ runId, origin: DM_REQUEST_ORIGIN, channelId: "C_OPS", slug: f.work.slug, isDM: false, threadKey: PLAIN, shown: "check the disk", text: "check the disk",
+    taskKind: "dm-request", answerAccess: "delegated", words }) as any;
+  const first = make("holder"), second = make("waiter");
+  const holding: any = f.service.reserve(me, first);
+  const waiting: any = f.service.reserve(me, second);
+  assert.deepEqual([holding.accepted, waiting.accepted], [true, true]);
+  const before = f.posted.length;
+  const pending = f.service.run(me, second, waiting);
+  for (let i = 0; i < 200 && f.posted.length === before; i++) await delay(5);
+  assert.equal(f.posted.length, before + 1, "the request line is posted while it waits");
+  await setThreadSudo(f.work.slug, PLAIN, true);
+  await f.service.release(holding, "holder");
+  const outcome: any = await pending;
+  assert.deepEqual([outcome.result, outcome.failure], [null, DELEGATED_SUDO_REFUSAL]);
+  assert.equal(f.runs.length, 0, "nothing runs");
+  await f.service.release(waiting, "waiter");
+  await setThreadSudo(f.work.slug, PLAIN, false);
+});
+
 test("a delegated request saved before a restart is refused at resume when its thread is now a sudo thread", async () => {
   const teams = "teams:19:sudo@thread.tacv2", thread = "1700000000009";
   await upsertChannelEntry(teams, { name: "ops", type: "channel" });

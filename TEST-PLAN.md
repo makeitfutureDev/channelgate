@@ -28,8 +28,9 @@ npm run check:static && npm run check:types && npm run test:security-coverage
   sudo thread answers 403 with the sentence and posts no hub or request line, writes no
   reservation and runs nothing; `read` of that thread still works; an ordinary thread of the same
   channel still runs the request. `refuseSudo` refuses for every caller; `run()` refuses a
-  `dm_request` and a `voice_call` request whose thread became a sudo thread while it waited,
-  posting nothing; the delegated recovery after a restart reports the sentence and runs nothing.
+  `dm_request` and a `voice_call` request whose thread became a sudo thread before it was posted,
+  posting nothing, and one already posted and waiting behind a running turn when its turn comes
+  (nothing runs); the delegated recovery after a restart reports the sentence and runs nothing.
   `recheckSudoAuthority` never gives `dm_request` or `voice_call` the host posture, and still
   gives it to an admin's Slack, Teams and Google Chat foreground turn, a recovery and a
   continuation, a background agent launched from a sudo thread and a scheduled question asked from

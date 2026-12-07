@@ -150,9 +150,9 @@ opens (it applies only migrations newer than the stored version).
   background agent there) and a voice call's task could queue a request into an admin's own
   `/sudo` thread, which then ran on the server with no one typing it. Such a request is now
   refused before anything is posted or queued ("That thread runs directly on the server (/sudo).
-  Requests sent from elsewhere are not run there: write in that thread yourself."), a request that
-  waited while its thread became a `/sudo` thread is refused when it would start (also after a
-  restart), and the run core refuses every delegated turn in a `/sudo` thread before the runtime
+  Requests sent from elsewhere are not run there: write in that thread yourself."), a request whose
+  thread became a `/sudo` thread before it was posted is refused unposted (also after a restart),
+  one already posted and waiting behind a running turn is refused when its turn comes, and the run core refuses every delegated turn in a `/sudo` thread before the runtime
   is chosen — never moving it to the container instead. Reading and listing such a thread are
   unchanged, and so is every typed, queued, scheduled or background `/sudo` path. FEATURES.md
   "A delegated request never runs in a `/sudo` thread".
