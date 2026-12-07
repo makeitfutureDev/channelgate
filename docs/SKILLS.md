@@ -16,7 +16,7 @@ library, fleet sync, a universal Skills MCP) builds on the same catalog and is a
 
 Create and grant skills through the ChannelGate catalog using `skill` action `create` and the gateway grant tools. Do not install active skills by writing directly into `.claude/skills`, `.agents/skills`, or engine HOME skill folders: gateway reconciliation replaces managed copies and archives unmanaged workspace entries. An on-disk export is only an export, not a durable active channel skill. This rule overrides a generic skill creator's local-folder default.
 
-If a skill was written into the workspace skill folder anyway, the next turn says it was moved aside and leads with a gateway note naming it. Writing to disk is still wrong; this is the recovery: when the person wants it, save it with `skill` action `create` and `from_displaced: "<name>"` instead of `files` (exactly one of the two). The gateway reads the moved copy itself without following any link (symbolic links in it are skipped and named, as is a nested folder that is a skill of its own), and the create follows the usual scope rules, so confirm scope as for any new skill. An unknown name is refused with the names moved out of this conversation's skill folder.
+If a skill was written into the workspace skill folder anyway, the gateway moves it aside into the runtime root's `skill-backups/` (it is not active there), and the conversation's next turn, on Claude or Codex, leads with a gateway note naming it. Writing to disk is still wrong; this is the recovery: when the person wants it, save it with `skill` action `create` and `from_displaced: "<name>"` instead of `files` (exactly one of the two). The gateway reads the moved copy itself without following any link (symbolic links in it are skipped and named, as is a nested folder that is a skill of its own), and the create follows the usual scope rules, so confirm scope as for any new skill. An unknown name is refused with the names moved out of this conversation's skill folder.
 
 Repository-synced skills can be used read-only without a write token. To create or modify a skill in an external source repository, first verify that an available token or authenticated connection has write access to that exact repository and tracked branch. A token name or successful read does not prove write access. Only then edit, commit, push and sync the source; verify the effective revision. Without write access, treat the source as read-only and create any additions as a catalog companion skill. Do not add an external repository as the writable home for a new skill unless write access is established. Never request or paste a token in chat; use the gateway secret/connection flow. Do not bypass this by editing materialized files or pinning a catalog override.
 
@@ -48,8 +48,8 @@ model: sonnet                           # optional: the model this skill works b
 declared — the gateway decides how to honor the preference when the skill is actually *used*, not
 when it is read: every materialized copy carries one line asking the model to call the gateway tool
 `use_skill` as it starts following the skill. In a conversation whose **Allow skill engine and
-model swapping** switch is on (off by default; `change_setting` with `posture.skillSwap`, the admin Runtime pane or
-the Slack Settings ticks), and when nobody pinned the thread with `/model`, a model of the current
+model swapping** switch is on (off by default; `change_setting` with `posture.skillSwap` or any settings screen; a
+channel's managers or an organization admin change it), and when nobody pinned the thread with `/model`, a model of the current
 engine resumes the same session on the preferred model and the thread stays there; a model of the
 other engine is delegated to a background agent on that engine. A pin, the switch being off or an
 unavailable engine leave the skill on the conversation's model. `skill` actions `create` and `update`
@@ -188,12 +188,12 @@ retaining the last approved revision. Executable-bit changes also produce a new 
 Runtime support is checked before execution:
 
 - **Claude:** native skills, commands, agents, and hooks. Hooks require an authorized live admin
-  turn in a Full-access conversation; unattended runs and non-admin turns cannot activate them.
+  turn in an Admin-mode conversation; unattended runs and non-admin turns cannot activate them.
 - **Codex:** an explicit catalog of approved plugin skills and configured MCP transports. Native
   commands, agents, and hooks are refused with a compatibility error. A manifest's presence is
   format metadata, not a promise that every component works on that engine.
 - **MCP:** reviewed HTTP(S) or stdio definitions join the run's explicit MCP configuration under
-  collision-resistant `cg_plugin_…` names. Stdio requires Worker/Full-access permissions. Package
+  collision-resistant `cg_plugin_…` names. Stdio requires Worker or Admin mode. Package
   root variables (`${PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_ROOT}`, `${CODEX_PLUGIN_ROOT}`) resolve to
   that channel's compiled artifact tree. Source authentication/environment fields and unsupported
   transports require an independently selected, supported connection with the source server's
@@ -206,7 +206,7 @@ All executable artifacts remain inside the channel's mounted artifact directory.
 use content-addressed snapshots verified against catalog bytes on each run; personal packages use
 run-private paths removed at completion. An update changes the warm-process fingerprint. Revoking
 a grant removes its native directories, skill catalog, and MCP definitions from the next run;
-previously read text remains in the conversation history, as with ordinary skills. Clean mode
+previously read text remains in the conversation history, as with ordinary skills. Lean
 supplies no plugin grants. A plugin's raw MCP files are never an ambient engine configuration.
 
 See the plugin acceptance cases in `TEST-PLAN.md` and the disposable fixtures under
@@ -423,8 +423,10 @@ create/update, pin, remove/restore), `staged` + `revisions/:id/approve|reject|fi
   `import-folder.js`, `git-sync.js`, `templates.js`, `usage.js`, `authoring.js`, `index.js` (boot
   and the sync timer), `bundled/` (the starter library).
 - `src/mcp/tools/skills.js` — the chat verbs; `src/web/routes/skills.js` — the admin API;
-  `public/admin-skills.js` — the admin UI view; migration 14 in `src/db/migrations.js`.
+  `ui/admin-pages/skills/` — the admin UI view (a release page, `npm run build:ui`);
+  `src/gateway/skills/displaced.ts` — skills moved out of a workspace skill folder and
+  `from_displaced`; migration 14 in `src/db/migrations.js`.
 - Round two: `publish.js`, `tokens.js`, `peer-sync.js`, `src/web/skills-mcp.js` (the MCP endpoint
   and the webhook), `scripts/migrate-skills-manager.mjs`, migration 15.
 - Tests: `test/skills-platform.test.js`, `test/skills-admin-api.test.js`, `test/skills-standalone.test.js`,
-  `test/folders-skills.test.js`.
+  `test/folders-skills.test.js`, `test/skill-displaced-import.test.ts`.

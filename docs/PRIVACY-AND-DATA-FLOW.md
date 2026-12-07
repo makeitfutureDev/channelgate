@@ -11,10 +11,30 @@ outputs. Encrypted backups contain the same durable operational data.
 
 Operators control the host, provider accounts, connected apps, retention window, and backups. They
 must disclose enabled providers/connectors to users, grant least privilege, define a deletion and
-legal-retention policy, and avoid sensitive data beyond the intended workflow. Removing a Slack
+legal-retention policy, and avoid sensitive data beyond the intended workflow. Removing a chat
 message does not automatically erase provider logs, connector records, local backups, or generated
 files. Cross-border transfer, DPA, subprocessors, lawful basis, and data-subject workflows remain
 deployment-owner responsibilities, not claims made by this repository.
+
+## What the dashboards and voice calls store
+
+- **Admin dashboard.** Organization admin accounts and their passkeys (the public key, sign
+  counter, transports, a name, creation and last use; never a private key).
+  Sessions and enrollment links are stored as hashes of their tokens, never the tokens.
+- **Activity dashboard.** A person's passkey account for their chat system (the same passkey fields)
+  and their sessions, stored by the hash of the cookie
+  secret (a passkey session lasts 30 days, a sign-in link or admin hand-off 12 hours). Board
+  preferences live on the person's own user record: group order and grouping, theme, column
+  order, widths and hidden columns, pinned threads and channels, and private one-line comments
+  (up to 500 characters) on their own conversations. Nobody else's dashboard reads them.
+- **Voice calls.** Audio passes between the browser, the gateway and the voice provider the person
+  chose (Gemini or ChatGPT) and is never stored. A call record keeps the caller,
+  start, end, duration, cost, model, the hang-up summary, why the call ended and the threads it
+  touched; what was said and sent is posted to those threads, and one line goes into the caller's
+  direct-message memory.
+- **Since 0.7.3 (migration 70)** a Microsoft Teams or Google Chat person's Activity sessions,
+  passkey account and call records are bound to their own chat system instead of the Slack
+  workspace, so they keep them after the upgrade; Slack rows are unchanged.
 
 ## License verification and usage reporting
 
@@ -85,9 +105,10 @@ and the report). Both are readable in this repository; the outbound payloads are
 
 Rootless per-conversation containers isolate filesystem and processes, with a private durable home,
 work folder and runtime artifacts. Tool settings are policy; they do not establish those mounts.
-The optional Full-access whole-home mount is off by default and deliberately exposes the daemon
-user's repositories, gateway state and other channels to every author admitted to a Full-access
-channel. Operators must understand this exception before enabling it.
+The optional whole-home mount (*Admin channels can access the host home*) is off by default and
+deliberately exposes the daemon user's repositories, gateway state and other channels to an
+organization admin's runs in an Admin-mode channel (the gateway's own credential stores stay
+masked). Operators must understand this exception before enabling it.
 
 Channel containers run with no network of their own (`--network none`). Their only egress is the
 daemon's per-channel egress proxy, which enforces *Allow network* on every request (off: the engine
@@ -104,7 +125,8 @@ and pin public destination IPs.
 
 Claude runs authenticate with a relay of the host user's own `claude` login — its short-lived
 access token, refreshed on the host; the credentials file is never copied or mounted — or with a
-configured `claude setup-token` or the daemon's `ANTHROPIC_API_KEY`. Codex sessions are per channel
+configured `claude setup-token` or the daemon's `ANTHROPIC_API_KEY`; an admin-added engine license
+uses its own sign-in or provider credential, relayed the same way ([engine licenses](ENGINE-CAPABILITIES.md#harnesses-and-licenses)). Codex sessions are per channel
 while its host sign-in is relayed the same way behind the egress proxy (an access-only file with a
 placeholder token and no refresh token in each channel's home; the host file itself is bind-mounted
 only in the legacy open-network mode or for an API-key login), so that sign-in is one shared

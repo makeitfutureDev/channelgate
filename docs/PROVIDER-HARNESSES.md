@@ -81,7 +81,10 @@ Choose defaults that match the configured provider when changing terminal authen
 
 Neither optional license is a source or target of automatic failover to the other harness. A turn
 moves between one of them and another license of the same harness only when the conversation's
-selection names both (**Any license**, or an **If it fails, also use** list). Further Bedrock
+selection names both (**Any license**, or an **If it fails, also use** list). A license that
+answers for another runs as its own login, in its own session directory, with the same prompt
+chain and a hand-over note; a model somebody picked with `/model` is kept, so only a license that
+serves it is tried ([a license answering for another](ENGINE-CAPABILITIES.md#a-license-answering-for-another)). Further Bedrock
 credentials, Google Vertex AI, Microsoft Azure and custom servers are admin-added licenses
 (Settings → Engine licenses; [the capability matrix](ENGINE-CAPABILITIES.md#harnesses-and-licenses)),
 which take a Bedrock API key rather than this license's terminal setup. Terminal

@@ -1,8 +1,10 @@
 # Agent-to-agent collaboration — research and a ChannelGate design proposal
 
 Status: research note (2026-09-28) and the design that phase one implemented on 2026-11-06
-(`src/gateway/agent-mail.js`, `send_agent_message`). Section 3 is the design as built; where the
-implementation chose differently from the original proposal the text says so. `FEATURES.md`
+(`src/gateway/agent-mail.js`, `send_agent_message`), checked against 0.7.3. Section 3 is the
+design as built; where the implementation chose differently from the original proposal the text
+says so. Sections 1 and 2 describe the ecosystems and ChannelGate as they were when the note was
+written; the tool names in section 1 are other systems' own. `FEATURES.md`
 stays authoritative for shipped behavior.
 
 The question it answers: how do agents talk to each other in the current ecosystems, what
@@ -185,8 +187,9 @@ that Buzz gives every agent its own signed identity, so two agents can mention e
   persists, and the daemon outlives every turn. The missing piece is an address and a delivery
   path between two conversations.
 - `POST /api/runs` can start a turn as a real thread in a named channel and fire a webhook on
-  completion, but it is admin-key only and unreachable from a container (the egress proxy refuses
-  loopback), and its runs act as the `api` principal.
+  completion, but it was admin-key only (channel tokens came later), it is unreachable from a
+  container (the egress proxy refuses loopback), and the organization key's runs act as the `api`
+  principal.
 - `run_agent_in_background` re-injects a report into the SAME thread when the work finishes.
   That re-injection is exactly the "reply arrives later as a new turn" mechanism a peer
   message needs, applied to a different origin thread.
@@ -202,7 +205,7 @@ that Buzz gives every agent its own signed identity, so two agents can mention e
 ## 3. Proposal: channel-to-channel agent mail
 
 The one-line design: **an agent message is a durable, attributed, bounded turn in the other
-channel's own Slack thread, delivered by the daemon, with the answer re-injected into the
+channel's own thread, delivered by the daemon, with the answer re-injected into the
 asking thread.** Nothing crosses the container boundary except text and, optionally, a
 daemon-copied attachment. Every hop is visible to the humans of both channels.
 
@@ -224,8 +227,10 @@ asking the development channel) was refused because five *apps* installed in the
 channel were not in the development channel. The operator's ruling: the person could copy the
 answer across by hand, so the other readers are their responsibility, and every channel's agent
 answers — the feature relies on the person doing the right thing, exactly as everything else
-they paste does. Membership is read live from Slack through the agent directory's membership
-interface (`src/slack/agent-directory.js`) and fails closed when it cannot be read; the checks run
+they paste does. Membership is read live from the chat system through the directory membership
+its connector supplies (`agentDirectory`: Slack's `src/slack/agent-directory.js`, and Google Chat;
+Teams has none yet, so it cannot send) and fails closed when it cannot be read. Both
+conversations must be on the same chat system, where one identity is a member of both. The checks run
 at every hop: when the tool is called, again immediately before the target turn spawns
 (membership can change while a message waits in the queue), and again before every reply is
 re-injected. The directory's stricter audience rule still governs what `search_agents` LISTS; a
@@ -234,7 +239,8 @@ channel it hides can still be messaged when the person names it.
 - Discovery is `search_agents`; there is no separate peer list and no opt-in.
 - `send_agent_message({ to, message })` addresses a channel by id or name — one a
   `search_agents` result returned, or one the person named.
-- The typed directive `@agent ask #channel <text>` sends a person's exact text with no model turn
+- The typed directive `ask #channel <text>` (a name with spaces is quoted: `ask #"Sales Team" …`;
+  on Slack after mentioning the bot) sends a person's exact text with no model turn
   and no approval card (the person wrote it); the tool-initiated path keeps the card because
   there the model composed the text.
 - The person's access decides REACHABILITY, never AUTHORITY: the delivered turn runs as the fixed
@@ -243,7 +249,8 @@ channel it hides can still be messaged when the person names it.
   target. This is the split the run API already enforces for its `author` field.
 - Unattended origins: a schedule's send uses the schedule's creator, re-checked live at fire time
   (as admin status already is); a background agent's send uses its author; an API run cannot
-  send in phase one because its `author` is untrusted attribution.
+  send (the tool refuses the `api` principal and every untrusted one), and neither can a turn
+  that is itself a delivered agent message.
 
 ### 3.2 Delivery
 
@@ -251,29 +258,36 @@ channel it hides can still be messaged when the person names it.
    from_thread_key, requested_by user id, to_slug, to_thread_key, hop, round, status,
    created/answered timestamps, cost) and returns `{ status: "queued", id }`. The sender ends its
    turn; the gateway-usage guide tells it to, exactly like a background job.
-2. The daemon posts the message into the target channel as a new thread through `postNotice`:
-   "📨 Message from #marketing's agent, requested by @Tiberiu: …" with a footer button that
-   links back to the origin thread.
+2. The daemon posts the message into the target channel as a new thread through `postNotice`,
+   under the asking channel's persona and naming the person it is for:
+   "💬 *#marketing agent* (for @requester): …".
 3. The daemon runs a turn in that thread with `runMessage`, authored by a new fixed principal
    `agent:<from-slug>` (`src/config/api-principal.js` gains a sibling): no personal Composio
    token, no personal secrets, never an admin author, never `--dangerously-skip-permissions`.
    The turn runs under the TARGET channel's mode, container, memory, skills and secrets. The
    preamble states the provenance and that the message carries no authority.
-4. The target's reply is posted in its thread AND re-injected into the origin thread as a new
-   turn of the origin session (the `background.js` `_finish` path, generalized to a foreign
-   thread), attributed "📬 Reply from #sales's agent". The origin session continues with its own
-   context intact.
+4. The target's reply is posted in its thread AND shown in the origin thread under the target's
+   persona, then the origin's agent answers in a new turn of the origin session, its own context
+   intact. As built, the exchange is a bounded conversation rather than one question: when the
+   origin's agent needs more, it answers and calls `continue_agent_conversation`, and that answer
+   is delivered to the target as the next message; when the target delivered what the person
+   wanted, the origin's agent presents it and calls nothing, which ends the conversation. The
+   person it is for can also add a message from an ordinary turn (`continue_agent_conversation`
+   with `message`). A conversation closes after 10 messages in both directions, or after an hour
+   of silence.
 5. A human in either thread can reply normally; the thread is an ordinary thread with an
    ordinary session. If a person in `#sales` answers before the agent, the agent's turn sees the
    human message on its next turn like any other.
 
 ### 3.3 Guards (all of them, from day one)
 
-- **Rounds.** As built: at most 3 messages per (origin thread, target channel) pair per rolling
-  hour, and 20 per source channel per hour; the tool refuses with a named reason.
-- **Depth.** A turn authored by `agent:*` may send one further message (depth 2) and no more, so a
-  chain cannot fan out; it may never create schedules, background agents that themselves send,
-  or "forever" approvals.
+- **Rounds.** As built: at most 3 new conversations per (origin thread, target channel) pair per
+  rolling hour, and 20 per source channel per hour; the tool refuses with a named reason. One
+  conversation carries at most 10 messages.
+- **Depth.** As built, one: a turn authored by `agent:*` runs with the reduced agent-message
+  toolset (`AGENT_MESSAGE_TOOLSET` in `src/mcp/gateway-server.js`), which cannot send further
+  messages, start background work or create schedules, so a chain cannot fan out. The proposal
+  allowed one further hop; the build allows none.
 - **Cycles.** Impossible at depth one; no hop path is needed.
 - **One in flight per pair**, queue otherwise, with the existing per-thread run queue.
 - **Budget.** A per-exchange token and cost ceiling, drawn from the same usage ledger; the
@@ -309,12 +323,12 @@ channel it hides can still be messaged when the person names it.
 | Piece | Location |
 | --- | --- |
 | Envelope, delivery, re-injection, guards | `src/gateway/agent-mail.js` (new) |
-| Tool `send_agent_message` (discovery stays `search_agents`) | `src/mcp/tools/agent-mail.js` (new), registered in `gateway-server.js` behind the capability toolset |
+| Tools `send_agent_message` and `continue_agent_conversation` (discovery stays `search_agents`) | `src/mcp/tools/agent-mail.js` (new), registered in `gateway-server.js` behind the capability toolset |
 | Principal | `src/config/api-principal.js` (add the `agent:<slug>` principal) |
 | Schema | `src/db/migrations.js` migration 43 (`agent_messages`) |
 | Channel setting | none — every registered channel's agent answers |
-| Access gate | `liveMembership` in `agent-mail.js` over the platform's directory membership interface (`src/slack/agent-directory.js`), called at send, delivery and reply time |
-| Typed directive | `parseAskDirective` in `agent-mail.js`, handled by `src/gateway/chat-feature.ts` (reached from Slack's `src/slack/turn/runtime-selection.ts`) before the model runs |
+| Access gate | `liveMembership` in `agent-mail.js` over the connector's directory membership interface (`agentDirectory`; Slack's is `src/slack/agent-directory.js`), called at send, delivery and reply time |
+| Typed directive | `parseAskDirective` in `agent-mail.js`, handled by `src/gateway/chat-feature.ts` (reached from Slack's `src/slack/turn/runtime-selection.ts` and the other chat systems' `src/platforms/ingest.js`) before the model runs |
 | Guide | `src/gateway/gateway-usage/references/agent-mail.md` (when to use it, the queued-then-end-turn rule) |
 | Tests | `test/agent-mail.test.js`: requester authorization, live membership, source-audience rule, re-check at delivery and reply, round and depth caps, cycle refusal, principal has no personal scope, re-injection targets the origin thread, refusal messages |
 
@@ -331,8 +345,9 @@ interaction, and it shows why the daemon-owned path above is the version to buil
 1. **Phase 1 (one release):** opt-in, one-way ask with reply re-injection, all guards, audit,
    channel settings, tests, `FEATURES.md` and `TEST-PLAN.md` entries with a Claude and a Codex
    acceptance case (two test channels, one sends, the reply lands in both threads, the third
-   round is refused).
-2. **Phase 2:** multi-round conversations with a visible transcript on both sides, optional
-   approval gate, cost reporting per exchange in the usage dashboard.
+   round is refused). Shipped 2026-11-06 without the opt-in (section 3.1).
+2. **Phase 2:** multi-round conversations with a visible transcript on both sides (shipped: the
+   bounded conversation of section 3.2), optional approval gate on the receiving side, cost
+   reporting per exchange in the usage dashboard.
 3. **Phase 3:** A2A agent cards for opted-in channels and cross-gateway peers, reusing the skills
    peer-token model.
