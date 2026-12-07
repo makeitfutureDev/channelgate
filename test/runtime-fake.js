@@ -214,6 +214,9 @@ export function fakeContainerPath(target, abs) {
 // the ones production would use) but whose backend is the fake.
 export function fakeTarget(backend, slug, meta = {}, options = {}) {
   const real = resolveRuntime(slug, meta, options);
+  // A lookup that NAMES the host is the session carry reading the daemon's own engine state (see
+  // src/gateway/session-carry.js): the host side is real and starts nothing, so it stays real.
+  if (options?.backend === "host" && real.backend === "host") return real;
   return backend.prepareTarget({ ...real, meta, runtime: backend });
 }
 

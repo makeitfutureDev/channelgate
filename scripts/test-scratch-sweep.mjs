@@ -20,6 +20,7 @@ import { readdirSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { findTestContainers, removeTestContainers } from "./test-containers.mjs";
 
 // The prefixes the suite creates directly under os.tmpdir(): the per-process scratch root, its
 // TMPDIR sibling, and the workspace roots the container tests pin before ensureTestEnv() runs.
@@ -67,6 +68,10 @@ export function sweepScratchDirs({ root = os.tmpdir(), now = Date.now(), maxAgeM
 }
 
 function main() {
+  // Containers an earlier run left behind (scripts/test-containers.mjs): only those whose scratch
+  // roots are all gone, so a concurrent suite's live container is never touched.
+  const orphans = findTestContainers({ orphansOnly: true });
+  if (orphans.length) console.log(`[test-scratch-sweep] removed ${removeTestContainers(orphans)} orphaned test container(s)`);
   const swept = sweepScratchDirs({ keep: [process.env.TMPDIR, process.env.CG_TEST_SCRATCH] });
   const fixtures = sweepScratchDirs({
     root: path.join(os.homedir(), "ChannelGate Testing"),
