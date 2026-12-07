@@ -1,5 +1,5 @@
 // The Slack /model wizard with a third harness (Antigravity, once a license of it exists): every
-// step it posts — scope, harness, license, model, effort — stays inside Block Kit's limits, so
+// step it posts — scope, harness, license, model, effort, done — stays inside Block Kit's limits, so
 // Slack never refuses the message (a refused `chat.update` leaves the person on the previous
 // step with no word of why). The harness buttons are the settings layer's list (harnessChoices),
 // so the third harness appears only beside a usable license.
@@ -99,6 +99,14 @@ test("the license step of a harness with more licenses than Slack can list stays
   assertWithinBlockKit(wizard.modelWizardEngineBlocks({ scope: "thread", threadTs: THREAD, meta, threadEngine: pooled.engine, threadPool: pooled.licensePool }), "harness/thread long pool");
   const current = wizard.modelWizardEngineBlocks({ scope: "channel", threadTs: THREAD, meta: pooled })[0].text.text as string;
   assert.match(current, /…`$/, "the pool in words is cut with an ellipsis");
+  // The done card the last click paints, and its notification text, for that same long pool.
+  for (const scope of ["channel", "thread"]) {
+    const done = wizard.modelWizardDoneMessage({ scope, threadTs: THREAD, isDM: false, engine: pooled.engine, pool: pooled.licensePool, meta: pooled, model: "", effort: "high", movedThread: "license" });
+    assertWithinBlockKit(done.blocks, `done/${scope} long pool`);
+    assert.match(done.blocks[0].text.text, /^✅ Runtime updated for .*\nHarness: \*Antigravity[^*]*…\*/, "the card names the pool, cut with an ellipsis");
+    assert.match(done.text, /Harness: Antigravity[^.]*…\. Model: default\. Effort: high\.$/);
+    assert.ok(done.text.length <= LIMITS.sectionText, "the message text stays short as well");
+  }
 });
 
 test("the model and effort steps of each harness stay within the limits, also with a long model list", () => {

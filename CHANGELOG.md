@@ -576,7 +576,7 @@
 - Chat and agent texts that list harnesses name the ones this gateway offers, by their labels:
   the Harness setting's description, the `list_settings` and `change_setting` descriptions and the
   GPT-Live voice's settings rule name Antigravity beside Claude Code and Codex once an
-  Antigravity license exists, and Slack's `/compact` help line and the Teams and Google Chat
+  Antigravity license is added and switched on, and Slack's `/compact` help line and the Teams and Google Chat
   `/context` answer split the harnesses by their adapters' `supports.compact` ("(Claude Code;
   Codex → use `/clear`)"; "including Qwen" is gone, Qwen being a Claude Code license). The Slack
   `/model` wizard cuts a long license pool's "Current:" line at 500 characters, so Slack no longer

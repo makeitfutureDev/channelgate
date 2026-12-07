@@ -4,7 +4,8 @@
 
 The sentences that list harnesses read them from the manifest instead of naming Claude Code and
 Codex by hand: the harnesses this gateway offers (`offeredHarnessIds()`: a license-only harness
-such as Antigravity only once an administrator added a license of it), by their declared labels,
+such as Antigravity only once an administrator added a license of it and switched it on — the same
+usable-license test the Harness setting's choices apply), by their declared labels,
 and a capability sentence from the harness adapter's own `supports` fact. The helpers are
 `harnessListText`, `harnessesSupporting` and `offeredHarnesses` in
 `src/gateway/settings/runtime.ts`.
@@ -12,8 +13,8 @@ and a capability sentence from the harness adapter's own `supports` fact. The he
 - The Harness setting's description (`runtime.harness`), the `list_settings` and
   `change_setting` tool descriptions and the GPT-Live voice's settings rule
   (`chatgptSettingsConfirmRule`) say "Claude Code or Codex" (`claude, codex`) on a gateway with no
-  Antigravity license, and "Claude Code, Codex or Antigravity" (`claude, codex, agy`) once one
-  exists.
+  usable Antigravity license, and "Claude Code, Codex or Antigravity" (`claude, codex, agy`) once
+  one is switched on; a registered license that is switched off names Antigravity nowhere.
 - Slack's `/help` line for `/compact` lists the harnesses whose adapter declares
   `supports.compact` and tells the others to use `/clear`: "(Claude Code; Codex → use `/clear`)",
   and "(Claude Code; Codex or Antigravity → use `/clear`)" with an Antigravity license. The

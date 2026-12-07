@@ -25,7 +25,9 @@ node scripts/run-tests.mjs test/agy-chat-wording.test.ts test/slack-model-wizard
 ```
 
 - [x] `test/agy-chat-wording.test.ts`: with no Antigravity license every text names exactly
-  Claude Code and Codex, word for word as before; with a test license each names Claude Code,
+  Claude Code and Codex, word for word as before; a registered test license that is switched off
+  (Antigravity is opt-in) names Antigravity nowhere, as the Harness setting's choices refuse it;
+  with the test license switched on each names Claude Code,
   Codex and Antigravity (`claude, codex, agy`), the `/compact` help line puts Antigravity among the
   harnesses told to use `/clear` because its adapter declares `supports.compact: false`, and the
   `/context` hint still names only Claude Code; no source writes the list by hand.
@@ -33,7 +35,7 @@ node scripts/run-tests.mjs test/agy-chat-wording.test.ts test/slack-model-wizard
   (three harness buttons), license (with and without a long pool), model (also a 400-model list)
   and effort steps all keep ≤ 50 blocks, ≤ 25 elements per actions row, button and option texts,
   values, ids and section texts within Slack's limits, and unique action ids; a long pool in words
-  is cut with an ellipsis.
+  is cut with an ellipsis, on the done card and its message text (`modelWizardDoneMessage`) too.
 - [x] `test/conversation-settings-cards.test.ts` (`teams-general-three-harnesses`,
   `googlechat-agent-three-harnesses`) and `test/channel-settings-characterization.test.ts`
   (`channel/member/agent/three-harnesses`): the Teams Adaptive Card, the Google Chat card and the

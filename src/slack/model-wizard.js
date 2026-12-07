@@ -355,6 +355,16 @@ function modelWizardDoneBlocks({ scope, threadTs, isDM, engine, selection = "", 
   ];
 }
 
+// The last step's message: the selection in words (clipped, so a long pool never pushes the card
+// or its notification text past Slack's limits) in both the card and the message text.
+export function modelWizardDoneMessage({ scope, threadTs, isDM, engine, pool = "", meta = {}, model = "", effort = "", movedThread = "" }) {
+  const selection = selectionText({ engine, pool, meta });
+  return {
+    text: `Runtime updated for ${wizardScopeLabel(scope, isDM)}. Harness: ${selection}. Model: ${model || "default"}. Effort: ${effort || "default"}.`,
+    blocks: modelWizardDoneBlocks({ scope, threadTs, isDM, engine, selection, model, effort, movedThread }),
+  };
+}
+
 export async function postModelWizard(client, { channel, threadTs, meta }) {
   await client.chat.postMessage({
     channel,
@@ -678,14 +688,12 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
       // what it inherits.
       const stored = await storedSelection();
       const pool = stored.engine === engine ? stored.licensePool : effective.engine === engine ? effective.licensePool || "" : engine === getEngine() ? getEnginePool() : "";
-      const selection = selectionText({ engine, pool, meta: effective });
       await updateRuntimePickerMessage({
         client,
         respond,
         channel,
         ts,
-        text: `Runtime updated for ${wizardScopeLabel(scope, isDM)}. Harness: ${selection}. Model: ${model || "default"}. Effort: ${val || "default"}.`,
-        blocks: modelWizardDoneBlocks({ scope, threadTs, isDM, engine, selection, model, effort: val, movedThread }),
+        ...modelWizardDoneMessage({ scope, threadTs, isDM, engine, pool, meta: effective, model, effort: val, movedThread }),
       });
     }
   } catch (e) {

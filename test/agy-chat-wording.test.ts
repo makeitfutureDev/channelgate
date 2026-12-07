@@ -1,5 +1,5 @@
 // The chat and agent-facing sentences that name harnesses read them from the manifest: the
-// harnesses this gateway offers (a license-only harness such as Antigravity only once a license of
+// harnesses this gateway offers (a license-only harness such as Antigravity only once a usable license of
 // it exists) by their declared labels, and a capability sentence from the harness adapter's own
 // `supports` fact — never a harness name written into the text. Covered: the runtime.harness
 // setting's description, the list_settings and change_setting tool descriptions, the GPT-Live
@@ -13,7 +13,7 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 type Row = Record<string, any>;
 const registry = await import("../src/engines/registry.js");
-const { getEngine } = await import("../src/config/settings.js");
+const { getEngine, saveSettings } = await import("../src/config/settings.js");
 const { SETTINGS } = await import("../src/gateway/settings/registry.ts");
 const { RUNTIME_HARNESS, harnessListText, harnessesSupporting, offeredHarnesses } = await import("../src/gateway/settings/runtime.ts");
 const { register } = await import("../src/mcp/tools/settings.ts");
@@ -31,6 +31,9 @@ const withLicense = () => registry.engineRegistry.setDynamic([...dynamicBefore, 
   license: Object.freeze({ kind: "agy-api", kindLabel: "Gemini API key or model gateway", type: "api", typeLabel: "API", channelId: "" }),
 }]);
 const withoutLicense = () => registry.engineRegistry.setDynamic(dynamicBefore);
+// Antigravity is opt-in: its license is usable only once an administrator switched it on.
+const switchLicense = (on: boolean) => saveSettings({ engineEnabled: { claude: true, codex: true, [LICENSE]: on } });
+switchLicense(false);
 test.after(withoutLicense);
 
 function texts() {
@@ -61,9 +64,25 @@ test("without an Antigravity license every text names exactly Claude Code and Co
   for (const text of Object.values(t)) assert.doesNotMatch(text, /Antigravity|\bagy\b/, "a harness nobody can run is named nowhere");
 });
 
-test("with a license Antigravity is named beside them, and its /compact sentence comes from its supports fact", () => {
+test("a registered Antigravity license that is switched off names Antigravity nowhere, as the harness setting refuses it", () => {
   withLicense();
   try {
+    switchLicense(false);
+    assert.deepEqual(registry.offeredHarnessIds(), ["claude", "codex", "agy"], "the registry counts the license as present");
+    assert.deepEqual(offeredHarnesses(), ["claude", "codex"]);
+    const t = texts();
+    assert.equal(t.setting, "The coding agent that answers: Claude Code or Codex.");
+    assert.match(t.change, /`runtime\.harness` \(claude, codex\), `runtime\.license`/);
+    for (const text of Object.values(t)) assert.doesNotMatch(text, /Antigravity|\bagy\b/, "a harness nobody can pick is named nowhere");
+  } finally {
+    withoutLicense();
+  }
+});
+
+test("with a switched-on license Antigravity is named beside them, and its /compact sentence comes from its supports fact", () => {
+  withLicense();
+  try {
+    switchLicense(true);
     assert.deepEqual(offeredHarnesses(), ["claude", "codex", "agy"]);
     const t = texts();
     assert.equal(t.setting, "The coding agent that answers: Claude Code, Codex or Antigravity.");
@@ -77,6 +96,7 @@ test("with a license Antigravity is named beside them, and its /compact sentence
     assert.match(t.context, /Use \/compact on Claude Code to shrink it/);
     assert.doesNotMatch(t.context, /Antigravity/, "the /context hint names only the harnesses that compact");
   } finally {
+    switchLicense(false);
     withoutLicense();
   }
 });
