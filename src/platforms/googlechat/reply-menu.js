@@ -52,7 +52,9 @@ export function withLaunchButtons(card, menu = null, capabilities = null) {
   if (!launch.length || !sections.length) return card;
   const last = sections[sections.length - 1];
   const widgets = Array.isArray(last.widgets) ? last.widgets : [];
-  if (capabilities?.buttons === false) {
+  // The finalizer's own rule: only a declared `buttons: true` keeps a button (undeclared is the
+  // least capable value), so anything else gets the typed lines.
+  if (capabilities && capabilities.buttons !== true) {
     const typed = core.replyMenuLaunchLines(menu).map(line => chatText(line));
     return { ...card, sections: [...sections.slice(0, -1), { ...last, widgets: [...widgets, ...typed] }] };
   }

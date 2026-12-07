@@ -116,6 +116,10 @@ test("Google Chat over Pub/Sub: an Acknowledge reminder gets the typed /automati
   assert.deepEqual(typed.sections[0].widgets.at(-1), { textParagraph: { text: "Automation: /automation 0a1b2c3d" } });
   assert.deepEqual(typed.sections[0].widgets[1], card.sections[0].widgets[1], "the card's own buttons are untouched");
   assert.doesNotMatch(JSON.stringify(typed), /menu\.automation/);
+  // An undeclared capability is the least capable value, as the connector's finalizer reads it.
+  const undeclared = withLaunchButtons(card, menu, {});
+  assert.deepEqual(undeclared.sections[0].widgets.at(-1), { textParagraph: { text: "Automation: /automation 0a1b2c3d" } });
+  assert.doesNotMatch(JSON.stringify(undeclared), /menu\.automation/);
   const clicks = withLaunchButtons(card, menu, { buttons: true });
   assert.equal(clicks.sections[0].widgets[1].buttonList.buttons[0].text, "⏰ Automation");
   assert.deepEqual(replyMenuLaunchLines({ conversationId: "spaces/AAA", automationId: "0a1b2c3d", dashboard: true, call: true }),
