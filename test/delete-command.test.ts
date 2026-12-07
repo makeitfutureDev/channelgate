@@ -234,6 +234,82 @@ for (const platform of ["msteams", "googlechat"]) {
   });
 }
 
+// What "this session" means where a message is not a reply in a thread: a direct message's one
+// session; in a chat without threads (a Teams group chat, an unthreaded Google Chat space, where
+// every top-level message opens a session of its own) the session of the bot message `/delete`
+// quotes; with no quote, no session can be told and the command is refused in words.
+let flatSeq = 0;
+function flatChat(platform: string, kind: "dm" | "flat") {
+  const name = `DELFLAT${++flatSeq}${platform.toUpperCase()}`;
+  const rawConversationId = platform === "googlechat" ? `spaces/${name}` : `19:${name.toLowerCase()}@${kind === "dm" ? "unq.gbl.spaces" : "thread.v2"}`;
+  const conversationId = platform === "googlechat" ? `gchat:${rawConversationId}` : `teams:${rawConversationId}`;
+  const said: Row[] = [], removed: Row[] = [];
+  let count = 0;
+  // Teams group chats carry no thread; an unthreaded Google Chat space mints one per top-level message.
+  const threadOf = (id: string) => platform === "googlechat" && kind === "flat" ? `${rawConversationId}/threads/${id.split("/").at(-1)}` : undefined;
+  let lastThread: string | undefined;
+  const connector: Row = { platform, deliveryIdentity: `test:${name}`,
+    async post(message: Row) { said.push(message); return { conversationId: rawConversationId, messageId: `${rawConversationId}/messages/bot-${said.length}`, threadKey: lastThread }; },
+    async edit(message: Row) { said.push(message); },
+    async remove(request: Row) { removed.push(request); } };
+  const ingest = createIngest({ connector, log: quiet, diagnoseRunError: () => null, queueMemoryReview: () => null,
+    run: async () => ({ content: "an answer", engine: "claude" }) });
+  const send = (text: string, { replyToId = "" } = {}) => {
+    const messageId = `${rawConversationId}/messages/person-${++count}`;
+    lastThread = threadOf(messageId);
+    return ingest({ platform, rawConversationId, conversationId, ...(lastThread ? { threadKey: lastThread } : {}),
+      isDM: kind === "dm", kind: kind === "dm" ? "dm" : platform === "googlechat" ? "channel" : "group", threadReply: false,
+      ...(replyToId ? { replyToId } : {}), conversationName: name, userId: ADMIN, userName: "Person", mentionsBot: true, trigger: "message",
+      messageId, text, attachments: [], mentions: [] });
+  };
+  /** The bot messages a request's answer left, and the session they belong to. */
+  const answer = async (text: string) => {
+    const from = said.length;
+    await send(text);
+    const ids = said.slice(from).map((_m, index) => `${rawConversationId}/messages/bot-${from + index + 1}`);
+    return { ids, session: String(recordedReplySession(conversationId, ids[0])?.thread_key || "") };
+  };
+  return { conversationId, rawConversationId, said, removed, send, answer, last: () => String(said.at(-1)?.text || "") };
+}
+const { recordedReplySession } = await import("../src/platforms/reply-sessions.js") as unknown as { recordedReplySession: (conversationId: string, messageId: string) => Row | undefined };
+
+for (const platform of ["msteams", "googlechat"]) {
+  const label = platform === "msteams" ? "Microsoft Teams" : "Google Chat";
+
+  test(`${label} /delete in a direct message removes that conversation's own messages`, async () => {
+    const t = flatChat(platform, "dm");
+    await t.send("a request");
+    const own = ownMessagesOf(t.conversationId, t.conversationId);
+    assert.ok(own.length > 0, "a direct message's one session is the conversation itself");
+    await t.send("/delete");
+    assert.deepEqual(t.removed.map((r) => r.messageId).sort(), [...own].sort());
+    assert.match(t.last(), new RegExp(`^🗑️ Removed ${own.length} messages? of mine from this session\\.`));
+  });
+
+  test(`${label} /delete without threads: quoting a bot reply removes only that session's messages; unquoted it is refused`, async () => {
+    const t = flatChat(platform, "flat");
+    const a = await t.answer("request A");
+    const b = await t.answer("request B");
+    assert.ok(a.session && b.session && a.session !== b.session, `two sessions: ${a.session} ${b.session}`);
+    const ownA = ownMessagesOf(t.conversationId, a.session), ownB = ownMessagesOf(t.conversationId, b.session);
+    assert.ok(ownA.length > 0 && ownB.length > 0);
+
+    await t.send("/delete");
+    assert.match(t.last(), /^`\/delete` needs the session it is about/, "a top-level message names no session");
+    assert.equal(t.removed.length, 0);
+
+    await t.send("/delete", { replyToId: a.ids[0] });
+    assert.deepEqual(t.removed.map((r) => r.messageId).sort(), [...ownA].sort(), "only session A's messages");
+    assert.deepEqual(ownMessagesOf(t.conversationId, b.session), ownB, "session B is untouched");
+
+    // A quote of a message the gateway never recorded tells no session.
+    const before = t.removed.length;
+    await t.send("/delete", { replyToId: `${t.rawConversationId}/messages/unknown` });
+    assert.match(t.last(), /^`\/delete` needs the session it is about/);
+    assert.equal(t.removed.length, before);
+  });
+}
+
 test("the chat systems declare how far /delete reaches, and each that reaches offers the service", async () => {
   const { platformSupports, platformService } = await import("../src/platforms/registry.js");
   assert.equal(platformSupports("slack", "threadDelete"), "everyone");
