@@ -303,8 +303,9 @@ release gate. They do not provide every Slack interaction or artifact. See
 | --- | --- | --- |
 | **Claude Code** | Default engine | Warm processes, thread resume, steering, skills, MCP tools and provider-reported cost. |
 | **OpenAI Codex** | Supported engine | Fresh process per turn with thread resume, skills, MCP tools, token usage and configured cost estimates. |
+| **Google Antigravity** | Beta, on an admin-added personal Google sign-in license | Channel container only, fresh process per turn with conversation resume, skills, MCP tools and the same approval cards as Claude; token usage without cost; never the gateway default and never switched to automatically. |
 
-Claude and Codex versions are pinned in the runtime image. Check the [compatibility matrix](./docs/COMPATIBILITY.md)
+Claude, Codex and Antigravity versions are pinned in the runtime image. Check the [compatibility matrix](./docs/COMPATIBILITY.md)
 and [engine capabilities](./docs/ENGINE-CAPABILITIES.md) before choosing a deployment profile.
 
 ## How it works

@@ -910,8 +910,12 @@ credential stores stay masked: the runtime root's `config/` (`settings.json`, `e
 keys, service-account keys, `internal-auth.json`), `engine-state/` (engine homes and license
 sign-ins), `update-backups/`, `run-tmp/` and `.backup-key`, the daemon's `.env` (in its working
 directory) and `~/service.env`, and the operator's Claude `.credentials.json` (in
-`$CLAUDE_CONFIG_DIR` or `~/.claude`) and Codex `auth.json` (in `$CODEX_HOME` or `~/.codex`).
-Each path is resolved from the live configuration and masked only when it exists inside the
+`$CLAUDE_CONFIG_DIR` or `~/.claude`) and Codex `auth.json` (in `$CODEX_HOME` or `~/.codex`), and
+any Antigravity or Google Cloud sign-in made on the host: Antigravity's
+`~/.gemini/antigravity-cli/antigravity-oauth-token`, `~/.config/antigravity/` and global
+`~/.gemini/config/mcp_config.json`, and gcloud's `credentials.db`, `access_tokens.db`,
+`application_default_credentials.json` and `legacy_credentials/` (under `$CLOUDSDK_CONFIG` when it
+is set). Antigravity's conversations and gcloud's configurations stay visible. Each path is resolved from the live configuration and masked only when it exists inside the
 home; a directory gets an empty tmpfs, a file a read-only `/dev/null` bind. The kernel detaches a
 file mask when the host replaces that file by rename (Claude Code does on every token refresh),
 so before each turn the daemon checks a running admin container's masks through
@@ -1656,6 +1660,48 @@ the unit's `Restart=on-failure`, clean 0 for an unmanaged foreground run). Nothi
 can prove a real systemd relaunch — that stays a manual canary step, and a follow-up if these
 paths ever get an automated harness: press Restart on the canary and confirm the daemon comes back
 with a new instance id.
+
+## Antigravity (Beta) licenses
+
+Google's Antigravity CLI ships in the channel image (`/opt/channelgate/bin/agy`, pinned in
+`containers/versions.json`, its self-updater off); nothing is installed on the host. In 0.7.3 an
+Antigravity license is a **personal Google sign-in**; Gemini API key and Google Cloud project
+licenses come in a later release.
+
+1. Settings → Licenses → *Add an Antigravity license* → "Google sign-in (personal)". Only a name is
+   asked. Google's terms are shown beside the kind: sharing, pooling or reselling individual
+   entitlements across users is not permitted, OAuth tokens may not be used directly inside
+   third-party software (Google recommends a Gemini API key for that), and violations may suspend
+   the Antigravity access.
+2. On the gateway host, in a terminal **as the gateway's service user** in the gateway's checkout,
+   with the same runtime root the service uses:
+
+   ```sh
+   npm run agy-login -- <license id>            # sign in (needs an interactive terminal)
+   npm run agy-login -- <license id> --status   # exit 0 when signed in
+   npm run agy-login -- <license id> --logout   # delete the sign-in
+   ```
+
+   The command loads the checkout's `.env`, takes `CHANNELGATE_DIR` from the gateway's systemd unit
+   when the shell has none, and prints the runtime root it uses on its first line: a system install
+   whose unit sets `CHANNELGATE_DIR` signs in to the wrong root if the shell disagrees. It runs the
+   image's pinned CLI in a throwaway container (the daemon user's mapping, every capability
+   dropped, no channel mount) whose HOME is the license's own directory,
+   `<runtime root>/engine-state/licenses/<id>/agy-home`. No restart is needed.
+3. Select the license for a conversation or a thread (Settings, `/model`, the `agy` directive) or
+   approve it in a conversation's Approved harnesses. It is never the gateway default.
+
+One sign-in serves every conversation that selects the license. Each attempt gets a 0600 copy of
+the sign-in file in its private run home inside the container (an accepted trade-off: there is no
+relay or placeholder for it), the model is told never to print it, and its values are redacted
+from replies. A refreshed copy goes back to the license only for the same sign-in with a later
+expiry. With a channel's network off, Antigravity's Google endpoints are admitted for that channel
+while an Antigravity attempt is live there, to every process in it; `www.googleapis.com` is not
+admitted. The hourly login watch tells admins when a license is not signed in, with the command.
+At start the gateway removes every Antigravity run folder (`<artifact dir>/agy/home-*`) a previous
+daemon left, without writing its copy back. The updater's image check includes `agy --version`
+from the update after the one that installs 0.7.3 (that update runs the previous release's
+runner).
 
 ## License keys
 

@@ -134,9 +134,10 @@ disconnected, or whose post fails, answers 503 without running.
 
 ## Harness and license selection
 
-There are two harnesses, Claude Code and Codex. Every registered engine ID is a **license** of one
-of them: a credential plus the server it talks to. `claude` and `codex` are each harness's own
-default sign-in; the other IDs are further licenses (see
+There are three harnesses, Claude Code, Codex and (in Beta) Antigravity. Every registered engine
+ID is a **license** of one of them: a credential plus the server it talks to. `claude` and `codex`
+are each harness's own default sign-in (Antigravity has none: `agy` resolves to a license); the
+other IDs are further licenses (see
 [the engine capability matrix](ENGINE-CAPABILITIES.md#harnesses-and-licenses)). This is an engine
 license, not the ChannelGate product license key in [LICENSE-KEYS.md](LICENSE-KEYS.md).
 
@@ -161,9 +162,13 @@ The built-in Codex licenses have separate selections and sessions:
   Legacy: such accounts are migrated at boot to a license limited to the conversation; request
   that license's id instead.
 - `codex-eu`: the separate Codex EU login, when configured and enabled.
+- `agy`: Antigravity (Beta). `agy` itself never runs: it resolves to the target conversation's
+  usable Antigravity license, the way the `agy` directive does, or is refused with 400 and the
+  remedy (an admin adds a license on the Licenses page) before a job starts. An Antigravity run is
+  a pin like any other and is never answered by another harness.
 
 Other registered license IDs are accepted too, including the ones an administrator added
-(`codex-lic-…`, `claude-lic-…`, `claude-api-…`). The selected license must be enabled, ready,
+(`codex-lic-…`, `claude-lic-…`, `claude-api-…`, `agy-lic-…`). The selected license must be enabled, ready,
 and approved for the target conversation. An explicit `harness` or `engine` is a per-run pin:
 provider failure does not silently switch it to the other harness. Omit both fields to use normal
 thread/channel/gateway selection.

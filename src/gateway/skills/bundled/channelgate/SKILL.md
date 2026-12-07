@@ -3,7 +3,8 @@ name: "channelgate"
 description: >-
   Configure, secure, explain, or troubleshoot ChannelGate conversations and deployments. Use for
   channel containers, direct-host `/sudo` threads and work folders, permissions/network access,
-  VPN/OpenVPN profiles, SSH tunnels, private databases, Claude or Codex runtime and login recovery,
+  VPN/OpenVPN profiles, SSH tunnels, private databases, Claude, Codex or Antigravity runtime and
+  login recovery,
   per-channel CLI credentials and device-login links, MCP identities, skill
   grants/templates/sources, channel memory, background work, schedules, attachments, strict
   headless MCP configuration, or server sizing and hosting-provider choice for a deployment. Do not
@@ -20,7 +21,7 @@ metadata:
 # ChannelGate
 
 ChannelGate is a self-hosted Linux daemon that turns supported chat conversations into durable,
-gated Claude Code or Codex workspaces. Treat the container, workspace policy, credentials, and
+gated Claude Code or Codex workspaces (Antigravity in Beta, on admin-added licenses). Treat the container, workspace policy, credentials, and
 chat identity as separate layers; confusing them is the usual source of unsafe advice.
 
 ## Route the request
@@ -33,8 +34,8 @@ Read only the references needed for the request:
 - VPN/OpenVPN profiles, private networks or databases, SSH bastions/local port forwards,
   connection verification, cleanup, or operator handoff:
   [VPN and SSH access](references/vpn-ssh-access.md).
-- `/secrets`, provider tokens, saved CLI sessions, device-login links, Claude/Codex sign-in and
-  engine licenses, or VS Code attachment:
+- `/secrets`, provider tokens, saved CLI sessions, device-login links, Claude/Codex/Antigravity
+  sign-in and engine licenses, or VS Code attachment:
   [credentials and CLI connections](references/credentials-connections.md).
 - MCP identities and allowlists, Composio, the skill catalog, grants, templates, sources,
   authoring, or Claude/Codex discovery: [MCP and skills](references/mcp-skills.md).
@@ -86,7 +87,9 @@ the product contracts and decision points; it does not replace either source.
   chat, place one in the work folder, reveal it, log it, or substitute another identity silently.
 - Claude and Codex use the same resolved workspace and skill tree, but their sessions,
   authentication, MCP transport details, and usage signals differ. Read engine facts from the
-  registry/diagnostics instead of inventing engine-name branches.
+  registry/diagnostics instead of inventing engine-name branches. Antigravity (Beta) runs only in
+  the channel container, asks through the same approval cards via its hook, is never the gateway
+  default and is never switched to another harness automatically.
 - Authorization and capability checks fail closed. Only an admin or an approved user may speak,
   within the conversation's access setting; only an admin author in admin mode gets bypass permissions.
 - Platform differences are capabilities, not assumptions. Use the active adapter or injected

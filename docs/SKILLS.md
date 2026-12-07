@@ -336,6 +336,19 @@ publishes it). Any approved member can also carry organization skills in their o
 `skill_grants` `add` / `remove` at `scope: "personal"` — the user tier of the grant union, no
 approval card, and never for an HTTP API run (it has no personal tier).
 
+### On Antigravity (Beta)
+
+An Antigravity turn gets the same grants. Shared grants (organization, channel, template)
+materialize in the work folder's `.claude/skills`, which Antigravity reads through
+`.agents/skills`; the author's personal grants are copied into that attempt's private run home
+(`~/.gemini/config/skills`), invisible to every other author and removed with the run. The manual
+(`gateway-usage`) and `channel-memory` arrive only as shared skills. A plugin package's skills and
+MCP servers reach it; its other components do not. Antigravity lists each skill's name and
+description and reads the body on demand; its own budget of 20,000 tokens for skill, subagent,
+workflow and MCP tool descriptions applies, and its built-in skills ship with the CLI and cannot be
+removed. A project folder's private and channel rules arrive as one always-on rule file, of which
+Antigravity loads about 24,000 bytes (the rest is left in a readable overflow file).
+
 ## Publishing to Git
 
 Admin UI → Skills → Sync settings → *Publishing to Git*: a GitHub repository, folder and its own

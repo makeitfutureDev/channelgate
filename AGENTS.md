@@ -15,8 +15,9 @@ team chat. Every conversation — a Slack DM, group or channel; Microsoft Teams 
 Beta — gets its **own work folder** (`~/ChannelGate/<platform>/<slug>/`), its **own rootless
 Podman containers for project and admin authors**, its own persistent memory and one engine
 session per thread and runtime lane. Each ordinary message runs a **headless engine turn inside
-that container**: Claude Code (`claude -p`, the primary engine) or
-OpenAI Codex (`codex exec`). An organization admin can explicitly turn one Slack thread into a direct-host
+that container**: Claude Code (`claude -p`, the primary engine),
+OpenAI Codex (`codex exec`) or, in Beta and only on an admin-added license, Google's Antigravity
+(`agy -p`). An organization admin can explicitly turn one Slack thread into a direct-host
 `/sudo` thread; only admins may then message it. The container is the default confinement boundary;
 the folder's `.claude/settings.json` carries the tool policy. A built-in admin web UI (same process) manages users, channels, engines,
 MCP connections, skills, per-channel secrets, schedules, usage and the license. `src/ee/` is the
@@ -164,8 +165,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `channel-memory` protocol and the granted catalog skills materialized as REAL files under
   `.claude/skills/` with `.agents/skills -> ../.claude/skills` for Codex. Conflicting local entries
   are archived under the runtime root's `skill-backups/` before replacement. The engine hooks
-  shipped into the image live in `src/gateway/hooks/` (today only the Claude Stop hook that keeps a
-  turn open while its background subagents run).
+  shipped into the image live in `src/gateway/hooks/`: the Claude Stop hook that keeps a turn open
+  while its background subagents run, and Antigravity's PreToolUse hook (`hooks/agy-pretool.ts`,
+  image helper `agy-pretool-hook`) that asks the daemon about every Antigravity tool call.
 - `src/gateway/guide.js` + `gateway-usage/` — the **`gateway-usage` skill**, the chat operating
   manual injected into EVERY channel folder each run (all modes, Lean included), resolved for the
   channel's platform: `platforms/<id>/<name>.md` overlays the shared `references/<name>.md`, the
@@ -346,7 +348,13 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   while the login is expiring or missing) all read the same resolver. Codex's twins are
   `src/engines/codex-auth.js` (is Codex signed in) and `src/gateway/codex-token-relay.js` (which
   login a container run relays, its cheap-turn refresh in the login's own `CODEX_HOME`, and the
-  access-only `auth.json` a container receives).
+  access-only `auth.json` a container receives). Antigravity's (Beta) personal Google sign-in is
+  per license, not gateway-wide: `src/gateway/agy-login.ts` is the ONLY reader of a license's
+  sign-in file (`engine-state/licenses/<id>/agy-home`, written by `scripts/agy-login.ts` when an
+  admin runs `npm run agy-login -- <id>` in the server terminal), copies it (0600) into each
+  attempt's private run home and writes a refreshed copy back only for the same sign-in with a
+  later expiry. There is no relay, placeholder or refresh turn for it: the real sign-in sits inside
+  the container for the turn, an owner-accepted trade-off, and its values join the redactor.
 - `src/gateway/{background,scheduler,followups,nudges,loops,api-runs}.js` (the SQL of two of
   them is beside them: `followups-store.ts` for the thread, done-marker and digest rows,
   `api-runs-store.ts` for the `api_jobs` response store) — daemon-side
@@ -533,19 +541,32 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   + `session-pool.js`/`persistent-session.js` (warm pool), `codex.js` (the process, the watchdog
   and the result; its argv is `codex-args.ts`, recorded whole in `test/fixtures/codex-args-argv.json`,
   the state its two output pipes build up is `codex-stream.ts`, and what one JSONL line or
-  failure means is `codex-events.ts`, with recorded stream goldens), `qwen.js`. `retired.js` lists the ids of
+  failure means is `codex-events.ts`, with recorded stream goldens), `qwen.js`, and Antigravity's
+  `agy.ts` (the process and the stop) with `agy-args.ts` (the argv; the prompt rides stdin, a prompt
+  over 180,000 bytes becomes a file), `agy-stream.ts` (stream-json events and failure kinds),
+  `agy-env.ts` (the child env, stripping every Gemini/Google identity redirector), `agy-models.ts`
+  (the pinned CLI's model families and efforts, joined into its slug) and `agy-mcp.ts` (its
+  connection listing: stdio and streamable HTTP only). `retired.js` lists the ids of
   harnesses this build no longer ships (today `opencode`), so a stored channel default, thread pin,
   approval list or session stamp naming one resolves to the normal default instead of throwing.
-  **Harnesses and licenses:** there are two harnesses (an adapter's `cli`: Claude Code, Codex) and
-  every engine id is a LICENSE of one — a credential plus its server. `license-state.js` holds the
+  **Harnesses and licenses:** there are three harnesses (an adapter's `cli`: Claude Code, Codex
+  and Antigravity, the last in Beta) and every engine id is a LICENSE of one — a credential plus its server. `license-state.js` holds the
   dependency-free facts (harnesses, license kinds and types, id shapes `<kind prefix><8 hex>` —
   the sign-in kinds `codex-lic-`/`claude-lic-` and the PROVIDER kinds `claude-api-`/`-aws-`/`-gcp-`/
   `-azure-` and `codex-api-`/`-aws-`/`-gcp-`/`-azure-`, each declaring the fields it asks for, its
-  key schemes, relay headers and hosts — pool reader, sign-in directories, relay names). A third
-  harness, Antigravity (`agy`, kinds `agy-lic-`/`agy-api-`/`agy-gcp-`), is declared there as facts
-  only, its kinds `available: false` until its runner lands: `isHarnessId('agy')` is true, so a
-  word or click is read as a harness only through `registry.isOfferedHarness()` /
-  `offeredHarnessIds()` (a declared harness with a registered adapter);
+  key schemes, relay headers and hosts — pool reader, sign-in directories, relay names). The third
+  harness, Antigravity (`agy`, Beta), is a LICENSE-ONLY template (`licenseOnly`: its id never runs)
+  whose one available kind is the personal Google sign-in `agy-lic-`; `agy-api-`/`agy-gcp-` stay
+  `available: false` ("later release"). A word or click is read as a harness only through
+  `registry.isOfferedHarness()` / `offeredHarnessIds()` (Antigravity once a license of it is added
+  and switched on). Its turn-side modules: `src/gateway/agy-run-home.ts` (the private per-run HOME
+  under `<artifact dir>/agy/home-…` holding its MCP config, hook, personal skills and rules;
+  leftovers removed at boot by `removeLeftoverAgyRunHomes`), `agy-workspace-guard.ts` (work-folder
+  `.agents` hooks/MCP/plugin files refuse the turn unless an admin approved their exact content),
+  `agy-tool-policy.ts` + `tool-posture.ts` (the decision the hook asks for, from the one posture
+  Claude's lockdown file is built from), `containers/bin/cg-agy` (the launcher, image helper
+  `agy-launcher`) and the Google endpoints `src/gateway/egress/engine-hosts.js` holds per channel
+  while an `agy-login` attempt is live there;
   `src/gateway/vertex-token.js` mints a Vertex license's access tokens from its stored
   service-account key (Google's fixed token endpoint only), so neither reaches a container;
   `license-adapters.js`
@@ -895,9 +916,12 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   metadata — with the container engine's storage and the gateway's OWN credential stores masked
   (`src/runtimes/container/operator-home-masks.ts`): the runtime root's `config/`,
   `engine-state/`, `update-backups/`, `run-tmp/` and `.backup-key`, the daemon's `.env` and
-  `service.env`, and the operator's Claude `.credentials.json` and Codex `auth.json` (their
-  session histories stay visible). Each is resolved from the live configuration
-  (`CHANNELGATE_DIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`) and masked only when it exists inside the
+  `service.env`, the operator's Claude `.credentials.json` and Codex `auth.json`, and, where they
+  exist, Antigravity's sign-in token file (`~/.gemini/antigravity-cli/antigravity-oauth-token`),
+  `~/.config/antigravity/` and global `~/.gemini/config/mcp_config.json` and gcloud's
+  `credentials.db`, `access_tokens.db`, `application_default_credentials.json` and
+  `legacy_credentials/` (their session histories and configurations stay visible). Each is resolved from the live configuration
+  (`CHANNELGATE_DIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CLOUDSDK_CONFIG`) and masked only when it exists inside the
   home — a tmpfs over a directory, a read-only `/dev/null` bind over a file, and for the two
   login files (replaced by rename on every refresh) a tmpfs over their directory with its other
   entries bound back — and `ensureUp` rebuilds a running container whose mask a host-side rename
@@ -933,7 +957,10 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   queues (global run slots, per-thread) report position. Any new waiting state must announce
   itself — silence that looks like death is the bug this exists to prevent.
 - **A pinned runtime is never traded away.** Cross-engine failover exists so a DEFAULT never
-  strands a thread. When the user pinned this thread's harness/model by hand (`/model` → "just this
+  strands a thread. Owner-approved exception: Antigravity (Beta) may be a conversation or thread
+  default with NO cross-harness failover (it has no edge in the graph); its failure that no other
+  Antigravity license of the selection takes over ends with Antigravity's own error plus the
+  manual-switch hint, default or pin alike. When the user pinned this thread's harness/model by hand (`/model` → "just this
   thread", a `claude`/`codex` directive, or a per-run API override), the turn fails with the
   harness's OWN error plus the manual-switch hint instead of being quietly answered by the other
   engine. The same holds for a pinned MODEL: no automatic recovery step (the retry on the gateway
@@ -1122,6 +1149,10 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   admin — operators restrict publish rights on the Pub/Sub topic. Everyone else
   runs with the folder's `permissions.allow` allowlist and answers tool requests through the
   `permission_prompt` approval card (or Auto mode); headless can't answer interactive prompts.
+  Antigravity has no CLI bypass flag in this model: every Antigravity tool call goes through its
+  PreToolUse hook to the daemon, which answers from the same posture function as Claude
+  (`src/gateway/tool-posture.ts`), on the same cards; the admin bypass is the hook approving, and
+  the files that decide what Antigravity starts stay refused under it.
 - **Authorization (who may talk)** is `isAuthorized()` in `src/gateway/modes.js`, checked before
   anything else runs on every surface. There is **one kind of user**: a person is allowed only if
   they are an **admin** or **approved** (`approved` = approved by an organization admin). Approved

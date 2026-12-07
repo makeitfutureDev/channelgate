@@ -237,7 +237,7 @@ invite the bot. See `references/messages.md`.
 | Ask clarification questions with choices or custom text, or send a **form** ("formular", survey, questionnaire) | `references/questions.md` | `gateway` → `ask_questions` when available — a real form, never card JSON or a description of one | <!--platform:googlechat-->
 | Split topics into separate discussion threads | `references/thread-forks.md` | `gateway` → `propose_thread_forks` (one approval card for the batch) |
 | Get the user to sign off on a plan / action    | `references/approvals.md`         | `gateway` → `request_approval` |
-| Handle Claude/Codex authentication failures   | `references/administration.md`    | Explain the required host-side login/API-key repair |
+| Handle Claude/Codex authentication failures   | `references/administration.md`    | Explain the required host-side login/API-key repair (Antigravity: the same page) |
 | Connect a provider CLI with a device code      | `references/cli-device-login.md`  | Live TTY/session + interim code/link + same-turn polling + identity verification |
 | Find API/CLI access or diagnose a missing integration | `references/administration.md` | Current channel credential names, relevant skills, non-secret CLI auth status, selected-account MCP discovery |
 | A file/path outside the working folder seems missing, or host access is needed | `references/administration.md` | Check this run's resolved mounts and the optional operator-home grant; `~` remains the channel's own home |
