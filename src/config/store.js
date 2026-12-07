@@ -220,7 +220,7 @@ export function channelMetaRows() {
 
 // Conversation kinds Slack actually reports on a message event. A stored value outside this set
 // (missing, legacy, or a membership-event letter) is "unknown", and unknown is treated as PRIVATE
-// everywhere downstream (see PUBLIC_CHANNEL_TYPES in slack/app.js) — so it must never be
+// everywhere downstream (see PUBLIC_CHANNEL_TYPES in slack/handlers/home.ts) — so it must never be
 // manufactured into a definite "channel".
 const KNOWN_CHANNEL_TYPES = new Set(["channel", "group", "mpim", "im"]);
 

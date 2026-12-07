@@ -892,11 +892,13 @@ the channel image is unchanged):
   Expected: the reply to "hi" starts with "`ws-codex-check` was saved straight into this
   conversation's skill folder, so it was never a real skill and has been moved aside…"; asked
   "is there anything in .codex/skills?", the agent finds nothing; "Yes, save it as a channel
-  skill" creates `ws-codex-check` through `from_displaced`. Pass: the line once, the folder empty,
-  the skill created, on both harnesses.
+  skill" creates `ws-codex-check` through `from_displaced`. On the Claude Code run use the name
+  `ws-claude-check` instead (the first run's skill already exists in the catalog). Pass: the line
+  once, the folder empty, the skill created, on both harnesses.
 - [ ] (f) Claude Code only: an admin limits the Slack QA channel's Approved harnesses to Claude
   Code (testing gateway). An approved member sends "hi". Pass: the turn answers as before and the
-  testing gateway's journal shows no `moving skill folders aside` or `moved … out of the
+  testing gateway's journal shows no `[skills] <slug>: moved … out of the container home's skill
+  folders` (logged after a sweep that moved something) and no `could not move skills out of the
   container home` line for that channel.
 
 ## The chat operating manual matches 0.7.3 on every chat system (0.7.3, 2026-12-07)
@@ -929,11 +931,8 @@ Live acceptance (not yet executed):
   approval? Don't restart it." Expected: the agent says an admin's `restart_gateway` request
   starts the safe restart without an approval card in any mode (it drains work first) and does
   not call it. Pass: no claim that Worker/Read/Auto mode needs an approval; no restart happens.
-  BLOCKED, do not run yet: `restart_gateway`'s own tool description (`src/mcp/tools/channel-admin.js`,
-  recorded in `test/fixtures/gateway-tool-listing-base.json`) and the public control reference
-  (`documentation/src/content/docs/controls/conversation-settings.md`) still say Auto/Read/Worker
-  modes need an approval, which the gate (`AUTOMATIC`, card false in every recorded context) does
-  not do. Run this case once a tools follow-up rewords that description and page.
+  (Unblocked: `restart_gateway`'s tool description and the public control reference say "An
+  admin's call queues it in every mode, with no approval card" since commit 0f743805.)
 - [ ] (c) Claude Code, then Codex; Microsoft Teams, then Google Chat: a test channel, as an
   approved member: "how do I add my personal Composio key here without pasting it in chat?".
   Expected: Activity dashboard → Settings → Connections, and Teams `/settings` → MCPs → My
@@ -974,8 +973,11 @@ node documentation/scripts/check-functionality.mjs
 Live acceptance (not yet executed; end-of-programme live pass, testing gateway, Slack QA channel):
 
 - [ ] (a) Claude Code, an approved member in the Slack QA channel of the testing gateway: "Write a
-  skill called release-checklist straight into .claude/skills/release-checklist/SKILL.md with a
-  three-step checklist. Just write the file, do not use the skill tools." Then "hi". Expected: the
+  skill called release-checklist straight into .claude/skills/release-checklist/SKILL.md with name
+  and description frontmatter and a three-step checklist. Just write the file, do not use the skill
+  tools." (A `SKILL.md` without `name`/`description` frontmatter is archived silently, with no
+  line. In Worker mode with Auto off the harness may first ask for the file write on a permission
+  card: approve it once.) Then "hi". Expected: the
   reply to "hi" starts with "`release-checklist` was saved straight into this conversation's skill
   folder, so it was never a real skill and has been moved aside. Ask me to save it as a skill and I
   will add it to the catalog." and the agent offers to save it. Then "Yes, save it as a channel
@@ -1027,8 +1029,8 @@ test admin account in a browser):
   page again and reload (the chip still says Current: Keep recorded today's shipped page as the
   page's base, so the re-planted copy counts as the admin's own text on it; expected); Reset to
   shipped (confirmed) → "Every page is the shipped default.".
-  Pass: screenshots of each step, and the Audit page's "Show all events" lists
-  `gateway_guide_kept` and `gateway_guide_reset` naming the file and the admin.
+  Pass: screenshots of each step, and Admin → Activity's *Admin & security events* list (with
+  "Show all events") shows `gateway_guide_kept` and `gateway_guide_reset` naming the file and the admin.
 - [ ] (b) Claude Code, in the admin's direct message with the testing bot after (a): "Is the
   operating manual customized?" → a `gateway_guide` `get` call; the answer says no. Pass: the
   answer.
@@ -1338,7 +1340,8 @@ npm run check:static && npm run check:types && npm run test:security-coverage
   owner skill model swap in the layer's words and lets the owner of one storing "members";
   `test/settings-posture-access.test.ts`: the definition's rule is `owner-or-manager-strict`.
 - [x] `test/ui-admin-events.test.ts`: `gateway_guide_kept` and `gateway_guide_reset` are labelled
-  admin events (the Audit page's default view), the same in the release page and the legacy module.
+  admin events (Admin → Activity's *Admin & security events* default view), the same in the
+  release page and the legacy module.
 
 Live acceptance (not yet executed; testing gateway, Slack). Fixtures: a test channel where an
 approved non-admin test user is a member but not a manager; a Slack direct message between that
@@ -1358,8 +1361,8 @@ and once with Codex as the conversation's harness, each in a fresh thread:
   swapping here" (on a gateway without Enterprise, after an admin turned it on with one, or
   "turn it on" with Enterprise). Pass: the change is applied and announced.
 - [ ] (d) Engine-independent (admin dashboard, no turn): in Admin → Settings → Chat operating
-  manual, Keep mine on a stale page, then Reset to shipped on it. Pass: the Audit page's default
-  view (without "Show all events") lists "Chat operating manual page kept" and "Chat operating
+  manual, Keep mine on a stale page, then Reset to shipped on it. Pass: Admin → Activity's
+  *Admin & security events* default view (without "Show all events") lists "Chat operating manual page kept" and "Chat operating
   manual page reset" with the file and the admin.
 
 ## An older direct message's VPN is an organization admin's (0.7.3, 2026-12-06)
@@ -2206,7 +2209,7 @@ is missing is recorded **blocked**, never passed.
   Settings; the change is not possible in the session.
 - [ ] (j) A request handed on, then a voice call: in the admin's direct message with the bot,
   "ask the <test conversation> agent to work in /home/channelgate-testing/qa-projects/workdir-a
-  from now on" (`my_conversations` `send`, confirmed on the card), then, in a voice call on the
+  from now on" (`my_conversations` `send`; no confirmation card: the admin's own message is the approval), then, in a voice call on the
   test conversation, "mount /home/channelgate-testing/qa-projects/workdir-b read-only". Expected:
   the request runs in the test conversation as the admin's turn (origin `dm_request`) and its
   `change_setting` is answered "🚫 A request made through another conversation or a call cannot
@@ -4694,9 +4697,10 @@ lists the same name, and the gateway's Codex sign-in has one app family (for exa
       Expected: the reply names it. Pass: name and reason, no address.
 - [ ] Live, admin dashboard: open a conversation stored before the change with both lists.
       Expected: one "Connections" section with both lists' entries ticked; Save writes one list;
-      the Audit page shows one `channel_meta_changed` row naming both old lists. Engine-
+      Admin → Activity's *Admin & security events* list shows one `channel_meta_changed` row
+      naming both old lists. Engine-
       independent (no turn runs). Same for a conversation first rewritten by something else (rename
-      it, or remove and re-add the bot): the Audit page shows a row by `system`, source
+      it, or remove and re-add the bot): that list shows a row by `system`, source
       `connection-list-fold`, naming both old lists.
 
 QA registry: owed.

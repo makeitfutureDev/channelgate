@@ -706,7 +706,7 @@ async function finishScheduleDelivery(client, sched, result, threadTs) {
 
 // Escalation pass for reminder acknowledgments. An unacknowledged reminder steps stage1 → (2nd
 // notice in the channel/thread) → stage2 → (DM the creator) → close. Each step reschedules the
-// next via `nextAt`; a ✅ (handled in slack/app.js) deletes the entry, ending the chain.
+// next via `nextAt`; a ✅ (handled in slack/handlers/reactions.ts) deletes the entry, ending the chain.
 // The minute scan recovers persisted deadlines. Between scans only the nearest deadline
 // needs a timer. Its callback rereads the store so a reaction can still cancel the notice.
 let ackTimer;

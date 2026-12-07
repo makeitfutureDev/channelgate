@@ -472,7 +472,7 @@ export const featureGroups = [
         "sources": [
           "src/gateway/followups.js",
           "src/config/settings.js",
-          "src/slack/app.js"
+          "src/slack/handlers/reactions.ts"
         ]
       },
       {

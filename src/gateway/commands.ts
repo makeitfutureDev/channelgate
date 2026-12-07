@@ -300,7 +300,7 @@ const help = defineCommand({
   run: async (ctx, _args, emit) => { await emit({ kind: "help", commands: COMMANDS.help(ctx.intake) }); },
 });
 
-// Slack's `/status` is its native slash command (the channel's job report, src/slack/app.js): a
+// Slack's `/status` is its native slash command (the channel's job report, src/slack/handlers/commands.ts): a
 // different report, so the session status is not served there.
 const status = defineCommand({
   name: "status",
