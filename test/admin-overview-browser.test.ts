@@ -167,7 +167,7 @@ test("Overview is a release page: usage of every chat system, live sessions, app
 
   // The toolbar, as the legacy shell carried it.
   assert.deepEqual(await page.locator("#dash-harness option").evaluateAll((options: any[]) => options.map((o) => [o.value, o.textContent, o.selected])),
-    [["all", "All harnesses", true], ["claude", "Claude", false], ["codex", "Codex", false]]);
+    [["all", "All harnesses", true], ["claude", "Claude", false], ["codex", "Codex", false], ["agy", "Antigravity (Beta)", false]]);
   assert.deepEqual(await page.locator("#dash-source option").evaluateAll((options: any[]) => options.map((o) => [o.value, o.selected])),
     [["all", true], ["gateway", false], ["external", false]]);
   assert.equal(await page.inputValue("#dash-range"), "last30");
@@ -181,11 +181,13 @@ test("Overview is a release page: usage of every chat system, live sessions, app
     label: tile.querySelector(".kpi-label").textContent, value: tile.querySelector(".kpi-value").textContent,
     link: tile.classList.contains("kpi-link"), role: tile.getAttribute("role"), tabindex: tile.getAttribute("tabindex"),
   })));
-  assert.deepEqual(kpis.map((k) => k.label), ["Token Est Cost", "Claude Cost", "Codex Cost", "Outside the gateway", "Runs", "Active users", "Active sessions", "Tokens"]);
-  assert.deepEqual(kpis.map((k) => k.link), [true, true, true, false, true, false, true, true], "Outside the gateway and Active users are read-only tiles");
+  // One cost card per harness of the harness list; Antigravity has no priced run, so no dollar figure.
+  assert.deepEqual(kpis.map((k) => k.label), ["Token Est Cost", "Claude Cost", "Codex Cost", "Antigravity Cost", "Outside the gateway", "Runs", "Active users", "Active sessions", "Tokens"]);
+  assert.deepEqual(kpis.map((k) => k.link), [true, true, true, true, false, true, false, true, true], "Outside the gateway and Active users are read-only tiles");
+  assert.equal(kpis[3].value, "cost not reported");
   assert.ok(kpis.filter((k) => k.link).every((k) => k.role === "button" && k.tabindex === "0"));
-  assert.equal(kpis[4].value, Number(answer.totals.runs).toLocaleString());
-  assert.equal(kpis[6].value, "0");
+  assert.equal(kpis[5].value, Number(answer.totals.runs).toLocaleString());
+  assert.equal(kpis[7].value, "0");
   assert.equal(await page.textContent('[data-live-active="sub"]'), "none running now");
   assert.equal(await page.locator(".kpi-value.cost").count(), 4);
 
@@ -349,7 +351,8 @@ test("Overview is a release page: usage of every chat system, live sessions, app
   await page.waitForSelector("#view-dashboard.active");
   assert.ok(await waitUntil(() => reads("/api/dashboard?") > dashboardReads), "the Overview reads again when it is opened");
   assert.equal(new URL(page.url()).pathname, "/overview");
-  await page.locator(".kpi-link", { hasText: "Tokens" }).focus();
+  // The Tokens tile by its label: a harness's cost card names its tokens under its figure.
+  await page.locator(".kpi-link", { has: page.locator(".kpi-label", { hasText: /^Tokens$/ }) }).focus();
   await page.keyboard.press("Enter");
   await page.waitForSelector("#view-audit.active");
   await page.goBack();

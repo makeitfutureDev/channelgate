@@ -51,7 +51,7 @@ import { startChatgptLiveCall } from "./chatgpt-live.ts";
 import { CHATGPT_VOICE_ENGINE, GEMINI_VOICE_ENGINE, VOICE_PROVIDER_LABELS, chooseVoiceProvider } from "./providers.ts";
 import { channelNameFrom, routeDelegation } from "./delegation-router.ts";
 import { checkSpokenRequest, isConfirmation } from "./request-check.ts";
-import { VOICE_SETTINGS_RULE, createVoiceSettings, voiceSettingsTools } from "./settings-tools.ts";
+import { createVoiceSettings, voiceSettingsRule, voiceSettingsTools } from "./settings-tools.ts";
 import { VOICE_SETTINGS_CONFIRMED_PHRASE, VOICE_TASK_EFFORT, buildVoiceTaskText, describeActivity } from "./voice-task.ts";
 import { callUsedMs, chatgptVoiceMeter, describeVoiceMeter, recordChatgptCallUsage, recordChatgptLimit, setLiveChatgptUsageSource } from "./voice-minutes.ts";
 import { saveCallHistory } from "./history.js";
@@ -265,7 +265,7 @@ export function buildSystemInstruction({ callerName, channelName = "", channelId
     LIST_ROWS_RULE,
     "When the caller explicitly asks to close this thread or mark a conversation Done, use mark_thread_done directly, not run_task. Resolve an ambiguous reference first; for another thread switch to it first. Use the exact current conversation id and mention its readable title/channel in your spoken acknowledgement. Only say it is Done if the tool returns done:true; if markerPending:true, explain that completion was saved and the chat system's done marker will retry. A denial is not completion: explain that only the starter can close it and participants can use Hide in Activity. Never infer completion from an agent saying its task finished. Marking Done does not cancel running work or hang up; continue the call unless asked to end it.",
     conversationId ? `Current conversation id for mark_thread_done: ${conversationId} (routing key only, never read aloud).` : "",
-    VOICE_SETTINGS_RULE,
+    voiceSettingsRule(),
     "When the caller says goodbye or asks to hang up, say a short goodbye and call end_call.",
     prefs.voiceCommands === false ? "" : VOICE_MUTE_RULE,
     own,

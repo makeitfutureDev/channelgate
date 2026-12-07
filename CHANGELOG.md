@@ -646,6 +646,28 @@
   total only. Skill usage `byEngine` has one key per harness and now counts a license's uses under
   its harness. Asking the outside-usage scan for Antigravity answers "Antigravity usage outside
   ChannelGate is not scanned".
+- The admin pages show Antigravity (Beta) wherever they list harnesses, drawn from the engine
+  manifests instead of two hand-written names. Settings → Agent has a default model and effort
+  row per harness (Antigravity's marked Beta); Antigravity is never offered as the gateway
+  default, and the reason is shown beside the picker. The Overview's harness filter offers
+  "Antigravity (Beta)", and each harness has a cost card. A harness with no priced run (such as
+  Antigravity) shows "cost not reported" with its token count instead of $0. **Behaviour change:**
+  the Overview's harness filter (`GET /api/dashboard?harness=`) and the skill-usage engine filter
+  now count a harness's licenses under it, the same rule as the cost split. Before, only runs on
+  the harness's own id were counted.
+- Licenses: adding an Antigravity personal Google sign-in asks only for a name and shows Google's
+  notice plainly (also in a conversation's own license form). The notice never blocks saving. Its
+  row reads Signed in (since when) or Not signed in, and the `npm run agy-login -- <id>` command
+  sits in a code block with a Copy command button. There is no browser sign-in. The API-key
+  header option reads "Gemini API key (x-goog-api-key)". A provider address that receives the key
+  as a bearer token must use https (http only for localhost) before the form sends it. The API
+  reference lists `agy` as a harness value, resolved to the conversation's Antigravity license.
+- The Subscriptions answer adds `harnesses` (each harness's name and short name), and the pages
+  head their groups with them. The dashboard answer adds `totals.harnessTokens`,
+  `harnessPricedRuns` and `harnessCostBasis`.
+- `npm run agy-login` reads the checkout's `.env` like the daemon. When no `CHANNELGATE_DIR` is
+  set, it takes the one the gateway's systemd unit sets. Its first line names the runtime root it
+  uses and where that came from.
 - Admin containers with the host home now also hide any Antigravity or Google Cloud sign-in the
   operator made on the host, where it exists inside the home: Antigravity's
   `~/.gemini/antigravity-cli/antigravity-oauth-token`, `~/.config/antigravity/` and global

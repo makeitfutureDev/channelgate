@@ -208,6 +208,26 @@ export interface SettingsEnginesHost {
   shortcutModels(engine: string): readonly { value: string; label: string }[];
   // The license switches as the page shows them (saved with Save).
   enabled(): Readonly<Record<string, boolean>>;
+  // The harnesses the engine manifests name, in their order (absent from an older shell).
+  harnesses?(): readonly SettingsHarness[];
+}
+
+// One harness as the Agent defaults draw it, from its own license's manifest.
+export interface SettingsHarness {
+  id: string;
+  // "Claude Code", and the shorter name its own license ships with ("Claude").
+  label: string;
+  shortLabel: string;
+  beta: boolean;
+  // Its own id is a license-only template: it runs only through an added license.
+  template: boolean;
+  // The settings keys of its gateway default model and effort, and of its utility-turn (memory
+  // review) model when it declares one ("" otherwise).
+  defaultModelKey: string;
+  defaultEffortKey: string;
+  utilityModelKey: string;
+  // Why none of its licenses can be the gateway default ("" when they can).
+  defaultRefusal: string;
 }
 
 // What the admin shell (public/app.js) gives the page. Every member is optional: without the shell

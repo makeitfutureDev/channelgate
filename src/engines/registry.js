@@ -490,6 +490,12 @@ export function engineUiManifest() {
     addLicenseLabel: isLicenseTemplate(manifest.id) ? addLicenseLabel(harnessLabel(harnessOf(manifest.id))) : "",
     // The harness is in Beta (license-state.js): it is never the gateway default.
     harnessBeta: HARNESSES.find((entry) => entry.id === harnessOf(manifest.id))?.beta === true,
+    // Why it can never be the gateway default for a reason of its harness ("" when it can be):
+    // the Settings page shows it beside the default picker, which leaves such a license out.
+    gatewayDefaultRefusal: gatewayDefaultHarnessRefusal(manifest.id),
+    // The settings key of the model this license's restricted utility turn (the memory review)
+    // runs, when it declares one (utilityTurnOf): the Settings page draws one row per key.
+    utilityModelKey: utilityTurnOf(manifest.id)?.modelKey || "",
   }));
 }
 

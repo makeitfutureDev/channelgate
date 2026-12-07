@@ -677,6 +677,15 @@ export function usageDashboard({ range = "last30", harness = "all", source = "al
   // cost (Antigravity) sits at 0 here and its runs count in `unpricedRuns`.
   const harnessCost = Object.fromEntries(LEDGER_HARNESSES.map((id) =>
     [id, round4(Number(totals?.harness_cost?.[id] || 0) + Number(extTotals?.harness_cost?.[id] || 0))]));
+  // Beside each harness's cost: its tokens, how many of its runs carry a cost (none: the Overview
+  // says "cost not reported" instead of $0) and where its cost comes from — the CLI's own figure
+  // ("reported"), an estimate from a rate table ("estimated") or nowhere ("none"), read from the
+  // harness adapter's facts.
+  const harnessFigure = (figure, id) => Number(totals?.[figure]?.[id] || 0) + Number(extTotals?.[figure]?.[id] || 0);
+  const harnessTokens = Object.fromEntries(LEDGER_HARNESSES.map((id) => [id, harnessFigure("harness_tokens", id)]));
+  const harnessPricedRuns = Object.fromEntries(LEDGER_HARNESSES.map((id) => [id, harnessFigure("harness_priced", id)]));
+  const harnessCostBasis = Object.fromEntries(LEDGER_HARNESSES.map((id) =>
+    [id, engineSupports(id, "realCost") ? "reported" : engineCostRateKey(id) ? "estimated" : "none"]));
   return {
     range: r,
     historyDays: historyStart ? 30 : null,
@@ -692,6 +701,9 @@ export function usageDashboard({ range = "last30", harness = "all", source = "al
       tokensOut: (totals?.tokens_out || 0) + (extTotals?.tokens_out || 0),
       cost: round4(gatewayCost + externalCost),
       harnessCost,
+      harnessTokens,
+      harnessPricedRuns,
+      harnessCostBasis,
       // The two fixed fields harnessCost replaces, kept for one release (0.7.3) for older readers.
       claudeCost: harnessCost.claude ?? 0,
       codexCost: harnessCost.codex ?? 0,

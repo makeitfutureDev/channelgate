@@ -11,6 +11,46 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The admin UI lists Antigravity (Beta) from the harness list (0.7.3, 2026-12-07)
+
+```sh
+node scripts/run-tests.mjs test/ui-admin-agy.test.ts test/ui-admin-overview.test.ts test/usage-store-harness.test.ts test/usage-store.test.ts test/skill-usage-by-engine.test.ts test/agy-login-script.test.ts test/voice-settings-tools.test.ts
+CG_BROWSER_MODULE=<playwright>/index.mjs node scripts/run-browser-tests.ts test/ui-admin-agy.test.ts test/admin-overview-browser.test.ts test/admin-licenses-browser.test.js test/settings-licenses-default-browser.test.js test/admin-kit-subscriptions-browser.test.ts test/activity-subscriptions-ui-browser.test.ts
+```
+
+- [x] `test/ui-admin-agy.test.ts`: the manifest names three harnesses, Antigravity Beta, with no
+  gateway-default option and its reason. The template group's "Add an Antigravity license". Only
+  `agy-login` is offered, its notice is present and no other kind has one. The Gemini key label,
+  the bearer https rule and the signed-in text are checked. The Overview filter offers
+  "Antigravity (Beta)", and an Antigravity license run gives the card "cost not reported · 3.3k
+  tokens" and counts under `harness=agy`. In the browser: Settings → Agent (three harness rows,
+  two Beta badges, the refusal beside the picker, no Antigravity option before or after a license
+  is added); Licenses (add from the template, notice shown, no type selector, the save succeeds,
+  the row shows Not signed in, the command and Copy command, and no Sign in button); and a
+  conversation-scoped form (the notice for Antigravity only).
+- [x] `test/admin-overview-browser.test.ts`: the filter lists `agy`, and there is a fourth cost
+  card "Antigravity Cost" reading "cost not reported".
+- [x] `test/agy-login-script.test.ts`: the unit's `Environment=` parsing; `.env` loaded without
+  overriding; a unit's root used when none is set, and noted when a different one is set; the
+  runtime root as the first printed line.
+- [x] `test/skill-usage-by-engine.test.ts`: the engine filter counts a harness's licenses.
+- [ ] Live, Claude (not yet executed): on the testing gateway, open Admin → Settings → Agent.
+  Pass: the default harness lists Claude Code and Codex but no Antigravity; the refusal sentence
+  is beside it; "Default Antigravity model / effort" carry a Beta badge. Then in the private test
+  channel, ask on Claude Code "Summarize the README in three bullets.", and open Overview → Today
+  with the filter set to Claude. Pass: the run is counted, and the Claude Cost card shows a dollar
+  figure with "provider-reported · <n> tokens".
+- [ ] Live, Codex (not yet executed): the same prompt on Codex, filter Codex. Pass: counted, and
+  the Codex Cost card reads "Standard API estimate · <n> tokens"; with the filter set to
+  Antigravity (Beta) the run is not counted.
+- [ ] Live, Antigravity (not yet executed): Settings → Licenses → "Add an Antigravity license".
+  Pass: only "Google sign-in (personal)" is offered, the notice is shown, only a name is asked,
+  and Add license saves. The row reads Not signed in with the `npm run agy-login -- <id>` command.
+  Run that command on the gateway host. Its first line names the runtime root. Then check
+  that the row reads Signed in · since <time>. Ask the same prompt on that license. Pass: Overview
+  filtered to Antigravity (Beta) counts it, and the Antigravity Cost card reads "cost not
+  reported" with its tokens.
+
 ## Antigravity personal Google sign-in from the server terminal (0.7.3, 2026-12-07)
 
 ```sh
@@ -153,9 +193,10 @@ node scripts/run-tests.mjs test/usage-store-harness.test.ts test/usage-agy.test.
 
 - [x] `test/usage-store-harness.test.ts`: buckets for `claude` (with `claude-lic-abc12345`),
   `codex` and `agy` (with `agy-api-0123abcd`); `gemini-live` in no bucket and in the total; the
-  dashboard's `harnessCost`, `claudeCost` and `codexCost`; the `harness=agy` scope matches the
-  engine id exactly, so a license-only Antigravity ledger answers no runs there and the run in the
-  all scope; on a two-harness ledger the per-harness figures equal the old hand-written statements.
+  dashboard's `harnessCost`, `claudeCost` and `codexCost`; the `harness=agy` scope is the
+  harness's bucket (its own id and its licenses), so an Antigravity license's run is counted
+  there and a Claude license's run under `harness=claude`; on a two-harness ledger the per-harness
+  figures equal the old hand-written statements.
 - [x] `test/usage-store.test.ts`: the recorded dashboard answers for every scope are unchanged
   apart from the added `harnessCost`.
 - [x] `test/usage-agy.test.ts`: an `agy` turn and an `agy-api-0123abcd` turn write tokens with a

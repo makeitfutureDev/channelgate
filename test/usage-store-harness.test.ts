@@ -85,17 +85,24 @@ test("the totals carry the cost per harness, with gemini-live in the total only"
   assert.equal(answer.totals.unpricedRuns, 2);
 });
 
-test("the harness scope matches the engine id exactly, so Antigravity's license runs are read in the all scope", () => {
+test("a harness scope is the harness's bucket, so Antigravity's license runs are read under Antigravity", () => {
   // As production writes them: the Antigravity template never runs, every run is a license's.
   addRun(1, "claude", "claude-opus-5", 1000, 100, 0.5);
   addRun(2, "agy-api-0123abcd", "", 300, 30, null);
+  addRun(3, "claude-lic-abc12345", "claude-haiku-4-5", 10, 1, 0.25);
   const agy = usage.usageDashboard({ range: "today", harness: "agy", source: "gateway" });
   assert.equal(agy.harness, "agy");
-  // A harness scope is its own engine id, as it is for every harness: no license run is in it.
-  assert.deepEqual([agy.totals.runs, agy.totals.tokens, agy.totals.cost, agy.totals.unpricedRuns], [0, 0, 0, 0]);
+  // The same rule as the cost buckets (harnessEngineSql): the harness's own id and its licenses.
+  assert.deepEqual([agy.totals.runs, agy.totals.tokens, agy.totals.cost, agy.totals.unpricedRuns], [1, 330, 0, 1]);
+  assert.deepEqual([agy.totals.harnessTokens.agy, agy.totals.harnessPricedRuns.agy, agy.totals.harnessCostBasis.agy], [330, 0, "none"]);
+  const claude = usage.usageDashboard({ range: "today", harness: "claude", source: "gateway" });
+  assert.deepEqual([claude.totals.runs, claude.totals.tokens, claude.totals.cost], [2, 1111, 0.75], "a Claude license counts under Claude");
   const all = usage.usageDashboard({ range: "today", source: "gateway" });
-  assert.deepEqual([all.totals.runs, all.totals.tokens, all.totals.unpricedRuns], [2, 1430, 1]);
-  assert.deepEqual(all.totals.harnessCost, { claude: 0.5, codex: 0, agy: 0 });
+  assert.deepEqual([all.totals.runs, all.totals.tokens, all.totals.unpricedRuns], [3, 1441, 1]);
+  assert.deepEqual(all.totals.harnessCost, { claude: 0.75, codex: 0, agy: 0 });
+  assert.deepEqual(all.totals.harnessTokens, { claude: 1111, codex: 0, agy: 330 });
+  assert.deepEqual(all.totals.harnessPricedRuns, { claude: 2, codex: 0, agy: 0 });
+  assert.deepEqual(all.totals.harnessCostBasis, { claude: "reported", codex: "estimated", agy: "none" });
   // The assumed-model fill-in names a harness's own engine id only, so a license run is not filled in.
   const assumed = String(getAssumedModels().agy || "");
   assert.ok(assumed, "the settings declare an assumed Antigravity model");

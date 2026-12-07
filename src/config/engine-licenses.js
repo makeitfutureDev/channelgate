@@ -62,6 +62,9 @@ export function licenseCatalog() {
         // Whether a license of it can be added in this build (a form hides one that cannot), and the
         // plain statement shown beside it.
         available: kind.available !== false, notice: kind.notice,
+        // "terminal": signed in with a gateway command in the server terminal, so the form asks
+        // for a name only and the type stays the kind's first (a personal sign-in).
+        signIn: kind.signIn,
       };
     }),
     types: LICENSE_TYPES.map((type) => ({ ...type })),

@@ -6,7 +6,7 @@ import type {
   ActiveRun, ActiveRunsAnswer, ApprovalsAnswer, DashboardAnswer, DashboardModel, DashboardPoint, ExternalScan, ModelSplit,
   PendingApproval, PendingThreadChoice,
 } from "../../contracts/dashboard.ts";
-import type { EngineManifest } from "../../views/engine-names.ts";
+import { type EngineManifest, type HarnessEntry, harnessEntries } from "../../views/engine-names.ts";
 
 // ---------------------------------------------------------------------------------------------
 // Reading the answers. Each keeps only what the page shows; a missing list is an empty one.
@@ -95,7 +95,11 @@ export const UNIT_WORD: Readonly<Record<string, string>> = { hour: "hour", day: 
 // The filters, as the legacy toolbar offered them.
 
 export const DASH_TOP_N = 12;
-export const HARNESSES: readonly [string, string][] = [["all", "All harnesses"], ["claude", "Claude"], ["codex", "Codex"]];
+// The harness filter: every harness the engine manifests name, a Beta one marked so. Its scope is
+// the harness's bucket on the server (its own id and its licenses), the same as its cost card.
+export function harnessChoices(manifests: readonly EngineManifest[] | null | undefined): [string, string][] {
+  return [["all", "All harnesses"], ...harnessEntries(manifests).map(({ id, label, beta }): [string, string] => [id, beta ? `${label} (Beta)` : label])];
+}
 export const SOURCES: readonly [string, string][] = [["all", "Gateway + outside"], ["gateway", "Chat gateway only"], ["external", "Outside the gateway"]];
 export const RANGES: readonly [string, string][] = [
   ["today", "Today"], ["last7", "Last 7 days"], ["last30", "Last 30 days"], ["month", "This month"], ["lastmonth", "Last month"],
@@ -147,7 +151,25 @@ export interface Kpi {
   liveActive?: boolean;
 }
 
-export function kpis(answer: DashboardAnswer, activeCount: number): Kpi[] {
+// Where a harness's cost comes from, under its card.
+const COST_BASIS: Readonly<Record<string, string>> = { reported: "provider-reported", estimated: "Standard API estimate", none: "" };
+export const COST_NOT_REPORTED = "cost not reported";
+
+// One cost card per harness in the answer's harnessCost, named from the harness list. A harness
+// none of whose runs carries a cost reads "cost not reported", with its tokens, never $0. An older
+// answer without harnessCost still has its two fixed fields.
+function harnessCostKpis(t: DashboardAnswer["totals"], harnesses: readonly HarnessEntry[]): Kpi[] {
+  const costs = t.harnessCost ?? { claude: num(t.claudeCost), codex: num(t.codexCost) };
+  return Object.entries(costs).map(([id, cost]) => {
+    const priced = t.harnessPricedRuns ? num(t.harnessPricedRuns[id]) > 0 : true;
+    const tokens = t.harnessTokens ? `${compact(t.harnessTokens[id])} tokens` : "";
+    const sub = [priced ? COST_BASIS[t.harnessCostBasis?.[id] ?? ""] ?? "" : "", tokens].filter(Boolean).join(" · ");
+    const label = harnesses.find(entry => entry.id === id)?.label || id;
+    return { label: `${label} Cost`, value: priced ? usd(cost) : COST_NOT_REPORTED, cost: priced, sub, view: "audit" };
+  });
+}
+
+export function kpis(answer: DashboardAnswer, activeCount: number, harnesses: readonly HarnessEntry[] = []): Kpi[] {
   const t = answer.totals;
   // Rate-per-day only reads sensibly for multi-day ranges; for Today it is just the total.
   const spanDays = Math.max(1, (Date.parse(answer.end) - Date.parse(answer.start)) / 86400000 || 0);
@@ -158,8 +180,7 @@ export function kpis(answer: DashboardAnswer, activeCount: number): Kpi[] {
   const outsideShare = cost > 0 ? Math.round((num(t.externalCost) / cost) * 100) : 0;
   return [
     { label: "Token Est Cost", value: usd(t.cost), cost: true, sub: multiDay ? `≈ ${usd(cost / spanDays)}/day · ${pricingCoverage}` : pricingCoverage, view: "audit" },
-    { label: "Claude Cost", value: usd(t.claudeCost), cost: true, sub: "provider-reported", view: "audit" },
-    { label: "Codex Cost", value: usd(t.codexCost), cost: true, sub: "Standard API estimate", view: "audit" },
+    ...harnessCostKpis(t, harnesses),
     // What was spent on these engines WITHOUT going through a conversation. Zero is a real answer,
     // so the tile is always shown.
     { label: "Outside the gateway", value: usd(t.externalCost), cost: true, sub: `${count(t.externalSessions || 0)} session${t.externalSessions === 1 ? "" : "s"} · ${outsideShare}% of spend` },

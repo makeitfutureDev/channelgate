@@ -209,3 +209,57 @@ test("the default container argv comes from the runtime helpers: the daemon user
     container.__resetContainerRuntime();
   }
 });
+
+// ── Which runtime root (prepareRuntimeRoot): the checkout's .env as server.js loads it, then a
+// gateway service unit's CHANNELGATE_DIR, named on the first line of output.
+test("a unit's Environment= lines name the runtime root, the last assignment winning", () => {
+  assert.equal(script.unitRuntimeRoot("[Service]\nExecStart=/usr/bin/node src/start.js\n"), "");
+  assert.equal(script.unitRuntimeRoot("[Service]\nEnvironment=NODE_ENV=production CHANNELGATE_DIR=/srv/cg-one\n"), "/srv/cg-one");
+  assert.equal(script.unitRuntimeRoot('Environment="CHANNELGATE_DIR=/srv/with space"\n'), "/srv/with space");
+  assert.equal(script.unitRuntimeRoot("Environment=CHANNELGATE_DIR=/a\nEnvironment='CHANNELGATE_DIR=/b'\n"), "/b");
+  assert.equal(script.unitRuntimeRoot("# Environment=CHANNELGATE_DIR=/commented\n"), "");
+  assert.deepEqual(script.serviceUnitPaths("/home/op").slice(0, 2), ["/home/op/.config/systemd/user/channelgate.service", "/home/op/.config/systemd/user/claude-gateway.service"]);
+});
+
+test("the checkout's .env is loaded without overriding the environment, and a unit's root fills in for none", () => {
+  const files: Record<string, string> = {
+    "/co/.env": "SLACK_BOT_TOKEN=from-dotenv\nKEEP=from-dotenv\n",
+    "/units/a.service": "[Service]\nEnvironment=CHANNELGATE_DIR=/srv/unit-root\n",
+  };
+  const read = (file: string) => { if (!(file in files)) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" }); return files[file]; };
+
+  // No CHANNELGATE_DIR anywhere but the unit: the unit's is used, and the environment now carries it.
+  const env: Loose = { KEEP: "ambient" };
+  const fromUnit = script.prepareRuntimeRoot({ env, checkout: "/co", units: ["/units/missing.service", "/units/a.service"], read });
+  assert.deepEqual(fromUnit, { root: "/srv/unit-root", source: "unit", unit: "/units/a.service", unitRoot: "" });
+  assert.equal(env.CHANNELGATE_DIR, "/srv/unit-root");
+  assert.equal(env.SLACK_BOT_TOKEN, "from-dotenv", "the .env is loaded");
+  assert.equal(env.KEEP, "ambient", "a variable already set wins over the .env");
+  assert.match(script.runtimeRootLine(fromUnit), /^Runtime root: \/srv\/unit-root \(CHANNELGATE_DIR from the service unit \/units\/a\.service\)\.$/);
+
+  // The .env names a root: it is used, and the unit's different value is said.
+  files["/co/.env"] = "CHANNELGATE_DIR=/srv/dotenv-root\n";
+  const fromEnv = script.prepareRuntimeRoot({ env: {}, checkout: "/co", units: ["/units/a.service"], read });
+  assert.deepEqual(fromEnv, { root: "/srv/dotenv-root", source: "environment", unit: "/units/a.service", unitRoot: "/srv/unit-root" });
+  assert.match(script.runtimeRootLine(fromEnv), /^Runtime root: \/srv\/dotenv-root \(CHANNELGATE_DIR from this environment or the checkout's \.env\)\. Note: the service unit \/units\/a\.service sets CHANNELGATE_DIR=\/srv\/unit-root/);
+
+  // Nothing anywhere: the default root.
+  const none = script.prepareRuntimeRoot({ env: {}, checkout: "/nowhere", units: [], read });
+  assert.equal(none.source, "default");
+  assert.match(script.runtimeRootLine(none), /^Runtime root: .*\.channelgate \(the default: no CHANNELGATE_DIR is set and no gateway service unit sets one\)\.$/);
+});
+
+test("the runtime root is the first line the command prints", async () => {
+  leaveToken();
+  try {
+    const t = deps({ runtimeRoot: { root: "/srv/unit-root", source: "unit", unit: "/units/a.service", unitRoot: "" } });
+    assert.equal(await script.runAgyLoginCommand([ID, "--status"], t.deps), 0);
+    assert.match(t.out[0], /^Runtime root: \/srv\/unit-root \(CHANNELGATE_DIR from the service unit \/units\/a\.service\)\.$/);
+    // A usage error is refused before any root is named.
+    const bad = deps({ runtimeRoot: { root: "/x", source: "default", unit: "", unitRoot: "" } });
+    assert.equal(await script.runAgyLoginCommand([], bad.deps), 2);
+    assert.equal(bad.out.length, 0);
+  } finally {
+    signOut();
+  }
+});

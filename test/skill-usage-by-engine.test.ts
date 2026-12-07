@@ -28,8 +28,10 @@ test("byEngine has three keys, one per harness, and licenses count under their h
   assert.equal(row.total, 7, "the voice engine counts in the total only");
   assert.deepEqual(rows.find((entry) => entry.slug === "codex-only-skill")?.byEngine, { claude: 0, codex: 1, agy: 0 });
 
-  // The engine filter stays the stored engine id, as before.
-  assert.equal(usageCountsBySlug({ engine: "agy" }).get("by-engine-skill").total, 2);
+  // The engine filter is the harness's bucket too: its own id and its licenses (the Overview's harness scope).
+  assert.equal(usageCountsBySlug({ engine: "agy" }).get("by-engine-skill").total, 3);
+  assert.equal(usageCountsBySlug({ engine: "claude" }).get("by-engine-skill").total, 2);
+  assert.equal(usageCountsBySlug({ engine: "codex" }).get("codex-only-skill").total, 1);
   // The report passes the same map on.
   const report = skillUsageReport({ days: 1 }) as Record<string, any>;
   assert.deepEqual(report.used.find((entry: Record<string, any>) => entry.slug === "by-engine-skill")?.byEngine, { claude: 2, codex: 1, agy: 3 });

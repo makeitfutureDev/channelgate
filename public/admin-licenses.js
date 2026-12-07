@@ -448,7 +448,26 @@ const kindTraits = (kind, catalog = null) => {
     browserSignIn: id === "codex-login",                     // device code, through /api/engine-licenses/:id/login
   };
 };
-const AUTH_SCHEME_LABELS = { bearer: "Authorization: Bearer", "x-api-key": "x-api-key header", "api-key": "api-key header" };
+export const AUTH_SCHEME_LABELS = { bearer: "Authorization: Bearer", "x-api-key": "x-api-key header", "api-key": "api-key header", "x-goog-api-key": "Gemini API key (x-goog-api-key)" };
+// A key sent as a bearer token to a gateway the admin names travels over https, unless that
+// gateway is this machine (http://localhost, 127.0.0.1 or [::1]).
+export function bearerUrlProblem(scheme, value) {
+  const url = String(value || "").trim();
+  if (scheme !== "bearer" || !url) return "";
+  let parsed;
+  try { parsed = new URL(url); } catch { return "The server address is not a valid URL."; }
+  if (parsed.protocol === "https:") return "";
+  const local = parsed.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
+  return local ? "" : "A server that receives the key as a bearer token must use https (http only for localhost).";
+}
+// "Signed in · since <when>" or "Not signed in", for a license signed in from the server terminal.
+export function terminalSignInText(license) {
+  if (!license?.signedIn) return "Not signed in";
+  const at = Date.parse(license.signedInAt || "");
+  return Number.isFinite(at) ? `Signed in · since ${new Date(at).toLocaleString()}` : "Signed in";
+}
+// The add form's heading: "Add a Codex license", "Add an Antigravity license".
+export const addTitle = (name) => `Add ${/^[aeiou]/i.test(String(name)) ? "an" : "a"} ${name} license`;
 // What a harness's own sign-in is called until an administrator names it (license-state.js).
 export const DEFAULT_LICENSE_NAME = "Default sign-in";
 
@@ -908,12 +927,19 @@ export function mountLicensesManager({
       harnessSelect.replaceChildren(...choices.map((h) => option(h.id, h.label)));
       harnessSelect.value = harness;
       harnessSelect.addEventListener("change", () => { closeForm(); openForm(harnessSelect.value); });
-      harnessField = field("Harness", harnessSelect, "Claude Code or Codex: which CLI runs on this license.");
+      const names = choices.map((h) => h.label);
+      const named = names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : names[0] || "The harness";
+      harnessField = field("Harness", harnessSelect, `${named}: which CLI runs on this license.`);
     }
     const kindSelect = make("select", "lic-kind");
     kindSelect.replaceChildren(...(license ? [option(license.kind, license.kindLabel || license.kind)] : kinds.map((kind) => option(kind.id, kind.label))));
     kindSelect.disabled = Boolean(license);
     const kindHelp = make("em", "state lic-kind-help");
+    // A kind's plain statement (Antigravity's personal sign-in: Google's terms), shown wherever a
+    // license of that kind is added or edited. It informs; it never blocks saving.
+    const kindNotice = make("p", "lic-kind-notice");
+    kindNotice.setAttribute("role", "note");
+    kindNotice.hidden = true;
     const kindField = field("Kind", kindSelect);
     kindField.append(kindHelp);
 
@@ -925,6 +951,7 @@ export function mountLicensesManager({
     nameInput.value = license?.label || "";
 
     const typeSelect = make("select", "lic-type-select");
+    const typeField = field("Type", typeSelect);
 
     // Where the license may run: everywhere its harness can, or one conversation only (a
     // customer's own account for the customer's channel). Any kind can be limited.
@@ -1030,6 +1057,10 @@ export function mountLicensesManager({
     const paintKind = () => {
       const kind = kinds.find((entry) => entry.id === kindSelect.value) || list(catalog?.kinds).find((entry) => entry.id === kindSelect.value);
       kindHelp.textContent = kind?.description || "";
+      kindNotice.textContent = kind?.notice || "";
+      kindNotice.hidden = !kind?.notice;
+      // Signed in from the server terminal: a name is all the form asks for.
+      typeField.hidden = kind?.signIn === "terminal";
       const types = list(kind?.types);
       const keepType = typeSelect.value || license?.type || "";
       typeSelect.replaceChildren(...types.map((id) => option(id, typeLabel(id))));
@@ -1065,7 +1096,8 @@ export function mountLicensesManager({
     formState.setAttribute("role", "status");
     const save = button(license ? "Save license" : "Add license", "lic-save", async () => {
       const kind = kindSelect.value;
-      const body = { label: nameInput.value, type: typeSelect.value };
+      const kindEntry = list(catalog?.kinds).find((entry) => entry.id === kind);
+      const body = { label: nameInput.value, ...(kindEntry?.signIn === "terminal" ? {} : { type: typeSelect.value }) };
       if (!license) body.kind = kind;
       // Sent only when it was changed: an untouched limit is never rewritten by an edit.
       if (scope) { if (!license || license.channelId !== scope.channelId) body.channelId = scope.channelId; }
@@ -1076,6 +1108,13 @@ export function mountLicensesManager({
       keyInput.value = "";
       accountInput.value = "";
       const asks = new Set(kindTraits(kind, catalog).fields);
+      const urlProblem = asks.has("baseUrl") ? bearerUrlProblem(asks.has("authScheme") ? schemeSelect.value : list(kindEntry?.authSchemes)[0], urlInput.value) : "";
+      if (urlProblem) {
+        keyInput.value = typedKey;
+        accountInput.value = typedAccount;
+        formState.textContent = `✗ ${urlProblem}`;
+        return;
+      }
       if (asks.has("baseUrl")) body.baseUrl = urlInput.value.trim();
       if (asks.has("region")) body.region = regionInput.value.trim();
       if (asks.has("projectId")) body.projectId = projectInput.value.trim();
@@ -1106,11 +1145,12 @@ export function mountLicensesManager({
     const actions = make("div", "row-actions");
     actions.append(save, button("Cancel", "ghost lic-cancel", () => { closeForm(); paint(); }), formState);
     el.append(
-      make("strong", "", license ? `Edit ${license.label}` : scope ? `Add a license for ${scope.label || "this channel"}` : `Add a ${harnessLabelOf(state().manifests, harness) || list(catalog?.harnesses).find((h) => h.id === harness)?.label || harness} license`),
+      make("strong", "", license ? `Edit ${license.label}` : scope ? `Add a license for ${scope.label || "this channel"}` : addTitle(harnessLabelOf(state().manifests, harness) || list(catalog?.harnesses).find((h) => h.id === harness)?.label || harness)),
       ...(harnessField ? [harnessField] : []),
       kindField,
+      kindNotice,
       field("Name", nameInput, "How this license is listed in every picker."),
-      field("Type", typeSelect),
+      typeField,
       field("Available in", limitSelect, scope
         ? "Only this conversation (and the code channels opened from it). To make it available elsewhere, edit it under Settings → Licenses. Licenses limited to one conversation need Enterprise."
         : "Every conversation, or one conversation only: a license limited to one runs there (and in the code channels opened from it), is offered nowhere else and can never be the gateway default. Limiting a license needs Enterprise."),
@@ -1121,6 +1161,25 @@ export function mountLicensesManager({
     form = { harness, id: license?.id || "", el };
     paint();
     nameInput.focus();
+  }
+
+  // A license signed in from the server terminal (an Antigravity personal sign-in): whether it is
+  // signed in and since when, and the command an admin runs in the gateway server's terminal, in a
+  // block that copies with one click. The browser cannot sign it in.
+  function terminalSignIn(record) {
+    const box = make("div", "lic-terminal-signin");
+    const state = make("span", `lic-terminal-state ${record.signedIn ? "ok" : "warn"}`, terminalSignInText(record));
+    const pre = make("pre", "lic-terminal-command");
+    pre.append(make("code", "", record.signInCommand));
+    const copyState = make("span", "state lic-copy-state");
+    copyState.setAttribute("role", "status");
+    copyState.setAttribute("aria-live", "polite");
+    const copy = button("Copy command", "clear-tok lic-copy-command", async () => {
+      copyState.textContent = "Copying…";
+      copyState.textContent = (await copyText(record.signInCommand)) ? "Copied" : "Could not copy — select the command and copy it manually.";
+    });
+    box.append(state, make("span", "state", record.signedIn ? " Sign in again from the gateway server's terminal:" : " Sign it in from the gateway server's terminal:"), pre, copy, " ", copyState);
+    return box;
   }
 
   function licenseRow(manifest, record, { onCount }) {
@@ -1170,7 +1229,8 @@ export function mountLicensesManager({
     if (record) {
       const traits = kindTraits(record.kind, catalog);
       if (traits.browserSignIn) actions.append(button("Sign in", "clear-tok lic-signin", () => openSignIn(record, harness)));
-      else if (record.loginCommand) actions.append(button("Sign in", "clear-tok lic-signin", () => openHostSignIn(record, harness)));
+      // Signed in from the server terminal: the command is on the row itself (terminalSignIn), never a button.
+      else if (record.loginCommand && !record.signInCommand) actions.append(button("Sign in", "clear-tok lic-signin", () => openHostSignIn(record, harness)));
       actions.append(
         button("Edit", "clear-tok lic-edit", () => openForm(harness, record)),
         button("Verify", "clear-tok lic-verify", () => verify(record, harness)),
@@ -1196,6 +1256,7 @@ export function mountLicensesManager({
     row.append(actions);
     const hardcoded = scope ? null : hardcodedLine(id);
     if (hardcoded) row.append(hardcoded);
+    if (record?.signInCommand) row.append(terminalSignIn(record));
     if (on && badge?.detail && badge.tone !== "ok") {
       const detail = make("div", "lic-detail state", badge.detail);
       // The remedy quotes the sign-in command inside a sentence, where it is awkward to select:

@@ -16,10 +16,13 @@
 // each spawn), so the daemon needs no restart. This command never prints a token: when no sign-in
 // is found it lists the NAMES and sizes of the files the CLI wrote, never their contents.
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseEnv } from "node:util";
 import { clearLicenseSignIn, getLicenseRecord, markLicenseSignedIn } from "../src/config/engine-licenses.js";
-import { gatewayRoot } from "../src/config/paths.js";
+import { gatewayRoot, readRootEnv } from "../src/config/paths.js";
 import { getContainerRuntime } from "../src/config/settings.js";
 import { LICENSE_KINDS } from "../src/engines/license-state.js";
 import { confinedCommandArgv } from "../src/runtimes/container/index.js";
@@ -34,6 +37,81 @@ export const AGY_IMAGE_BINARY = "/opt/channelgate/bin/agy";
 export const AGY_CONTAINER_HOME = "/home/agent";
 
 type Record_ = { id: string; kind: string; label: string; signedInAt?: string };
+
+// ── Which runtime root ──────────────────────────────────────────────────────────────────────────
+// The license folder lives under the gateway's runtime root, which the service learns from its
+// environment: the checkout's .env (loaded the way src/server.js loads it) and, for an install
+// built by scripts/install-systemd.sh, the unit's own `Environment=CHANNELGATE_DIR=…`, which a
+// terminal never inherits. So the command reads both before it touches a license, and says on its
+// first line which root it uses and where that came from.
+
+/** The gateway service units that may set the runtime root, in the order they are read. */
+export const serviceUnitPaths = (home: string = os.homedir()): string[] => [
+  path.join(home, ".config", "systemd", "user", "channelgate.service"),
+  path.join(home, ".config", "systemd", "user", "claude-gateway.service"),
+  "/etc/systemd/system/channelgate.service",
+];
+
+/** The CHANNELGATE_DIR a unit file's `Environment=` lines set, or "" (the last assignment wins, as in systemd). */
+export function unitRuntimeRoot(text: string): string {
+  let found = "";
+  for (const line of String(text).split("\n")) {
+    const match = /^\s*Environment\s*=\s*(.*)$/.exec(line);
+    if (!match) continue;
+    // Space-separated assignments, each optionally double- or single-quoted as a whole.
+    for (const [, quoted, single, bare] of match[1].matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) {
+      const assignment = quoted ?? single ?? bare ?? "";
+      if (assignment.startsWith("CHANNELGATE_DIR=")) found = assignment.slice("CHANNELGATE_DIR=".length);
+    }
+  }
+  return found;
+}
+
+export interface RuntimeRootChoice {
+  root: string;
+  /** "environment": the caller's environment or the checkout's .env; "unit": a service unit; "default": ~/.channelgate. */
+  source: "environment" | "unit" | "default";
+  /** The unit file that set it (source "unit"), or the unit whose different value was not used. */
+  unit: string;
+  /** A unit's CHANNELGATE_DIR that differs from the root in use ("" when none does). */
+  unitRoot: string;
+}
+
+/**
+ * Load the checkout's .env into `env` (a variable already set wins, as process.loadEnvFile does),
+ * then, when neither names a runtime root, take the first gateway unit's CHANNELGATE_DIR.
+ */
+export function prepareRuntimeRoot({ env = process.env, checkout = path.dirname(path.dirname(fileURLToPath(import.meta.url))), units = serviceUnitPaths(), read = (file: string) => readFileSync(file, "utf8") }: {
+  env?: NodeJS.ProcessEnv; checkout?: string; units?: string[]; read?: (file: string) => string;
+} = {}): RuntimeRootChoice {
+  try {
+    for (const [name, value] of Object.entries(parseEnv(read(path.join(checkout, ".env"))))) if (env[name] === undefined) env[name] = value;
+  } catch { /* no .env: the ambient environment */ }
+  let unit = "", unitRoot = "";
+  for (const file of units) {
+    let text = "";
+    try { text = read(file); } catch { continue; }
+    const dir = unitRuntimeRoot(text);
+    if (dir) { unit = file; unitRoot = dir; break; }
+  }
+  const own = readRootEnv("CHANNELGATE_DIR", env);
+  if (!own && unitRoot) {
+    env.CHANNELGATE_DIR = unitRoot;
+    return { root: path.resolve(unitRoot), source: "unit", unit, unitRoot: "" };
+  }
+  const root = own ? path.resolve(own) : path.join(os.homedir(), ".channelgate");
+  return { root, source: own ? "environment" : "default", unit, unitRoot: unitRoot && path.resolve(unitRoot) !== root ? path.resolve(unitRoot) : "" };
+}
+
+/** The first line of output: which runtime root, and where it came from. */
+export function runtimeRootLine(choice: RuntimeRootChoice): string {
+  const from = choice.source === "unit" ? `CHANNELGATE_DIR from the service unit ${choice.unit}`
+    : choice.source === "environment" ? "CHANNELGATE_DIR from this environment or the checkout's .env"
+    : "the default: no CHANNELGATE_DIR is set and no gateway service unit sets one";
+  const differs = choice.unitRoot ? ` Note: the service unit ${choice.unit} sets CHANNELGATE_DIR=${choice.unitRoot}; unset CHANNELGATE_DIR here to sign that gateway's license in.` : "";
+  return `Runtime root: ${choice.root} (${from}).${differs}`;
+}
+
 export interface AgyLoginDeps {
   stdinIsTTY: boolean;
   stdoutIsTTY: boolean;
@@ -44,6 +122,8 @@ export interface AgyLoginDeps {
   /** Run argv with the terminal attached; resolves with its exit code. */
   run: (argv: string[]) => Promise<number>;
   now: () => Date;
+  /** The runtime root this run uses (prepareRuntimeRoot): printed first. */
+  runtimeRoot?: RuntimeRootChoice;
 }
 
 const USAGE = "Usage: npm run agy-login -- <license id> [--status|--logout]";
@@ -77,10 +157,11 @@ export async function runAgyLoginCommand(args: string[], deps: AgyLoginDeps): Pr
     return 2;
   }
   const id = ids[0];
+  if (deps.runtimeRoot) print(runtimeRootLine(deps.runtimeRoot));
   const record = getLicenseRecord(id) as Record_ | null;
   if (!record) {
     printError(`No license ${id} on this gateway. Add a "${LICENSE_KINDS[AGY_LOGIN_KIND].label}" license under Settings → Licenses first, then run this with its id.`);
-    // A system install's unit sets CHANNELGATE_DIR, which a terminal does not inherit.
+    // A unit's CHANNELGATE_DIR was already read (prepareRuntimeRoot); another place still needs saying.
     printError(`(Looked in the runtime root ${gatewayRoot()}. If the gateway service runs with another CHANNELGATE_DIR, run this with that CHANNELGATE_DIR set.)`);
     return 2;
   }
@@ -186,7 +267,7 @@ export const defaultDeps = (): AgyLoginDeps => ({
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   // Match the daemon's bootstrap (server.js) before any lazy runtime-path or settings read; the
-  // ambient environment wins, as there.
-  try { process.loadEnvFile(); } catch { /* no .env: use the ambient environment */ }
-  process.exitCode = await runAgyLoginCommand(process.argv.slice(2), defaultDeps());
+  // ambient environment wins, as there, and a gateway unit's runtime root fills in for none.
+  const runtimeRoot = prepareRuntimeRoot();
+  process.exitCode = await runAgyLoginCommand(process.argv.slice(2), { ...defaultDeps(), runtimeRoot });
 }

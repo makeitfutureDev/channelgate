@@ -2,7 +2,9 @@
 // public/app.js agent fields of its paint/read code, the model shortcut rows and the organization
 // instructions gate): the default harness and its license choice, the per-harness default model and
 // effort, failover and sessions, parallel agent runs, agent instructions and memory, and the model
-// shortcuts.
+// shortcuts. Every per-harness row is drawn from the harness list the engine manifests carry
+// (SettingsEnginesHost.harnesses), never from harness names written here; a Beta harness is
+// marked, and one that cannot be the gateway default says why beside the picker.
 //
 // The license picker beside the default harness, the model and effort lists and the license names
 // are the admin shell's (SettingsEnginesHost): its conversation editor uses the same ones, so one
@@ -13,7 +15,7 @@
 // license, model and effort choices, failover, the organization instructions (gated by the
 // license) and the model shortcuts stay written out.
 import { h } from "../../kit/dom.ts";
-import type { Form, Settings, SettingsContext, SettingsSection } from "./context.ts";
+import type { Form, Settings, SettingsContext, SettingsHarness, SettingsSection } from "./context.ts";
 import { byId, declaredField, declaredGroup, setting, settingsSection } from "./fields.ts";
 
 const SHORTCUT_NAME = /^[a-z][a-z0-9_-]{0,23}$/;
@@ -33,7 +35,7 @@ export function agentSection(ctx: SettingsContext): SettingsSection {
     hint: "Live chat messages and foreground API requests can use any free slot. Reserved slots count toward the total. Schedules and background agents share the remaining slots.",
   });
   const agentsFile = declaredField(setting("agentsFile", { kind: "boolean" }),
-    { id: "set-agentsfile", label: "Write shared Claude and Codex instructions in each channel folder", fallback: true });
+    { id: "set-agentsfile", label: "Write shared instructions for every harness in each channel folder", fallback: true });
   const agentMemory = declaredField(setting("agentMemory", { kind: "boolean" }),
     { id: "set-agentmemory", label: "Enable folder-scoped conversation memory", fallback: true });
   const reviewEvery = declaredField(setting("memoryReviewEvery", { kind: "number", min: 0, integer: true }),
@@ -50,14 +52,9 @@ export function agentSection(ctx: SettingsContext): SettingsSection {
       h("h4", null, "Engine & runtime"),
       h("p", { class: "desc" }, "Conversations inherit these defaults. Manage sign-ins and API providers under ",
         h("a", { class: "lic-jump", attrs: { href: "#set-engine-licenses" } }, "Engine licenses"), "."),
-      field("Default harness", h("select", { attrs: { id: "set-engine" } },
-        h("option", { attrs: { value: "claude" } }, "Claude Code"),
-        h("option", { attrs: { value: "codex" } }, "Codex"))),
-      h("div", { class: "setfield-grid" },
-        field("Default Claude model", select("set-default-claude-model")),
-        field("Default Claude effort", select("set-default-claude-effort")),
-        field("Default Codex model", select("set-default-codex-model")),
-        field("Default Codex effort", select("set-default-codex-effort")))),
+      field("Default harness", h("select", { attrs: { id: "set-engine" } }),
+        h("em", { class: "state", attrs: { id: "set-engine-refusals", hidden: true } })),
+      h("div", { class: "setfield-grid", attrs: { id: "set-default-models" } })),
     h("article", { class: "setcard", dataset: { setkey: "session keepalive fallback context window" } },
       h("h4", null, "Failover & sessions"),
       h("label", { class: "toggle" }, h("input", { attrs: { type: "checkbox", id: "set-engine-fallback" } }), " Switch to the other harness if the first is unavailable before work starts"),
@@ -81,7 +78,7 @@ export function agentSection(ctx: SettingsContext): SettingsSection {
         h("small", { attrs: { id: "organization-instructions-entitlement" } }),
         h("button", { class: "ghost", attrs: { type: "button", id: "clear-organization-instructions" } }, "Clear organization instructions")),
       agentMemory.element,
-      h("div", { class: "setfield-grid" }, reviewEvery.element, reviewModel.element, reviewCodexModel.element),
+      h("div", { class: "setfield-grid", attrs: { id: "set-memory-review-models" } }, reviewEvery.element, reviewModel.element, reviewCodexModel.element),
       reviewNotify.element),
     h("article", { class: "setcard" },
       h("h4", null, "Model shortcuts"),
@@ -91,13 +88,51 @@ export function agentSection(ctx: SettingsContext): SettingsSection {
 
   const $ = <T extends Element = HTMLInputElement>(id: string) => byId<T>(element, id);
   const harness = $<HTMLSelectElement>("set-engine");
-  const defaults = [["claude", "Claude"], ["codex", "Codex"]].map(([engine, name]) => ({
-    engine,
-    effortField: `default${name}Effort`,
-    modelField: `default${name}Model`,
-    model: $<HTMLSelectElement>(`set-default-${engine}-model`),
-    effort: $<HTMLSelectElement>(`set-default-${engine}-effort`),
-  }));
+  const refusals = $<HTMLElement>("set-engine-refusals");
+  const modelGrid = $<HTMLElement>("set-default-models");
+  const reviewGrid = $<HTMLElement>("set-memory-review-models");
+  // One default model and effort row per harness the manifests name, keyed by its own license's
+  // declared settings keys (redrawn on every paint: the harness list can change with the licenses).
+  let defaults: { harness: SettingsHarness; model: HTMLSelectElement; effort: HTMLSelectElement }[] = [];
+  // The memory review's model per harness that declares one: the two keys this page has always
+  // declared keep their fields (named here after their harness); a key any other harness declares
+  // gets a plain row of its own.
+  const declaredReview = new Map([[reviewModel, "memoryReviewModel"], [reviewCodexModel, "memoryReviewCodexModel"]] as const);
+  let extraReview: { key: string; input: HTMLInputElement }[] = [];
+  const beta = (entry: SettingsHarness) => (entry.beta ? [" ", h("small", { class: "harness-beta" }, "Beta")] : []);
+  function paintHarnesses(s: Settings) {
+    const list = engines?.harnesses?.() ?? [];
+    defaults = list.filter(entry => entry.defaultModelKey && entry.defaultEffortKey).map(entry => ({
+      harness: entry,
+      model: select(`set-default-${entry.id}-model`),
+      effort: select(`set-default-${entry.id}-effort`),
+    }));
+    modelGrid.replaceChildren(...defaults.flatMap(row => [
+      field([`Default ${row.harness.shortLabel} model`, ...beta(row.harness)], row.model),
+      field([`Default ${row.harness.shortLabel} effort`, ...beta(row.harness)], row.effort),
+    ]));
+    for (const row of defaults) {
+      engines?.models(row.model, row.harness.id, s[row.harness.defaultModelKey] || "", "CLI default");
+      engines?.efforts(row.model, row.effort, row.harness.id, s[row.harness.defaultEffortKey]);
+    }
+    // A harness none of whose licenses may be the gateway default is left out of the picker; why
+    // is said beside it, in the gateway's own words.
+    const refused = list.filter(entry => entry.defaultRefusal);
+    refusals.textContent = refused.map(entry => entry.defaultRefusal).join(" ");
+    refusals.hidden = !refused.length;
+    for (const [declared, key] of declaredReview) {
+      const owner = list.find(entry => entry.utilityModelKey === key);
+      const caption = declared.element.querySelector("span")?.firstChild;
+      if (owner && caption) caption.textContent = `Memory review model (${owner.label})`;
+    }
+    for (const row of extraReview) row.input.closest("label")?.remove();
+    extraReview = list.filter(entry => entry.utilityModelKey && ![...declaredReview.values()].some(key => key === entry.utilityModelKey)).map(entry => {
+      const input = h("input", { attrs: { type: "text", id: `set-memory-review-${entry.id}-model` } });
+      input.value = String(s[entry.utilityModelKey] ?? "");
+      reviewGrid.append(field([`Memory review model (${entry.label})`, ...beta(entry)], input));
+      return { key: entry.utilityModelKey, input };
+    });
+  }
   const runs = { max: $("set-max-concurrent-runs"), reserved: $("set-reserved-interactive-runs") };
   // The run limits are required whole numbers inside their declared range: an invalid one is
   // refused by name rather than corrected.
@@ -156,11 +191,11 @@ export function agentSection(ctx: SettingsContext): SettingsSection {
       // The gateway default: harness → license → "if it fails, also use" (settings engine + enginePool).
       picker = engines?.defaultPicker(harness) ?? null;
       if (picker) picker.set(s.engine || "", s.enginePool || "");
-      else if (s.engine) harness.value = s.engine;
-      for (const row of defaults) {
-        engines?.models(row.model, row.engine, s[row.modelField] || "", "CLI default");
-        engines?.efforts(row.model, row.effort, row.engine, s[row.effortField]);
+      else if (s.engine) {
+        harness.replaceChildren(h("option", { attrs: { value: s.engine } }, engines?.label(s.engine) ?? s.engine));
+        harness.value = s.engine;
       }
+      paintHarnesses(s);
       shortcuts.replaceChildren();
       for (const [name, target] of Object.entries((s.modelShortcuts || {}) as Record<string, Settings>)) shortcutRow(name, target);
       addShortcut.disabled = false;
@@ -182,9 +217,10 @@ export function agentSection(ctx: SettingsContext): SettingsSection {
         agentsInstructions: instructions.value,
       };
       for (const row of defaults) {
-        form[row.modelField] = row.model.value;
-        form[row.effortField] = row.effort.value;
+        form[row.harness.defaultModelKey] = row.model.value;
+        form[row.harness.defaultEffortKey] = row.effort.value;
       }
+      for (const row of extraReview) form[row.key] = row.input.value.trim();
       return form;
     },
     licensed(l) {

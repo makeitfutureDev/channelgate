@@ -25,7 +25,7 @@ const { createCallManager, buildSystemInstruction, buildChatgptInstruction, TOOL
 const { createSettingsRegistry, defineSetting } = await import("../src/gateway/settings/registry.ts");
 const { createSettingsService } = await import("../src/gateway/settings/service.ts");
 const { RUNTIME_SETTINGS, RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL } = await import("../src/gateway/settings/runtime.ts");
-const { SETTING_PLAN_TTL_MS, VOICE_SETTINGS_RULE, voiceSettingKeys, voiceSettingsTools } = await import("../src/gateway/voice/settings-tools.ts");
+const { SETTING_PLAN_TTL_MS, voiceSettingsRule, voiceSettingKeys, voiceSettingsTools } = await import("../src/gateway/voice/settings-tools.ts");
 const fx = await import("./fixtures/settings-fixture.ts");
 
 type Loose = Record<string, any>;
@@ -137,11 +137,11 @@ test("the voice has the two tools, only the settings whose voice door is open ca
 
   const briefing = { callerName: "Caller", channelName: "#c_work", conversationId: `${CHANNEL}:${THREAD}` };
   const gemini = buildSystemInstruction(briefing);
-  assert.ok(gemini.includes(VOICE_SETTINGS_RULE));
-  assert.match(VOICE_SETTINGS_RULE, /changes nothing on its first call/);
-  assert.match(VOICE_SETTINGS_RULE, /only after they said yes call change_setting again with the same scope, setting and value/);
-  assert.match(VOICE_SETTINGS_RULE, /scope conversation only when the caller asked for the conversation, the channel or the default/);
-  assert.match(VOICE_SETTINGS_RULE, /not a conversation's mode, Auto or network/);
+  assert.ok(gemini.includes(voiceSettingsRule()));
+  assert.match(voiceSettingsRule(), /changes nothing on its first call/);
+  assert.match(voiceSettingsRule(), /only after they said yes call change_setting again with the same scope, setting and value/);
+  assert.match(voiceSettingsRule(), /scope conversation only when the caller asked for the conversation, the channel or the default/);
+  assert.match(voiceSettingsRule(), /not a conversation's mode, Auto or network/);
   assert.doesNotMatch(buildChatgptInstruction(briefing), /change_setting|read_settings/);
 });
 

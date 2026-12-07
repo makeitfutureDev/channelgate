@@ -56,6 +56,9 @@ export interface SubscriptionRow {
   provider: string;
   /** The harness the license belongs to ("claude", "codex", …). */
   harness: string;
+  /** The harness's name ("Claude Code") and its short one ("Claude"), from the answer's `harnesses` (readSubscriptionList). */
+  harnessLabel?: string;
+  harnessShortLabel?: string;
   /** "subscription", "api-key" or "unsupported"; older answers may omit it. */
   kind?: string;
   status: SubscriptionStatus | string;
@@ -73,8 +76,12 @@ export interface SubscriptionRow {
   defaults?: SubscriptionDefaults | null;
 }
 
+export interface SubscriptionHarness { id: string; label: string; shortLabel: string }
+
 export interface SubscriptionList {
   subscriptions: SubscriptionRow[];
+  /** The harnesses' names; absent from a gateway before 0.7.3. */
+  harnesses?: SubscriptionHarness[];
   refreshAfterSeconds?: number;
   /** An organization administrator's answer only. */
   canManageDefaults?: boolean;

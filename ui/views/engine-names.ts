@@ -15,6 +15,10 @@ export interface EngineManifest {
   customName?: string;
   /** A license-only template (Antigravity's own id): no credential, never counted as a license. */
   licenseOnly?: boolean;
+  /** The label the license shipped with, before an administrator renamed it. */
+  shippedLabel?: string;
+  /** Its harness is in Beta. */
+  harnessBeta?: boolean;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -29,7 +33,24 @@ export function readEngineManifests(value: unknown): EngineManifest[] {
     label: text(item.label), harness: text(item.harness), cli: text(item.cli), harnessLabel: text(item.harnessLabel),
     licenseLabel: text(item.licenseLabel), builtin: typeof item.builtin === "boolean" ? item.builtin : undefined, customName: text(item.customName),
     licenseOnly: item.licenseOnly === true ? true : undefined,
+    shippedLabel: text(item.shippedLabel), harnessBeta: item.harnessBeta === true ? true : undefined,
   }));
+}
+
+/** One harness as a filter lists it: its id, its short name, and whether it is in Beta. */
+export interface HarnessEntry { id: string; label: string; beta: boolean }
+
+// The harnesses the manifests name, in their order: each read by its own license's shipped label
+// ("Claude", "Codex", "Antigravity"), the harness label when its own id is not listed.
+export function harnessEntries(manifests: readonly EngineManifest[] | null | undefined): HarnessEntry[] {
+  const out: HarnessEntry[] = [];
+  for (const manifest of manifests ?? []) {
+    const id = harnessOf(manifest);
+    if (!id || out.some(entry => entry.id === id)) continue;
+    const own = (manifests ?? []).find(item => item.id === id);
+    out.push({ id, label: String(own?.shippedLabel || own?.label || manifest.harnessLabel || id), beta: manifest.harnessBeta === true });
+  }
+  return out;
 }
 
 const harnessOf = (manifest: EngineManifest | undefined) => String(manifest?.harness || manifest?.cli || manifest?.id || "");

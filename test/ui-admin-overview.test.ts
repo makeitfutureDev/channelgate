@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
-  activeRow, activeRunsFor, barStack, bucketTip, chartData, columnRects, compact, dashboardPath, externalScanNote, HARNESSES, kpis,
+  activeRow, activeRunsFor, barStack, bucketTip, chartData, columnRects, compact, dashboardPath, externalScanNote, harnessChoices, kpis,
   MODEL_OTHER, MODEL_OTHER_KEY, MODEL_PALETTE, modelBars, modelColorMap, RANGES, readActiveRuns, readApprovals, readDashboard, SOURCES,
   stackKeys, stackValue, usd,
 } from "../ui/admin-pages/dashboard/model.ts";
@@ -63,13 +63,16 @@ test("Overview orders four compact cards above Models, Channels, Users and Skill
 });
 
 test("Overview exposes the harness selector and sends its scope to the dashboard API", () => {
-  assert.deepEqual(HARNESSES.map(([value]) => value), ["all", "claude", "codex"]);
+  // The harness filter lists the harnesses the engine manifests name (a license under its harness).
+  const engines = [{ id: "claude", harness: "claude", shippedLabel: "Claude" }, { id: "codex", harness: "codex", shippedLabel: "Codex" }, { id: "codex-lic-1234abcd", harness: "codex" }];
+  assert.deepEqual(harnessChoices(engines), [["all", "All harnesses"], ["claude", "Claude"], ["codex", "Codex"]]);
+  assert.deepEqual(harnessChoices(undefined), [["all", "All harnesses"]]);
   assert.deepEqual(SOURCES.map(([value]) => value), ["all", "gateway", "external"]);
   assert.deepEqual(RANGES.map(([value]) => value), ["today", "last7", "last30", "month", "lastmonth", "year", "lastyear"]);
   assert.equal(dashboardPath({ range: "last7", harness: "codex", source: "external" }), "/api/dashboard?range=last7&harness=codex&source=external");
   assert.equal(dashboardPath({ range: "a&b", harness: "all", source: "all" }), "/api/dashboard?range=a%26b&harness=all&source=all");
   const answer = readDashboard({ start: "2026-11-06T00:00:00Z", end: "2026-12-06T00:00:00Z", totals: { cost: 30, claudeCost: 20, codexCost: 10, runs: 6 } });
-  const labels = kpis(answer, 0).map((kpi) => kpi.label);
+  const labels = kpis(answer, 0, [{ id: "claude", label: "Claude", beta: false }, { id: "codex", label: "Codex", beta: false }]).map((kpi) => kpi.label);
   for (const label of ["Token Est Cost", "Claude Cost", "Codex Cost"]) assert.ok(labels.includes(label), label);
   // A run counts under its harness by its own id or, for a license, by its manifest's harness.
   const runs = [{ engine: "claude" }, { engine: "codex" }, { engine: "codex-lic-1234abcd" }, { engineName: "Codex" }];
@@ -132,11 +135,12 @@ test("the Models card names a model's runs, its outside and assumed runs, and th
 test("KPIs, the running turns and the outside-usage note read as the legacy Overview did", () => {
   const answer = readDashboard({ start: "2026-12-06T00:00:00Z", end: "2026-12-06T12:00:00Z",
     totals: { cost: 150, claudeCost: 100, codexCost: 50, externalCost: 15, externalSessions: 1, runs: 3, users: 2, channels: 4, tokens: 12_500, tokensIn: 10_000, tokensOut: 2_500, unpricedRuns: 1 } });
-  const tiles = kpis(answer, 2);
+  const tiles = kpis(answer, 2, [{ id: "claude", label: "Claude", beta: false }, { id: "codex", label: "Codex", beta: false }]);
+  // An older answer without harnessCost: its two fixed fields, without a cost basis.
   assert.deepEqual(tiles.map((tile) => [tile.label, tile.value, tile.sub]), [
     ["Token Est Cost", "$150", "1 runs unpriced"],
-    ["Claude Cost", "$100", "provider-reported"],
-    ["Codex Cost", "$50.00", "Standard API estimate"],
+    ["Claude Cost", "$100", ""],
+    ["Codex Cost", "$50.00", ""],
     ["Outside the gateway", "$15.00", "1 session · 10% of spend"],
     ["Runs", "3", "$50.00 avg value"],
     ["Active users", "2", "across 4 channels"],

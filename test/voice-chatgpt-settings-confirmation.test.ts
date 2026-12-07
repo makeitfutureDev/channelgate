@@ -26,7 +26,7 @@ const { createCallManager, buildSystemInstruction, buildChatgptInstruction, TOOL
 // The rule names the harnesses the gateway offers when it is read (here: Claude Code and Codex).
 const CHATGPT_SETTINGS_CONFIRM_RULE = chatgptSettingsConfirmRule();
 const { VOICE_SETTINGS_CONFIRMED_PHRASE, VOICE_TASK_SETTINGS_RULE, buildVoiceTaskText } = await import("../src/gateway/voice/voice-task.ts");
-const { VOICE_SETTINGS_RULE } = await import("../src/gateway/voice/settings-tools.ts");
+const { voiceSettingsRule } = await import("../src/gateway/voice/settings-tools.ts");
 const { buildChatgptSession } = await import("../src/gateway/voice/chatgpt-live.ts");
 const { routeDelegation } = await import("../src/gateway/voice/delegation-router.ts");
 const { checkSpokenRequest } = await import("../src/gateway/voice/request-check.ts");
@@ -173,7 +173,7 @@ test("a confirmed settings request is a task for the agent: never a call control
 
 test("Gemini's path is unchanged: its own tools and rule, no GPT-Live rule, and a task note without the settings line", () => {
   const gemini = buildSystemInstruction(BRIEFING);
-  assert.ok(gemini.includes(VOICE_SETTINGS_RULE), "the Gemini voice keeps the rule of its settings tools");
+  assert.ok(gemini.includes(voiceSettingsRule()), "the Gemini voice keeps the rule of its settings tools");
   assert.ok(!gemini.includes(CHATGPT_SETTINGS_CONFIRM_RULE) && !gemini.includes(VOICE_SETTINGS_CONFIRMED_PHRASE));
   const names = TOOL_DECLARATIONS.map((tool: Loose) => tool.name);
   assert.ok(names.includes("read_settings") && names.includes("change_setting"));
@@ -231,7 +231,7 @@ test("a Gemini call: the voice is given its settings tools and their rule, and a
   t.after(() => f.calls.end(call.id, CALLER));
   assert.equal(call.provider, "gemini");
   const session = FakeGeminiSession.instances[0];
-  assert.ok(String(session.options.systemInstruction).includes(VOICE_SETTINGS_RULE));
+  assert.ok(String(session.options.systemInstruction).includes(voiceSettingsRule()));
   assert.ok(!String(session.options.systemInstruction).includes(CHATGPT_SETTINGS_CONFIRM_RULE));
   assert.equal(f.offers.length, 0);
   session.live();
