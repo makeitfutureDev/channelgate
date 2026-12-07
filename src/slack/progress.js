@@ -892,13 +892,25 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
     });
     return chain;
   };
+  // Answer text queued or still awaiting Slack: a tool call's flush must follow it. Counted beside
+  // the chain (never an extra step in it), so the order of every other Slack request is unchanged.
+  let queuedText = 0;
+  const enqueueText = (markdown_text) => {
+    queuedText += 1;
+    return enqueue(() => {
+      // The count drops once Slack has answered; the chain itself keeps its own timing.
+      const write = appendCurrent({ markdown_text });
+      write.then(() => { queuedText -= 1; }, () => { queuedText -= 1; });
+      return write;
+    });
+  };
   // A gateway warning can precede both the model's first word and its first tool call.
   // Let that first event establish message order before writing the warning into the answer.
   const flushPreface = () => {
     if (!pendingPreface) return;
     const text = pendingPreface;
     pendingPreface = "";
-    enqueue(() => appendCurrent({ markdown_text: text }));
+    enqueueText(text);
   };
   // Push the helper's buffered tail to Slack without adding text. `chunks: []` is the SDK's
   // documented way to force a flush (any `chunks` value flushes; an empty one adds nothing), and it
@@ -1234,13 +1246,13 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
         // final content; everything past it is delivered by finalize() as chunked follow-ups —
         // nothing is silently dropped, and the reader sees a marker instead of a dead stop.
         truncated = true;
-        enqueue(() => appendCurrent({ markdown_text: "\n\n…_(long answer — continued below)_" }));
+        enqueueText("\n\n…_(long answer — continued below)_");
         return;
       }
       rawLen += t.length;
       streamed += t;
       const chunk = mentionStream.push(t); // resolve mentions; may hold back a partial "@name"
-      if (chunk) enqueue(() => appendCurrent({ markdown_text: chunk }));
+      if (chunk) enqueueText(chunk);
     },
     onEvent: (e) => {
       if (stopped) return;
@@ -1256,7 +1268,8 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
         // idle flush exists for. Check buffering INSIDE the queued flush: preceding deltas may
         // still be queued (or awaiting Slack) when this callback runs. Queue before the tool row
         // so the text lands first; flushBufferedText skips an empty buffer at execution time.
-        if (!failed) enqueue(flushBufferedText);
+        // With no text buffered or queued there is nothing to flush, and no queue step is added.
+        if (!failed && (pendingBuffered || queuedText > 0)) enqueue(flushBufferedText);
         timeline.tool(e.name, e.target, e.id);
       } else if (e.kind === "tool_result") {
         timeline.toolResult(e.id, e.status);
