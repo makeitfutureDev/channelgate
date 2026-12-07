@@ -48,6 +48,33 @@ test("restart resumes only unstarted direct-message requests and reports every o
   assert.deepEqual(takeStaleRuns(), []);
 });
 
+test("a request whose thread became a sudo thread across the restart is refused with nothing posted there", async () => {
+  const { setThreadSudo } = await load("../src/gateway/thread-engine.js");
+  const { DELEGATED_SUDO_REFUSAL } = await import("../src/gateway/delegated-sudo.ts");
+  const channelId = "C_DMSUDO", authorId = "U_DMSUDO", thread = "74.000001", home = { channelId: "D_DMSUDO", threadKey: "701.000001", label: "#dm-sudo" };
+  await upsertChannelEntry(channelId, { name: "dm-sudo", type: "channel" });
+  const { slug } = await getChannelEntry(channelId);
+  await saveChannelMeta(slug, { access: "approved" });
+  await setUser(authorId, { approved: true, isAdmin: true });
+  saveDelegatedRequest({ id: "now-sudo", slug, channelId, authorId, workspaceId: "T_TEST", isDM: false, text: "check the disk", origin: DM_REQUEST_ORIGIN, reportTo: home, threadKey: thread });
+  await setThreadSudo(slug, thread, true);
+
+  const posts: Post[] = [], runs: unknown[] = [];
+  const client = { chat: { postMessage: async (post: Post) => { posts.push(post); return { ok: true, ts: "92.1" }; } } };
+  await recoverRuns(takeStaleRuns(), {
+    slack: { getClient: () => client, snapshot: () => ({ connected: true, teamId: "T_TEST" }) },
+    runner: async (args: unknown) => { runs.push(args); return { content: "ran", engine: "claude" }; },
+    deliver: async () => {}, usageRecorder: async () => {},
+  });
+  assert.equal(runs.length, 0, "nothing runs");
+  assert.deepEqual(posts.filter((post) => post.channel === channelId), [], "nothing is posted in the sudo thread");
+  const reported = posts.filter((post) => post.channel === home.channelId);
+  assert.equal(reported.length, 1);
+  assert.ok(reported[0].text.includes(DELEGATED_SUDO_REFUSAL));
+  assert.deepEqual(takeStaleRuns(), []);
+  await setThreadSudo(slug, thread, false);
+});
+
 test("a recovered direct-message request that fails is told in both places once", async () => {
   const channelId = "C_DMFAIL", authorId = "U_DMFAIL", home = { channelId: "D_DMFAIL", threadKey: "701.000001", label: "#dm-fail" };
   await upsertChannelEntry(channelId, { name: "dm-fail", type: "channel" });

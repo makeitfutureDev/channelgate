@@ -2,6 +2,45 @@
 
 ## 0.7.1 — in development
 
+- Security: an automation failure webhook the agent sets needs a person's approval. The daemon
+  posts an automation's failures to its webhook from outside the conversation's egress proxy, so
+  a URL the automation does not already hold (`failure_webhook` on `create_schedule` or
+  `update_schedule`) is now saved only after a durable approval card that a member with write
+  access clicks (the tier that approves a new public destination for the channel). The card shows
+  the webhook's scheme, host and path first, then the automation's name; a query string or
+  sign-in details are said to exist and are not shown. Before, a prompt-injected agent in a
+  conversation whose network switch was off could save any public URL and receive text of its
+  choosing there on every failure. Ordinary schedules, failure delivery to a thread, a direct
+  message or nowhere, the same URL again, switching away from the webhook, and the Automations
+  page and admin console stay as they were. Review existing automations that send failures to a
+  webhook (Activity → Automations shows each one's host) and remove any destination nobody chose:
+  webhooks saved before this change keep working.
+
+- Security: only a person's own message sends requests into their other conversations.
+  `send_to_my_conversation` posts a request in the person's name with no card, so it now works
+  only in a turn the person's own message started (on the chat system of the conversation it
+  runs in, also when that message is run again after a restart). A schedule, reminder or loop, a
+  background agent, an automatic continuation, a request that was itself sent on the person's
+  behalf (no chains), a voice call's task, and every other kind of turn are refused before
+  anything is posted or queued ("Requests to your other conversations are sent only when you ask
+  for them yourself in a message. This turn was started by a schedule, so nothing was sent.").
+  `list_my_conversations`, `read_my_conversation` and `mark_my_conversation_done` are unchanged,
+  so a scheduled summary of open conversations keeps working. To automate: have the schedule
+  post its result in its own thread, or ask in a message. FEATURES.md "Only a person's own
+  message sends requests into their other conversations".
+
+- Security: a request sent through an intermediary never runs in a `/sudo` thread. The agent in
+  a person's direct message or channel thread (`send_to_my_conversation`) and a voice call's task
+  could queue a request into an admin's own `/sudo` thread, which then ran on the server with no
+  one typing it. Such a request is now refused before anything is posted or queued ("That thread
+  runs directly on the server (/sudo). Requests sent from elsewhere are not run there: write in
+  that thread yourself."), a request whose thread became a `/sudo` thread before it was posted is
+  refused unposted (also after a restart), one already posted and waiting behind a running turn is
+  refused when its turn comes, and the run core refuses every delegated turn in a `/sudo` thread
+  before the runtime is chosen — never moving it to the container instead. Reading and listing
+  such a thread are unchanged, and so is every typed, queued, scheduled or background `/sudo`
+  path. FEATURES.md "A delegated request never runs in a `/sudo` thread".
+
 - Automations: tables, charts, snippets and files a scheduled task posts with the gateway's Slack
   tools now go into the run's own thread, next to its answer. They used to appear as separate
   top-level messages in the channel.

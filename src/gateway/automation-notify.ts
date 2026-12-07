@@ -82,6 +82,47 @@ export function webhookHost(url: unknown): string {
   try { return url ? new URL(String(url)).host : ""; } catch { return ""; }
 }
 
+// ── a webhook the agent asks for ───────────────────────────────────────────────────────────
+// A failure webhook is POSTed by the DAEMON, outside the channel's egress proxy and its network
+// switch, so its destination is a person's decision. The agent's create_schedule and
+// update_schedule tools ask a card (src/mcp/gateway-server.js) whenever a call would SAVE a URL the
+// automation does not already hold; the Automations page and the admin console are a person's own
+// action and ask nothing. Turning webhook delivery on needs a saved URL (buildNotifyPatch), and
+// leaving the URL alone, switching delivery away or an empty value (which keeps the saved URL)
+// saves no new destination.
+
+/** The URL this call would newly save as the automation's failure webhook, or "" when it saves none. */
+export function newFailureWebhook(current: Pick<AutomationNotifyFields, "failureWebhook"> | null | undefined, requested: unknown): string {
+  const url = typeof requested === "string" ? requested.trim() : "";
+  if (!url) return "";
+  return String(current?.failureWebhook ?? "").trim() === url ? "" : url;
+}
+
+/**
+ * The approval card's text for a new failure webhook: the destination first (scheme, host and
+ * path), never a query string or sign-in details (either may carry a token; the card says they
+ * exist, and says when the path is shortened), then the automation's name.
+ */
+export function failureWebhookCard(url: string, name: unknown): string {
+  let where = "";
+  let extras: string[] = [];
+  try {
+    const parsed = new URL(url);
+    const hidden = parsed.pathname.length - 500;
+    const pathname = hidden > 0 ? `${parsed.pathname.slice(0, 500)}…` : parsed.pathname;
+    where = `${parsed.protocol}//${parsed.host}${pathname}`.replace(/`/g, "%60");
+    extras = [hidden > 0 ? `${hidden} more characters of the path` : "", parsed.search ? "a query string" : "", parsed.username || parsed.password ? "sign-in details" : ""].filter(Boolean);
+  } catch {
+    where = "an invalid URL (the call will be rejected)";
+  }
+  // The agent chose the name: the destination comes first, and the name cannot close its own
+  // quotes or open a code span to stage a second, forged destination.
+  const label = String(name ?? "").replace(/["`\u201c\u201d]/g, "'").replace(/\s+/g, " ").trim().slice(0, 200) || "this automation";
+  return `Send failures to the webhook \`${where}\`${extras.length ? ` (with ${extras.join(" and ")}, not shown)` : ""}, for the automation "${label}"? `
+    + "Each time it fails, the gateway itself POSTs the automation's name, this conversation, its owner, the run id and the error text there, "
+    + "from outside this channel's network switch, until someone changes it. A different URL asks again.";
+}
+
 // ── validation ──────────────────────────────────────────────────────────────────────────────
 export interface NotifyPatchInput {
   notify?: unknown; notifyUserId?: unknown;

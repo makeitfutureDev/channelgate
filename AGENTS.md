@@ -184,7 +184,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   reaches that chat system, so no operation assumes the caller's chat client.
   `delegated-turn.ts` is the durable admission of a request asked through an intermediary;
   `delegated-recovery.ts` resumes such a request after a restart when its conversation is not on
-  the default chat system (that one replays its own in `active-runs.js`). A new consumer calls
+  the default chat system (that one replays its own in `active-runs.js`). A request
+  into a `/sudo` thread is refused (`refuseSudo`, asked again by `run()` and by the run core). A new consumer calls
   the service; it never re-implements the access rule, compares a platform id, or imports a chat
   system's folder.
 - `src/gateway/dm-conversations.ts` + `src/mcp/tools/my-conversations.ts` — the agent in a
@@ -193,8 +194,11 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   carry only the verified run identity over the `conversations` daemon IPC; the daemon handler
   decides — the turn must be in a direct message whose stored owner (`meta.dmUserId`) is the
   author, on any chat system — and then calls the conversation service. A request is a durable delegated turn with
-  origin `dm_request` (a user principal, interactive, never escalatable), confirmed by the
-  person on an owner-tier card, authored by them, and reported back into the direct message
+  origin `dm_request` (a user principal, interactive, never escalatable), sent with no card
+  because the person's own message is the approval (so `send_to_my_conversation` is accepted only
+  from a turn whose SIGNED capability origin a person's own message started: the conversation's
+  own chat-system foreground turn or its `recovery` re-run, never a schedule, background agent,
+  continuation or delegated request), authored by them, and reported back into the direct message
   thread (`reportDelegatedResult`).
 - `src/gateway/voice/` + `src/web/call-overlay.js` + `src/slack/call-button.js` — voice calls
   (`docs/VOICE-CALLS.md`): `gemini-live.js` is the Gemini Live WebSocket client (setup, binary
@@ -506,6 +510,10 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   before hydration or process spawn, and the resolved engine runs directly as the daemon OS user
   with its host filesystem, processes, HOME, commands and network. The flag is a thread posture,
   never reusable authority; stored channel metadata and run-API overrides cannot select the host.
+  A request asked through an intermediary (a delegated origin: `send_to_my_conversation`, a voice
+  call's task) is NEVER run in a sudo thread, whoever asked: the conversation service refuses it
+  before anything is posted or queued, and the run core refuses it again before the runtime is
+  resolved — a refusal, never a quiet move to the container (`src/gateway/delegated-sudo.ts`).
   Turning it off restores the container, and native session state is carried across the boundary
   when possible. Admin channels otherwise run in containers too: the admin author's live turn adds the bypass flag, and the work folder is
   mounted read-write like any other's — so an admin channel whose work folder is a host directory

@@ -45,6 +45,7 @@ import { writeComposioExecGrant } from "./composio-exec-grant.js";
 import { getThreadEngine, getThreadLicensePool, getThreadClean, getThreadModel, getThreadEffort, getThreadSudo, getThreadSkillModel, setThreadSkillModel } from "./thread-engine.js";
 import { decideSkillSwap, registerSkillSwapHandler, skillSwapKey, skillSwapReply } from "./skill-runtime.js";
 import { authorizedSudoSchedule } from "./schedule-sudo.js";
+import { DELEGATED_SUDO_REFUSAL, isDelegatedRunOrigin } from "./delegated-sudo.ts";
 import { hasSudoRuntimeAuthority } from "../runtimes/sudo-authority.js";
 import { PROFILE_FLAGS, authorModeMeta, sudoModeMeta, isApiPrincipal } from "./modes.js";
 import { networkEnforcedFor } from "../engines/network-policy.js";
@@ -817,12 +818,15 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
 
   // `/sudo` is sticky to one thread but authority is deliberately NOT sticky: an organization
   // admin must still be an admin on every turn. Background agents may inherit the launching
-  // thread's flag through sudoSourceThreadKey, but the same author check applies.
+  // thread's flag through sudoSourceThreadKey, but the same author check applies. A request asked
+  // through an intermediary (a delegated origin) never gets the host: it is refused below, before
+  // the runtime is resolved (./delegated-sudo.ts).
   const sudoKey = sudoSourceThreadKey || threadKey;
   const sudoThread = Boolean(sudoKey && await getThreadSudo(entry.slug, sudoKey));
   const sudoSchedule = Boolean(sudoScheduleId && await authorizedSudoSchedule({ id: sudoScheduleId, channelId, authorId, origin, untrustedPrincipal }));
   const sudoQuestion = scheduledQuestion?.sourceSudo === true;
-  if ((sudoThread || sudoSchedule || sudoQuestion) && trustedAdminAuthor) meta = sudoModeMeta(meta);
+  const delegatedOrigin = isDelegatedRunOrigin(origin);
+  if ((sudoThread || sudoSchedule || sudoQuestion) && trustedAdminAuthor && !delegatedOrigin) meta = sudoModeMeta(meta);
 
   // Engine: an explicit per-run API override is the most specific ask and beats everything
   // (matching the model/effort override precedence below); otherwise the per-thread override (a
@@ -872,6 +876,15 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   }
   const requestedEngine = engine;
 
+  // A request asked through an intermediary (send_to_my_conversation, a voice call) is never run in
+  // a sudo thread, whoever asked: refused, not moved to the container (./delegated-sudo.ts).
+  if (delegatedOrigin && (sudoThread || sudoQuestion || sudoScheduleId)) {
+    await logEvent("sudo_thread_delegated_rejected", { channel: channelId, slug: entry.slug, author: authorId, threadKey: sudoKey, origin });
+    return {
+      slug: entry.slug, cwd: "", model: "", engine, content: `⛔ ${DELEGATED_SUDO_REFUSAL}`,
+      accessRefused: true, sudoThread, sessionId: null, isNew: false, usage: {}, costUSD: 0, durationMs: 0,
+    };
+  }
   // A sudo thread is admin-only even if the channel itself admits this author. Return a normal
   // result instead of throwing: unattended delivery and non-Slack surfaces can present the same
   // explicit denial without starting diagnosis or provisioning any runtime state.

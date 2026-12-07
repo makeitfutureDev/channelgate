@@ -67,7 +67,10 @@ converting or relabelling it.
   direct message), `"webhook"` (`failure_webhook`, a public http(s) URL that receives a JSON
   `automation.failed` POST; if it cannot be reached the notice is posted in the conversation
   instead) or `"none"`; `failure_ping` — `"channel"`, `"owner"`, `"user"` (`failure_ping_user`) or
-  `"none"` (default). A failure webhook needs the owner or an admin. Durable run history always
+  `"none"` (default). A failure webhook needs the owner or an admin, and a URL the automation does
+  not already hold is saved only after an approval card that a member with write access clicks
+  (the gateway posts failures there from outside this conversation's network switch): tell the
+  person a card will ask; the whole call waits for that click. Durable run history always
   records the problem. `failure_notify:false` is the older spelling of `failure_delivery:"none"`.
 - `owner` (organization admins only, `create_schedule` and `update_schedule`) hands the automation
   to another approved person of this conversation. It then runs as THEM, with their accounts and

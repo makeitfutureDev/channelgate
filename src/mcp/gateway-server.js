@@ -22,6 +22,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { getChannelMeta, getUser, isAdmin, isApproved } from "../config/store.js";
 import { listForChannel } from "../config/schedules.js";
+import { buildNotifyPatch, failureWebhookCard, newFailureWebhook } from "../gateway/automation-notify.ts";
+import { assertPublicHttpUrl } from "../web/security.js";
 import { canManage, isApiPrincipal, isAgentPrincipal, isAuthorized } from "../gateway/modes.js";
 import { getEngine as getDefaultEngine } from "../config/settings.js";
 import { gatewayRoot } from "../config/paths.js";
@@ -44,7 +46,7 @@ import { getProposal } from "../gateway/skills/catalog.js";
 import { proposalDecider } from "../gateway/skills/authoring.js";
 import { register as registerAgentDirectory } from "./tools/agent-directory.js";
 import { register as registerAgentMail } from "./tools/agent-mail.js";
-import { register as registerMyConversations } from "./tools/my-conversations.ts";
+import { register as registerMyConversations, CONVERSATIONS_IPC } from "./tools/my-conversations.ts";
 import { register as registerQuestions } from "./tools/questions.js";
 import { register as registerSshAccess } from "./tools/ssh-access.js";
 import { register as registerEgressHosts } from "./tools/egress-hosts.js";
@@ -295,9 +297,12 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
         }
         return claims.approvalPosture !== undefined ? { ...rest, runPosture: claims.approvalPosture } : rest;
       };
+      // The conversation tools carry the run's SIGNED origin, whatever a body says: the daemon sends
+      // a request into the person's other conversations only from a turn their message started.
       return { ...transport, call: (kind, body, options) => transport.call(kind,
         kind === "background" ? { ...body, admissionThreadKey: claims.admissionThreadKey ?? threadKey, settingsThreadKey: claims.settingsThreadKey || threadKey }
-          : kind === "approval" ? approvalBody(body) : body, options) };
+          : kind === "approval" ? approvalBody(body)
+            : kind === CONVERSATIONS_IPC ? { ...body, origin: typeof claims.origin === "string" ? claims.origin : "" } : body, options) };
     })(),
     // Re-checked at every tool call. Defaults to "the claims we were built from are still valid",
     // which is only correct for a caller that has no token to re-verify (tests).
@@ -420,7 +425,7 @@ function channelDecided(id) {
   }
 }
 
-export function buildControlPlane({ loadMeta, createdBy, principalTrusted, channelId, slug, threadKey, apiPrincipal, agentPrincipal, daemon, codeSpaces: codeSpacesOverride }) {
+export function buildControlPlane({ loadMeta, createdBy, principalTrusted, channelId, slug, threadKey, apiPrincipal, agentPrincipal, daemon, requireAdmin, codeSpaces: codeSpacesOverride }) {
   const ownSsh = ({ user }) => principalTrusted === true && Boolean(createdBy) && sshRequestTarget(user, createdBy) === createdBy;
   // A person's own SSH access (gateway/ssh-self-grant.ts): automatic for an admin, the channel's
   // managers and a direct message's owner; anyone else's waits for a manager's click. Read fresh
@@ -431,11 +436,49 @@ export function buildControlPlane({ loadMeta, createdBy, principalTrusted, chann
     return { meta, roles, name: user?.name || createdBy, automatic: sshSelfGrantIsAutomatic(meta, createdBy, roles) };
   };
   const sudoEdit = (args = {}) => args.sudo === true || (args.sudo !== false && listForChannel(channelId).some((s) => s.id === args.id && s.sudo === true));
+  const scheduleOf = (id) => listForChannel(channelId).find((s) => s.id === id) || null;
+  // The failure webhook an update_schedule would newly save: compared with the automation's saved
+  // URL (a missing automation saves nothing, and the precheck says so before any card).
+  const webhookUpdate = (args = {}) => newFailureWebhook(scheduleOf(args.id), args.failure_webhook);
+  // Only a call that would post a webhook card is refused here, in the handler's own words, so a
+  // card is never posted for a URL or a requester the saved call would refuse.
+  const webhookProblem = async (current, args = {}, update = false) => {
+    const url = newFailureWebhook(current, args.failure_webhook);
+    if (!url) return "";
+    if (update) {
+      if (!current) return "there is no automation with that id in this conversation.";
+      if (!createdBy || (current.createdBy !== createdBy && !(await requireAdmin?.()))) return "only the automation's owner or a gateway admin can send its failures to a webhook.";
+    }
+    const checked = await buildNotifyPatch(current || { kind: args.kind || "task", channelId }, { failureWebhook: url },
+      { checkUrl: (value) => assertPublicHttpUrl(value), validThread: () => true });
+    return checked.error ? `${checked.error.replace(/\.$/, "")}.` : "";
+  };
   return new Map([
-    ["create_schedule", { authz: ({ sudo }) => sudo === true ? "admin" : "any", details: ({ sudo, description, prompt }) => sudo === true
-      ? `Create a SUDO schedule that runs directly on the gateway HOST with permission bypass: ${summarize(description || prompt)}.\nTask instructions:\n${String(prompt || "")}` : null }],
-    ["update_schedule", { authz: (args) => sudoEdit(args) || args.sudo !== undefined ? "admin" : "any", tier: "admin", details: (args) => sudoEdit(args)
-      ? `Update SUDO schedule ${summarize(args.id)}; future runs execute directly on the gateway HOST with permission bypass.\nTask instructions:\n${String(args.prompt ?? args.expected_prompt ?? "Read the complete task before approving.")}` : null }],
+    // An ordinary task is automatic; creating a sudo task, enabling sudo, or editing a task that
+    // stays sudo is an organization admin's card. A failure webhook the call would newly save
+    // (automation-notify.ts newFailureWebhook) is a card too, at the tier of a new public
+    // destination for this channel (allow_channel_ssh_host: an authorized member with write access
+    // clicks): the daemon POSTs it from outside the channel's egress proxy and network switch.
+    ["create_schedule", { authz: ({ sudo }) => sudo === true ? "admin" : "any",
+      tier: (args) => args.sudo === true ? "admin" : newFailureWebhook(null, args.failure_webhook) ? "worker" : "",
+      precheck: (args) => webhookProblem(null, args),
+      details: ({ sudo, description, prompt, failure_webhook }) => {
+        const url = newFailureWebhook(null, failure_webhook);
+        // The destination comes first: a long task text must never push it out of the card.
+        const parts = [url ? failureWebhookCard(url, description || prompt) : "",
+          sudo === true ? `Create a SUDO schedule that runs directly on the gateway HOST with permission bypass: ${summarize(description || prompt)}.\nTask instructions:\n${String(prompt || "")}` : ""].filter(Boolean);
+        return parts.length ? parts.join("\n") : null;
+      } }],
+    ["update_schedule", { authz: (args) => sudoEdit(args) || args.sudo !== undefined ? "admin" : "any",
+      tier: (args) => !sudoEdit(args) && webhookUpdate(args) ? "worker" : "admin",
+      precheck: (args) => webhookUpdate(args) ? webhookProblem(scheduleOf(args.id), args, true) : "",
+      details: (args) => {
+        const url = webhookUpdate(args);
+        const current = scheduleOf(args.id);
+        const parts = [url ? failureWebhookCard(url, args.description ?? (current?.description || current?.prompt)) : "",
+          sudoEdit(args) ? `Update SUDO schedule ${summarize(args.id)}; future runs execute directly on the gateway HOST with permission bypass.\nTask instructions:\n${String(args.prompt ?? args.expected_prompt ?? "Read the complete task before approving.")}` : ""].filter(Boolean);
+        return parts.length ? parts.join("\n") : null;
+      } }],
     // ── Channel settings: automatic for an admin (or the channel's managers), announced in the thread.
     // Admin mode is the one exception: it turns the engine's own permission prompts off for admin
     // authors in this channel, which is the posture every other card relies on — so it keeps its card.

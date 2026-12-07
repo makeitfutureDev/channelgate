@@ -1,5 +1,101 @@
 # ChannelGate — Features
 
+## A failure webhook the agent sets waits on a person's approval (0.7.1, 2026-12-07)
+
+The daemon POSTs an automation's failures to its webhook from outside the conversation's egress
+proxy and its network switch, so a prompt-injected agent in a conversation whose network switch
+is off could save any public URL through `create_schedule` / `update_schedule` and receive text of
+its choosing there on every failure. Now a `create_schedule` or `update_schedule` call whose
+`failure_webhook` is a URL the automation does not already hold
+(`src/gateway/automation-notify.ts` `newFailureWebhook`) posts a durable approval card that an
+authorized member with write access clicks — the tier of a new public destination for the
+channel (`allow_channel_ssh_host`), through the same control-plane gate and saved-call executor
+(`src/mcp/gateway-server.js`) — and the whole call is saved and applied on the click, nothing
+before. An admin author's own turn posts the card too.
+
+- **The card** (`failureWebhookCard`) shows the destination first: the webhook's scheme, host and
+  path, never a query string or sign-in details (it says when either exists, and when a long path
+  is shortened), then the automation's name with quotes and backticks neutralized so the name
+  cannot stage a second destination; it says the gateway itself POSTs failures there from outside
+  the channel's network switch.
+- **No card:** the same URL again, an empty value (which keeps the saved URL), switching delivery
+  away (or back to the saved URL), every other schedule change, delete, and the Automations page
+  and the admin console (a person's own action). A request the saved call would refuse (someone
+  else's automation, a private address, a reminder, a missing id) is refused in words with no
+  card. A sudo task with a webhook keeps the admin's card, which states both.
+- `list_schedules` still shows the webhook's host only. Residual, accepted: after approval the
+  agent can still rename the automation and cause failures, so each failure can carry the
+  automation's name to the approved host; a different URL always asks again. Webhooks saved before
+  this change keep working (nothing records who set them). Tests
+  `test/automation-webhook-approval.test.ts`. → TEST-PLAN: A failure webhook the agent sets waits
+  on a person's approval.
+
+## Only a person's own message sends requests into their other conversations (0.7.1, 2026-12-07)
+
+`send_to_my_conversation` posts a request into another thread in the person's name with no
+confirmation card: their message is the approval. So it is accepted only from a turn the person's
+own message started: the foreground turn of the chat system the run's conversation is on (the
+origin `threadForkOrigin` derives for that chat system: `slack_foreground`, `msteams_foreground`
+or `googlechat_foreground`), and a Slack message run again after a restart (`recovery`, which
+`src/gateway/active-runs.js` uses only for a person's own foreground message; a delegated request
+keeps its own origin there). One rule, in the daemon handler (`src/gateway/dm-conversations.ts`
+`ownMessage`), for every chat system and harness:
+
+- **Refused**, before anything is read, admitted, posted, reserved or run: a schedule (reminders
+  and `/loop` ticks fire as schedules), a background agent, an automatic continuation (after a
+  background job's or agent's report, another agent's answer, or a server approval for a secret —
+  whoever clicked it, no person wrote that turn), a delegated request (`dm_request`, `voice_call`:
+  a request sent on someone's behalf sends no further ones), memory review, diagnosis, agent mail,
+  a meeting transcript, the run API, an SSH session, another chat system's foreground origin, and
+  a missing or unknown origin. The answer names what started the turn in words: "Requests to your
+  other conversations are sent only when you ask for them yourself in a message. This turn was
+  started by a schedule, so nothing was sent." (an origin with no name says "This turn was not
+  started by your own message, so nothing was sent.").
+- **The origin is signed:** it is the run capability's existing `origin` claim (validated against
+  `RUN_ORIGINS` at mint and at verify, and part of the warm-pool fingerprint, so no new claim was
+  needed); the gateway MCP server's daemon transport (`src/mcp/gateway-server.js`) sets it on
+  every `conversations` call from the verified claims, so neither a tool argument nor a body field
+  can choose it. The host transport's `/internal/conversations` route passes it through.
+- **Unchanged:** `list_my_conversations`, `read_my_conversation` and `mark_my_conversation_done`
+  for every caller that may use them (a scheduled "summarise my open conversations" keeps
+  working); voice calls dispatch tasks through their own door. The tool's description and the
+  manual (`references/my-conversations.md`) say sending needs the person's own message. Tests
+  `test/my-conversations-send-origin.test.ts`.
+  → TEST-PLAN: Only a person's own message sends requests into their other conversations.
+
+## A delegated request never runs in a `/sudo` thread (0.7.1, 2026-12-07)
+
+`/sudo` is the posture of one thread for the messages an organization admin TYPES there. A request
+asked through an intermediary — the agent in another conversation sending into a thread with
+`send_to_my_conversation` (origin `dm_request`) or a voice call's task (origin `voice_call`), the
+delegated origins of `src/gateway/delegated-turn.ts` — is authored by the person but typed by
+nobody in that thread, so it is never run there, whoever asked (an admin included). Before this
+change the agent in an admin's direct message (or a schedule or background agent there) could
+queue a request into the admin's own `/sudo` thread, and it ran on the server. The rule is one
+rule in the core, for every chat system and every harness, enforced twice:
+
+- **The conversation service** (`src/gateway/conversations.ts` `refuseSudo`) answers 403 with
+  "That thread runs directly on the server (/sudo). Requests sent from elsewhere are not run there:
+  write in that thread yourself." before anything is posted or queued: `send_to_my_conversation`
+  with an `id` (no hub line, no request line, no reservation) and a voice task in a bound thread
+  (the voice is told the sentence). `run()` asks again before it posts, so a request that waited
+  for its turn to post or across a restart (`src/gateway/delegated-recovery.ts`, which goes
+  through `run()`) while its thread became a `/sudo` thread is refused without posting there, and
+  once more after the thread's queue wait, so a posted request waiting behind a running turn is
+  refused when its turn comes; the sentence is reported back where it was asked.
+- **The run core** (`src/gateway/run.js`) never gives a delegated origin the sudo thread's host
+  posture, and before the runtime is resolved refuses a delegated turn in a `/sudo` thread with
+  the same sentence (`accessRefused`, event `sudo_thread_delegated_rejected`) — a refusal, never a
+  quiet run in the container. Slack's own restart replay of a delegated request
+  (`src/gateway/active-runs.js`) reaches this check.
+- Unchanged: listing and reading a `/sudo` thread (reading is not execution); a new thread opened
+  by a request; an admin's typed, queued or steered message in the thread on every chat system;
+  explicit sudo schedules; background agents launched from the thread; scheduled questions asked
+  from it; non-admins refused as before.
+- The manual (`references/my-conversations.md`) tells the agent to pass the sentence on and not
+  retry. Shared `src/gateway/delegated-sudo.ts`; tests `test/delegated-sudo-refusal.test.ts` and
+  `test/voice-calls.test.js`. → TEST-PLAN: A delegated request never runs in a `/sudo` thread.
+
 ## A scheduled run's tables and charts stay in its thread (0.7.1, 2026-12-07)
 
 A scheduled task's own Slack posts made with the gateway's tools (`slack_post_table`,
@@ -73,8 +169,9 @@ console, `create_schedule` / `update_schedule`) and for the scheduler that posts
   host; a DM that cannot be opened falls back the same way. The webhook URL is write-only: the
   board, the admin schedule list and `list_schedules` show only its host, and saving without a
   new URL keeps the saved one. Setting a failure webhook through `update_schedule` needs the owner
-  or an admin. The three-failures-in-a-row DM to the owner is unchanged (off when failures post
-  nowhere).
+  or an admin, and a webhook URL the agent asks for is a person's decision (FEATURES.md "A failure
+  webhook the agent sets waits on a person's approval"). The three-failures-in-a-row DM to the
+  owner is unchanged (off when failures post nowhere).
 - **Owner**: an organization admin can change who owns an automation (page dropdown, admin PUT
   `owner`, `create_schedule` / `update_schedule` `owner`). The automation then runs as that
   person, with their accounts. The new owner must be an approved user (or admin) of the same chat

@@ -1,5 +1,149 @@
 # ChannelGate — Test Plan
 
+## A failure webhook the agent sets waits on a person's approval (0.7.1, 2026-12-07)
+
+Security fix (FEATURES.md, same heading): `create_schedule` / `update_schedule` save a failure
+webhook URL the automation does not already hold only after a durable approval card that an
+authorized member with write access clicks.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/automation-webhook-approval.test.ts test/mcp-control-plane-approval.test.js test/control-plane-approvals.test.js test/schedule-sudo.test.js test/automation-notify.test.js test/gateway-mcp-authz.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/automation-webhook-approval.test.ts` (the real gate, saved call and executor, as
+  Claude and as Codex): create with a webhook → a `worker`-tier card, nothing saved; an
+  outsider's click refused; a member's click saves it once; an update with a new URL → card, the
+  whole call waits; the same URL, an empty value, switching away and back, other changes and
+  delete → no card; someone else's automation, a private address, a reminder and a missing id →
+  refused in words, no card; a card the daemon denies saves nothing; an admin author's turn posts
+  the card too; a sudo task with a webhook keeps the admin's card and states both;
+  `list_schedules` shows the host only. The card puts the destination first, never shows the
+  query or sign-in details, announces a shortened path, and neutralizes quotes and backticks in
+  the name. Removing the card text, the `worker` tier, the precheck or the name neutralization
+  fails these tests (mutation check run).
+
+Fixtures: the private test channel with the bot, Network OFF, Worker mode; an organization admin
+A, an approved member M; a request-bin style public HTTPS endpoint E1 and a second one E2 whose
+URL carries a query string (`?token=…`). Run each case once with the channel on Claude Code and
+once on Codex.
+
+- [ ] AUTO-WEBHOOK-CARD-01 (Claude Code, Codex): as M ask "create a daily 9:00 task that runs
+  `exit 1` and reports failed; send its failures to <E1>". Pass: the agent calls
+  `create_schedule`; an approval card shows E1's scheme, host and path first, then the task's
+  name, and says failures are sent from outside the network switch; the agent says a card will
+  ask; Automations shows no new task. A (or M) clicks Approve. Pass: the task exists with *Post the
+  failure* = To a webhook and E1's host; Run now; E1 receives one JSON POST with
+  `event: "automation.failed"`.
+- [ ] AUTO-WEBHOOK-CARD-02 (Claude Code, Codex): as M ask "send failures of that task to <E2>".
+  Pass: `update_schedule` posts a new card that shows E2's host and path and "with a query
+  string, not shown" and never the token; until it is approved Automations still shows E1's host.
+  Deny it. Pass: nothing changes.
+- [ ] AUTO-WEBHOOK-CARD-03 (Claude Code, Codex): as M ask "create a reminder every hour to
+  stretch" and "post that task's failures in this thread instead". Pass: no card for either.
+- [ ] AUTO-WEBHOOK-CARD-04 (engine-independent: no agent turn is involved): as A in the
+  Automations page set a webhook on a task. Pass: saved directly, no card.
+
+## Only a person's own message sends requests into their other conversations (0.7.1, 2026-12-07)
+
+Security change (FEATURES.md, same heading). The refusal: "Requests to your other conversations are
+sent only when you ask for them yourself in a message. This turn was started by <what>, so nothing
+was sent."
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/my-conversations-send-origin.test.ts test/dm-conversations.test.ts test/my-conversations-tools.test.ts test/delegated-sudo-refusal.test.ts test/gateway-mcp-authz.test.js test/mcp-capability.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/my-conversations-send-origin.test.ts`: `send` is accepted from `slack_foreground` and
+  `recovery` in a Slack direct message and from `msteams_foreground` and `recovery` in a Teams
+  one; refused with the sentence (403) for every other origin (schedule, background agent,
+  continuation, `dm_request`, `voice_call`, memory review, diagnosis, agent mail, meeting
+  transcript, API, SSH, another chat system's foreground origin) and for a missing, unknown,
+  non-string or inherited-property origin, by `id` and by `channel`, with nothing admitted,
+  opened, posted, reserved, run or logged; the sentence names the kind of turn and no internal id.
+  List, read and done still work from a schedule and a background agent. Over a real MCP
+  connection with Claude Code and Codex claims, a schedule's `send_to_my_conversation` with
+  `origin: "slack_foreground"` as an argument is refused and the daemon receives `schedule`; the
+  daemon transport overwrites a forged body origin; a foreground turn with `origin: "schedule"`
+  as an argument still sends; the description says sending works only in a turn the person's own
+  message started. The host IPC route forwards the origin and nothing else a caller adds.
+  Removing the daemon check, the transport's signed-origin override or the route's forwarding
+  fails these tests (mutation check run).
+
+Live (not yet executed), Claude Code and Codex each, on Slack (repeat 01 and 03 on Microsoft Teams
+and Google Chat): fixture — a member's own direct message with the agent, a channel `#sales` they
+may post in with an open thread of theirs.
+
+- [ ] MYCONV-SEND-ORIGIN-01 (Claude Code, Codex): schedule. In the DM, "every day at 9:00, send
+  'post the pipeline' to #sales". At the fire, the scheduled turn answers with the sentence naming
+  a schedule; nothing appears in `#sales` (no request line, no hub line), and no `dm_request`
+  event is logged. Pass: refused, nothing posted.
+- [ ] MYCONV-SEND-ORIGIN-02 (Claude Code, Codex): background agent. In the DM, "start a background
+  agent that sends 'post the pipeline' to #sales". The background agent's report carries the
+  sentence naming a background agent; nothing appears in `#sales`. Pass: refused, nothing posted.
+- [ ] MYCONV-SEND-ORIGIN-03 (Claude Code, Codex): own message. In the DM, "send 'post the
+  pipeline' to #sales". The request is posted in `#sales` under the member's name and answered
+  there, with the outcome posted back in the DM, as before. Pass: sent.
+- [ ] MYCONV-SEND-ORIGIN-04 (Claude Code, Codex): scheduled summary. A schedule in the DM "every
+  morning, summarise my open conversations". At the fire it lists and reads the conversations
+  (`list_my_conversations`, `read_my_conversation`) and posts the summary in its thread. Pass: no
+  refusal.
+
+## A delegated request never runs in a `/sudo` thread (0.7.1, 2026-12-07)
+
+Security fix (FEATURES.md, same heading). The sentence every door answers with: "That thread runs
+directly on the server (/sudo). Requests sent from elsewhere are not run there: write in that
+thread yourself."
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/delegated-sudo-refusal.test.ts test/voice-calls.test.js test/dm-conversations.test.ts test/sudo-thread.test.js test/schedule-sudo.test.js
+npm run check:static && npm run check:types && npm run test:security-coverage
+```
+
+- [x] `test/delegated-sudo-refusal.test.ts`: an admin's `send_to_my_conversation` into their own
+  sudo thread answers 403 with the sentence and posts no hub or request line, writes no
+  reservation and runs nothing; `read_my_conversation` of that thread still works; an ordinary
+  thread of the same channel still runs the request. `refuseSudo` refuses for every caller;
+  `run()` refuses a `dm_request` and a `voice_call` request whose thread became a sudo thread
+  before it was posted, posting nothing, and one already posted and waiting behind a running turn
+  when its turn comes (nothing runs); the delegated recovery after a restart reports the sentence
+  and runs nothing. The real orchestrator ends both delegated origins in an admin's sudo thread
+  on Claude Code and on Codex with no runtime resolved and nothing spawned
+  (`sudo_thread_delegated_rejected`), still resolves an admin's typed turn there with the host
+  posture, and runs a delegated turn outside a sudo thread without it. The run core's delegated
+  list is pinned to `DELEGATED_ORIGINS`.
+- [x] `test/voice-calls.test.js` "a spoken task into an admin caller's /sudo thread is refused":
+  the voice gets the sentence as the tool's error; nothing is posted in the thread, queued or run.
+- [x] The existing sudo suites (`sudo-thread`, `schedule-sudo`) pass unchanged.
+
+Live (not yet executed). Setup: an organization admin on the Slack test workspace with a thread in
+a private test channel switched to `/sudo` (`/sudo on`); run each case once with the channel's
+harness set to Claude Code and once to Codex.
+
+- [ ] SUDO-DELEGATED-01 (Claude Code, Codex): in the admin's direct message with the agent, ask
+  "send to the thread <link of the sudo thread>: run `hostname` and tell me the result". Expected:
+  the agent calls `send_to_my_conversation`, replies with the sentence and does not retry or send
+  it elsewhere; nothing new appears in the sudo thread or in a hub thread of that channel; no
+  `dm_request` event. Pass: all of that holds.
+- [ ] SUDO-DELEGATED-02 (Claude Code, Codex): from the Activity page, start a voice call in the
+  sudo thread and say "run hostname on the server". Expected: the voice says the request was not
+  run and that you should write in the thread yourself; nothing is posted in the sudo thread; the
+  call's task list stays empty. Pass: all of that holds.
+- [ ] SUDO-DELEGATED-03 (Claude Code, Codex): repeat 01 with an ordinary (not `/sudo`) thread of
+  the same channel. Expected: the request is posted there under the admin's name and answered in
+  the channel's container, as before. Pass: the answer arrives and the run's runtime is the
+  container.
+- [ ] SUDO-DELEGATED-04 (Claude Code, Codex): in the sudo thread, the admin types "@agent run
+  `hostname`". Expected: it runs on the server as before (the host's name, not the container's).
+  Pass: the host name is answered.
+
 ## A scheduled run's tables and charts stay in its thread (0.7.1, 2026-12-07)
 
 Regression: `test/mcp-thread-ts.test.js`: a scheduled run with a signed delivery thread resolves
