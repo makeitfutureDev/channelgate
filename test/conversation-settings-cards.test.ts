@@ -81,6 +81,37 @@ test("Google Chat: every page of the posted card and of the dialog, a confirmati
   cards["googlechat-confirm"] = stable(await handleGoogleChatSettings("settings.thread.reset", {}, state, STATE_ID, { connector, authorize: c.authorize }));
 });
 
+// A third harness: once an Antigravity license exists (and is enabled), the runtime rows of both
+// cards list it beside Claude Code and Codex. The license is registered the way license-adapters.js
+// registers an added record, last in this file so the cards above stay as recorded.
+test("Teams and Google Chat: the runtime rows with a third harness", async () => {
+  const registry = await load("../src/engines/registry.js");
+  const { saveSettings, getSettings } = await load("../src/config/settings.js");
+  const license = "agy-api-0ca4d5e7";
+  const agy = registry.adapterFor("agy");
+  const before = registry.ENGINE_IDS.filter((id: string) => !registry.engineRegistry.isBuiltin(id)).map((id: string) => registry.adapterFor(id));
+  const enabled = getSettings().engineEnabled;
+  saveSettings({ engineEnabled: { ...(enabled || {}), claude: true, codex: true, [license]: true } });
+  registry.engineRegistry.setDynamic([...before, { ...agy, id: license, label: "Cards Gemini key",
+    license: Object.freeze({ kind: "agy-api", kindLabel: "Gemini API key or model gateway", type: "api", typeLabel: "API", channelId: "" }) }]);
+  try {
+    const teams = await conversation("msteams", 3);
+    const teamsConnector = { botId: "28:bot", api: { listMembers: async () => teams.members } };
+    const state = await teams.state();
+    state.tab = "general";
+    const ctx = createTeamsSettingsContext(state, { connector: teamsConnector, authorize: teams.authorize });
+    await ctx.authorize();
+    cards["teams-general-three-harnesses"] = stable(await buildTeamsSettings(ctx, STATE_ID));
+    const chat = await conversation("googlechat", 4);
+    const chatConnector = { botUserId: "users/bot", api: { listMembers: async () => chat.members } };
+    cards["googlechat-agent-three-harnesses"] = stable(await buildGoogleChatSettings(await chat.state({ tab: "agent" }), STATE_ID, { connector: chatConnector, authorize: chat.authorize }));
+    for (const name of ["teams-general-three-harnesses", "googlechat-agent-three-harnesses"]) assert.match(JSON.stringify(cards[name]), /"Antigravity"/, name);
+  } finally {
+    registry.engineRegistry.setDynamic(before);
+    saveSettings({ engineEnabled: enabled });
+  }
+});
+
 test("the recorded cards are the cards drawn", () => {
   if (UPDATE || !existsSync(GOLDEN)) {
     assert.ok(UPDATE, "no recorded cards: run with UPDATE_SETTINGS_CARDS=1 to record them");

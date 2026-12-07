@@ -55,7 +55,7 @@ import { PERSONAL_COMPOSIO_LABEL, PERSONAL_COMPOSIO_TOKEN, PERSONAL_REPLY_MENTIO
 import { POLICY_APPROVED_HARNESSES } from "../../gateway/settings/policy.ts";
 import { POSTURE_AUTO, POSTURE_MODE, POSTURE_NETWORK, POSTURE_SKILL_SWAP, parseSwitch } from "../../gateway/settings/posture.ts";
 import { SETTINGS } from "../../gateway/settings/registry.ts";
-import { RUNTIME_HARNESS } from "../../gateway/settings/runtime.ts";
+import { RUNTIME_HARNESS, harnessListText, offeredHarnesses } from "../../gateway/settings/runtime.ts";
 import * as settings from "../../gateway/settings/service.ts";
 import type { AuthorityRule, DoorContext, SettingActor, SettingOutcome, SettingRefusal, SettingScope, SettingTarget, SettingValue, SettingView } from "../../gateway/settings/types.ts";
 import { VPN_ENABLED, type VpnStatus } from "../../gateway/settings/vpn.ts";
@@ -425,7 +425,7 @@ export function register(server: McpServer, ctx: SettingsToolContext, service: S
   };
 
   server.registerTool("list_settings", audience("everyone", {
-    description: "Show what THIS thread runs on: harness (the coding agent: Claude Code or Codex), license (only when the harness has several here), model and effort; "
+    description: `Show what THIS thread runs on: harness (the coding agent: ${harnessListText(offeredHarnesses())}), license (only when the harness has several here), model and effort; `
       + "then the settings of THIS conversation: its mode (read, worker, admin), Auto, network switch, skill model swap and approved harnesses (for an organization admin with every entry that can be approved), "
       + "its work folder (`workspace.workDir`), the additional host folders mounted beside it with read-write or read-only (`workspace.extraFolders`), the Google Drive folder synced with it and the last sync pass (`workspace.driveFolder`), "
       + "where a VPN service is prepared for it its VPN with its status and missing secret names, never secrets or profiles (`vpn.enabled`), and its agent directory profile (`directory.description`, `directory.examples`, `directory.hidden`); "
@@ -478,7 +478,7 @@ export function register(server: McpServer, ctx: SettingsToolContext, service: S
   });
 
   server.registerTool("change_setting", audience("everyone", {
-    description: "Change ONE setting when the person asked for it in their message. For THIS thread: `runtime.harness` (claude, codex), `runtime.license` "
+    description: `Change ONE setting when the person asked for it in their message. For THIS thread: \`runtime.harness\` (${offeredHarnesses().join(", ")}), \`runtime.license\` `
       + "(a license name or id from `list_settings`, several separated by commas, or `any`), `runtime.model` (a model name of the harness) or `runtime.effort` (a level). "
       + "The value `default` removes this thread's own choice. To move to another harness AND a model of it, change the harness first, then the model. "
       + "The change applies from the NEXT message in this thread (the running turn finishes on what it started with), and a harness set here is a pin: "

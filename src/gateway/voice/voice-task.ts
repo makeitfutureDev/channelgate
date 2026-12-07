@@ -19,7 +19,7 @@ export interface SpokenLine { who: "caller" | "agent" | string; text: string }
 // a thread or a conversation runs on therefore reaches the channel agent as a task, and the
 // agent's own `change_setting` tool makes the change (one thread's; for a conversation's default
 // the agent names the other ways). On that path the spoken confirmation is INSTRUCTION
-// ONLY, in two texts that name each other: the voice's briefing (CHATGPT_SETTINGS_CONFIRM_RULE in
+// ONLY, in two texts that name each other: the voice's briefing (chatgptSettingsConfirmRule in
 // ./calls.js: say the change back, send it only after a yes, end the request with the phrase
 // below) and the line this file adds to the task's voice note (change only on that phrase or on
 // a yes the spoken exchange shows; otherwise ask). The gateway checks neither of them here.

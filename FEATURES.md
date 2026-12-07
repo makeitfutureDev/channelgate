@@ -1,5 +1,35 @@
 # ChannelGate — Features
 
+## Chat and agent texts name the harnesses this gateway offers (0.7.3, 2026-12-07)
+
+The sentences that list harnesses read them from the manifest instead of naming Claude Code and
+Codex by hand: the harnesses this gateway offers (`offeredHarnessIds()`: a license-only harness
+such as Antigravity only once an administrator added a license of it and switched it on — the same
+usable-license test the Harness setting's choices apply), by their declared labels,
+and a capability sentence from the harness adapter's own `supports` fact. The helpers are
+`harnessListText`, `harnessesSupporting` and `offeredHarnesses` in
+`src/gateway/settings/runtime.ts`.
+
+- The Harness setting's description (`runtime.harness`), the `list_settings` and
+  `change_setting` tool descriptions and the GPT-Live voice's settings rule
+  (`chatgptSettingsConfirmRule`) say "Claude Code or Codex" (`claude, codex`) on a gateway with no
+  usable Antigravity license, and "Claude Code, Codex or Antigravity" (`claude, codex, agy`) once
+  one is switched on; a registered license that is switched off names Antigravity nowhere.
+- Slack's `/help` line for `/compact` lists the harnesses whose adapter declares
+  `supports.compact` and tells the others to use `/clear`: "(Claude Code; Codex → use `/clear`)",
+  and "(Claude Code; Codex or Antigravity → use `/clear`)" with an Antigravity license. The
+  `/context` answer on Microsoft Teams and Google Chat names the same compacting harnesses.
+- The Slack `/model` wizard offers the third harness as a button beside the other two, and every
+  step stays inside Block Kit's limits. A "Current:" line naming a long license pool is cut at
+  500 characters with an ellipsis (on the harness step, the license step and the done card), so
+  Slack no longer refuses the step.
+
+Not covered yet, worded by hand: the `/loop` texts ("On Claude Code … Codex cannot pace a loop"),
+which no adapter fact describes, and the Gemini voice's settings tools, the Teams and Google Chat
+help cards and Slack's own loop reply. The same on Slack, Microsoft Teams and Google Chat; with
+no Antigravity license every text reads as before. → TEST-PLAN: Chat and agent texts name the
+harnesses this gateway offers.
+
 ## Usage figures are split by every harness, Antigravity included (0.7.3, 2026-12-07)
 
 The usage ledger's harness buckets, the assumed-model fill-in and skill usage are built from the
@@ -3235,7 +3265,7 @@ commands start no harness):
   to confirm, which the voice reads to the caller.
 - **By instruction, not enforced by the gateway.** GPT-Live has no tools, so there is no call
   the gateway could hold until it hears the yes: the rule lives in the voice's briefing
-  (`CHATGPT_SETTINGS_CONFIRM_RULE` in `src/gateway/voice/calls.js`) and in the agent's
+  (`chatgptSettingsConfirmRule` in `src/gateway/voice/calls.js`) and in the agent's
   instructions, and a voice or an agent that ignores it is not stopped. The change itself is
   the agent's `change_setting` call with its own checks (a person's own watched turn, that one
   thread, audited with door `tool`). The Gemini voice keeps the gateway-side confirmation of

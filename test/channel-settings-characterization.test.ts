@@ -213,6 +213,25 @@ test("every Slack Settings page draws the recorded Block Kit view for a seeded c
     if (tab !== "access") await draw(`dm/owner/${tab}`, dm, "D0VIEWS", "U_VIEWS_OWNER", false, tab);
   }
   await draw("channel/member/agent/thread", channel, "C0VIEWS", "U_VIEWS_MEMBER", false, "agent", "1767312000.000100");
+  // A third harness: once an Antigravity license exists (and is enabled) the runtime rows list it
+  // beside Claude Code and Codex. Registered the way license-adapters.js registers an added record.
+  {
+    const registry = await load("../src/engines/registry.js");
+    const { saveSettings, getSettings } = await load("../src/config/settings.js");
+    const license = "agy-api-05e771a9";
+    const before = registry.ENGINE_IDS.filter((id: string) => !registry.engineRegistry.isBuiltin(id)).map((id: string) => registry.adapterFor(id));
+    const enabled = getSettings().engineEnabled;
+    saveSettings({ engineEnabled: { ...(enabled || {}), claude: true, codex: true, [license]: true } });
+    registry.engineRegistry.setDynamic([...before, { ...registry.adapterFor("agy"), id: license, label: "Views Gemini key",
+      license: Object.freeze({ kind: "agy-api", kindLabel: "Gemini API key or model gateway", type: "api", typeLabel: "API", channelId: "" }) }]);
+    try {
+      await draw("channel/member/agent/three-harnesses", channel, "C0VIEWS", "U_VIEWS_MEMBER", false, "agent", "1767312000.000100");
+      assert.match(JSON.stringify(pages["channel/member/agent/three-harnesses"]), /"Antigravity"/);
+    } finally {
+      registry.engineRegistry.setDynamic(before);
+      saveSettings({ engineEnabled: enabled });
+    }
+  }
 
   if (process.env.UPDATE_SLACK_SETTINGS_VIEWS === "1") writeFileSync(SETTINGS_VIEWS, `${JSON.stringify(pages, null, 1)}\n`);
   const expected = JSON.parse(readFileSync(SETTINGS_VIEWS, "utf8"));

@@ -5,6 +5,7 @@ import { harnessLabel } from "../engines/license-state.js";
 import { harnessOf } from "../engines/registry.js";
 import type { CommandHelp, CommandReply, SessionKeeps } from "../gateway/commands.ts";
 import { loopStopNotice } from "../gateway/loops.js";
+import { harnessListText, harnessesSupporting } from "../gateway/settings/runtime.ts";
 import { sessionFollowedText } from "../gateway/settings/wording.ts";
 import type { LoopRow } from "../gateway/session-work-commands.ts";
 import { nextCronRun } from "../util/cron.js";
@@ -101,6 +102,12 @@ export function licenseScopeWordText(license: { id: string; label: string }, ses
     + `Name that license by its id: /license ${license.id} for ${session}, /license channel ${license.id} for the conversation’s default.`;
 }
 
+// What shrinks a full context: /compact on the harnesses whose adapters declare it, /clear anywhere.
+function compactHint(): string {
+  const compacts = harnessesSupporting("compact");
+  return compacts.length ? `Use /compact on ${harnessListText(compacts)} to shrink it, or /clear to start fresh.` : "Use /clear to start fresh.";
+}
+
 const NO_LOOP = "No loop is running in this session. On Claude Code, ask for one in plain words (`keep checking the deploy every 5 minutes until it finishes`) or with `/loop 5m <task>`; each loop has a finite tick budget. Codex cannot pace a loop, so ask it for a schedule instead.";
 const whose = (mine: boolean): string => mine ? "yours" : "including another person’s";
 const requests = (count: number): string => `${count} request${count === 1 ? "" : "s"}`;
@@ -111,7 +118,7 @@ export function sessionCommandReplyText(reply: CommandReply): string | null {
       const c = reply.figure;
       if (!c) return "No context figure for this session yet. Send a request first; the figure is kept until the gateway restarts.";
       const share = c.window ? `${c.percent}% of ${c.window.toLocaleString("en-US")}` : "window not reported by the harness";
-      return `🧠 Context: ~${c.input.toLocaleString("en-US")} tokens (${share})${c.model ? ` · model ${c.model}` : ""}. Use /compact on Claude Code to shrink it, or /clear to start fresh.`;
+      return `🧠 Context: ~${c.input.toLocaleString("en-US")} tokens (${share})${c.model ? ` · model ${c.model}` : ""}. ${compactHint()}`;
     }
     case "status":
       return `Harness: ${reply.selection}; model: ${reply.model || "engine default"}; effort: ${reply.effort || "engine default"}. ${reply.jobs ? `${reply.jobs} active/queued request(s).` : "Idle."}${reply.connections ? `\n${reply.connections}` : ""}`;

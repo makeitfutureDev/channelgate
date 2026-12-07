@@ -174,6 +174,11 @@ export const modelWizardText = (meta = {}) => `Change the model: pick scope, the
 
 export const RETIRED_COMMAND_TEXT = (cmd) => `\`${cmd}\` was removed — \`/model\` now does it all: scope (channel or just this thread) → harness (${ENGINE_LABELS()}) → model → effort.`;
 
+// A selection in words names every license it moves to, and an admin types their names: a long
+// pool would push a step's section past Slack's 3,000 characters and the message would be refused.
+const MAX_SELECTION_TEXT = 500;
+const selectionText = (input) => clipLabel(selectionLabel(input), MAX_SELECTION_TEXT);
+
 function wizardButton(actionId, label, value) {
   return { type: "button", action_id: actionId, text: { type: "plain_text", text: clipLabel(label), emoji: false }, value };
 }
@@ -219,8 +224,8 @@ export function modelWizardScopeBlocks({ threadTs, meta }) {
 export function modelWizardEngineBlocks({ scope, threadTs, meta, threadEngine = "", threadPool = "", harnesses = null }) {
   const button = (actionId, label) => wizardButton(actionId, label, encodeWizardState({ scope, threadTs }));
   const current = scope === "thread"
-    ? (threadEngine ? selectionLabel({ engine: threadEngine, pool: threadPool, meta }) : "channel default")
-    : (meta.engine ? selectionLabel({ engine: meta.engine, pool: meta.licensePool, meta }) : "gateway default");
+    ? (threadEngine ? selectionText({ engine: threadEngine, pool: threadPool, meta }) : "channel default")
+    : (meta.engine ? selectionText({ engine: meta.engine, pool: meta.licensePool, meta }) : "gateway default");
   // A channel-scope "Use defaults" clears the channel's harness, handing it to what it inherits.
   // While a harness is stored and Approved harnesses leave the inherited one out, that clear is
   // refused (store.js), so it is not offered — as the Settings channel-default row does not.
@@ -255,7 +260,7 @@ export function modelWizardLicenseBlocks({ scope, threadTs, meta, engine, pool =
   const others = specific ? license.others.map((o) => ({ text: { type: "plain_text", text: clipLabel(o.label), emoji: false }, value: o.value })) : [];
   const initial = others.filter((o) => license.also.includes(o.value));
   return [
-    { type: "section", text: { type: "mrkdwn", text: `*Which ${harnessLabel(license.harness)} license?* — for ${wizardScopeLabel(scope, meta.isDM)}\nCurrent: \`${selectionLabel({ engine, pool, meta })}\`` } },
+    { type: "section", text: { type: "mrkdwn", text: `*Which ${harnessLabel(license.harness)} license?* — for ${wizardScopeLabel(scope, meta.isDM)}\nCurrent: \`${selectionText({ engine, pool, meta })}\`` } },
     ...actionRows(elements),
     ...(others.length ? [{
       type: "section",
@@ -348,6 +353,16 @@ function modelWizardDoneBlocks({ scope, threadTs, isDM, engine, selection = "", 
     // This walks the SAME message back to step 1 instead.
     { type: "actions", elements: [backButton(MODEL_WIZARD_BACK_SCOPE_ACTION, { scope, threadTs, label: "Change again" })] },
   ];
+}
+
+// The last step's message: the selection in words (clipped, so a long pool never pushes the card
+// or its notification text past Slack's limits) in both the card and the message text.
+export function modelWizardDoneMessage({ scope, threadTs, isDM, engine, pool = "", meta = {}, model = "", effort = "", movedThread = "" }) {
+  const selection = selectionText({ engine, pool, meta });
+  return {
+    text: `Runtime updated for ${wizardScopeLabel(scope, isDM)}. Harness: ${selection}. Model: ${model || "default"}. Effort: ${effort || "default"}.`,
+    blocks: modelWizardDoneBlocks({ scope, threadTs, isDM, engine, selection, model, effort, movedThread }),
+  };
 }
 
 export async function postModelWizard(client, { channel, threadTs, meta }) {
@@ -673,14 +688,12 @@ export async function handleModelWizard({ ack, body, action, client, respond }) 
       // what it inherits.
       const stored = await storedSelection();
       const pool = stored.engine === engine ? stored.licensePool : effective.engine === engine ? effective.licensePool || "" : engine === getEngine() ? getEnginePool() : "";
-      const selection = selectionLabel({ engine, pool, meta: effective });
       await updateRuntimePickerMessage({
         client,
         respond,
         channel,
         ts,
-        text: `Runtime updated for ${wizardScopeLabel(scope, isDM)}. Harness: ${selection}. Model: ${model || "default"}. Effort: ${val || "default"}.`,
-        blocks: modelWizardDoneBlocks({ scope, threadTs, isDM, engine, selection, model, effort: val, movedThread }),
+        ...modelWizardDoneMessage({ scope, threadTs, isDM, engine, pool, meta: effective, model, effort: val, movedThread }),
       });
     }
   } catch (e) {

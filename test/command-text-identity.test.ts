@@ -133,6 +133,9 @@ const REWORDED_SLACK_TEXT = [
     "`/mode` shows the channel's tool-access mode."],
   ["• `/model` — choose channel/thread scope, an enabled engine, model, and effort (access policy is set in Settings); `/model [channel] [harness] [model|default]` sets it by typing: this thread's pin, or with `channel` the conversation's default",
     "• `/model` — choose channel/thread scope, an enabled engine, model, and effort (access policy is set in Settings)"],
+  // /compact names the harnesses from their adapters' supports.compact (agy-chat-wording).
+  ["• `/compact` — compact this thread's history on harnesses that support it (Claude Code; Codex → use `/clear`)",
+    "• `/compact` — compact this thread's history on engines that support it (Claude Code, including Qwen; Codex → use `/clear`)"],
   // The sentence naming the registered commands is built from Slack's one list of them
   // (src/slack/slash-commands.ts; test/slack-slash-commands.test.ts holds it to the manifest).
   [slackSlashCommandsGuide(),

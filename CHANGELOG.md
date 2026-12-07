@@ -573,6 +573,16 @@
   discovery picks the lister by the engine's harness, and an id with no harness now has no listing
   ("<id>: this engine has no MCP listing.") instead of running `claude mcp list`; every shipped
   engine already asks by its harness id, so no listing changes.
+- Chat and agent texts that list harnesses name the ones this gateway offers, by their labels:
+  the Harness setting's description, the `list_settings` and `change_setting` descriptions and the
+  GPT-Live voice's settings rule name Antigravity beside Claude Code and Codex once an
+  Antigravity license is added and switched on, and Slack's `/compact` help line and the Teams and Google Chat
+  `/context` answer split the harnesses by their adapters' `supports.compact` ("(Claude Code;
+  Codex → use `/clear`)"; "including Qwen" is gone, Qwen being a Claude Code license). The Slack
+  `/model` wizard cuts a long license pool's "Current:" line at 500 characters, so Slack no longer
+  refuses that step. Contributors: `harnessListText`, `harnessesSupporting` and
+  `offeredHarnesses` in `src/gateway/settings/runtime.ts`; `CHATGPT_SETTINGS_CONFIRM_RULE` is now
+  the function `chatgptSettingsConfirmRule()`.
 - Antigravity is registered as a license-only harness (`agy`, Beta): it never runs on its own id.
   Picking it (the `agy` directive, a run API `harness: "agy"`, a thread pin or the Settings
   default) with no Antigravity license answers "Antigravity runs through an added license. An
