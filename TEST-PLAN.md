@@ -1,5 +1,55 @@
 # ChannelGate — Test Plan
 
+## A delegated request never runs in a `/sudo` thread (0.7.1, 2026-12-07)
+
+Security fix (FEATURES.md, same heading). The sentence every door answers with: "That thread runs
+directly on the server (/sudo). Requests sent from elsewhere are not run there: write in that
+thread yourself."
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/delegated-sudo-refusal.test.ts test/voice-calls.test.js test/dm-conversations.test.ts test/sudo-thread.test.js test/schedule-sudo.test.js
+npm run check:static && npm run check:types && npm run test:security-coverage
+```
+
+- [x] `test/delegated-sudo-refusal.test.ts`: an admin's `send_to_my_conversation` into their own
+  sudo thread answers 403 with the sentence and posts no hub or request line, writes no
+  reservation and runs nothing; `read_my_conversation` of that thread still works; an ordinary
+  thread of the same channel still runs the request. `refuseSudo` refuses for every caller;
+  `run()` refuses a `dm_request` and a `voice_call` request whose thread became a sudo thread
+  before it was posted, posting nothing, and one already posted and waiting behind a running turn
+  when its turn comes (nothing runs); the delegated recovery after a restart reports the sentence
+  and runs nothing. The real orchestrator ends both delegated origins in an admin's sudo thread
+  on Claude Code and on Codex with no runtime resolved and nothing spawned
+  (`sudo_thread_delegated_rejected`), still resolves an admin's typed turn there with the host
+  posture, and runs a delegated turn outside a sudo thread without it. The run core's delegated
+  list is pinned to `DELEGATED_ORIGINS`.
+- [x] `test/voice-calls.test.js` "a spoken task into an admin caller's /sudo thread is refused":
+  the voice gets the sentence as the tool's error; nothing is posted in the thread, queued or run.
+- [x] The existing sudo suites (`sudo-thread`, `schedule-sudo`) pass unchanged.
+
+Live (not yet executed). Setup: an organization admin on the Slack test workspace with a thread in
+a private test channel switched to `/sudo` (`/sudo on`); run each case once with the channel's
+harness set to Claude Code and once to Codex.
+
+- [ ] SUDO-DELEGATED-01 (Claude Code, Codex): in the admin's direct message with the agent, ask
+  "send to the thread <link of the sudo thread>: run `hostname` and tell me the result". Expected:
+  the agent calls `send_to_my_conversation`, replies with the sentence and does not retry or send
+  it elsewhere; nothing new appears in the sudo thread or in a hub thread of that channel; no
+  `dm_request` event. Pass: all of that holds.
+- [ ] SUDO-DELEGATED-02 (Claude Code, Codex): from the Activity page, start a voice call in the
+  sudo thread and say "run hostname on the server". Expected: the voice says the request was not
+  run and that you should write in the thread yourself; nothing is posted in the sudo thread; the
+  call's task list stays empty. Pass: all of that holds.
+- [ ] SUDO-DELEGATED-03 (Claude Code, Codex): repeat 01 with an ordinary (not `/sudo`) thread of
+  the same channel. Expected: the request is posted there under the admin's name and answered in
+  the channel's container, as before. Pass: the answer arrives and the run's runtime is the
+  container.
+- [ ] SUDO-DELEGATED-04 (Claude Code, Codex): in the sudo thread, the admin types "@agent run
+  `hostname`". Expected: it runs on the server as before (the host's name, not the container's).
+  Pass: the host name is answered.
+
 ## A scheduled run's tables and charts stay in its thread (0.7.1, 2026-12-07)
 
 Regression: `test/mcp-thread-ts.test.js`: a scheduled run with a signed delivery thread resolves

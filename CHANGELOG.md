@@ -2,6 +2,18 @@
 
 ## 0.7.1 — in development
 
+- Security: a request sent through an intermediary never runs in a `/sudo` thread. The agent in
+  a person's direct message or channel thread (`send_to_my_conversation`) and a voice call's task
+  could queue a request into an admin's own `/sudo` thread, which then ran on the server with no
+  one typing it. Such a request is now refused before anything is posted or queued ("That thread
+  runs directly on the server (/sudo). Requests sent from elsewhere are not run there: write in
+  that thread yourself."), a request whose thread became a `/sudo` thread before it was posted is
+  refused unposted (also after a restart), one already posted and waiting behind a running turn is
+  refused when its turn comes, and the run core refuses every delegated turn in a `/sudo` thread
+  before the runtime is chosen — never moving it to the container instead. Reading and listing
+  such a thread are unchanged, and so is every typed, queued, scheduled or background `/sudo`
+  path. FEATURES.md "A delegated request never runs in a `/sudo` thread".
+
 - Automations: tables, charts, snippets and files a scheduled task posts with the gateway's Slack
   tools now go into the run's own thread, next to its answer. They used to appear as separate
   top-level messages in the channel.
