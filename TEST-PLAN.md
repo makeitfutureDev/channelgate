@@ -19938,6 +19938,8 @@ session resumption and steering can change the outcome.
   principal or file version does not share approval. Revocation, stale files/folders and non-admin
   replacements fail closed. Reserved authenticated admin-UI and requester-bound link decisions
   work; native approval scope and link expiry regressions remain covered.
+### A pending instruction card survives a managed-block refresh (0.7.3, 2026-12-07)
+
 - [x] Automated (QA qa073, SLACK-APPROVAL-CARD-04): `node --test test/instruction-approvals.test.js`.
   In a default work folder a pending append card still applies after a real mode switch
   regenerates the managed block (`ensureChannelFolder` with `allowBash`), appending below the
