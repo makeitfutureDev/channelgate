@@ -1,8 +1,8 @@
 // The Slack turn's typed in-thread commands: `stop` / `cancel` / `stop active`, the `pending`
 // words, the personal commands (/home, /dashboard, /call, /my), the commands declared once in the
 // registry (src/gateway/commands.ts, worded by src/slack/command-replies.ts), /compact on a
-// harness that compacts natively, Slack's own commands (/fork, /menu, /delete, /files, /resume,
-// /pending, /followups, /engine, /update) and the /next queue alias. Moved out of
+// harness that compacts natively, Slack's own commands (/fork, /menu, /delete, /files, /pending,
+// /followups, /engine, /update) and the /next queue alias. Moved out of
 // slackMessages.admitted in src/slack/message-pipeline.js, which still decides /sudo before it
 // and the shortcuts, directives and /clean after it.
 //
@@ -18,14 +18,9 @@ import { asConnector } from "../../platforms/notify.js";
 import { getUser } from "../../config/store.js";
 import { engineSupports, engineLabel, modelBelongsToEngine, effortBelongsToModel, effortsForModel } from "../../engines/registry.js";
 import { channelEngineRefusal } from "../../gateway/channel-engines.js";
-import { effectiveWorkDir } from "../../gateway/folders.js";
 import { postModelWizard } from "../model-wizard.js";
-import { getSession, clearSession, getSessionEngine, getSessionRuntime, saveSession } from "../../gateway/sessions.js";
-import { planSessionAdoption } from "../../gateway/session-adopt.js";
-import { sessionRuntimeStamp } from "../../gateway/session-runtime.js";
-import { resolveRuntime } from "../../runtimes/resolve.js";
-import { getThreadEngine, getThreadLicensePool, resolveThreadEngine, getThreadClean, getThreadSudo } from "../../gateway/thread-engine.js";
-import { slackRuntimeDoor, storeSlackRuntime } from "../runtime-door.ts";
+import { getSession, clearSession, getSessionEngine, getSessionRuntime } from "../../gateway/sessions.js";
+import { getThreadSudo } from "../../gateway/thread-engine.js";
 import { abortPooled } from "../../engines/session-pool.js";
 import { logEvent } from "../../util/logger.js";
 import { forgetSessionContext } from "../../gateway/session-context.ts";
@@ -45,7 +40,6 @@ import { turnReceipt } from "../../gateway/thread-turn-owner.ts";
 import { buildMenuCard } from "../menu.js";
 import { isPendingCommand, isStopCommand, parseNextCommand, parseSlashCommand, typedCommandArg } from "../message-normalize.js";
 import { runQueue } from "../message-lifecycle.js";
-import { resumeReplyForThread } from "../../gateway/resume-session.ts";
 import { pendingForkThreads, pendingForkSources } from "../fork-state.js";
 import { createForkThread as createForkThreadJs, forkPermalink } from "../fork-thread.js";
 import { fetchThreadContext, forkHistoryPreamble, resolveUserName, type SlackHistoryClient } from "./thread-context.ts";
@@ -164,12 +158,12 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
       (text) => post({ text }))) return HANDLED;
   }
 
-  // In-thread control commands (/clear, /model, /license, /effort, /context, /pending, /help, /compact).
+  // In-thread control commands (/clear, /model, /license, /effort, /context, /pending, /help, /compact, /resume).
   const parsedCommand = !syntheticFork && !sudo ? threadSlashCommand(prompt) : null;
   // Compaction remains a native history operation even with fresh attachments.
   const sc = files.length === 0 || parsedCommand?.cmd === "compact" ? parsedCommand : null;
   // The commands declared once in the registry (gateway/commands.ts): /help, /clear, /context,
-  // /tasks, /loop [status|stop], /harnesses, /model, /license, /effort and the /compact
+  // /tasks, /loop [status|stop], /harnesses, /model, /license, /effort, /resume and the /compact
   // refusal. For a bare /model the registry says "this surface's own picker" and the wizard
   // below is that picker; `/model` with text after it, `/license` and `/effort` are the typed
   // grammar every chat system shares. This path hands over the thread's lane and words the
@@ -347,70 +341,6 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
       // Successful deletion is silent: never repopulate the thread or post a summary.
     } else if (sc.cmd === "files") {
       await reply("The /files command has been removed. Use the 📂 button on a reply or the Browse channel files message shortcut.");
-    } else if (sc.cmd === "resume") {
-      // Bare `/resume` prints the copyable terminal command for THIS thread's session (kept out
-      // of reply footers). `/resume <command-or-id>` runs the same trip in reverse: it adopts an
-      // existing local session — one started in a terminal, or left behind by a cleared thread —
-      // into this thread. The engine is the thread's own (override → session-born → channel →
-      // gateway default), so the printed command resumes with the harness that minted the id.
-      const workDir = effectiveWorkDir(entry.slug, meta);
-      const sessionId = (await getSession(entry.slug, threadKey).catch(() => "")) || "";
-      const threadEngine = await resolveThreadEngine(entry.slug, threadKey, meta);
-      // WHERE the channel runs decides both halves of `/resume`: which line to print, and where
-      // to look for a pasted id. A session minted inside the channel's container cannot be
-      // reopened by a bare CLI on the host, and its transcript is not in the daemon's engine dirs
-      // either. A resolve failure must not swallow either half — both fall back to the host form.
-      let runtimeTarget = null;
-      try { runtimeTarget = resolveRuntime(entry.slug, meta, { isAdminAuthor: authorIsAdmin }); } catch { /* fall back to the host form */ }
-      if (!sc.arg) {
-        // The one shared resolution (/menu Resume, Settings → Diagnostics): it applies the
-        // thread's `/clean` flag, so a clean session's command names the clean workspace.
-        await reply(await resumeReplyForThread({ entry, meta, isAdminAuthor: authorIsAdmin }, threadKey));
-        return HANDLED;
-      }
-      // Repointing the thread mid-run would leave the running turn writing to the session it
-      // was started on while the next message resumes a different one.
-      if (runQueue.isActive(runKey)) {
-        await reply("This thread is mid-run — `stop` it first, then `/resume`.");
-        return HANDLED;
-      }
-      // A clean thread's session was BUILT bare (no MCP schemas, no skills, no replay). Adopting
-      // a normally-provisioned session into it would resume a conversation that has tools this
-      // thread is defined not to have — the same boundary `/clean` rotates the session across.
-      if (await getThreadClean(entry.slug, threadKey)) {
-        await reply("This thread is running `/clean`, so it can only continue a session built the same way. Send `/clean off` first if you want to adopt an existing session here.");
-        return HANDLED;
-      }
-      const plan = await planSessionAdoption({ arg: sc.arg, slug: entry.slug, threadKey, workDir, threadEngine, currentSessionId: sessionId, target: runtimeTarget, meta, log: console.log });
-      if (!plan.ok) {
-        await reply(plan.message);
-        return HANDLED;
-      }
-      // Pin the thread to the license whose directory holds the id — otherwise the next turn's
-      // engine resolution could hand a Claude session to Codex (or back), or to a license that
-      // keeps its transcripts elsewhere, and run.js would drop it or start over. Evict any warm process still bound to the OLD session id, and drop the
-      // stopped-turn/context remnants of the conversation being replaced.
-      // The adopted id names one license. A thread already pinned to it keeps the further
-      // licenses it may move to; any other pin's pool belonged to that pin and goes. A
-      // model/effort override left over from the other harness is not a valid flag for this
-      // one and goes too — same rule the engine-switch path applies (this door's, in the
-      // settings layer). The pin is stored before the session is repointed, so a pin the layer
-      // refuses leaves the thread on the session it had.
-      try {
-        await storeSlackRuntime(slackRuntimeDoor("resume", { actor: event.user }), { scope: "thread", channelId: event.channel, slug: entry.slug, threadKey, meta }, {
-          selection: { engine: plan.engine, licensePool: (await getThreadEngine(entry.slug, threadKey)) === plan.engine ? await getThreadLicensePool(entry.slug, threadKey) : "" },
-        });
-      } catch (error) {
-        if ((error as { code?: string })?.code !== "setting_refused") throw error;
-        await reply((error as Error).message);
-        return HANDLED;
-      }
-      await saveSession(entry.slug, threadKey, plan.sessionId, plan.engine, undefined, sessionRuntimeStamp(runtimeTarget, plan.engine));
-      abortPooled(runKey);
-      clearStoppedTurn(entry.slug, threadKey);
-      forgetSessionContext(event.channel, threadKey);
-      await logEvent("session_adopted", { channel: event.channel, author: event.user, slug: entry.slug, engine: plan.engine, session: plan.sessionId, replaced: plan.replacing });
-      await reply(plan.message);
     } else if (sc.cmd === "pending" || sc.cmd === "followups") {
       // On-demand version of the twice-daily follow-up digest: the CALLER's own live list of
       // threads the AI is waiting on them for (same formatting, permalinks included).

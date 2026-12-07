@@ -11,11 +11,12 @@
 // available to more people: that is a product decision, not a refactor.
 //
 // Declared here: /help, /status, /tasks, /context, /compact, /loop [status|stop], /stop (and
-// /cancel), /clear, /model, /license, /effort and /harnesses, and the settings definitions' own
-// /mode, /auto, /lean, /network, /workdir, /folders, /drive, /agent-description, /agent-examples,
-// /agent-hidden and /vpn (settings/setting-commands.ts). The handlers with more than a few
-// lines live beside this file (runtime-commands.ts, session-work-commands.ts). Still executed per
-// intake path: Slack's /fork, /menu, /delete, /resume, /update, /sudo, /next, /clean and
+// /cancel), /clear, /model, /license, /effort, /harnesses and /resume, and the settings
+// definitions' own /mode, /auto, /lean, /network, /workdir, /folders, /drive, /agent-description,
+// /agent-examples, /agent-hidden and /vpn (settings/setting-commands.ts). The handlers with more
+// than a few lines live beside this file (runtime-commands.ts, session-work-commands.ts,
+// session-commands.ts). Still executed per intake path: Slack's /fork, /menu, /delete, /update,
+// /sudo, /next, /clean and
 // its retired /engine and /files pointers (src/slack/message-pipeline.js); the personal
 // commands (gateway/chat-home.ts); and each chat system's own settings, files and jobs commands.
 // Slack's native slash commands /model, /license and /effort reach the same declarations
@@ -28,6 +29,7 @@ import { sessionSelection } from "./session-selection.ts";
 import type { SessionFollowed } from "./settings/types.ts";
 import { conversationConnectionsLine } from "./connection-availability.ts";
 import { runCompactCommand, runLoopCommand, runTasksCommand, type LoopRow } from "./session-work-commands.ts";
+import { runResumeCommand } from "./session-commands.ts";
 import { harnessListText, harnessesSupporting } from "./settings/runtime.ts";
 import { settingCommands } from "./settings/setting-commands.ts";
 
@@ -82,7 +84,10 @@ export type CommandReply =
   | { kind: "effort-default"; effort: string; available: readonly string[] }
   | { kind: "effort-default-saved"; effort: string; keeps: readonly SessionKeeps[]; session?: SessionFollowed; working?: true }
   /** A value typed outside any session without the word `channel`: nothing was changed. */
-  | { kind: "runtime-needs-session"; command: RuntimeCommand };
+  | { kind: "runtime-needs-session"; command: RuntimeCommand }
+  // `/resume <command or id>` refused before any lookup: the session is working, or runs `/clean`.
+  | { kind: "resume-working" }
+  | { kind: "resume-clean-session" };
 /**
  * What a session still runs on where the conversation's new default does not reach it: its own
  * pin (`pin`), or the license its live session started on (`session`).
@@ -483,10 +488,26 @@ const harnesses = defineCommand({
   },
 });
 
+// `/resume` reads and changes which engine session this session continues (session-commands.ts).
+// Any participant may: the author's own access level decides which session stores are searched.
+const resume = defineCommand({
+  name: "resume",
+  summary: "Print the terminal command that reopens this session, or continue an existing local session here.",
+  control: true,
+  may: "participant",
+  intakes: BOTH,
+  help: {
+    "slack-pipeline": "• `/resume` — terminal command to open this thread's session locally; `/resume <command or session id>` continues an existing session from this channel's folder in this thread",
+    "platform-ingest": "/resume [command or session id]",
+  },
+  parse: rest,
+  run: (ctx, arg, emit) => runResumeCommand(ctx, ctx.lane ?? null, arg, emit),
+});
+
 // Declaration order is the order /help lists them in.
 // The settings definitions' typed commands (/mode, /auto, /lean, /network, /workdir, /folders,
 // /drive, the three /agent-… commands and /vpn) follow, generated once.
-export const COMMANDS = createCommandRegistry([help, status, tasks, context, compact, loop, stop, clear, model, license, effort, harnesses, ...settingCommands()]);
+export const COMMANDS = createCommandRegistry([help, status, tasks, context, compact, loop, stop, clear, model, license, effort, harnesses, resume, ...settingCommands()]);
 
 // Slack recognizes a typed command by its name from SLACK_PIPELINE_COMMAND_NAMES
 // (command-names.ts), without loading this file. The two must say the same, or a command served

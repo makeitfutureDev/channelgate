@@ -202,6 +202,10 @@ export function sessionCommandReplyText(reply: CommandReply): string | null {
       return conversationDefaultSavedText(reply);
     case "runtime-needs-session":
       return `Use ${DEFAULT_USAGE[reply.command]} to change this conversation’s default. Inside a session, the same command without \`channel\` changes that session.`;
+    case "resume-working":
+      return "This session is working — stop it first with `/stop`, then `/resume`.";
+    case "resume-clean-session":
+      return "This session is running `/clean`, so it can only continue a session built the same way. Send `/clean off` first if you want to adopt an existing session here.";
     // The typed grammar is the answer on these surfaces; a native picker is a chat system's own.
     case "model-picker":
       return null;

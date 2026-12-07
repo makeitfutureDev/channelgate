@@ -78,6 +78,10 @@ export function slackCommandReplyText(reply: CommandReply): string | null {
       const form = { model: "[harness] [model|default]", license: "[any|name[, name…]|default]", effort: "[level|default]" }[reply.command];
       return `Use \`/${reply.command} channel ${form}\` to change this conversation’s default. To change one thread, send \`@agent /${reply.command} ${form}\` inside that thread.`;
     }
+    case "resume-working":
+      return "This thread is mid-run — `stop` it first, then `/resume`.";
+    case "resume-clean-session":
+      return "This thread is running `/clean`, so it can only continue a session built the same way. Send `/clean off` first if you want to adopt an existing session here.";
     // Nothing in these names a session: they read as on every chat system.
     case "model":
     case "model-usage":
