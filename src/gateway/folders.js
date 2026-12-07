@@ -126,7 +126,7 @@ import { displaceHomeSkills, displacedSkillsOf, settleDisplacedSkills } from "./
 import { getSkill as getCatalogSkill, listSkills as listCatalogSkills } from "./skills/catalog.js";
 import { withDependencies } from "./skills/resolve.js";
 import { channelSkillGrants } from "./skills/templates.js";
-import { archiveWorkspaceEntry } from "./skills/workspace-backup.js";
+import { archiveWorkspaceEntry, directoryPath, openWorkspaceDirectory } from "./skills/workspace-backup.js";
 import { readSkillDirectory } from "./skills/import-folder.js";
 import { normalizeSkillFiles, hashSkillFiles } from "./skills/files.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
@@ -948,6 +948,16 @@ export async function conversationSkillBackupDirs(slug, meta, { adminLane = fals
   return [...new Set([...dirs.map(workspaceSkillBackupDir), ...homes])];
 }
 
+// The engines a turn of this conversation may run: the turn's own, and every enabled license the
+// conversation's approved-harness policy admits.
+async function conversationEngines(meta, own) {
+  const { ENGINE_IDS } = await import("../engines/registry.js");
+  const { isEngineEnabled } = await import("../config/settings.js");
+  const { isChannelEngineApproved } = await import("./channel-engines.js");
+  const allowed = ENGINE_IDS.filter((id) => isEngineEnabled(id) && isChannelEngineApproved(meta, id));
+  return [...new Set([...(own ? [String(own)] : []), ...allowed])];
+}
+
 async function entryInfo(file) {
   try { return await lstat(file); } catch (error) {
     if (error?.code === "ENOENT") return null;
@@ -974,6 +984,47 @@ async function prepareWorkspaceSkills(cwd, backupDir) {
     }
   }
   return skillsDir;
+}
+
+// Codex also loads the skills in a workspace's own `.codex/skills` (verified with the pinned
+// 0.174.0). The gateway delivers skills into `.claude/skills` only (`.agents/skills` links there),
+// so whatever is in `.codex/skills` was put there by hand or by an agent and is unmanaged: every
+// entry Codex would load (a dot-named one it does not) is archived into `backupDir` like an
+// unmanaged `.claude/skills` entry, and comes back labelled with its folder. A `.codex` or
+// `.codex/skills` that is a symbolic link is archived as the link (Codex would follow it; its
+// target is never touched). The rest of `.codex` is left as it is. One entry that cannot be
+// archived is logged and stays; it never fails the reconciliation.
+export const WORKSPACE_CODEX_SKILLS = ".codex/skills";
+async function archiveWorkspaceCodexSkills(cwd, backupDir) {
+  const archived = [];
+  const archive = async (entry, name) => {
+    try {
+      archived.push({ name, archivePath: await archiveWorkspaceEntry(entry, backupDir), folder: WORKSPACE_CODEX_SKILLS });
+    } catch (error) {
+      console.warn(`[skills] could not move ${entry} aside: ${error?.message || error}`);
+    }
+  };
+  const codexDir = path.join(cwd, ".codex");
+  const top = await entryInfo(codexDir);
+  if (top?.isSymbolicLink()) { await archive(codexDir, ".codex"); return archived; }
+  if (!top?.isDirectory()) return archived;
+  const skillsDir = path.join(codexDir, "skills");
+  const info = await entryInfo(skillsDir);
+  if (info?.isSymbolicLink()) { await archive(skillsDir, "skills"); return archived; }
+  if (!info?.isDirectory()) return archived;
+  let names;
+  try {
+    // Listed through a descriptor opened without following a link, as the archiver opens it.
+    const handle = await openWorkspaceDirectory(skillsDir);
+    try { names = await readdir(directoryPath(handle)); } finally { await handle.close(); }
+  } catch (error) {
+    console.warn(`[skills] could not read ${skillsDir}: ${error?.message || error}`);
+    return archived;
+  }
+  for (const name of names.sort()) {
+    if (!name.startsWith(".")) await archive(path.join(skillsDir, name), name);
+  }
+  return archived;
 }
 
 // `workspaceConflictsChecked` is set ONLY by the daemon's own sync pass, which has already checked
@@ -1057,7 +1108,9 @@ export async function ensureChannelFolder(slug, meta, { runMeta = meta, target =
       await ensureInstructionFiles(cwd, workspaceSlug, workspaceMeta, seedRenamedFrom);
       await applyChannelMemory(cwd, { ...workspaceMeta, _slug: slug });
       if (skillSync.missing.length) console.warn(`[skills] ${slug}: unavailable selected skills: ${skillSync.missing.join(", ")}`);
-      return { ...skillSync, displaced: await settleDisplacedSkills(backupDir, skillSync.displaced, { take: takeDisplaced }) };
+      const codexArchived = await archiveWorkspaceCodexSkills(cwd, backupDir);
+      const moved = [...skillSync.displaced, ...(codexArchived.length ? await displacedSkillsOf(codexArchived) : [])];
+      return { ...skillSync, displaced: await settleDisplacedSkills(backupDir, moved, { take: takeDisplaced }) };
     } finally { release(); }
   };
 
@@ -1080,9 +1133,13 @@ export async function ensureChannelFolder(slug, meta, { runMeta = meta, target =
     const runSync = await configureWorkspace(cwd, runMeta, runMeta.cleanMode ? [] : channelSkills);
     displaced = [...displaced, ...runSync.displaced];
   }
-  // The turn's own lane only: its HOME volume is the one this target names.
+  // The turn's own lane only: its HOME volume is the one this target names. Only when an engine
+  // this conversation may run (the turn's own, or any enabled and approved here, which a failover
+  // or a pick may reach) loads a HOME skill folder: otherwise nothing there is ever loaded, and
+  // the backend skips the sweep without touching the container.
   if (takeDisplaced && target) {
-    displaced = [...displaced, ...await displaceHomeSkills(target, homeSkillBackupDir(target), { announce, signal })];
+    const engines = await conversationEngines(runMeta, target.meta?.engine);
+    displaced = [...displaced, ...await displaceHomeSkills(target, homeSkillBackupDir(target), { announce, signal, engines })];
   }
 
   return {

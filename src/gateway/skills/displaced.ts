@@ -111,6 +111,9 @@ export async function displacedSkillsOf(archived: readonly ArchivedEntry[], at =
   return out;
 }
 
+// A folder label the ledger may carry back: a plain relative or `~/` path, nothing else.
+const ledgerFolder = (folder: unknown): folder is string => typeof folder === "string" && /^(?:~\/)?[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(folder) && !folder.split("/").includes("..");
+
 async function readLedger(backupDir: string): Promise<DisplacedSkill[]> {
   let raw: string | null;
   try { raw = await readNoFollow(path.join(backupDir, DISPLACED_LEDGER)); } catch { return []; }
@@ -119,7 +122,7 @@ async function readLedger(backupDir: string): Promise<DisplacedSkill[]> {
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed)
       ? parsed.filter((e) => e && typeof e.name === "string" && typeof e.archivePath === "string" && displaceableName(e.name))
-        .map((e) => ({ name: e.name, archivePath: e.archivePath, at: String(e.at || "") }))
+        .map((e) => ({ name: e.name, archivePath: e.archivePath, ...(ledgerFolder(e.folder) ? { folder: e.folder } : {}), at: String(e.at || "") }))
       : [];
   } catch { return []; }
 }
@@ -146,13 +149,17 @@ export async function settleDisplacedSkills(backupDir: string, moved: readonly D
 }
 
 const names = (list: readonly DisplacedSkill[]) => [...new Set(list.map((e) => e.name))].slice(0, DISPLACED_LIST_LIMIT);
-const inWorkspace = (list: readonly DisplacedSkill[]) => list.filter((e) => !e.folder);
-const inHome = (list: readonly DisplacedSkill[]) => list.filter((e) => e.folder);
-// The moved HOME skills, one per folder and name, at most DISPLACED_LIST_LIMIT.
-const homePlaces = (list: readonly DisplacedSkill[]) => {
+// A container HOME folder is labelled `~/…`; a workspace's own `.codex/skills` by its relative path,
+// and its `.claude/skills` not at all.
+const isHomeFolder = (folder: string | undefined) => Boolean(folder && folder.startsWith("~"));
+const inWorkspace = (list: readonly DisplacedSkill[]) => list.filter((e) => !isHomeFolder(e.folder));
+const inHome = (list: readonly DisplacedSkill[]) => list.filter((e) => isHomeFolder(e.folder));
+// The moved skills, one per folder and name, at most DISPLACED_LIST_LIMIT.
+const places = (list: readonly DisplacedSkill[]) => {
   const seen = new Set<string>();
-  return inHome(list).filter((e) => !seen.has(`${e.folder}\0${e.name}`) && Boolean(seen.add(`${e.folder}\0${e.name}`))).slice(0, DISPLACED_LIST_LIMIT);
+  return list.filter((e) => !seen.has(`${e.folder}\0${e.name}`) && Boolean(seen.add(`${e.folder}\0${e.name}`))).slice(0, DISPLACED_LIST_LIMIT);
 };
+const homePlaces = (list: readonly DisplacedSkill[]) => places(inHome(list));
 
 /** The line the person sees on the turn that found them; "" when nothing was moved. */
 export function displacedSkillWarning(list: readonly DisplacedSkill[]): string {
@@ -173,7 +180,7 @@ export function displacedSkillWarning(list: readonly DisplacedSkill[]): string {
 
 /** The note every attempt of that turn leads with; "" when nothing was moved. */
 export function displacedSkillPreamble(list: readonly DisplacedSkill[]): string {
-  const workspace = names(inWorkspace(list)).map((n) => `[Gateway note: before this turn the skill folder \`.claude/skills/${n}\` was moved out of the workspace: skills are saved in the catalog, not written to disk, and it is not active. If the person wants it, save it with the \`skill\` tool, action \`create\`, \`from_displaced: "${n}"\` (the gateway reads the moved copy; you cannot), confirming scope as for any new skill.]\n\n`);
+  const workspace = places(inWorkspace(list)).map(({ name: n, folder }) => `[Gateway note: before this turn the skill folder \`${folder || ".claude/skills"}/${n}\` was moved out of the workspace: skills are saved in the catalog, not written to disk, and it is not active. If the person wants it, save it with the \`skill\` tool, action \`create\`, \`from_displaced: "${n}"\` (the gateway reads the moved copy; you cannot), confirming scope as for any new skill.]\n\n`);
   const home = homePlaces(list).map((e) => `[Gateway note: before this turn the skill folder \`${e.folder}/${e.name}\` was moved out of this conversation's container home: skills are saved in the catalog, not written to disk or into an engine's own skill folder, and it is not active. If the person wants it, save it with the \`skill\` tool, action \`create\`, \`from_displaced: "${e.name}"\` (the gateway reads the moved copy; you cannot), confirming scope as for any new skill.]\n\n`);
   return [...workspace, ...home].join("");
 }
@@ -191,7 +198,7 @@ export interface HomeSweepTarget {
   runtime?: { moveAsideHomeSkills?: (target: HomeSweepTarget, options: Record<string, unknown>) => Promise<unknown> } | null;
 }
 
-export async function displaceHomeSkills(target: HomeSweepTarget | null | undefined, backupDir: string, { announce = null, signal = null }: { announce?: ((text: string) => void) | null; signal?: AbortSignal | null } = {}): Promise<DisplacedSkill[]> {
+export async function displaceHomeSkills(target: HomeSweepTarget | null | undefined, backupDir: string, { announce = null, signal = null, engines = null }: { announce?: ((text: string) => void) | null; signal?: AbortSignal | null; engines?: readonly string[] | null } = {}): Promise<DisplacedSkill[]> {
   const sweep = target?.runtime?.moveAsideHomeSkills;
   if (!target || typeof sweep !== "function" || !backupDir) return [];
   let archived: unknown;
@@ -199,6 +206,7 @@ export async function displaceHomeSkills(target: HomeSweepTarget | null | undefi
     archived = await sweep.call(target.runtime, target, {
       announce,
       signal,
+      engines,
       archive: async (entry: { name: string; folder: string; stagedPath: string }): Promise<ArchivedEntry> => ({
         name: entry.name, folder: entry.folder, archivePath: await archiveWorkspaceEntry(entry.stagedPath, backupDir),
       }),

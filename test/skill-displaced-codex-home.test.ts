@@ -11,7 +11,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { lstat, mkdir, readdir, readFile, readlink, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, readlink, rename, symlink, writeFile } from "node:fs/promises";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv, tempDir } from "./helpers.js";
@@ -32,7 +32,7 @@ const { runMessage } = await load("../src/gateway/run.js");
 const { conversationSkillBackupDirs, homeSkillBackupDir, ensureChannelFolder } = await load("../src/gateway/folders.js");
 const { displaceHomeSkills, displacedSkillPreamble, displacedSkillWarning, readDisplacedSkill } = await load("../src/gateway/skills/displaced.ts");
 const { archiveWorkspaceEntry } = await load("../src/gateway/skills/workspace-backup.js");
-const { buildMoveAsideScript, createContainerHomeVolume, homeSkillFolders } = await load("../src/runtimes/container/home-volume.ts");
+const { buildMoveAsideScript, createContainerHomeVolume, homeSkillFolders, homeSkillsLoadedBy } = await load("../src/runtimes/container/home-volume.ts");
 const { containerImagePaths } = await load("../src/runtimes/container/image-paths.js");
 const { OPTIONAL_METHODS } = await load("../src/runtimes/contract.js");
 const { containerBackend } = await load("../src/runtimes/container/index.js");
@@ -116,7 +116,9 @@ test("the swept folders are the ones Codex loads, read from the engine facts; Cl
   // Nothing outside the HOME is ever listed, and every key is the gateway's own, not a name from the volume.
   const outside = homeSkillFolders({ ...image, baseCodexHome: "/etc/codex", codexHome: "/etc/codex" });
   assert.ok(!outside.some((folder: any) => folder.rel.includes("etc")));
-  for (const folder of licensed) assert.match(folder.key, /^f\d+$/);
+  for (const folder of licensed) assert.match(folder.key, /^f[0-9a-f]{12}$/);
+  // The same folder has the same key in every sweep, so a later sweep knows where a staged entry came from.
+  assert.equal(homeSkillFolders({ ...image, baseCodexHome: image.codexHome }).find((folder: any) => folder.rel === ".codex/skills").key, licensed.find((folder: any) => folder.rel === ".codex/skills").key);
   assert.equal(licensed.find((folder: any) => folder.rel === ".agents/skills").label, "~/.agents/skills");
   assert.ok(OPTIONAL_METHODS.includes("moveAsideHomeSkills"));
   assert.equal(typeof containerBackend.moveAsideHomeSkills, "function");
@@ -138,6 +140,8 @@ test("the in-container script moves every loaded entry aside, keeps dot entries 
   await symlink(outside, path.join(home, ".codex-channel", "skills"));
   await symlink(outside, path.join(home, ".codex-eu"));
 
+  // The daemon creates every staging folder; the script creates none.
+  for (const folder of folders) await mkdir(path.join(staging, folder.key));
   execFileSync("/bin/sh", ["-c", buildMoveAsideScript(home, staging, folders)]);
 
   assert.deepEqual((await readdir(path.join(home, ".codex", "skills"))).sort(), [".system"], "Codex's own bundled set stays");
@@ -153,6 +157,17 @@ test("the in-container script moves every loaded entry aside, keeps dot entries 
   assert.equal(await readFile(path.join(outside, "linked-target", "SKILL.md"), "utf8"), skillMd("linked-target"));
   // A second run finds nothing to move and still succeeds.
   execFileSync("/bin/sh", ["-c", buildMoveAsideScript(home, tempDir("cg-home-staging-"), folders)]);
+});
+
+test("a script whose staging the daemon already removed moves nothing and re-creates nothing", async () => {
+  const home = tempDir("cg-home-late-");
+  const staging = path.join(tempDir("cg-home-late-staging-"), "gone");
+  const folders = homeSkillFolders(scratchContainer(home));
+  await plantSkill(path.join(home, ".codex", "skills"), "keepme");
+  const stderr = execFileSync("/bin/sh", ["-c", buildMoveAsideScript(home, staging, folders)], { stdio: ["ignore", "pipe", "pipe"] });
+  assert.equal(await exists(path.join(home, ".codex", "skills", "keepme", "SKILL.md")), true, "left in place");
+  assert.equal(await exists(staging), false, "the staging is not re-created");
+  assert.equal(String(stderr), "");
 });
 
 test("the backend archives each staged entry through the daemon's archiver and removes its staging", async () => {
@@ -177,6 +192,69 @@ test("the backend archives each staged entry through the daemon's archiver and r
   const failing = createContainerHomeVolume({ exec: { async runExec() { return { code: 1, stderr: "no such container" }; } }, lifecycle: { async ensureUp() {} } });
   await assert.rejects(failing.moveAsideHomeSkills(target, { archive: async () => null }), /no such container/);
   assert.deepEqual(await readdir(path.join(artifactDir, "home-skills")), []);
+});
+
+test("a failed or timed-out move still archives what it moved; nothing staged is deleted unarchived; a later sweep takes what was left", async () => {
+  const home = tempDir("cg-home-timeout-");
+  const artifactDir = tempDir("cg-home-timeout-artifacts-");
+  const backupDir = path.join(tempDir("cg-home-timeout-backup-"), "archive");
+  await plantSkill(path.join(home, ".codex", "skills"), "keepme");
+  await plantSkill(path.join(home, ".agents", "skills"), "stuck");
+  const logs: string[] = [];
+  // The real script runs, then the exec answers as a timed-out `podman exec` does.
+  const timedOut = {
+    async runExec(target: unknown, args: string[]) {
+      await shellExec().runExec(target, args);
+      return { code: 124, stdout: "", stderr: "\n[timed out after 60000ms]" };
+    },
+  };
+  const volume = createContainerHomeVolume({ exec: timedOut, lifecycle: { async ensureUp() {} }, log: (line: string) => logs.push(line) });
+  const target = { slug: "home-timeout", artifactDir, container: scratchContainer(home) };
+  const archived = await volume.moveAsideHomeSkills(target, {
+    archive: async (entry: any) => {
+      if (entry.name === "stuck") throw new Error("workspace entry changed while archiving");
+      return { ...entry, archivePath: await archiveWorkspaceEntry(entry.stagedPath, backupDir) };
+    },
+  });
+  assert.deepEqual(archived.map((entry: any) => entry.name), ["keepme"], "the timed-out sweep still archives what it moved");
+  assert.equal(await readFile(path.join(archived[0].archivePath, "SKILL.md"), "utf8"), skillMd("keepme"));
+  assert.ok(logs.some((line) => /timed out/.test(line) && /1 left staged/.test(line)), logs.join("\n"));
+  // The entry whose archive failed is still staged, out of the HOME, not deleted.
+  const [staged] = await readdir(path.join(artifactDir, "home-skills"));
+  const stuckKey = homeSkillFolders(target.container).find((folder: any) => folder.rel === ".agents/skills").key;
+  assert.equal(await readFile(path.join(artifactDir, "home-skills", staged, stuckKey, "stuck", "SKILL.md"), "utf8"), skillMd("stuck"));
+
+  // A sweep soon after leaves that staging alone (its script may still be moving into it)...
+  const ok = createContainerHomeVolume({ exec: shellExec(), lifecycle: { async ensureUp() {} } });
+  const archiveOk = async (entry: any) => ({ ...entry, archivePath: await archiveWorkspaceEntry(entry.stagedPath, backupDir) });
+  assert.deepEqual(await ok.moveAsideHomeSkills(target, { archive: archiveOk }), []);
+  assert.deepEqual(await readdir(path.join(artifactDir, "home-skills")), [staged]);
+  // ...and archives it once it is older than the move's own bound, with the folder it came from.
+  const old = `${(Date.now() - 2 * 60_000).toString(36)}-${staged.split("-")[1]}`;
+  await rename(path.join(artifactDir, "home-skills", staged), path.join(artifactDir, "home-skills", old));
+  const later = await ok.moveAsideHomeSkills(target, { archive: archiveOk });
+  assert.deepEqual(later.map((entry: any) => [entry.folder, entry.name]), [["~/.agents/skills", "stuck"]]);
+  assert.deepEqual(await readdir(path.join(artifactDir, "home-skills")), [], "every staging is gone once archived");
+});
+
+test("a conversation none of whose engines loads a HOME skill folder is not swept: no container start, no exec", async () => {
+  const image = containerImagePaths();
+  const container = { ...image, baseCodexHome: image.codexHome };
+  assert.equal(homeSkillsLoadedBy(["claude"], container), false);
+  assert.equal(homeSkillsLoadedBy(["claude", "codex"], container), true);
+  const calls: string[][] = [];
+  let ensured = 0;
+  const volume = createContainerHomeVolume({ exec: shellExec(calls), lifecycle: { async ensureUp() { ensured += 1; } } });
+  const home = tempDir("cg-home-claude-only-");
+  await plantSkill(path.join(home, ".codex", "skills"), "untouched");
+  const target = { slug: "home-claude-only", artifactDir: tempDir("cg-home-claude-only-artifacts-"), container: scratchContainer(home) };
+  assert.deepEqual(await volume.moveAsideHomeSkills(target, { archive: async () => null, engines: ["claude"] }), []);
+  assert.equal(ensured, 0);
+  assert.equal(calls.length, 0);
+  assert.equal(await exists(path.join(home, ".codex", "skills", "untouched")), true);
+  assert.deepEqual(await readdir(target.artifactDir), [], "no staging made");
+  const swept = await volume.moveAsideHomeSkills(target, { archive: async (entry: any) => entry.name, engines: ["claude", "codex"] });
+  assert.deepEqual(swept, ["untouched"]);
 });
 
 test("only skill-shaped entries are announced; a runtime without a HOME, or an unreachable one, moves nothing; Stop ends it", async () => {
@@ -259,4 +337,37 @@ test("only the turn's own provisioning sweeps the HOME: intake, a settings save 
   const intake = await ensureChannelFolder(entry.slug, meta, { target });
   assert.deepEqual(intake.displaced, []);
   assert.equal(sweeps.length, before);
+});
+
+test("Codex's workspace `.codex/skills` is reconciled like `.claude/skills`: moved aside, said once with its folder, importable", async () => {
+  const { entry, meta } = await conversation("C_HOME_SKILL_WS_CODEX", "home-skill-ws-codex");
+  const { cwd } = await ensureChannelFolder(entry.slug, meta);
+  const codexSkills = path.join(cwd, ".codex", "skills");
+  await plantSkill(codexSkills, "ws-codex-skill");
+  await writeFile(path.join(codexSkills, "notes.txt"), "not a skill\n");
+  await plantSkill(path.join(codexSkills, ".hidden"), "dot");
+  await writeFile(path.join(cwd, ".codex", "config.toml"), "model = \"x\"\n");
+
+  // Intake moves it and keeps it pending; the turn's own provisioning takes it, with its folder.
+  const intake = await ensureChannelFolder(entry.slug, meta);
+  assert.deepEqual(intake.displaced.map((e: any) => [e.name, e.folder]), [["ws-codex-skill", ".codex/skills"]]);
+  assert.deepEqual((await readdir(codexSkills)).sort(), [".hidden"], "every entry Codex would load is moved; a dot entry stays");
+  assert.equal(await readFile(path.join(cwd, ".codex", "config.toml"), "utf8"), "model = \"x\"\n", "the rest of .codex is left alone");
+  const turn = await ensureChannelFolder(entry.slug, meta, { takeDisplaced: true });
+  assert.deepEqual(turn.displaced.map((e: any) => [e.name, e.folder]), [["ws-codex-skill", ".codex/skills"]]);
+  assert.match(displacedSkillPreamble(turn.displaced), /^\[Gateway note: before this turn the skill folder `\.codex\/skills\/ws-codex-skill` was moved out of the workspace: /);
+  assert.match(displacedSkillWarning(turn.displaced), /^`ws-codex-skill` was saved straight into this conversation's skill folder, so it was never a real skill/);
+  assert.deepEqual((await ensureChannelFolder(entry.slug, meta, { takeDisplaced: true })).displaced, [], "said once");
+
+  const created = say(await skillTools("C_HOME_SKILL_WS_CODEX", entry.slug)("skill", { action: "create", from_displaced: "ws-codex-skill" }));
+  assert.match(created, /Created channel skill `ws-codex-skill`/);
+
+  // A `.codex/skills` that is a link is moved as the link; what it points at is untouched.
+  const outside = tempDir("cg-ws-codex-outside-");
+  await plantSkill(outside, "linked");
+  await rename(codexSkills, path.join(tempDir("cg-ws-codex-old-"), "skills"));
+  await symlink(outside, codexSkills);
+  await ensureChannelFolder(entry.slug, meta);
+  assert.equal(await exists(codexSkills), false);
+  assert.equal(await readFile(path.join(outside, "linked", "SKILL.md"), "utf8"), skillMd("linked"));
 });

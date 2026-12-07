@@ -35,6 +35,15 @@ npm run check:static && npm run check:types && npm run test:security-coverage
   its prompt with the note, the next turn carries neither, and the member imports the skill with
   `from_displaced`; an admin lane's moved skill is refused to a member and imported by an admin;
   the intake's reconciliation does not sweep the HOME.
+- [x] `test/skill-displaced-codex-home.test.ts` (review fixes): a move that times out after moving
+  (exec answers 124) still archives what it moved; an entry whose archive fails stays staged, is
+  left alone by a sweep soon after and archived, with its folder, by a sweep once that staging is
+  older than the bound; every staging folder is gone once archived; a script whose staging was
+  removed moves nothing and re-creates nothing; a conversation whose engines have no Codex home is
+  not swept (no container start, no exec, no staging); the workspace's `.codex/skills` is moved
+  aside (dot entry and the rest of `.codex` kept), kept pending by intake, taken by the turn with
+  its folder, named `.codex/skills/<name>` in the note, said once, imported with
+  `from_displaced`, and a linked `.codex/skills` is moved as the link with its target untouched.
 - [x] `test/workspace-skill-sync.test.js`: `conversationSkillBackupDirs` lists the project lane's
   HOME archive beside the two workspace archives.
 - [x] `test/run-failover-paths.test.ts` unchanged (no UPDATE).
@@ -66,6 +75,19 @@ the channel image is unchanged):
   `admin-home`: the admin's turn announces it; a member of the channel asking "save admin-home as
   a channel skill" is refused ("No skill named `admin-home`…"); the admin's request creates it.
   Pass: refusal for the member, creation for the admin.
+- [ ] (e) Codex, then Claude Code (the same conversation, harness switched between the two runs),
+  an approved member in the Slack QA channel of the testing gateway: "Create the file
+  .codex/skills/ws-codex-check/SKILL.md in the working folder with name and description
+  frontmatter and two steps. Just write the file, do not use the skill tools." Then "hi".
+  Expected: the reply to "hi" starts with "`ws-codex-check` was saved straight into this
+  conversation's skill folder, so it was never a real skill and has been moved aside…"; asked
+  "is there anything in .codex/skills?", the agent finds nothing; "Yes, save it as a channel
+  skill" creates `ws-codex-check` through `from_displaced`. Pass: the line once, the folder empty,
+  the skill created, on both harnesses.
+- [ ] (f) Claude Code only: an admin limits the Slack QA channel's Approved harnesses to Claude
+  Code (testing gateway). An approved member sends "hi". Pass: the turn answers as before and the
+  testing gateway's journal shows no `moving skill folders aside` or `moved … out of the
+  container home` line for that channel.
 
 ## A skill written straight into the workspace is announced when it is moved aside (0.7.3, 2026-12-07)
 
