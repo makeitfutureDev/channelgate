@@ -18247,6 +18247,13 @@ are retired, bullet by bullet; everything else stands.
   its own. A write keeps nothing between calls. A function-form patch receives its own copy of the
   projected record, so an in-place edit of a linked setting is refused by the linked-setting
   check rather than altering the snapshot it is compared against.
+- The agent's own removal from a Slack channel is archived at once (0.7.3). Slack sends
+  `member_left_channel` to a conversation's members, which a removed app no longer is, and tells
+  the app itself with `channel_left` (public) or `group_left` (private); both are bot events of
+  the shipped manifest and are handled as the bot's departure (`src/slack/handlers/membership.ts`,
+  `BOT_LEFT_EVENTS`), through the same ordered, once-only path as `member_left_channel`. An app
+  that does not subscribe to them (a manifest imported before 0.7.3) keeps the earlier behaviour:
+  the membership sweep below archives the conversation within five minutes.
 - The Slack membership sweeps (`src/slack/bot-membership.js`: mark every channel pending on
   reconnect, then confirm each against the complete membership listing) yield to the event loop
   after every conversation. A store write never waits on I/O, so without the yield a sweep is one
