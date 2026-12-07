@@ -208,6 +208,14 @@ opens (it applies only migrations newer than the stored version).
   the same people as before. The same holds for every other direct message addressed by the
   gateway's own user id, so a Google Chat person now also receives, for example, the follow-up
   digest.
+- Fixed: a pending `update_channel_instructions` approval card no longer dies when the gateway
+  rewrites its own part of a default work folder's `CLAUDE.md`. The card was bound to the whole
+  file, so a mode, Auto, Lean or network switch, a change to the admin's global instructions or an
+  update that rewords a hard rule refused every pending card in that channel with "The channel
+  instructions changed while approval was pending". A card is now bound to the channel's own
+  section, which still refuses when that section changed. A card saved before this version applies
+  while the file is unchanged; after the update rewrote the managed block it is refused, and the
+  request has to be made again.
 - Fixed: after a restart, a slow recovery reply for one background job no longer delays
   monitoring the other running jobs. Container jobs that finished while the daemon was down keep
   their recorded success or failure instead of being reported as an unknown result.

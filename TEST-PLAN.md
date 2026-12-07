@@ -19938,6 +19938,30 @@ session resumption and steering can change the outcome.
   principal or file version does not share approval. Revocation, stale files/folders and non-admin
   replacements fail closed. Reserved authenticated admin-UI and requester-bound link decisions
   work; native approval scope and link expiry regressions remain covered.
+- [x] Automated (QA qa073, SLACK-APPROVAL-CARD-04): `node --test test/instruction-approvals.test.js`.
+  In a default work folder a pending append card still applies after a real mode switch
+  regenerates the managed block (`ensureChannelFolder` with `allowBash`), appending below the
+  CURRENT block; it still refuses when the channel's own section changed, with or without a block
+  refresh; a card holding the pre-0.7.3 whole-file fingerprint applies only while the whole file is
+  unchanged; custom-folder (markers or not) and project-file fingerprints keep their shape. The
+  mode-switch and legacy cases failed before the fix ("The channel instructions changed while
+  approval was pending").
+
+Live (not yet executed). Once with Claude and once with Codex as the channel's harness, in a Slack
+test channel that uses its DEFAULT work folder (no custom folder), Auto off, mode Read; the
+requester a non-admin approved member, the mode switch made by an organization admin.
+
+- [ ] Claude: "Add a standing rule to this channel's instructions: QA marker <unique id>." A
+  durable `update_channel_instructions` card is posted. Leave it pending; the admin switches the
+  channel's mode to Worker (Settings, or `/mode worker`), then the member sends any message so the
+  next turn regenerates the managed block (its "Mode: **worker**" line). Click **Approve** on the
+  first card. Expected: the card reads approved, the channel's `CLAUDE.md` ends with the marker
+  line below the gateway block, the block shows "Mode: **worker**", and no "instructions changed
+  while approval was pending" text appears. Then post a second card, ask the agent in another
+  thread to change the channel's own instructions (or edit them by hand below the block), and
+  approve the second card. Expected: it is refused with "The channel instructions changed while
+  approval was pending" and its marker is not written. Pass: both. Restore the mode afterwards.
+- [ ] Codex: the same with the harness set to Codex. Pass: the same evidence.
 
 ## One-time automation editor timezone
 

@@ -12892,7 +12892,14 @@ revisions on failed sync. Details and compatibility limits: `docs/SKILLS.md`.
 - **Instruction approvals without a deadline:** `update_channel_instructions` saves the exact
   rule and returns pending immediately. Approve, Deny and Comment remain actionable after a
   gateway restart; approval applies the change once, without keeping an engine running. Changed
-  instructions, destination or requester authority fail closed. Replace requires an admin
+  instructions, destination or requester authority fail closed. "Changed instructions" means the
+  channel's OWN section: a card is bound to the part of the instruction file a person reviewed, so
+  the gateway rewriting its managed block in a default work folder (a mode, Auto, Lean or network
+  switch, the admin's global instructions, an update that rewords a hard rule) or the copied
+  project guide in a gateway-assembled project file leaves a pending card valid; a custom folder's
+  file is the project's own and is bound whole. A default-folder card saved before 0.7.3 (bound to
+  the whole file) still applies while the file is unchanged and fails closed once anything in it
+  moved — submit a fresh request then. Replace requires an admin
   requester and approver. Complete rule previews are limited to 2400 characters without fenced
   code. Native permission and freeform plan approvals retain their live-call timeout; bearer links
   retain their independent expiry. → TEST-PLAN: Durable instruction approvals.
