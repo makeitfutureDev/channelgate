@@ -16,7 +16,7 @@ import { createScheduleRun, getScheduleRun, updateScheduleRun, appendScheduleRun
 import { recordTaskOutcome, recordRunEvent, alertFailureStreak } from "./automation-run-recorder.js";
 import { redactLogValue } from "../util/redact.js";
 import { normalizeUsage, createUsageBank } from "./usage.js";
-import { deliverResult, postNoticeWithMenu } from "../slack/deliver.js";
+import { deliverResult, postNoticeWithAutomation, postNoticeWithMenu } from "../slack/deliver.js";
 import { runQueue } from "./thread-turn-owner.ts";
 import { asConnector, postNotice, postDirectMessage, automationTarget } from "../platforms/notify.js";
 import { enterConversationLane } from "../platforms/session-controls.ts";
@@ -133,7 +133,8 @@ async function deliverScheduledResult(client, sched, result, threadTs, deliver, 
   const direct = sched.delivery === "channel";
   await deliver(client, { channel: sched.channelId, threadKey: threadTs || undefined,
     result: { ...result, content }, trustedPrefix: direct ? notifyPrefix(sched) : "",
-    ...(direct && !slackNotifyMarkup(sched.channelId) ? { notifyMention: await surfaceMention(client, sched.channelId, sched) } : {}), ownPost });
+    ...(direct && !slackNotifyMarkup(sched.channelId) ? { notifyMention: await surfaceMention(client, sched.channelId, sched) } : {}), ownPost,
+    automationId: sched.id });
   // The announcement that roots the result's thread continues the same session.
   if (threadTs && ownPost?.sessionKey) {
     try { rememberOwnPost({ conversationId: sched.channelId, messageId: threadTs, threadKey: threadTs, root: true, ...ownPost }); }
@@ -190,7 +191,8 @@ async function postAutomationFailure(client, sched, notice) {
       post: async ({ threadKey, slack, markdown, ping, runThread }) => {
         if (slackNotifyMarkup(sched.channelId)) {
           const text = `${notifyPrefix(ping)}${slack}`;
-          return runThread ? postNoticeWithMenu(client, { channel: sched.channelId, threadKey, text }) : postNotice(client, { conversationId: sched.channelId, threadKey, text });
+          return runThread ? postNoticeWithMenu(client, { channel: sched.channelId, threadKey, text, automationId: sched.id })
+            : postNoticeWithAutomation(client, { channel: sched.channelId, threadKey, text, automationId: sched.id });
         }
         return postNotice(client, { conversationId: sched.channelId, threadKey, ...noticeWithMention(sched.channelId, markdown, await surfaceMention(client, sched.channelId, ping)) });
       },
@@ -401,7 +403,9 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
           } : {}),
         };
       }
-      const posted = await postNotice(client, { conversationId: sched.channelId, ...notice, ownPost: { kind: "reminder" } });
+      const posted = slackNotifyMarkup(sched.channelId)
+        ? await postNoticeWithAutomation(client, { channel: sched.channelId, text: notice.text, automationId: sched.id, ownPost: { kind: "reminder" } })
+        : await postNotice(client, { conversationId: sched.channelId, ...notice, ownPost: { kind: "reminder" } });
       if (sched.ack && posted?.messageId) {
         const escalateAfterMin = sched.escalateAfterMin ?? 120;
         const ack = addAck({

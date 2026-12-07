@@ -2,6 +2,17 @@
 
 ## 0.7.1 — in development
 
+- Automations: every Slack post an automation makes now starts with a **⏰ Automation** button: a
+  task's result, its failure notice and a reminder. A click privately sends a 10-minute link that
+  opens that automation's **Settings** tab in the Activity dashboard. It is checked like Dashboard:
+  the clicker must be allowed in the conversation, and host-access automations open for
+  administrators only. **Automations** in the Activity top menu and in the admin sidebar now shows
+  a red badge with the number of automations that need attention; it clears as soon as errors are
+  acknowledged. On the Settings tab, "Only when it fails" is now "Only when the answer reports a
+  problem". The page also explains that it filters a finished run's answer, while **When a run
+  fails** covers runs that could not finish. On this line the button is Slack-only, because Teams
+  and Google Chat automation posts carry no reply menu here.
+
 - Automations: the settings page is reorganized around two plain questions. **Delivery** has
   three dropdowns side by side: where the result goes, whether the start is announced (the
   former "Silent start" checkbox) and who gets pinged — the whole conversation, the owner, a
