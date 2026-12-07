@@ -1,6 +1,7 @@
 // Slack's doors onto what a conversation or one of its threads runs on (harness, license, model,
-// effort): the /model wizard, the Settings page's runtime controls, the model and effort
-// shortcuts typed in a message, and `/resume`. Each is a DOOR of the settings layer
+// effort): the /model wizard, the Settings page's runtime controls and the model and effort
+// shortcuts typed in a message. (`/resume` is the registry's on every chat system, with its own
+// door: src/gateway/session-commands.ts resumeDoor.) Each is a DOOR of the settings layer
 // (src/gateway/settings/): this file builds the door's context — who acts, the door's own proof
 // that they are in the conversation right now, whether its surface is private — and hands the
 // layer what the door picked. Who may change it, the write itself and its audit row are the
@@ -10,20 +11,19 @@ import { effectiveMeta } from "../gateway/effective-meta.js";
 import { admittedByIntake, changeRuntime, resolvedChanges, type RuntimePick } from "../gateway/runtime-pick.ts";
 import type { DoorContext, SettingDoor, SettingOutcome } from "../gateway/settings/types.ts";
 
-export type SlackRuntimeDoor = "wizard" | "settings" | "shortcut" | "resume";
+export type SlackRuntimeDoor = "wizard" | "settings" | "shortcut";
 
 // No Slack door has a rule of its own about a model or an effort (owner decision 15): each hands
 // over the selection it resolved (runtime-pick.ts) and the layer applies the one rule. What stays
 // the door's is which license a pick means and the check that it can run, made before the pick
 // is handed over (the wizard and the Settings page whenever a pick names a license, the pipeline
-// for a shortcut, the session lookup for `/resume`). A shortcut names its own model and effort;
+// for a shortcut). A shortcut names its own model and effort;
 // that is its input.
 const DOORS: Record<SlackRuntimeDoor, { door: SettingDoor; source: string; surface: DoorContext["surface"] }> = {
   // A wizard card posted in a thread is a message everybody there sees.
   wizard: { door: "menu", source: "slack-runtime-picker", surface: "shared" },
   settings: { door: "menu", source: "slack-settings", surface: "private" },
   shortcut: { door: "command", source: "slack-shortcut", surface: "shared" },
-  resume: { door: "command", source: "slack-resume", surface: "shared" },
 };
 
 type Admission = () => Promise<void>;
@@ -39,7 +39,7 @@ type Typed = { actor: string };
  * message. `ephemeral`: the wizard as only its owner sees it.
  */
 export function slackRuntimeDoor(kind: "wizard" | "settings", who: Clicked): DoorContext;
-export function slackRuntimeDoor(kind: "shortcut" | "resume", who: Typed): DoorContext;
+export function slackRuntimeDoor(kind: "shortcut", who: Typed): DoorContext;
 export function slackRuntimeDoor(kind: SlackRuntimeDoor, who: Typed & Partial<Clicked>): DoorContext {
   const clicked = kind === "wizard" || kind === "settings";
   if (clicked && typeof who.admission !== "function") throw new TypeError(`The Slack ${kind} door needs its own admission of the clicking person.`);

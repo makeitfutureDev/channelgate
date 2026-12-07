@@ -63,6 +63,7 @@ function chat(platform: string, label: string) {
 const lane = (busy = false) => ({
   work: () => ({ active: busy ? [{ author: "U_SOMEONE", kind: "turn" }] : [], clearing: false }),
   waiting: async () => ({ count: 0, authors: [] as string[] }),
+  isClearing: () => false, beginClear: () => true, endClear() {},
 }) as unknown as SessionLane;
 /** One typed command through the registry, as `intake` hands it over. */
 async function viaMessage(intake: CommandIntake, at: { channelId: string; slug: string; sessionKey: string }, text: string, { withAttachments = false } = {}) {
@@ -142,6 +143,14 @@ for (const platform of PLATFORMS) {
 
 test("Teams and Google Chat adopt a Claude Code or Codex session through the same core, and the next turn resumes it", () => {
   execFileSync(process.execPath, ["--experimental-test-module-mocks", fileURLToPath(new URL("./fixtures/chat-resume-handler.mjs", import.meta.url))], {
+    env: process.env, stdio: "pipe", encoding: "utf8", timeout: 60_000,
+  });
+});
+
+// Also: `/resume` is answered at once on Teams and Google Chat, past the session's queue, so the
+// lane is read again right before each write and a request that started meanwhile keeps its session.
+test("Teams and Google Chat: a member's /resume <id> searches only the conversation's container and is refused in words; a request that starts meanwhile is never overwritten", () => {
+  execFileSync(process.execPath, ["--experimental-test-module-mocks", fileURLToPath(new URL("./fixtures/chat-resume-member.mjs", import.meta.url))], {
     env: process.env, stdio: "pipe", encoding: "utf8", timeout: 60_000,
   });
 });
@@ -227,7 +236,19 @@ test("/menu is one declaration on both intakes: a session control whose answer e
     }
   }
   assert.equal(slackCommandReplyText({ kind: "menu" }), null, "Slack posts its own menu card");
-  assert.equal(sessionCommandReplyText({ kind: "menu" }), "Menu for this session: Files, Variables, Settings, Dashboard.");
+  // Teams and Google Chat post the menu under a sentence built from the menu itself; without a
+  // menu the text says what to type instead.
+  assert.match(String(sessionCommandReplyText({ kind: "menu" })), /cannot show the reply menu/);
+});
+
+test("the /menu sentence names exactly the buttons the menu carries: Call only while voice calls are available", async () => {
+  const { replyMenuSentence, replyMenuKinds } = await import("../src/gateway/reply-menu.ts");
+  assert.equal(replyMenuSentence({ dashboard: true, call: false }), "Menu for this session: Files, Variables, Settings, Dashboard.");
+  assert.equal(replyMenuSentence({ dashboard: true, call: true }), "Menu for this session: Files, Variables, Settings, Dashboard, Call.");
+  assert.equal(replyMenuSentence(null), "Menu for this session: Files, Variables, Settings.");
+  for (const menu of [{ dashboard: true, call: true }, { dashboard: true }, {}]) {
+    assert.equal(replyMenuSentence(menu).split(": ")[1].split(", ").length, replyMenuKinds(menu).length);
+  }
 });
 
 for (const platform of PLATFORMS) {
@@ -235,6 +256,8 @@ for (const platform of PLATFORMS) {
     const c = chat(platform, "MENU");
     await c.send("/menu");
     const posted = c.said.at(-1)!;
+    // Voice calls are off on this gateway: the menu has no Call button, and the sentence says so.
+    assert.equal(posted.menu.call, false);
     assert.equal(posted.text, "Menu for this session: Files, Variables, Settings, Dashboard.");
     assert.ok(posted.menu, "the reply menu rides the answer");
     assert.deepEqual([posted.menu.conversationId, posted.menu.sessionKey, posted.menu.authorId, posted.menu.dashboard], [c.conversationId.replace(/^(teams|gchat):/, ""), c.threadKey, MEMBER, true]);
@@ -271,3 +294,27 @@ for (const platform of PLATFORMS) {
     assert.match(c.runs[0].text, /\/update$/);
   });
 }
+
+// ── /followups removed (0.7.3): `/pending` and, on Slack, the bare word `pending` stay ─────────
+
+test("/followups and the words followups, follow-ups, my followups, my follow-ups are no command on any intake; /pending and pending still are", async () => {
+  const { isPendingCommand, parseSlashCommand } = await import("../src/slack/message-normalize.js") as unknown as {
+    isPendingCommand: (text: string) => boolean; parseSlashCommand: (text: string) => { cmd: string } | null };
+  for (const text of ["/followups", "/follow-ups", "followups", "follow-ups", "my followups", "my follow-ups"]) {
+    assert.equal(isPendingCommand(text), false, text);
+    assert.equal(parseSlashCommand(text), null, text);
+    assert.equal(CONTROL_COMMAND.test(text), false, text);
+    for (const intake of ["slack-pipeline", "platform-ingest"] as const) assert.equal(COMMANDS.parse(text, intake), null, `${intake}: ${text}`);
+  }
+  assert.equal(parseSlashCommand("/pending")?.cmd, "pending");
+  for (const text of ["pending", "Pending.", "PENDING"]) assert.equal(isPendingCommand(text), true, text);
+  for (const platform of PLATFORMS) {
+    const c = chat(platform, "FOLLOWUPSGONE");
+    await c.send("/followups");
+    assert.equal(c.runs.length, 1, `${platform}: /followups is a request for the agent`);
+    const before = c.runs.length;
+    await c.send("/pending");
+    assert.equal(c.runs.length, before, `${platform}: /pending is answered by the gateway`);
+    assert.ok(c.said.length > 0);
+  }
+});

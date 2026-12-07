@@ -220,10 +220,12 @@ Chat alike: `/context`, `/clear`, `/compact`, `/tasks`, `/loop`, `/model`, `/lic
 `/automation <id>`; anything else after it answers the usage). `/stop` and `/status` are typed commands on Teams and
 Google Chat; Slack has its native `/stop` (or a 🛑 reaction, or `stop` in the thread) and
 `/status-cg`. With no value a settings command shows the setting. `/resume [command or session id]`,
-`/menu` and `/clean [off|message]` are typed commands on every chat system (`/clean` is read after a
-harness directive, like the request it carries). Slack keeps its own `/fork`, `/delete`, `/sudo` and
-`/next`. There is no typed `/update`: an admin asks the agent (`update_gateway`) or uses the admin
-console. A workflow or custom
+`/menu`, `/clean [off|message]` and the admin-only `/delete` are typed commands on every chat
+system (`/clean` is read after a harness directive, like the request it carries; on Microsoft Teams
+and Google Chat `/delete` removes only the gateway's own messages of the session and resets it).
+Slack keeps its own `/fork`, `/sudo` and `/next`. There is no typed `/update` or `/followups`: an
+admin asks the agent (`update_gateway`) or uses the admin console, and `/pending` lists the threads
+waiting on you. A workflow or custom
 skill that sends a message starting with one of these words as a command runs the command instead
 of reaching the agent.
 

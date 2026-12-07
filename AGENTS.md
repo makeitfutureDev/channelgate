@@ -114,7 +114,7 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   after their own authority check).
 - `src/db/` — `index.js` (the one lazy `node:sqlite` connection: WAL, `busy_timeout`,
   `foreign_keys`, migrations on open, the one-time legacy JSON import behind `_meta` flags),
-  `migrations.js` (versioned on `PRAGMA user_version`, currently 71 — append, never edit), the
+  `migrations.js` (versioned on `PRAGMA user_version`, currently 72 — append, never edit), the
   data rewrites a numbered migration calls (`*-migration.ts`; `retired-tool-cards-migration.ts` is
   the one-time pass that translates or closes approval cards saved under a retired gateway tool
   name and removes "approve forever" grants of one), `import-legacy.js`, `fts.js` (the optional
@@ -287,8 +287,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   session's rows are written by `changeSettings`, and a conversation's default is planned with
   `prepareSettingsChange` and written inside the engine's own audited `ctx.patch`, so an Apply
   with access settings stays one write) go through the layer,
-  and so do Slack's `/model` wizard, Settings runtime controls, model and effort shortcuts and
-  `/resume` (`src/slack/runtime-door.ts` builds each one's `DoorContext`) and, on every chat
+  and so do Slack's `/model` wizard, Settings runtime controls, and model and effort shortcuts
+  (`src/slack/runtime-door.ts` builds each one's `DoorContext`), `/resume` on every chat system
+  (`resumeDoor` in `src/gateway/session-commands.ts`) and, on every chat
   system, the `claude` / `codex` directive (`engine-directive.ts`) and the harness-switch
   card's pin (`src/platforms/harness-switch-choice.ts`). A chat door that resolved itself WHICH
   license a pick means (a wizard step, a card, a directive, a shortcut) hands that over through
@@ -695,7 +696,10 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   intake paths that serve it, how `/help` lists it there, a handler that returns its answer as
   data each surface words, `src/slack/command-replies.ts` and `src/platforms/command-replies.ts`;
   today `/help`, `/status`, `/tasks`, `/context`, `/compact`,
-  `/loop [status|stop]`, `/stop`, `/clear`, `/model`, `/license`, `/effort`, `/harnesses` and
+  `/loop [status|stop]`, `/stop`, `/clear`, `/model`, `/license`, `/effort`, `/harnesses`,
+  `/resume`, `/menu`, `/clean`, the admin-only `/delete` (`delete-command.ts`; the deletion is the
+  chat system's `deleteThreadMessages` service behind the `threadDelete` capability: Slack's
+  whole thread, Teams' and Google Chat's own messages recorded in `platform_own_messages`) and
   every settings-layer command (`setting-commands.ts`),
   with the larger handlers in `runtime-commands.ts` and `session-work-commands.ts`; a new
   command is a `defineCommand` entry there, never a branch in one intake) with the one control-command list every
@@ -843,7 +847,7 @@ through the control MCP.
 - **To evolve the schema, append a new migration, never edit an old one.** `git pull` + restart
   auto-applies pending migrations on any machine.
 - Tables: identity and conversations (`users`, `channels`, `channel_meta`, `channel_meta_version`, `sessions`,
-  `thread_overrides`, `conversation_reply_sessions`, `active_runs`, `stopped_turns`,
+  `thread_overrides`, `conversation_reply_sessions`, `platform_own_messages`, `active_runs`, `stopped_turns`,
   `inbound_events`, `teams_graph_subscriptions`); automation (`schedules`, `acks`,
   `followup_threads`, `followup_done`, `followup_digest_messages`, `bg_jobs`, `api_jobs`, `api_conversations`, `schedule_runs`,
   `roi_assignments`);

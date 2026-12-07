@@ -121,12 +121,80 @@ conversations of the QA registry; a member (approved, not admin) and an organiza
   `@agent what tools do you have?` (Pass: the gateway tools are back, in a fresh session).
   On Slack the same three messages answer as before (regression).
 - [ ] Engine-independent, Teams and Google Chat (HTTP endpoint and Pub/Sub): `@agent /menu`.
-  Pass: "Menu for this session: Files, Variables, Settings, Dashboard." with the reply menu
+  Pass: "Menu for this session: Files, Variables, Settings, Dashboard." (", Call" added exactly
+  when voice calls are available and the menu shows a Call button) with the reply menu
   (buttons, or the typed commands over Pub/Sub); Files opens this conversation's files for the
   asker only; another member's click on Files is refused. Slack: the menu card, unchanged.
 - [ ] Claude Code and Codex each, organization admin on Slack: `@agent /update`. Pass: no update
   starts from the word itself; the agent treats it as a request (and, asked "update the gateway",
   uses `update_gateway`, whose final result is posted as before).
+
+## `/delete` on every chat system; the typed `/followups` is gone (0.7.3, 2026-12-07)
+
+Feature (FEATURES.md, same heading). Automated:
+
+```sh
+node scripts/run-tests.mjs test/delete-command.test.ts test/thread-delete.test.js test/typed-commands-xplat.test.ts test/slack-in-thread-commands.test.ts test/slack-runtime-doors.test.ts test/help-text.test.js test/googlechat-help.test.js test/migrations.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/delete-command.test.ts`, Slack (recorded before the move into the registry, unchanged
+  after): a member and a top-level message are refused in words; a thread with work in it is
+  refused; success posts nothing; without the admin user token only the bot's messages go and the
+  session stays while the root does; with it everyone's go, the root last, and the session is
+  reset; a bot-owned root resets it; `/delete <other channel> <ts>` reads and deletes only the
+  triggering thread; an unreadable thread reports Slack's own error.
+- [x] `test/delete-command.test.ts`, Microsoft Teams and Google Chat each, through the real
+  intake: an admin's `/delete` removes exactly the gateway's recorded messages of the session
+  (nothing a person wrote), the answer states the count and both limits and the reset, the
+  session is reset and the records forgotten; a member is refused and nothing is removed; a
+  working session is refused; a top-level unquoted message is refused and text naming another
+  conversation removes nothing there; one message the chat system refuses is counted while the
+  rest go, and one already gone (404) is not a failure; a removal of 10 or more messages is
+  announced before the first one goes; in a direct message the conversation's one session is
+  removed; in a group chat or a space without threads a quoted bot reply removes only its own
+  session's messages and leaves another session's, while an unquoted `/delete` or one quoting an
+  unrecorded message is refused. Messages are recorded only on Teams and Google Chat, never on
+  Slack. The capability and service are declared on all three chat systems.
+- [x] `test/typed-commands-xplat.test.ts`: `/followups`, `/follow-ups`, `followups`,
+  `follow-ups`, `my followups` and `my follow-ups` are no command on any intake (Teams and Google
+  Chat send `/followups` to the agent) while `/pending` and the word `pending` still are; the
+  `/menu` sentence names exactly the menu's buttons (Call only with voice calls); a member's
+  `/resume <id>` on Teams and Google Chat resolves the member's runtime, searches only the
+  conversation's container and is refused in words for a session only the daemon's history holds,
+  while an admin finds it; `/resume <id>` holds the session's lane until the pin and the session
+  are both written (a request arriving mid-write finds it held), and a working or already held
+  lane refuses with no pin left behind (`test/fixtures/chat-resume-member.mjs`).
+- [x] `test/slack-in-thread-commands.test.ts`: `/followups`, `my followups` and `follow-ups` are
+  requests for the engine on Slack; `test/help-text.test.js`: the Teams guide lists `/delete` and
+  the help card stays under 24,000 bytes with email accounts off and on.
+
+Live (not yet executed). Fixtures: the Slack, Microsoft Teams and Google Chat development test
+conversations of the QA registry, in a NEW thread made for this case only (the only thread safe to
+wipe: never run `/delete` in a thread holding other evidence); a member (approved, not admin)
+and an organization admin. On Google Chat use both a threaded space and a space without threads.
+
+- [ ] Claude Code and Codex each, Teams and Google Chat: in the new thread the admin asks "say the
+  word amber", gets the answer, then a member replies "and the word slate?" and gets an answer.
+  The member sends `@agent /delete`. Pass: "Only organization admins can use `/delete`." and nothing disappears. The admin
+  sends `@agent /delete`. Pass: both of the agent's answers disappear (Teams shows "This message
+  has been deleted." in their place), the people's three messages stay, and the reply reads
+  "🗑️ Removed 2 messages of mine from this session. <Teams|Google Chat> does not let me remove
+  other people's messages, so theirs stay; a removed message may leave a "deleted" marker. The
+  session was reset: my next answer here starts fresh." Then "what word did I ask for first?".
+  Pass: the agent does not know (a fresh session).
+- [ ] Engine-independent (decided before any engine runs), Teams and Google Chat: while a long
+  request runs in the thread, the admin sends `@agent /delete`. Pass: "This session is working —
+  stop it first with `/stop`, then `/delete`." and nothing is removed. A top-level `@agent /delete`
+  (not a reply, nothing quoted). Pass: "`/delete` needs the session it is about …". In a Google
+  Chat space without threads, the admin quotes one of the agent's answers with `@agent /delete`.
+  Pass: that session's answers go, other sessions' answers stay.
+- [ ] Claude Code and Codex each, Slack (regression): in the new thread, `@agent /delete` by a
+  member is refused ("Only admins can use `/delete`."); by the admin, the agent's messages go and
+  nothing is posted (with the admin user token set, everyone's go).
+- [ ] Claude Code and Codex each, Slack: `@agent /followups` and `my followups` in a DM. Pass: the
+  agent answers them as ordinary requests; `pending` and `@agent /pending` still post the list of
+  threads waiting on you. Teams and Google Chat: `@agent /pending` still answers privately.
 
 ## Google Chat: direct messages reach a person by the id the gateway knows them by (0.7.3, 2026-12-07)
 

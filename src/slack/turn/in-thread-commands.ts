@@ -1,8 +1,8 @@
 // The Slack turn's typed in-thread commands: `stop` / `cancel` / `stop active`, the `pending`
 // words, the personal commands (/home, /dashboard, /call, /my), the commands declared once in the
 // registry (src/gateway/commands.ts, worded by src/slack/command-replies.ts), /compact on a
-// harness that compacts natively, Slack's own commands (/fork, /delete, /files, /pending,
-// /followups, /engine) and the /next queue alias. Moved out of
+// harness that compacts natively, Slack's own commands (/fork, /files, /pending, /engine) and
+// the /next queue alias. Moved out of
 // slackMessages.admitted in src/slack/message-pipeline.js, which still decides /sudo before it
 // and the shortcuts, directives and /clean after it.
 //
@@ -19,19 +19,16 @@ import { getUser } from "../../config/store.js";
 import { engineSupports, engineLabel, modelBelongsToEngine, effortBelongsToModel, effortsForModel } from "../../engines/registry.js";
 import { channelEngineRefusal } from "../../gateway/channel-engines.js";
 import { postModelWizard } from "../model-wizard.js";
-import { getSession, clearSession, getSessionEngine, getSessionRuntime } from "../../gateway/sessions.js";
+import { getSession, getSessionEngine, getSessionRuntime } from "../../gateway/sessions.js";
 import { getThreadSudo } from "../../gateway/thread-engine.js";
 import { abortPooled } from "../../engines/session-pool.js";
-import { logEvent } from "../../util/logger.js";
-import { forgetSessionContext } from "../../gateway/session-context.ts";
 import { slackCommandReplyText, typedText } from "../command-replies.ts";
 import { recordActiveRun, clearActiveRun, shouldClearActiveRun } from "../../gateway/active-runs.js";
 import { isStopActiveCommand } from "../../platforms/stop-active-command.ts";
 import { stopActiveTurn } from "../../gateway/stop-active-turn.ts";
-import { forgetStoppedTurn as clearStoppedTurn } from "../../gateway/stopped-turn-context.ts";
 import { isForceStopping } from "../../gateway/shutdown.js";
 import { buildPendingReportForUser } from "../../gateway/followups.js";
-import { getSlackAdminUserToken, getModelShortcuts as getModelShortcutsJs, isEngineEnabled } from "../../config/settings.js";
+import { getModelShortcuts as getModelShortcutsJs, isEngineEnabled } from "../../config/settings.js";
 import { parseModelShortcut } from "../../config/model-shortcuts.js";
 import { assertEngineSelectable as assertEngineSelectableJs } from "../../engines/selection.js";
 import { resolveForkSettings } from "../../gateway/fork-settings.ts";
@@ -55,7 +52,6 @@ type ProcessMessageEvent = (event: SlackEvent, client: SlackCommandClient, optio
 export type InThreadCommandPipeline = {
   processMessageEvent: ProcessMessageEvent;
   stopRunsInChannel: (client: SlackCommandClient, channelId: string, slug: string, byUser: string, threadKey?: string | null) => Promise<number>;
-  deleteThreadMessages: (client: SlackCommandClient, args: { channelId: string; threadTs: string; botUserId: string; userToken?: string }) => Promise<{ parentDeleted?: boolean; deleted?: number; left?: number }>;
   threadLane: (client: SlackCommandClient, args: { channelId: string; slug: string; threadKey: string; actor: string }) => unknown;
 };
 // The parts of JavaScript modules this stage uses. The types TypeScript infers from their
@@ -128,7 +124,7 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
   // plain "status" / "what's the status" message is deliberately NOT intercepted here — it flows
   // through to Claude so it summarizes the actual work in this thread, not the channel's job list.
 
-  // "pending" / "my followups" — the on-demand version of the twice-daily follow-up digest:
+  // "pending" — the on-demand version of the twice-daily follow-up digest:
   // the CALLER's own live list of threads the AI is waiting on them for (same shared formatter
   // + permalinks as the DM digest; friendly note when empty). Cheap daemon-side reply — no run.
   if (!sudo && files.length === 0 && isPendingCommand(prompt)) {
@@ -154,13 +150,13 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
       (text) => post({ text }))) return HANDLED;
   }
 
-  // In-thread control commands (/clear, /model, /license, /effort, /context, /pending, /help, /compact, /resume).
+  // In-thread control commands (/clear, /model, /license, /effort, /context, /pending, /help, /compact, /resume, /delete).
   const parsedCommand = !syntheticFork && !sudo ? threadSlashCommand(prompt) : null;
   // Compaction remains a native history operation even with fresh attachments.
   const sc = files.length === 0 || parsedCommand?.cmd === "compact" ? parsedCommand : null;
   // The commands declared once in the registry (gateway/commands.ts): /help, /clear, /context,
-  // /tasks, /loop [status|stop], /harnesses, /model, /license, /effort, /resume and the /compact
-  // refusal. For a bare /model the registry says "this surface's own picker" and the wizard
+  // /tasks, /loop [status|stop], /harnesses, /model, /license, /effort, /resume, /delete and the
+  // /compact refusal. For a bare /model the registry says "this surface's own picker" and the wizard
   // below is that picker; `/model` with text after it, `/license` and `/effort` are the typed
   // grammar every chat system shares. This path hands over the thread's lane and words the
   // answers (command-replies.ts). The registry reads the argument as the characters a person
@@ -168,7 +164,9 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
   const reply = (t: string) => post({ text: t });
   if (sc && await COMMANDS.dispatch({ name: sc.cmd, arg: typedText(sc.typed) }, { intake: "slack-pipeline", channelId: event.channel, slug: entry.slug,
     sessionKey: threadKey, actor: event.user, isAdmin: authorIsAdmin, meta, nativeRuntimePicker: true,
-    lane: pipeline.threadLane(client, { channelId: event.channel, slug: entry.slug, threadKey, actor: event.user }) as never },
+    lane: pipeline.threadLane(client, { channelId: event.channel, slug: entry.slug, threadKey, actor: event.user }) as never,
+    // `/delete` reaches this thread only: a reply in it, through this client, never one the text names.
+    deletion: { inThread: Boolean(event.thread_ts), connection: client, botUserId } },
   async (described) => {
     if (described.kind === "model-picker") { await postModelWizard(client, { channel: event.channel, threadTs: threadKey, meta }); return; }
     if (described.kind === "menu") { await post(buildMenuCard(event.channel, threadKey, event.user)); return; }
@@ -301,42 +299,9 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
       } finally {
         pendingForkSources.delete(runKey);
       }
-    } else if (sc.cmd === "delete") {
-      // Wipe THIS thread's messages (deleteThreadMessages is hard-scoped to the triggering
-      // event's channel + thread — it can never touch any other conversation). Org-admin only —
-      // deletion is irreversible, so approved users and channel managers don't get it.
-      if (!authorIsAdmin) {
-        await reply("Only admins can use `/delete`.");
-        return HANDLED;
-      }
-      if (!event.thread_ts) {
-        await reply("`/delete` works inside a thread — run it as a reply in the thread you want wiped.");
-        return HANDLED;
-      }
-      if (runQueue.isActive(runKey)) {
-        await reply("This thread is mid-run — `stop` it first, then `/delete`.");
-        return HANDLED;
-      }
-      let res;
-      try {
-        res = await pipeline.deleteThreadMessages(client, { channelId: event.channel, threadTs: threadKey, botUserId, userToken: getSlackAdminUserToken() });
-      } catch (err) {
-        const failure = err as { data?: { error?: string }; message?: string };
-        await reply(`Couldn't delete this thread: ${failure?.data?.error || failure.message}`);
-        return HANDLED;
-      }
-      if (res.parentDeleted) {
-        // The thread root is gone → the thread is dead; drop its session state like /clear.
-        await clearSession(entry.slug, threadKey);
-        clearStoppedTurn(entry.slug, threadKey);
-        abortPooled(runKey);
-        forgetSessionContext(event.channel, threadKey);
-      }
-      await logEvent("thread_deleted", { channel: event.channel, author: event.user, slug: entry.slug, deleted: res.deleted, left: res.left });
-      // Successful deletion is silent: never repopulate the thread or post a summary.
     } else if (sc.cmd === "files") {
       await reply("The /files command has been removed. Use the 📂 button on a reply or the Browse channel files message shortcut.");
-    } else if (sc.cmd === "pending" || sc.cmd === "followups") {
+    } else if (sc.cmd === "pending") {
       // On-demand version of the twice-daily follow-up digest: the CALLER's own live list of
       // threads the AI is waiting on them for (same formatting, permalinks included).
       await reply(await buildPendingReportForUser(client, event.user, botUserId));

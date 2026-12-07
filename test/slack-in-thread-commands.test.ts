@@ -118,7 +118,10 @@ const TABLE: Row[] = [
   ["/stop active", {}, "thread", NOTHING_RUNNING],
   // The caller's own follow-ups, typed as a word.
   ["pending", {}, "thread", PENDING_EMPTY],
-  ["my followups", {}, "thread", PENDING_EMPTY],
+  // `/followups` and the words `followups`, `follow-ups`, `my followups`, `my follow-ups` were
+  // removed in 0.7.3 (use `/pending`): ordinary text for the agent.
+  ["my followups", {}, "engine", asked("my followups")],
+  ["follow-ups", {}, "engine", asked("follow-ups")],
   // The personal commands every chat system shares: private in a channel thread.
   ["/home", {}, "ephemeral", /Your ChannelGate home/],
   ["/dashboard", {}, "ephemeral", "The Activity dashboard is not available on this gateway right now. An administrator can check its Public URL and this chat system's connection."],
@@ -155,7 +158,7 @@ const TABLE: Row[] = [
   ["/resume abcdef12-aaaa-4bbb-8ccc-123456789abc", { setup: ({ slug, threadKey }) => setThreadClean(slug, threadKey, true) }, "thread",
     "This thread is running `/clean`, so it can only continue a session built the same way. Send `/clean off` first if you want to adopt an existing session here."],
   ["/pending", {}, "thread", PENDING_EMPTY],
-  ["/followups", {}, "thread", PENDING_EMPTY],
+  ["/followups", {}, "engine", asked("/followups")],
   ["/engine", {}, "thread", "`/engine` was removed — `/model` now does it all: scope (channel or just this thread) → harness (Claude/Codex) → model → effort."],
   // The typed /update was removed in 0.7.3: the text is an ordinary request (an admin's agent has
   // the update_gateway tool; the admin console has the update controls).

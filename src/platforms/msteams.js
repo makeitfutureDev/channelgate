@@ -51,6 +51,8 @@ export const teamsAdapter = validatePlatformAdapter({
     // keeps the tombstone for any deleted message and offers no API to clear it), so a leftover
     // working message is edited into a closing line instead.
     deleteTombstone: true,
+    // `/delete` removes only the bot's own messages of the session (src/platforms/own-messages-delete.ts).
+    threadDelete: "own",
     reactions: true,
     reactionTriggers: true,
     maxMessageChars: MAX_TEAMS_MESSAGE_CHARS,
@@ -187,6 +189,11 @@ export const teamsAdapter = validatePlatformAdapter({
     const connector = liveConnector("msteams");
     if (typeof connector?.askQuestions !== "function") throw new Error("Microsoft Teams is not connected right now.");
     return connector.askQuestions(context, input);
+  },
+  // `/delete`: the bot's own messages of one session (`threadDelete: "own"`).
+  async deleteThreadMessages(request) {
+    const { deleteOwnSessionMessages } = await import("./own-messages-delete.ts");
+    return deleteOwnSessionMessages(request);
   },
   async workspaceAccess(grant, options) {
     const { teamsWorkspaceContext } = await import("./msteams/workspace-access.js");

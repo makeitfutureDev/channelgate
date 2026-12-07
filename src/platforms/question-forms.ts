@@ -42,6 +42,7 @@ import { logEvent } from "../util/logger.js";
 import { platformOfConversation } from "./ids.js";
 import { platformOr, platformSupports } from "./registry.js";
 import { rememberReplySession } from "./reply-sessions.js";
+import { rememberOwnMessage } from "./own-messages-delete.ts";
 import { readUiSubmission, UiSubmissionError, type UiForm, type UiNotice, type UiRawSubmission } from "./ui-intent.ts";
 import { TurnRefusal } from "../gateway/turn-refusal.ts";
 
@@ -125,7 +126,10 @@ export async function postQuestionForm(context: QuestionContext, input: unknown,
       throw new Error(`The question card could not be shown (${String((error as Error)?.message || error).slice(0, 200)}). Ask again, with fewer or shorter questions if the form was large.`);
     }
     // Stop or clear may have cancelled the request while the card was being posted.
-    record = bindQuestionMessage(record.id, sent.messageId, record.threadKey ? "" : cardSession(context.channelId, Boolean(meta.isDM), sent)) as QuestionRecord;
+    const flatSession = record.threadKey ? "" : cardSession(context.channelId, Boolean(meta.isDM), sent);
+    // The card is the gateway's own message in its session: what `/delete` may remove there.
+    try { rememberOwnMessage(context.channelId, sent.messageId, context.sessionThreadKey || record.threadKey || flatSession); } catch { /* the card is already up */ }
+    record = bindQuestionMessage(record.id, sent.messageId, flatSession) as QuestionRecord;
     if (record.status !== "pending") {
       await Promise.resolve(surface.settle(record, questionFormNotice(record))).catch(() => {});
       throw new Error("These questions were cancelled while being posted.");

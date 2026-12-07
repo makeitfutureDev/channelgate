@@ -79,13 +79,73 @@ unchanged; each chat system words the same decisions (`src/slack/command-replies
   locked transaction and the notice that posts an update's final result are unchanged.
 - **Limits.** In a Google Chat space without threads a new unquoted message starts a new session,
   so `/clean off` (like every session command) reaches an earlier session only when it quotes one
-  of its messages. `/sudo`, `/delete`, `/next`, `/followups` and `/fork :shortcut` on Teams stay as
-  `docs/TEAMS-PARITY.md` and `docs/GOOGLE-CHAT-PARITY.md` record.
+  of its messages. `/sudo`, `/next` and `/fork :shortcut` on Teams stay as
+  `docs/TEAMS-PARITY.md` and `docs/GOOGLE-CHAT-PARITY.md` record (`/delete` joined the registry
+  and `/followups` was removed since: see "`/delete` on every chat system").
 - Help: Slack's guide lists `/clean`; the Teams and Google Chat guides list `/resume`, `/menu` and
   `/clean`; the shared one-line `/help` names all three. Tests
   `test/typed-commands-xplat.test.ts`, `test/slack-in-thread-commands.test.ts`,
   `test/slack-runtime-selection.test.ts`, `test/command-registry.test.ts`.
   → TEST-PLAN: `/resume`, `/menu` and `/clean` on every chat system; the typed `/update` is gone.
+
+## `/delete` on every chat system; the typed `/followups` is gone (0.7.3, 2026-12-07)
+
+- **`/delete` is one registry command** (`src/gateway/delete-command.ts`, declared in
+  `src/gateway/commands.ts`, served on Slack's pipeline and the Teams / Google Chat intake), for
+  **organization admins only** on every chat system (decided from the gateway's own user
+  records; a channel manager or approved user is refused in words). One decision: a message that
+  names no session is refused; a session with work running or waiting is refused until it is
+  stopped (on Teams and Google Chat the lane's clear is held for the deletion, so a request that
+  arrives meanwhile is asked to send it again once it ends; Slack's lane holds no clear, and a
+  message sent there during the deletion is queued as before);
+  the conversation and session are taken only from the triggering message, never from the
+  command's text. The deletion itself is the chat system's: the `threadDelete` capability
+  (`none` / `own` / `everyone`) and the `deleteThreadMessages` adapter service
+  (`src/platforms/contract.js`).
+- **Slack** (`everyone`, unchanged; `src/slack/thread-delete.ts`): the bot's messages and, with
+  the optional admin user token (Settings → Slack credentials), everyone's where workspace
+  preferences allow it; replies first, root last; success posts nothing; the session is reset
+  only when the thread's root is gone.
+- **Microsoft Teams and Google Chat — the owner-approved limit** (`own`;
+  `src/platforms/own-messages-delete.ts`): an app can remove only its OWN messages there, so
+  `/delete` removes only the messages the gateway itself posted in that session, and other
+  people's messages always stay. The source of those message ids is the gateway's own record,
+  `platform_own_messages` (migration 72, `src/gateway/own-messages-store.ts`): every message the
+  Teams / Google Chat intake posts in a session (answers, working and command replies, errors),
+  question cards, a request's answer delivered from another conversation and no-response nudges
+  (recorded only on the chat systems whose `threadDelete` is `own`: Slack's `/delete` reads the
+  thread itself, so nothing is recorded there). The rows are ids only and are kept until `/delete`
+  removes their messages, like the reply-session rows beside them.
+  It cannot see people's messages, messages the gateway posted before 0.7.3, or notices posted
+  outside those paths (approval cards, automation posts), which stay. The answer always states the
+  limit: how many messages were removed, how many could not be (one failure never stops the rest;
+  a message already gone counts as neither), that the chat system does not let the app remove
+  other people's messages, that a removed message may leave a "deleted" marker (Teams shows "This
+  message has been deleted."), and that the session was reset — always, on these two, because
+  what people wrote stays and the agent starts fresh. Which session a message names: a direct
+  message's one session, a reply inside a thread, or, in a chat without threads (a Teams group
+  chat, a Google Chat space without threads), the session of the bot message it quotes; a
+  top-level unquoted message, or one quoting a message the gateway never recorded, is refused in
+  words. A removal of 10 or more messages first says "🗑️ Removing N messages of mine from this
+  session; this takes a moment." (Google Chat paces writes to one per second per space).
+- **`/followups` is removed** with the plain words `followups`, `follow-ups`, `my followups` and
+  `my follow-ups` (Slack's extra names for `/pending`): they reach the agent as ordinary text.
+  `/pending` stays on every chat system and the plain word `pending` on Slack; the follow-up
+  digest, nudges and dismissal are unchanged.
+- **`/menu`** on Teams and Google Chat: the sentence above the menu names exactly its buttons —
+  Files, Variables, Settings, Dashboard, and Call only while voice calls are available — built
+  from the same menu (`replyMenuSentence`, `src/gateway/reply-menu.ts`). **`/resume <id>`** holds
+  the session's lane from its first check until the harness pin and the session are both
+  written, so a request cannot start between them (it is asked to send the message again) and a
+  refusal leaves no pin behind; a member's
+  `/resume <id>` searches only the conversation's container (the project lane), never the
+  daemon's own history.
+- Help: the Teams and Google Chat guides list `/delete` (the Teams help card joins commands
+  listed together into one monospace run to stay under the 24 KB card limit, also with email
+  accounts on); Slack's guide reads its line from the registry. Tests
+  `test/delete-command.test.ts`, `test/typed-commands-xplat.test.ts`,
+  `test/slack-in-thread-commands.test.ts`, `test/help-text.test.js`.
+  → TEST-PLAN: `/delete` on every chat system; `/followups` removed.
 
 ## Google Chat: direct messages reach a person by the id the gateway knows them by (0.7.3, 2026-12-07)
 
@@ -4787,9 +4847,9 @@ review or `/loop` arming, as before.
   no typed `/license` and answered a typed `/effort` with the same pointer; both are served
   since the typed runtime grammar above.) Slack's `/status` and `/stop` are its registered slash
   commands (a channel-wide report and sweep); in a thread, `stop` and 🛑 stop the thread.
-- **Outside the registry:** Slack's `/fork`, `/delete`, `/sudo`, `/next`, `/followups` and the
-  retired `/files` and `/engine` pointers (`/resume`, `/menu` and `/clean` joined the registry in
-  0.7.3, on every chat system; the typed `/update` was removed)
+- **Outside the registry:** Slack's `/fork`, `/sudo`, `/next` and the
+  retired `/files` and `/engine` pointers (`/resume`, `/menu`, `/clean` and `/delete` joined the
+  registry in 0.7.3, on every chat system; the typed `/update` and `/followups` were removed)
   (`src/slack/turn/in-thread-commands.ts`, `src/slack/message-pipeline.js`); the personal commands
   `/home`, `/pending`, `/dashboard`, `/call` (`src/gateway/chat-home.ts`, every chat system); and
   each chat system's own `/settings`, `/files`, `/secrets`, `/sendfile`, `/jobs` and `/fork`.
@@ -14299,7 +14359,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   Codex thread is not a missing "Codex session") and saying where the gateway looked — the
   thread is pinned to the harness that minted the id, the warm pool entry for the replaced session
   is evicted, and the adoption is audit-logged as `session_adopted`),
-  `/pending` (alias `/followups`; the bare words `pending` / `my followups` work too, exact-match
+  `/pending` (the bare word `pending` works too, exact-match; the alias `/followups` and the words
+  `my followups` / `follow-ups` were removed in 0.7.3
   like `stop` — the caller's own live list of threads the AI is waiting on them for, formatted like
   the twice-daily digest; friendly "nothing pending" when empty),
   `/model` (the runtime wizard — one message that walks scope: *This channel* or *Just this thread*
@@ -14324,7 +14385,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   the old `/engine` is retired and answers with a pointer; `/effort`, retired with it, is a typed
   command again since the typed runtime grammar at the top of this file), `/compact` (Claude-only),
   `/mode` (see below),
-  `/delete` (org-admin only: wipe THIS thread — replies first, parent last — hard-scoped to the
+  `/delete` (org-admin only; one registry command on every chat system since 0.7.3, see
+  "`/delete` on every chat system" for Teams and Google Chat: wipe THIS thread — replies first, parent last — hard-scoped to the
   triggering channel+thread; the bot token deletes the bot's own messages, and when an optional
   Admin User Token (xoxp) is set in Settings → Slack credentials, everyone else's are deleted via a
   per-call token override too — workspace prefs permitting; anything Slack refuses is tallied in the audit log; completed deletion posts no summary
@@ -14544,8 +14606,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   reopens only dismissals still owned by it, so a newer direct source-thread dismissal survives.
   Any fresh source activity re-opens that thread. Silent when you have nothing pending. Scope-limited
   to channels the bot is a member of and already manages; it never sees private DMs/threads it isn't
-  part of. Settings: enable, hours, timezone, done-emoji. The same report is available ON DEMAND: type `pending` or
-  `my followups` (or `/pending`, alias `/followups`) in any thread or DM and the bot replies with
+  part of. Settings: enable, hours, timezone, done-emoji. The same report is available ON DEMAND: type `pending`
+  (or `/pending`; `/followups` and `my followups` were removed in 0.7.3) in any thread or DM and the bot replies with
   the caller's own live list — same digest formatting + permalinks (a shared formatter, not a
   copy), with a friendly "nothing pending" note when the list is empty. The bare words are
   exact-match only (like `stop`), so "pending review my PR" is still a normal prompt.

@@ -11,13 +11,13 @@
 // available to more people: that is a product decision, not a refactor.
 //
 // Declared here: /help, /status, /tasks, /context, /compact, /loop [status|stop], /stop (and
-// /cancel), /clear, /model, /license, /effort, /harnesses, /resume, /menu and /clean (read from the
-// request, after its directives: a message-stage command), and the settings
+// /cancel), /clear, /model, /license, /effort, /harnesses, /resume, /menu, /delete and /clean (read
+// from the request, after its directives: a message-stage command), and the settings
 // definitions' own /mode, /auto, /lean, /network, /workdir, /folders, /drive, /agent-description,
 // /agent-examples, /agent-hidden and /vpn (settings/setting-commands.ts). The handlers with more
 // than a few lines live beside this file (runtime-commands.ts, session-work-commands.ts,
-// session-commands.ts). Still executed per intake path: Slack's /fork, /delete, /sudo, /next and
-// its retired /engine and /files pointers (src/slack/message-pipeline.js); the personal
+// session-commands.ts, delete-command.ts). Still executed per intake path: Slack's /fork, /sudo,
+// /next and its retired /engine and /files pointers (src/slack/message-pipeline.js); the personal
 // commands (gateway/chat-home.ts); and each chat system's own settings, files and jobs commands.
 // Slack's native slash commands /model, /license and /effort reach the same declarations
 // (src/slack/runtime-slash.ts): a native command may arrive outside any session.
@@ -30,6 +30,7 @@ import type { SessionFollowed } from "./settings/types.ts";
 import { conversationConnectionsLine } from "./connection-availability.ts";
 import { runCompactCommand, runLoopCommand, runTasksCommand, type LoopRow } from "./session-work-commands.ts";
 import { cleanArgument, runCleanCommand, runResumeCommand } from "./session-commands.ts";
+import { runDeleteCommand, type DeletionTarget } from "./delete-command.ts";
 import { harnessListText, harnessesSupporting } from "./settings/runtime.ts";
 import { settingCommands } from "./settings/setting-commands.ts";
 
@@ -93,7 +94,17 @@ export type CommandReply =
   | { kind: "clean-on" }
   | { kind: "clean-off" }
   // `/menu`: this session's reply menu, drawn by each chat system under its answer.
-  | { kind: "menu" };
+  | { kind: "menu" }
+  // `/delete` refused: the message is in no thread or session it can name, or the session has work.
+  | { kind: "delete-outside-thread" }
+  | { kind: "delete-working" }
+  /** The chat system could not read or reach the thread: nothing was decided. */
+  | { kind: "delete-failed"; error: string }
+  /** A deletion of `count` messages that will take noticeable time has begun. */
+  | { kind: "delete-started"; count: number }
+  // `othersKept`: the chat system lets the bot remove only its own messages, so people's stay.
+  // `left`: messages it could not remove. `sessionReset`: the session starts fresh.
+  | { kind: "deleted"; deleted: number; left: number; othersKept: boolean; sessionReset: boolean; chatSystem: string };
 /**
  * What a session still runs on where the conversation's new default does not reach it: its own
  * pin (`pin`), or the license its live session started on (`session`).
@@ -167,6 +178,8 @@ export type CommandContext = {
   picked?: PickedLicense | null;
   /** The message carries files: a message-stage command with nothing after it still has a request. */
   withAttachments?: boolean;
+  /** What `/delete` reaches for this message (delete-command.ts); absent: no thread can be told. */
+  deletion?: DeletionTarget | null;
 };
 
 export type Command<Args = unknown> = {
@@ -558,6 +571,22 @@ const menu = defineCommand({
   run: async (_ctx, _args, emit) => { await emit({ kind: "menu" }); },
 });
 
+// `/delete` (delete-command.ts): organization admins only, irreversible. What follows the name is
+// ignored — the thread is the triggering message's, never one the text names.
+const deleteThread = defineCommand({
+  name: "delete",
+  summary: "Delete this thread's messages and, where only mine can go, reset its session (admins; irreversible).",
+  control: true,
+  may: "admin",
+  intakes: BOTH,
+  help: {
+    "slack-pipeline": "• `/delete` — delete this thread's messages (admin; irreversible—everyone's if an admin user token is set in Settings, otherwise mine only)",
+    "platform-ingest": "/delete (admins: remove my messages in this session and reset it)",
+  },
+  parse: noArguments,
+  run: (ctx, _args, emit) => runDeleteCommand(ctx, ctx.lane ?? null, emit),
+});
+
 // `/clean [off|message]`: read from the request itself, after the message's own directives, so
 // `@agent codex /clean …` and `/clean` with files attached work as they always did on Slack.
 const clean = defineCommand({
@@ -578,7 +607,7 @@ const clean = defineCommand({
 // Declaration order is the order /help lists them in.
 // The settings definitions' typed commands (/mode, /auto, /lean, /network, /workdir, /folders,
 // /drive, the three /agent-… commands and /vpn) follow, generated once.
-export const COMMANDS = createCommandRegistry([help, status, tasks, context, compact, loop, stop, clear, model, license, effort, harnesses, resume, menu, clean, ...settingCommands()]);
+export const COMMANDS = createCommandRegistry([help, status, tasks, context, compact, loop, stop, clear, model, license, effort, harnesses, resume, menu, deleteThread, clean, ...settingCommands()]);
 
 // Slack recognizes a typed command by its name from SLACK_PIPELINE_COMMAND_NAMES
 // (command-names.ts), without loading this file. The two must say the same, or a command served

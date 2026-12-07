@@ -23,6 +23,15 @@ export const LOOP_STOP_HINT = "End it with `/loop stop` in this session (mention
 // registry, so the line names them itself; everything else on it is the registry's.
 const PERSONAL_COMMANDS = ["/home", "/pending", "/dashboard", "/call", "/automation", "/my"];
 
+function deletedText(reply: Extract<CommandReply, { kind: "deleted" }>): string {
+  const count = (n: number) => `${n} message${n === 1 ? "" : "s"}`;
+  const removed = reply.othersKept ? `🗑️ Removed ${count(reply.deleted)} of mine from this session` : `🗑️ Removed ${count(reply.deleted)} from this thread`;
+  const left = reply.left ? `; ${count(reply.left)} could not be removed` : "";
+  const others = reply.othersKept ? ` ${reply.chatSystem} does not let me remove other people's messages, so theirs stay; a removed message may leave a "deleted" marker.` : "";
+  const reset = reply.sessionReset ? " The session was reset: my next answer here starts fresh." : "";
+  return `${removed}${left}.${others}${reset}`;
+}
+
 // The one-line command list: the answer to `/help` where no chat system's own guide took it.
 // Every command the registry serves here is on it, in the registry's order, in the form its
 // declaration gives; one without a form is listed by its name.
@@ -206,13 +215,27 @@ export function sessionCommandReplyText(reply: CommandReply): string | null {
       return "This session is working — stop it first with `/stop`, then `/resume`.";
     case "resume-clean-session":
       return "This session is running `/clean`, so it can only continue a session built the same way. Send `/clean off` first if you want to adopt an existing session here.";
-    // The text the reply menu rides under (conversation-controls.js `replyWithMenu`).
+    // The menu's own sentence names the buttons posted under it, from the same facts the menu is
+    // drawn from (conversation-controls.js `replyWithMenu`, gateway/reply-menu.ts
+    // replyMenuSentence); without a menu this is what a connection offers instead.
     case "menu":
-      return "Menu for this session: Files, Variables, Settings, Dashboard.";
+      return "This connection cannot show the reply menu here. Type /files, /secrets, /settings or /dashboard instead.";
     case "clean-on":
       return "🧼 This session is now **clean** — a fresh session with no connections, skills or gateway context; just the base model and your message. Send the message (or `/clean off` to revert).";
     case "clean-off":
       return "✅ Clean mode is **off** for this session — the next message starts a fresh session with the conversation’s normal tools again.";
+    // `/delete` (gateway/delete-command.ts). Where only the bot's own messages can go, the answer
+    // says so every time, and that the session was reset.
+    case "delete-outside-thread":
+      return "`/delete` needs the session it is about: send it as a reply inside that thread, or, where the chat has no threads, quote one of the session's messages.";
+    case "delete-working":
+      return "This session is working — stop it first with `/stop`, then `/delete`.";
+    case "delete-failed":
+      return `I couldn't remove the messages of this session: ${reply.error}`;
+    case "delete-started":
+      return `🗑️ Removing ${reply.count} messages of mine from this session; this takes a moment.`;
+    case "deleted":
+      return deletedText(reply);
     // The typed grammar is the answer on these surfaces; a native picker is a chat system's own.
     case "model-picker":
       return null;
