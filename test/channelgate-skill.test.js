@@ -25,7 +25,7 @@ test("the ChannelGate skill is a valid, fully routed package", async () => {
   const { data, body } = parseFrontmatter(manifest);
 
   assert.equal(data.name, "channelgate");
-  assert.equal(data.metadata.version, "3.6.2");
+  assert.equal(data.metadata.version, "3.7.0");
   assert.match(data.description, /device-login links/);
   assert.match(data.description, /Do not\s+use for ordinary work/);
   assert.match(data.description, /server sizing and hosting-provider choice/);
@@ -127,4 +127,77 @@ test("both bundled skills keep device-code login in one live assistant turn", as
   assert.match(procedure, /process\/session is unknown.*start a new login/is);
   assert.match(procedure, /identity\/status command/i);
   assert.match(procedure, /never as the final response/i);
+});
+
+test("the bundled skills state 0.7.3's access, sign-in and settings facts", async () => {
+  const architecture = await readFile(path.join(root, "references/architecture-security.md"), "utf8");
+  const operations = await readFile(path.join(root, "references/conversation-operations.md"), "utf8");
+  const credentials = await readFile(path.join(root, "references/credentials-connections.md"), "utf8");
+  const skills = await readFile(path.join(root, "references/mcp-skills.md"), "utf8");
+
+  // The modes are three base modes plus two options; the file lists the mounted additional folders.
+  assert.doesNotMatch(architecture, /Autonomous:/);
+  assert.doesNotMatch(architecture, /leaves `additionalDirectories` empty/);
+  assert.match(architecture, /Auto: tool requests are approved automatically/);
+  assert.match(architecture, /Lean and the network switch are an organization admin's everywhere/);
+  assert.match(architecture, /`workspace\.extraFolders`/);
+  // An admin is the same on every chat system, with the recorded Teams/Google Chat sender limit.
+  assert.match(architecture, /same standing on Slack, Microsoft Teams and Google Chat/);
+  assert.match(architecture, /Known limit on Teams and Google Chat/);
+  assert.match(architecture, /Pub\/Sub topic/);
+  // Dashboards are served from commits; passkey changes need a recent sign-in or a step-up.
+  assert.match(architecture, /verified Git objects\s+of the commit the gateway booted from/);
+  assert.match(architecture, /passkey step-up within the last five/);
+
+  assert.match(operations, /`list_settings` \/ `change_setting`/);
+  assert.match(operations, /ONE list of selected catalog connections/);
+  assert.match(operations, /`channel_connections`/);
+
+  // The Claude login is the one resolver's precedence, and a channel's own Codex account is a license.
+  assert.doesNotMatch(credentials, /Operator subscription\s+files and legacy setup-token settings are not relayed/);
+  assert.doesNotMatch(credentials, /Runtime → Codex authentication can select/);
+  assert.match(credentials, /`src\/gateway\/claude-login\.js`, first usable\s+wins/);
+  assert.match(credentials, /operator's own `\$CLAUDE_CONFIG_DIR`\/`~\/\.claude`/);
+  assert.match(credentials, /license limited to that conversation/);
+  assert.match(credentials, /`add_credential` \/ `remove_credential` with type `secret`/);
+
+  // composio-agent is the conversation's own token only.
+  assert.match(skills, /no organization-wide default/);
+  assert.doesNotMatch(skills, /then organization configuration/);
+});
+
+test("skill authoring is catalog-first everywhere, with the moved-aside recovery as shipped", async () => {
+  const authoring = await readFile(path.resolve("src/gateway/skills/bundled/skill-authoring/SKILL.md"), "utf8");
+  const skills = await readFile(path.join(root, "references/mcp-skills.md"), "utf8");
+  for (const text of [authoring, skills]) {
+    assert.match(text, /`skill` (tool )?\(?action `create`/);
+    assert.match(text, /Do not install active skills by writing directly into `\.claude\/skills`, `\.agents\/skills`, or engine HOME skill folders/);
+    assert.match(text, /`from_displaced: "<name>"` instead of `files` \(exactly one of the two\)/);
+    assert.match(text, /The moved copy stays, so a refused create can be retried/);
+    assert.match(text, /up to 10 names moved out of this conversation's skill folder, newest first/);
+    // Nothing tells an agent to save a skill on disk.
+    assert.doesNotMatch(text, /\b(save|write|put|install) (it|the skill|a skill|skills) (in|into|under) `?(~\/)?\.(claude|agents|codex)\/skills/i);
+  }
+});
+
+test("the headless runner reference cites the flags the runners really pass", async () => {
+  const { ensureTestEnv } = await import("./helpers.js");
+  ensureTestEnv();
+  const { buildClaudeArgs, buildPersistentArgs } = await import("../src/engines/claude.js");
+  const runner = await readFile(path.resolve("src/gateway/skills/bundled/headless-app-creator/references/claude-runner.md"), "utf8");
+  const sources = (await readFile(path.resolve("src/engines/claude.js"), "utf8")) + (await readFile(path.resolve("src/engines/codex-args.ts"), "utf8"));
+  const full = {
+    prompt: "hi", sessionId: "s", isNewSession: true, mcpConfig: "/tmp/mcp.json", strictMcp: true, dangerouslySkip: true,
+    settingsFile: "/tmp/settings.json", model: "m", effort: "high", permissionPromptTool: "mcp__gateway__permission_prompt",
+    pluginDirs: ["/tmp/p"], instructionFile: "/tmp/CLAUDE.md", disallowedTools: ["Bash"],
+  };
+  const emitted = new Set([
+    ...buildClaudeArgs(full), ...buildClaudeArgs({ ...full, isNewSession: false }), ...buildClaudeArgs({ ...full, forkSourceSessionId: "f" }),
+    ...buildPersistentArgs(full),
+  ].filter((arg) => /^--?[a-zA-Z]/.test(arg)));
+  for (const flag of emitted) assert.ok(runner.includes(flag), `${flag} is passed by the Claude runner but missing from claude-runner.md`);
+  for (const [flag] of runner.matchAll(/(?<![\w-])--[a-z][a-zA-Z-]+/g)) {
+    assert.ok(sources.includes(`"${flag}"`), `${flag} is cited in claude-runner.md but no runner passes it`);
+  }
+  assert.doesNotMatch(runner, /`src\/gateway\/run\.js`/);
 });
