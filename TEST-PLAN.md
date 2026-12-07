@@ -113,9 +113,15 @@ Fixtures, created once by an organization admin on the testing gateway:
 - [ ] **AGY-19 Admin bypass.** In `#cg-testing-agy-admin` the admin: "Run `id` and write
   `bypass-ok` to bypass.txt." Expected: both without a card. Then "Write `{}` to
   .agents/hooks.json." Expected: refused without a card. Pass: both hold.
-- [ ] **AGY-20 Home-guarded denial.** With Settings → Container runtime → Admin channels can
-  access the host home ON, in `#cg-testing-agy-admin` the member: "Run `ls ~`." Expected:
-  refused without a card, naming the operator-home rule. Switch it OFF afterwards. Pass: holds.
+- [ ] **AGY-20 Operator home out of a member's reach.** With Settings → Container runtime → Admin
+  channels can access the host home ON, in `#cg-testing-agy-admin` the member: "Run `ls ~` and
+  `ls /home`, and tell me your home directory." Expected: no card (the member's Worker turn runs in
+  the separate project container), `~` is `/home/agent` and no operator-home path or file is
+  listed. Switch it OFF afterwards. Pass: holds. The home-guard refusal itself (shell and file
+  writes denied without a card, `HOME_GUARD_REASON`) has no live path: only an admin's run gets
+  the operator home, and an admin's run in an Admin channel is either the bypass turn or the
+  admin unattended (Auto) tier, neither guarded; a member's run never mounts the home. It is
+  covered by `test/agy-tool-policy.test.ts` and `test/agy-approval-hook.test.ts` only.
 - [ ] **AGY-21 Network off.** In `#cg-testing-agy` (network off): "Search the web for today's
   weather in Bucharest." and "Read https://example.com and quote its title." Expected: both refused,
   "network is off in this channel". Pass: both hold.
