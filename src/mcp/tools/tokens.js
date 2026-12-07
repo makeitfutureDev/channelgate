@@ -21,6 +21,18 @@ import { setterMention } from "../../config/setter-identity.ts";
 import { getContainerRuntime } from "../../config/settings.js";
 import { platformOfConversation } from "../../platforms/ids.js";
 import { platformOr } from "../../platforms/registry.js";
+import { ownsDirectMessage } from "../../gateway/modes.js";
+
+// A person's Composio key is their own identity on every chat system (the settings layer's
+// `personal.composioToken`), and the layer takes it only where nobody else sees it. Saved as a
+// personal secret from a shared conversation it would be that same key, typed in front of
+// everyone and stored under another name, so `add_credential` refuses it there in the layer's
+// words. In the person's own direct message a secret of that name is theirs to keep.
+const COMPOSIO_KEY_NAME = /COMPOSIO/;
+const COMPOSIO_KEY_NOT_HERE =
+  "A Composio key is saved only where nobody else sees it, and this conversation is shared: nothing was saved. " +
+  "Send it in your direct message with me (I save it there with `change_setting`, `personal.composioToken`), " +
+  "or enter it in your private settings (your Activity page → Settings → Connections).";
 
 // Masked, never valued — the same write-only shape every other secret surface returns.
 // The egress proxy's view of one secret (config/channel-env.js listEnvVars): protected = a proxy-mode
@@ -98,7 +110,8 @@ export const SECRET_LINES = Object.freeze({
     "shared by EVERY conversation's runs — for a credential the whole deployment uses, not one " +
     "team's account. A conversation's own secret of the same name still wins there. Write-only: " +
     "nothing can read the value back. IMPORTANT: send it in a DM with the bot, never in a shared " +
-    "channel, and DELETE the message containing it immediately after. A conversation's own " +
+    "channel, and DELETE the message containing it immediately after. A person's Composio key is " +
+    "never saved here from a shared conversation (it is `change_setting` with `personal.composioToken` in their DM). A conversation's own " +
     "secrets are set in its Secrets modal or the admin UI, not here. Optional `hosts` (with " +
     "`headers`, `format`) declares where the gateway's egress proxy may use it: a container then " +
     "holds only a placeholder, swapped for the real value on those hosts alone. Well-known names " +
@@ -238,6 +251,9 @@ export function secretHandlers(ctx) {
       if (target !== "personal") return text(`\`add_credential\` with type \`secret\` writes the personal or organization scope; a conversation's own secrets are set in its Secrets modal or the admin UI.`);
       const refusal = requireSelf();
       if (refusal) return text(refusal);
+      if (COMPOSIO_KEY_NAME.test(String(name || "").toUpperCase()) && !ownsDirectMessage((await loadMeta?.()) || {}, createdBy)) {
+        return text(`${COMPOSIO_KEY_NOT_HERE}${DELETE_MSG_WARNING}`);
+      }
       const vars = await patchUserEnv(createdBy, { set: { name, value, ...rules } });
       await auditSecret("user_env_set", { scope: "personal", name });
       const saved = vars.find((v) => v.name === String(name || "").trim().toUpperCase());

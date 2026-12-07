@@ -8417,6 +8417,13 @@ test/vscode-container.test.js`.
   in a conversation whose list admits only Claude answer the shared refusal, with a license entry
   and with a `harness:` entry (`test/settings-runtime-characterization.test.ts`); a harness that is
   switched off keeps its own sentence. Live: HARNESS-APPROVALS-01 on Claude Code and Codex.
+- [x] 0.7.3 (QA qa073, MY-SETTINGS-03): `add_credential` (type `secret`) with a name containing
+  "COMPOSIO" in a shared conversation, or in somebody else's direct message, saves nothing, writes
+  no `user_env_set` event, never repeats the value and says to delete the message; another personal
+  secret is still saved there, and the person's own direct message keeps the name
+  (`test/secrets-tool.test.js`). Live: MY-SETTINGS-03 on Claude Code and Codex ("save my Composio
+  key K" in a shared test channel: the reply names the private places, Activity shows the previous
+  state, no event).
 
 - [x] In both directions (Claude-only policy refusing Codex, Codex-only policy refusing Claude),
   the real `POST /api/runs` router returns 403 and `{ok:false,error:<shared refusal>}`. The body
