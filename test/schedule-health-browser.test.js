@@ -12,7 +12,8 @@ test("automation UI saves reporting controls and exposes silent run logs after d
   const { addSchedule, getSchedules } = await import("../src/config/schedules.js");
   const { createScheduleRun, updateScheduleRun, appendScheduleRunEvent } = await import("../src/gateway/schedule-runs.js");
   const { upsertChannelEntry, setUser } = await import("../src/config/store.js");
-  await setUser("UTEST", { isAdmin: true, approved: true });
+  await setUser("UTEST", { isAdmin: true, approved: true, name: "Ada Admin" });
+  await setUser("UPERSON", { approved: true, name: "Pat Person" });
   await upsertChannelEntry("CHEALTHBROWSER", { name: "automation-health-test", type: "channel" });
   const fixture = addSchedule({ channelId: "CHEALTHBROWSER", cron: "0 9 * * *", prompt: "Check email and report the outcome", description: "Inbox health", createdBy: "UTEST", notify: "none" });
   const run = createScheduleRun(fixture);
@@ -43,17 +44,24 @@ test("automation UI saves reporting controls and exposes silent run logs after d
   const hostAccessBadge = detailHeader.locator(".ab-sudo");
   assert.equal(await hostAccessBadge.count(), 0, "ordinary schedules display no host-access badge");
   await page.getByRole("tab", { name: "Settings" }).click();
-  await page.getByLabel(/Silent start/).check();
-  await page.getByRole("combobox", { name: "Post", exact: true }).selectOption("on-result");
-  await page.getByRole("combobox", { name: "Delivery", exact: true }).selectOption("thread");
+  // The header's switch is the only on/off control; the form has no second one.
+  assert.equal(await page.getByLabel(/On \(runs on its schedule\)/).count(), 0);
+  await page.getByRole("combobox", { name: "Announce the start", exact: true }).selectOption("silent");
+  await page.getByRole("combobox", { name: "Which results post", exact: true }).selectOption("on-result");
+  await page.getByRole("combobox", { name: "Where the result goes", exact: true }).selectOption("thread");
   await page.getByLabel("Thread", { exact: true }).fill("1790355659.378439");
-  await page.getByLabel(/Post a notice in the conversation when a run fails/).uncheck();
+  // People are picked by name from a dropdown, never typed as ids.
+  await page.getByRole("combobox", { name: "Who gets pinged", exact: true }).selectOption("user");
+  await page.getByRole("combobox", { name: "Person to ping", exact: true }).selectOption({ label: "Pat Person" });
+  await page.getByRole("combobox", { name: "Post the failure", exact: true }).selectOption("channel");
+  await page.getByRole("combobox", { name: "Ping about the failure", exact: true }).selectOption("owner");
   await page.getByLabel(/Host access/).check();
   const saving = page.waitForResponse((r) => r.url().endsWith(`/api/automation-board/${fixture.channelId}/${fixture.id}/update`) && r.request().method() === "POST");
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
   assert.equal((await saving).status(), 200);
   const stored = getSchedules().find((s) => s.id === fixture.id);
-  assert.deepEqual([stored.executionVisibility, stored.resultPolicy, stored.delivery, stored.deliveryThread, stored.failureNotify], ["silent", "on-result", "thread", "1790355659.378439", false]);
+  assert.deepEqual([stored.executionVisibility, stored.resultPolicy, stored.delivery, stored.deliveryThread, stored.notify, stored.notifyUserId, stored.failureDelivery, stored.failurePing, stored.failureNotify],
+    ["silent", "on-result", "thread", "1790355659.378439", "user", "UPERSON", "channel", "owner", true]);
   assert.equal(stored.sudo, true);
   await page.getByRole("tab", { name: "Overview" }).click();
   await hostAccessBadge.waitFor({ state: "visible" });
