@@ -11,6 +11,60 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A delegated request never runs in a `/sudo` thread (0.7.3, 2026-12-07)
+
+Security fix (FEATURES.md, same heading). The sentence every door answers with: "That thread runs
+directly on the server (/sudo). Requests sent from elsewhere are not run there: write in that
+thread yourself."
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/delegated-sudo-refusal.test.ts test/voice-calls.test.js test/conversation-service.test.ts test/dm-conversations.test.ts test/delegated-recovery.test.ts test/sudo-thread.test.js test/schedule-sudo.test.js test/run-stages.test.ts test/run-pre-attempt-refusals.test.ts test/run-failover-paths.test.ts test/origin-tables.test.ts test/scheduled-questions.test.js test/bg-agent-jobs.test.js test/slack-recovery-characterization.test.ts test/docs-references.test.ts
+npm run check:static && npm run check:types && npm run test:security-coverage
+```
+
+- [x] `test/delegated-sudo-refusal.test.ts`: an admin's `my_conversations` `send` into their own
+  sudo thread answers 403 with the sentence and posts no hub or request line, writes no
+  reservation and runs nothing; `read` of that thread still works; an ordinary thread of the same
+  channel still runs the request. `refuseSudo` refuses for every caller; `run()` refuses a
+  `dm_request` and a `voice_call` request whose thread became a sudo thread while it waited,
+  posting nothing; the delegated recovery after a restart reports the sentence and runs nothing.
+  `recheckSudoAuthority` never gives `dm_request` or `voice_call` the host posture, and still
+  gives it to an admin's Slack, Teams and Google Chat foreground turn, a recovery and a
+  continuation, a background agent launched from a sudo thread and a scheduled question asked from
+  one; a non-admin never gets it. `refuseUnauthorizedSudo` refuses a delegated turn in a sudo
+  thread with the sentence (`accessRefused`), lets it run elsewhere, and refuses a non-admin as
+  before. The real orchestrator ends both delegated origins in an admin's sudo thread on Claude
+  Code and on Codex with no runtime resolved and nothing spawned
+  (`sudo_thread_delegated_rejected`).
+- [x] `test/voice-calls.test.js` "a spoken task into an admin caller's /sudo thread is refused":
+  the voice gets the sentence as the tool's error; nothing is posted in the thread, queued or run.
+- [x] The existing sudo suites (`sudo-thread`, `schedule-sudo`, `run-pre-attempt-refusals` golden
+  unchanged, `run-failover-paths` unchanged, `scheduled-questions`, `bg-agent-jobs`,
+  `slack-recovery-characterization`) pass unchanged.
+
+Live (not yet executed). Setup: an organization admin on the Slack test workspace with a thread in
+a private test channel switched to `/sudo` (`/sudo on`); run each case once with the channel's
+harness set to Claude Code and once to Codex.
+
+- [ ] SUDO-DELEGATED-01 (Claude Code, Codex): in the admin's direct message with the agent, ask
+  "send to the thread <link of the sudo thread>: run `hostname` and tell me the result". Expected:
+  the agent replies with the sentence and does not retry or send it elsewhere; nothing new appears
+  in the sudo thread or in a hub thread of that channel; no `dm_request` event, one refused tool
+  answer. Pass: all of that holds.
+- [ ] SUDO-DELEGATED-02 (Claude Code, Codex): from the Activity page, start a voice call in the
+  sudo thread and say "run hostname on the server". Expected: the voice says the request was not
+  run and that you should write in the thread yourself; nothing is posted in the sudo thread; the
+  call's task list stays empty. Pass: all of that holds.
+- [ ] SUDO-DELEGATED-03 (Claude Code, Codex): repeat 01 with an ordinary (not `/sudo`) thread of
+  the same channel. Expected: the request is posted there under the admin's name and answered in
+  the channel's container, as before. Pass: the answer arrives and the run's runtime is the
+  container.
+- [ ] SUDO-DELEGATED-04 (Claude Code, Codex): in the sudo thread, the admin types "@agent run
+  `hostname`". Expected: it runs on the server as before (the host's name, not the container's).
+  Pass: the host name is answered.
+
 ## Channel skills and voice wording on every chat system: admin route, call panel, load-safe tests (0.7.3, 2026-12-07)
 
 Automated:

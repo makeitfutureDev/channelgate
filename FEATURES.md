@@ -1,5 +1,37 @@
 # ChannelGate — Features
 
+## A delegated request never runs in a `/sudo` thread (0.7.3, 2026-12-07)
+
+`/sudo` is the posture of one thread for the messages an organization admin TYPES there. A request
+asked through an intermediary — the agent in another conversation sending into a thread with
+`my_conversations` (action `send`, origin `dm_request`) or a voice call's task (origin
+`voice_call`), both `delegated` in `src/gateway/origins.ts` — is authored by the person but typed
+by nobody in that thread, so it is never run there, whoever asked (an admin included). Before this
+change the agent in an admin's direct message (or a schedule or background agent there) could
+queue a request into the admin's own `/sudo` thread, and it ran on the server. The rule is one
+rule in the core, for every chat system and every harness, enforced twice:
+
+- **The conversation service** (`src/gateway/conversations.ts` `refuseSudo`) answers 403 with
+  "That thread runs directly on the server (/sudo). Requests sent from elsewhere are not run there:
+  write in that thread yourself." before anything is posted or queued: `my_conversations` `send`
+  with an `id` (no hub line, no request line, no reservation) and a voice task in a bound thread
+  (the voice is told the sentence). `run()` asks again before it posts, so a request that waited
+  in the queue or across a restart (`src/gateway/delegated-recovery.ts`, which goes through
+  `run()`) while its thread became a `/sudo` thread is refused without posting there; the
+  sentence is reported back where it was asked.
+- **The run core**: `recheckSudoAuthority` never gives a delegated origin the host posture, and
+  `refuseUnauthorizedSudo` (before the runtime is resolved) refuses a delegated turn in a `/sudo`
+  thread with the same sentence (`accessRefused`, event `sudo_thread_delegated_rejected`) — a
+  refusal, never a quiet run in the container. Slack's own restart replay of a delegated request
+  reaches this check.
+- Unchanged: listing and reading a `/sudo` thread for an admin (reading is not execution); a new
+  thread opened by a request; an admin's typed, queued or steered message in the thread on every
+  chat system; explicit sudo schedules; background agents launched from the thread; scheduled
+  questions asked from it; non-admins refused as before.
+- The manual (`references/my-conversations.md`) tells the agent to pass the sentence on and not
+  retry. Shared `src/gateway/delegated-sudo.ts`; tests `test/delegated-sudo-refusal.test.ts`.
+  → TEST-PLAN: A delegated request never runs in a `/sudo` thread.
+
 ## The older Activity page's call panel names no chat system (0.7.3, 2026-12-07)
 
 A voice call works across the caller's conversations on every chat system, and its transcript is

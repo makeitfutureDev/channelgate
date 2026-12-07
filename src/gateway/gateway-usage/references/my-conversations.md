@@ -63,6 +63,9 @@ theirs to see; say that an administrator links accounts, never work around it.
    **end your turn**. Several requests into different threads run in parallel. Never wait, poll
    or send the same request twice. A refusal (no access, another channel from a channel thread,
    unknown conversation, too many requests still running) is the answer — say it.
+   A thread that runs directly on the server (`/sudo`) takes no request from here, not even the
+   person's own: tell them to write in that thread themselves, and do not retry or send it
+   somewhere else instead.
 4. **Mark Done only when asked** (action `done`). It does what the Done button on their Activity page does; a
    new message in that thread opens it again.
 

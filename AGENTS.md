@@ -380,7 +380,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   reaches that chat system, so no operation assumes the caller's chat client.
   `delegated-turn.ts` is the durable admission of a request asked through an intermediary;
   `delegated-recovery.ts` resumes such a request after a restart when its conversation is not on
-  the default chat system (that one replays its own in `src/slack/run-recovery.ts`). A new consumer calls
+  the default chat system (that one replays its own in `src/slack/run-recovery.ts`). A request
+  into a `/sudo` thread is refused (`refuseSudo`, asked again by `run()` and by the run core). A new consumer calls
   the service; it never re-implements the access rule, compares a platform id, or imports a chat
   system's folder.
 - `src/gateway/dm-conversations.ts` + `src/mcp/tools/my-conversations.ts` — the agent in a
@@ -903,6 +904,10 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   before hydration or process spawn, and the resolved engine runs directly as the daemon OS user
   with its host filesystem, processes, HOME, commands and network. The flag is a thread posture,
   never reusable authority; stored channel metadata and run-API overrides cannot select the host.
+  A request asked through an intermediary (a delegated origin: `my_conversations` `send`, a voice
+  call's task) is NEVER run in a sudo thread, whoever asked: the conversation service refuses it
+  before anything is posted or queued, and the run core refuses it again before the runtime is
+  resolved — a refusal, never a quiet move to the container (`src/gateway/delegated-sudo.ts`).
   Turning it off restores the container, and native session state is carried across the boundary
   when possible. Admin channels otherwise run in containers too: the admin author's live turn adds the bypass flag, and the work folder is
   mounted read-write like any other's — so an admin channel whose work folder is a host directory

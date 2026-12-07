@@ -2,7 +2,7 @@
 // can end the turn before anything is provisioned or billed.
 //
 // The order is the precedence. The selection is made first because every refusal names the
-// license it concerns; a sudo thread refuses a non-admin before `/compact` or a switched-off
+// license it concerns; a sudo thread refuses a delegated request and a non-admin before `/compact` or a switched-off
 // harness is looked at; a switched-off harness is substituted before the channel's approved list
 // is asked, so an explicit unapproved request is refused and never quietly substituted.
 import { getEngine, getEnginePool, isEngineEnabled, getEnabledEngines, ENGINES } from "../../config/settings.js";
@@ -15,6 +15,8 @@ import { licensesKeepingModel } from "../run-attempts/failover.ts";
 import { poolAfterSessionMove, selectionSessionLicense } from "../selection-session.ts";
 import { assertChannelEngineApproved, isChannelEngineApproved } from "../channel-engines.js";
 import { logEvent } from "../../util/logger.js";
+import { isDelegatedOrigin } from "../origins.ts";
+import { DELEGATED_SUDO_REFUSAL } from "../delegated-sudo.ts";
 import { refuse } from "./pipeline.ts";
 import type { Refusal } from "./pipeline.ts";
 import type { AfterCompact, AfterSelection, AfterSubstitute, AfterSudo, CompactFacts, HarnessApprovalFacts, SelectionFacts, SubstituteFacts, Untyped } from "./types.ts";
@@ -76,6 +78,15 @@ export async function selectLicense(ctx: AfterSudo): Promise<SelectionFacts> {
 
 export async function refuseUnauthorizedSudo(ctx: AfterSelection): Promise<NoFacts | Refusal> {
   const { channelId, authorId, origin, sudoScheduleId, entry, engine, sudoKey, sudoThread, sudoSchedule, sudoQuestion, trustedAdminAuthor } = ctx;
+  // A request asked through an intermediary (my_conversations, a voice call) is never run in a
+  // sudo thread, whoever asked: refused, not moved to the container (../delegated-sudo.ts).
+  if (isDelegatedOrigin(origin) && (sudoThread || sudoQuestion || sudoScheduleId)) {
+    await logEvent("sudo_thread_delegated_rejected", { channel: channelId, slug: entry.slug, author: authorId, threadKey: sudoKey, origin });
+    return refuse({
+      slug: entry.slug, cwd: "", model: "", engine, content: `⛔ ${DELEGATED_SUDO_REFUSAL}`,
+      accessRefused: true, sudoThread, sessionId: null, isNew: false, usage: {}, costUSD: 0, durationMs: 0,
+    });
+  }
   // A sudo thread is admin-only even if the channel itself admits this author. Return a normal
   // result instead of throwing: unattended delivery and non-Slack surfaces can present the same
   // explicit denial without starting diagnosis or provisioning any runtime state.
