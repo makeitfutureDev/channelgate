@@ -13,7 +13,10 @@
 //
 // Authority is the person, never the agent. The handler runs in the daemon and accepts only the
 // identity the verified run capability carried; the person's message is the approval, so no card
-// asks again. Every operation is admitted by the Activity page's rule for the account they hold
+// asks again — which is why a request is sent only from a turn the person's own message started
+// (the capability's signed origin: the conversation's own chat-system foreground turn, or that
+// message re-run after a restart), never from a schedule, a background agent, an automatic
+// continuation or a request that was itself sent on their behalf. Every operation is admitted by the Activity page's rule for the account they hold
 // where the conversation lives (or the channel-wide rule above), exactly as it is for a call. A
 // request is posted visibly in the target thread under the person's name with a link back to the
 // chat's hub — the chat's own thread in a channel, or one hub thread per channel for a chat in a
@@ -26,6 +29,7 @@ import { logEvent } from "../util/logger.js";
 import { channelLabel, conversationService, MAX_CONVERSATION_ID_CHARS, MAX_REQUEST_CHARS, type ConversationService, type Person, type Via } from "./conversations.ts";
 import { chatSession, createHubs, type Hubs } from "./conversation-hubs.ts";
 import { DM_REQUEST_ORIGIN, delegatedKind, reportDelegatedResult } from "./delegated-turn.ts";
+import { threadForkOrigin } from "./thread-fork-approvals.js";
 
 export const DM_CONVERSATION_ACTIONS = Object.freeze(["list", "read", "send", "done"]);
 export const MAX_REQUESTS_IN_FLIGHT = 5;
@@ -49,6 +53,25 @@ type Deps = {
   log: (kind: string, data: Record<string, unknown>) => Promise<unknown>;
   report: typeof reportDelegatedResult; newId: () => string;
   hubs: Pick<Hubs, "ensure">;
+};
+
+// The origin of a person's own message re-run after a restart (gateway/active-runs.js). A delegated
+// request and an automated turn keep their own origin when they are resumed.
+const RECOVERY_ORIGIN = "recovery";
+// What started a turn that may not send, in words a person reads. An origin missing here is still
+// refused (the rule is the allowlist in ownMessage); this map only names what started it.
+const STARTED_BY: Record<string, string> = {
+  schedule: "a schedule",
+  background_agent: "a background agent",
+  continuation: "an automatic continuation of earlier work",
+  dm_request: "a request sent on your behalf from another conversation",
+  voice_call: "a task from a voice call",
+  api_foreground: "the run API",
+  agent_message: "another channel's agent",
+  msteams_meeting_transcript: "a meeting transcript",
+  ssh_session: "an SSH session",
+  diagnosis: "the failure diagnosis",
+  memory_review: "the memory review",
 };
 
 const clean = (value: unknown, max: number) => String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").trim().slice(0, max);
@@ -120,8 +143,24 @@ export function createDmConversations(overrides: Partial<Deps> = {}) {
     return { ok: true, id: `${channelId}:${threadKey}`, conversation: thread.conversation, messages: thread.messages };
   }
 
+  /** Sending needs the person's own message: refused, before anything is read, admitted, posted
+   *  or reserved, for any other origin, and for a missing or unknown one. The origin is the one the
+   *  run's verified capability carried (mcp/gateway-server.js sets it on every conversations call),
+   *  never a tool argument. A person's own message is the foreground turn of the chat system the
+   *  run's conversation is on, or that message re-run after a restart. */
+  function ownMessage(body: Body) {
+    const origin = typeof body.origin === "string" ? body.origin : "";
+    const channelId = clean(body.channelId, ID_CHARS);
+    const foreground = channelId ? threadForkOrigin(platformOfConversation(channelId)) : "";
+    if (origin && (origin === foreground || origin === RECOVERY_ORIGIN)) return;
+    const startedBy = Object.hasOwn(STARTED_BY, origin) ? STARTED_BY[origin] : "";
+    throw refuse(403, "Requests to your other conversations are sent only when you ask for them yourself in a message. "
+      + (startedBy ? `This turn was started by ${startedBy}, so nothing was sent.` : "This turn was not started by your own message, so nothing was sent."));
+  }
+
   /** Everything a request needs before anything is posted: who asks, the words, and where they may go. */
   async function prepare(body: Body) {
+    ownMessage(body);
     const { person, home, scope } = await caller(body);
     const shown = clean(body.request, MAX_REQUEST_CHARS);
     if (!shown) throw refuse(400, "The request was empty.");

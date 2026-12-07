@@ -40,7 +40,7 @@ async function withClient(engine: string, run: (client: any, server: any) => Pro
   finally { await client.close(); await server.close(); }
 }
 
-const identity = { channelId: channel, createdBy: actor, threadKey: thread, principalTrusted: true };
+const identity = { channelId: channel, createdBy: actor, threadKey: thread, principalTrusted: true, origin: "slack_foreground" };
 
 for (const engine of ["claude", "codex"]) {
   test(`${engine}: list, read and mark-done carry the verified identity and render the daemon's answer`, async () => {

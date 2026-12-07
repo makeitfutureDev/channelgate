@@ -194,8 +194,11 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   carry only the verified run identity over the `conversations` daemon IPC; the daemon handler
   decides — the turn must be in a direct message whose stored owner (`meta.dmUserId`) is the
   author, on any chat system — and then calls the conversation service. A request is a durable delegated turn with
-  origin `dm_request` (a user principal, interactive, never escalatable), confirmed by the
-  person on an owner-tier card, authored by them, and reported back into the direct message
+  origin `dm_request` (a user principal, interactive, never escalatable), sent with no card
+  because the person's own message is the approval (so `send_to_my_conversation` is accepted only
+  from a turn whose SIGNED capability origin a person's own message started: the conversation's
+  own chat-system foreground turn or its `recovery` re-run, never a schedule, background agent,
+  continuation or delegated request), authored by them, and reported back into the direct message
   thread (`reportDelegatedResult`).
 - `src/gateway/voice/` + `src/web/call-overlay.js` + `src/slack/call-button.js` — voice calls
   (`docs/VOICE-CALLS.md`): `gemini-live.js` is the Gemini Live WebSocket client (setup, binary

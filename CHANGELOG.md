@@ -2,6 +2,19 @@
 
 ## 0.7.1 — in development
 
+- Security: only a person's own message sends requests into their other conversations.
+  `send_to_my_conversation` posts a request in the person's name with no card, so it now works
+  only in a turn the person's own message started (on the chat system of the conversation it
+  runs in, also when that message is run again after a restart). A schedule, reminder or loop, a
+  background agent, an automatic continuation, a request that was itself sent on the person's
+  behalf (no chains), a voice call's task, and every other kind of turn are refused before
+  anything is posted or queued ("Requests to your other conversations are sent only when you ask
+  for them yourself in a message. This turn was started by a schedule, so nothing was sent.").
+  `list_my_conversations`, `read_my_conversation` and `mark_my_conversation_done` are unchanged,
+  so a scheduled summary of open conversations keeps working. To automate: have the schedule
+  post its result in its own thread, or ask in a message. FEATURES.md "Only a person's own
+  message sends requests into their other conversations".
+
 - Security: a request sent through an intermediary never runs in a `/sudo` thread. The agent in
   a person's direct message or channel thread (`send_to_my_conversation`) and a voice call's task
   could queue a request into an admin's own `/sudo` thread, which then ran on the server with no

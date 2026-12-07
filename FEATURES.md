@@ -1,5 +1,38 @@
 # ChannelGate — Features
 
+## Only a person's own message sends requests into their other conversations (0.7.1, 2026-12-07)
+
+`send_to_my_conversation` posts a request into another thread in the person's name with no
+confirmation card: their message is the approval. So it is accepted only from a turn the person's
+own message started: the foreground turn of the chat system the run's conversation is on (the
+origin `threadForkOrigin` derives for that chat system: `slack_foreground`, `msteams_foreground`
+or `googlechat_foreground`), and a Slack message run again after a restart (`recovery`, which
+`src/gateway/active-runs.js` uses only for a person's own foreground message; a delegated request
+keeps its own origin there). One rule, in the daemon handler (`src/gateway/dm-conversations.ts`
+`ownMessage`), for every chat system and harness:
+
+- **Refused**, before anything is read, admitted, posted, reserved or run: a schedule (reminders
+  and `/loop` ticks fire as schedules), a background agent, an automatic continuation (after a
+  background job's or agent's report, another agent's answer, or a server approval for a secret —
+  whoever clicked it, no person wrote that turn), a delegated request (`dm_request`, `voice_call`:
+  a request sent on someone's behalf sends no further ones), memory review, diagnosis, agent mail,
+  a meeting transcript, the run API, an SSH session, another chat system's foreground origin, and
+  a missing or unknown origin. The answer names what started the turn in words: "Requests to your
+  other conversations are sent only when you ask for them yourself in a message. This turn was
+  started by a schedule, so nothing was sent." (an origin with no name says "This turn was not
+  started by your own message, so nothing was sent.").
+- **The origin is signed:** it is the run capability's existing `origin` claim (validated against
+  `RUN_ORIGINS` at mint and at verify, and part of the warm-pool fingerprint, so no new claim was
+  needed); the gateway MCP server's daemon transport (`src/mcp/gateway-server.js`) sets it on
+  every `conversations` call from the verified claims, so neither a tool argument nor a body field
+  can choose it. The host transport's `/internal/conversations` route passes it through.
+- **Unchanged:** `list_my_conversations`, `read_my_conversation` and `mark_my_conversation_done`
+  for every caller that may use them (a scheduled "summarise my open conversations" keeps
+  working); voice calls dispatch tasks through their own door. The tool's description and the
+  manual (`references/my-conversations.md`) say sending needs the person's own message. Tests
+  `test/my-conversations-send-origin.test.ts`.
+  → TEST-PLAN: Only a person's own message sends requests into their other conversations.
+
 ## A delegated request never runs in a `/sudo` thread (0.7.1, 2026-12-07)
 
 `/sudo` is the posture of one thread for the messages an organization admin TYPES there. A request

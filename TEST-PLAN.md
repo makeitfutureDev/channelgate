@@ -1,5 +1,53 @@
 # ChannelGate — Test Plan
 
+## Only a person's own message sends requests into their other conversations (0.7.1, 2026-12-07)
+
+Security change (FEATURES.md, same heading). The refusal: "Requests to your other conversations are
+sent only when you ask for them yourself in a message. This turn was started by <what>, so nothing
+was sent."
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/my-conversations-send-origin.test.ts test/dm-conversations.test.ts test/my-conversations-tools.test.ts test/delegated-sudo-refusal.test.ts test/gateway-mcp-authz.test.js test/mcp-capability.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/my-conversations-send-origin.test.ts`: `send` is accepted from `slack_foreground` and
+  `recovery` in a Slack direct message and from `msteams_foreground` and `recovery` in a Teams
+  one; refused with the sentence (403) for every other origin (schedule, background agent,
+  continuation, `dm_request`, `voice_call`, memory review, diagnosis, agent mail, meeting
+  transcript, API, SSH, another chat system's foreground origin) and for a missing, unknown,
+  non-string or inherited-property origin, by `id` and by `channel`, with nothing admitted,
+  opened, posted, reserved, run or logged; the sentence names the kind of turn and no internal id.
+  List, read and done still work from a schedule and a background agent. Over a real MCP
+  connection with Claude Code and Codex claims, a schedule's `send_to_my_conversation` with
+  `origin: "slack_foreground"` as an argument is refused and the daemon receives `schedule`; the
+  daemon transport overwrites a forged body origin; a foreground turn with `origin: "schedule"`
+  as an argument still sends; the description says sending works only in a turn the person's own
+  message started. The host IPC route forwards the origin and nothing else a caller adds.
+  Removing the daemon check, the transport's signed-origin override or the route's forwarding
+  fails these tests (mutation check run).
+
+Live (not yet executed), Claude Code and Codex each, on Slack (repeat 01 and 03 on Microsoft Teams
+and Google Chat): fixture — a member's own direct message with the agent, a channel `#sales` they
+may post in with an open thread of theirs.
+
+- [ ] MYCONV-SEND-ORIGIN-01 (Claude Code, Codex): schedule. In the DM, "every day at 9:00, send
+  'post the pipeline' to #sales". At the fire, the scheduled turn answers with the sentence naming
+  a schedule; nothing appears in `#sales` (no request line, no hub line), and no `dm_request`
+  event is logged. Pass: refused, nothing posted.
+- [ ] MYCONV-SEND-ORIGIN-02 (Claude Code, Codex): background agent. In the DM, "start a background
+  agent that sends 'post the pipeline' to #sales". The background agent's report carries the
+  sentence naming a background agent; nothing appears in `#sales`. Pass: refused, nothing posted.
+- [ ] MYCONV-SEND-ORIGIN-03 (Claude Code, Codex): own message. In the DM, "send 'post the
+  pipeline' to #sales". The request is posted in `#sales` under the member's name and answered
+  there, with the outcome posted back in the DM, as before. Pass: sent.
+- [ ] MYCONV-SEND-ORIGIN-04 (Claude Code, Codex): scheduled summary. A schedule in the DM "every
+  morning, summarise my open conversations". At the fire it lists and reads the conversations
+  (`list_my_conversations`, `read_my_conversation`) and posts the summary in its thread. Pass: no
+  refusal.
+
 ## A delegated request never runs in a `/sudo` thread (0.7.1, 2026-12-07)
 
 Security fix (FEATURES.md, same heading). The sentence every door answers with: "That thread runs

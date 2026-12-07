@@ -44,7 +44,7 @@ import { getProposal } from "../gateway/skills/catalog.js";
 import { proposalDecider } from "../gateway/skills/authoring.js";
 import { register as registerAgentDirectory } from "./tools/agent-directory.js";
 import { register as registerAgentMail } from "./tools/agent-mail.js";
-import { register as registerMyConversations } from "./tools/my-conversations.ts";
+import { register as registerMyConversations, CONVERSATIONS_IPC } from "./tools/my-conversations.ts";
 import { register as registerQuestions } from "./tools/questions.js";
 import { register as registerSshAccess } from "./tools/ssh-access.js";
 import { register as registerEgressHosts } from "./tools/egress-hosts.js";
@@ -295,9 +295,12 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
         }
         return claims.approvalPosture !== undefined ? { ...rest, runPosture: claims.approvalPosture } : rest;
       };
+      // The conversation tools carry the run's SIGNED origin, whatever a body says: the daemon sends
+      // a request into the person's other conversations only from a turn their message started.
       return { ...transport, call: (kind, body, options) => transport.call(kind,
         kind === "background" ? { ...body, admissionThreadKey: claims.admissionThreadKey ?? threadKey, settingsThreadKey: claims.settingsThreadKey || threadKey }
-          : kind === "approval" ? approvalBody(body) : body, options) };
+          : kind === "approval" ? approvalBody(body)
+            : kind === CONVERSATIONS_IPC ? { ...body, origin: typeof claims.origin === "string" ? claims.origin : "" } : body, options) };
     })(),
     // Re-checked at every tool call. Defaults to "the claims we were built from are still valid",
     // which is only correct for a caller that has no token to re-verify (tests).

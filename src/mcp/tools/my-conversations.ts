@@ -4,7 +4,10 @@
 // the daemon (gateway/dm-conversations.ts), which owns the rule: in the author's OWN direct message
 // every conversation of theirs, in a channel thread that channel's conversations only, each
 // admitted by the Activity page's rule for that person (or the channel-wide rule for a channel
-// they can see). This module imports nothing from the gateway: a container-side server can load it.
+// they can see). Sending is the person's own request with no card, so it works only in a turn their
+// own message started: the daemon decides from the run's signed origin, which the server's daemon
+// transport sets on every call (mcp/gateway-server.js). This module imports nothing from the
+// gateway: a container-side server can load it.
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
@@ -18,7 +21,7 @@ interface Daemon {
   call: (kind: string, body: Record<string, unknown>, options?: { timeoutMs?: number }) => Promise<any>;
 }
 interface Caller {
-  principalTrusted: boolean; apiPrincipal?: boolean; agentPrincipal?: boolean;
+  principalTrusted: boolean; apiPrincipal?: boolean; agentPrincipal?: boolean; origin?: string;
   channelId: string; slug: string; threadKey: string; createdBy: string; daemon: Daemon;
 }
 interface Context extends Caller {
@@ -36,7 +39,10 @@ async function ask(caller: Caller, action: string, args: Record<string, unknown>
   if (!caller.daemon?.available(CONVERSATIONS_IPC)) return { ok: false, error: UNAVAILABLE };
   try {
     const data = await caller.daemon.call(CONVERSATIONS_IPC, { ...args, action, channelId: caller.channelId, slug: caller.slug,
-      createdBy: caller.createdBy, threadKey: caller.threadKey, principalTrusted: caller.principalTrusted === true }, { timeoutMs: 60_000 });
+      createdBy: caller.createdBy, threadKey: caller.threadKey, principalTrusted: caller.principalTrusted === true,
+      // The run's origin is its signed claim (the server's daemon transport sets it again from the
+      // verified capability): the daemon sends a request only from a turn the person's message started.
+      origin: String(caller.origin || "") }, { timeoutMs: 60_000 });
     return data?.ok ? { ok: true, data } : { ok: false, error: String(data?.error || "The request was refused.") };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "The gateway did not answer." };
@@ -97,7 +103,8 @@ export function register(server: McpServer, ctx: Context): void {
       + "channel …\", \"tell #dev to …\", \"have the <channel> agent do …\": their request, opened as a new thread in that channel under their name "
       + "(not send_agent_message, which is agent-to-agent mail with a confirmation card). "
       + "Pass `id` (from list_my_conversations) to continue a thread, or `channel` to open a new one — "
-      + "exactly one of the two. Use it only when the person asked for this work to be done there: their message is the approval. The request is posted "
+      + "exactly one of the two. Use it only when the person asked for this work to be done there: their message is the approval, so it works only in a turn "
+      + "their own message started — a schedule, a background agent or a request sent on their behalf cannot send (post the result in this thread instead). The request is posted "
       + "visibly in that thread under the person's name with a link back to this chat, and that channel's agent answers there with its own tools, memory "
       + "and permissions, on the person's access. Everything sent into a channel is collected in one hub thread there (this thread, when you are in that "
       + "channel), and the outcome is posted back here when it finishes. So: call it once per request, say what you sent and where (give the link), then "

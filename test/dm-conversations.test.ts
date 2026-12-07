@@ -68,7 +68,7 @@ async function fixture({ service: serviceOverrides = {}, ...overrides }: Overrid
     ...overrides,
   });
   const body = (action: string, more: Record<string, unknown> = {}) =>
-    ({ action, channelId: "D_MINE", slug: mine.slug, createdBy: "U_MINE", threadKey: HOME, principalTrusted: true, ...more });
+    ({ action, channelId: "D_MINE", slug: mine.slug, createdBy: "U_MINE", threadKey: HOME, principalTrusted: true, origin: "slack_foreground", ...more });
   const settled = async (count = 1) => { for (let i = 0; i < 200 && reports.length < count; i++) await delay(5); };
   return { dm, service, body, settled, mine, theirs, work, sales, secret, posted, records, delivered, runs, indexed, done, reports, logs, allowedThreads };
 }
@@ -123,7 +123,7 @@ test("the direct message's chat system does not matter: a linked account works w
     service: { connection: (platform: string) => ({ client: { live: platform }, workspaceId: "T_WORK", botUserId: "U_BOT" }) },
   });
   const from = (action: string, more: Record<string, unknown> = {}) =>
-    f.body(action, { channelId: "teams:19:dm-thread", slug: home.slug, createdBy: "29:teams-me", threadKey: "teams:19:dm-thread", ...more });
+    f.body(action, { channelId: "teams:19:dm-thread", slug: home.slug, createdBy: "29:teams-me", threadKey: "teams:19:dm-thread", origin: "msteams_foreground", ...more });
 
   const listed: any = await f.dm.handle(from("list"));
   assert.equal(listed.ok, true);
