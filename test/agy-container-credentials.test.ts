@@ -1,11 +1,11 @@
 // The container credential gate (credentialError) for Antigravity's personal Google sign-in
-// license: refused before spawn with the remedy, as long as nothing can read that sign-in (the
-// state reader is a stub answering "unsupported"). The Claude and Codex outcomes of the gate are
+// license: refused before spawn with the terminal command while the license's sign-in file is
+// missing, let through once it is there — in every egress mode, with no relay. The Claude and Codex outcomes of the gate are
 // pinned below as they were before the Antigravity arm was added, over every registered engine,
 // one license of each Claude/Codex kind and a removed one, signed out and signed in.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ensureTestEnv, tempDir } from "./helpers.js";
@@ -34,8 +34,8 @@ getSettings();
 const AGY = "agy-lic-0a1b2c3d";
 const AGY_GONE = "agy-lic-0badc0de";
 const agyRecord = state.normalizeLicenseRecord({ id: AGY, kind: "agy-login", label: "Gate Google", type: "subscription" });
-// An Antigravity sign-in license cannot be added through the store in this build (its kind is not
-// available yet), so its record is placed in the live snapshot directly, as a stored one would be.
+// The record is placed in the live snapshot directly, as a stored one would be, so the Claude and
+// Codex licenses above stay the store's only records.
 const withAgyRecord = <T>(fn: () => T): T => {
   const before = state.licenseRecords();
   state.setLicenseRecords([...before, agyRecord]);
@@ -96,15 +96,27 @@ const SIGNED_IN: Record<string, string | null> = {
   "claude-lic-0badc0de": null,
 };
 
-test("an Antigravity personal sign-in license fails closed before spawn with the remedy", () => {
+test("an Antigravity personal sign-in license fails closed before spawn until its sign-in file is there", async () => {
+  const { agyTokenFile, agyLoginState } = await import("../src/gateway/agy-login.ts");
   assert.equal(registry.signInKindOf(AGY), "agy-license");
-  assert.equal(credentials.agyLicenseLoginState(AGY), "unsupported", "nothing reads the sign-in yet");
+  assert.equal(agyLoginState(AGY), "missing");
   for (const settings of [BASE, { ...BASE, hasClaudeOauthToken: true }]) {
     const error = withAgyRecord(() => credentials.credentialError(target(settings), AGY, NO_CODEX_ENV));
     assert.ok(error instanceof Error);
-    assert.equal(error.message, "This Antigravity Google sign-in is not signed in or has expired: sign in again under Admin → Licenses.");
-    assert.equal(error.message, credentials.AGY_LICENSE_MISSING_MESSAGE);
+    assert.equal(error.message, `This Antigravity license is not signed in: an admin runs \`npm run agy-login -- ${AGY}\` on the gateway server.`);
+    assert.equal(error.message, credentials.agyLoginMissingMessage(AGY));
   }
+  // A file that is not a sign-in (not JSON) is still missing.
+  const file = agyTokenFile(AGY);
+  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  writeFileSync(file, "not json", { mode: 0o600 });
+  assert.ok(withAgyRecord(() => credentials.credentialError(target(BASE), AGY, NO_CODEX_ENV)) instanceof Error);
+  // Signed in: let through in the proxy mode and in the legacy bridge mode alike — no relay asked.
+  writeFileSync(file, JSON.stringify({ access_token: "fixture-agy-access-0001", refresh_token: "fixture-agy-refresh-0001", expiry: "2030-01-01T00:00:00Z" }), { mode: 0o600 });
+  for (const settings of [BASE, { ...BASE, egressMode: "bridge" }]) {
+    assert.equal(withAgyRecord(() => credentials.credentialError(target(settings), AGY, NO_CODEX_ENV)), null);
+  }
+  rmSync(file);
   // A removed license is refused as one, with the choice it leaves.
   const gone = credentials.credentialError(target(BASE), AGY_GONE, NO_CODEX_ENV);
   assert.equal(gone?.message, "This Antigravity license no longer exists. Choose another license for this conversation.");

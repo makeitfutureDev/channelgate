@@ -70,7 +70,8 @@ export const HARNESSES = Object.freeze([
   }),
   // Google's Antigravity CLI. Its transcripts are SQLite files under
   // ~/.gemini/antigravity-cli/conversations/; its personal sign-in is a per-license flow only, so
-  // the harness has no gateway-wide one. No license kind of it is available in this build yet.
+  // the harness has no gateway-wide one. Its one kind available in this build is that sign-in,
+  // done by an admin in the server terminal (`npm run agy-login -- <license id>`).
   Object.freeze({
     id: "agy", label: "Antigravity",
     historyDir: "conversations", tokenShape: "google", cumulativeSessionCost: false, defaultModel: "reported", modelAliases: Object.freeze([]),
@@ -121,9 +122,12 @@ export const licenseTypeLabel = (id) => LICENSE_TYPES.find((type) => type.id ===
 // Beside those, every kind declares:
 //   available     false while this build cannot run the kind yet: no license of it can be added or
 //                 edited (src/config/engine-licenses.js), and a stored one gets no adapter
+//   unavailableReason  why an unavailable kind is not runnable yet, said in the refusal ("" for none)
 //   notice        a plain statement the add form shows beside the kind ("" for none)
-//   loginCommand  (quoted login directory) → the command an operator runs to sign a SIGN-IN kind
-//                 in on the gateway host, or "" when it is signed in some other way
+//   loginCommand  (quoted login directory, record) → the command an operator runs to sign a
+//                 SIGN-IN kind in on the gateway host, or "" when it is signed in some other way
+//   signIn        "terminal" for a sign-in kind an admin signs in with a gateway command in the
+//                 server terminal: its record keeps when (`signedInAt`) and how (`signedInVia`)
 //   endpoint      (record) → the base URL a PROVIDER kind's harness is pointed at, or ""
 const SIGN_IN_TYPES = Object.freeze(["subscription", "business", "enterprise"]);
 const PROVIDER_TYPES = Object.freeze(["api", "business", "enterprise"]);
@@ -136,7 +140,7 @@ const projectRegional = (build) => (record) => (record.region && record.projectI
 const kindFacts = (facts) => Object.freeze({
   provider: "", credential: "login", fields: Object.freeze([]), authSchemes: Object.freeze([]), relayHeaders: Object.freeze([]),
   defaultBaseUrl: "", modelsOptional: false, hints: Object.freeze({}),
-  available: true, notice: "", loginCommand: noLoginCommand, endpoint: baseUrlEndpoint,
+  available: true, unavailableReason: "", notice: "", loginCommand: noLoginCommand, endpoint: baseUrlEndpoint, signIn: "",
   ...facts,
   types: Object.freeze([...facts.types]),
   ...(facts.fields ? { fields: Object.freeze([...facts.fields]) } : {}),
@@ -219,12 +223,16 @@ export const LICENSE_KINDS = Object.freeze({
     fields: ["baseUrl", "apiKey", "authScheme", "models"], authSchemes: ["x-api-key", "bearer"], relayHeaders: ["authorization", "x-api-key"], modelsOptional: true,
     hints: { baseUrl: "https://YOUR-RESOURCE.services.ai.azure.com/anthropic", models: "Optional: your deployment names. Blank offers Opus, Sonnet and Haiku as Claude Code maps them." },
   }),
-  // Antigravity: declared so a stored id reads for what it is, NOT available until this build can
-  // run it. The personal sign-in is signed in inside a maintenance container, not by a host command.
+  // Antigravity. The personal Google sign-in is the one kind this build runs: an admin signs it in
+  // in the server terminal (scripts/agy-login.ts runs the image's pinned CLI with the license's own
+  // directory as HOME), and every turn on the license gets a copy of that sign-in file in its
+  // private run home (src/gateway/agy-login.ts). The API-key and Cloud kinds are declared so a
+  // stored id reads for what it is; they come in a later release.
   "agy-login": kindFacts({
     id: "agy-login", harness: "agy", prefix: "agy-lic-", relay: "AGY_LICENSE_ACCESS_TOKEN:", label: "Google sign-in (personal)",
-    description: "A personal Google sign-in for Antigravity, kept apart from every other license.",
-    types: SIGN_IN_TYPES, available: false,
+    description: "A personal Google sign-in for Antigravity, kept apart from every other license. An admin signs it in in the gateway server's terminal.",
+    types: SIGN_IN_TYPES, signIn: "terminal",
+    loginCommand: (_home, record) => `npm run agy-login -- ${record.id}`,
     notice: "Google's Antigravity terms say that sharing, pooling or reselling individual entitlements across multiple users is not permitted, "
       + "and that Antigravity credentials such as OAuth tokens may not be used directly inside third-party software; Google recommends a "
       + "Gemini API key for that. Violations may result in suspension of your Antigravity access.",
@@ -232,7 +240,7 @@ export const LICENSE_KINDS = Object.freeze({
   "agy-api": kindFacts({
     id: "agy-api", harness: "agy", prefix: "agy-api-", relay: "AGY_LICENSE_API_KEY:", label: "Gemini API key or model gateway",
     description: "A Gemini API key, or a key for a model gateway that speaks the Gemini API. Antigravity is pointed at that server with this key.",
-    types: PROVIDER_TYPES, provider: "custom", credential: "key", available: false,
+    types: PROVIDER_TYPES, provider: "custom", credential: "key", available: false, unavailableReason: "later release",
     fields: ["baseUrl", "apiKey", "authScheme", "models"], authSchemes: ["x-goog-api-key", "bearer"], relayHeaders: ["x-goog-api-key", "authorization"],
     defaultBaseUrl: "https://generativelanguage.googleapis.com", modelsOptional: true,
     hints: { baseUrl: "https://generativelanguage.googleapis.com", models: "Optional for generativelanguage.googleapis.com. Any other server: the model ids it serves." },
@@ -240,13 +248,15 @@ export const LICENSE_KINDS = Object.freeze({
   "agy-gcp": kindFacts({
     id: "agy-gcp", harness: "agy", prefix: "agy-gcp-", relay: "AGY_LICENSE_GCP_TOKEN:", label: "Google Cloud project (Vertex AI / Gemini Enterprise)",
     description: "Gemini on a Google Cloud project (Vertex AI or Gemini Enterprise). Needs the project, the location and a service-account key.",
-    types: PROVIDER_TYPES, provider: "vertex", credential: "service-account", available: false,
+    types: PROVIDER_TYPES, provider: "vertex", credential: "service-account", available: false, unavailableReason: "later release",
     fields: ["projectId", "region", "serviceAccount", "models"], authSchemes: ["bearer"], relayHeaders: ["authorization"], modelsOptional: true,
     hints: { region: "global", models: "Optional: the Gemini model ids to offer." },
     endpoint: projectRegional((record) => `https://${vertexHost(record)}`),
   }),
 });
 export const LICENSE_KIND_IDS = Object.freeze(Object.keys(LICENSE_KINDS));
+// What a kind this build cannot run says when a license of it is added, edited, checked or listed.
+export const kindUnavailableText = (kind) => `${kind.label} licenses are not available in this build yet${kind.unavailableReason ? ` (${kind.unavailableReason})` : ""}.`;
 // The harness the form for one conversation's own license opens on: the one that declares
 // `channelLicenseFirst` when a license kind runs on it, else the first kind's.
 export function channelLicenseHarness() {
@@ -323,7 +333,12 @@ export function normalizeLicenseRecord(raw) {
     id: raw.id, kind: kind.id, harness: kind.harness, label, type, createdAt: clean(raw.createdAt, 40),
     ...(channelId ? { channelId } : raw.channelId ? { channelId: UNUSABLE_LICENSE_CHANNEL } : {}),
   };
-  if (!kind.provider) return Object.freeze(base);
+  if (!kind.provider) {
+    // A terminal sign-in kind remembers when (and how) it was last signed in: the record of a
+    // command, never a credential (the sign-in itself is a file in the license's own directory).
+    const signedInAt = kind.signIn === "terminal" ? clean(raw.signedInAt, 40) : "";
+    return Object.freeze(signedInAt ? { ...base, signedInAt, signedInVia: raw.signedInVia === "terminal" ? "terminal" : "" } : base);
+  }
   const has = (field) => kind.fields.includes(field);
   const baseUrl = clean(raw.baseUrl, 300).replace(/\/+$/, "");
   const region = clean(raw.region, 40).toLowerCase();
@@ -496,7 +511,7 @@ const shellQuote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
 export function licenseLoginCommand(record) {
   const kind = LICENSE_KINDS[record?.kind];
   if (!kind || kind.provider) return "";
-  return kind.loginCommand(shellQuote(licenseLoginHome(record.id)));
+  return kind.loginCommand(shellQuote(licenseLoginHome(record.id)), record);
 }
 
 // ── Relay names (src/gateway/egress/) ─────────────────────────────────────────────────────────

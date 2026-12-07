@@ -19,6 +19,7 @@ import { releaseRemoteMcps } from "../../mcp/remote-mcp-registry.js";
 import { logEvent } from "../../util/logger.js";
 import { plainFailureText } from "../../util/process-outcome.js";
 import { createSecretRedactor, redactSecretFields, redactSecretValues } from "../../util/redact.js";
+import { seedAgyRunHome, settleAgyRunHome } from "../agy-login.ts";
 import { createAgyRunHome, releaseAgyRunHome } from "../agy-run-home.ts";
 import { forgetAgyGuard, guardAgyWorkspace, rememberAgyGuard } from "../agy-workspace-guard.ts";
 import { approvalPostureFor } from "../approval-posture.ts";
@@ -56,7 +57,16 @@ function answerStream(onDelta: TurnShellRequest["onDelta"], outputSecrets: strin
   // Resolve integration credentials before constructing the streaming holdback. No engine has
   // started yet, so all values passed to either primary or fallback are covered from its first byte.
   let deltaRedactor: Redactor | undefined;
+  // A secret an attempt adds later (an Antigravity license's sign-in, copied into its run home just
+  // before it spawns) rebuilds the holdback, after releasing what the old one held.
+  let known = outputSecrets.length;
   const scopedOnDelta = !onDelta ? onDelta : (text: string) => {
+    if (deltaRedactor && outputSecrets.length !== known) {
+      const held = deltaRedactor.flush();
+      deltaRedactor = undefined;
+      if (held) onDelta(held);
+    }
+    if (!deltaRedactor) known = outputSecrets.length;
     deltaRedactor ||= (createSecretRedactor as Untyped)(outputSecrets) as Redactor;
     const safe = deltaRedactor.push(text);
     if (safe) onDelta(safe);
@@ -231,7 +241,9 @@ function mcpFiles(ctx: RunContext, request: TurnShellRequest, notes: { reportRej
   // (gateway/agy-workspace-guard.ts: configuration nobody approved refuses the turn before
   // spawn) — and the path materialized is the home, which attempt-context.ts hands the runner.
   // A server agy cannot open (an SSE-only one) is dropped from the home's config and announced like
-  // any other dropped connection.
+  // any other dropped connection. On an Antigravity personal sign-in license the home also gets a
+  // copy of the license's sign-in file (gateway/agy-login.ts), whose values join the run's
+  // redactor; a copy the CLI refreshed is written back to the license before the home is swept.
   const mcpConfigFiles: string[] = [];
   const materializeMcpConfig = async (forEngine: string, json: string) => {
     const transport = mcpTransportOf(forEngine);
@@ -258,6 +270,8 @@ function mcpFiles(ctx: RunContext, request: TurnShellRequest, notes: { reportRej
     // The whole home is swept with the config files (removeSharedPath removes a tree).
     mcpConfigFiles.push(run.home);
     rememberAgyGuard(run.home, cwd, snapshot);
+    const signIn = seedAgyRunHome(run, forEngine, { target: target as { slug?: string; platform?: string; backend?: string } | null });
+    for (const secret of signIn?.secrets || []) if (!ctx.outputSecrets.includes(secret)) ctx.outputSecrets.push(secret);
     const dropNote = await notes.reportRejectedMcps(run.rejected, forEngine);
     if (dropNote) notes.announceAnswerNote(dropNote);
     return run.home;
@@ -424,6 +438,7 @@ export async function closeTurn(turn: ShellTurn): Promise<void> {
   // run home: until the channel's next Antigravity attempt sweeps it, gateway/agy-run-home.ts). A
   // turn that failed over wrote two — the primary engine's and the fallback's — so sweep every one.
   for (const file of shell.mcpConfigFiles) {
+    await settleAgyRunHome(file); // an Antigravity sign-in the CLI refreshed goes back to its license; else a no-op
     forgetAgyGuard(file); // an Antigravity run home's guard snapshot; a no-op for a config file
     releaseAgyRunHome(file); // likewise: the home is no longer a live attempt's
     try { removeSharedPath(runArtifactRoot(target), file); } catch { /* the stale-file sweeps are the backstop */ }

@@ -224,6 +224,17 @@ const areas = [
     include: ["src/gateway/agy-run-home.ts", "src/gateway/agy-workspace-guard.ts"],
     tests: ["test/agy-run-home.test.ts", "test/agy-workspace-guard.test.ts", "test/agy-run-home-wiring.test.ts"],
   },
+  // Antigravity's personal Google sign-in (src/gateway/agy-login.ts, the one reader of the
+  // license's sign-in file): a link, an oversized or non-JSON file read as missing, the copy each
+  // attempt gets, the refreshed copy written back only by rename under the license's lock, only
+  // with a later expiry, never for another account or after a sign-out, the token values handed
+  // to the redactor, and the Google endpoints held open only while such an attempt is live.
+  // Measured 96.9/85.3/96.2 when added.
+  {
+    name: "agy-login", floor: [96, 84, 95],
+    include: ["src/gateway/agy-login.ts"],
+    tests: ["test/agy-login.test.ts", "test/agy-login-script.test.ts", "test/agy-container-credentials.test.ts"],
+  },
   // The product license state (src/ee/, owner-approved 2026-12-05): the key's verification, the
   // sticky invalid/revoked answer, the cached licence re-verified on read, the licence clock and
   // the platform URL the key is sent to. Measured 99.2/93.9/95.6 when added.

@@ -34,8 +34,9 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   "claude-aws": { type: "api", region: "eu-central-1", apiKey: KEY },
   "claude-gcp": { type: "api", region: "europe-west1", serviceAccount },
   "claude-azure": { type: "enterprise", baseUrl: "https://acme.services.ai.azure.com/anthropic", apiKey: KEY },
+  "agy-login": {},
 };
-// Every kind a license can be added of (the Antigravity kinds are not available in this build yet).
+// Every kind a license can be added of (Antigravity's API-key and Cloud kinds come in a later release).
 const licensed = (LICENSE_KIND_IDS as readonly string[]).filter((kind) => (LICENSE_KINDS as Record<string, { available?: boolean }>)[kind].available !== false).map((kind) => {
   assert.ok(INPUTS[kind], `the fixture creates a license of kind ${kind}`);
   return (store.createLicense({ kind, label: `Providers ${kind}`, ...INPUTS[kind] }) as unknown as { id: string }).id;

@@ -33,11 +33,11 @@
 // shared-files.ts (exclusive temporary file, then rename): a link planted anywhere on the way is
 // refused, never followed.
 import path from "node:path";
-import { lstatSync, readdirSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { MCP_STARTUP_TIMEOUT_SECONDS } from "../engines/mcp-timeouts.js";
 import { STALE_RUN_FILE_MS } from "../runtimes/container/stale-run-files.js";
 import { PERPLEXITY_MCP_NAME } from "./perplexity-research-contract.js";
-import { copyTreeIntoShared, ensureSharedDir, makeSharedTempDir, openSharedDir, removeSharedPath, sharedRelative, writeSharedFile } from "./shared-files.ts";
+import { copyTreeIntoShared, ensureSharedDir, makeSharedTempDir, openSharedDir, openSharedFile, removeSharedPath, sharedRelative, writeSharedFile } from "./shared-files.ts";
 
 /** Where under the artifact dir the run homes live. */
 export const AGY_RUN_HOMES_DIR = "agy";
@@ -220,6 +220,11 @@ export interface AgyRunHome {
   warnings: string[];
   /** Write one more file into the home (a license's credential file), 0600, never through a link. */
   writeCredentialFile(relativePath: string, content: string | Uint8Array): string;
+  /**
+   * Read one file of the home back (a credential file the CLI may have rewritten): null when it is
+   * absent, a link, not a regular file, or one of its directories is a link or larger than `maxBytes`.
+   */
+  readHomeFile(relativePath: string, options?: { maxBytes?: number }): { body: Buffer; mtimeMs: number } | null;
   /** Remove the whole home. */
   sweep(): void;
 }
@@ -327,6 +332,18 @@ export function createAgyRunHome(input: AgyRunHomeInput): AgyRunHome {
       return at(relative);
     };
     for (const [relative, content] of Object.entries(input.credentialFiles || {})) writeCredentialFile(relative, content);
+    // The container writes this home as the daemon's own uid: the file is opened without following
+    // a link at any component, and read through that descriptor.
+    const readHomeFile = (relativePath: string, { maxBytes = 64 * 1024 }: { maxBytes?: number } = {}) => {
+      const file = openSharedFile(base, at(homeRelative(relativePath)));
+      if (!file) return null;
+      try {
+        if (file.size > maxBytes) return null;
+        return { body: readFileSync(file.path), mtimeMs: file.mtime.getTime() };
+      } finally {
+        file.close();
+      }
+    };
     return {
       home,
       configFile: at(".gemini/config/mcp_config.json"),
@@ -334,6 +351,7 @@ export function createAgyRunHome(input: AgyRunHomeInput): AgyRunHome {
       rulesOverflow: rules?.overflow || "",
       warnings: rules?.warnings || [],
       writeCredentialFile,
+      readHomeFile,
       sweep: () => {
         try { removeSharedPath(base, home); } finally { liveHomes.delete(home); }
       },

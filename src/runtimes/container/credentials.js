@@ -43,6 +43,7 @@ import { codexLoginCandidatesFor } from "../../gateway/channel-codex-auth.js";
 import { codexEuLoginHome, codexEuLoginHint } from "../../gateway/channel-codex-paths.js";
 import { licenseLoginCommand, licenseLoginHome, licenseRecord } from "../../engines/license-state.js";
 import { signInKindOf } from "../../engines/registry.js";
+import { agyLoginMissingMessage, agyLoginState } from "../../gateway/agy-login.ts";
 
 export const AGENT_HOME = CONTAINER_HOME;
 export const CLAUDE_CONTAINER_CONFIG_DIR = CONTAINER_CLAUDE_CONFIG_DIR;
@@ -85,20 +86,14 @@ export const CODEX_RELAY_NOTE =
   "relaying the host's Codex sign-in: the container holds an access-only auth.json whose token is a placeholder the egress proxy swaps (no refresh token; the real file is never mounted)";
 export const CODEX_SHARED_NOTE =
   "Codex sessions are per channel, but its sign-in file is shared with the gateway and every other container channel";
-export const AGY_LICENSE_MISSING_MESSAGE =
-  "This Antigravity Google sign-in is not signed in or has expired: sign in again under Admin → Licenses.";
-
-// The state of an Antigravity personal sign-in license, in the login watch's words: "" (signed
-// in), "expiring" (signed in, close to expiry), "missing", or "unsupported" (this build cannot
-// sign one in or relay it). Nothing reads that sign-in yet, so every such license is
-// "unsupported" and the gate below refuses it before spawn; the relay slice replaces this stub
-// with the reader of the license's own sign-in. Antigravity is not in intendedCredentialModes /
+// An Antigravity personal sign-in license is signed in by an admin in the server terminal; its
+// state is read at each spawn from the license's own sign-in file by the one module that reads it
+// (src/gateway/agy-login.ts), and the attempt gets a COPY of that file in its private run home.
+// The real file works in every egress mode alike (proxy, legacy bridge, raw network), so the gate
+// asks for no proxy and no relay placeholder. Antigravity is not in intendedCredentialModes /
 // settleCredentialModes: those are create-time mounts of the gateway's own logins, and a license
 // resolves at spawn.
-export function agyLicenseLoginState(_engineId) {
-  return "unsupported";
-}
-const AGY_LOGIN_USABLE = new Set(["", "expiring"]);
+export { agyLoginMissingMessage } from "../../gateway/agy-login.ts";
 
 function readable(file) {
   if (!file) return "";
@@ -245,10 +240,10 @@ export function credentialError(target, engineId, env = process.env) {
     if (!egressActive(target)) return new Error(`${record.label} requires the container egress proxy to relay its isolated ChatGPT login. Enable proxy egress or use an authorized /sudo host thread.`);
     return readable(path.join(licenseLoginHome(engineId), "auth.json")) ? null : new Error(`${record.label} is not signed in — run \`${licenseLoginCommand(record)}\` on the gateway host.`);
   }
-  // An admin-added Antigravity personal Google sign-in: fails closed unless its sign-in is usable.
+  // An admin-added Antigravity personal Google sign-in: fails closed unless its sign-in file is there.
   if (signIn === "agy-license") {
     if (!licenseRecord(engineId)) return new Error("This Antigravity license no longer exists. Choose another license for this conversation.");
-    return AGY_LOGIN_USABLE.has(agyLicenseLoginState(engineId)) ? null : new Error(AGY_LICENSE_MISSING_MESSAGE);
+    return agyLoginState(engineId) === "signed-in" ? null : new Error(agyLoginMissingMessage(engineId));
   }
   if (signIn === "codex-shared") {
     const candidates = codexLoginCandidatesFor(target?.meta);

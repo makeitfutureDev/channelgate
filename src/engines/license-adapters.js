@@ -8,6 +8,8 @@
 //   • `claude-login` — the extra Claude subscription, per license: an isolated Claude sign-in in
 //     its own config dir, relayed as that license's placeholder. Subscription only; the AWS wizard
 //     stays on the built-in Claude Extra harness.
+//   • `agy-login`    — Antigravity, per license: a personal Google sign-in an admin signs in in the
+//     server terminal, copied into each attempt's private run home (gateway/agy-login.ts).
 //   • the PROVIDER kinds (`claude-api`, `claude-aws`, `claude-gcp`, `claude-azure`, `codex-api`,
 //     `codex-aws`, `codex-gcp`, `codex-azure`) — the provider table, per license: the harness
 //     pointed at a server (the vendor's API, any compatible server, Amazon Bedrock, Google Vertex
@@ -30,9 +32,10 @@ import { preserveMigratedChannelCodexHistory } from "./codex-channel-history.js"
 import { extraClaudeCredentialState, resolveExtraClaudeProvider, resolveExtraClaudeToken } from "./bedrock.js";
 import { codexAuthProcessEnv, codexHarnessFor } from "../gateway/channel-codex-paths.js";
 import { requirePluginRuntime } from "../gateway/plugin-runtime.js";
+import { agyLoginStatus } from "../gateway/agy-login.ts";
 import { createSecretRedactor, redactSecretFields, redactSecretValues } from "../util/redact.js";
 import {
-  describeLicensePlan, licenseContainerDir, licenseCredentialStored, licenseEndpoint, licenseIsVendorApi, licenseLoginCommand,
+  describeLicensePlan, kindUnavailableText, licenseContainerDir, licenseCredentialStored, licenseEndpoint, licenseIsVendorApi, licenseLoginCommand,
   licenseLoginHome, licenseRelaySecretName, licenseTypeLabel, LICENSE_KINDS,
 } from "./license-state.js";
 
@@ -672,6 +675,41 @@ function codexProviderLicense(codex, record) {
   };
 }
 
+// ── Antigravity · personal Google sign-in ─────────────────────────────────────────────────────
+// The template's facts and runner (adapters.js `agy`) with this license's identity. No identity
+// environment: the sign-in FILE is the credential, copied into the attempt's run home by the turn
+// (run-attempts/turn-shell.ts → gateway/agy-login.ts), so the runner is the template's own. The
+// restricted utility turn (the memory reviewer) is not declared here: agy-utility-turn's.
+function agyLoginLicense(agy, record) {
+  const id = record.id;
+  const status = () => agyLoginStatus(record);
+  return {
+    ...agy,
+    id, label: record.label, license: licenseFacts(record), optIn: true,
+    defaultModelKey: licenseDefaultModelKey(id), defaultEffortKey: licenseDefaultEffortKey(id),
+    credentialState: async () => {
+      const current = status();
+      return { authenticated: current.signedIn, method: current.method, detail: current.detail, fingerprint: current.fingerprint };
+    },
+    licenseStatus: async () => status(),
+    async selectionReadiness() {
+      const current = status();
+      return { ready: current.ready, reason: current.ready ? "" : current.detail };
+    },
+    async health(options) {
+      const image = await agy.health.call(this, options);
+      const current = status();
+      return { ...image, auth: { known: true, authenticated: current.ready, method: current.method, detail: current.detail } };
+    },
+    async run(ctx) {
+      const current = status();
+      if (!current.ready) throw notReady(id, ctx.target, `${record.label} cannot run: ${current.detail}`);
+      return agy.run.call(this, ctx);
+    },
+    updateSmoke: undefined,
+  };
+}
+
 // The factory a kind's adapter is built by: each sign-in kind has its own, the provider kinds one
 // per harness. A kind with none — a harness this build cannot run yet, or a kind declared
 // `available: false` — gets NO adapter, never another harness's: its stored licenses are listed
@@ -679,6 +717,7 @@ function codexProviderLicense(codex, record) {
 const SIGN_IN_FACTORIES = Object.freeze({
   "codex-login": (bases, record) => codexLoginLicense(bases.codex, record),
   "claude-login": (bases, record) => claudeLoginLicense(bases.claude, record),
+  "agy-login": (bases, record) => (bases.agy ? agyLoginLicense(bases.agy, record) : null),
 });
 const PROVIDER_FACTORIES = Object.freeze({
   codex: (bases, record) => codexProviderLicense(bases.codex, record),
@@ -695,7 +734,8 @@ export function licenseFactoryFor(kind) {
 export function buildLicenseAdapters(bases, records) {
   return (records || []).flatMap((record) => {
     const factory = licenseFactoryFor(LICENSE_KINDS[record.kind]);
-    return factory ? [factory(bases, record)] : [];
+    const adapter = factory ? factory(bases, record) : null;
+    return adapter ? [adapter] : [];
   });
 }
 
@@ -726,7 +766,7 @@ const VERIFY_CREDENTIAL_HEADERS = new Set(["authorization", "x-api-key", "api-ke
 export async function verifyProviderLicense(record, { fetchImpl, timeoutMs = 15_000, credentialValue = null } = {}) {
   // A kind this build cannot run is never checked: its credential is sent nowhere.
   const declared = LICENSE_KINDS[record?.kind];
-  if (declared && !licenseFactoryFor(declared)) return { ok: false, verified: false, detail: `${declared.label} licenses are not available in this build yet.` };
+  if (declared && !licenseFactoryFor(declared)) return { ok: false, verified: false, detail: kindUnavailableText(declared) };
   const problem = providerLicenseProblem(record);
   if (problem) return { ok: false, verified: false, detail: `Not configured — ${problem}.` };
   const kind = LICENSE_KINDS[record.kind];
