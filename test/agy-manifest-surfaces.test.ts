@@ -36,17 +36,19 @@ const { resolveForkSettings } = await import("../src/gateway/fork-settings.ts");
 const { startApiRun, getApiJob } = await import("../src/gateway/api-runs.js");
 const { runMessage, resetEngineCooldowns, setRuntimeResolver } = await import("../src/gateway/run.js");
 const { createFakeRuntimeBackend, fakeTarget } = await import("./runtime-fake.js");
+const { runtimeSwitchHint } = await import("../src/gateway/runtime-switch-hint.ts");
 
 const LICENSE = "agy-api-0123abcd";
 const REMEDY = "Antigravity runs through an added license. An organization admin adds one on the gateway's Licenses page, then picks Antigravity again.";
 const agy = registry.adapterFor("agy") as Row;
 const ran: Row[] = [];
 const dynamicBefore = registry.ENGINE_IDS.filter((id: string) => !registry.engineRegistry.isBuiltin(id)).map((id: string) => registry.adapterFor(id));
-const withLicense = () => registry.engineRegistry.setDynamic([...dynamicBefore, {
+const withLicense = (fail: ((engine: string) => Error) | null = null) => registry.engineRegistry.setDynamic([...dynamicBefore, {
   ...agy, id: LICENSE, label: "Surfaces Gemini key",
   license: Object.freeze({ kind: "agy-api", kindLabel: "Gemini API key or model gateway", type: "api", typeLabel: "API", channelId: "" }),
   async run(ctx: Row) {
     ran.push({ engine: this.id, origin: ctx.origin, model: ctx.runtime?.model || "", runHome: Boolean(ctx.runtime?.runHome) });
+    if (fail) throw fail(this.id);
     const id = ctx.session?.id || "11111111-2222-4333-8444-555555555555";
     ctx.runtime?.onSessionResolved?.(id);
     return { content: "ok from Antigravity", sessionId: id, usage: {}, costUSD: 0 };
@@ -94,6 +96,12 @@ test("without a license the harness is offered nowhere, and every door names the
   // A new approved list cannot name a harness nobody can run yet; one stored while a license
   // existed stays well-formed (so the rest of it still applies) and approves nothing by itself.
   assert.throws(() => normalizeApprovedEngines(["harness:agy", "claude"]), /Approved harnesses must be/);
+  // The bare template id approves only itself, which never runs: a new list naming it is refused
+  // and told how the harness is approved; a stored one stays well-formed.
+  assert.throws(() => normalizeApprovedEngines(["agy"]), (error: Row) => error.code === "invalid_approved_engines" && error.statusCode === 400
+    && /^Approve Antigravity as harness:agy once an organization admin has added an? Antigravity license/.test(error.message));
+  assert.throws(() => normalizeApprovedEngines(["claude", "agy"]), /harness:agy/);
+  assert.equal(isChannelEngineApproved({ approvedEngines: ["agy", "claude"] }, "claude"), true);
   assert.equal(isChannelEngineApproved({ approvedEngines: ["harness:agy", "claude"] }, "claude"), true);
   assert.equal(isChannelEngineApproved({ approvedEngines: ["harness:agy"] }, "agy"), true, "the template id is the harness's own: approved, still never enabled");
   // A thread pinned to the template by hand is refused with the remedy, not quietly answered.
@@ -113,6 +121,8 @@ test("with a license the harness is offered, approvable and picked through its l
     assert.ok(options.some((option) => option.value === LICENSE));
     assert.ok(!options.some((option) => option.value === "agy"), "the template is never a license to approve");
     assert.equal(resolveApprovedHarnessEntry("harness:agy", options), "harness:agy");
+    assert.throws(() => normalizeApprovedEngines(["agy"]), /^Error: Approve Antigravity as harness:agy \(every Antigravity license\) or name one of its licenses/);
+    assert.deepEqual(normalizeApprovedEngines(["harness:agy", LICENSE]), ["harness:agy", LICENSE]);
     // `harness:agy` approves the license; a list without it does not.
     assert.equal(isChannelEngineApproved({ approvedEngines: ["harness:agy"] }, LICENSE), true);
     assert.equal(isChannelEngineApproved({ approvedEngines: ["claude"] }, LICENSE), false);
@@ -179,6 +189,36 @@ test("background-agent and schedule turns that name the harness run on its licen
     ran.length = 0;
     await (runMessage as (args: Row) => Promise<Row>)({ channelId: own.channelId, authorId: own.user, text: "Summarize", threadKey: "400.9", origin: "schedule", preferCold: true });
     assert.deepEqual(ran.map((turn) => turn.engine), [LICENSE]);
+  } finally {
+    withoutLicense();
+  }
+});
+
+test("a channel-default Antigravity failure ends with its own error and the manual-switch hint, never another harness", async () => {
+  const quota = (engine: string) => Object.assign(new Error("Antigravity: the model quota is exhausted"), {
+    details: { engine, providerError: true, providerKind: "usage_limit", replaySafe: true, toolUseCount: 0 },
+  });
+  withLicense(quota);
+  try {
+    const f = await channel({ engine: LICENSE });
+    // Failover switched ON with Claude and Codex usable: only the harness's empty edge keeps it put.
+    saveSettings({ engineFallback: true });
+    for (const origin of ["slack_foreground", "schedule"]) {
+      ran.length = 0;
+      const spawned = backend.calls.spawn.length;
+      let thrown: Row | null = null;
+      try {
+        await (runMessage as (args: Row) => Promise<Row>)({ channelId: f.channelId, authorId: f.user, text: "Summarize the open work", threadKey: `500.${origin.length}`, origin, preferCold: true });
+      } catch (error) {
+        thrown = error as Row;
+      }
+      assert.ok(thrown, `${origin}: the failure reaches the caller`);
+      assert.match(String(thrown.message), /model quota is exhausted/, `${origin}: Antigravity's own error`);
+      assert.equal(thrown.details?.outsideFallback, true, `${origin}: marked outside failover`);
+      assert.match(runtimeSwitchHint(thrown), /^Antigravity is never switched to another harness automatically — say `claude` or `codex` in this session to move it, or \/model to pick another\.$/);
+      assert.deepEqual(ran.map((turn) => turn.engine), [LICENSE], `${origin}: no other license or harness was tried`);
+      assert.equal(backend.calls.spawn.length, spawned, `${origin}: no Claude or Codex process started`);
+    }
   } finally {
     withoutLicense();
   }

@@ -21,16 +21,24 @@ Antigravity turn is reachable yet; what changes is what a person is told.
   pickers list families (`gemini-4-neon`, `gemini-3.1-pro`, …), the effort pickers the suffixes a
   family has (`low`, `medium`, `high`, `xhigh`), and the runner joins them into the CLI's slug
   (`gemini-4-neon-high`); a full slug passes through. Settings keys `defaultAgyModel` /
-  `defaultAgyEffort`; the assumed default model is `gemini-3.1-pro-low`. Model discovery and the
-  health check never start a process: health reports the image's pinned version ("1.5.25 (image
-  pin)") and, when the caller read the built image's labels, whether `cg.agy.version` matches.
+  `defaultAgyEffort`; the assumed default model is `gemini-3.1-pro-low`. A license's own `models`
+  list replaces the catalog through `agyModelsFor` once the Antigravity license factory exists
+  (`src/engines/license-adapters.js` builds no Antigravity license yet; deferred with the license
+  kinds). Model discovery and the health check never start a process: health reports the image's
+  pinned version ("1.5.25 (image pin)") and `licenseOnly: true` for the template (it is listed
+  switched off on `/api/health`); whether the built image's `cg.agy.version` label matches is
+  reported only when a caller hands in the image's labels, which no caller does yet (the image's
+  whole-content digest check still flags an image built before the pin).
 - Never enabled, pooled or the gateway default, whatever `engineEnabled.agy` says. Selecting it
   (the directive, a run API harness, a thread pin, the Settings default) with no usable license
   answers "Antigravity runs through an added license. An organization admin adds one on the
   gateway's Licenses page, then picks Antigravity again." The harness appears in no picker,
-  approved-harness option or admin license list until a license of it exists; a license of it is
-  never the gateway default either: "Antigravity is in Beta, so it cannot be the gateway default.
-  Pick it for a conversation or a thread instead."
+  approved-harness option or license lock until a license of it exists; the gateway's Licenses
+  page shows an "Antigravity licenses" group with only an "Add an Antigravity license" button (no
+  row, no on/off switch), disabled while no Antigravity license kind can be added. A new approved
+  list naming the bare `agy` is refused ("Approve Antigravity as harness:agy …"); a license of it
+  is never the gateway default either: "Antigravity is in Beta, so it cannot be the gateway
+  default. Pick it for a conversation or a thread instead."
 - Container only (`supports.hostRuntime: false`): a `/sudo` thread on it is refused before
   anything starts with "Antigravity runs only in the channel container; this /sudo thread runs on
   the host. Use Claude or Codex here."

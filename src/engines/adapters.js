@@ -535,12 +535,16 @@ const agy = validateEngineAdapter({
   // The pinned CLI's catalog, from agy-models.ts: never a process.
   discoverModels: () => discoverAgyModels(),
   // Never starts a process: the CLI exists only inside the image. It reports the version the image
-  // pins and, when the caller read the built image's labels, whether `cg.agy.version` matches.
+  // pins and, when the caller read the built image's labels, whether `cg.agy.version` matches (no
+  // caller hands them in yet: the image's whole-content digest check flags a stale image
+  // separately). The template says it is one (`licenseOnly`), so a health reader never shows the id
+  // that runs nothing as a usable engine; /api/health also reports it switched off.
   async health(options = {}) {
     const image = agyImageFacts(options);
+    const template = this?.license ? {} : { licenseOnly: true };
     return image.pinned
-      ? { ready: true, version: `${image.pinned} (image pin)`, image }
-      : { ready: false, error: "the Antigravity pin in containers/versions.json could not be read", image };
+      ? { ready: true, version: `${image.pinned} (image pin)`, image, ...template }
+      : { ready: false, error: "the Antigravity pin in containers/versions.json could not be read", image, ...template };
   },
 });
 

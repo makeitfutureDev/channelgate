@@ -49,7 +49,9 @@ node scripts/run-tests.mjs test/agy-adapter.test.ts test/agy-manifest-surfaces.t
   no Antigravity turn), and `/status` in the thread still names Claude. Pass: all three hold.
 - [ ] Live, Codex (not executed): the same in a private test channel on Codex; `/status` still
   names Codex. Then Settings → Engines and the channel's Approved harnesses list: no
-  Antigravity entry, and Admin → Licenses shows no Antigravity group. Pass: all hold.
+  Antigravity entry; Admin → Settings → Engine licenses shows an "Antigravity licenses" group with
+  only an "Add an Antigravity license" button, disabled (no Antigravity license kind can be added
+  yet), and no row or on/off switch. Pass: all hold.
 - [ ] Live, run API (not executed): `POST /api/runs` with `harness: "agy"` answers 400 with the
   remedy and creates no job; with `harness: "claude"` and `"codex"` the runs complete as before.
 

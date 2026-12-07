@@ -42,6 +42,20 @@ export function harnessList(manifests) {
   return out;
 }
 
+// The groups of the gateway's licenses page: every harness above, then each harness known only from
+// its license-only template, whose group offers adding its first license (the manifest's
+// `addLicenseLabel`, "Add an Antigravity license") and holds no row and no on/off switch.
+export function licenseGroups(manifests) {
+  const groups = harnessList(manifests).map((h) => ({ ...h, template: false, addLabel: "Add license" }));
+  for (const m of list(manifests).filter(isLicenseTemplate)) {
+    const id = harnessOf(m);
+    if (id && !groups.some((g) => g.id === id)) {
+      groups.push({ id, label: String(m.harnessLabel || id), template: true, addLabel: String(m.addLicenseLabel || "Add license") });
+    }
+  }
+  return groups;
+}
+
 export function harnessLabelOf(manifests, harness) {
   return harnessList(manifests).find((h) => h.id === harness)?.label
     || String(list(manifests).find((m) => harnessOf(m) === harness)?.harnessLabel || harness || "");
@@ -1237,16 +1251,18 @@ export function mountLicensesManager({
     // What the whole gateway can run on: not a channel's own sign-in, not a license limited to one conversation.
     const onCount = manifests.filter((m) => !m.channelScoped && !m.limitedToChannel && enabled?.[m.id] !== false).length;
     const atMax = catalog?.max != null && licenses.length >= catalog.max;
-    const groups = harnessList(manifests).map((h) => {
+    const groups = licenseGroups(manifests).map((h) => {
       const group = make("div", "lic-group");
       group.dataset.harness = h.id;
       const head = make("div", "lic-group-head");
-      const add = button("Add license", "ghost lic-add", () => openForm(h.id));
-      add.disabled = !catalog || atMax || !list(catalog?.kinds).some((kind) => kind.harness === h.id);
-      add.title = atMax ? `No more than ${catalog.max} licenses can be stored.` : "";
+      const add = button(h.addLabel, "ghost lic-add", () => openForm(h.id));
+      const addable = list(catalog?.kinds).some((kind) => kind.harness === h.id);
+      add.disabled = !catalog || atMax || !addable;
+      add.title = atMax ? `No more than ${catalog.max} licenses can be stored.` : !addable && h.template ? `No ${h.label} license can be added in this release yet.` : "";
       head.append(make("strong", "lic-group-title", `${h.label} licenses`), add);
       const rows = make("div", "lic-rows");
       rows.append(...runnable(manifests).filter((m) => harnessOf(m) === h.id).map((m) => licenseRow(m, recordOf(m.id), { onCount })));
+      if (h.template) rows.append(make("div", "state lic-empty", `No ${h.label} license yet.`));
       group.append(head, rows);
       const gone = removed.filter((entry) => entry.harness === h.id);
       if (gone.length) {

@@ -160,6 +160,9 @@ test("model discovery and health never start a process", async () => {
     assert.equal(health.ready, true);
     assert.equal(health.version, `${models.AGY_CATALOG_VERSION} (image pin)`);
     assert.equal(health.image.matches, null, "the image was not inspected");
+    assert.equal(health.licenseOnly, true, "the template says it runs nothing on its own");
+    const licensed = await agy.health.call({ ...agy, license: { kind: "agy-api" } });
+    assert.equal(licensed.licenseOnly, undefined, "a license spread from it is a usable engine");
     const matched = await agy.health({ imageLabels: { "cg.agy.version": models.AGY_CATALOG_VERSION } });
     assert.equal(matched.image.matches, true);
     const stale = await agy.health({ imageLabels: { "cg.agy.version": "0.0.1" } });

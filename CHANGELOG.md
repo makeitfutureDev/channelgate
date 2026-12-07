@@ -564,7 +564,8 @@
   Picking it (the `agy` directive, a run API `harness: "agy"`, a thread pin or the Settings
   default) with no Antigravity license answers "Antigravity runs through an added license. An
   organization admin adds one on the gateway's Licenses page, then picks Antigravity again." It
-  appears in no picker or license list until a license of it exists (none can be added yet), is
+  appears in no picker or license lock until a license of it exists; the Licenses page shows an
+  "Add an Antigravity license" button, disabled while none can be added. It is
   never the gateway default, refuses `/sudo` threads ("runs only in the channel container"), and a
   failure of it is never answered by another harness: the reply carries its own error and the
   manual-switch hint. Settings gain `defaultAgyModel` / `defaultAgyEffort`. Contributors: the
