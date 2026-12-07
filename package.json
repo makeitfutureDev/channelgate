@@ -53,6 +53,7 @@
     "build:image": "node scripts/build-image.mjs",
     "vscode": "node scripts/open-vscode.mjs",
     "vpn": "node scripts/channel-vpn.mjs",
+    "agy-login": "node scripts/agy-login.ts",
     "build:admin": "node scripts/build-admin.ts",
     "build:ui": "node scripts/build-ui.ts",
     "check:ui-release": "node scripts/check-ui-release.mjs",

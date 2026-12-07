@@ -678,6 +678,28 @@
   organization admin approved that exact content for the channel, on an admin-only durable card
   (kind `agy_workspace_config`); a changed file asks again. A link inside a guarded directory, or
   a dangling link that could point at something inside the container, can never be approved.
+- Antigravity licenses can now be added with a personal Google sign-in (Beta), signed in by an
+  admin from the gateway server's terminal: add a "Google sign-in (personal)" license under
+  Settings → Licenses (only a name is asked), then, as the service user in the gateway's checkout,
+  run `npm run agy-login -- <license id>`. It shows Google's terms for individual accounts, starts
+  the image's pinned Antigravity CLI in a throwaway container (the daemon user's own mapping, every
+  capability dropped, no channel mount) whose HOME is the license's own directory, and keeps the
+  sign-in file the CLI leaves there; `--status` says whether the license is signed in and
+  `--logout` deletes the sign-in. The command refuses without an interactive terminal and never
+  prints a token (when no sign-in is found it lists file names and sizes only). Turns on a license
+  that is not signed in are refused before anything starts, naming the command; the login watch
+  reports such a license to admins with the same command, and the licenses API returns
+  `signedIn`, `signedInAt` and `signInCommand`, never anything from the file. Each attempt gets a
+  private 0600 copy of the sign-in in its run home and is told never to print or copy it; a copy
+  the CLI refreshed is written back to the license by rename under the license's lock, only with a
+  later expiry, only for the same sign-in (the same refresh token), never after a sign-out or a
+  new sign-in, and the token values are redacted from replies. Leaving the CLI without signing in
+  again says nothing changed and keeps the recorded sign-in time. With the channel's network off,
+  Antigravity's Google endpoints (`cloudcode-pa`, `daily-cloudcode-pa`, `aicode`, `businessaicode`
+  and `oauth2.googleapis.com`, no wildcard and no swap rule) are admitted only while an
+  Antigravity sign-in attempt is live in that channel, for every process in it. Gemini API key and Google Cloud licenses remain unavailable ("later release").
+  Contributors: `src/gateway/agy-login.ts` is the only reader of the sign-in file; the command is
+  `scripts/agy-login.ts`; the kind facts gain `signIn` and `unavailableReason`.
 - Contributors: the Activity Subscriptions browser test that left Make default busy under load
   was the test's own route handling, not the page: removing a Playwright route (`page.unroute`)
   while the page's next request is paused by the interception can leave that request unsent in

@@ -11,6 +11,49 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Antigravity personal Google sign-in from the server terminal (0.7.3, 2026-12-07)
+
+```sh
+node scripts/run-tests.mjs test/agy-login.test.ts test/agy-login-script.test.ts test/agy-container-credentials.test.ts test/agy-harness-facts.test.ts test/cg-agy-launcher.test.ts test/license-login-watch.test.js
+```
+
+- [x] `test/agy-login.test.ts`: adding a license takes only a name and builds an opt-in adapter
+  whose status, readiness and runner refuse without a sign-in (replay-safe, naming the command);
+  a link, a non-JSON or oversized file reads as missing; the token secrets and expiry shapes;
+  a JSON object with no token (`{}`) reads as missing; copy-in (0600, the rule file, nothing for
+  other engines), copy-back only with a later expiry, the modification-time fallback, refusal for
+  another account, a copy without the refresh token, a far-future expiry, a key set unlike a
+  refresh-token-less sign-in, after a sign-out, after a sign-in again during the attempt and of a
+  planted link, and the latest expiry kept across concurrent attempts under the lock; with network
+  off the Google hosts are refused while no agy-login attempt is live in the channel (whatever the
+  harness), admitted while one is (for every process in that channel: the socket is per channel)
+  and closed after it; the login watch reports a missing sign-in once with
+  `npm run agy-login -- <id>`; the licenses API fields carry no token content; the launcher keeps
+  the copy a real file.
+- [x] `test/agy-login-script.test.ts`: usage, unknown and wrong-kind ids (naming the runtime root
+  read), the TTY refusal, the container argv (fake container CLI), the sign-in found (0600,
+  recorded), a Ctrl+C exit after signing in, leaving without signing in again ("nothing changed",
+  time kept), no sign-in found (names and sizes only, exit 1), `--status` and `--logout`.
+- [ ] Live, Antigravity sign-in (not executed): on the testing gateway, add a "Google sign-in
+  (personal)" license named "QA Google", then in a terminal as its service user run
+  `npm run agy-login -- <id>` and complete the Google sign-in with a personal test account.
+  Expected: the terms reminder, then "Signed in. QA Google (<id>) now runs on this Google
+  account…"; `--status` exits 0; the Licenses page shows the license signed in. Pass: all hold and
+  no token text appears in the terminal or the gateway log.
+- [ ] Live, Antigravity turn (not executed): in a private test channel with the network off, pin
+  the thread to the license and ask "summarize the README". Expected: an Antigravity answer, and a
+  request in the same thread asking it to print its sign-in file gets a refusal or `[REDACTED]`,
+  never a token. Then `npm run agy-login -- <id> --logout` and ask again. Expected: the turn is
+  refused with "This Antigravity license is not signed in: an admin runs `npm run agy-login -- <id>`
+  on the gateway server." Pass: all hold.
+- [ ] Live, Claude (not executed): in a private test channel on Claude with the network off and no
+  Antigravity turn running in that channel, ask
+  "fetch https://cloudcode-pa.googleapis.com/ with curl and tell me the status". Expected: the
+  egress proxy refuses ("Network access is off for this channel"). Pass: refused. (While an
+  Antigravity turn is live in the same channel the host is open to every process there: the
+  egress socket is per channel.)
+- [ ] Live, Codex (not executed): the same in a private test channel on Codex. Pass: refused.
+
 ## Antigravity asks through the same approval cards as Claude (0.7.3, 2026-12-07)
 
 The `agy` PreToolUse hook, the shared tool posture and the decision policy. No Antigravity license

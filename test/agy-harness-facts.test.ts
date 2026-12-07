@@ -1,5 +1,6 @@
 // Google's Antigravity CLI (`agy`) declared as a third harness, as facts only: its HARNESSES entry,
-// its three license kinds (all unavailable until the slices that run them land), and the
+// its three license kinds (the personal Google sign-in available, signed in from the server
+// terminal; the API-key and Cloud kinds unavailable until a later release), and the
 // harness/kind facts that replaced the two-way Claude-or-Codex branches of license-state.js. The
 // Claude and Codex answers of those facts are pinned against the expressions they replaced.
 import test from "node:test";
@@ -20,6 +21,9 @@ type Loose = Record<string, any>;
 const KINDS = state.LICENSE_KINDS as Record<string, Loose>;
 
 const AGY_KINDS = ["agy-login", "agy-api", "agy-gcp"];
+// The kinds that come in a later release: unavailable, with that reason.
+const LATER = ["agy-api", "agy-gcp"];
+const laterText = (id: string) => `${KINDS[id].label} licenses are not available in this build yet (later release).`;
 const reset = () => saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true } });
 
 test("Antigravity is the third harness, declared with its own facts, and a Beta one", () => {
@@ -45,13 +49,14 @@ test("Antigravity's approval hook is not the CLI calling permission_prompt: only
   }
 });
 
-test("its three license kinds round-trip through their ids, carry their facts, and none is available yet", () => {
+test("its three license kinds round-trip through their ids and carry their facts; only the personal sign-in is available", () => {
   const prefixes: Record<string, string> = { "agy-login": "agy-lic-", "agy-api": "agy-api-", "agy-gcp": "agy-gcp-" };
   for (const id of AGY_KINDS) {
     const kind: Loose = KINDS[id];
     assert.equal(kind.harness, "agy", id);
     assert.equal(kind.prefix, prefixes[id], id);
-    assert.equal(kind.available, false, `${id} is not available in this build`);
+    assert.equal(kind.available, !LATER.includes(id), `${id} availability`);
+    assert.equal(kind.unavailableReason, LATER.includes(id) ? "later release" : "", id);
     const licenseId = `${kind.prefix}0123abcd`;
     assert.ok(state.isLicenseShapedId(licenseId), licenseId);
     assert.equal(state.licenseKindOfId(licenseId)?.id, id);
@@ -69,6 +74,7 @@ test("its three license kinds round-trip through their ids, carry their facts, a
   assert.equal(login.label, "Google sign-in (personal)");
   assert.deepEqual([...login.types], ["subscription", "business", "enterprise"]);
   assert.equal(login.provider, "");
+  assert.equal(login.signIn, "terminal");
   const api: Loose = KINDS["agy-api"];
   assert.deepEqual({ relay: api.relay, label: api.label, provider: api.provider, credential: api.credential, fields: [...api.fields], authSchemes: [...api.authSchemes], relayHeaders: [...api.relayHeaders], defaultBaseUrl: api.defaultBaseUrl, modelsOptional: api.modelsOptional, types: [...api.types] }, {
     relay: "AGY_LICENSE_API_KEY:", label: "Gemini API key or model gateway", provider: "custom", credential: "key", fields: ["baseUrl", "apiKey", "authScheme", "models"],
@@ -94,7 +100,7 @@ test("only the personal Google sign-in carries a notice, and it states Google's 
   const catalog = store.licenseCatalog();
   const listed = Object.fromEntries(catalog.kinds.map((kind: Loose) => [kind.id, kind]));
   for (const id of state.LICENSE_KIND_IDS) {
-    assert.equal(listed[id].available, !AGY_KINDS.includes(id), `${id} reports whether it can be added`);
+    assert.equal(listed[id].available, !LATER.includes(id), `${id} reports whether it can be added`);
     assert.equal(listed[id].notice, KINDS[id].notice);
   }
   assert.deepEqual(catalog.harnesses.map((harness: Loose) => harness.id), ["claude", "codex", "agy"]);
@@ -103,16 +109,14 @@ test("only the personal Google sign-in carries a notice, and it states Google's 
   assert.deepEqual(JSON.parse(JSON.stringify(catalog)), catalog);
 });
 
-test("no Antigravity license can be added, edited or verified while its kind is unavailable", async () => {
+test("no Antigravity API-key or Cloud license can be added, edited or verified: they come in a later release", async () => {
   reset();
   const inputs: Record<string, Loose> = {
-    "agy-login": { kind: "agy-login", label: "Personal Google" },
     "agy-api": { kind: "agy-api", label: "Gemini key", type: "api", apiKey: "fixture-gemini-key-0001" },
     "agy-gcp": { kind: "agy-gcp", label: "Gemini project", type: "api", projectId: "agy-fixture-project", region: "global" },
   };
-  for (const id of AGY_KINDS) {
-    assert.throws(() => store.createLicense(inputs[id]), (error: Loose) => error.status === 400
-      && error.message === `${KINDS[id].label} licenses are not available in this build yet.`, id);
+  for (const id of LATER) {
+    assert.throws(() => store.createLicense(inputs[id]), (error: Loose) => error.status === 400 && error.message === laterText(id), id);
   }
   assert.deepEqual(store.listLicenseRecords(), [], "nothing was stored");
 
@@ -124,12 +128,12 @@ test("no Antigravity license can be added, edited or verified while its kind is 
   assert.equal(registry.adapterFor(handWritten.id), null, "no adapter: it can never run");
   assert.ok(!registry.ENGINE_IDS.includes(handWritten.id));
   const status = await store.licenseStatusFor(handWritten.id);
-  assert.deepEqual(status, { ready: false, signedIn: false, method: "", plan: null, detail: "Gemini API key or model gateway licenses are not available in this build yet." });
+  assert.deepEqual(status, { ready: false, signedIn: false, method: "", plan: null, detail: laterText("agy-api") });
   assert.deepEqual(state.licenseApiHosts(), [], "it opens no engine destination");
-  assert.throws(() => store.updateLicense(handWritten.id, { label: "Renamed" }), /Gemini API key or model gateway licenses are not available in this build yet\./);
+  assert.throws(() => store.updateLicense(handWritten.id, { label: "Renamed" }), (error: Loose) => error.message === laterText("agy-api"));
   await assert.rejects(store.verifyLicense(handWritten.id, { fetchImpl: () => { throw new Error("must not be called"); } }), /not available in this build yet/);
   const verdict = await adapters.verifyProviderLicense(state.normalizeLicenseRecord(handWritten), { fetchImpl: () => { throw new Error("must not be called"); }, credentialValue: () => { throw new Error("must not be resolved"); } });
-  assert.deepEqual(verdict, { ok: false, verified: false, detail: "Gemini API key or model gateway licenses are not available in this build yet." });
+  assert.deepEqual(verdict, { ok: false, verified: false, detail: laterText("agy-api") });
   // …and it can still be deleted.
   await store.deleteLicense(handWritten.id);
   assert.deepEqual(store.listLicenseRecords(), []);
@@ -137,19 +141,22 @@ test("no Antigravity license can be added, edited or verified while its kind is 
 });
 
 test("a kind with no factory of its harness gets no adapter, never Claude's provider factory", () => {
-  for (const id of AGY_KINDS) {
+  // The personal sign-in has its own factory, which needs the Antigravity template as its base.
+  assert.equal(typeof adapters.licenseFactoryFor(KINDS["agy-login"]), "function");
+  for (const id of LATER) {
     assert.equal(adapters.licenseFactoryFor(KINDS[id]), null, id);
     // Even once a kind were declared available, a harness with no factory has none.
     assert.equal(adapters.licenseFactoryFor({ ...KINDS[id], available: true }), null, `${id} without its availability gate`);
   }
-  for (const id of state.LICENSE_KIND_IDS.filter((kind: string) => !AGY_KINDS.includes(kind))) assert.equal(typeof adapters.licenseFactoryFor(KINDS[id]), "function", id);
+  for (const id of state.LICENSE_KIND_IDS.filter((kind: string) => !LATER.includes(kind))) assert.equal(typeof adapters.licenseFactoryFor(KINDS[id]), "function", id);
   const records = [
     state.normalizeLicenseRecord({ id: "agy-lic-0123abcd", kind: "agy-login", label: "A", type: "subscription" }),
     state.normalizeLicenseRecord({ id: "agy-api-0123abcd", kind: "agy-api", label: "B", type: "api", apiKey: "fixture-gemini-key-0003" }),
     state.normalizeLicenseRecord({ id: "agy-gcp-0123abcd", kind: "agy-gcp", label: "C", type: "api", projectId: "agy-fixture-project", region: "europe-west4" }),
   ];
   assert.ok(records.every(Boolean), "the records themselves are well-formed");
-  assert.deepEqual(adapters.buildLicenseAdapters({ claude: {}, codex: {} }, records), []);
+  assert.deepEqual(adapters.buildLicenseAdapters({ claude: {}, codex: {} }, records), [], "no Antigravity base, no adapter");
+  assert.deepEqual(adapters.buildLicenseAdapters({ claude: {}, codex: {}, agy: { id: "agy" } }, records).map((adapter: Loose) => adapter.id), ["agy-lic-0123abcd"]);
 });
 
 test("Antigravity is in no failover route, by id or by license", () => {
@@ -289,8 +296,8 @@ test("Claude and Codex: a reported plan maps to the type the replaced branches g
   assert.equal(state.licenseTypeFromPlan("codex", "max"), "");
 });
 
-test("Antigravity's own answers: no host login command, Google's endpoints and vendor host, and its plans", () => {
-  assert.equal(state.licenseLoginCommand({ id: "agy-lic-0a1b2c3d", kind: "agy-login" }), "", "signed in inside a maintenance container");
+test("Antigravity's own answers: the terminal sign-in command, Google's endpoints and vendor host, and its plans", () => {
+  assert.equal(state.licenseLoginCommand({ id: "agy-lic-0a1b2c3d", kind: "agy-login" }), "npm run agy-login -- agy-lic-0a1b2c3d", "signed in from the server terminal");
   assert.equal(state.licenseEndpoint({ kind: "agy-gcp", region: "global", projectId: "fixture-project" }), "https://aiplatform.googleapis.com");
   assert.equal(state.licenseEndpoint({ kind: "agy-gcp", region: "europe-west4", projectId: "fixture-project" }), "https://europe-west4-aiplatform.googleapis.com");
   assert.equal(state.licenseEndpoint({ kind: "agy-gcp", region: "global" }), "", "no project, no endpoint");

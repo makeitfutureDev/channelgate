@@ -404,7 +404,7 @@ export function isBuiltinClaude(engine) { return engine === "claude"; }
 // (src/runtimes/container/credentials.js credentialError): the relay of the gateway's own Claude
 // login, the channel's own Codex account, Codex EU's isolated login, an admin-added ChatGPT
 // sign-in license (a removed one included, so it is refused as one), an Antigravity personal
-// sign-in license (which the gate does not check yet, so it refuses it in words), or the shared
+// sign-in license (whose sign-in file the gate checks through src/gateway/agy-login.ts), or the shared
 // Codex sign-in. "" for every other engine: its credential is not one of these sign-ins (a
 // provider key, a Claude license's own login), so the gate has nothing to check for it.
 const BUILTIN_SIGN_IN_KINDS = Object.freeze({ claude: "claude-relay", "codex-channel": "codex-channel", "codex-eu": "codex-eu", codex: "codex-shared" });

@@ -1,0 +1,192 @@
+#!/usr/bin/env node
+// Sign an Antigravity personal Google sign-in license in, from the gateway server's terminal.
+//
+//   npm run agy-login -- <license id>            sign in (interactive)
+//   npm run agy-login -- <license id> --status   signed in or not
+//   npm run agy-login -- <license id> --logout   delete the sign-in
+//
+// Run it as the gateway's service user, in the gateway's checkout. It runs the channel image's
+// pinned CLI interactively in a throwaway container (`run --rm -it`, the daemon user's own uid
+// mapping, every capability dropped, no channel mount, the ordinary network: this is the
+// operator's own action) whose HOME is the license's own directory under the engine-state
+// licenses root. The CLI prints a Google sign-in link: open it on your own computer, sign in, and
+// paste the code back. Once it says you are signed in, leave it (/exit or Ctrl+C).
+//
+// The sign-in file it leaves is the license's credential (src/gateway/agy-login.ts reads it at
+// each spawn), so the daemon needs no restart. This command never prints a token: when no sign-in
+// is found it lists the NAMES and sizes of the files the CLI wrote, never their contents.
+import { spawn } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { clearLicenseSignIn, getLicenseRecord, markLicenseSignedIn } from "../src/config/engine-licenses.js";
+import { gatewayRoot } from "../src/config/paths.js";
+import { getContainerRuntime } from "../src/config/settings.js";
+import { LICENSE_KINDS } from "../src/engines/license-state.js";
+import { confinedCommandArgv } from "../src/runtimes/container/index.js";
+import {
+  AGY_LOGIN_KIND, AGY_TERMS_REMINDER, AGY_TOKEN_PATH, agyHomeFiles, agyLoginFingerprint, agyLoginState, agySignInCommand, agyTokenFile,
+  clearAgyLogin, ensureAgyLoginHome, settleTerminalSignIn,
+} from "../src/gateway/agy-login.ts";
+
+/** The image's pinned CLI (containers/versions.json binaries.agy). */
+export const AGY_IMAGE_BINARY = "/opt/channelgate/bin/agy";
+/** Where the license's HOME is mounted inside the sign-in container: the image user's own home. */
+export const AGY_CONTAINER_HOME = "/home/agent";
+
+type Record_ = { id: string; kind: string; label: string; signedInAt?: string };
+export interface AgyLoginDeps {
+  stdinIsTTY: boolean;
+  stdoutIsTTY: boolean;
+  print: (line: string) => void;
+  printError: (line: string) => void;
+  /** The container argv with no entrypoint and no arguments: it ends with the image. */
+  baseArgv: (options: { binds: Array<{ source: string; target: string }>; name: string }) => Promise<string[]>;
+  /** Run argv with the terminal attached; resolves with its exit code. */
+  run: (argv: string[]) => Promise<number>;
+  now: () => Date;
+}
+
+const USAGE = "Usage: npm run agy-login -- <license id> [--status|--logout]";
+// The runtime helper is plain JavaScript whose defaults type its options as empty; this is the
+// shape it accepts (src/runtimes/container/index.js: binds, name, settings; no entrypoint, no
+// arguments, so the argv ends with the image).
+type ConfinedArgv = (options: { binds: Array<{ source: string; target: string }>; name: string; settings: unknown }) => Promise<string[]>;
+const confinedArgv = confinedCommandArgv as unknown as ConfinedArgv;
+
+/** The full argv of the interactive sign-in container. */
+export function signInArgv(base: string[]): string[] {
+  const image = base[base.length - 1];
+  return [
+    ...base.slice(0, -1),
+    "-it",
+    "-e", `HOME=${AGY_CONTAINER_HOME}`,
+    "-e", "BROWSER=/bin/false",
+    "-e", "AGY_CLI_DISABLE_AUTO_UPDATE=true",
+    "--entrypoint", AGY_IMAGE_BINARY,
+    image,
+  ];
+}
+
+export async function runAgyLoginCommand(args: string[], deps: AgyLoginDeps): Promise<number> {
+  const { print, printError } = deps;
+  const flags = args.filter((arg) => arg.startsWith("-"));
+  const ids = args.filter((arg) => !arg.startsWith("-"));
+  const unknown = flags.filter((flag) => flag !== "--status" && flag !== "--logout");
+  if (ids.length !== 1 || unknown.length || flags.length > 1) {
+    printError(USAGE);
+    return 2;
+  }
+  const id = ids[0];
+  const record = getLicenseRecord(id) as Record_ | null;
+  if (!record) {
+    printError(`No license ${id} on this gateway. Add a "${LICENSE_KINDS[AGY_LOGIN_KIND].label}" license under Settings → Licenses first, then run this with its id.`);
+    // A system install's unit sets CHANNELGATE_DIR, which a terminal does not inherit.
+    printError(`(Looked in the runtime root ${gatewayRoot()}. If the gateway service runs with another CHANNELGATE_DIR, run this with that CHANNELGATE_DIR set.)`);
+    return 2;
+  }
+  if (record.kind !== AGY_LOGIN_KIND) {
+    printError(`${record.label} (${id}) is a ${(LICENSE_KINDS as Record<string, { label?: string } | undefined>)[record.kind]?.label || record.kind} license; only an Antigravity "${LICENSE_KINDS[AGY_LOGIN_KIND].label}" license is signed in here.`);
+    return 2;
+  }
+  const file = agyTokenFile(id);
+
+  if (flags[0] === "--status") {
+    if (agyLoginState(record) === "signed-in") {
+      print(`${record.label} (${id}): signed in${record.signedInAt ? ` since ${record.signedInAt}` : ""}.`);
+      return 0;
+    }
+    print(`${record.label} (${id}): not signed in. Sign it in with: ${agySignInCommand(id)}`);
+    return 1;
+  }
+
+  if (flags[0] === "--logout") {
+    const removed = clearAgyLogin(id);
+    if (record.signedInAt) clearLicenseSignIn(id);
+    print(removed
+      ? `${record.label} (${id}) is signed out: its sign-in file was deleted. Turns on it are refused until an admin signs it in again.`
+      : `${record.label} (${id}) was not signed in.`);
+    return 0;
+  }
+
+  if (!deps.stdinIsTTY || !deps.stdoutIsTTY) {
+    printError("The Antigravity sign-in needs an interactive terminal: the CLI prints a Google sign-in link and asks you to paste a code back. Run this command directly in a terminal (not piped, not from a script).");
+    return 2;
+  }
+
+  const home = ensureAgyLoginHome(id);
+  print(AGY_TERMS_REMINDER);
+  print("");
+  print(`Signing in ${record.label} (${id}). Every conversation that selects this license will run on this Google account.`);
+  print("The Antigravity CLI starts now. Choose the Google sign-in, open the link it prints on your own computer, sign in, and paste the code back.");
+  print("When it says you are signed in, leave it with /exit or Ctrl+C.");
+  print("");
+  // What was there before: leaving the CLI without signing in again must not read as a new sign-in.
+  const before = agyLoginFingerprint(id);
+  let argv: string[];
+  try {
+    const name = `cg-agy-login-${id}-${process.pid}`;
+    argv = signInArgv(await deps.baseArgv({ binds: [{ source: home, target: AGY_CONTAINER_HOME }], name }));
+  } catch (error) {
+    printError(`The sign-in container could not be prepared: ${(error as Error)?.message || error}`);
+    return 1;
+  }
+  const code = await deps.run(argv);
+
+  if (settleTerminalSignIn(id) === "signed-in") {
+    if (before && agyLoginFingerprint(id) === before) {
+      print("");
+      print(`Still signed in with the earlier sign-in; nothing changed. ${record.label} (${id}) keeps running on the same Google account${record.signedInAt ? ` (signed in ${record.signedInAt})` : ""}.`);
+      return 0;
+    }
+    markLicenseSignedIn(id, { at: deps.now().toISOString(), via: "terminal" });
+    print("");
+    print(`Signed in. ${record.label} (${id}) now runs on this Google account, for every conversation that selects it. No restart is needed.`);
+    return 0;
+  }
+  printError("");
+  printError(`No sign-in was found at ${file}${code ? ` (the CLI exited with ${code})` : ""}.`);
+  const files = agyHomeFiles(home);
+  if (files.length) {
+    printError(`The CLI left these files under ${home} (names and sizes only):`);
+    for (const entry of files) printError(`  ${entry.size}\t${entry.name}`);
+  } else {
+    printError(`The CLI left no files under ${home}.`);
+  }
+  printError(`The gateway expects the sign-in at ~/${AGY_TOKEN_PATH} of that home. Run the command again and finish the Google sign-in before leaving the CLI.`);
+  return 1;
+}
+
+// A terminal attached run of the container CLI. Ctrl+C is how the CLI is left, and the terminal
+// sends it to this process too: it is ignored here while the CLI runs, so the sign-in is still
+// checked afterwards.
+function runAttached(argv: string[]): Promise<number> {
+  const ignore = () => {};
+  process.on("SIGINT", ignore);
+  return new Promise<number>((resolve) => {
+    const env = { ...process.env };
+    delete env.DBUS_SESSION_BUS_ADDRESS;
+    const child = spawn(argv[0], argv.slice(1), { stdio: "inherit", env });
+    child.on("error", (error) => {
+      console.error(`Could not start ${argv[0]}: ${error.message}`);
+      resolve(127);
+    });
+    child.on("exit", (code, signal) => resolve(code ?? (signal ? 128 : 1)));
+  }).finally(() => process.off("SIGINT", ignore));
+}
+
+export const defaultDeps = (): AgyLoginDeps => ({
+  stdinIsTTY: Boolean(process.stdin.isTTY),
+  stdoutIsTTY: Boolean(process.stdout.isTTY),
+  print: (line) => console.log(line),
+  printError: (line) => console.error(line),
+  baseArgv: ({ binds, name }) => confinedArgv({ binds, name, settings: getContainerRuntime() }),
+  run: runAttached,
+  now: () => new Date(),
+});
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // Match the daemon's bootstrap (server.js) before any lazy runtime-path or settings read; the
+  // ambient environment wins, as there.
+  try { process.loadEnvFile(); } catch { /* no .env: use the ambient environment */ }
+  process.exitCode = await runAgyLoginCommand(process.argv.slice(2), defaultDeps());
+}

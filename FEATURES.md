@@ -1,5 +1,63 @@
 # ChannelGate — Features
 
+## Antigravity personal Google sign-in from the server terminal (0.7.3, 2026-12-07)
+
+An Antigravity license of the kind `agy-login` ("Google sign-in (personal)") can now be added and
+run (Beta). Adding it asks only for a name. An organization admin signs it in from the gateway
+server's terminal, as the service user in the gateway's checkout:
+
+```sh
+npm run agy-login -- <license id>            # sign in (interactive)
+npm run agy-login -- <license id> --status   # signed in or not (exit 0 / 1)
+npm run agy-login -- <license id> --logout   # delete the sign-in
+```
+
+- The command (`scripts/agy-login.ts`) refuses an unknown id or another kind, and refuses the
+  sign-in without an interactive terminal, saying why. It prints Google's terms for individual
+  accounts first, then runs the image's pinned CLI (`/opt/channelgate/bin/agy`) with
+  `run --rm -it` and the channel containers' uid mapping (`--userns=keep-id`, every capability
+  dropped, no new privileges), no channel mount and the ordinary network. Its HOME is the license's
+  own directory, `<engine-state>/licenses/<id>/agy-home` (0700). No desktop bus, `BROWSER=/bin/false`
+  and `AGY_CLI_DISABLE_AUTO_UPDATE=true` are set. The sign-in file the CLI leaves,
+  `~/.gemini/antigravity-cli/antigravity-oauth-token`, is narrowed to 0600, and the license records
+  `signedInAt` and `signedInVia: "terminal"`; leaving the CLI without signing in again (the same
+  file as before) says "Still signed in with the earlier sign-in; nothing changed" and keeps the
+  recorded time. When no file is found it lists the files the CLI left by name and size only,
+  never their contents, and exits non-zero. It loads the checkout's `.env` like the daemon, and an
+  unknown id names the runtime root it looked in (a system install's unit sets `CHANNELGATE_DIR`,
+  which a terminal does not inherit). No restart is needed.
+- `src/gateway/agy-login.ts` is the only reader of that file. It opens it without following a
+  link, requires a regular JSON object within 64 KiB that carries a token, and answers
+  `signed-in` or `missing` (`{}` is missing). The
+  container credential gate refuses a turn on a license that is not signed in before spawn:
+  "This Antigravity license is not signed in: an admin runs `npm run agy-login -- <id>` on the
+  gateway server." The license adapter, health, selection readiness and the hourly login watch
+  read the same verdict; the watch DMs admins about a missing sign-in with the same command.
+- Per attempt: the sign-in is copied (0600) into the attempt's private run home, with an
+  `always_on` rule telling the model the sign-in is present and must never be printed, read out,
+  copied, uploaded or sent. That rule file, not the shared per-attempt credential facts
+  (`channel-credentials.js`), is how the attempt learns of the sign-in: the facts preamble does not
+  mention it. The launcher keeps the copy a real file in the run home. After the turn a copy the
+  CLI refreshed is written back to the license by rename, under the license's lock, only when it
+  parses, is the same sign-in as the seeded file (the same refresh token; with none, the same
+  keys), claims an expiry at most two hours ahead, the license's file is still that sign-in (not
+  signed out or signed in again meanwhile), and it carries a later expiry (or a later modification
+  time when no expiry is recognisable). The run home is writable by the turn, so nothing else it
+  writes there reaches the license. The token values are handed to the reply redactor.
+- Egress: with the channel's network off, Antigravity's Google endpoints (`cloudcode-pa`,
+  `daily-cloudcode-pa`, `aicode`, `businessaicode` and `oauth2.googleapis.com`) are admitted only
+  while an Antigravity sign-in attempt is live in that channel (`holdLicenseKindHosts` in
+  `src/gateway/egress/engine-hosts.js`), and then for every process in that channel: the egress
+  socket is per channel and cannot tell harnesses apart, so a concurrent Claude or Codex turn
+  there reaches them too until the attempt settles. There is no wildcard and no swap rule: the container holds
+  the real sign-in for the attempt. `www.googleapis.com` stays closed (it also serves Drive and
+  Gmail; the CLI's user-info lookup failing there is harmless).
+- The licenses API returns `signedIn`, `signedInAt` and `signInCommand` for such a license, never
+  anything from the file.
+- Not in this release: Gemini API key (`agy-api`) and Google Cloud (`agy-gcp`) licenses stay
+  unavailable ("later release"), and there is no relay, refresh turn, browser sign-in button or
+  memory-reviewer utility turn for Antigravity.
+
 ## Antigravity asks through the same approval cards as Claude (0.7.3, 2026-12-07)
 
 Every Antigravity (`agy`) tool call — the model's own, a subagent's, a swarm worker's or a

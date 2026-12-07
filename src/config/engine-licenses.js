@@ -18,11 +18,12 @@ import { ENGINE_IDS, adapterFor, engineRegistry, harnessOf, isDefaultLicense, is
 import {
   API_AUTH_SCHEMES, API_VERSION_RE, DEFAULT_LICENSE_NAME, GCP_PROJECT_RE, LICENSE_BASE_URL_RE, LICENSE_KINDS, LICENSE_KIND_IDS, LICENSE_TYPES, HARNESSES,
   MAX_LICENSE_MODELS, MAX_LICENSE_NAME_LENGTH, MAX_SERVICE_ACCOUNT_BYTES, cleanLicenseName, harnessLabel, isLicenseRegion, isProviderKind, licenseApiHost, licenseEndpoint, licenseIsVendorApi,
-  licenseKindOfId, licenseLoginCommand, licenseLoginHome, licenseTypeLabel, normalizeLicenseChannelId, normalizeLicenseModels, normalizeLicenseRecord,
+  kindUnavailableText, licenseKindOfId, licenseLoginCommand, licenseLoginHome, licenseTypeLabel, normalizeLicenseChannelId, normalizeLicenseModels, normalizeLicenseRecord,
   normalizeLicenseNames, normalizeLicenseRecords, normalizeRemovedLicenses, normalizeServiceAccount, serviceAccountFacts,
 } from "../engines/license-state.js";
 import { licenseDefaultEffortKey, licenseDefaultModelKey, verifyProviderLicense } from "../engines/license-adapters.js";
 import { assertChannelLimitedLicensesEntitled } from "../gateway/channel-engines.js";
+import { agyLoginState } from "../gateway/agy-login.ts";
 import { publicPinnedFetch } from "../mcp/public-fetch.js";
 
 // A ceiling, not a product limit: every license is an adapter the pickers and the health probe
@@ -38,7 +39,7 @@ export class EngineLicenseError extends Error {
 }
 const refuse = (message, status = 400) => { throw new EngineLicenseError(message, status); };
 // A kind this build cannot run yet (license-state.js `available`) is never stored, edited or checked.
-const unavailableText = (kind) => `${kind.label} licenses are not available in this build yet.`;
+const unavailableText = kindUnavailableText;
 const assertAvailable = (kind) => { if (kind.available === false) refuse(unavailableText(kind)); };
 
 const stored = (settings = getSettings()) => normalizeLicenseRecords(settings.engineLicenses);
@@ -84,6 +85,11 @@ export function licenseForApi(record) {
     channelId: normalizeLicenseChannelId(record.channelId),
     channelLimited: Boolean(record.channelId),
   };
+  // A terminal sign-in (Antigravity's personal Google sign-in): whether its sign-in file is there,
+  // when the command last signed it in, and the command itself. Never anything from the file.
+  if (kind.signIn === "terminal") {
+    return { ...out, signedIn: agyLoginState(record) === "signed-in", signedInAt: record.signedInAt || "", signInCommand: licenseLoginCommand(record) };
+  }
   if (!kind.provider) return out;
   const has = (field) => kind.fields.includes(field);
   const account = has("serviceAccount") ? serviceAccountFacts(record.serviceAccount) : null;
@@ -322,6 +328,26 @@ export function updateLicense(id, input = {}) {
     };
   });
 }
+
+// A terminal sign-in kind's record of its last sign-in (scripts/agy-login.ts): `signedInAt` set on
+// a successful sign-in, cleared on a sign-out. Only the time and the way are stored; the sign-in is
+// a file in the license's own directory, read at each spawn (src/gateway/agy-login.ts).
+function writeSignIn(id, patch) {
+  return writeLicenses((records) => {
+    const index = records.findIndex((record) => record.id === id);
+    if (index < 0) refuse("That license no longer exists.", 404);
+    const kind = LICENSE_KINDS[records[index].kind];
+    if (kind.signIn !== "terminal") refuse(`A ${kind.label} license is not signed in from the server terminal.`);
+    const { signedInAt: _at, signedInVia: _via, ...kept } = records[index];
+    const record = normalizeLicenseRecord({ ...kept, ...patch });
+    if (!record) refuse("The license could not be stored.");
+    const next = [...records];
+    next[index] = record;
+    return { result: record, settings: { engineLicenses: next } };
+  });
+}
+export const markLicenseSignedIn = (id, { at = new Date().toISOString(), via = "terminal" } = {}) => writeSignIn(id, { signedInAt: at, signedInVia: via });
+export const clearLicenseSignIn = (id) => writeSignIn(id, {});
 
 // Removes the record and everything that named it as a DEFAULT. Channels and threads that still
 // reference the id fall through to their next level: the id no longer resolves to an engine,

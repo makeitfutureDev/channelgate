@@ -578,5 +578,5 @@ const agy = validateEngineAdapter({
 export const BUILTIN_ENGINE_ADAPTERS = Object.freeze([claude, codex, makeChannelCodexAdapter(codex), makeCodexEuAdapter(codex), makeBedrockAdapter(claude), ...QWEN_PROVIDERS.map(makeQwenAdapter), agy]);
 
 // The adapters of the licenses an administrator added (license-adapters.js), built from the same
-// two base harnesses as every built-in above. Unvalidated: the registry validates the set.
-export const licenseAdaptersFor = (records) => buildLicenseAdapters({ claude, codex }, records);
+// base harnesses as every built-in above. Unvalidated: the registry validates the set.
+export const licenseAdaptersFor = (records) => buildLicenseAdapters({ claude, codex, agy }, records);

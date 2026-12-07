@@ -50,7 +50,7 @@ import { engineRelayRefusal } from "../../ee/limits.js";
 import { PERPLEXITY_RELAY_SECRET_NAME } from "../perplexity-research-contract.js";
 import { activeEditorLeases } from "../../runtimes/container/editor-lease.js";
 import { containerName } from "../../runtimes/container/names.js";
-import { engineHostsFor, hostOfUrl } from "./engine-hosts.js";
+import { engineHostsFor, hostOfUrl, liveLicenseKindHosts } from "./engine-hosts.js";
 import { parseRawDestination } from "./catalog-rules.js";
 
 // sockaddr_un.sun_path is 108 bytes including the terminating NUL.
@@ -306,7 +306,9 @@ async function policyForCtx(ctx) {
   }
   return {
     mode: meta.allowNetwork === true ? "on" : "off",
-    engineHosts: [...new Set([...engineHostsFor(), ...qwenHosts(), ...runHosts])],
+    // A license kind's own endpoints only while a turn on such a license is live in this channel
+    // (engine-hosts.js), then for every process in it: the socket cannot tell the harnesses apart.
+    engineHosts: [...new Set([...engineHostsFor(), ...qwenHosts(), ...runHosts, ...liveLicenseKindHosts(ctx)])],
     rawPassthrough: rawPassthroughFor(meta),
     privateDestinations: privateDestinationsFor(meta),
     self: gatewaySelf(),
