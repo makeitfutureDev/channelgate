@@ -3,7 +3,8 @@
 // 📞 Call, then one 📄 button per workspace file the answer named; a post an automation makes leads
 // with ⏰ Automation, which opens that automation's settings), their labels, their order, which
 // of them answer with the clicker's own private sign-in link, the typed commands a connection
-// without clicks lists instead, and the one seal their buttons carry.
+// without clicks lists instead (`/automation <id>` for ⏰ Automation), and the one seal their
+// buttons carry.
 //
 // Each chat system draws the menu in its own way: Slack's footer (slack/footer.js) takes the kinds
 // and labels from here and keeps its own action ids; Teams (msteams/reply-menu.js) and Google Chat
@@ -35,9 +36,11 @@ export const LAUNCH_KINDS = Object.freeze(["automation", "dashboard", "call"] as
 export const MAX_MENU_FILE_BUTTONS = 3;
 export const MENU_LABELS = Object.freeze({ automation: "⏰ Automation", files: "📂 Files", secrets: "🔑 Variables", settings: "⚙️ Settings", dashboard: "📊 Dashboard", call: "📞 Call" });
 export const menuFileLabel = (name: string): string => `📄 ${name}`;
-// What a connection without clicks lists in place of each button. ⏰ Automation has no typed
-// command: such a connection lists nothing for it (Activity → Automations opens the same page).
+// What a connection without clicks lists in place of each button. ⏰ Automation's typed twin names
+// the automation (`/automation <id>`, gateway/chat-home.ts), so it works wherever it is typed in the
+// conversation, the post's own thread or not.
 const TYPED = Object.freeze({ files: "Files: /files", secrets: "Variables: /secrets", settings: "Settings: /settings", dashboard: "Dashboard: /dashboard", call: "Call: /call" });
+const typedAutomation = (id: string) => `Automation: /automation ${id}`;
 const typedFile = (relative: string) => `📄 /sendfile ${relative}`;
 // The fields a menu seal covers beside the action and the conversation.
 const SEALED_FIELDS = Object.freeze(["k", "t", "u", "p"]);
@@ -126,7 +129,7 @@ export function verifyMenuAction(action: unknown, data: Record<string, unknown> 
 /** The typed commands a connection whose clicks never arrive lists in place of the buttons. */
 export function replyMenuTypedLines(menu: ReplyMenu | null | undefined): string[] {
   if (!menu?.conversationId) return [];
-  const typed = replyMenuKinds(menu).map((kind) => TYPED[kind as keyof typeof TYPED]).filter(Boolean).join(" · ");
+  const typed = replyMenuKinds(menu).map((kind) => (kind === "automation" ? typedAutomation(automationOf(menu)) : TYPED[kind as keyof typeof TYPED])).filter(Boolean).join(" · ");
   return [...(typed ? [typed] : []), ...(menu.automationOnly === true ? [] : menuFiles(menu).map((file) => typedFile(file.relative)))];
 }
 

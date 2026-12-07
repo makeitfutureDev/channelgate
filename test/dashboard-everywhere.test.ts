@@ -669,8 +669,8 @@ test("Teams and Google Chat: ⏰ Automation leads an automation post's menu and 
   // Google Chat: a card only the clicker can see.
   const chat = { conversationId: "spaces/AAA", sessionKey: SPACE_THREAD, authorId: "" };
   assert.match(JSON.stringify(chatMenu.replyMenuCard({ menu: { ...chat, dashboard: true, automationId: spaceTask.id }, capabilities: { buttons: true } })), /⏰ Automation[\s\S]*📂 Files[\s\S]*📊 Dashboard/);
-  // Without click delivery there is no command for it: the typed menu leaves it out.
-  assert.doesNotMatch(JSON.stringify(chatMenu.replyMenuCard({ menu: { ...chat, automationId: spaceTask.id }, capabilities: { buttons: false } })), /Automation/);
+  // Without click delivery the typed menu names its command, with the automation's id.
+  assert.match(JSON.stringify(chatMenu.replyMenuCard({ menu: { ...chat, automationId: spaceTask.id }, capabilities: { buttons: false } })), new RegExp(`Automation: /automation ${spaceTask.id} · Files: /files`));
   const posts: any[] = [], g = minting();
   const chatConn = { platform: "googlechat", botUserId: "users/bot", capabilities: { buttons: true, modals: false }, api: { listMembers: async () => spaceMembers },
     post: async () => assert.fail("nothing is posted into the conversation"), postCard: async (payload: any) => { posts.push(payload); return { ...payload, messageId: "spaces/AAA/messages/p" }; }, updateCard: async () => {} };

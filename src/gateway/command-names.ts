@@ -47,6 +47,9 @@ export const CONTROL_COMMANDS: readonly ControlCommandSpec[] = Object.freeze([
   { name: "pending", args: "none" },
   { name: "dashboard", args: "none" },
   { name: "call", args: "none" },
+  // The typed twin of an automation post's ⏰ Automation button: bare in that post's thread, or
+  // with the automation's id the post lists (gateway/chat-home.ts).
+  { name: "automation", args: "any" },
   { name: "my", args: "any" },
 ]);
 

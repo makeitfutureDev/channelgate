@@ -44,10 +44,11 @@ export async function dispatchChatFeature(request: ChatFeatureRequest, reply: (t
 // Ordinary admitted text reaches this entry point on every chat surface. Each feature checks
 // its own capability here so adding another text handler requires no transport routing changes.
 // `personal` carries what the private personal commands need (`/home`, `/pending`, `/dashboard`,
-// `/call`, gateway/chat-home.ts): the live connector and the private reply path for this message. A
+// `/call`, `/automation`, gateway/chat-home.ts): the live connector and the private reply path for
+// this message, and the native thread and quoted message `/automation` finds its post by. A
 // surface that passes none gets the "ask in your direct message" answer, never a shared one.
 type MessageText = Omit<Extract<ChatFeatureRequest, { kind: "ask" }>, "kind">;
-type Personal = { connector?: unknown; privately?: PrivateReply | null; actorName?: string };
+type Personal = { connector?: unknown; privately?: PrivateReply | null; actorName?: string; nativeThreadKey?: string; replyToId?: string };
 export async function dispatchMessageText(message: MessageText, reply: (text: string) => Promise<unknown>, personal: Personal = {}): Promise<boolean> {
   if (PERSONAL_COMMAND.test(String(message.text || "").trim())) {
     // Loaded on use: the overview reaches the conversation service and every chat surface.

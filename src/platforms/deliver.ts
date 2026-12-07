@@ -41,12 +41,11 @@ interface DeliverResultOptions {
 // The reply menu an automation's post carries on a connector that draws the core's menu (Teams,
 // Google Chat; `replyMenu`): unbound like Slack's (an automation post has no requester, so every
 // button opens under the clicker's own authorization), ⏰ Automation first, Dashboard always and Call
-// while the gateway offers voice calls. `alone`: ⏰ Automation by itself, where the connection takes
-// clicks at all (a typed-command connection has no command for it, so it gets nothing).
+// while the gateway offers voice calls. `alone`: ⏰ Automation by itself (a connection without clicks
+// lists its typed command, `/automation <id>`, in its place).
 export function automationMenu(connector: any, { channel = "", sessionKey = "", automationId = "", alone = false }:
   { channel?: string; sessionKey?: string; automationId?: string; alone?: boolean }): ReplyMenu | null {
   if (connector?.replyMenu !== true || !automationId || !channel) return null;
-  if (alone && connector.capabilities?.buttons === false) return null;
   const conversationId = String((parseConversationId as (id: string) => { id: string })(channel).id || "");
   if (!conversationId) return null;
   return alone ? { conversationId, sessionKey, authorId: "", automationId, automationOnly: true }
@@ -94,9 +93,10 @@ export async function postNoticeWithMenu(client: any, { channel, threadKey = "",
 
 // A notice an automation posts on its own — a reminder, a failure notice outside the run thread —
 // with ⏰ Automation as its control. Slack draws the button (alone, or first in the reminder's own
-// Acknowledge card, `ui`). A connector that draws the core's menu gets the button alone under a
-// plain notice; a notice that is a card of its own there (a reminder's Acknowledge card) is posted
-// unchanged, because that chat system cannot put a menu button on another feature's card.
+// Acknowledge card, `ui`). A connector that draws the core's menu does the same: the button alone
+// under a plain notice, or first in the card's own buttons when the notice is a card (a reminder's
+// Acknowledge card: its click opens a window or card only the clicker sees, so the card itself and
+// its Acknowledge are untouched). A connection without clicks lists the typed `/automation <id>`.
 export async function postNoticeWithAutomation(client: any, { channel = "", threadKey = "", text, automationId = "", ui = null, keepText = false, mentions = null, ownPost }:
   { channel?: string; threadKey?: string; text?: string; automationId?: string; ui?: unknown; keepText?: boolean; mentions?: unknown[] | null; ownPost?: OwnPostHint } = {}): Promise<any> {
   const connector = asConnector(client);
@@ -105,6 +105,6 @@ export async function postNoticeWithAutomation(client: any, { channel = "", thre
     const { postSlackNoticeWithAutomation } = await slackDelivery();
     return postSlackNoticeWithAutomation(client, { channel, threadKey, text, automationId, ui, keepText, ...(mentions ? { mentions } : {}), ...(ownPost ? { ownPost } : {}) } as Loose);
   }
-  const menu = ui ? null : automationMenu(connector, { channel, automationId, alone: true });
+  const menu = automationMenu(connector, { channel, automationId, alone: true });
   return postNotice(client, { ...notice, ...(menu ? { menu } : {}) } as Loose);
 }

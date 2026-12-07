@@ -36,3 +36,21 @@ export function replyMenuCard({ footer = '', menu = null, capabilities = null } 
   }
   return chatCard('ChannelGate', widgets);
 }
+
+// Another feature's card that an automation posted (a reminder's Acknowledge card) with the menu's
+// launch buttons — ⏰ Automation — first in the card's button row (a row of their own when it has
+// none). Their click is answered with a card only the clicker sees (controls.js), never by
+// replacing this one; the card's own buttons keep their data and order. A card without a menu (or
+// a menu with no launch button) is returned unchanged, the very same object.
+export function withLaunchButtons(card, menu = null) {
+  if (!card || !menu?.conversationId) return card;
+  const launch = core.replyMenu({ platform: PLATFORM, menu }).buttons.filter(item => item.launch).map(item => chatAction(item.label, item.action, '', item.data));
+  const sections = Array.isArray(card.sections) ? card.sections : [];
+  if (!launch.length || !sections.length) return card;
+  const last = sections[sections.length - 1];
+  const widgets = Array.isArray(last.widgets) ? last.widgets : [];
+  const row = widgets.findLastIndex(widget => Array.isArray(widget?.buttonList?.buttons));
+  const merged = row < 0 ? [...widgets, chatButtons(launch)]
+    : widgets.map((widget, index) => (index === row ? { ...widget, buttonList: { ...widget.buttonList, buttons: [...launch, ...widget.buttonList.buttons] } } : widget));
+  return { ...card, sections: [...sections.slice(0, -1), { ...last, widgets: merged }] };
+}
