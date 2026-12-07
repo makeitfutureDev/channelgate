@@ -38,6 +38,7 @@
 import { clearActiveRun, finishActiveRun, pendingRecoveryRuns, recordActiveRun, recoveryForkSessionId, reserveRecoveryRuns, shouldClearActiveRun, updateActiveRunRuntime } from "../gateway/active-runs.js";
 import { assertChannelMembership } from "../gateway/channel-membership.js";
 import { beginDelegatedExecution, canResumeDelegated, delegatedKind, isDelegatedOrigin, reportDelegatedResult, type DelegatedRequest } from "../gateway/delegated-turn.ts";
+import { DELEGATED_SUDO_REFUSAL, isSudoThread } from "../gateway/delegated-sudo.ts";
 import { handledMessage, resumeAdmittedTurn, type MessageTurn } from "../gateway/message-flow.ts";
 import { assertQuestionAccess } from "../gateway/question-access.js";
 import { footerText } from "../gateway/reply-stats.js";
@@ -527,6 +528,13 @@ function recoveredTurn(entry: Reservation, attempts: number, client: SlackClient
       await logEvent("run_recover", { slug: rec.slug, channel: rec.channelId, threadKey: rec.threadKey, attempts });
       lane.runningReaction(startRunningReaction(client, rec.channelId, rec.reactionThreadTs || rec.slackThreadTs || rec.threadKey));
       if (delegated) {
+        // The thread became a `/sudo` thread while the request waited across the restart: refused
+        // here, with nothing posted in that thread; the run core would refuse it as well.
+        if (!rec.voiceExecutionStarted && await isSudoThread(rec.slug, rec.threadKey).catch(() => true)) {
+          await reportDelegatedResult(client, rec, { failure: DELEGATED_SUDO_REFUSAL });
+          lane.markTerminal();
+          return handledMessage();
+        }
         const canRun = !rec.voiceExecutionStarted && await canResumeDelegated(client, rec);
         if (aborted()) { lane.markTerminal(); return handledMessage(); }
         if (forceStopping()) return handledMessage();

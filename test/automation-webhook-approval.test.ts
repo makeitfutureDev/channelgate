@@ -207,7 +207,7 @@ test("a sudo task with a webhook keeps the admin's card and states both", async 
     assert.match(await admin.call({ action: "create", in_minutes: 60, prompt: "Host check", sudo: true, failure_delivery: "webhook", failure_webhook: HOOK }), AWAITING);
     assert.equal(approvals[0].requiredTier, "admin");
     assert.match(approvals[0].toolInput.details, /SUDO schedule/);
-    assert.match(approvals[0].toolInput.details, /Send failures to the webhook/);
+    assert.match(approvals[0].toolInput.details, /^Send failures to the webhook/, "the destination comes first: a long task text cannot push it out of the card");
   } finally {
     await admin.close();
   }
