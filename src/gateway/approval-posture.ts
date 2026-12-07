@@ -1,7 +1,7 @@
 // The run's own permission posture, as the daemon's approval path must see it.
 //
 // A permission prompt (Claude Code's `--permission-prompt-tool mcp__gateway__permission_prompt`)
-// reaches the daemon's `approval` handler (src/slack/approvals.js requestApproval), which decides
+// reaches the daemon's `approval` handler (src/gateway/approvals.ts requestApproval), which decides
 // whether to answer it without a card: Auto mode, or an admin author in an Admin channel. That
 // decision used to read only the STORED channel metadata. A run narrowed below the channel — the
 // HTTP run API's per-run `mode: "read"` or `"worker"` on an Auto or Admin channel — therefore had

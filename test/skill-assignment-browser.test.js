@@ -1,4 +1,5 @@
-// Real admin UI/API acceptance against disposable folder sources and a conversation.
+// Real admin UI/API acceptance against disposable folder sources and a conversation. The Skills
+// page's template picker moved with the page to the dashboard release: test/admin-skills-browser.test.ts.
 // CG_BROWSER_MODULE=/usr/local/lib/node_modules/playwright/index.mjs node --test test/skill-assignment-browser.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -9,12 +10,15 @@ import express from "express";
 import { ensureTestEnv, tempDir } from "./helpers.js";
 
 ensureTestEnv();
+// The admin shell as the web app serves it, naming the dashboard release: a view that is one of
+// its pages (the Conversations list) is mounted as in production.
+const { serveAdminShell } = await import("./fixtures/ui/admin-shell.ts");
 
 test("conversation and template skill pickers preserve grants, drafts, filtering and narrow layouts", { skip: !process.env.CG_BROWSER_MODULE }, async (t) => {
   const { chromium } = await import(process.env.CG_BROWSER_MODULE);
   const { createAdminRouter } = await import("../src/web/routes/admin.js");
   const { upsertChannelEntry, defaultChannelMeta, saveChannelMeta, getChannelMeta } = await import("../src/config/store.js");
-  const { getTemplate, upsertTemplate } = await import("../src/gateway/skills/catalog.js");
+  const { upsertTemplate } = await import("../src/gateway/skills/catalog.js");
   const { saveSettings } = await import("../src/config/settings.js");
   const app = express();
   app.use(express.json());
@@ -25,7 +29,7 @@ test("conversation and template skill pickers preserve grants, drafts, filtering
   app.use("/api", createAdminRouter({ slack: { snapshot: () => ({ status: "disconnected", connected: false }) } }));
   const publicDir = fileURLToPath(new URL("../public", import.meta.url));
   app.use(express.static(publicDir, { dotfiles: "allow" }));
-  app.get(["/conversations/channel/C_SKILL_PICKER", "/skills"], (_req, res) => res.sendFile(path.join(publicDir, "index.html"), { dotfiles: "allow" }));
+  serveAdminShell(app, "/conversations/channel/C_SKILL_PICKER");
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -111,7 +115,11 @@ test("conversation and template skill pickers preserve grants, drafts, filtering
   await screenshot("skill-assignment-mobile.png");
 
   // An unavailable metadata read must not overwrite grants during an unrelated change.
-  await page.route("**/api/skills/catalog?deleted=1", (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "fixture catalog outage" }) }));
+  // Switched off below, never removed while the page runs (see steadyRoutes in ui-browser-fixture.ts).
+  let catalogOutage = true;
+  await page.route("**/api/skills/catalog?deleted=1", (route) => (catalogOutage
+    ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "fixture catalog outage" }) })
+    : route.fallback()));
   await page.reload();
   await page.locator('#channel-detail .subtab[data-pane="skills"]').click();
   await picker.getByText(/Skill assignments unavailable/).waitFor();
@@ -120,7 +128,7 @@ test("conversation and template skill pickers preserve grants, drafts, filtering
   await saveChannel();
   assert.deepEqual((await getChannelMeta(channel.slug)).skills.sort(), expectedOwn);
   assert.equal((await getChannelMeta(channel.slug)).skillTemplate, "picker-empty");
-  await page.unroute("**/api/skills/catalog?deleted=1");
+  catalogOutage = false;
 
   // Deleting a template leaves existing references in stored channel metadata. The UI must
   // preserve that unavailable link without resubmitting it as a new, invalid assignment.
@@ -142,40 +150,6 @@ test("conversation and template skill pickers preserve grants, drafts, filtering
   assert.equal((await getChannelMeta(channel.slug)).skillTemplate, "");
   assert.deepEqual((await getChannelMeta(channel.slug)).skills.sort(), [...expectedOwn, "picker-own"].sort());
 
-  await page.setViewportSize({ width: 1600, height: 1050 });
-  await page.goto(`${base}/skills`);
-  await page.locator("#skills-summary .stat").first().waitFor();
-  await page.locator('.skills-tab[data-tab="templates"]').click();
-  await page.locator("#template-select").selectOption("picker-development");
-  const templatePicker = page.locator("#template-skills-picker");
-  await templatePicker.locator("[data-picker-active]").waitFor();
-  await page.locator("#tpl-name").fill("Updated picker development");
-  await page.locator("#tpl-desc").fill("Draft description survives skill actions.");
-  await templatePicker.locator("[data-picker-source]").selectOption(`source:${sourceIds[1]}`);
-  await templatePicker.locator("[data-picker-query]").fill("available");
-  await templatePicker.getByRole("button", { name: "Add picker-available", exact: true }).click();
-  await templatePicker.locator("[data-picker-query]").fill("");
-  await templatePicker.locator("[data-picker-source]").selectOption(`source:${sourceIds[0]}`);
-  await templatePicker.getByRole("button", { name: "Remove picker-template", exact: true }).click();
-  assert.equal(await page.locator("#tpl-name").inputValue(), "Updated picker development");
-  assert.equal(await page.locator("#tpl-desc").inputValue(), "Draft description survives skill actions.");
-  const templateSaved = page.waitForResponse((response) => response.url().endsWith("/api/skills/templates") && response.request().method() === "POST");
-  await page.locator('[data-action="save-template"]').click();
-  assert.equal((await templateSaved).status(), 200);
-  assert.deepEqual(getTemplate("picker-development").skills.sort(), ["picker-available", "picker-shared"]);
-  await page.reload();
-  await page.locator("#skills-summary .stat").first().waitFor();
-  await page.locator('.skills-tab[data-tab="templates"]').click();
-  await page.locator("#template-select").selectOption("picker-development");
-  await templatePicker.locator("[data-picker-active]").waitFor();
-  assert.equal(await page.locator("#tpl-name").inputValue(), "Updated picker development");
-  assert.equal(await page.locator("#tpl-desc").inputValue(), "Draft description survives skill actions.");
-  assert.equal(await templatePicker.locator("[data-picker-active] [data-skill]").count(), 2);
-  await screenshot("skill-template-desktop.png");
-  await page.setViewportSize({ width: 390, height: 844 });
-  assert.equal(await templatePicker.evaluate((el) => el.scrollWidth <= el.clientWidth), true, "template picker has no horizontal overflow");
-  assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true, "template page fits a narrow screen");
-  await screenshot("skill-template-mobile.png");
   assert.deepEqual(errors, []);
 });
 

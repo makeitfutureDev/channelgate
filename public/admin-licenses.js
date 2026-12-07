@@ -8,8 +8,9 @@
 //      them. app.js mounts it for the gateway default, a channel, a DM and the templates.
 //   2. The licenses manager on the Settings page (src/web/routes/licenses.js).
 //
-// No imports on purpose: the pure half runs under plain Node in the tests, and the DOM half is
-// handed what it needs (api, confirm, the shared Codex sign-in box) by app.js.
+// No static imports on purpose: the pure half runs under plain Node in the tests, and the DOM half
+// is handed what it needs (api, confirm, the shared Codex sign-in box) by app.js. The one import is
+// Make default's, of the dashboard release's Subscriptions wording, made when it is clicked.
 //
 // "License" here is an ENGINE license. The ChannelGate product license is a different thing with
 // its own page and its own endpoint (/api/license).
@@ -25,18 +26,39 @@ const manifestOf = (env, id) => list(env?.manifests).find((m) => m.id === id) ||
 export const harnessOf = (manifest) => String(manifest?.harness || manifest?.cli || manifest?.id || "");
 export const licenseLabelOf = (manifest) => String(manifest?.licenseLabel || manifest?.label || manifest?.id || "");
 
+// A license-only TEMPLATE (manifest `licenseOnly`: Antigravity's own id) names no credential: it
+// is never a license to pick, lock or list, and its harness appears only once a license of it
+// exists. The licenses page offers adding one from it on its own.
+export const isLicenseTemplate = (manifest) => manifest?.licenseOnly === true;
+const runnable = (manifests) => list(manifests).filter((m) => !isLicenseTemplate(m));
+
 // The harnesses the manifest knows, in manifest order: [{ id, label }].
 export function harnessList(manifests) {
   const out = [];
-  for (const m of list(manifests)) {
+  for (const m of runnable(manifests)) {
     const id = harnessOf(m);
     if (id && !out.some((h) => h.id === id)) out.push({ id, label: String(m.harnessLabel || id) });
   }
   return out;
 }
 
+// The groups of the gateway's licenses page: every harness above, then each harness known only from
+// its license-only template, whose group offers adding its first license (the manifest's
+// `addLicenseLabel`, "Add an Antigravity license") and holds no row and no on/off switch.
+export function licenseGroups(manifests) {
+  const groups = harnessList(manifests).map((h) => ({ ...h, template: false, addLabel: "Add license" }));
+  for (const m of list(manifests).filter(isLicenseTemplate)) {
+    const id = harnessOf(m);
+    if (id && !groups.some((g) => g.id === id)) {
+      groups.push({ id, label: String(m.harnessLabel || id), template: true, addLabel: String(m.addLicenseLabel || "Add license") });
+    }
+  }
+  return groups;
+}
+
 export function harnessLabelOf(manifests, harness) {
-  return harnessList(manifests).find((h) => h.id === harness)?.label || String(harness || "");
+  return harnessList(manifests).find((h) => h.id === harness)?.label
+    || String(list(manifests).find((m) => harnessOf(m) === harness)?.harnessLabel || harness || "");
 }
 
 // Mirrors isChannelEngineApproved (src/gateway/channel-engines.js): null admits everything; a list
@@ -59,7 +81,7 @@ export const fitsConversation = (env, m) => !m?.limitedToChannel || list(env?.ch
 //   channelIds       the conversation the picker is for: its id and, for a code channel, the id
 //                    of the channel it was opened from (absent = no conversation: a template, the
 //                    gateway default)
-const usableHere = (env, m) => env?.enabled?.[m.id] !== false
+const usableHere = (env, m) => !isLicenseTemplate(m) && env?.enabled?.[m.id] !== false
   && (!m.channelScoped || env?.codexAuthSource === "channel")
   && fitsConversation(env, m)
   && policyAdmits(env?.policy, m);
@@ -79,6 +101,18 @@ export function selectableHarnesses(env) {
 export function pickerEnv(env) {
   if (env?.policy != null || selectableHarnesses(env).length) return env;
   return { ...env, enabled: {} };
+}
+
+// `env` narrowed to what a conversation's settings layer listed (a picker's `limit`): `values`
+// names each harness it offers as `harness:<id>` and the licenses of its license step. A harness
+// it does not name is withdrawn; one whose licenses it names keeps only those, and one it names no
+// license of (no license step there) keeps the licenses found here. Null: no narrowing.
+export function limitedEnv(env, values) {
+  if (!Array.isArray(values)) return env;
+  const named = new Set(values.map(String));
+  const manifests = list(env?.manifests);
+  const narrowed = new Set(manifests.filter((m) => named.has(m.id)).map(harnessOf));
+  return { ...env, manifests: manifests.filter((m) => named.has(harnessPolicyEntry(harnessOf(m))) && (!narrowed.has(harnessOf(m)) || named.has(m.id))) };
 }
 
 // The license a bare harness pick runs on: the harness's own sign-in when usable, else the first.
@@ -136,7 +170,7 @@ export function engineDisplayName(manifests, id) {
   const manifest = list(manifests).find((m) => m.id === id);
   if (!manifest) return String(id || "");
   const harness = harnessOf(manifest);
-  if (list(manifests).filter((m) => harnessOf(m) === harness).length < 2) return harnessLabelOf(manifests, harness);
+  if (runnable(manifests).filter((m) => harnessOf(m) === harness).length < 2) return harnessLabelOf(manifests, harness);
   // A harness's own sign-in reads as the harness until an administrator names it.
   return manifest.builtin === false || manifest.customName ? `${harnessLabelOf(manifests, harness)} · ${licenseLabelOf(manifest)}` : String(manifest.label || id);
 }
@@ -159,7 +193,7 @@ export function lockOptionGroups(manifests) {
     label: h.label,
     entry: harnessPolicyEntry(h.id),
     entryLabel: `${h.label} — any license`,
-    licenses: list(manifests).filter((m) => harnessOf(m) === h.id).map((m) => ({ id: m.id, label: licenseLabelOf(m) })),
+    licenses: runnable(manifests).filter((m) => harnessOf(m) === h.id).map((m) => ({ id: m.id, label: licenseLabelOf(m) })),
   }));
 }
 
@@ -209,6 +243,10 @@ export function parseModelList(text) {
 //                    the choice stays visible, greyed
 //   allowPool        false where only one license can be stored (the settings templates)
 //   onChange(handle) after any of the three controls changed
+//
+// `handle.limit(values)` withdraws what a conversation's settings layer did not list (see
+// limitedEnv) and repaints; `limit(null)` lifts it. Optional: a picker never limited (Settings →
+// Engine licenses, the templates) offers what `env()` admits, as before.
 export function mountLicensePicker({
   harnessSelect,
   after = null,
@@ -248,13 +286,16 @@ export function mountLicensePicker({
   // being edited does not admit it yet) — the intent comes back when it can be again.
   let intent = { harness: "", engine: "", pool: "" };
   let current = { harness: "", engine: "", licensePool: "" };
+  // What the settings layer listed (handle.limit); null while nothing is withdrawn.
+  let limited = null;
+  const shownEnv = () => limitedEnv(pickerEnv(env()), limited);
   const intend = (id, nextPool) => {
     const manifest = manifestOf(env(), id);
     intent = { harness: manifest ? harnessOf(manifest) : "", engine: manifest ? id : "", pool: manifest ? nextPool || "" : "" };
   };
 
   const paint = () => {
-    const e = pickerEnv(env());
+    const e = shownEnv();
     const harnesses = selectableHarnesses(e);
     const inherit = includeDefault ? option("", defaultLabel) : null;
     if (inherit) inherit.disabled = !defaultAllowed();
@@ -291,6 +332,7 @@ export function mountLicensePicker({
     get pool() { return current.licensePool; },
     get harness() { return current.harness; },
     set(nextEngine, nextPool = "") { intend(nextEngine, nextPool); paint(); },
+    limit(values) { limited = Array.isArray(values) ? values.map(String) : null; paint(); },
     repaint: paint,
     harnessSelect,
     licenseSelect,
@@ -306,7 +348,7 @@ export function mountLicensePicker({
   licenseSelect.addEventListener("change", () => {
     const picked = licenseSelect.value;
     intent = picked === LICENSE_POOL_ANY
-      ? { harness: current.harness, engine: primaryLicense(pickerEnv(env()), current.harness), pool: LICENSE_POOL_ANY }
+      ? { harness: current.harness, engine: primaryLicense(shownEnv(), current.harness), pool: LICENSE_POOL_ANY }
       : { harness: current.harness, engine: picked, pool: list(current.licensePool).filter((id) => id !== picked) };
     paint();
     onChange(handle);
@@ -406,7 +448,24 @@ const kindTraits = (kind, catalog = null) => {
     browserSignIn: id === "codex-login",                     // device code, through /api/engine-licenses/:id/login
   };
 };
-const AUTH_SCHEME_LABELS = { bearer: "Authorization: Bearer", "x-api-key": "x-api-key header", "api-key": "api-key header" };
+export const AUTH_SCHEME_LABELS = { bearer: "Authorization: Bearer", "x-api-key": "x-api-key header", "api-key": "api-key header", "x-goog-api-key": "Gemini API key (x-goog-api-key)" };
+// A provider endpoint is dialed with the license's key, so the admin API stores only https: the
+// same shape as LICENSE_BASE_URL_RE in src/engines/license-state.js (a parity test holds the two
+// together), checked here so the form says so before it sends the key. Blank takes the default.
+export const BASE_URL_RE = /^https:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[\w./-]*)?$/i;
+export function baseUrlProblem(value) {
+  const url = String(value || "").trim().replace(/\/+$/, "");
+  if (!url || BASE_URL_RE.test(url)) return "";
+  return "Enter the endpoint as an https:// URL (host, optional port and path).";
+}
+// "Signed in · since <when>" or "Not signed in", for a license signed in from the server terminal.
+export function terminalSignInText(license) {
+  if (!license?.signedIn) return "Not signed in";
+  const at = Date.parse(license.signedInAt || "");
+  return Number.isFinite(at) ? `Signed in · since ${new Date(at).toLocaleString()}` : "Signed in";
+}
+// The add form's heading: "Add a Codex license", "Add an Antigravity license".
+export const addTitle = (name) => `Add ${/^[aeiou]/i.test(String(name)) ? "an" : "a"} ${name} license`;
 // What a harness's own sign-in is called until an administrator names it (license-state.js).
 export const DEFAULT_LICENSE_NAME = "Default sign-in";
 
@@ -560,7 +619,9 @@ export function mountLicensesManager({
     try {
       const body = await api("/api/engine-licenses");
       if (ticket !== loads) return;
-      catalog = body.catalog || null;
+      // A kind no license can be added of in this build (`available: false`) is not offered, and
+      // neither is a harness left with no kind to add.
+      catalog = body.catalog ? { ...body.catalog, kinds: list(body.catalog.kinds).filter((kind) => kind.available !== false) } : null;
       licenses = list(body.licenses);
       removed = list(body.removed);
       defaults = body.defaults?.licenses && typeof body.defaults.licenses === "object" ? body.defaults.licenses : {};
@@ -589,23 +650,66 @@ export function mountLicensesManager({
   // Make a license the gateway default: every conversation without a license of its own, and the
   // unpinned threads in it, move to it (gateway/default-license.ts). Settings reloads afterwards,
   // since the default picker shows the same value.
+  //
+  // Before asking, the gateway counts the threads that would move (GET …/default-preview, which
+  // moves nothing), and the question and the result are the Subscriptions page's own words
+  // (ui/views/subscriptions.ts, loaded from the dashboard release through the import map). A
+  // refusal (the preview's reason, or a 403) is shown and nothing is posted: the preview judges the
+  // stored settings, as make-default does, and this door only runs with no edit waiting on the page.
+  // Without a count (an older gateway answers 404, or the read failed) the question says what moves
+  // in general. One at a time: a click while a preview, question or request is open is ignored.
+  let deciding = false;
   async function makeDefault(id, name, harness) {
-    if (refuseIfBlocked(harness)) return;
-    const ok = await confirm({
-      title: `Make "${name}" the default license?`,
-      body: "Every channel and thread without a license of its own moves to it. Existing threads that are not pinned start a fresh session on it with their next message, with the thread's history carried over. Hard-coded channels and pinned threads keep their license.",
-      confirmLabel: "Make default",
-    });
-    if (!ok) return;
+    if (deciding || refuseIfBlocked(harness)) return;
+    deciding = true;
     try {
-      const result = await api(`/api/engine-licenses/${encodeURIComponent(id)}/make-default`, { method: "POST", body: "{}" });
-      if (result.fromVersion && result.settingsVersion) versionMoved({ from: result.fromVersion, to: result.settingsVersion });
-      const moving = Number(result.threadsMoving) || 0;
-      say(harness, `${name} is now the default license.${moving ? ` ${moving} existing thread${moving === 1 ? "" : "s"} move${moving === 1 ? "s" : ""} to it on the next message.` : ""}`);
-    } catch (error) {
-      say(harness, `${name} could not be made the default: ${error.message}`, true);
+      let words, previewPath;
+      try {
+        const [view, page] = await Promise.all([import("cg-ui/views/subscriptions.js"), import("cg-ui/admin-pages/subscriptions.js")]);
+        words = view;
+        previewPath = page.defaultPreviewPath;
+      } catch (error) {
+        say(harness, `${name} could not be made the default: the dashboard could not be loaded (${error.message}). Reload the page.`, true);
+        paint();
+        return;
+      }
+      let count = null;
+      try {
+        const answer = await api(previewPath(id));
+        const refusal = typeof answer?.refusal === "string" ? answer.refusal : "";
+        if (refusal) {
+          say(harness, `${name} could not be made the default: ${refusal}`, true);
+          paint();
+          return;
+        }
+        if (typeof answer?.threadsMoving === "number") count = answer.threadsMoving;
+      } catch (error) {
+        if (error?.status === 403) {
+          // Access changed under the page: say so and read the list again.
+          say(harness, `${name} could not be made the default: ${error.message || "the request was refused"}`, true);
+          await load();
+          return;
+        }
+      }
+      const question = words.makeDefaultQuestion(name, count);
+      const cut = question.indexOf("\n\n");
+      const ok = await confirm({
+        title: cut < 0 ? question : question.slice(0, cut),
+        body: cut < 0 ? "" : question.slice(cut + 2),
+        confirmLabel: "Make default",
+      });
+      if (!ok) return;
+      try {
+        const result = await api(`/api/engine-licenses/${encodeURIComponent(id)}/make-default`, { method: "POST", body: "{}" });
+        if (result.fromVersion && result.settingsVersion) versionMoved({ from: result.fromVersion, to: result.settingsVersion });
+        say(harness, words.makeDefaultDone(name, result.threadsMoving));
+      } catch (error) {
+        say(harness, `${name} could not be made the default: ${error.message}`, true);
+      }
+      await afterMutation();
+    } finally {
+      deciding = false;
     }
-    await afterMutation();
   }
 
   // Where a license is hard-coded: channels whose own license it is, and threads pinned to it.
@@ -821,12 +925,19 @@ export function mountLicensesManager({
       harnessSelect.replaceChildren(...choices.map((h) => option(h.id, h.label)));
       harnessSelect.value = harness;
       harnessSelect.addEventListener("change", () => { closeForm(); openForm(harnessSelect.value); });
-      harnessField = field("Harness", harnessSelect, "Claude Code or Codex: which CLI runs on this license.");
+      const names = choices.map((h) => h.label);
+      const named = names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : names[0] || "The harness";
+      harnessField = field("Harness", harnessSelect, `${named}: which CLI runs on this license.`);
     }
     const kindSelect = make("select", "lic-kind");
     kindSelect.replaceChildren(...(license ? [option(license.kind, license.kindLabel || license.kind)] : kinds.map((kind) => option(kind.id, kind.label))));
     kindSelect.disabled = Boolean(license);
     const kindHelp = make("em", "state lic-kind-help");
+    // A kind's plain statement (Antigravity's personal sign-in: Google's terms), shown wherever a
+    // license of that kind is added or edited. It informs; it never blocks saving.
+    const kindNotice = make("p", "lic-kind-notice");
+    kindNotice.setAttribute("role", "note");
+    kindNotice.hidden = true;
     const kindField = field("Kind", kindSelect);
     kindField.append(kindHelp);
 
@@ -838,6 +949,7 @@ export function mountLicensesManager({
     nameInput.value = license?.label || "";
 
     const typeSelect = make("select", "lic-type-select");
+    const typeField = field("Type", typeSelect);
 
     // Where the license may run: everywhere its harness can, or one conversation only (a
     // customer's own account for the customer's channel). Any kind can be limited.
@@ -943,6 +1055,10 @@ export function mountLicensesManager({
     const paintKind = () => {
       const kind = kinds.find((entry) => entry.id === kindSelect.value) || list(catalog?.kinds).find((entry) => entry.id === kindSelect.value);
       kindHelp.textContent = kind?.description || "";
+      kindNotice.textContent = kind?.notice || "";
+      kindNotice.hidden = !kind?.notice;
+      // Signed in from the server terminal: a name is all the form asks for.
+      typeField.hidden = kind?.signIn === "terminal";
       const types = list(kind?.types);
       const keepType = typeSelect.value || license?.type || "";
       typeSelect.replaceChildren(...types.map((id) => option(id, typeLabel(id))));
@@ -978,7 +1094,8 @@ export function mountLicensesManager({
     formState.setAttribute("role", "status");
     const save = button(license ? "Save license" : "Add license", "lic-save", async () => {
       const kind = kindSelect.value;
-      const body = { label: nameInput.value, type: typeSelect.value };
+      const kindEntry = list(catalog?.kinds).find((entry) => entry.id === kind);
+      const body = { label: nameInput.value, ...(kindEntry?.signIn === "terminal" ? {} : { type: typeSelect.value }) };
       if (!license) body.kind = kind;
       // Sent only when it was changed: an untouched limit is never rewritten by an edit.
       if (scope) { if (!license || license.channelId !== scope.channelId) body.channelId = scope.channelId; }
@@ -989,6 +1106,13 @@ export function mountLicensesManager({
       keyInput.value = "";
       accountInput.value = "";
       const asks = new Set(kindTraits(kind, catalog).fields);
+      const urlProblem = asks.has("baseUrl") ? baseUrlProblem(urlInput.value) : "";
+      if (urlProblem) {
+        keyInput.value = typedKey;
+        accountInput.value = typedAccount;
+        formState.textContent = `✗ ${urlProblem}`;
+        return;
+      }
       if (asks.has("baseUrl")) body.baseUrl = urlInput.value.trim();
       if (asks.has("region")) body.region = regionInput.value.trim();
       if (asks.has("projectId")) body.projectId = projectInput.value.trim();
@@ -1019,11 +1143,12 @@ export function mountLicensesManager({
     const actions = make("div", "row-actions");
     actions.append(save, button("Cancel", "ghost lic-cancel", () => { closeForm(); paint(); }), formState);
     el.append(
-      make("strong", "", license ? `Edit ${license.label}` : scope ? `Add a license for ${scope.label || "this channel"}` : `Add a ${harnessLabelOf(state().manifests, harness) || list(catalog?.harnesses).find((h) => h.id === harness)?.label || harness} license`),
+      make("strong", "", license ? `Edit ${license.label}` : scope ? `Add a license for ${scope.label || "this channel"}` : addTitle(harnessLabelOf(state().manifests, harness) || list(catalog?.harnesses).find((h) => h.id === harness)?.label || harness)),
       ...(harnessField ? [harnessField] : []),
       kindField,
+      kindNotice,
       field("Name", nameInput, "How this license is listed in every picker."),
-      field("Type", typeSelect),
+      typeField,
       field("Available in", limitSelect, scope
         ? "Only this conversation (and the code channels opened from it). To make it available elsewhere, edit it under Settings → Licenses. Licenses limited to one conversation need Enterprise."
         : "Every conversation, or one conversation only: a license limited to one runs there (and in the code channels opened from it), is offered nowhere else and can never be the gateway default. Limiting a license needs Enterprise."),
@@ -1034,6 +1159,25 @@ export function mountLicensesManager({
     form = { harness, id: license?.id || "", el };
     paint();
     nameInput.focus();
+  }
+
+  // A license signed in from the server terminal (an Antigravity personal sign-in): whether it is
+  // signed in and since when, and the command an admin runs in the gateway server's terminal, in a
+  // block that copies with one click. The browser cannot sign it in.
+  function terminalSignIn(record) {
+    const box = make("div", "lic-terminal-signin");
+    const state = make("span", `lic-terminal-state ${record.signedIn ? "ok" : "warn"}`, terminalSignInText(record));
+    const pre = make("pre", "lic-terminal-command");
+    pre.append(make("code", "", record.signInCommand));
+    const copyState = make("span", "state lic-copy-state");
+    copyState.setAttribute("role", "status");
+    copyState.setAttribute("aria-live", "polite");
+    const copy = button("Copy command", "clear-tok lic-copy-command", async () => {
+      copyState.textContent = "Copying…";
+      copyState.textContent = (await copyText(record.signInCommand)) ? "Copied" : "Could not copy — select the command and copy it manually.";
+    });
+    box.append(state, make("span", "state", record.signedIn ? " Sign in again from the gateway server's terminal:" : " Sign it in from the gateway server's terminal:"), pre, copy, " ", copyState);
+    return box;
   }
 
   function licenseRow(manifest, record, { onCount }) {
@@ -1083,14 +1227,15 @@ export function mountLicensesManager({
     if (record) {
       const traits = kindTraits(record.kind, catalog);
       if (traits.browserSignIn) actions.append(button("Sign in", "clear-tok lic-signin", () => openSignIn(record, harness)));
-      else if (record.loginCommand) actions.append(button("Sign in", "clear-tok lic-signin", () => openHostSignIn(record, harness)));
+      // Signed in from the server terminal: the command is on the row itself (terminalSignIn), never a button.
+      else if (record.loginCommand && !record.signInCommand) actions.append(button("Sign in", "clear-tok lic-signin", () => openHostSignIn(record, harness)));
       actions.append(
         button("Edit", "clear-tok lic-edit", () => openForm(harness, record)),
         button("Verify", "clear-tok lic-verify", () => verify(record, harness)),
         button("Remove", "clear-tok lic-remove", () => remove(record, harness)),
       );
     } else {
-      if (gatewayCodexLogin && manifest.defaultLicense && harness === "codex") {
+      if (gatewayCodexLogin && manifest.defaultLicense && manifest.gatewaySignIn === "codex-device") {
         actions.append(button("Sign in", "clear-tok lic-signin", () => openSignIn({ id, label: licenseLabelOf(manifest) }, harness, gatewayCodexLogin)));
       }
       const jump = openBuiltin(manifest);
@@ -1109,6 +1254,7 @@ export function mountLicensesManager({
     row.append(actions);
     const hardcoded = scope ? null : hardcodedLine(id);
     if (hardcoded) row.append(hardcoded);
+    if (record?.signInCommand) row.append(terminalSignIn(record));
     if (on && badge?.detail && badge.tone !== "ok") {
       const detail = make("div", "lic-detail state", badge.detail);
       // The remedy quotes the sign-in command inside a sentence, where it is awkward to select:
@@ -1137,7 +1283,7 @@ export function mountLicensesManager({
     const group = make("div", "lic-group lic-scoped");
     const head = make("div", "lic-group-head");
     const atMax = catalog?.max != null && licenses.length >= catalog.max;
-    const add = button("Add a license for this channel", "ghost lic-add", () => openForm(list(catalog?.kinds).some((kind) => kind.harness === "codex") ? "codex" : list(catalog?.kinds)[0]?.harness));
+    const add = button("Add a license for this channel", "ghost lic-add", () => openForm(catalog?.channelLicenseHarness));
     add.disabled = !catalog || atMax || !list(catalog?.kinds).length;
     add.title = atMax ? `No more than ${catalog.max} licenses can be stored.` : "";
     head.append(make("strong", "lic-group-title", "Licenses for this channel"), add);
@@ -1164,16 +1310,18 @@ export function mountLicensesManager({
     // What the whole gateway can run on: not a channel's own sign-in, not a license limited to one conversation.
     const onCount = manifests.filter((m) => !m.channelScoped && !m.limitedToChannel && enabled?.[m.id] !== false).length;
     const atMax = catalog?.max != null && licenses.length >= catalog.max;
-    const groups = harnessList(manifests).map((h) => {
+    const groups = licenseGroups(manifests).map((h) => {
       const group = make("div", "lic-group");
       group.dataset.harness = h.id;
       const head = make("div", "lic-group-head");
-      const add = button("Add license", "ghost lic-add", () => openForm(h.id));
-      add.disabled = !catalog || atMax || !list(catalog?.kinds).some((kind) => kind.harness === h.id);
-      add.title = atMax ? `No more than ${catalog.max} licenses can be stored.` : "";
+      const add = button(h.addLabel, "ghost lic-add", () => openForm(h.id));
+      const addable = list(catalog?.kinds).some((kind) => kind.harness === h.id);
+      add.disabled = !catalog || atMax || !addable;
+      add.title = atMax ? `No more than ${catalog.max} licenses can be stored.` : !addable && h.template ? `No ${h.label} license can be added in this release yet.` : "";
       head.append(make("strong", "lic-group-title", `${h.label} licenses`), add);
       const rows = make("div", "lic-rows");
-      rows.append(...manifests.filter((m) => harnessOf(m) === h.id).map((m) => licenseRow(m, recordOf(m.id), { onCount })));
+      rows.append(...runnable(manifests).filter((m) => harnessOf(m) === h.id).map((m) => licenseRow(m, recordOf(m.id), { onCount })));
+      if (h.template) rows.append(make("div", "state lic-empty", `No ${h.label} license yet.`));
       group.append(head, rows);
       const gone = removed.filter((entry) => entry.harness === h.id);
       if (gone.length) {

@@ -30,11 +30,19 @@ Admins can also manage these servers in the admin UI under the conversation's **
 the person's **Personal MCP servers**. Custom servers are separate from the engine inventory and
 Cloud MCP selection controls below. Never paste a token into chat or a project MCP settings file.
 
-## list_available_mcps
+## channel_connections
+
+Discover and manage the optional MCP servers allowed in this conversation: one tool with an `action` (`available`, `list`, `add`, `remove`). Everyone may use `available` and `list`; `add` and `remove` are offered to the conversation's managers and administrators only. Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now.
+
+### `available`
 
 Discover the current engine’s host-configured MCP inventory.
 
-**Arguments:** none.
+**Arguments:** none besides the action.
+
+```json
+{"action":"available"}
+```
 
 **Authority and scope:** Current admitted conversation and active engine.
 
@@ -42,11 +50,15 @@ Discover the current engine’s host-configured MCP inventory.
 
 **Restrictions:** Codex discovery uses the channel authentication scope when codexAuthSource is channel. Does not activate servers or prove account ownership.
 
-## list_channel_mcps
+### `list`
 
 Show optional MCP selections for the active engine.
 
-**Arguments:** none.
+**Arguments:** none besides the action.
+
+```json
+{"action":"list"}
+```
 
 **Authority and scope:** Current conversation, active engine.
 
@@ -54,13 +66,17 @@ Show optional MCP selections for the active engine.
 
 **Restrictions:** Engine-specific selection; built-in gateway and credential-backed connections are separate from this list.
 
-## add_channel_mcps
+### `add`
 
 Allow configured named servers in this conversation.
 
 | Argument | Required | Meaning and default |
 | --- | --- | --- |
-| `names` | Yes | Array of server names from list_available_mcps. |
+| `names` | Yes | Array of server names from action `available`. |
+
+```json
+{"action":"add","names":["github"]}
+```
 
 **Authority and scope:** Channel manager or administrator; normal control-plane approval policy.
 
@@ -68,13 +84,17 @@ Allow configured named servers in this conversation.
 
 **Restrictions:** Matches names case-insensitively. Only discovered servers with a supported persistable definition are saved. Conversation must exist; applies on next message. Does not grant arbitrary writes on the server.
 
-## remove_channel_mcps
+### `remove`
 
 Remove the active engine’s optional selections.
 
 | Argument | Required | Meaning and default |
 | --- | --- | --- |
 | `names` | Yes | Array of server names, matched case-insensitively. |
+
+```json
+{"action":"remove","names":["github"]}
+```
 
 **Authority and scope:** Channel manager or administrator; normal control-plane approval policy.
 

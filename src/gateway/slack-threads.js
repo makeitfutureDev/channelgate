@@ -4,7 +4,7 @@
 // explicit completion/outcome facts.
 import { activeNativeTurns, inactiveActivityRecord, onVisibleTurnStarted } from "./thread-turn-view.ts";
 import { getDb, fromJson } from "../db/index.js";
-import { slackThreadFor, isSlackTs } from "../slack/thread-keys.js";
+import { slackThreadFor, isSlackTs } from "../platforms/thread-keys.ts";
 import { messageHasCompletionReaction } from "./completion-reactions.js";
 import { notifyThreadChanged } from "./thread-changes.js";
 import { isOwnSlackPost } from "./slack-own-posts.ts";
@@ -215,6 +215,43 @@ export function recordSlackThreadMessage(channelId, threadKey, messageTs, { huma
 
 export function slackThreadIsDone(row) {
   return Boolean(row && (row.done_ms > 0 || (row.root_done && (row.done_ms >= 0 || row.root_reaction_ms > Math.abs(row.done_ms)))));
+}
+
+// ── Root markers (src/slack/thread-done-marker.js) ──────────────────────────────────────────
+// The columns that track the bot's own Later clock and Done check mark on a thread root. They
+// only record what was (or still has to be) written to Slack; the Done/Later choice itself is the
+// columns above, and the marker module decides when each of these is called.
+
+export function markSlackThreadLaterMarker(channelId, threadTs) {
+  getDb().prepare("UPDATE slack_threads SET later_marker=1 WHERE channel_id=? AND thread_ts=?")
+    .run(channelId, threadTs);
+}
+
+export function clearSlackThreadLaterMarker(channelId, threadTs) {
+  getDb().prepare("UPDATE slack_threads SET later_marker=0 WHERE channel_id=? AND thread_ts=?")
+    .run(channelId, threadTs);
+}
+
+// The account whose check mark mirrors completion, so its reaction is never read as a person's choice.
+export function setSlackThreadCompletionMirrorUser(channelId, threadTs, userId) {
+  getDb().prepare("UPDATE slack_threads SET completion_mirror_user=? WHERE channel_id=? AND thread_ts=?")
+    .run(userId, channelId, threadTs);
+}
+
+// The marker write is settled, unless the stored choice changed since `row` was read.
+export function clearSlackThreadMarkerRetryIfUnchanged(channelId, threadTs, row) {
+  getDb().prepare("UPDATE slack_threads SET completion_marker_retry_ms=0 WHERE channel_id=? AND thread_ts=? AND done_ms=? AND root_done=? AND root_reaction_ms=? AND later_ms=?")
+    .run(channelId, threadTs, row.done_ms, row.root_done, row.root_reaction_ms, row.later_ms);
+}
+
+export function scheduleSlackThreadMarkerRetry(channelId, threadTs, retryMs) {
+  getDb().prepare("UPDATE slack_threads SET completion_marker_retry_ms=? WHERE channel_id=? AND thread_ts=?")
+    .run(retryMs, channelId, threadTs);
+}
+
+// Threads whose marker write is outstanding and due, the longest overdue first.
+export function slackThreadsWithMarkerRetryDue(now, limit) {
+  return getDb().prepare("SELECT * FROM slack_threads WHERE completion_marker_retry_ms>0 AND completion_marker_retry_ms<=? ORDER BY completion_marker_retry_ms LIMIT ?").all(now, limit);
 }
 
 // Retain a discovery tombstone so a bot-started/deleted thread cannot starve older history.

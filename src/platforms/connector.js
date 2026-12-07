@@ -12,6 +12,8 @@
 // getting bytes onto a surface and back off it.
 
 const REQUIRED_METHODS = ["post", "edit", "remove", "openDm", "threadFor", "supportsThreads", "directory"];
+// The methods of a connector's optional `lists` provider (chat_list's actions, in order).
+export const LIST_METHODS = Object.freeze(["create", "addItem", "updateItem", "items", "info"]);
 
 export function validateConnector(connector) {
   if (!connector || typeof connector !== "object") throw new TypeError("ChatConnector must be an object");
@@ -19,6 +21,26 @@ export function validateConnector(connector) {
   if (!connector.capabilities) throw new TypeError(`ChatConnector ${connector.platform} must carry its capability descriptor`);
   for (const method of REQUIRED_METHODS) {
     if (typeof connector[method] !== "function") throw new TypeError(`ChatConnector ${connector.platform} missing ${method}()`);
+  }
+  // Optional: the permanent link to a thread, only on a chat system that has such links.
+  if (connector.threadLink != null && typeof connector.threadLink !== "function") throw new TypeError(`ChatConnector ${connector.platform} threadLink must be a function`);
+  // Optional conversation reads and file delivery, behind the neutral conversation_history,
+  // conversation_download_file and share_file tools (src/mcp/tools/conversation-history.js,
+  // teams-native.js): `readHistory`, `historyFile` and `shareFile`. A chat system that cannot
+  // leaves them out, and the tools are then not offered there.
+  // Optional rich replies, behind post_table, post_chart, upload_snippet and compose_reply
+  // (src/mcp/tools/chat-replies.ts): `postTable`, `postChart`, `uploadSnippet` and `composeReply`,
+  // each offered only where the adapter also declares its capability (nativeTables, nativeCharts,
+  // snippets, composedReplies).
+  for (const method of ["readHistory", "historyFile", "shareFile", "postTable", "postChart", "uploadSnippet", "composeReply"]) {
+    if (connector[method] != null && typeof connector[method] !== "function") throw new TypeError(`ChatConnector ${connector.platform} ${method} must be a function`);
+  }
+  // Optional native Lists, behind chat_list (src/mcp/tools/chat-lists.ts), offered only where the
+  // adapter also declares `lists`: a provider with every one of its methods, or none.
+  if (connector.lists) {
+    for (const method of LIST_METHODS) {
+      if (typeof connector.lists[method] !== "function") throw new TypeError(`ChatConnector ${connector.platform} lists missing ${method}()`);
+    }
   }
   // Optional read-only discovery provider. Capability and live provider are both necessary;
   // disconnected/null connectors deliberately have no provider, even on a capable platform.

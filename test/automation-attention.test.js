@@ -1,5 +1,7 @@
 // The red "Automations" menu badge: the board's own attention count, cached a minute per viewer
-// (gateway/automation-attention.ts), and the browser function that shows it on both dashboards.
+// (gateway/automation-attention.ts), the server-rendered Activity page's browser function
+// (web/automation-attention-badge.ts) and the release module the Activity chrome and the admin
+// console mount (ui/views/automation-attention.ts).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
@@ -44,9 +46,40 @@ test("the badge shows the count, hides at zero, caps at 99+ and follows the boar
   assert.equal(fetched[0].init.credentials, "same-origin");
   assert.deepEqual([badge.hidden, badge.textContent, badge.attrs["aria-label"]], [false, "2", "2 automations need attention"]);
   emit("cg-automation-attention", 0);
-  assert.equal(badge.hidden, true);
+  assert.deepEqual([badge.hidden, badge.textContent], [true, ""], "hidden and empty at zero: no stray 0 in the menu item's text");
   emit("cg-automation-attention", 140);
   assert.deepEqual([badge.hidden, badge.textContent], [false, "99+"]);
   // Serialized into the Activity page: it must survive toString() as plain JavaScript.
   assert.doesNotThrow(() => new Function(`return (${automationAttentionBrowser.toString()})`));
+});
+
+// The release pages (the Activity chrome) and the admin console draw the same badge through the
+// release module, on their own API client. Run here against a minimal window.
+test("the release badge asks its surface's own path, follows the board's event and stops with the page", async (t) => {
+  const { mountAutomationAttention, reportAutomationAttention, paintAttention } = await import("../ui/views/automation-attention.ts");
+  const listeners = new Map();
+  const saved = { document: globalThis.document, add: globalThis.addEventListener, remove: globalThis.removeEventListener, dispatch: globalThis.dispatchEvent };
+  globalThis.document = { visibilityState: "visible", addEventListener() {}, removeEventListener() {} };
+  globalThis.addEventListener = (name, fn) => listeners.set(name, fn);
+  globalThis.removeEventListener = (name) => listeners.delete(name);
+  globalThis.dispatchEvent = (event) => { listeners.get(event.type)?.(event); return true; };
+  t.after(() => { Object.assign(globalThis, { document: saved.document, addEventListener: saved.add, removeEventListener: saved.remove, dispatchEvent: saved.dispatch }); });
+  const badge = { hidden: false, textContent: "x", title: "", attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+  const asked = [];
+  const api = { get: async (path) => { asked.push(path); return { attention: 4 }; } };
+  const mounted = mountAutomationAttention(badge, { api, path: "/api/automation-board/attention" });
+  assert.equal(badge.hidden, true, "hidden until a count arrives");
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(asked, ["/api/automation-board/attention"]);
+  assert.deepEqual([badge.hidden, badge.textContent, badge.attrs["aria-label"], mounted.count], [false, "4", "4 automations need attention", 4]);
+  reportAutomationAttention(1);
+  assert.deepEqual([badge.textContent, badge.attrs["aria-label"]], ["1", "1 automation needs attention"]);
+  reportAutomationAttention(0);
+  assert.deepEqual([badge.hidden, badge.textContent], [true, ""]);
+  assert.equal(paintAttention(badge, 250), 250);
+  assert.equal(badge.textContent, "99+");
+  mounted.stop();
+  assert.equal(listeners.has("cg-automation-attention"), false, "a stopped badge no longer listens");
+  reportAutomationAttention(7);
+  assert.equal(badge.textContent, "99+");
 });

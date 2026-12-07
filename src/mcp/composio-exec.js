@@ -9,7 +9,8 @@
 //                      every request, never taken from the token).
 // Every request re-verifies the capability (signature, expiry, liveness), the Composio mode, the
 // organization's allowed-apps policy, that the chosen connected account belongs to that user id,
-// and routes Slack membership changes through the same one-use approval card as the MCP tools.
+// and routes chat membership changes (the Slack, Microsoft Teams and Google Chat toolkits) through
+// the same one-use approval card as the MCP tools.
 // A personal identity (the author's own, or another person's for an admin) is refused while a
 // DIFFERENT person has live work in the channel: the container is shared, and its grant file must
 // not become anyone else's way into those accounts.
@@ -28,7 +29,7 @@ import { normalizeComposioSdkPolicy } from "../config/composio-sdk-policy.js";
 import { getChannelMeta, isAdmin } from "../config/store.js";
 import { requireComposioSdkEntitlement } from "../ee/composio-entitlement.js";
 import { otherOwnerActive } from "../gateway/egress/liveness.js";
-import { composioApprovalDetails } from "./composio-approval.js";
+import { composioApprovalRequest } from "./composio-approval.js";
 import { logEvent } from "../util/logger.js";
 
 export const COMPOSIO_EXEC_SERVICE = "composio-exec";
@@ -238,19 +239,20 @@ export function createComposioExecHandler({
       const { toolkit } = await toolkitOf(sdk, slug);
       assertAppAllowed(toolkit);
       const connectedAccountId = await pickAccount(sdk, userId, toolkit, request.account === undefined ? "" : String(request.account));
-      // Channel membership (Slack join/invite/create) needs a one-use human approval, as on MCP.
-      let details = null;
+      // A chat toolkit's membership change (join, invite, add, create) needs a one-use human
+      // approval, as on MCP: the same table decides (composio-chat-toolkits.ts).
+      let asked = null;
       try {
-        details = composioApprovalDetails({ name: slug, arguments: args }, kind === "agent" ? "composio-agent" : kind === "user" ? "composio-user" : `composio ${userId}`);
+        asked = composioApprovalRequest({ name: slug, arguments: args }, kind === "agent" ? "composio-agent" : kind === "user" ? "composio-user" : `composio ${userId}`);
       } catch (error) {
         fail(`Not executed: ${error.message}.`);
       }
-      if (details) {
+      if (asked) {
         const decision = await requestApproval({
           approvalType: "agent", channelId: claims.channelId, slug: claims.slug, authorId: claims.authorId, threadKey: claims.threadKey,
-          toolName: "Approve connector access change", toolInput: { details }, approveText: "Approve once", denyText: "Deny",
+          toolName: "Approve connector access change", toolInput: { details: asked.details }, approveText: "Approve once", denyText: "Deny",
         }).catch(() => null);
-        if (decision?.allow !== true) fail("Not executed: channel membership changes need a one-use human approval, which was not granted.");
+        if (decision?.allow !== true) fail(`Not executed: ${asked.subject} changes need a one-use human approval, which was not granted.`);
         claimsNow(); // a click is not reusable authority: revocation or expiry while waiting wins
         await resolveUser(claims, request);
       }

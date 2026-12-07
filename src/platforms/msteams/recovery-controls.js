@@ -3,20 +3,24 @@
 // happened — so the notice hands the decision to the person who asked. The card names only a held
 // durable record; the transport checks the clicker against that record's author and conversation,
 // and the replay passes every ordinary message gate again when it runs.
+//
+// The click is the card action router's `recovery.retry` (gateway/card-actions.ts), registered here:
+// the card exists on Teams only, until the restart-rule work retires it.
 import { logEvent } from "../../util/logger.js";
+import { defineCardAction, routeCardAction } from "../../gateway/card-actions.ts";
+import { renderUiCard } from "./ui-render.ts";
+import { uiActionButton, uiCard, uiNotice } from "../ui-intent.ts";
+import { routeTeamsCardClick } from "./ui-actions.ts";
 
 export const RECOVERY_RETRY_ACTION = "recovery.retry";
 const RETRY_ID = /^[0-9a-f-]{36}$/;
-
-const block = (text, extra = {}) => ({ type: "TextBlock", text, wrap: true, ...extra });
-const card = (body, actions = []) => ({ type: "AdaptiveCard", version: "1.4", body, ...(actions.length ? { actions } : {}) });
+const RUNNING_AGAIN = "🔁 Running the interrupted request again.";
+const CHECK_FIRST = "Check the conversation first. If it should run again, the person who asked can choose Run again within 24 hours.";
 
 export function interruptedCard(text, retryId) {
-  const data = { cgAction: RECOVERY_RETRY_ACTION, r: retryId };
-  return card([block("⚠️ Interrupted", { weight: "Bolder" }), block(text),
-    block("Check the conversation first. If it should run again, the person who asked can choose Run again within 24 hours.", { isSubtle: true })],
-  [{ type: "Action.Execute", title: "Run again", verb: RECOVERY_RETRY_ACTION, data,
-    fallback: { type: "Action.Submit", title: "Run again", data } }]);
+  return renderUiCard(uiCard({ ref: retryId, title: "⚠️ Interrupted", text: `⚠️ Interrupted\n${text}\n${CHECK_FIRST}`,
+    body: [{ kind: "text", md: text }, { kind: "text", md: CHECK_FIRST }],
+    actions: [uiActionButton({ action: RECOVERY_RETRY_ACTION, label: "Run again" })] })).card;
 }
 
 const REASONS = {
@@ -26,21 +30,29 @@ const REASONS = {
   gone: "This request was already run again or is no longer available. Send it again if it is still needed.",
 };
 
-export function createTeamsRecoveryControls({ connector } = {}) {
-  async function onAction(interaction, { respond }) {
-    const id = String(interaction.data.r || "");
-    if (!RETRY_ID.test(id) || typeof connector.retryInterrupted !== "function") return respond(card([block(REASONS.gone)]));
-    const result = connector.retryInterrupted({ id, actorId: interaction.actorId, conversationId: interaction.conversationId });
-    await logEvent("teams_interrupted_retry", { channel: interaction.conversationId, author: interaction.actorId,
+const privately = (text, denied) => ({ final: false, text, reply: { text, privately: true }, ...(denied ? { denied: true } : {}) });
+
+// The transport's own record decides: `retryInterrupted` (msteams/transport.js) checks the clicker
+// against the held request's author and conversation, both from the verified envelope.
+export const recoveryRetryAction = {
+  name: RECOVERY_RETRY_ACTION,
+  refPattern: RETRY_ID,
+  async handle(click) {
+    const connector = click.transport.connector;
+    if (typeof connector?.retryInterrupted !== "function") return privately(REASONS.gone);
+    const result = connector.retryInterrupted({ id: click.ref, actorId: click.actorId, conversationId: click.conversationId });
+    await logEvent("teams_interrupted_retry", { channel: click.conversationId, author: click.actorId,
       outcome: result.ok ? "queued" : result.reason });
-    if (!result.ok) return respond(card([block(REASONS[result.reason] || REASONS.gone)]));
-    const text = "🔁 Running the interrupted request again.";
+    if (!result.ok) return privately(REASONS[result.reason] || REASONS.gone, result.reason === "owner" || result.reason === "conversation");
     // The shared card loses its button for everyone, not only for the clicker.
-    if (interaction.responseMessageId && typeof connector.updateCard === "function") {
-      await connector.updateCard({ conversationId: interaction.nativeConversationId, messageId: interaction.responseMessageId,
-        card: card([block(text)]), text }).catch(() => {});
-    }
-    return respond(card([block(text)]));
-  }
-  return { onAction, isAction: action => action === RECOVERY_RETRY_ACTION };
+    return { final: true, text: RUNNING_AGAIN, replace: uiNotice("Interrupted request", RUNNING_AGAIN) };
+  },
+};
+defineCardAction(recoveryRetryAction);
+
+export function createTeamsRecoveryControls({ connector, route = routeCardAction } = {}) {
+  const cardRoute = { actions: [RECOVERY_RETRY_ACTION], transport: () => ({ connector }), look: { lineWhenSettled: true } };
+  // One click on this card alone, through the router (controls.js routes every card click at once).
+  const onAction = (interaction, { respond }) => routeTeamsCardClick(interaction, { respond, connector, routes: [cardRoute], route });
+  return { onAction, cardRoute };
 }

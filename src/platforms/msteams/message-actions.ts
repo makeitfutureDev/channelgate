@@ -24,7 +24,7 @@ import { activityConversationName } from "./conversation-name.js";
 import { normalizeTeamsInteraction, teamsCardErrorResponse } from "./interactions.js";
 import { adaptiveCardAttachment } from "./cards.js";
 import { platformSupports } from "../registry.js";
-import { getDb } from "../../db/index.js";
+import { recordedReplySession } from "../reply-sessions.js";
 import { getChannelEntry, getChannelMeta, isAdmin, isApproved } from "../../config/store.js";
 import { isAuthorized } from "../../gateway/modes.js";
 import { getThreadSudo } from "../../gateway/thread-engine.js";
@@ -144,8 +144,7 @@ export function selectedSessionKey(envelope: Envelope, selected: Selected): { th
     return { threadKey, sessionKey: threadKey };
   }
   if (envelope.kind === "group") {
-    const known = getDb().prepare("SELECT thread_key FROM conversation_reply_sessions WHERE conversation_id = ? AND message_id = ?")
-      .get(envelope.conversationId, selected.id) as { thread_key?: string } | undefined;
+    const known = recordedReplySession(envelope.conversationId, selected.id) as { thread_key?: string } | undefined;
     return { threadKey: "", sessionKey: known?.thread_key || `group:${selected.id}` };
   }
   return { threadKey: "", sessionKey: envelope.conversationId };

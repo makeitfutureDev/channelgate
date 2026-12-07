@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { activityPage } from "../src/web/activity-page.js";
+import { ensureTestEnv } from "./helpers.js";
+
+ensureTestEnv();
 
 // Runs the exact script the Settings view serves against a minimal DOM.
 class Element {
@@ -99,6 +102,16 @@ test("General offers the pending-decision summaries switch with the configured t
   await flush();
   assert.deepEqual(JSON.parse(requests.at(-1).options.body), { action: "followupDigests", enabled: false });
   assert.equal(status.textContent, "Pending-decision summaries are off.");
+});
+
+test("the voice-clip card names no single chat system and shows where it works", async () => {
+  const reach = "Works on Slack in any thread; on Google Chat and Microsoft Teams in channel and space threads, once an administrator has turned on delivery of messages that do not mention the app.";
+  const { panel } = browser(async () => reply(snapshot({ general: { nudges: false, replyMentions: false, voiceAutoStart: false, followupDigests: false,
+    followupDigestSchedule: { available: true, hours: [], timeZone: "" }, voiceAutoStartReach: reach } })));
+  await flush();
+  assert.ok(find(panel, "p", "When you reply with a voice clip in a thread where the agent answered last, it starts without an @mention or reaction. Never on top-level messages or in direct messages, never when the clip mentions someone, and never when another agent spoke after it."));
+  assert.ok(find(panel, "p", reach));
+  assert.ok(!panel.all().some((n) => /Slack thread/.test(String(n.textContent || n.text || ""))), "no Slack-only promise");
 });
 
 test("a refused save keeps the form and the non-secret fields, empties the write-only value, and shows the reason beside it", async () => {
@@ -246,4 +259,37 @@ test("Email page preserves edit/save/remove actions without exposing saved passw
   find(panel, "button", "Remove").listeners.click(); await flush();
   assert.deepEqual(JSON.parse(requests.at(-1).options.body), { action: "email.remove", name: "work" });
   assert.match(panel.textContent, /No email accounts/);
+});
+
+test("the snapshot carries the settings layer's views of the person's own settings and never a secret value", async () => {
+  const { setUser } = await import("../src/config/store.js");
+  const { saveSettings } = await import("../src/config/settings.js");
+  const { userSettingsSnapshot } = await import("../src/gateway/user-settings.js");
+  const token = "ak_snapshot_secret_token_7342";
+  try {
+    saveSettings({ composioMode: "personal", voiceCallsEnabled: true, geminiApiKey: "AIzaTestKey_0123456789abc", voiceChatgptEnabled: false });
+    await setUser("U_SNAP", { name: "Snap", approved: true, composioToken: token, composioTokenLabel: "Work", voicePreferences: { provider: "chatgpt" } });
+    const data = await userSettingsSnapshot("U_SNAP");
+    const view = (key) => data.settings.find((entry) => entry.key === key);
+    for (const key of ["personal.nudges", "personal.followupDigests", "personal.replyMentions", "personal.voiceAutoStart", "personal.voice.style", "personal.voice.patience", "personal.voice.provider", "personal.voice.taskSpeed", "personal.voice.commands"]) {
+      assert.ok(view(key), key);
+      assert.equal(typeof view(key).editable, "boolean", key);
+    }
+    assert.equal(view("personal.replyMentions").editable, true);
+    assert.deepEqual(view("personal.replyMentions").accepts, [true, false]);
+    // Only providers the gateway set up are offered; the stored one that is not stays, locked.
+    assert.deepEqual(view("personal.voice.provider").options.map((option) => [option.value, Boolean(option.locked)]), [["default", false], ["gemini", false], ["chatgpt", true]]);
+    assert.deepEqual(view("personal.voice.style").options.map((option) => option.value), ["brief", "conversational", "thinking-partner"]);
+    // A key's view says only that one is set: no value and no last four beyond the connection's own.
+    assert.deepEqual(view("personal.composioToken").value, { configured: true });
+    assert.equal(Object.hasOwn(view("personal.composioToken"), "last4"), false);
+    assert.equal(JSON.stringify(data).includes(token), false);
+    assert.equal(JSON.stringify(data.settings).includes(token.slice(-4)), false);
+    assert.equal(data.connections.composio.last4, token.slice(-4), "the connection keeps its masked last four");
+    // The closed sets stay for a page opened before the views existed.
+    assert.deepEqual(data.voice.styles, ["brief", "conversational", "thinking-partner"]);
+    assert.deepEqual(data.voice.providers, { gemini: true, chatgpt: false, defaultProvider: "gemini" });
+  } finally {
+    saveSettings({ voiceCallsEnabled: false, geminiApiKey: "", voiceChatgptEnabled: false });
+  }
 });

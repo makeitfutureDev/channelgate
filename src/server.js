@@ -5,12 +5,13 @@ import { runApprovedThreadForks } from "./platforms/thread-fork-dispatch.js";
 // server, and (if Slack tokens are present) start the Socket Mode gateway. Built up across
 // slices — Slice 1 wires the root + web server; Slack is wired in Slice 4.
 
-// Require the supported Node 24 baseline. The authoritative gate in src/start.js runs before
-// the import graph; this second gate also rejects direct server.js invocations on older Node
-// versions whose builtins happen to load successfully.
-const major = Number(process.versions.node.split(".")[0]);
-if (!Number.isInteger(major) || major < 24) {
-  console.error(`ChannelGate requires Node >= 24.0.0; running on ${process.versions.node}. Upgrade Node and restart.`);
+// Require the supported Node floor (src/config/node-floor.ts). The authoritative gate in
+// src/start.js runs before the import graph; this second gate also rejects direct server.js
+// invocations on older Node versions whose builtins happen to load successfully.
+import { startRefusal } from "./config/node-floor.ts";
+const nodeRefusal = startRefusal(process.versions.node);
+if (nodeRefusal) {
+  console.error(nodeRefusal);
   process.exit(1);
 }
 
@@ -37,9 +38,10 @@ import { handleCodeChannelIpc } from "./slack/code-channel-kickoff.js";
 import { requestSkillSwap } from "./gateway/skill-runtime.js";
 import { CREDENTIAL_NOTICE_IPC, postCredentialNotice } from "./gateway/credential-tools.ts";
 import { BackgroundJobs, setActiveBackgroundJobs } from "./gateway/background.js";
-import { requestApproval, setDurableApprovalExecutor } from "./slack/approvals.js";
+import { replaceApprovalCard, requestApproval, setDurableApprovalExecutor } from "./gateway/approvals.ts";
 import { executeInstructionApproval, INSTRUCTION_ACTION } from "./gateway/instruction-approvals.js";
 import { executeChannelAccessApproval, CHANNEL_ACCESS_ACTION, setChannelAccessApprovalRequester } from "./gateway/channel-access-approvals.js";
+import { executeUserApproval, USER_APPROVAL_ACTION, setUserApprovalCardReplacer, setUserApprovalRequester } from "./gateway/user-approval-requests.ts";
 import { executeSecretHostApproval, SECRET_HOST_ACTION, setSecretHostApprovalRequester } from "./gateway/secret-host-approvals.js";
 import { createSecretHostContinuation } from "./gateway/secret-host-continuation.js";
 import { CONTROL_PLANE_ACTION, executeControlPlaneApproval, setControlPlaneInvoker } from "./gateway/control-plane-approvals.js";
@@ -51,7 +53,8 @@ import { pruneTerminalApprovalRequests, recoverInterruptedApprovalExecutions } f
 import { pruneApprovalLinkTokens } from "./gateway/approval-link-tokens.js";
 import { startTurnAnswerRecovery } from "./gateway/turn-answer-recovery.ts";
 import { reconcileTurnReceipts } from "./gateway/thread-turn-owner.ts";
-import { takeStaleRuns, createRunRecovery } from "./gateway/active-runs.js";
+import { takeStaleRuns } from "./gateway/active-runs.js";
+import { createRunRecovery } from "./slack/run-recovery.ts";
 import { createDelegatedRecovery, takeStaleDelegatedRuns } from "./gateway/delegated-recovery.ts";
 import { recoverApiRuns } from "./gateway/api-runs.js";
 import { startThreadMarkerSync } from "./slack/thread-done-marker.js";
@@ -65,6 +68,8 @@ import { configDir } from "./config/paths.js";
 import { hardenRuntimeFiles, ensureAdminPasswordOnFirstBoot, isOperatorConfigured, assertRuntimeHardening } from "./config/harden.js";
 import { ensureAgentSshIdentity } from "./config/agent-ssh.js";
 import { acquireSingletonLock } from "./util/singleton.js";
+import { getDb } from "./db/index.js";
+import { retiredToolCardsAfterUpgrade } from "./db/retired-tool-cards-migration.ts";
 import { requestShutdown, restartExitCode } from "./gateway/shutdown.js";
 import { RestartCoordinator } from "./gateway/restart.js";
 import { randomUUID, randomBytes } from "node:crypto";
@@ -78,6 +83,7 @@ import { startLicenseVerification } from "./ee/license.js";
 import { startUsageReporting } from "./ee/limits.js";
 import { startSystemHealth } from "./gateway/system-health.js";
 import { WHISPER_REPAIR_HINT, whisperStatus } from "./gateway/whisper-status.ts";
+import { createBootTimer } from "./gateway/boot-timing.ts";
 
 // One warn line per channel whose stored custom work folder the boundary refuses.
 async function auditStoredWorkDirs() {
@@ -85,7 +91,7 @@ async function auditStoredWorkDirs() {
     const stored = String(channel.meta?.workDir || "").trim();
     if (!stored) continue;
     const reason = forbiddenWorkDirReason(stored, { slug: channel.slug });
-    if (reason) console.warn(`[workdir] ${channel.slug}: stored work folder ${stored} is ${reason} — runs are refused until an admin changes it (set_channel_workdir / Settings → Working folder, or clear_channel_workdir)`);
+    if (reason) console.warn(`[workdir] ${channel.slug}: stored work folder ${stored} is ${reason} — runs are refused until an admin changes it (change_setting workspace.workDir / Settings → Working folder, or /workdir none)`);
   }
 }
 
@@ -215,12 +221,16 @@ async function stopRuntimeServices(reason) {
 }
 
 async function main() {
+  // One "[boot] ready in …" line once the chat systems are connected (src/gateway/boot-timing.ts).
+  const boot = createBootTimer();
+  boot.mark("modules");
   // The ChannelGate rename migration runs FIRST — before ensureRoot() opens the database and long
   // before Slack connects — because it may move the runtime root that every path below resolves
   // against. It never throws: a refusal or a failure pins the process back onto the pre-rename
   // roots and the daemon serves from there (see scripts/migrate-channelgate.mjs).
   const { migrateChannelGateAtBoot } = await import("../scripts/migrate-channelgate.mjs");
   await migrateChannelGateAtBoot();
+  boot.mark("migrate");
 
   const root = await ensureRoot();
   const lock = acquireSingletonLock(root);
@@ -258,11 +268,17 @@ async function main() {
   slack.onConnected(() => membershipRecovery.reconcile());
   // Before catalog boot can touch a workspace: persist the unknown state for MCP children too.
   await membershipRecovery.invalidate();
+  boot.mark("database");
   // Skills platform (src/gateway/skills): fill the local catalog from the bundled starter library
   // and the host's skill folders, and seed the built-in channel templates. Never fatal — a turn
   // runs without a catalog exactly as it did before, on host-folder copies.
   const { bootSkillsPlatform, startSkillsSync } = await import("./gateway/skills/index.js");
   await bootSkillsPlatform({ log: (m) => console.log(m) }).catch((e) => console.error("[skills] catalog boot failed (continuing):", e?.message || e));
+  boot.mark("skills");
+  // One warning per admin-saved page of the chat operating manual that hides newer shipped text
+  // (src/gateway/guide-overrides.ts). Never awaited and never thrown: its git calls are time-boxed
+  // and it must not hold up or fail the boot.
+  void import("./gateway/guide.js").then(({ logGatewayGuideOverrideStatus }) => logGatewayGuideOverrideStatus()).catch(() => {});
   // Every boot: 0700 the runtime root and 0600 the credential files (settings.json, users.json,
   // gateway.db + its WAL). They predate this hardening on existing installs, so chmod rather than
   // relying on create-time modes.
@@ -317,8 +333,17 @@ async function main() {
   } catch (e) {
     console.warn(`[gateway] channel Codex accounts were not moved to licenses (they keep working as before): ${e?.message || e}`);
   }
+  // Once per install: people who are no ChannelGate user leave the conversations' named-member
+  // and manager lists (the retired guest grant). Never fatal; see the module.
+  try {
+    const { cleanGuestLists } = await import("./gateway/guest-list-cleanup.ts");
+    await cleanGuestLists();
+  } catch (e) {
+    console.warn(`[gateway] guest-list cleanup did not run: ${e?.message || e}`);
+  }
   console.log(`[gateway] runtime root: ${root}`);
   console.log(`[gateway] singleton lock: ${lock.file}`);
+  boot.mark("setup");
 
   const engineHealth = await getEngineHealth();
   for (const [id, check] of Object.entries(engineHealth)) {
@@ -345,11 +370,13 @@ async function main() {
   // Prime the shared picker/admin catalog from each harness before chat connects. Discovery is
   // best-effort and self-contained: an unavailable/old CLI leaves the bundled fallback intact.
   await refreshEngineModels();
+  boot.mark("engines");
   // Container backend — the only runtime: probe the CLI, reconcile containers left by the previous
   // daemon, start the idle reaper. A host with no usable container CLI cannot run a single turn,
   // so the boot stops here with the remedy instead of coming up as a daemon that answers every
   // message with an error.
   await bootContainerRuntimeOrDie();
+  boot.mark("containers");
 
   const PORT = Number(process.env.PORT ?? 4747);
   // Bind loopback by default — the admin surface can flip users to admin and point channel
@@ -395,6 +422,7 @@ async function main() {
   // SSH access to channel containers (src/gateway/ssh-broker.js): binds its attach socket only when
   // the root installer has set the host up, and re-checks by itself otherwise — never fails the boot.
   await startSshBroker({ log: console });
+  boot.mark("control");
 
   // Daemon-owned background jobs: the run_in_background MCP tool hands long shell work here; on
   // completion we re-inject a turn into the originating thread so the agent continues on its own.
@@ -414,6 +442,8 @@ async function main() {
     ? executeInstructionApproval(record)
     : record.action?.kind === CHANNEL_ACCESS_ACTION
     ? executeChannelAccessApproval(record)
+    : record.action?.kind === USER_APPROVAL_ACTION
+    ? executeUserApproval(record)
     : record.action?.kind === SECRET_HOST_ACTION
       ? executeSecretHostApproval(record, { enqueueContinuation: (saved) => secretHostContinuation.enqueue(saved) })
       : record.action?.kind === CONTROL_PLANE_ACTION
@@ -433,6 +463,14 @@ async function main() {
   // A hidden secret presented to a server nobody approved yet asks an admin in the live thread.
   setSecretHostApprovalRequester((request) => requestApproval(slack, request));
   setChannelAccessApprovalRequester((request) => requestApproval(slack, request));
+  setUserApprovalRequester((request) => requestApproval(slack, request));
+  setUserApprovalCardReplacer((record) => replaceApprovalCard(record, { client: slack?.getClient?.() || null }));
+  // Cards and forever grants the previous daemon saved under a retired tool name after the update's
+  // provisioning step had already migrated the database (first boot after the update only).
+  const retiredCards = retiredToolCardsAfterUpgrade(getDb());
+  if (retiredCards && (retiredCards.translated || retiredCards.closed || retiredCards.grantsRemoved)) {
+    console.log(`[gateway] retired tool names: ${retiredCards.translated} card(s) carried over, ${retiredCards.closed} closed, ${retiredCards.grantsRemoved} forever grant(s) removed`);
+  }
   const recoveredApprovals = recoverInterruptedApprovalExecutions();
   if (recoveredApprovals.consumed || recoveredApprovals.failed) {
     console.log(`[gateway] recovered durable approvals: ${recoveredApprovals.consumed} already started, ${recoveredApprovals.failed} failed closed`);
@@ -484,6 +522,7 @@ async function main() {
   });
   const shown = HOST === "0.0.0.0" || HOST === "::" ? "localhost" : HOST;
   console.log(`[gateway] admin + health on http://${shown}:${PORT} (bound to ${HOST})`);
+  boot.mark("http");
   // Not a bind-shape warning any more: the lockdown refuses the privileged API on every bind
   // without a password, so this says the admin surface is simply unusable until one exists.
   if (!getAdminPassword())
@@ -544,6 +583,8 @@ async function main() {
   // The other surfaces, on the same terms: connect what is configured, and never let a bad
   // credential stop the daemon from coming up.
   await connectConfiguredPlatforms(transports).catch((e) => console.error("[gateway] platform connect failed:", e?.message || e));
+  boot.mark("chat");
+  console.log(boot.line());
 
   stopTurnAnswerRecovery = startTurnAnswerRecovery(slack);
 

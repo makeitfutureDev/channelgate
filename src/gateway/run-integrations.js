@@ -8,7 +8,7 @@ import { getComposioMode } from "../config/settings.js";
 import { resolveSdkSession } from "../ee/composio-sdk.js";
 import { requireComposioSdkEntitlement } from "../ee/composio-entitlement.js";
 import { composioIdentity } from "../ee/composio-sessions.js";
-import { canManage, admittedByOpenAccess } from "./modes.js";
+import { canManage } from "./modes.js";
 import { resolveMakeToolboxRuntime } from "./make-toolbox.js";
 import { resolveCustomMcpsForRun } from "./custom-mcps.js";
 import { emailAccountSecrets } from "./email-accounts.js";
@@ -58,9 +58,6 @@ export async function resolveComposioRuntime({
   channelToken = "",
   isDM = false,
   principalTrusted = true,
-  // False for an author admitted ONLY because the channel is open to everyone: such a stranger may
-  // talk to the agent but gets no personal Composio identity (no account of their own to connect).
-  personalScope = true,
   // A thread that replaced or disconnected the conversation's Composio account (thread-settings.js).
   // SDK mode has no per-thread account, so the shared identity is withheld for that thread rather
   // than silently acting as the conversation's.
@@ -70,7 +67,7 @@ export async function resolveComposioRuntime({
   if (clean || mode !== "sdk") {
     const legacy = resolveComposioConnections({
       clean,
-      userToken: principalTrusted && personalScope ? userToken : "",
+      userToken: principalTrusted ? userToken : "",
       channelToken,
       isDM,
     });
@@ -88,7 +85,7 @@ export async function resolveComposioRuntime({
     isApprovedUser: authorIsApproved,
   });
   const [userResult, sharedResult] = await Promise.allSettled([
-    principalTrusted && personalScope ? resolveSdk({
+    principalTrusted ? resolveSdk({
       workspaceId,
       kind: "user",
       id: userSubjectId,
@@ -113,8 +110,6 @@ export async function resolveComposioRuntime({
     mode: "sdk",
     user: !principalTrusted
       ? { token: "", source: "none-untrusted-principal", endpoint: null }
-      : !personalScope
-      ? { token: "", source: "none-open-access", endpoint: null }
       : userResult.status === "fulfilled"
       ? { token: "", source: "sdk-user", endpoint: userResult.value }
       : { token: "", source: "sdk-unavailable", endpoint: null },
@@ -163,9 +158,8 @@ export async function resolveRunIntegrations({ meta = {}, channelId = "", author
   const userIdentity = await resolveRunUserIdentity({
     authorId,
     untrustedPrincipal,
-    // Approval is read whenever it decides something: SDK sessions, and an open channel (where
-    // only an approved author or named guest keeps a personal identity).
-    needsApproval: (composioMode === "sdk" && !clean) || meta.access === "everyone",
+    // Approval is read only where it decides something: SDK sessions.
+    needsApproval: composioMode === "sdk" && !clean,
     loadComposioToken: getComposioToken,
     loadIsAdmin: isAdmin,
     loadIsApproved: isApproved,
@@ -182,9 +176,6 @@ export async function resolveRunIntegrations({ meta = {}, channelId = "", author
     authorIsAdmin: userIdentity.isAdmin,
     authorIsApproved: userIdentity.isApproved,
     principalTrusted: !untrustedPrincipal,
-    personalScope: !admittedByOpenAccess(meta, authorId, Boolean(meta.isDM || meta.type === "im"), {
-      isAdminUser: userIdentity.isAdmin, isApprovedUser: userIdentity.isApproved,
-    }),
     channelToken: meta.composioToken,
     userToken: userIdentity.composioToken,
     isDM: Boolean(meta.isDM || meta.type === "im"),

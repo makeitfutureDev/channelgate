@@ -112,7 +112,7 @@ test("organization skill removal audits actual changes with trusted admin identi
       const receipts = () => readEvents({ limit: 1000 }).filter((e) => e.event === "skill_revoked" && e.author === author);
       approvalRequests.length = 0;
       await withGateway({ author, engine }, async (client) => {
-        const remove = () => client.callTool({ name: "remove_org_skills", arguments: { slugs: [name, name, "absent-org-audit"] } });
+        const remove = () => client.callTool({ name: "skill_grants", arguments: { action: "remove", scope: "organization", slugs: [name, name, "absent-org-audit"] } });
         await setUser(author, { isAdmin: false });
         assert.match(resultText(await remove()), /Only admins/);
         assert.ok(getOrgAccessGrants().skills.includes(name));
@@ -157,30 +157,30 @@ test("personal skill grant mutations leave one trusted audit receipt, excluding 
     const receipts = () => readEvents({ limit: 1000 }).filter((e) => e.event === "user_skills_updated" && e.user === author);
     approvalRequests.length = 0;
     await withGateway({ author, engine }, async (client) => {
-      const call = (name, slugs) => client.callTool({ name, arguments: { slugs } });
-      await call("add_my_skills", [...names, names[0]]);
+      const call = (verb, slugs) => client.callTool({ name: "skill_grants", arguments: { action: verb, scope: "personal", slugs } });
+      await call("add", [...names, names[0]]);
       assert.deepEqual((await getUser(author)).skills, names);
       let events = receipts();
       assert.equal(events.length, 1, "persisted personal grant must have a durable audit receipt");
       assert.deepEqual(events[0].added, names);
       assert.deepEqual(events[0].removed, []);
-      await call("add_my_skills", [names[0]]);
-      await call("add_my_skills", [foreign]);
+      await call("add", [names[0]]);
+      await call("add", [foreign]);
       assert.equal(receipts().length, 1, "duplicate and foreign-scope requests do not claim a mutation");
       assert.deepEqual((await getUser(author)).skills, names);
-      await call("remove_my_skills", [names[0], "unknown-audit-skill"]);
+      await call("remove", [names[0], "unknown-audit-skill"]);
       assert.deepEqual((await getUser(author)).skills, [names[1]]);
       events = receipts();
       assert.equal(events.length, 2);
       assert.deepEqual(events[0].added, []);
       assert.deepEqual(events[0].removed, [names[0]]);
-      await call("remove_my_skills", [names[0]]);
+      await call("remove", [names[0]]);
       assert.equal(receipts().length, 2, "removing an absent grant is not audited as a change");
       await setUser(author, { approved: false });
-      assert.match(resultText(await call("add_my_skills", [names[0]])), /Only approved members/);
+      assert.match(resultText(await call("add", [names[0]])), /Only approved members/);
       assert.equal(receipts().length, 2);
       await setUser(author, { approved: true });
-      await call("remove_my_skills", [names[1]]);
+      await call("remove", [names[1]]);
       assert.deepEqual((await getUser(author)).skills, []);
       events = receipts();
       assert.equal(events.length, 3);
@@ -203,11 +203,11 @@ test("both engines keep ordinary schedules automatic and persist sudo work only 
     approvalRequests.length = 0;
     approvalResponse = { allow: false, pending: true, approvalId: `sudo-schedule-${engine}` };
     await withGateway({ engine }, async (client) => {
-      const plain = await client.callTool({ name: "create_schedule", arguments: { in_minutes: 60, prompt: "Ordinary scheduled check" } });
+      const plain = await client.callTool({ name: "schedules", arguments: { action: "create", in_minutes: 60, prompt: "Ordinary scheduled check" } });
       assert.match(resultText(plain), /scheduled/);
       assert.equal(approvalRequests.length, 0, "ordinary schedules remain automatic");
       const count = listForChannel(CHANNEL).length;
-      const sudo = await client.callTool({ name: "create_schedule", arguments: { in_minutes: 60, prompt: "Explicit host check", sudo: true } });
+      const sudo = await client.callTool({ name: "schedules", arguments: { action: "create", in_minutes: 60, prompt: "Explicit host check", sudo: true } });
       assert.match(resultText(sudo), awaitingCard);
       assert.equal(listForChannel(CHANNEL).length, count, "pending approval cannot create host work");
     });
@@ -224,12 +224,12 @@ test("both engines keep ordinary schedules automatic and persist sudo work only 
     assert.equal(schedule.createdBy, "U_CTRL_ADMIN");
     approvalRequests.length = 0;
     await withGateway({ engine, author: "U_CTRL_MEMBER" }, async (client) => {
-      const denied = await client.callTool({ name: "update_schedule", arguments: { id: schedule.id, execution_visibility: "silent", expected_prompt: schedule.prompt } });
+      const denied = await client.callTool({ name: "schedules", arguments: { action: "update", id: schedule.id, execution_visibility: "silent", expected_prompt: schedule.prompt } });
       assert.match(resultText(denied), /Only admins/);
     });
     assert.equal(approvalRequests.length, 0, "non-admin sudo edits never post approval cards");
     await withGateway({ engine }, async (client) => {
-      const pending = await client.callTool({ name: "update_schedule", arguments: { id: schedule.id, execution_visibility: "silent", expected_prompt: schedule.prompt } });
+      const pending = await client.callTool({ name: "schedules", arguments: { action: "update", id: schedule.id, execution_visibility: "silent", expected_prompt: schedule.prompt } });
       assert.match(resultText(pending), awaitingCard);
     });
     assert.equal(approvalRequests.length, 1);
@@ -238,13 +238,13 @@ test("both engines keep ordinary schedules automatic and persist sudo work only 
     assert.equal(listForChannel(CHANNEL).at(-1).executionVisibility, "silent");
     approvalRequests.length = 0;
     await withGateway({ engine }, async (client) => {
-      const reduced = await client.callTool({ name: "update_schedule", arguments: { id: schedule.id, sudo: false } });
+      const reduced = await client.callTool({ name: "schedules", arguments: { action: "update", id: schedule.id, sudo: false } });
       assert.match(resultText(reduced), /^Updated/);
     });
     assert.equal(approvalRequests.length, 0, "returning to the container needs no approval");
     assert.equal(listForChannel(CHANNEL).at(-1).sudo, false);
     await withGateway({ engine }, async (client) => {
-      const pending = await client.callTool({ name: "update_schedule", arguments: { id: schedule.id, sudo: true, expected_prompt: schedule.prompt } });
+      const pending = await client.callTool({ name: "schedules", arguments: { action: "update", id: schedule.id, sudo: true, expected_prompt: schedule.prompt } });
       assert.match(resultText(pending), awaitingCard);
     });
     const { updateSchedule } = await import("../src/config/schedules.js");
@@ -324,6 +324,45 @@ test("instruction replacement is an admin's call and applies at once, quoted in 
   assert.equal(approvalRequests.length, 0);
 });
 
+test("leaving Admin mode for Read-only goes through an admin's card under the new key, the older tool name posts none, and the applied card lands Read-only", async () => {
+  const original = await getChannelMeta(SLUG);
+  try {
+    await saveChannelMeta(SLUG, { ...original, adminMode: true, allowBash: true, autoMode: false });
+    approvalRequests.length = 0;
+    approvalResponse = { allow: false, pending: true, approvalId: "bash-off-1" };
+    await withGateway({}, async (client) => {
+      const result = await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "read" } });
+      assert.match(resultText(result), awaitingCard);
+      assert.match(resultText(result), /Nothing has changed yet/);
+      // The older name (shell access off) is refused with the call to use now, and posts no card.
+      const older = await client.callTool({ name: "set_channel_bash", arguments: { enabled: false } });
+      assert.equal(older.isError, true);
+      assert.match(resultText(older), /Call `change_setting` with key `posture\.mode`, value `read`\./);
+    });
+    assert.equal((await getChannelMeta(SLUG)).adminMode, true, "nothing changes before the click");
+    assert.equal(approvalRequests.length, 1, "the card is posted, not a refusal that names a card that never comes");
+    const body = approvalRequests[0].body;
+    assert.equal(body.requiredTier, "admin");
+    assert.match(body.toolInput.details, /LEAVES Admin mode/);
+    assert.deepEqual([body.durableAction.tool, body.durableAction.args, body.durableAction.tier], ["change_setting", { key: "posture.mode", value: "read" }, "admin"]);
+    const applied = await applySaved(body, "U_CTRL_ADMIN");
+    assert.equal(applied.ok, true, JSON.stringify(applied));
+    const stored = await getChannelMeta(SLUG);
+    assert.deepEqual([stored.adminMode, stored.allowBash, Boolean(stored.autoMode)], [false, false, false], "Read-only");
+    // Outside Admin mode the same call is automatic: no card.
+    approvalRequests.length = 0;
+    await withGateway({}, async (client) => {
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "worker" } })), /Bash \+ file edits ON/);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "read" } })), /Bash preset OFF/);
+      // A request that changes nothing posts no card either, and says so.
+      assert.equal(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "read" } })), "Nothing changed: this conversation already has that.");
+    });
+    assert.equal(approvalRequests.length, 0);
+  } finally {
+    await saveChannelMeta(SLUG, original);
+  }
+});
+
 test.before(async () => {
   await setUser("U_CTRL_ADMIN", { name: "Ctrl Admin", approved: true, isAdmin: true });
   await setUser("U_CTRL_MEMBER", { name: "Ctrl Member", approved: true, isAdmin: false });
@@ -335,8 +374,8 @@ test("a surviving card is durable: the exact call is saved, never applied inline
   approvalRequests.length = 0;
   approvalResponse = { allow: false, reason: "Denied by <@U_CTRL_ADMIN>" };
   await withGateway({}, async (client) => {
-    const result = await client.callTool({ name: "set_channel_admin_mode", arguments: { enabled: true } });
-    assert.match(resultText(result), /Couldn't save the approval for `set_channel_admin_mode`/);
+    const result = await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } });
+    assert.match(resultText(result), /Couldn't save the approval for `change_setting` for `posture.mode`/);
     assert.match(resultText(result), /Denied by <@U_CTRL_ADMIN>/);
     assert.doesNotMatch(resultText(result), approvalReceipt);
   });
@@ -345,17 +384,17 @@ test("a surviving card is durable: the exact call is saved, never applied inline
   const req = approvalRequests[0];
   assert.equal(req.secret, "ctrl-test-secret");
   assert.equal(req.body.approvalType, "agent"); // never auto-approved — auto mode can't bypass
-  assert.equal(req.body.toolName, "set_channel_admin_mode");
+  assert.equal(req.body.toolName, "change_setting");
   assert.match(req.body.toolInput.details, /ADMIN MODE/);
   assert.equal(req.body.requiredTier, "admin");
   assert.deepEqual({ kind: req.body.durableAction.kind, tool: req.body.durableAction.tool, args: req.body.durableAction.args, tier: req.body.durableAction.tier, authorId: req.body.durableAction.authorId },
-    { kind: CONTROL_PLANE_ACTION, tool: "set_channel_admin_mode", args: { enabled: true }, tier: "admin", authorId: "U_CTRL_ADMIN" });
+    { kind: CONTROL_PLANE_ACTION, tool: "change_setting", args: { key: "posture.mode", value: "admin" }, tier: "admin", authorId: "U_CTRL_ADMIN" });
 
   // A pending answer parks the call with no deadline and no change.
   approvalRequests.length = 0;
   approvalResponse = { allow: false, pending: true, approvalId: "admin-mode-1" };
   await withGateway({}, async (client) => {
-    const result = await client.callTool({ name: "set_channel_admin_mode", arguments: { enabled: true } });
+    const result = await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } });
     assert.match(resultText(result), awaitingCard);
     assert.match(resultText(result), /when a gateway admin clicks Approve/);
     assert.match(resultText(result), /Nothing has changed yet/);
@@ -364,34 +403,37 @@ test("a surviving card is durable: the exact call is saved, never applied inline
   assert.equal(approvalRequests.length, 1);
 });
 
-test("channel settings are automatic for whoever holds their authority — admins, and managers where the channel lets members manage", async () => {
+test("channel settings are automatic for whoever holds their authority — admins; a channel's mode and options are never a manager's", async () => {
   approvalRequests.length = 0;
   approvalResponse = { allow: false, reason: "no card may be posted" };
   const original = await getChannelMeta(SLUG);
   try {
     await withGateway({}, async (client) => {
-      const result = await client.callTool({ name: "set_channel_bash", arguments: { enabled: true } });
+      const result = await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "worker" } });
       assert.match(resultText(result), /Bash \+ file edits ON/i);
       assert.doesNotMatch(resultText(result), approvalReceipt);
-      assert.match(resultText(await client.callTool({ name: "set_channel_network", arguments: { enabled: true } })), /✅/);
-      assert.match(resultText(await client.callTool({ name: "set_channel_bash", arguments: { enabled: false } })), /✅/);
-      assert.match(resultText(await client.callTool({ name: "set_channel_network", arguments: { enabled: false } })), /✅/);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.network", value: "on" } })), /✅/);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "read" } })), /✅/);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.network", value: "off" } })), /✅/);
     });
     assert.equal(approvalRequests.length, 0, "an admin's channel settings post no card");
     // This fixture row predates the members default (no manageAccess stored → admins only).
     await withGateway({ author: "U_CTRL_MEMBER" }, async (client) => {
-      assert.match(resultText(await client.callTool({ name: "set_channel_bash", arguments: { enabled: true } })), /Only this channel's managers/);
-      assert.match(resultText(await client.callTool({ name: "set_channel_network", arguments: { enabled: true } })), /Only admins/);
+      // The gate refuses them; the words are the settings layer's own (src/gateway/settings/authority.ts).
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "worker" } })), /Only organization admins change a shared conversation's mode, Auto and Lean\./);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.network", value: "on" } })), /Only organization admins can change that\./);
     });
     assert.equal((await getChannelMeta(SLUG))?.allowBash, false);
     await saveChannelMeta(SLUG, { ...(await getChannelMeta(SLUG)), manageAccess: "members" });
+    // A channel manager no longer changes the mode or Auto (src/gateway/settings/posture.ts), and
+    // the two tools are an organization admin's: the gate refuses them before anything else.
     await withGateway({ author: "U_CTRL_MEMBER" }, async (client) => {
-      assert.match(resultText(await client.callTool({ name: "set_channel_bash", arguments: { enabled: true } })), /Bash \+ file edits ON/i);
-      assert.match(resultText(await client.callTool({ name: "set_channel_auto_mode", arguments: { enabled: true } })), /✅/);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "worker" } })), /Only organization admins change a shared conversation's mode, Auto and Lean\./);
+      assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "posture.auto", value: "on" } })), /Only organization admins change a shared conversation's mode, Auto and Lean\./);
     });
-    assert.equal((await getChannelMeta(SLUG))?.allowBash, true);
-    assert.equal((await getChannelMeta(SLUG))?.autoMode, true);
-    assert.equal(approvalRequests.length, 0, "a manager's channel settings post no card either");
+    assert.equal((await getChannelMeta(SLUG))?.allowBash, false);
+    assert.equal(Boolean((await getChannelMeta(SLUG))?.autoMode), false);
+    assert.equal(approvalRequests.length, 0, "a refused manager's request posts no card either");
   } finally {
     await saveChannelMeta(SLUG, original);
   }
@@ -401,7 +443,7 @@ test("a saved control-plane approval is applied on the click, as the requester, 
   approvalRequests.length = 0;
   approvalResponse = { allow: false, pending: true, approvalId: "admin-mode-2" };
   await withGateway({}, async (client) => {
-    await client.callTool({ name: "set_channel_admin_mode", arguments: { enabled: true } });
+    await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } });
   });
   const [req] = approvalRequests;
   // A member's click does not count for an admin-tier card; neither does a lapsed admin.
@@ -425,12 +467,12 @@ test("a saved control-plane approval is applied on the click, as the requester, 
   assert.match(applied.message, /Admin mode ON/);
   assert.equal((await getChannelMeta(SLUG))?.adminMode, true);
   // The admin UI's session is an admin; a tampered row is refused.
-  assert.equal((await applySaved({ ...req.body, durableAction: { ...req.body.durableAction, args: { enabled: false } } }, "admin UI")).ok, true);
+  assert.equal((await applySaved({ ...req.body, durableAction: { ...req.body.durableAction, args: { key: "posture.mode", value: "read" } } }, "admin UI")).ok, true);
   assert.equal((await getChannelMeta(SLUG))?.adminMode, false);
   const tampered = await executeControlPlaneApproval({ id: "x", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: "U_CTRL_MEMBER", decidedBy: "U_CTRL_ADMIN", action: { ...req.body.durableAction } });
   assert.equal(tampered.ok, false);
   assert.match(tampered.error, /Invalid saved control-plane approval/);
-  const notControlPlane = await executeControlPlaneApproval({ id: "y", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: "U_CTRL_ADMIN", decidedBy: "U_CTRL_ADMIN", action: { ...req.body.durableAction, tool: "list_schedules" } });
+  const notControlPlane = await executeControlPlaneApproval({ id: "y", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: "U_CTRL_ADMIN", decidedBy: "U_CTRL_ADMIN", action: { ...req.body.durableAction, tool: "list_folders" } });
   assert.equal(notControlPlane.ok, false);
   assert.match(notControlPlane.error, /not a control-plane tool/);
 });
@@ -454,11 +496,13 @@ test("a member's own connector token is self-service: no card, and the value nev
   approvalRequests.length = 0;
   approvalResponse = { allow: false, reason: "no card may be posted" };
   await withGateway({ author: "U_CTRL_MEMBER" }, async (client) => {
-    const result = await client.callTool({ name: "set_my_composio_token", arguments: { token: "sk-super-secret-value" } });
-    assert.match(resultText(result), /✅/);
+    const result = await client.callTool({ name: "change_setting", arguments: { key: "personal.composioToken", value: "sk-super-secret-value" } });
+    // A shared channel: the settings layer refuses a key where others read it, in its own words,
+    // without a card (src/gateway/settings/personal.ts); the person's direct message stores it.
+    assert.match(resultText(result), /only where nobody else sees it[\s\S]*DELETE the message that contained the token/);
     assert.doesNotMatch(resultText(result), /sk-super-secret-value/);
     assert.doesNotMatch(resultText(result), approvalReceipt);
-    assert.match(resultText(await client.callTool({ name: "clear_my_composio_token", arguments: {} })), /✅|Removed|removed/);
+    assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "personal.composioToken", value: "" } })), /Removed your Composio token/);
   });
   assert.equal(approvalRequests.length, 0);
 });
@@ -466,7 +510,7 @@ test("a member's own connector token is self-service: no card, and the value nev
 test("an unreachable approval endpoint fails closed", async () => {
   approvalRequests.length = 0;
   await withGateway({ port: 1 }, async (client) => {
-    const result = await client.callTool({ name: "set_channel_admin_mode", arguments: { enabled: true } });
+    const result = await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } });
     // An unreachable daemon now refuses one step EARLIER: the stdio server cannot confirm the
     // run's liveness (security audit batch 5), so the call never reaches the approval card.
     assert.match(resultText(result), /could not confirm that this run is still live/i);
@@ -486,7 +530,7 @@ test("an unreachable approval endpoint fails closed", async () => {
   await new Promise((resolve) => broken.listen(0, "127.0.0.1", resolve));
   try {
     await withGateway({ port: broken.address().port }, async (client) => {
-      const result = await client.callTool({ name: "set_channel_admin_mode", arguments: { enabled: true } });
+      const result = await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } });
       assert.match(resultText(result), /Couldn't save the approval/i);
       assert.doesNotMatch(resultText(result), approvalReceipt);
     });
@@ -597,9 +641,9 @@ test("read-only tools and memory writes in default or custom workdirs never hit 
   try {
     await saveChannelMeta(SLUG, { ...original, workDir: "" });
     await withGateway({}, async (client) => {
-      await client.callTool({ name: "list_schedules", arguments: {} });
-      await client.callTool({ name: "list_channel_mcps", arguments: {} });
-      await client.callTool({ name: "get_channel_workdir", arguments: {} });
+      await client.callTool({ name: "schedules", arguments: { action: "list" } });
+      await client.callTool({ name: "channel_connections", arguments: { action: "list" } });
+      await client.callTool({ name: "list_settings", arguments: {} });
       const result = await client.callTool({ name: "update_channel_memory", arguments: { action: "add", text: "- default-workdir fact" } });
       assert.match(resultText(result), /Memory updated/i);
       assert.doesNotMatch(resultText(result), approvalReceipt);
@@ -623,8 +667,8 @@ test("read-only tools and memory writes in default or custom workdirs never hit 
 test("an unauthorized caller gets the handler refusal, not an approval card", async () => {
   approvalRequests.length = 0;
   await withGateway({ author: "U_CTRL_MEMBER" }, async (client) => {
-    const result = await client.callTool({ name: "set_channel_admin_mode", arguments: { enabled: true } });
-    assert.match(resultText(result), /Only admins/i);
+    const result = await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } });
+    assert.match(resultText(result), /Only organization admins/i);
   });
   assert.equal(approvalRequests.length, 0, "no approval spam for callers who could never pass authz");
 });
@@ -642,29 +686,29 @@ test("both engine contexts: a non-manager's own SSH access waits for a manager's
       approvalResponse = { allow: false, pending: true, approvalId: `ssh-own-${engine}` };
       await saveChannelMeta(SLUG, { ...original, sshUsers: [], manageAccess: "admins" });
       await withGateway({ author: "U_CTRL_MEMBER", engine }, async client => {
-        const registered = await client.callTool({ name: "add_my_ssh_key", arguments: { public_key: publicKey } });
+        const registered = await client.callTool({ name: "add_credential", arguments: { type: "ssh_key", public_key: publicKey } });
         assert.match(resultText(registered), /Registered your ED25519 key/);
         assert.match(resultText(registered), /anyone else's request is saved and one of this channel's managers \(or an admin\) approves it on a card/);
         assert.equal(approvalRequests.length, 0, `${engine}: registering a key opens nothing and asks nobody`);
-        const asked = await client.callTool({ name: "grant_channel_ssh", arguments: {} });
+        const asked = await client.callTool({ name: "channel_ssh", arguments: { action: "grant" } });
         assert.match(resultText(asked), awaitingCard);
         assert.match(resultText(asked), /applies it when one of this channel's managers \(or an admin\) clicks Approve/);
         assert.match(resultText(asked), /Nothing has changed yet/);
         assert.doesNotMatch(resultText(asked), /may now SSH/);
         assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, [], `${engine}: nothing is granted before the click`);
         // A grant for somebody else is still refused outright, with no card.
-        const other = await client.callTool({ name: "grant_channel_ssh", arguments: { user: "U_CTRL_ADMIN" } });
+        const other = await client.callTool({ name: "channel_ssh", arguments: { action: "grant", user: "U_CTRL_ADMIN" } });
         assert.match(resultText(other), /Only this channel's managers/);
       });
       assert.equal(approvalRequests.length, 1, `${engine}: one card for the member's own request`);
       const request = approvalRequests[0].body;
-      assert.equal(request.toolName, "grant_channel_ssh");
+      assert.equal(request.toolName, "channel_ssh");
       assert.equal(request.approvalType, "agent", "never auto-approved: Auto mode cannot answer this card");
       assert.equal(request.requiredTier, "manage");
       assert.equal(request.authorId, "U_CTRL_MEMBER");
       assert.match(request.toolInput.details, /^Give Ctrl Member SSH access to THIS channel's container\?/);
       assert.deepEqual({ kind: request.durableAction.kind, tool: request.durableAction.tool, args: request.durableAction.args, tier: request.durableAction.tier, requesterTier: request.durableAction.requesterTier, authorId: request.durableAction.authorId },
-        { kind: "control_plane", tool: "grant_channel_ssh", args: {}, tier: "manage", requesterTier: "", authorId: "U_CTRL_MEMBER" });
+        { kind: "control_plane", tool: "channel_ssh", args: { action: "grant" }, tier: "manage", requesterTier: "", authorId: "U_CTRL_MEMBER" });
       // The requester's own click, and another member's, are not a manager's.
       for (const clicker of ["U_CTRL_MEMBER", GUEST]) {
         const refused = await applySaved(request, clicker);
@@ -686,13 +730,13 @@ test("both engine contexts: a non-manager's own SSH access waits for a manager's
       approvalRequests.length = 0;
       await withGateway({ author: "U_CTRL_MEMBER", engine }, async client => {
         for (const args of [{}, { user: "U_CTRL_MEMBER" }, { user: "<@U_CTRL_MEMBER|member>" }]) {
-          assert.match(resultText(await client.callTool({ name: "grant_channel_ssh", arguments: args })), /already has SSH access/);
+          assert.match(resultText(await client.callTool({ name: "channel_ssh", arguments: { action: "grant", ...args } })), /already has SSH access/);
         }
         assert.equal(approvalRequests.length, 0, `${engine}: no card when nothing would change`);
-        assert.match(resultText(await client.callTool({ name: "revoke_channel_ssh", arguments: {} })), /revoked here/);
+        assert.match(resultText(await client.callTool({ name: "channel_ssh", arguments: { action: "revoke" } })), /revoked here/);
         assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, []);
         assert.equal(approvalRequests.length, 0, `${engine}: removing one's own access never asks`);
-        assert.match(resultText(await client.callTool({ name: "grant_channel_ssh", arguments: { user: "<@U_CTRL_MEMBER|member>" } })), awaitingCard);
+        assert.match(resultText(await client.callTool({ name: "channel_ssh", arguments: { action: "grant", user: "<@U_CTRL_MEMBER|member>" } })), awaitingCard);
         assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, []);
       });
       assert.equal(approvalRequests.length, 1);
@@ -708,41 +752,39 @@ test("both engine contexts: a non-manager's own SSH access waits for a manager's
       approvalResponse = { allow: true };
       await saveChannelMeta(SLUG, { ...original, sshUsers: [], manageAccess: "admins" });
       await withGateway({ author: "U_CTRL_MEMBER", engine }, async client => {
-        assert.match(resultText(await client.callTool({ name: "grant_channel_ssh", arguments: {} })), /Couldn't save the approval for `grant_channel_ssh`/);
+        assert.match(resultText(await client.callTool({ name: "channel_ssh", arguments: { action: "grant" } })), /Couldn't save the approval for `channel_ssh` with action `grant`/);
       });
       assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, []);
 
-      // ── A named guest may ask, in a member-managed channel too; a guest is never a manager.
+      // ── A person on the channel's list who is not an approved user is not admitted, so they
+      // cannot even ask: no card is posted and nothing is granted.
       approvalRequests.length = 0;
       approvalResponse = { allow: false, pending: true, approvalId: `ssh-guest-${engine}` };
       await saveChannelMeta(SLUG, { ...original, sshUsers: [], manageAccess: "members", allowedUsers: [GUEST] });
       await withGateway({ author: GUEST, engine }, async client => {
-        assert.match(resultText(await client.callTool({ name: "grant_channel_ssh", arguments: {} })), awaitingCard);
+        assert.match(resultText(await client.callTool({ name: "channel_ssh", arguments: { action: "grant" } })), /You are not allowed in this channel\. No approval card was posted and nothing was changed/);
       });
-      assert.equal(approvalRequests.length, 1);
-      assert.match(approvalRequests[0].body.toolInput.details, /^Give Ctrl Guest SSH access/);
+      assert.equal(approvalRequests.length, 0);
       assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, []);
-      // There an approved member IS a manager: their click applies it, and their own access is immediate.
-      assert.equal((await applySaved(approvalRequests[0].body, "U_CTRL_MEMBER")).ok, true);
-      assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, [GUEST]);
+      // There an approved member IS a manager: their own access is immediate.
       approvalRequests.length = 0;
       approvalResponse = { allow: false, reason: "a manager's own access must not ask" };
       await withGateway({ author: "U_CTRL_MEMBER", engine }, async client => {
-        const granted = await client.callTool({ name: "grant_channel_ssh", arguments: {} });
+        const granted = await client.callTool({ name: "channel_ssh", arguments: { action: "grant" } });
         assert.match(resultText(granted), /may now SSH/);
         assert.doesNotMatch(resultText(granted), approvalReceipt);
-        assert.match(resultText(await client.callTool({ name: "revoke_channel_ssh", arguments: {} })), /revoked here/);
+        assert.match(resultText(await client.callTool({ name: "channel_ssh", arguments: { action: "revoke" } })), /revoked here/);
       });
       assert.equal(approvalRequests.length, 0, `${engine}: a channel manager's own access is automatic`);
 
       // ── An admin: their own access and a grant for someone else are automatic (2026-10-07).
       await saveChannelMeta(SLUG, { ...original, sshUsers: [], manageAccess: "admins" });
       await withGateway({ engine }, async client => {
-        assert.match(resultText(await client.callTool({ name: "grant_channel_ssh", arguments: {} })), /may now SSH/);
-        assert.match(resultText(await client.callTool({ name: "grant_channel_ssh", arguments: { user: "U_CTRL_MEMBER" } })), /may now SSH/);
+        assert.match(resultText(await client.callTool({ name: "channel_ssh", arguments: { action: "grant" } })), /may now SSH/);
+        assert.match(resultText(await client.callTool({ name: "channel_ssh", arguments: { action: "grant", user: "U_CTRL_MEMBER" } })), /may now SSH/);
         assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, ["U_CTRL_ADMIN", "U_CTRL_MEMBER"]);
-        assert.match(resultText(await client.callTool({ name: "revoke_channel_ssh", arguments: { user: "U_CTRL_MEMBER" } })), /revoked/);
-        assert.match(resultText(await client.callTool({ name: "revoke_channel_ssh", arguments: {} })), /revoked/);
+        assert.match(resultText(await client.callTool({ name: "channel_ssh", arguments: { action: "revoke", user: "U_CTRL_MEMBER" } })), /revoked/);
+        assert.match(resultText(await client.callTool({ name: "channel_ssh", arguments: { action: "revoke" } })), /revoked/);
       });
       assert.equal(approvalRequests.length, 0, `${engine}: an admin's own access and a manager's grant for someone else are automatic`);
       assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, []);
@@ -750,12 +792,12 @@ test("both engine contexts: a non-manager's own SSH access waits for a manager's
       // ── Someone the channel does not admit is told so, and no manager is asked to approve it.
       await saveChannelMeta(SLUG, { ...original, sshUsers: [], access: "admins", allowedUsers: [] });
       await withGateway({ author: "U_CTRL_MEMBER", engine }, async client => {
-        const refused = resultText(await client.callTool({ name: "grant_channel_ssh", arguments: {} }));
+        const refused = resultText(await client.callTool({ name: "channel_ssh", arguments: { action: "grant" } }));
         assert.match(refused, /not allowed in this channel/);
         assert.match(refused, /No approval card was posted and nothing was changed/);
-        const keys = await client.callTool({ name: "list_my_ssh_keys", arguments: {} });
+        const keys = await client.callTool({ name: "list_credentials", arguments: { type: "ssh_key" } });
         const fingerprint = resultText(keys).match(/SHA256:[A-Za-z0-9+/]+/)[0];
-        assert.match(resultText(await client.callTool({ name: "remove_my_ssh_key", arguments: { key: fingerprint } })), /Removed your key/);
+        assert.match(resultText(await client.callTool({ name: "remove_credential", arguments: { type: "ssh_key", id: fingerprint } })), /Removed your key/);
       });
       assert.equal(approvalRequests.length, 0);
       assert.deepEqual((await getChannelMeta(SLUG)).sshUsers, []);
@@ -772,99 +814,95 @@ test("every registered gateway tool is consciously classified as gated or open (
   // unclassified tool fails here until it is added to exactly one of these lists.
   const GATED = new Set([
     "propose_thread_forks",
-    "create_schedule", "update_schedule", // ordinary schedules return null; sudo work keeps an admin card
-    "set_channel_vpn", "set_channel_admin_mode", "allow_channel_ssh_host", "allow_channel_private_host", "revoke_channel_private_host", "set_channel_network", "set_channel_bash", "set_channel_auto_mode",
-    "set_channel_approved_harnesses", // which licenses the channel may run on: admins only, automatic, audited
-    "set_channel_skill_swap", // a channel switch like auto mode: managers, automatic, audited
-    "set_channel_workdir", "clear_channel_workdir", "set_channel_drive_folder", "clear_channel_drive_folder",
-    "add_channel_folder", "remove_channel_folder", // an extra mount keeps a card; removing one narrows and is automatic
+    "schedules", // ordinary schedules return null; sudo creation and sudo edits keep an admin card; a new failure webhook a write-access card; list, runs and delete are automatic
+    "channel_hosts", // a public SSH host: a write-access member's card; a private one: an admin's; removing one narrows
 
-    "add_channel_mcps", "remove_channel_mcps", "update_channel_instructions",
-    "update_gateway", "restart_gateway", "update_gateway_guide", "reset_gateway_guide",
-    "set_my_reply_mentions", // own verified preference; automatic, handler rejects untrusted principals
-    "set_my_voice_auto_start", // own verified preference; same contract as reply mentions
-    "set_my_composio_token", "clear_my_composio_token",
-    // environment secret scopes that are not the channel's: each changes which account future runs
-    // authenticate as, and the organization one does it for every conversation at once
-    "set_secret", "remove_secret",
+    "channel_connections", // available and list read; add and remove are the channel's managers', automatic
+    "update_channel_instructions",
+    "update_gateway", "restart_gateway",
+    "gateway_guide", // get reads; update keeps an admin's card; reset is an admin's, automatic
+    // this thread's harness, license, model and effort, the person's own settings, and the
+    // conversation's mode, Auto, network, skill swapping, approved harnesses, work folder, additional
+    // folders, Drive folder, VPN and agent profile: the gate's authz is per key (admins for
+    // mode/Auto/network/approved harnesses/folders/Drive, managers for skill swapping, the VPN and the
+    // profile), a card only when the change enters or leaves Admin mode or adds or widens an
+    // additional folder, and the settings layer decides the rest (the
+    // person's own preferences and Composio key are automatic; the layer refuses untrusted principals)
+    "change_setting",
+    // credentials, per type (src/mcp/tools/credentials.ts): a person's own tokens and SSH keys are
+    // open (the gate admits anyone and the handler checks the author); environment secret scopes
+    // that are not the channel's change which account future runs authenticate as, and the
+    // organization one does it for every conversation at once; a public link's "share" puts a
+    // channel file at an unauthenticated URL for up to 48h and cannot be recalled once fetched
+    // (its card is answered inline; an "upload" link has none; revoking is open)
+    "add_credential", "remove_credential",
     // hidden/readable and approved servers: readable hands containers the raw value, an approved
     // server is where the real value may go (src/gateway/secret-host-approvals.js)
-    "set_secret_mode", "allow_secret_host",
-    "set_license_key", "clear_license_key", // gateway-wide licensing state (src/ee/)
-    // SSH grants for OTHER people retain the manager approval; own changes return null details.
-    "grant_channel_ssh", "revoke_channel_ssh", "set_channel_agent_profile",
+    "change_credential",
+    // gateway-wide licensing state (src/ee/): status reads (the tier/limits and the key's last 4,
+    // never the key); set and clear are an admin's, automatic
+    "gateway_license",
+    // channel_ssh: a non-manager's OWN grant keeps a manager's card; a manager's grant for another
+    // person, removing access and `show` are automatic (null details).
+    "channel_ssh",
     "call_user", // rings the requester's iPhone only after their or an admin's explicit approval
     "send_agent_message", // lands in another channel on the requester's behalf: the requester confirms the exact text
     // skills platform: the ORGANIZATION tier (admin decisions, org grants, sources, governance,
-    // moving a skill in or out of the shared library) and Git publishing keep their card
-    "decide_skill_proposal", "sync_skill_sources",
-    "publish_skill", "add_org_skills", "remove_org_skills", "update_skill_template",
-    "add_skill_source", "set_skill_source", "remove_skill_source", "set_skill_excluded", "set_skill_governance", "set_skill_scope",    // Publishing bytes outside the gateway: a "share" link puts a channel file at an
-    // unauthenticated URL for up to 48h and cannot be recalled once fetched. Its `details()`
-    // returns null for the short machine-facing "upload" purpose, the same conditional shape
-    // update_gateway/restart_gateway use for their admin-mode exception.
-    "create_public_file_link",
-    // Slack code channels: opening one creates a channel people are invited into and starts a
-    // turn there (the requester confirms); archiving is a card anyone working there can approve.
-    "open_code_channel", "archive_code_channel",
+    // moving a skill in or out of the shared library) and Git publishing keep their gate, per
+    // action. skill_grants: an organization grant is an admin's, adding one keeps its card (channel
+    // and personal scope are open: the gate entry admits anyone and the handler checks the author).
+    // skill: create/update/delete are open (operator decision 2026-09-27, below); publish is a
+    // manager's, set_scope and set_governance an admin's. skill_proposals: propose and list are
+    // open; decide is an admin's card unless the owning channel decides its own skill's edit.
+    // skill_templates: list/preview/apply are open; update is an admin's, with a card when adding.
+    // skill_sources: every action an admin's; add keeps its card.
+    "skill_grants", "skill", "skill_proposals", "skill_templates", "skill_sources",
+    // code_channel: opening one creates a channel people are invited into and starts a turn there
+    // (the requester confirms); archiving is a card anyone working there can approve; `update`
+    // (artifact tabs, context bar and title of the code channel the run is IN) is automatic.
+    "code_channel",
   ]);
   const OPEN = new Set([
     // read-only
-    "get_channel_vpn_status", "query_channel_database", "list_available_mcps", "list_channel_mcps", "list_schedules", "get_schedule_runs", "list_folders",
-    "get_channel_workdir", "list_channel_folders", "get_channel_drive_folder", "get_gateway_guide",
-    "get_channel_approved_harnesses", // read-only; the full list of approvable entries is shown to admins only
-    "workspace_list", "workspace_read", "workspace_search", "search_agents", "continue_agent_conversation", // continuing a human-started exchange: open, like answering in a thread
+    "query_channel_database", "list_folders",
+    "list_settings", // read-only: this thread, the person and the conversation; approvable licenses shown to admins only
+    "workspace_list", "workspace_read", "workspace_search", // confined reads; listed only to a harness without file tools of its own (nativeFileRead false)
+    "search_agents", "continue_agent_conversation", // continuing a human-started exchange: open, like answering in a thread
     "search_channel_memory", "read_channel_memory", // channel-scoped read-only retrieval
     // the person's own direct message or a channel thread (the daemon decides the reach from the
     // verified identity): what their Activity page shows them, its Done button, and their own
     // request into one of those threads — the person's message is the approval, so no card
-    "list_my_conversations", "read_my_conversation", "mark_my_conversation_done", "send_to_my_conversation",
+    "my_conversations", // list, read, done and send (0.7.3: one tool with an action, still no gate entry)
     "use_skill", // asks the LIVE turn how to honor a skill's preferred model; the turn decides, nothing is persisted here
-    "get_license_status", // read-only; exposes the tier/limits and the key's last 4, never the key
-    // Channel-level user API tokens: a verified person's OWN credential for THIS conversation, acting
-    // as them with their live rank; listing/revoking others' needs manage (the handler enforces it).
-    "create_api_token", "list_api_tokens", "revoke_api_token",
+    // Listing credentials (credentials.ts): a person's own tokens and keys, this channel's live
+    // links (ids and expiries, never a minted URL) and one masked secret listing across the three
+    // scopes; there is no reveal path anywhere.
+    "list_credentials",
     // writes that land visibly in the current thread, or run inside normal confinement
-    "slack_post_chart", "slack_post_table", "slack_upload_snippet",
-    "slack_compose_reply", // validates + acknowledges only; the daemon renders the observed call under THIS thread's answer
-    "slack_share_file", // one confined channel file into THIS thread, like the explorer's Share button
-    "slack_list_create", "slack_list_add_item", "slack_list_update_item", "slack_list_info", "slack_list_items",
-    "slack_channel_history", "slack_thread_replies", "conversation_history",
-    "slack_download_file", // lands only in this thread's uploads/ folder, this channel's files only
-    "conversation_download_file", // Teams twin: this conversation's message, allowed drives, this thread's uploads/
-    "update_code_channel", // artifact tabs, context bar and title of the code channel the run is IN; refuses elsewhere
+    "post_chart", "post_table", "upload_snippet",
+    "compose_reply", // validates + acknowledges only; the daemon renders the observed call under THIS thread's answer
+    "share_file", // one confined conversation file into THIS thread, like the explorer's Share button
+    "chat_list", // a List of THIS conversation only (created here or shared with it), as the bot
+    "conversation_history",
+    "conversation_download_file", // this conversation's files only, into this thread's uploads/ folder
     "run_in_background", "run_agent_in_background", // shell kind has its own admin-click gate in background.js
     "request_approval", "permission_prompt", "report_progress", "ask_questions",
     "update_channel_memory", // operator decision 2026-08-07: memory is agent-owned, never approval-gated
-    // Deleting work is a reduction; ordinary create/update calls conditionally skip their gate.
-    "delete_schedule",
-    // skills platform reads/previews; a proposal only queues a review for an admin
-    "list_skills", "show_channel_skills", "list_skill_templates", "preview_skill_template",
-    "get_skill_file", "get_skill_info", "propose_skill_change", "list_skill_proposals", "skill_usage_report",
-    "list_skill_sources", // admin read
-    "list_secrets", // one masked name listing across the three scopes; there is no reveal path anywhere
-    "list_my_ssh_keys", "show_channel_ssh", // the requester's own keys; this channel's SSH state and the connection block
-    "add_my_ssh_key", "remove_my_ssh_key", // personal keys are self-service
+    // skills platform reads (skill_templates list/preview and skill_proposals propose/list are
+    // open actions of the gated tools above)
+    "skill_catalog",
     // operator decision 2026-09-05: a member's OWN skill tier (what only their runs carry) is
-    // self-service like starring in a skill library — reversible, affects nobody else, no card.
-    "add_my_skills", "remove_my_skills",
-    // personal skill catalog tokens are self-service: the owner mints, lists and revokes their own,
-    // and the token reaches only what its owner reaches (skills/token-scope.js)
-    "create_my_skill_token", "list_my_skill_tokens", "revoke_my_skill_token",
+    // self-service like starring in a skill library — reversible, affects nobody else, no card
+    // (skill_grants at scope personal, gated above only for the organization scope).
     // operator decision 2026-09-27: personal and CHANNEL skills are their author's / the channel
     // members' and never wait for anyone. The handlers enforce the tier (a non-admin's organization
     // request becomes a channel skill plus an admin proposal; a full catalog delete is an admin's)
-    // and tell the model to announce every change in its reply.
-    "create_skill", "update_skill", "delete_skill",
-    "add_channel_skills", "remove_channel_skills", "set_channel_skill_template",
+    // and tell the model to announce every change in its reply. Those are the open actions of
+    // `skill` (create, update, delete) and `skill_templates` (apply), gated above per action.
     // sends ONE already-readable channel file to Composio's storage for a tool call the user asked
     // for; publishes nothing, spends only the identity the caller named, and the destination tool
     // call is separately visible. Path is confined to the channel folder.
     "stage_file_for_composio",
-    "list_public_file_links", // read-only; shows ids and expiries, never reprints a minted URL
-    // strictly de-escalating: it REMOVES public access. Gating a revocation would stall the one
-    // action someone takes when a link should not have gone out.
-    "revoke_public_file_link",
         // runs this channel's ALREADY-linked Drive sync early — the same pass the schedule runs anyway,
     // this channel only, obeying the admin's global switch; linking/unlinking stays gated
     "sync_channel_drive",
@@ -901,43 +939,43 @@ test("both engines: an admin's skill writes land at once with no approval card, 
     await withGateway({ engine }, async client => {
       const call = async (name, args) => resultText(await client.callTool({ name, arguments: args }));
       const channelSkill = `admin-channel-${engine}`;
-      let out = await call("create_skill", { slug: channelSkill, files: creationFiles(channelSkill) });
+      let out = await call("skill", { action: "create", slug: channelSkill, files: creationFiles(channelSkill) });
       assert.match(out, /Created channel skill/);
       assert.match(out, announce);
       assert.equal(getSkill(channelSkill).channelScope, CHANNEL, "no scope named = this channel's own skill");
       assert.equal(getSkill(channelSkill).visibility, "org");
 
       const orgSkill = `admin-org-${engine}`;
-      out = await call("create_skill", { slug: orgSkill, files: creationFiles(orgSkill), scope: "organization" });
+      out = await call("skill", { action: "create", slug: orgSkill, files: creationFiles(orgSkill), scope: "organization" });
       assert.match(out, /Created organization skill/);
       assert.equal(getSkill(orgSkill).channelScope, "", "an admin's organization skill goes straight into the shared library");
       assert.ok((await getChannelMeta(SLUG)).skills.includes(orgSkill));
 
       const personalSkill = `admin-personal-${engine}`;
-      out = await call("create_skill", { slug: personalSkill, files: creationFiles(personalSkill), personal: true });
+      out = await call("skill", { action: "create", slug: personalSkill, files: creationFiles(personalSkill), personal: true });
       assert.match(out, /Created personal skill/);
       assert.ok((await getUser("U_CTRL_ADMIN")).skills.includes(personalSkill));
 
       const invalid = `invalid-personal-channel-${engine}`;
-      out = await call("create_skill", { slug: invalid, files: creationFiles(invalid), personal: true, scope: "channel" });
+      out = await call("skill", { action: "create", slug: invalid, files: creationFiles(invalid), personal: true, scope: "channel" });
       assert.match(out, /personal skill cannot be scoped to a channel/);
       assert.equal(getSkill(invalid), null);
 
       for (const skill of [channelSkill, orgSkill]) {
-        out = await call("update_skill", { skill, files: [{ path: "references/marker.md", content: "edit" }] });
+        out = await call("skill", { action: "update", skill, files: [{ path: "references/marker.md", content: "edit" }] });
         assert.match(out, /now revision 2/);
         assert.match(out, announce);
       }
-      out = await call("remove_channel_skills", { slugs: [channelSkill] });
+      out = await call("skill_grants", { action: "remove", scope: "channel", slugs: [channelSkill] });
       assert.match(out, /Deactivated here: `/);
       assert.ok(!channelSkillGrants(await getChannelMeta(SLUG)).includes(channelSkill), "a channel skill deactivates in this conversation");
       assert.equal(getSkill(channelSkill).deleted, false, "deactivating is not deleting");
-      out = await call("add_channel_skills", { slugs: [channelSkill] });
+      out = await call("skill_grants", { action: "add", scope: "channel", slugs: [channelSkill] });
       assert.match(out, /turned back on/);
       assert.ok(channelSkillGrants(await getChannelMeta(SLUG)).includes(channelSkill));
       assert.deepEqual((await getChannelMeta(SLUG)).skillsOff, [], "turning a section skill back on clears its deactivation");
 
-      out = await call("delete_skill", { skill: orgSkill });
+      out = await call("skill", { action: "delete", skill: orgSkill });
       assert.match(out, /Removed `/);
       assert.equal(getSkill(orgSkill).deleted, true);
     });
@@ -952,8 +990,8 @@ test("both engines: a member owns channel and personal skills without approval; 
     const adminChannelSkill = `shared-channel-${engine}`;
     const adminOrgSkill = `shared-org-${engine}`;
     await withGateway({ engine }, async client => {
-      await client.callTool({ name: "create_skill", arguments: { slug: adminChannelSkill, files: creationFiles(adminChannelSkill) } });
-      await client.callTool({ name: "create_skill", arguments: { slug: adminOrgSkill, files: creationFiles(adminOrgSkill), scope: "organization" } });
+      await client.callTool({ name: "skill", arguments: { action: "create", slug: adminChannelSkill, files: creationFiles(adminChannelSkill) } });
+      await client.callTool({ name: "skill", arguments: { action: "create", slug: adminOrgSkill, files: creationFiles(adminOrgSkill), scope: "organization" } });
     });
     approvalRequests.length = 0;
     approvalResponse = { allow: false, reason: "no card may be posted" };
@@ -961,15 +999,15 @@ test("both engines: a member owns channel and personal skills without approval; 
     await withGateway({ engine, author: "U_CTRL_MEMBER" }, async client => {
       const call = async (name, args) => resultText(await client.callTool({ name, arguments: args }));
       const own = `member-channel-${engine}`;
-      let out = await call("create_skill", { slug: own, files: creationFiles(own) });
+      let out = await call("skill", { action: "create", slug: own, files: creationFiles(own) });
       assert.match(out, /Created channel skill/);
       assert.equal(getSkill(own).createdBy, "U_CTRL_MEMBER");
 
-      out = await call("update_skill", { skill: adminChannelSkill, files: [{ path: "references/member.md", content: "member edit" }] });
+      out = await call("skill", { action: "update", skill: adminChannelSkill, files: [{ path: "references/member.md", content: "member edit" }] });
       assert.match(out, /now revision 2/, "any member edits the channel's skills, whoever wrote them");
 
       const wantedOrg = `member-org-${engine}`;
-      out = await call("create_skill", { slug: wantedOrg, files: creationFiles(wantedOrg), scope: "organization" });
+      out = await call("skill", { action: "create", slug: wantedOrg, files: creationFiles(wantedOrg), scope: "organization" });
       assert.match(out, /Created channel skill/);
       assert.match(out, /promotion request #(\d+) is filed/);
       assert.equal(getSkill(wantedOrg).channelScope, CHANNEL, "a member's organization request starts as a channel skill");
@@ -978,19 +1016,19 @@ test("both engines: a member owns channel and personal skills without approval; 
       assert.equal(promote.status, "pending");
 
       const orgRevision = getSkill(adminOrgSkill).currentRevisionId;
-      out = await call("update_skill", { skill: adminOrgSkill, files: [{ path: "references/member.md", content: "member edit" }] });
+      out = await call("skill", { action: "update", skill: adminOrgSkill, files: [{ path: "references/member.md", content: "member edit" }] });
       assert.match(out, /change proposal #\d+ is filed/);
       assert.equal(getSkill(adminOrgSkill).currentRevisionId, orgRevision);
       assert.doesNotMatch(out, /now revision/, "an organization skill does not change on a member's word");
 
-      out = await call("delete_skill", { skill: adminChannelSkill });
+      out = await call("skill", { action: "delete", skill: adminChannelSkill });
       assert.match(out, /Deactivated `/);
       assert.match(out, /delete request #(\d+) is filed/);
       deleteRequest = Number(out.match(/delete request #(\d+)/)[1]);
       assert.equal(getSkill(adminChannelSkill).deleted, false, "only an admin deletes from the whole catalog");
       assert.ok(!channelSkillGrants(await getChannelMeta(SLUG)).includes(adminChannelSkill));
 
-      out = await call("set_skill_scope", { skill: own, scope: "library" });
+      out = await call("skill", { action: "set_scope", skill: own, scope: "library" });
       assert.match(out, /Only admins/);
     });
     assert.equal(approvalRequests.length, 0, `${engine}: nothing a member did with channel/personal skills posted a card`);
@@ -999,11 +1037,11 @@ test("both engines: a member owns channel and personal skills without approval; 
     // the admin's click, never inline.
     approvalResponse = { allow: false, pending: true, approvalId: `decide-${engine}` };
     await withGateway({ engine }, async client => {
-      const out = resultText(await client.callTool({ name: "decide_skill_proposal", arguments: { id: deleteRequest, decision: "approve" } }));
+      const out = resultText(await client.callTool({ name: "skill_proposals", arguments: { action: "decide", id: deleteRequest, decision: "approve" } }));
       assert.match(out, awaitingCard);
       assert.doesNotMatch(out, approvalReceipt);
     });
-    assert.deepEqual(approvalRequests.map(r => [r.body.toolName, r.body.requiredTier]), [["decide_skill_proposal", "admin"]]);
+    assert.deepEqual(approvalRequests.map(r => [r.body.toolName, r.body.requiredTier]), [["skill_proposals", "admin"]]);
     assert.equal(getSkill(adminChannelSkill).deleted, false, "nothing changes until the click");
     const applied = await applySaved(approvalRequests[0].body, "U_CTRL_ADMIN");
     assert.equal(applied.ok, true, applied.error);
@@ -1021,8 +1059,8 @@ test("both engines: a channel's members decide edits proposed for its own skills
     const foreign = `owned-elsewhere-${engine}`;
     const org = `owned-org-${engine}`;
     await withGateway({ engine }, async client => {
-      await client.callTool({ name: "create_skill", arguments: { slug: own, files: creationFiles(own) } });
-      await client.callTool({ name: "create_skill", arguments: { slug: org, files: creationFiles(org), scope: "organization" } });
+      await client.callTool({ name: "skill", arguments: { action: "create", slug: own, files: creationFiles(own) } });
+      await client.callTool({ name: "skill", arguments: { action: "create", slug: org, files: creationFiles(org), scope: "organization" } });
     });
     putSkillRevision({ slug: foreign, ownerKind: "local", files: creationFiles(foreign) });
     setSkillChannelScope(foreign, "C_MCP_OTHER");
@@ -1036,32 +1074,32 @@ test("both engines: a channel's members decide edits proposed for its own skills
     approvalResponse = { allow: false, reason: "no card may be posted" };
     await withGateway({ engine, author: "U_CTRL_MEMBER" }, async client => {
       const call = async (name, args) => resultText(await client.callTool({ name, arguments: args }));
-      const listed = await call("list_skill_proposals", {});
+      const listed = await call("skill_proposals", { action: "list" });
       for (const id of [ownChange, ownFeedback]) assert.match(listed, new RegExp(`#${id} `), "the owning channel sees edits of its skills");
       for (const id of [foreignChange, orgChange, ownPromote]) assert.doesNotMatch(listed, new RegExp(`#${id} `), "but not proposals it does not decide");
 
-      let out = await call("decide_skill_proposal", { id: ownChange, decision: "approve" });
+      let out = await call("skill_proposals", { action: "decide", id: ownChange, decision: "approve" });
       assert.match(out, new RegExp(`Proposal #${ownChange} approved — \`${own}\` is now revision 2`));
       assert.doesNotMatch(out, /pinned/, "a member's approval lands like their own edit, never as a pinned override");
       assert.equal(fileOf(own, "references/fix.md"), "own fix");
       assert.equal(getSkill(own).pinnedRevisionId, null);
       assert.equal(getProposal(ownChange).decidedBy, "U_CTRL_MEMBER");
-      assert.match(await call("decide_skill_proposal", { id: ownFeedback, decision: "reject" }), /rejected/);
+      assert.match(await call("skill_proposals", { action: "decide", id: ownFeedback, decision: "reject" }), /rejected/);
 
-      out = await call("decide_skill_proposal", { id: foreignChange, decision: "approve" });
+      out = await call("skill_proposals", { action: "decide", id: foreignChange, decision: "approve" });
       assert.match(out, /skill of another channel; its members \(or an admin\) decide it there/);
       assert.equal(getProposal(foreignChange).status, "pending");
-      out = await call("decide_skill_proposal", { id: orgChange, decision: "approve" });
+      out = await call("skill_proposals", { action: "decide", id: orgChange, decision: "approve" });
       assert.match(out, /Only admins/);
       assert.equal(getProposal(orgChange).status, "pending");
-      out = await call("decide_skill_proposal", { id: ownPromote, decision: "approve" });
+      out = await call("skill_proposals", { action: "decide", id: ownPromote, decision: "approve" });
       assert.match(out, /Only admins/, "sharing a channel skill with the organization stays with admins");
       assert.equal(getProposal(ownPromote).status, "pending");
 
-      out = await call("update_skill", { skill: foreign, files: file("direct") });
+      out = await call("skill", { action: "update", skill: foreign, files: file("direct") });
       assert.match(out, /belongs to another channel/);
-      assert.match(out, /decide_skill_proposal/);
-      out = await call("propose_skill_change", { skill: foreign, files: file("asked"), note: "please" });
+      assert.match(out, /skill_proposals action `decide`/);
+      out = await call("skill_proposals", { action: "propose", skill: foreign, files: file("asked"), note: "please" });
       assert.match(out, /A member of the channel that owns it \(or an admin\) reviews it there/);
       assert.doesNotMatch(out, /An admin reviews it/);
     });
@@ -1070,13 +1108,13 @@ test("both engines: a channel's members decide edits proposed for its own skills
     // An admin still decides everything; the organization edit keeps its card.
     approvalResponse = { allow: false, pending: true, approvalId: `org-edit-${engine}` };
     await withGateway({ engine }, async client => {
-      const parked = resultText(await client.callTool({ name: "decide_skill_proposal", arguments: { id: orgChange, decision: "approve" } }));
+      const parked = resultText(await client.callTool({ name: "skill_proposals", arguments: { action: "decide", id: orgChange, decision: "approve" } }));
       assert.match(parked, awaitingCard);
-      const foreignOut = resultText(await client.callTool({ name: "decide_skill_proposal", arguments: { id: foreignChange, decision: "reject" } }));
+      const foreignOut = resultText(await client.callTool({ name: "skill_proposals", arguments: { action: "decide", id: foreignChange, decision: "reject" } }));
       assert.match(foreignOut, /rejected/);
-      await client.callTool({ name: "decide_skill_proposal", arguments: { id: ownPromote, decision: "reject" } });
+      await client.callTool({ name: "skill_proposals", arguments: { action: "decide", id: ownPromote, decision: "reject" } });
     });
-    assert.deepEqual(approvalRequests.map(r => [r.body.toolName, r.body.requiredTier]), [["decide_skill_proposal", "admin"]]);
+    assert.deepEqual(approvalRequests.map(r => [r.body.toolName, r.body.requiredTier]), [["skill_proposals", "admin"]]);
   }
 });
 
@@ -1087,14 +1125,14 @@ test("both engines: a member asks for a template change; only an admin edits a t
     upsertTemplate({ slug: tpl, name: `Ctrl Tpl ${engine}`, skills: [] });
     const wanted = `tpl-wanted-${engine}`;
     await withGateway({ engine }, async client => {
-      await client.callTool({ name: "create_skill", arguments: { slug: wanted, files: creationFiles(wanted), scope: "organization" } });
+      await client.callTool({ name: "skill", arguments: { action: "create", slug: wanted, files: creationFiles(wanted), scope: "organization" } });
     });
     approvalRequests.length = 0;
     let requestId = 0;
     await withGateway({ engine, author: "U_CTRL_MEMBER" }, async client => {
-      const refused = resultText(await client.callTool({ name: "update_skill_template", arguments: { template: tpl, add: [wanted] } }));
+      const refused = resultText(await client.callTool({ name: "skill_templates", arguments: { action: "update", template: tpl, add: [wanted] } }));
       assert.match(refused, /Only admins/);
-      const asked = resultText(await client.callTool({ name: "propose_skill_change", arguments: { skill: wanted, kind: "template", template: tpl, note: "our team needs it" } }));
+      const asked = resultText(await client.callTool({ name: "skill_proposals", arguments: { action: "propose", skill: wanted, kind: "template", template: tpl, note: "our team needs it" } }));
       assert.match(asked, new RegExp(`template → template ${tpl}`));
       requestId = Number(asked.match(/Proposal #(\d+)/)[1]);
     });
@@ -1105,24 +1143,24 @@ test("both engines: a member asks for a template change; only an admin edits a t
     // conversation: both keep a durable admin card. Rejecting and removing are automatic.
     approvalResponse = { allow: false, pending: true, approvalId: `tpl-${engine}` };
     await withGateway({ engine }, async client => {
-      const parked = resultText(await client.callTool({ name: "decide_skill_proposal", arguments: { id: requestId, decision: "approve" } }));
+      const parked = resultText(await client.callTool({ name: "skill_proposals", arguments: { action: "decide", id: requestId, decision: "approve" } }));
       assert.match(parked, awaitingCard);
       assert.deepEqual(getTemplate(tpl).skills, []);
       const applied = await applySaved(approvalRequests[0].body, "U_CTRL_ADMIN");
       assert.equal(applied.ok, true, applied.error);
       assert.match(applied.message, /added to the .* template/);
       assert.deepEqual(getTemplate(tpl).skills, [wanted]);
-      const edited = resultText(await client.callTool({ name: "update_skill_template", arguments: { template: tpl, remove: [wanted] } }));
+      const edited = resultText(await client.callTool({ name: "skill_templates", arguments: { action: "update", template: tpl, remove: [wanted] } }));
       assert.match(edited, /template updated/);
       assert.doesNotMatch(edited, approvalReceipt);
       assert.deepEqual(getTemplate(tpl).skills, []);
-      const parkedAdd = resultText(await client.callTool({ name: "update_skill_template", arguments: { template: tpl, add: [wanted] } }));
+      const parkedAdd = resultText(await client.callTool({ name: "skill_templates", arguments: { action: "update", template: tpl, add: [wanted] } }));
       assert.match(parkedAdd, awaitingCard);
       assert.deepEqual(getTemplate(tpl).skills, [], "adding waits for the click");
-      const rejectedProposal = resultText(await client.callTool({ name: "decide_skill_proposal", arguments: { id: requestId, decision: "reject" } }));
+      const rejectedProposal = resultText(await client.callTool({ name: "skill_proposals", arguments: { action: "decide", id: requestId, decision: "reject" } }));
       assert.doesNotMatch(rejectedProposal, awaitingCard);
     });
-    assert.deepEqual(approvalRequests.map(r => [r.body.toolName, r.body.requiredTier]), [["decide_skill_proposal", "admin"], ["update_skill_template", "admin"]]);
+    assert.deepEqual(approvalRequests.map(r => [r.body.toolName, r.body.requiredTier]), [["skill_proposals", "admin"], ["skill_templates", "admin"]]);
     assert.match(approvalRequests[1].body.toolInput.details, /Add to the .* skill template/);
   }
 });
@@ -1157,13 +1195,14 @@ test("the approved-result wrapper preserves mixed content, structured data, meta
   });
   // The public-link card is the one gated call still answered inline (the model needs the URL).
   const { z } = await import("zod");
-  server.registerTool("create_public_file_link", { inputSchema: { path: z.string(), purpose: z.string(), minutes: z.number() } }, async () => original);
+  const { audience } = await import("../src/mcp/tool-audience.ts");
+  server.registerTool("add_credential", audience("everyone", { inputSchema: { type: z.string(), path: z.string(), purpose: z.string(), minutes: z.number() } }), async () => original);
   const client = new Client({ name: "receipt-contract", version: "1" }, { capabilities: {} });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   try {
     await server.connect(serverTransport);
     await client.connect(clientTransport);
-    const result = await client.callTool({ name: "create_public_file_link", arguments: { path: "report.pdf", purpose: "share", minutes: 30 } });
+    const result = await client.callTool({ name: "add_credential", arguments: { type: "public_link", path: "report.pdf", purpose: "share", minutes: 30 } });
     assert.equal(result.isError, true);
     assert.deepEqual(result.content.slice(0, 2), original.content);
     assert.deepEqual(result.structuredContent, original.structuredContent);
@@ -1178,12 +1217,12 @@ test("the approved-result wrapper preserves mixed content, structured data, meta
   }
 });
 
-test("list_channel_mcps names the conversation's custom MCP servers, never their URL or token", async () => {
+test("channel_connections action list names the conversation's custom MCP servers, never their URL or token", async () => {
   const original = await getChannelMeta(SLUG);
   try {
     await saveChannelMeta(SLUG, { ...original, customMcps: [{ name: "linear", url: "https://mcp.example.com/mcp?key=url-secret", token: "list-token-secret" }] });
     await withGateway({}, async (client) => {
-      const listed = resultText(await client.callTool({ name: "list_channel_mcps", arguments: {} }));
+      const listed = resultText(await client.callTool({ name: "channel_connections", arguments: { action: "list" } }));
       assert.match(listed, /Custom MCP servers here .*custom-linear/);
       assert.doesNotMatch(listed, /url-secret|list-token-secret|mcp\.example\.com/);
     });
@@ -1202,14 +1241,14 @@ test("both engines request durable worker approval for SSH egress, including Aut
       approvalRequests.length = 0;
       approvalResponse = { allow: false, pending: true, approvalId: `egress-${engine}` };
       await withGateway({ engine, author: "U_CTRL_MEMBER" }, async (client) => {
-        const result = await client.callTool({ name: "allow_channel_ssh_host", arguments: { host: "8.8.8.8" } });
+        const result = await client.callTool({ name: "channel_hosts", arguments: { action: "allow_ssh", host: "8.8.8.8" } });
         assert.match(resultText(result), awaitingCard);
       });
       assert.equal(approvalRequests.length, 1);
       const request = approvalRequests[0].body;
       assert.equal(request.approvalType, "agent");
       assert.equal(request.requiredTier, "worker");
-      assert.deepEqual(request.durableAction.args, { host: "8.8.8.8" });
+      assert.deepEqual(request.durableAction.args, { action: "allow_ssh", host: "8.8.8.8" });
       assert.match(request.toolInput.details, /22.*5432.*6543/);
       assert.deepEqual((await getChannelMeta(SLUG)).egressRawHosts, ["existing.example"]);
       const bad = await applySaved(request, "U_UNAUTHORIZED");
@@ -1219,7 +1258,7 @@ test("both engines request durable worker approval for SSH egress, including Aut
       assert.deepEqual((await getChannelMeta(SLUG)).egressRawHosts, ["existing.example", "8.8.8.8"]);
       approvalRequests.length = 0;
       await withGateway({ engine, author: "U_CTRL_MEMBER" }, async (client) => {
-        assert.match(resultText(await client.callTool({ name: "allow_channel_ssh_host", arguments: { host: "8.8.8.8" } })), /allowed/);
+        assert.match(resultText(await client.callTool({ name: "channel_hosts", arguments: { action: "allow_ssh", host: "8.8.8.8" } })), /allowed/);
       });
       assert.equal(approvalRequests.length, 0, "an existing host needs no further approval");
       await patchChannelMeta(SLUG, { allowBash: false, adminMode: false, autoMode: false });
@@ -1238,15 +1277,15 @@ test("both engines request ADMIN-clicked approval for a pinned private destinati
       approvalRequests.length = 0;
       approvalResponse = { allow: false, pending: true, approvalId: `private-${engine}` };
       await withGateway({ engine, author: "U_CTRL_MEMBER" }, async (client) => {
-        const result = await client.callTool({ name: "allow_channel_private_host", arguments: { host: "192.168.50.7", port: 22 } });
+        const result = await client.callTool({ name: "channel_hosts", arguments: { action: "allow_private", host: "192.168.50.7", port: 22 } });
         assert.match(resultText(result), awaitingCard);
-        const metadata = await client.callTool({ name: "allow_channel_private_host", arguments: { host: "169.254.169.254", port: 80 } });
+        const metadata = await client.callTool({ name: "channel_hosts", arguments: { action: "allow_private", host: "169.254.169.254", port: 80 } });
         assert.match(resultText(metadata), /Couldn't request private egress: .*may never reach/);
       });
       assert.equal(approvalRequests.length, 1, "a refused destination posts no card");
       const request = approvalRequests[0].body;
       assert.equal(request.requiredTier, "admin");
-      assert.deepEqual(request.durableAction.args, { host: "192.168.50.7", port: 22, address: "192.168.50.7" });
+      assert.deepEqual(request.durableAction.args, { action: "allow_private", host: "192.168.50.7", port: 22, address: "192.168.50.7" });
       assert.match(request.toolInput.details, /192\.168\.50\.7:22, pinned to 192\.168\.50\.7.*Only an organization admin/);
       assert.deepEqual((await getChannelMeta(SLUG)).egressPrivateHosts, []);
       assert.equal((await applySaved(request, "U_CTRL_MEMBER")).ok, false, "a member cannot approve a private destination");
@@ -1254,7 +1293,7 @@ test("both engines request ADMIN-clicked approval for a pinned private destinati
       assert.equal(saved.ok, true, saved.error);
       assert.deepEqual((await getChannelMeta(SLUG)).egressPrivateHosts, ["192.168.50.7:22@192.168.50.7"]);
       await withGateway({ engine, author: "U_CTRL_MEMBER" }, async (client) => {
-        assert.match(resultText(await client.callTool({ name: "revoke_channel_private_host", arguments: { host: "192.168.50.7" } })), /Removed/);
+        assert.match(resultText(await client.callTool({ name: "channel_hosts", arguments: { action: "revoke_private", host: "192.168.50.7" } })), /Removed/);
       });
       assert.deepEqual((await getChannelMeta(SLUG)).egressPrivateHosts, []);
     }
@@ -1298,11 +1337,11 @@ test("both engines bind custom SSH ports to durable human approval even when the
       approvalRequests.length = 0;
       approvalResponse = { allow: false, pending: true, approvalId: `egress-port-${engine}` };
       await withGateway({ engine, author: "U_CTRL_MEMBER" }, async client => {
-        assert.match(resultText(await client.callTool({ name: "allow_channel_ssh_host", arguments: { host: "8.8.8.8", port: 32921 } })), awaitingCard);
+        assert.match(resultText(await client.callTool({ name: "channel_hosts", arguments: { action: "allow_ssh", host: "8.8.8.8", port: 32921 } })), awaitingCard);
       });
       assert.equal(approvalRequests.length, 1);
       const request = approvalRequests[0].body;
-      assert.deepEqual(request.durableAction.args, { host: "8.8.8.8", port: 32921 });
+      assert.deepEqual(request.durableAction.args, { action: "allow_ssh", host: "8.8.8.8", port: 32921 });
       assert.match(request.toolInput.details, /TCP port 32921 only/);
       assert.equal(request.requiredTier, "worker");
       assert.deepEqual((await getChannelMeta(SLUG)).egressRawHosts, ["8.8.8.8"]);
@@ -1311,7 +1350,7 @@ test("both engines bind custom SSH ports to durable human approval even when the
       assert.deepEqual((await getChannelMeta(SLUG)).egressRawHosts, ["8.8.8.8", "8.8.8.8:32921"]);
       approvalRequests.length = 0;
       await withGateway({ engine, author: "U_CTRL_MEMBER" }, async client => {
-        assert.match(resultText(await client.callTool({ name: "allow_channel_ssh_host", arguments: { host: "8.8.8.8", port: 32921 } })), /allowed/);
+        assert.match(resultText(await client.callTool({ name: "channel_hosts", arguments: { action: "allow_ssh", host: "8.8.8.8", port: 32921 } })), /allowed/);
       });
       assert.equal(approvalRequests.length, 0);
     }

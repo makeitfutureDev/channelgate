@@ -2,17 +2,39 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import { fileURLToPath } from "node:url";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 const { getDb } = await import("../src/db/index.js");
 const { gatewayRoot } = await import("../src/config/paths.js");
-const { callsFiles, callsReleaseSession, selectDashboardRelease, useCheckoutCallsRelease } = await import("../src/web/dashboard-release.ts");
+const { callsFiles, callsReleaseSession, pinDashboardAnchor, useDashboardSource } = await import("../src/web/dashboard-release.ts");
 const { setUser } = await import("../src/config/store.js");
 const { saveCallHistory } = await import("../src/gateway/voice/history.js");
 const { createActivityRouter, createActivityGrantUrl, resetActivityStateForTests } = await import("../src/web/activity.js");
 
 test("Calls page renders, expands, retries and paginates safely in Chromium", { skip: !process.env.CG_BROWSER_MODULE, timeout: 60_000 }, async (t) => {
+  // The dashboards are served from commits: a private checkout of this commit's public/ folder,
+  // served from its first commit, with the next release as a commit the test pins.
+  const checkout = fileURLToPath(new URL("..", import.meta.url));
+  const repo = mkdtempSync(path.join(tmpdir(), "cg-calls-release-"));
+  const git = (...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  git("init", "-q"); git("config", "user.name", "Fixture"); git("config", "user.email", "fixture@example.invalid");
+  execFileSync("tar", ["-x", "-C", repo], { input: execFileSync("git", ["archive", "--format=tar", "HEAD", "public"], { cwd: checkout, maxBuffer: 64 * 1024 * 1024 }) });
+  // This is the server-rendered Calls page and home page: they answer a release that lacks the
+  // release's Calls and Activity pages (ui/activity/pages/calls.ts and activity.ts, tested in
+  // activity-calls-ui-browser.test.ts and activity-feed-parity-browser.test.ts).
+  const uiManifestFile = path.join(repo, "public/ui/release.json");
+  const uiManifest = JSON.parse(readFileSync(uiManifestFile, "utf8"));
+  uiManifest.activity.pages = uiManifest.activity.pages.filter((entry) => entry.view !== "calls" && entry.view !== "activity");
+  writeFileSync(uiManifestFile, JSON.stringify(uiManifest, null, 2) + "\n");
+  const commit = () => { git("add", "-A"); git("commit", "-qm", "release"); return git("rev-parse", "HEAD"); };
+  const boot = commit();
+  t.after(useDashboardSource({ repo, boot }));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
   resetActivityStateForTests(); getDb().exec("DELETE FROM voice_calls");
   await setUser("U_HISTORY", { approved: true });
   let base;
@@ -43,17 +65,23 @@ test("Calls page renders, expands, retries and paginates safely in Chromium", { 
   await page.getByRole("status").filter({ hasText: "No calls recorded yet" }).waitFor();
   // A second navigation picks up an atomically activated view. Keep the first tab
   // and its signed-in session for the pagination and retry checks that follow.
-  const readSource = (name) => readFileSync(new URL("../" + callsFiles[name], import.meta.url), "utf8");
+  const readSource = (name) => readFileSync(path.join(repo, callsFiles[name]), "utf8");
   const main = await context.newPage();
   await main.goto(base + url);
   const design = tab => tab.locator("html").evaluate(el => globalThis.getComputedStyle(el).getPropertyValue("--layout-test").trim());
-  const layout = readFileSync(new URL("../public/activity/dashboard.css", import.meta.url), "utf8");
-  selectDashboardRelease(gatewayRoot(), callsReleaseSession, { activityLayout: layout + "\n:root{--layout-test:second}", calls: {
-    html: readSource("html").replace("<h1>Calls</h1>", "<h1>Updated calls</h1>"),
-    css: readSource("css") + "\n#calls-status { color: rgb(30, 70, 110); }",
-    ts: readSource("ts") + '\ndocument.documentElement.dataset.release = "second";',
-  } });
-  t.after(() => useCheckoutCallsRelease(gatewayRoot()));
+  const release = (file, value) => writeFileSync(path.join(repo, file), value);
+  // The common layout ships in the versioned release, so its manifest carries the new hash.
+  const layoutFile = "public/ui/activity/layout.css", manifestFile = "public/ui/release.json";
+  const layout = readFileSync(path.join(repo, layoutFile), "utf8"), next = layout + "\n:root{--layout-test:second}";
+  const manifest = JSON.parse(readFileSync(path.join(repo, manifestFile), "utf8"));
+  manifest.files["activity/layout.css"] = createHash("sha256").update(next).digest("hex");
+  release(layoutFile, next);
+  release(manifestFile, JSON.stringify(manifest, null, 2) + "\n");
+  release(callsFiles.html, readSource("html").replace("<h1>Calls</h1>", "<h1>Updated calls</h1>"));
+  release(callsFiles.css, readSource("css") + "\n#calls-status { color: rgb(30, 70, 110); }");
+  release(callsFiles.ts, readSource("ts") + '\ndocument.documentElement.dataset.release = "second";');
+  pinDashboardAnchor(gatewayRoot(), callsReleaseSession, commit());
+  t.after(() => rmSync(path.join(gatewayRoot(), "activity-calls-release.json"), { force: true }));
   const updated = await context.newPage();
   await updated.goto(base + url + "/calls");
   await updated.getByRole("heading", { name: "Updated calls" }).waitFor();
@@ -68,7 +96,7 @@ test("Calls page renders, expands, retries and paginates safely in Chromium", { 
   assert.equal((await context.request.get(base + bundlePath)).status(), 200);
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await page.getByRole("status").filter({ hasText: "No calls recorded yet" }).waitFor();
-  useCheckoutCallsRelease(gatewayRoot());
+  pinDashboardAnchor(gatewayRoot(), callsReleaseSession, boot);
   await updated.reload();
   await updated.getByRole("heading", { name: "Calls", exact: true }).waitFor();
   assert.equal(await updated.locator('script[src^="/activity/assets/calls/"]').getAttribute("src"), bundlePath);

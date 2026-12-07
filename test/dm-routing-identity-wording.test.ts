@@ -1,7 +1,8 @@
 // Two wording regressions found in live QA, both "the model followed the most explicit text":
 //
 // 1. DMCONV-NEW-01: in the person's OWN direct message, "ask the <channel> channel …" is THEIR
-//    request and goes through send_to_my_conversation (a new thread under their name, no card).
+//    request and goes through my_conversations with action `send` (a new thread under their name,
+//    no card; send_to_my_conversation before 0.7.3).
 //    send_agent_message's description used to claim the same "ask #sales …" phrase, and both
 //    engines picked agent mail and posted a confirmation card. The two tools must no longer claim
 //    the same phrase, and the guide must say which one wins in a DM.
@@ -55,9 +56,9 @@ async function toolDescriptions(engine: string): Promise<Record<string, string>>
 }
 
 for (const engine of ["claude", "codex"]) {
-  test(`${engine}: in a DM, "ask the <channel> channel …" belongs to send_to_my_conversation, not agent mail`, async () => {
+  test(`${engine}: in a DM, "ask the <channel> channel …" belongs to my_conversations send, not agent mail`, async () => {
     const tools = await toolDescriptions(engine);
-    const own = flat(tools.send_to_my_conversation || "");
+    const own = flat(tools.my_conversations || "");
     const mail = flat(tools.send_agent_message || "");
     assert.ok(own && mail, "both tools are offered in the person's DM");
 
@@ -67,14 +68,14 @@ for (const engine of ["claude", "codex"]) {
     // Agent mail no longer triggers on the bare phrase; it sends the DM case to the other tool.
     assert.doesNotMatch(mail, /Use when the user names a channel \("ask #sales/);
     assert.match(mail, /Agent-to-agent mail: use when YOU need another channel's agent's answer/);
-    assert.match(mail, /OWN direct message, "ask #sales …" .* use send_to_my_conversation with `channel` instead \(no card\)/);
+    assert.match(mail, /OWN direct message, "ask #sales …" .* use my_conversations with action `send` and `channel` instead \(no card\)/);
   });
 }
 
-test("the guide routes the person's own \"ask #channel …\" to send_to_my_conversation and keeps agent mail for agent-to-agent work", async () => {
+test("the guide routes the person's own \"ask #channel …\" to my_conversations send and keeps agent mail for agent-to-agent work", async () => {
   const skill = flat(await guide("SKILL.md"));
   assert.match(skill, /Two tools reach another channel; pick by WHOSE request it is\./);
-  assert.match(skill, /OWN direct message, "ask #sales …", "ask the <channel> channel …" or "tell #dev to …" is THEIR request: read `references\/my-conversations\.md` and use `send_to_my_conversation`/);
+  assert.match(skill, /OWN direct message, "ask #sales …", "ask the <channel> channel …" or "tell #dev to …" is THEIR request: read `references\/my-conversations\.md` and use `my_conversations` \(action `send`\)/);
   assert.match(skill, /When YOU need that agent's ANSWER for the task you are doing here .* use `send_agent_message`/);
   assert.match(skill, /\| Consult another channel's agent for YOUR task here \(agent-to-agent/);
   assert.match(skill, /in their DM, "ask #sales …" \/ "ask the <channel> channel …" lands here/);
@@ -88,7 +89,7 @@ test("the guide routes the person's own \"ask #channel …\" to send_to_my_conve
     const text = await guide(rel);
     const intro = flat(text.split("There is also a typed form")[0]);
     assert.match(intro, /when the task YOU are doing here needs what ANOTHER/, rel);
-    assert.match(intro, /Not for the person's own request from their direct message\..*use `send_to_my_conversation` with `channel`/, rel);
+    assert.match(intro, /Not for the person's own request from their direct message\..*use `my_conversations` \(action `send`\) with `channel`/, rel);
     const claim = intro.split("**Not for the person's own request")[0];
     assert.doesNotMatch(claim, /"ask (#sales|Sales Team) what the pipeline is"/, `${rel} no longer claims the person's phrase for agent mail`);
   }

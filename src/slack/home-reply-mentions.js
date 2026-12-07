@@ -1,7 +1,7 @@
 // Reply mentions are personal: only the authenticated clicking user can change their setting.
 import { slackActorId } from "./actor.js";
-import { setUser } from "../config/store.js";
-import { logEvent } from "../util/logger.js";
+import { appHomeDoor } from "./home-settings-door.ts";
+import { changePersonalSettings } from "../gateway/personal-settings.ts";
 
 export const REPLY_MENTIONS_HOME_TOGGLE_ACTION = "cg_home_reply_mentions_toggle";
 
@@ -30,8 +30,9 @@ export function registerReplyMentionsHomeActions(app, { publishHome } = {}) {
     if (!userId || !["on", "off"].includes(value)) return;
     const enabled = value === "on";
     try {
-      await setUser(userId, { replyMentions: enabled });
-      await logEvent("user_reply_mentions_changed", { author: userId, enabled, via: "app_home" });
+      // The settings layer's one writer stores it and writes its audit row (src/gateway/settings/personal.ts).
+      const result = await changePersonalSettings(appHomeDoor(userId), { "personal.replyMentions": enabled });
+      if (!result.ok) throw new Error(result.refusal.text);
       if (typeof publishHome === "function") await publishHome(client, userId);
     } catch (error) {
       console.error("[slack] reply mention preference error:", error.message);

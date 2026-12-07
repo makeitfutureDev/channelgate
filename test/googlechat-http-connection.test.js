@@ -14,7 +14,7 @@ const { validatePlatformAdapter, effectiveCapabilities, narrowCapabilities } = a
 const { capabilitiesFor, platformSupports } = await import("../src/platforms/registry.js");
 const { registerTransport, unregisterTransport } = await import("../src/platforms/live.js");
 const { googleChatAdapter } = await import("../src/platforms/googlechat.js");
-const connection = await import("../src/platforms/googlechat/connection.ts");
+const connection = await import("../src/config/chat-config/googlechat-connection.ts");
 const { createGoogleChatWebhook } = await import("../src/platforms/googlechat/webhook.js");
 const { startGoogleChat } = await import("../src/platforms/googlechat/transport.js");
 const { createGoogleChatConnector } = await import("../src/platforms/googlechat/connector.js");
@@ -27,6 +27,7 @@ const { parseChatEvent, normalizeCardEvent } = await import("../src/platforms/go
 const { googleChatWorkspaceContext } = await import("../src/platforms/googlechat/workspace-access.js");
 const { createGoogleChatQueueControls } = await import("../src/platforms/googlechat/queue-controls.js");
 const { approvalDeliveryFor } = await import("../src/platforms/approval-delivery.js");
+const { withChatUi } = await import("./fixtures/ui-connectors.ts");
 const { upsertChannelEntry, saveChannelMeta, getChannelMeta, setUser } = await import("../src/config/store.js");
 const { saveSettings, hasGoogleChatConfig, resolveGoogleChatConfig, googleChatConfigMissing } = await import("../src/config/settings.js");
 const { getDb } = await import("../src/db/index.js");
@@ -67,19 +68,29 @@ test("effective capabilities fail closed: a throw, a missing key or a non-true v
 });
 
 test("Google Chat's buttons and dialogs follow the RUNNING connection's connector, and nothing when disconnected", () => {
-  assert.deepEqual(googleChatAdapter.liveCapabilityKeys, ["buttons", "modals"]);
+  assert.deepEqual(googleChatAdapter.liveCapabilityKeys, ["buttons", "modals", "cardLinks", "questionForms", "scheduledQuestionForms"]);
   assert.equal(platformSupports("googlechat", "buttons"), false);
   const manager = capabilities => ({ snapshot: () => ({ connected: true }), getConnector: () => ({ platform: "googlechat", capabilities }) });
   try {
     registerTransport("googlechat", manager(HTTP));
     assert.equal(platformSupports("googlechat", "buttons"), true);
     assert.equal(platformSupports("googlechat", "modals"), true);
+    // Question forms need their Submit delivered: by a click over the endpoint connection...
+    registerTransport("googlechat", manager(connection.googleChatConnectionCapabilities(googleChatAdapter.capabilities, { connection: "http", endpointUrl: "https://x" })));
+    assert.equal(platformSupports("googlechat", "questionForms"), true);
+    assert.equal(platformSupports("googlechat", "cardLinks"), false, "clicks arrive: no link rung");
     assert.equal(capabilitiesFor("googlechat").richCards, "cards-v2", "static facts are untouched");
+    // ...and through the card link rung over Pub/Sub, where no click arrives.
     registerTransport("googlechat", manager(PUBSUB));
     assert.equal(platformSupports("googlechat", "buttons"), false);
     assert.equal(platformSupports("googlechat", "modals"), false);
+    assert.equal(platformSupports("googlechat", "cardLinks"), true);
+    assert.equal(platformSupports("googlechat", "questionForms"), true);
+    assert.equal(platformSupports("googlechat", "scheduledQuestionForms"), true);
   } finally { unregisterTransport("googlechat"); }
   assert.equal(platformSupports("googlechat", "modals"), false);
+  assert.equal(platformSupports("googlechat", "cardLinks"), false, "disconnected: nothing");
+  assert.equal(platformSupports("googlechat", "questionForms"), false);
 });
 
 // ── the connection setting ────────────────────────────────────────────────────
@@ -351,7 +362,7 @@ test("over Pub/Sub the queue card is not posted and approvals are decided throug
   const queue = createGoogleChatQueueControls({ connector: pubsubConnector, conversation: {}, log: quietLog });
   assert.equal(await queue.notice({ message: { rawConversationId: "spaces/Q" }, position: 1, queuedEvent: { kind: "chat", eventId: "spaces/Q/messages/1" }, isQueued: () => true }), false);
   const posts = [];
-  const manager = capabilities => ({ snapshot: () => ({ connected: true }), getConnector: () => ({ platform: "googlechat", capabilities, ready: () => true,
+  const manager = capabilities => ({ snapshot: () => ({ connected: true }), getConnector: () => withChatUi({ platform: "googlechat", capabilities, ready: () => true,
     postCard: async () => { posts.push("card"); return { messageId: "spaces/A/messages/c" }; }, post: async () => { posts.push("text"); return { messageId: "spaces/A/messages/t" }; } }) });
   try {
     registerTransport("googlechat", manager(PUBSUB));

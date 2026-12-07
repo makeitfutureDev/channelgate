@@ -1,6 +1,6 @@
 // Microsoft Graph basic notifications. Credentials and subscription state stay daemon-side.
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { teamsActivationFingerprint } from "./reactions.js";
+import { teamsActivationFingerprint } from "../../config/chat-config/teams-reactions.ts";
 import { createGraphClient } from "./graph-request.ts";
 import { planReconcile, subscriptionResourceKind } from "./graph-reconcile.ts";
 

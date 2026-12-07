@@ -3,7 +3,7 @@ title: Workspace and file controls
 description: Reference for confined file listing, reading, search, Composio staging, and public links.
 ---
 
-Paths are relative to the current conversation’s effective workspace. A signed run capability is checked on each call; effective Clean runs omit these tools. Workspace reads are also available to the permitted interactive SSH toolset. Files cannot escape the workspace through traversal or symlinks. See [files and editor](/docs/features/files-and-editor), [file sharing](/docs/features/file-sharing), and [public links](/docs/features/public-file-links).
+Paths are relative to the current conversation’s effective workspace. A signed run capability is checked on each call; effective Clean runs omit these tools. The three workspace reads (`workspace_list`, `workspace_read`, `workspace_search`) are offered only to a harness without file tools of its own: Claude Code and Codex read the work folder and its additional folders with their own tools, in Read-only mode too, and are not offered them. Where they are offered, they are also available to the permitted interactive SSH toolset. Files cannot escape the workspace through traversal or symlinks. See [files and editor](/docs/features/files-and-editor), [file sharing](/docs/features/file-sharing), and [public links](/docs/features/public-file-links).
 
 ## workspace_list
 
@@ -51,7 +51,7 @@ Paths are relative to the current conversation’s effective workspace. A signed
 
 ## share_file
 
-**Required:** `path` (workspace-relative string).
+**Required:** `path` (workspace-relative string). **Optional on Slack:** `comment` (string, maximum 3,000 characters; default empty).
 
 ```json
 {
@@ -59,16 +59,21 @@ Paths are relative to the current conversation’s effective workspace. A signed
 }
 ```
 
-**Scope and result:** Available in Teams sessions only. Posts **Open file** in the current
-conversation for the requester to open a private file window. Current gateway access and Teams
-membership are checked before delivery and again when opening/downloading. Text/Markdown has a
-literal preview of up to 2,600 bytes; the download returns the complete original file.
+**Scope and result:** Available on every chat system; the answer depends on what the chat system declares.
+On Slack it sends the unchanged bytes of a confined workspace file into the current thread with the
+bot (top level when the run has no real thread) and returns the filename and a permalink when
+available; no personal account selection is needed. On Microsoft Teams and Google Chat it posts
+**Open file** in the current conversation for the requester to open a private file window. Current
+gateway access and membership are checked before delivery and again when opening/downloading.
+Text/Markdown has a literal preview of up to 2,600 bytes; the download returns the complete original file.
 
-**Limits:** Requires a connected Teams transport and the gateway Public URL for authenticated
-browser downloads. Binary documents such as DOCX/PDF download for opening in their application.
-This does not upload to OneDrive, create a public link or send a proactive DM. Editing remains
-limited to eligible text and current write access. Slack sessions use `slack_share_file` instead;
-Slack-only tools are unavailable in Teams and Google Chat.
+**Limits:** On Slack at most 25 MiB; files outside the current working folder and symlink file
+routes are refused, and after success the agent does not paste the content or re-upload it through
+Composio. On Teams and Google Chat a connected transport and the gateway Public URL are required for
+authenticated browser downloads; binary documents such as DOCX/PDF download for opening in their
+application. This does not upload to OneDrive, create a public link or send a proactive DM. Editing
+remains limited to eligible text and current write access. The older tool name no
+longer works: a call by it runs nothing and is answered with the tool and fields to use now.
 
 ## stage_file_for_composio
 
@@ -86,56 +91,16 @@ Slack-only tools are unavailable in Teams and Google Chat.
 
 **Limits:** The selected identity must have a usable token-mode key; Enterprise SDK sessions do not supply this staging key. The consumer/MCP-key limit is 25 MiB, project API-key limit 100 MiB. Staging on one identity does not allow the other identity to use its file. This does not itself authorize a subsequent upload or email send.
 
-## create_public_file_link
-
-**Required:** `path` (workspace-relative string), `purpose` (`upload` or `share`). **Optional:** `minutes` (positive integer); required for `share`, defaults to 5 for `upload`.
-
-```json
-{
-  "path": "deliverables/report.pdf",
-  "purpose": "share",
-  "minutes": 120
-}
-```
-
-**Scope and result:** Creates a temporary unauthenticated download URL for one confined file and returns the URL and expiry. An administrator must enable Public file links and configure Public URL. Human `share` requires an approval decision naming the file/duration; channel Auto does not supply that human decision.
-
-**Limits:** `share` lasts at most 2,880 minutes (48 hours), with no configured fetch-count cap. `upload` lasts at most 15 minutes and permits 5 fetches; send it to the authorized ingest API, not the chat. The file is re-confined on each fetch. Turning the global switch off, revocation, or expiry stops future downloads. Public bytes already fetched cannot be recalled.
-
-## list_public_file_links
-
-**Arguments:** none.
-
-```json
-{}
-```
-
-**Scope and result:** Read-only listing of live public links belonging to the current conversation. Returns IDs, file paths, purpose, expiry, and fetch counts; empty state is explicit.
-
-**Limits:** The actual token URLs are not recoverable from the listing. Other conversations’ links are not returned. Use the returned ID for revocation.
-
-## revoke_public_file_link
-
-**Required:** `id` (string, from the live-link listing).
-
-```json
-{
-  "id": "example-link-id"
-}
-```
-
-**Scope and result:** Revokes the named link in the current conversation and returns its file path and completed fetch count, or a no-such-link/already-expired notice.
-
-**Limits:** An ID learned from another conversation cannot be revoked here. Revocation does not recall completed downloads.
+A temporary public download URL for a file is a credential type since 0.7.3: create, list and revoke one with [`add_credential`, `list_credentials` and `remove_credential`](/docs/controls/accounts-and-secrets#add_credential) and type `public_link` (the older tool names no longer work: a call by one runs nothing and is answered with the tool, type and fields to use now).
 
 ## conversation_history
 
-Read messages from the current Teams or Google Chat conversation when its connector supports history. Pass `{"thread":"current","limit":30}` to read the current thread, use a thread ID from an earlier result, or omit `thread` to read across the conversation. The default limit is 30 messages and the maximum is 200.
+Read messages from the current conversation on any chat system whose connector supports history: Slack (through the bot token), Microsoft Teams and Google Chat. Pass `{"thread":"current","limit":30}` to read the current thread, use a thread ID from an earlier result (on Slack the parent's `thread_ts`), or omit `thread` to read across the conversation. The default limit is 30 messages and the maximum is 200 (a whole Slack channel returns at most 100).
 
-Messages appear oldest first, with author, time, and attachment names. Conversation-wide results identify each message’s thread. When the connector supports downloading attachments, the result includes the message ID needed to retrieve a file.
+Messages appear oldest first, with author, time, and safe attachment metadata (on Slack also each file's ID, MIME type and size; never a private download URL). Conversation-wide results identify each message's thread (on Slack with its reply count). When the connector downloads attachments by message, the result includes the message ID needed to retrieve a file. No other conversation can be named; search beyond it uses the chat system's toolkit in Composio. The older tool names no longer work: a call by one runs nothing and is answered with the tool and fields to use now.
 
 ## conversation_download_file
 
-Pass the `message` ID from a history result to retrieve an earlier attachment in this conversation. Include the returned `thread` ID for a reply and the `file` name to select among multiple attachments. The connector saves the attachment in the current thread’s uploads folder and returns its local path.
+Retrieve an earlier attachment in this conversation into the current thread's uploads folder and get its local path. On Slack pass the `file` ID shown in a history result (or a pasted Slack file link); Slack must confirm that the file is shared in this conversation, files over 500 MB are refused and an already downloaded file is reused. On Teams and Google Chat pass the `message` ID from a history result, the returned `thread` ID for a reply and the `file` name to select among multiple attachments. The older tool name no longer works: a call by it runs nothing and is answered with the tool to use now and `file` in place of `file_id`.
 
-The connector checks current conversation access and the platform’s file permissions. A Google Drive share in Google Chat or a Teams file outside the allowed SharePoint drives returns a reason the download could not proceed.
+The connector checks current conversation access and the platform's file permissions. A Google Drive share in Google Chat or a Teams file outside the allowed SharePoint drives returns a reason the download could not proceed.

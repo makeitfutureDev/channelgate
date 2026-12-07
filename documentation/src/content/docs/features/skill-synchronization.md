@@ -13,11 +13,11 @@ Supported kinds are `git`, `folder`, and `gateway`. The admin Add source form of
 Add this public skills repository as a source in review mode, restricted to its skills folder. Show the first synchronization result.
 ```
 
-The chat `add_skill_source` call defaults to **review** and synchronizes immediately. New or changed packages are staged in review mode; **auto** activates eligible revisions during sync. Private Git credentials can be entered in the admin source form. The peer access token is never echoed.
+The chat `skill_sources` action `add` defaults to **review**, asks an administrator to approve, and synchronizes once approved. New or changed packages are staged in review mode; **auto** activates eligible revisions during sync. Private Git credentials can be entered in the admin source form. The peer access token is never echoed and never saved with the approval card.
 
 ## Keep it current
 
-**Sync settings → Synchronization** has a manual sync, host-folder re-import, and **Sync interval**. The default interval is 60 minutes; `0` disables scheduled sync, and the supported maximum is 1,440 minutes. Administrators can sync all configured sources or one source ID through `sync_skill_sources`.
+**Sync settings → Synchronization** has a manual sync, host-folder re-import, and **Sync interval**. The default interval is 60 minutes; `0` disables scheduled sync, and the supported maximum is 1,440 minutes. Administrators can sync all configured sources or one source ID through `skill_sources` action `sync`.
 
 A GitHub push webhook at `/api/skills/webhook/github` supports faster updates. Configure the gateway's public URL and webhook secret in the Sync settings tab, then add a GitHub JSON push webhook using the same secret. The endpoint verifies the HMAC signature before selecting matching enabled Git sources.
 
@@ -27,4 +27,4 @@ A source can be disabled, switched between review/auto, relabeled, or pinned to 
 
 Removing a source tombstones its skills; it does not erase their revision history. Excluded packages remain excluded across syncs. A source supplies files, not provider connections or elevated tool authority.
 
-Related: [source configuration](/docs/configuration/skill-sources), [reviews](/docs/features/skill-reviews), [publishing](/docs/features/skill-publishing), and [source controls](/docs/controls/skills#list_skill_sources).
+Related: [source configuration](/docs/configuration/skill-sources), [reviews](/docs/features/skill-reviews), [publishing](/docs/features/skill-publishing), and [source controls](/docs/controls/skills#skill_sources).

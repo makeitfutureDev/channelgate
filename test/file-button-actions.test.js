@@ -1,27 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { canOpenMenuButton, canOpenMessageFileButton, fileButtonNoticePayload } from "../src/slack/app.js";
+import { canOpenMenuButton, fileButtonNoticePayload } from "../src/slack/app.js";
 
-test("message file buttons allow their owner and admins, but not another ordinary user", () => {
-  assert.equal(canOpenMessageFileButton({ ownerId: "U_OWNER", clickerId: "U_OWNER" }), true);
-  assert.equal(canOpenMessageFileButton({ ownerId: "U_OWNER", clickerId: "U_ADMIN", clickerIsAdmin: true }), true);
-  assert.equal(canOpenMessageFileButton({ ownerId: "U_OWNER", clickerId: "U_OTHER" }), false);
-  assert.equal(canOpenMessageFileButton({ ownerId: "U_OWNER", clickerId: "", clickerIsAdmin: true }), false);
+test("a reply's menu buttons open for their owner and for a current admin, never for another ordinary user or with no clicker", () => {
+  assert.equal(canOpenMenuButton({ ownerId: "U_OWNER", clickerId: "U_OWNER" }), true);
+  assert.equal(canOpenMenuButton({ ownerId: "U_OWNER", clickerId: "U_ADMIN", clickerIsAdmin: true }), true);
+  assert.equal(canOpenMenuButton({ ownerId: "U_OWNER", clickerId: "U_OTHER" }), false);
+  assert.equal(canOpenMenuButton({ ownerId: "U_OWNER", clickerId: "", clickerIsAdmin: true }), false);
 });
 
 test("an automation post's unbound menu opens for any clicker (their own authorization applies)", () => {
-  assert.equal(canOpenMessageFileButton({ ownerId: "", clickerId: "U_ANY" }), true);
-  assert.equal(canOpenMessageFileButton({ ownerId: "", clickerId: "" }), false);
   assert.equal(canOpenMenuButton({ ownerId: "", clickerId: "U_ANY" }), true);
-  assert.equal(canOpenMenuButton({ ownerId: "U_OWNER", clickerId: "U_OWNER" }), true);
-  assert.equal(canOpenMenuButton({ ownerId: "U_OWNER", clickerId: "U_OTHER" }), false);
   assert.equal(canOpenMenuButton({ ownerId: "", clickerId: "" }), false);
-});
-
-test("all shared menu buttons allow a current admin override with an actual clicker", () => {
-  assert.equal(canOpenMenuButton({ ownerId: "U_OWNER", clickerId: "U_ADMIN", clickerIsAdmin: true }), true);
-  assert.equal(canOpenMenuButton({ ownerId: "U_OWNER", clickerId: "", clickerIsAdmin: true }), false);
 });
 
 test("file-button notices stay in the thread encoded by the clicked button", () => {

@@ -419,7 +419,7 @@ terse catalog of what exists lives in `FEATURES.md`; this is the argument for it
   jobs from a demo into infrastructure.
 
 #### One-time ("run at") schedules
-- **What:** `create_schedule` accepts `in_minutes`/`run_at` for fire-once-then-delete tasks
+- **What:** `schedules` (action `create`) accepts `in_minutes`/`run_at` for fire-once-then-delete tasks
   alongside recurring cron.
 - **Value:** "remind this channel in 2 hours" / "run this after the deploy window" — natural
   deferred work.
@@ -452,8 +452,9 @@ terse catalog of what exists lives in `FEATURES.md`; this is the argument for it
   keeping minutes.
 
 #### Slack Lists tools
-- **What:** gateway MCP tools (`slack_list_create/add/update/items/info`) that create and edit
-  native Slack Lists via the Web API, including a ready-made To-do layout.
+- **What:** a gateway MCP tool (`chat_list`, actions `create`, `add_item`, `update_item`, `items`,
+  `info`) that creates and edits native Slack Lists via the Web API, including a ready-made To-do
+  layout.
 - **Value:** the agent's outputs can be *structured trackers* teammates edit natively in Slack —
   not just prose that goes stale.
 - **Reason:** Composio has no Lists coverage, so the gateway calls `slackLists.*` directly;
@@ -622,13 +623,18 @@ terse catalog of what exists lives in `FEATURES.md`; this is the argument for it
 
 #### Approval-based user authorization (fail-closed)
 - **What:** only admins and approved users may talk to the bot — in channels *and* DMs; unknown
-  users are denied everywhere, recorded pending admin approval; per-channel guest grants are the
-  only exception.
+  users are denied everywhere, recorded pending admin approval, with no exception: there is one
+  kind of user. A channel can narrow who may talk (admins only, or only its named members) and
+  never widen it. A person who is not approved and writes to the bot in a channel gets one card
+  posted for the organization's admins, "Approve <name> as a ChannelGate user?".
 - **Value:** workspace membership ≠ AI access; contractors and multi-tenant Slack realities don't
   silently expand who can spend tokens and reach org tools.
 - **Reason:** fail-closed with an explicit approve step is the only stance that survives a
-  security review; the guest mechanism handles the "one external collaborator in one channel"
-  case without widening the default.
+  security review. The earlier per-channel guest (an unapproved person admitted to one channel)
+  and the "everyone in this channel" mode were removed in 0.7.x: both let a channel setting
+  decide who spends tokens and reaches the organization's tools, and two kinds of people made
+  every later rule (personal connections, the dashboard, SSH, approvals) need a second answer.
+  The "one external collaborator" case is now an approved user in a locked channel that names them.
 
 ### 6.4 Performance
 

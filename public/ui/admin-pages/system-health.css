@@ -1,0 +1,5 @@
+/* Admin → System health (ui/admin-pages/system-health.ts). The page's look is the admin
+   stylesheet's sh-* rules; these are the two values a measurement decides, set as CSS custom
+   properties instead of inline styles: a meter's fill and the chart tooltip's position. */
+.sh-meter span { width: var(--sh-meter, 0%); }
+.sh-tooltip { left: var(--sh-tip-x, 0); top: 20px; }

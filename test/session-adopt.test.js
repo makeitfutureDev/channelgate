@@ -427,7 +427,7 @@ test("a session that is nowhere says every license was searched", async () => {
 });
 
 test("a thread on a license with no terminal form is told its session id instead of a command", async () => {
-  const { buildResumeCommand, resumeCommandReply } = await import("../src/slack/footer.js");
+  const { buildResumeCommand, resumeCommandReply } = await import("../src/gateway/resume-command.ts");
   const id = "1b1b1b1b-aaaa-4bbb-8ccc-888888888888";
   const claude = addedLicense("claude-login", "Held seat");
   const codex = addedLicense("codex-login", "Open seat");

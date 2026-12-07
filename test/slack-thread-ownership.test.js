@@ -3,15 +3,9 @@ import test from "node:test";
 
 import * as slackApp from "../src/slack/app.js";
 
-const { fetchThreadContext } = slackApp;
-const canEngageThreadByReaction = slackApp.canEngageThreadByReaction;
-const ownershipTest = typeof canEngageThreadByReaction === "function" ? test : test.skip;
+const { fetchThreadContext, canEngageThreadByReaction } = slackApp;
 
-test("Slack exports the bot-owned reaction-thread ownership check", () => {
-  assert.equal(typeof canEngageThreadByReaction, "function");
-});
-
-ownershipTest("an existing session remains the no-read fast path", async () => {
+test("an existing session remains the no-read fast path", async () => {
   let reads = 0;
   const client = {
     conversations: {
@@ -34,7 +28,7 @@ ownershipTest("an existing session remains the no-read fast path", async () => {
   assert.equal(reads, 0);
 });
 
-ownershipTest("a sessionless thread rooted by this gateway can be engaged", async () => {
+test("a sessionless thread rooted by this gateway can be engaged", async () => {
   const calls = [];
   const client = {
     conversations: {
@@ -56,7 +50,7 @@ ownershipTest("a sessionless thread rooted by this gateway can be engaged", asyn
   assert.deepEqual(calls, [{ channel: "C1", ts: "100.1", limit: 200 }]);
 });
 
-ownershipTest("a thread this gateway opened under a person's name can be engaged", async () => {
+test("a thread this gateway opened under a person's name can be engaged", async () => {
   // Slack returns that root as a bot_message with our bot id and no `user`.
   const { rememberSlackBot } = await import("../src/gateway/slack-own-posts.ts");
   rememberSlackBot({ ok: true, user_id: "U0ENGAGEBOT", bot_id: "B0ENGAGEBOT" });
@@ -72,7 +66,7 @@ ownershipTest("a thread this gateway opened under a person's name can be engaged
 // engine, so such a thread has no session and its root is the human who typed the command. A 🤖
 // reaction there was refused as "another agent's thread" until the check learned to look past the
 // root at whether this bot has actually spoken in the thread.
-ownershipTest("a sessionless command-only thread the bot replied in can be engaged", async () => {
+test("a sessionless command-only thread the bot replied in can be engaged", async () => {
   const client = {
     conversations: {
       replies: async () => ({
@@ -95,7 +89,7 @@ ownershipTest("a sessionless command-only thread the bot replied in can be engag
   );
 });
 
-ownershipTest("a sessionless thread this bot never spoke in remains protected", async () => {
+test("a sessionless thread this bot never spoke in remains protected", async () => {
   const client = {
     conversations: {
       replies: async () => ({
@@ -118,7 +112,7 @@ ownershipTest("a sessionless thread this bot never spoke in remains protected", 
   );
 });
 
-ownershipTest("the ownership scan follows pagination but stays bounded", async () => {
+test("the ownership scan follows pagination but stays bounded", async () => {
   const page = (n) => Array.from({ length: 3 }, (_, i) => ({ ts: `${n}.${i}`, user: "UHUMAN" }));
   const clientFor = (pages) => {
     const calls = [];
@@ -151,7 +145,7 @@ ownershipTest("the ownership scan follows pagination but stays bounded", async (
   assert.equal(endless.calls.length, 5, "the walk must stop after the bounded page budget");
 });
 
-ownershipTest("a missing channel, thread, or bot identity fails closed without a read", async () => {
+test("a missing channel, thread, or bot identity fails closed without a read", async () => {
   let reads = 0;
   const client = { conversations: { replies: async () => { reads += 1; return { messages: [] }; } } };
   for (const args of [
@@ -164,7 +158,7 @@ ownershipTest("a missing channel, thread, or bot identity fails closed without a
   assert.equal(reads, 0);
 });
 
-ownershipTest("a Slack thread-read failure logs safely and fails closed", async () => {
+test("a Slack thread-read failure logs safely and fails closed", async () => {
   const originalError = console.error;
   const errors = [];
   console.error = (...args) => errors.push(args);

@@ -302,15 +302,20 @@ test("the ssh toolset is the control plane minus the thread-bound tools; ssh_ses
   const ssh = await names(SSH_TOOLSET);
   const review = await names("memory-review");
   const threadBound = ["call_user", "run_in_background", "run_agent_in_background", "report_progress", "request_approval", "permission_prompt",
-    // A direct message's own tools: they confirm on a card in, and report back into, the turn's thread.
-    "list_my_conversations", "read_my_conversation", "send_to_my_conversation", "mark_my_conversation_done"];
+    // A change of a setting is for the person whose turn it is: a session over SSH is in no thread.
+    // (`list_settings` stays, reading only the conversation's approved harnesses, below.)
+    "change_setting"];
   for (const name of threadBound) {
     assert.ok(full.includes(name) || name === "report_progress", `${name} is a turn's`);
     assert.ok(!ssh.includes(name), `${name} has no thread to speak into over SSH`);
   }
-  for (const name of ["update_channel_memory", "search_channel_memory", "list_schedules", "workspace_read", "list_skills", "show_channel_ssh", "list_secrets"]) {
+  // my_conversations too (owner decision 2026-12-07): what the developer types is their own
+  // request, and a request sent from a session reports into the channel's hub thread, not here.
+  for (const name of ["update_channel_memory", "search_channel_memory", "schedules", "skill_catalog", "channel_ssh", "list_credentials", "list_settings", "my_conversations"]) {
     assert.ok(ssh.includes(name), `${name} is available over SSH`);
   }
+  // Claude Code in the session reads the channel's files with its own tools (nativeFileRead).
+  assert.ok(!ssh.some((name) => name.startsWith("workspace_")), "no workspace_* tools for a harness with file tools");
   assert.deepEqual(full.filter((n) => !ssh.includes(n)).sort(), threadBound.filter((n) => full.includes(n)).sort(), "nothing else differs");
   assert.ok(review.length < ssh.length && review.includes("update_channel_memory"), "the reviewer's surface stays the smallest");
   assert.ok(RUN_ORIGINS.includes(session.SSH_SESSION_ORIGIN));

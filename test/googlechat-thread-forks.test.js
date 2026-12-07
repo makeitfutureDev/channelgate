@@ -18,7 +18,7 @@ const [{ startGoogleChat }, { createIngest }, store, { googleChatAdapter }, { cr
   import("../src/platforms/googlechat/controls.js"),
   import("../src/platforms/googlechat/thread-forks.js"),
   import("../src/gateway/sessions.js"),
-  import("../src/slack/approvals.js"),
+  import("../src/gateway/approvals.ts"),
   import("../src/gateway/approval-requests.js"),
   import("../src/gateway/thread-fork-approvals.js"),
   import("../src/platforms/thread-fork-dispatch.js"),
@@ -107,6 +107,9 @@ async function harness(t, { threading = "THREADED_MESSAGES", spaceType = "SPACE"
       return rows.filter(row => row.thread === request.threadKey);
     } } : {}),
   };
+  // The connection's own card renderer, as the real connector carries it.
+  const { withChatUi } = await import("./fixtures/ui-connectors.ts");
+  withChatUi(connector);
   const controls = createGoogleChatControls({ connector, authorize: async () => assert.fail("no workspace controls here"), log });
   const forks = createGoogleChatThreadForks({ connector, conversation: controls.conversation, log });
   connector.threadForkRefusal = forks.refusal;

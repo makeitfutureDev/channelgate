@@ -25,13 +25,21 @@ const ALL_TOPICS = [
     '`/sendfile <path>` — Open a workspace file for download.',
     '`/home` — See the conversations you can talk in, your open conversations and a sign-in link to Activity, in a message only you can see.',
     '`/pending` — List the threads waiting on your decision, with links: the follow-up digest on demand, in a message only you can see.',
+    '`/dashboard` — Get your own sign-in link to the Activity dashboard, in a message only you can see.',
+    '`/call` — Get a private link that opens a voice call with the agent about this conversation (when voice calls are enabled).',
+    '`/automation [id]` — Get a private link to an automation’s settings: in the thread of its post, or with the id the post lists.',
+    '`/my` — See your own settings (reminders, summaries, reply mentions, voice clips, voice preferences); `/my reminders off` changes one, in a message only you can see.',
     '`/status` — See the harness, model, effort and active/queued requests.',
     '`/jobs` — List running background jobs.',
     '`/model` — Over the HTTP endpoint connection, a window only you can see: pick a model, then its effort, then whether it applies to this thread or the whole conversation. Otherwise it opens the harness, model and effort settings card.',
-    '`/model [harness] [model|default]` — Change the runtime directly, subject to policy.',
-    '`/license [any|name[, name…]|default]` — Where a harness has several licenses: show them, or choose the one this session runs on and the ones to move to when it fails.',
+    '`/model [channel] [harness] [model|default]` — Change the runtime directly, subject to policy: this session’s, or with `channel` first the conversation’s default.',
+    '`/license [channel] [any|name[, name…]|default]` — Where a harness has several licenses: show them, or choose the one this session (with `channel` first: the conversation) runs on and the ones to move to when it fails.',
     '`/harnesses [all|entry[, entry…]]` — Show which harnesses and licenses this conversation may run on. An organization admin sets the list (Enterprise); it must keep the license the conversation runs on.',
-    '`/effort [level|default]` — Show or change reasoning effort.',
+    '`/mode [read|worker|admin]`, `/auto [on|off]`, `/lean channel [on|off]`, `/network [on|off]` — Show the conversation’s mode and options, or change them: an organization admin changes a space’s, the owner of a direct message their own mode and Auto; Lean and network are an organization admin’s everywhere.',
+    '`/workdir [path|none]`, `/folders [add <path> [ro|rw]|remove <path>|none]`, `/drive [link|off]` — Show the conversation’s work folder, additional folders and Google Drive folder, or change them: an organization admin changes them.',
+    '`/agent-description <text>`, `/agent-examples <one; two; three>`, `/agent-hidden [on|off]` — Show or change how this space’s agent is described in the agent directory: whoever manages the space changes it.',
+    '`/vpn [on|off]` — Where an administrator prepared a VPN for this space: show it, or turn it on or off. Whoever manages the space (in a direct message, its owner; in an older one, an organization admin) changes it; turning it on needs Network on.',
+    '`/effort [channel] [level|default]` — Show or change reasoning effort: this session’s, or with `channel` first the conversation’s default.',
     '`/tasks` — See this session’s running and queued requests and its loop.',
     '`/context` — See how much of the context window the last turn used.',
     '`/compact` — Compact this session on Claude Code; on Codex use `/clear`.',
@@ -111,7 +119,7 @@ function topics() {
 
 const ICONS = {
   '/help': 'help', '/settings': 'settings', '/secrets': 'key', '/files': 'folder_open', '/sendfile': 'download',
-  '/status': 'monitoring', '/jobs': 'pending_actions', '/fork': 'call_split', '/model': 'tune', '/license': 'badge', '/harnesses': 'verified_user', '/effort': 'speed', '/stop': 'stop_circle', '/clear': 'restart_alt',
+  '/status': 'monitoring', '/jobs': 'pending_actions', '/fork': 'call_split', '/model': 'tune', '/license': 'badge', '/harnesses': 'verified_user', '/mode': 'shield', '/auto': 'bolt', '/lean': 'compress', '/network': 'public', '/workdir': 'folder_special', '/agent-description': 'travel_explore', '/effort': 'speed', '/stop': 'stop_circle', '/clear': 'restart_alt',
   '/tasks': 'checklist', '/context': 'data_usage', '/compact': 'compress', '/loop': 'repeat',
 };
 const QUICK_ICONS = ['person', 'groups', 'forum'];

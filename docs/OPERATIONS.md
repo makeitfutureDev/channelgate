@@ -15,20 +15,222 @@ Until an admin value is saved, `MAX_CONCURRENT_RUNS` (default 8) and
 
 ## Private user Activity dashboard
 
-With the gateway's **Public URL** set to its reachable HTTPS origin, approved Slack users can open
-**Home → Activity → Open live dashboard**. This is served by the existing daemon and does not
+With the gateway's **Public URL** set to its reachable HTTPS origin, approved users and admins
+open the dashboard from their own chat system, by the same rule on Slack, Microsoft Teams and
+Google Chat: the typed `/dashboard` (or `/home`), answered privately, and a reply's **Dashboard**
+button, which gives whoever clicks it a link for their OWN account when that account may talk in
+the conversation right now; on Slack also **Home → Activity → Open live dashboard**. With voice
+calls set up ([VOICE-CALLS.md](VOICE-CALLS.md)), the typed `/call` and a reply's **Call** button
+open a private browser call bound to that thread the same way, on every chat system. An
+automation's ⏰ **Automation** button and the typed `/automation` open that automation's settings
+the same way.
+A session belongs to the one account that asked and needs that account's chat system connected;
+Slack does not have to be. This is served by the existing daemon and does not
 require administrator login, a new service or Slack OAuth setup. HTTP is accepted only on loopback
 for local development. Forward `/activity/*` to the daemon; preserve Host and Origin, disable
 proxy buffering for `/activity/*/stream`, and allow long-lived SSE connections. The bare
 administrator `/activity` history page retains its existing authentication.
 
-The private Home link expires after ten minutes and exchanges once; the scoped browser session
-lasts one hour and ends on daemon restart or current access revocation. Reopen Slack Home to get a
-fresh launch link. Treat unused links as credentials and never publish them in a shared channel.
+The private link expires after ten minutes and exchanges once. The browser session it opens lasts
+12 hours; a passkey sign-in (or an admin's hand-off from the admin dashboard) lasts 30 days.
+Sessions are stored as a hash of the cookie, so they survive a gateway restart, and every request
+re-checks the person's approval, the passkey and the admin account, so revoking any of them ends a
+session at once. Ask for a fresh link with `/dashboard`. Treat unused links as credentials and
+never publish them in a shared channel.
 No thread history or admin credentials are exposed to the frontend. Private memberships are
 revalidated every snapshot and at least every 15 seconds while connected; transient Slack failures
 hide unverifiable rows. Done/Reopen shares Slack completion/reminder state. Working → Idle means
 the agent finished replying; explicit completion is still required to hide the thread.
+
+**Activity passkeys.** A person adds or removes an Activity passkey only on the **Manage
+passkeys** page itself (Activity Settings → General), which carries its own token that no other
+dashboard page or API answer holds. A session older than 10 minutes must first confirm one of the
+person's existing passkeys (the confirmation counts for 5 minutes); a person with none is told to
+open a new Dashboard link and try again within 10 minutes. Every passkey added or removed sends
+its owner a direct message on their own chat system (Slack, Microsoft Teams or Google Chat), so an
+enrolment the person did not make is visible to them.
+
+**Starting on voice clips.** A person who turns on *Start on voice clips in agent threads*
+(Activity Settings, `/my`, or `change_setting` key `personal.voiceAutoStart`) can reply with a
+voice clip in a thread where the agent answered last, and the agent starts without a mention,
+with Claude Code and Codex alike. Never on a top-level message, in a direct message, when the clip
+mentions someone, or after another agent spoke in the thread. What each chat system needs from the
+operator:
+
+- **Slack:** nothing beyond the bundled app manifest.
+- **Microsoft Teams:** the all-message setup (*Observe edits and robot reactions on all messages*
+  with the app's channel-message permission, `docs/PLATFORMS.md` → *Optional all-message edit and
+  reaction events*); it works in channel threads.
+- **Google Chat:** the Workspace Events subscriptions of setup step 8 in `docs/PLATFORMS.md`; it
+  works in space threads.
+
+The Activity setting says where it works for the person's chat system.
+
+## Who may use the agent: one kind of user
+
+Only organization admins and approved users talk to the agent, in channels and direct messages
+alike. A conversation's access setting (**Approved members**, **Admins only**, **Locked — named
+members only**) narrows that and never widens it; its **named members** are admins and approved
+users it admits whatever the setting.
+
+- **Approving a person.** Either on the admin dashboard's Users page, or from the card the
+  gateway posts when a person who is not approved writes to the agent in a channel ("Approve
+  <name> as a ChannelGate user?"). Only an organization admin can decide the card, in whichever
+  conversation it was posted. Both write the same record change and the same audit event:
+  `user_approved` naming who decided (`decidedBy`) and the door (`source`: `admin_ui` or
+  `approval_card`); un-approving on the Users page writes `user_unapproved`; the request is
+  `user_approval_requested`. One card per person across the gateway; a decline starts a 24-hour
+  cooling-off period for that person. A pending card is also on the dashboard's Approvals page,
+  and a message the person sends in another conversation says so. A card left in a conversation
+  that was archived or that the agent was removed from is retired
+  (`user_approval_request_retired`) and the person's next message posts a new one.
+  The card is posted only where approval is what the person lacks: not in a direct message, and
+  not in an admins-only or locked conversation that does not name them. On a chat connection
+  that delivers no card clicks (Google Chat over Pub/Sub) the request is saved and announced
+  once in the conversation without buttons: decide it on the dashboard's Approvals page (or
+  approve the person on the Users page).
+- **Restricted conversations that already name the person.** Approval also lets the person into
+  every admins-only or locked conversation whose named members include them. The card gives the
+  number as of its posting; it is counted again when the admin decides: the card's result gives
+  the number, `user_approved` lists the conversations (`namedIn`, shown on the Activity page
+  under Admin & security events), and the Users page names them when the approval is made
+  there. To review them first, use the second query below, or untick the person on the
+  conversation's access settings (the dashboard marks them "listed, not admitted until an admin
+  approves them as a user"). Nobody who is not an approved user can be added to a
+  conversation's named members any more, on any settings surface.
+- **Named members are kept to people somebody chose.** Switching a conversation from Approved
+  members to Admins only or Locked removes the roster the open policy seeded and anyone who is
+  not a user, on every settings surface (`channel_access_members_evicted`, count only, beside
+  the `channel_meta_changed` row that shows the list before and after). Organization admins,
+  members a manager ticked, people ticked in that save and the person making the change stay;
+  the person is added when the new policy would not admit them otherwise, and the settings
+  surface says so and how many people were removed. Only Slack seeds a roster (recorded per
+  conversation as `seededUsers`; a Slack list from before that marker counts as seeded under
+  Approved members): on Microsoft Teams and Google Chat every named member was chosen and
+  survives a mode-only change. A save that would leave a conversation Locked with nobody named
+  is refused (the dashboard answers 400: tick a member in the same save, or choose Admins only).
+  Un-approving a person, or taking the admin role from a person who is not approved, removes
+  them from every conversation's named members: one `channel_meta_changed` per conversation
+  with `source: user_unapproved`, and `user_unapproved` lists them in `removedFrom`. Neither is
+  undone by approving the person again. Conversations that share one access list (a linked work
+  folder) are changed once, in the conversation that owns the list. If the lists could not be
+  read, the approval change is still saved and audited and the Users page says the lists were
+  not checked: review restricted conversations' Access settings by hand. Conversations narrowed
+  BEFORE this release can still name people who are not users; the second upgrade query below
+  lists them.
+- **A conversation the agent was removed from.** On Slack, Microsoft Teams and Google Chat the
+  chat system's own event marks the conversation archived (`conversation_archived` in the Audit
+  feed, with the event as `detail`; the admin dashboard shows it as Archived). Turns there are
+  refused, its schedules pause, and a pending approval card posted there is retired so the
+  person's next message elsewhere posts a new one. Adding the agent again restores it
+  (`conversation_restored`), and so does a message the chat system delivers from it after the
+  removal (not a message from before the removal that is replayed after a restart, and not a
+  turn the gateway itself started). On Teams a team-wide removal marks the team's own
+  conversation and the channels with a Graph subscription, each with the team it was archived
+  for (`archivedGroups`); another channel of that team keeps its record until someone writes
+  there. The bot added to the team again, the app installed again, or the team unarchived or
+  restored brings ALL of those conversations back at once, and their schedules run again on
+  their next due minute; a restored channel brings back that channel. A channel deleted on its
+  own stays archived when its team returns. To list what is marked:
+
+  ```sh
+  sqlite3 ~/.channelgate/gateway.db "SELECT slug, json_extract(data,'$.archivedAt') AS since FROM channel_meta WHERE json_extract(data,'$.archived')=1 AND json_extract(data,'$.archivedReason')='bot_removed';"
+  ```
+- **Automation stops with its author.** A schedule, reminder or loop fires as the person who
+  created it, a background job and its continuation run as the person who launched it, and a
+  message interrupted by a restart is replayed as its author. Each asks, when it starts, whether
+  that person may still use the agent in the conversation (the rule a typed message meets). If
+  not, it does not start: the Audit feed gets `automated_turn_refused` (`origin`: `schedule`,
+  `background_agent`, `background_job`, `continuation` or `recovery`), and the thread or
+  conversation gets one notice. A schedule is also **paused**: disabled, with the status
+  `paused: its creator is no longer allowed to use the agent here` and a `schedule_paused` event
+  (`reason: creator_not_allowed`). It stays paused when its creator is approved again; resume it
+  on the Automations page (or the `schedules` tool's `update` action), or have a current user create it again. A
+  one-time schedule is cancelled instead (its row removed; `schedule_paused` has
+  `retired: true`). A schedule with failure notices off, or one that only sends a direct message
+  on a match, is paused without a notice in the conversation: the event and the run record are
+  the trail. A replay whose author could not be checked (the gateway could not read the records)
+  is not run and not counted as a refusal: `run_recover_skip` with `reason: author check
+  failed`, and the thread is asked to send the message again.
+  Schedules owned by the run API (`api`), by another conversation's agent (`agent:<slug>`) or by
+  no author are not affected. To find the paused ones, and the ones that will pause at their
+  next fire because their creator is not a user:
+
+  ```sh
+  # Paused schedules of people who are no longer users
+  sqlite3 ~/.channelgate/gateway.db "SELECT json_extract(data,'$.id') AS id, channel_id, json_extract(data,'$.createdBy') AS creator, json_extract(data,'$.description') AS title FROM schedules WHERE json_extract(data,'$.lastStatus') LIKE 'paused: its creator%';"
+  # Enabled schedules whose creator is not an approved user or admin (they pause at their next fire)
+  sqlite3 ~/.channelgate/gateway.db "SELECT json_extract(s.data,'$.id') AS id, s.channel_id, json_extract(s.data,'$.createdBy') AS creator FROM schedules s LEFT JOIN users u ON u.user_id = json_extract(s.data,'$.createdBy') WHERE s.enabled = 1 AND json_extract(s.data,'$.createdBy') NOT IN ('', 'api') AND json_extract(s.data,'$.createdBy') NOT LIKE 'agent:%' AND (u.user_id IS NULL OR (COALESCE(json_extract(u.data,'$.approved'),0)=0 AND COALESCE(json_extract(u.data,'$.isAdmin'),0)=0));"
+  ```
+
+  The second query covers approval only; a creator who is approved but no longer admitted by a
+  restricted conversation (taken off its named members, or excluded) pauses the same way.
+- **Upgrading from a release with channel guests or "Everyone in this channel".** Both are gone.
+  A conversation stored with access `everyone` behaves as **Approved members** from the first
+  start and its record is rewritten on its next save. A person named on a conversation's list who
+  is not an approved user is no longer admitted; nobody is approved by the upgrade. Their next
+  message there posts the approval card (in a conversation open to approved members or one that
+  names them). To see who is affected before or after upgrading, with the daemon's database:
+
+  ```sh
+  # Conversations stored with the retired "everyone" mode
+  sqlite3 ~/.channelgate/gateway.db "SELECT slug FROM channel_meta WHERE json_extract(data,'$.access')='everyone';"
+  # People named on a conversation's list who are not approved users (the former guests)
+  sqlite3 ~/.channelgate/gateway.db "SELECT m.slug, j.value AS person FROM channel_meta m, json_each(m.data,'$.allowedUsers') j LEFT JOIN users u ON u.user_id = j.value WHERE u.user_id IS NULL OR (COALESCE(json_extract(u.data,'$.approved'),0)=0 AND COALESCE(json_extract(u.data,'$.isAdmin'),0)=0);"
+  ```
+
+  Approve the ones who should keep working on the Users page BEFORE upgrading; leave the rest.
+  The first start of the upgraded gateway cleans the lists once (`src/gateway/guest-list-cleanup.ts`,
+  flagged `guest_list_cleanup_v1` in `_meta`): it removes from every conversation's named members
+  (`allowedUsers`) and named managers (`managers`) the people who are neither an organization admin
+  nor an approved user at that moment, and writes one `channel_meta_changed` event per conversation
+  it changed (source `guest-list-cleanup`, actor `gateway`, naming the lists). Nothing else is
+  touched: not the excluded members, not the pending access requests, not the access or manage
+  policy, and a conversation with nobody to remove is not written. So a person approved before the
+  upgrade stays a named member; one approved after it must be named again on the conversation's
+  Access page. The second query above therefore finds nobody once the upgraded gateway has started.
+
+## Who may change a conversation's settings
+
+One rule decides each setting, the same on every door: the conversation's Settings page or card
+on Slack, Microsoft Teams and Google Chat, the typed commands, the Activity thread Settings
+dialog, the agent's `change_setting`, and the admin dashboard's conversation editor. A screen
+offers only what the person may choose there; a setting they cannot change shows its value and
+the reason.
+
+- **Mode, Auto, Lean and Allow network** of a shared conversation are an organization admin's; a
+  channel manager no longer changes them. In a direct message its owner keeps its mode and Auto,
+  except that only an organization admin switches a conversation INTO Admin mode. **Lean** and
+  **Allow network** are an organization admin's everywhere, a person's own direct message
+  included; a direct message whose Lean is already on stays on until an admin turns it off.
+  Automation (a schedule, a background agent, a loop) changes none of them.
+- **Harness, license, model and effort** are anyone's who may talk in the conversation, for a
+  thread or for the conversation, within the harnesses an admin approved there (`/model`,
+  `/license`, `/effort`, the Settings runtime rows).
+- **Access** (who may use and manage) stays a manager's. The approved-harness lock (`/harnesses`,
+  Enterprise), the work folder, additional folders and the Drive folder are an organization
+  admin's. Skill model swap, the VPN and the agent directory profile are whoever manages the
+  conversation's (in a direct message, its owner's when its stored manager rule admits them).
+
+**Typed commands on every chat system.** `/help` lists them. On Slack, Microsoft Teams and Google
+Chat alike: `/context`, `/clear`, `/compact`, `/tasks`, `/loop`, `/model`, `/license`,
+`/effort`, `/harnesses`, `/mode`, `/auto`, `/lean channel`, `/network`, `/workdir`, `/folders`,
+`/drive`, `/vpn`, `/agent-description`, `/agent-examples`, `/agent-hidden`, and the personal
+`/my`, `/dashboard` (`/home`), `/call` and `/automation` (bare in an automation post's thread, or
+`/automation <id>`; anything else after it answers the usage). `/stop` and `/status` are typed commands on Teams and
+Google Chat; Slack has its native `/stop` (or a 🛑 reaction, or `stop` in the thread) and
+`/status-cg`. With no value a settings command shows the setting. Slack keeps its own `/fork`,
+`/menu`, `/delete`, `/resume`, `/update`, `/sudo`, `/next` and `/clean`. A workflow or custom
+skill that sends a message starting with one of these words as a command runs the command instead
+of reaching the agent.
+
+**Admins on Microsoft Teams and Google Chat.** An organization admin's own turn in an Admin-mode
+conversation runs with the permission bypass on Teams and Google Chat as on Slack. The sender a
+Teams activity or a Google Chat event names is taken as delivered (`docs/PLATFORMS.md` → *What
+works where* explains why). So: restrict publish rights on the Google Chat Pub/Sub topic to
+Google's own service accounts (no person or other workload needs them), keep the Teams endpoint's
+TLS termination under your control, and review which accounts hold the admin role on the Users
+page.
 
 ## Dashboard users, passkeys and recovery
 
@@ -90,10 +292,13 @@ automation additionally requires the explicit `CG_RESTORE_CONFIRM=YES` environme
 the durable config/channel metadata, and encrypts it with AES-256-CBC/PBKDF2. Store the blob and key
 separately off-host. Set `CG_BACKUP_PASSPHRASE` or `CG_BACKUP_KEY_FILE` in unattended environments.
 Run `npm run restore:drill` after every material upgrade and at least monthly; it restores into a
-disposable directory and runs SQLite `quick_check`. Stop the service before a real `npm run restore`.
+disposable directory, runs SQLite `quick_check`, and fails unless the restored database's schema
+version equals this checkout's latest migration (read from `src/db/migrations.js`): a backup taken
+before an update fails the drill until you take a fresh one. Stop the service before a real
+`npm run restore`.
 
-Both scripts read the database from `CLAUDE_GATEWAY_DB` when it is set (the same override
-`src/config/paths.js` honors), falling back to `$CHANNELGATE_DIR/gateway.db`. A restore
+Both scripts read the database from `CHANNELGATE_DB` (or the older `CLAUDE_GATEWAY_DB`) when it is
+set (the same override `src/config/paths.js` honors), otherwise from `$CHANNELGATE_DIR/gateway.db`. A restore
 **replaces** the managed `config/` and `channels/` directories rather than merging into them: each
 is staged beside its destination, swapped in with `mv`, and the previous copy is removed only after
 the swap succeeds — so a restored gateway never carries files the backup does not contain. If the
@@ -104,6 +309,36 @@ and the gated `~/.channelgate/channels/` folders. It deliberately does NOT inclu
 channel workspaces (`~/ChannelGate/<platform>/<slug>/` or per-channel custom folders): those are working
 directories, usually git repositories with their own remotes. Back them up separately if their
 contents aren't pushed anywhere.
+
+**What a backup contains.** Every entry the gateway and its systemd installer write directly under
+the runtime root is one of three kinds (`test/backup-coverage.test.ts` holds the list and fails when
+a new entry appears unclassified):
+
+- **Backed up:** `gateway.db` (as a snapshot), `config/` (settings, MCP catalog, egress CA, the
+  admin-saved manual pages under `config/gateway-usage/` with their shipped bases `.base.json` and
+  `.base/`) and `channels/` (without each conversation's `uploads/`, `.claude/` lockdowns and
+  `sessions.json`).
+- **Deliberately excluded:** `.backup-key` (copy it off-host on its own), `engine-state/` (engine
+  homes and license sign-ins: sign in again after a restore), `backups/`, `update-backups/`,
+  `logs/`, `clean-workspaces/`, `skill-backups/`, and `services/` (a channel VPN service's host
+  state: run its `configure` step again after a restore). On a `scripts/install-systemd.sh`
+  install the runtime root is also the service account's HOME, so three more excluded entries sit
+  there: `service.env` (the unit's engine API keys: a secrets file, copy it off-host on its own
+  like `.backup-key`), `.local/` (the service account's Podman storage, which holds the runtime
+  image and every channel's HOME volume: rebuild the image after a restore, and the HOME volumes
+  start empty) and the default workspace `ChannelGate/` (see **Backup scope** above). Anything
+  else a process puts under that HOME (an engine sign-in under `.claude/` or `.codex/`, say) is
+  not in the backup either.
+- **Regenerable** (recreated at boot, on first use, or by the installer or updater): the
+  `gateway.db-wal`/`-shm` sidecars, `gateway.lock`, `run/`, `eg/`, `run-tmp/`, `tmp/`, `runtime/`,
+  `drivesync/` (the next pass resyncs), the update transaction files (`update-state.json`,
+  `update.lock`, `update-pending.json`, `update-smoke/`, `service-reload-required.json`), the
+  dashboard pins `dashboard-anchors.json` and `activity-calls-release.json` (without them the
+  daemon serves its boot commit), and, on a systemd install, `service-tmp/`, `service-var-tmp/` and
+  `.config/` (the unit's temporary backing and Podman configuration, written by the installer).
+  `tools/` and `models/` (the local Whisper install) come back only through
+  `npm run whisper:install`, the systemd installer or the next update: until then voice notes and
+  the voice-call listener have no local transcription.
 
 ## Service identities
 
@@ -423,8 +658,8 @@ runs two daemons against one runtime root.
 **This is the runtime — required, Linux-only.** Every channel's engine processes run inside a
 long-lived container of that channel's own: its own HOME volume, its own CLI logins, its own
 process namespace, and none of the host's files reachable beyond the channel's work folder and the
-additional folders an admin declared for it (Settings → Additional folders, or the
-`add_channel_folder` tool: existing directories inside an allowed root — the gateway user's home or
+additional folders an admin declared for it (Settings → Additional folders, `/folders add`, or
+the agent's `change_setting` key `workspace.extraFolders` behind an admin's approval card: existing directories inside an allowed root — the gateway user's home or
 the *Additional allowed roots* listed under Settings → Container runtime — mounted at their identical
 paths read-write or read-only, so one host folder — a shared project, a mounted file server — can
 serve several conversations that each keep their own working folder). There
@@ -464,6 +699,14 @@ that user — building as someone else produces an image whose channels cannot w
 workdir, and building as root is refused outright. CLI versions come from
 `containers/versions.json`; bump a pin, rebuild, and each channel picks the new image up on its next
 turn (the container fingerprint follows the resolved image ID, not the moving tag).
+
+**The base image is refreshed on every build.** The build passes `--pull=newer` to podman, which
+pulls `node:24-bookworm-slim` again when the registry holds a newer one and falls back to the local
+copy when the registry cannot be reached; with docker it passes `--pull`, which needs the registry.
+A newer base alone never triggers a rebuild: the daemon and the updater compare only the spec
+version and the `containers/` and bundle digests (`needsImageBuild`), so an image built months ago
+keeps the Node and Debian it was built with. After a Node security release, run
+`npm run build:image -- --no-cache` once to rebuild on the refreshed base.
 
 **A self-update rebuilds it for you.** The transactional updater runs the build itself, after
 dependencies and before the restart, whenever the candidate
@@ -535,7 +778,7 @@ channel's policy to every request:
   and 6543. An exact `host:port` entry instead opens only that TCP port (1–65535),
   for example `"ssh.example.com:32921"` or `"sql.example.com:1433"`. IPv6 scoped entries use `[address]:port`.
   An agent may request one exact public host and TCP port using
-  `allow_channel_ssh_host({host: "ssh.example.com", port: 32921})`: its durable
+  `channel_hosts({action: "allow_ssh", host: "ssh.example.com", port: 32921})`: its durable
   card can be approved by any currently authorized channel member with write access, even in Auto
   mode. Approval appends rather than replaces hosts; Network must be on, and private-address
   checks still apply on every connection. Admins retain the direct API path. A client has to be pointed at the proxy for that (a `ProxyCommand`); nothing else
@@ -560,7 +803,7 @@ personal secret that has an egress rule, nor the relayed Claude login: it holds 
 (`cgph_…`; the Claude token keeps its `sk-ant-oat01-` shape). The proxy swaps the placeholder for
 the real value only on that secret's declared hosts and headers — GitHub, Vercel, Supabase, Make
 and Composio token names have built-in rules; any other secret is protected once an admin fills
-**Used on hosts** in the secrets editor (or passes `hosts` to `set_secret`) — and only while the
+**Used on hosts** in the secrets editor (or passes `hosts` to `add_credential` with type `secret`) — and only while the
 channel has live work (a turn, a background job, a memory review or an SSH session); a personal
 secret additionally only while its owner is the one working there and NO work that is not theirs
 is live there. Another author's turn, background job or SSH session pauses it (`403
@@ -583,11 +826,11 @@ mints a new one. An automatically readable secret with no rule is withheld entir
 *Withhold automatically readable variables* is on (the default on a new install; the run's
 credential note names it as withheld), or injected
 raw and listed as **unprotected** in the admin UI and the run's own credential note while it is
-off. Either way `list_secrets` ends with a **Finding** naming each such secret; declare its *Used on
-hosts* (or `hosts` with `set_secret`) to give containers a placeholder instead. If a CLI or another
-program needs the raw value, explicitly choose `set_secret_mode` with `mode: "readable"` in the
+off. Either way `list_credentials` (type `secret`) ends with a **Finding** naming each such secret; declare its *Used on
+hosts* (or `hosts` with `add_credential`, type `secret`) to give containers a placeholder instead. If a CLI or another
+program needs the raw value, explicitly choose `change_credential` (type `secret`) with `mode: "readable"` in the
 owning conversation and scope, then approve its durable card. That stored choice permits raw
-injection even with strict mode on; no other secret receives an exception. `list_secrets` reports
+injection even with strict mode on; no other secret receives an exception. `list_credentials` reports
 these separately as **Explicit readable**. Only a new process receives the change. Returning to
 `auto` or `hidden` restores normal classification and strict withholding when no rule applies.
 **A secret with no rule is decided by its kind.** One that looks like a web API token is
@@ -599,11 +842,11 @@ for the organization's, anyone working in the conversation for its own, the owne
 one (anyone eligible may Deny). The card never expires. Approving remembers the
 server on the secret, for every later run, schedule and SSH session; it takes effect within five
 seconds, so the agent just retries. No card is posted when there is no active thread (an SSH
-session or a background job alone) — approve with `allow_secret_host` instead. The engines' own
+session or a background job alone) — approve with `change_credential` (type `secret`, `allow_host`) instead. The engines' own
 APIs are never approvable. A secret whose name or value shows it is used outside an HTTPS request —
 a mail or database password, a connection string, a signing key — or that is configuration (an
-`…_ID`, `…_REPO`, `…_REGION`) stays **readable** (raw, listed unprotected). `set_secret_mode`
-overrides the decision either way.
+`…_ID`, `…_REPO`, `…_REGION`) stays **readable** (raw, listed unprotected). `change_credential`
+(type `secret`, `mode`) overrides the decision either way.
 `SUPABASE_DB_PASSWORD` and other raw-protocol passwords can never be swapped: they stay raw
 (withheld under strict unless explicitly made readable).
 
@@ -667,8 +910,12 @@ credential stores stay masked: the runtime root's `config/` (`settings.json`, `e
 keys, service-account keys, `internal-auth.json`), `engine-state/` (engine homes and license
 sign-ins), `update-backups/`, `run-tmp/` and `.backup-key`, the daemon's `.env` (in its working
 directory) and `~/service.env`, and the operator's Claude `.credentials.json` (in
-`$CLAUDE_CONFIG_DIR` or `~/.claude`) and Codex `auth.json` (in `$CODEX_HOME` or `~/.codex`).
-Each path is resolved from the live configuration and masked only when it exists inside the
+`$CLAUDE_CONFIG_DIR` or `~/.claude`) and Codex `auth.json` (in `$CODEX_HOME` or `~/.codex`), and
+any Antigravity or Google Cloud sign-in made on the host: Antigravity's
+`~/.gemini/antigravity-cli/antigravity-oauth-token`, `~/.config/antigravity/` and global
+`~/.gemini/config/mcp_config.json`, and gcloud's `credentials.db`, `access_tokens.db`,
+`application_default_credentials.json` and `legacy_credentials/` (under `$CLOUDSDK_CONFIG` when it
+is set). Antigravity's conversations and gcloud's configurations stay visible. Each path is resolved from the live configuration and masked only when it exists inside the
 home; a directory gets an empty tmpfs, a file a read-only `/dev/null` bind. The kernel detaches a
 file mask when the host replaces that file by rename (Claude Code does on every token refresh),
 so before each turn the daemon checks a running admin container's masks through
@@ -676,7 +923,7 @@ so before each turn the daemon checks a running admin container's masks through
 that need those files (the DR scripts' `config/dr/`, `npm run restore`) run on the host or in a
 `/sudo` thread. The grant does not provide host root access or the host's process namespace.
 
-Non-admin members and guests use a separate project container even when this switch is on.
+Non-admin members use a separate project container even when this switch is on.
 They keep Worker with the channel's Auto/Lean options and cannot read outside the declared
 project mounts. The daemon checks the author's current admin role at each spawn, including
 background work; revocation removes the grant on the next resolved run. Memory reviews always
@@ -756,13 +1003,21 @@ A deliberate interactive `make-cli login` saves credentials only under that chan
 for headless automation so credentials retain their egress protection. Saved login state, like
 other per-channel HOME data, survives a recreate.
 
-**Node runtime prerequisite.** The daemon, installer, updater and documentation build require
-Node 24.0.0 or newer; use the current Node 24 LTS patch on the host. This baseline satisfies the
+**Node runtime prerequisite.** The daemon, installer and updater require Node 24.22.3 or newer
+(a High-rated security release of the Node 24 line); use the current Node 24 LTS patch on the
+host. The daemon refuses to start below the floor with one line naming the Node it found, and the
+installer stops at its first step. The updater reads the new version's `engines.node` before it
+installs anything and refuses the update, with the remedy, when its own Node or the Node the
+service's `ExecStart` runs is older than that floor; when `ExecStart` is not a direct `node`
+binary it says it checked only its own Node. An updater OLDER than 0.7.3 does not make this check:
+to update a 0.7.0 gateway, upgrade its Node and point the service at it first, otherwise the update
+restarts into the refusal and rolls back (the steps, and how to keep the previous Node for a
+rollback, are under *Updating a 0.7.0 gateway to 0.7.3* in
+[Upgrade and rollback canary](#upgrade-and-rollback-canary)). This baseline satisfies the
 Composio SDK and agent-browser requirements. The default container base is
 `node:24-bookworm-slim`, and its resolved Node version is verified during image acceptance.
-Upgrade the host Node installation before updating an older deployment, retain its previous
-runtime for rollback, and restart the daemon safely. Rebuilding the container alone does not
-upgrade the host Node installation.
+Rebuilding the container alone does not upgrade the host
+Node installation.
 
 **Installing tools in a channel.** An agent can install whatever it needs, and it stays installed —
 everything below writes inside the per-channel HOME volume:
@@ -803,7 +1058,7 @@ Admin channel mode or the operator-home mount: it removes the container process/
 Treat it as root-equivalent to the daemon account and use it only in trusted operational threads.
 
 **Sudo task schedules.** An organization admin can explicitly opt an ordinary task into host
-execution using `create_schedule`/`update_schedule` with `sudo:true`, or the Automations editor's
+execution using the `schedules` tool (`create` or `update`) with `sudo:true`, or the Automations editor's
 sudo checkbox. MCP creation and edits that retain sudo require an admin approval of the exact
 request. The scheduler reloads the enabled task and rechecks its creator's current admin role
 before each host spawn. The task keeps its owner; reminders, loops and synthetic API owners
@@ -897,8 +1152,9 @@ local VS Code attach, this is for people WITHOUT a host account: a one-time root
 (`scripts/install-ssh-access.sh`) creates a no-shell login account whose forced command hands
 each connection to the daemon, which authorizes the registered key against the channel's SSH
 grant list and runs an unprivileged `sshd -i` inside the container on that stream. Keys and grants
-are managed from chat (`add_my_ssh_key`, `grant_channel_ssh`, `show_channel_ssh`); a container
-with a live session is never idle-stopped; sessions and refusals are in the Audit feed.
+are managed from chat (`add_credential` with type `ssh_key`, `channel_ssh` with actions
+`grant` and `show`); a container with a live session is never idle-stopped; sessions and
+refusals are in the Audit feed.
 
 ```bash
 podman ps --filter label=channelgate=1                 # every ChannelGate container on this host
@@ -1139,14 +1395,69 @@ automated: legal and operational owners must define it before enabling destructi
 ## Upgrade and rollback canary
 
 Once the dashboard release support is running, eligible changes to the admin browser modules,
-styles and shell, the common Activity layout (`public/activity/dashboard.css`), and the Calls
-view can ship during an agent turn. Use the normal update entry
+styles and shell, the common Activity theme and layout (`public/ui/activity/theme.css` and
+`layout.css`, part of the versioned release), the release's pages, and the Calls view can ship
+during an agent turn. Use the normal update entry
 point. It holds the previous UI active during checks, activates the complete view, and verifies
 the new content revision against the original gateway instance. A failed candidate restores the
-previous view. If an update is interrupted after checkout, the next eligible dashboard update
-reconciles the pinned views against that instance’s authenticated health before it activates
-the new release. A failed retry keeps the original verified views available. Open tabs can still request the preceding release's versioned assets. The
-authenticated health response reports the UI revisions separately from the daemon's boot revision.
+previous view. A failed retry keeps the original verified views available. Open tabs can still
+request the versioned assets of the last four commits the gateway served, across a restart too
+(the list is `dashboard-anchors.json` under the runtime root). The authenticated health response
+(`/api/health`) reports the UI revisions separately from the daemon's boot revision (`revision`):
+`dashboard` is the commit the dashboards are served from (`session`, `anchor`, and `refused` with
+`error` when a pinned commit was refused), `adminView`, `activityLayout` and `callsView` each
+surface's revision, and `uiView` the dashboard release (`revision`, `api`, `epoch`, or `refused`
+with `error`).
+
+**Served dashboards come from commits, not from the working tree.** The admin dashboard (the
+top level of `public/`), the Activity layout and the Calls view are read from verified Git
+objects of an *anchor* commit: the commit the daemon booted from, or a later commit the
+dashboard-only update pinned and verified for that daemon process. Every object id is recomputed
+from the commit down, and only regular files are served; a symlink, an executable file or a
+rewritten object fails the surface instead. The daemon accepts a pin only when the pinned commit
+is a dashboard-only change of its boot commit and reads back verified; otherwise it serves the
+boot commit, and authenticated health reports `dashboard: { session, anchor, refused: true,
+error }`. The sign-in page and its scripts (`login.html`, `login.js`, `passkeys.js`, and
+`/activity/passkeys.js`) always come from the boot commit. Only fonts and images (`.woff2`,
+`.png`, `.svg`, `.ico`, `.webmanifest`) are still read from `public/` on disk, never through a
+symlink, and `/ui/` is reserved (every request there answers 404).
+
+**Release pages in the Activity dashboard.** A page of the versioned release (`public/ui`) is
+served at the path its manifest claims below `/activity/<session>/`, re-checking the person's
+access and the page's feature gates on every load; any other dashboard view is still the server's
+own page, with the same navigation. Release pages run under an exact, path-scoped policy (only
+`/ui/<revision>/` of their own release) and learn the served release from the `X-CG-UI`,
+`X-CG-API` and `X-CG-UI-Epoch` headers of every authorized API answer and from the `release`
+event of their live stream. A release of the same security epoch never interrupts anyone: open
+tabs show a non-blocking Reload notice and keep working on the revision they loaded until the
+person reloads. Raise `securityEpoch` (in `ui/security.json`) only to revoke a vulnerable
+release: every open tab on an older revision then gets 409 `ui_reload_required` on its next
+request (reads and writes alike) and its stream asks it to reload; an idle tab reloads by itself,
+and a tab with an open dialog or unsaved input stays on a blocking banner whose writes are still
+refused, so that input is lost on reload. The admin dashboard reaches the same release through the
+`cg-ui/` import-map prefix; a release that changes only `public/ui` leaves health's
+`adminView.revision` unchanged. Installing this support itself needs the full update (it changes
+server code); later page and style releases take the dashboard path.
+
+What this changes for operators and developers:
+
+- A landing in the served checkout, a checkout by a failed full update, and an uncommitted edit
+  in `public/` no longer change what the running gateway serves. The served dashboards change
+  only on a dashboard-only update or a restart. To ship a landed dashboard change, run the
+  updater: it computes the diff from the commit the gateway serves (`dashboard.anchor`) to the
+  target, so it takes the dashboard path when that diff qualifies, even when the checkout is
+  already at the upstream commit.
+- When the dashboard path is not taken (the serving gateway refused its pin, reports another
+  session, or the diff is not dashboard-only), the full update runs, and the update state records
+  why as `dashboardSkipReason`.
+- Local edits to admin assets show only after a commit and a restart (or a dashboard-only
+  update). In a channel whose work folder is this checkout, that is what keeps a channel's
+  containers, which can write that folder, from changing the served dashboards.
+- A stable install changes only through the updater, which picks the path itself. A development
+  gateway whose work is merged straight into its served checkout (one serving `beta`, say) differs
+  only in that a merge serves nothing new: run `npm run update` after landing a dashboard change
+  to ship it without a restart (the diff from the served commit qualifies even though the checkout
+  is already current); any other change needs the full update or a restart.
 
 The first installation of this support, changes to server-consumed frontend files, login changes,
 and mixed backend releases use the full update. Its phases are: preflight → snapshot → checkout → install → audit → test →
@@ -1156,18 +1467,241 @@ to that rollback: it only runs when the image is provably behind this revision, 
 there is reported and stepped over rather than rolled back (see
 [Container runtime](#container-runtime)).
 
+**Real-browser checks in an update.** On both paths the test phase runs `npm run check:static` and
+`npm test` (the dashboard path runs `npm run check:types` first), then `npm run test:browser`, the
+page tests in a real Chromium, when the host has a Playwright module and a Chromium. They run in
+the same throwaway home as the unit suite, with `PLAYWRIGHT_BROWSERS_PATH` pointing at the service
+account's own Playwright downloads (`$XDG_CACHE_HOME/ms-playwright` or `~/.cache/ms-playwright`,
+unless the variable is already set). Before the run the updater starts the found Chromium once, and
+Playwright's default headless build, which several page tests launch. A failing browser run fails
+the candidate: the dashboard path restores the previous release, the full path rolls back. A host
+without either piece, or whose browser does not start (missing system libraries, a download that
+does not match the installed Playwright), records `browserChecks: "unavailable"` with the reason in
+`browserChecksReason`, and the result says that only the unit-level suite ran. That is never
+reported as a pass, and the update still goes ahead. `browserChecks` (`passed`, `failed` or
+`unavailable`) and `browserChecksReason` are written to `<runtime root>/update-state.json` only;
+`/api/health` and the update status shown in the dashboard and in chat carry the result sentence
+and, for a failure, the candidate error.
+
+**Quick checks for a candidate whose CI passed.** The test phase above is the `full` check level.
+Right after preflight, before anything changes, the updater decides whether the candidate may take
+the `quick` level instead: `npm run check:static`, then a boot smoke, and no `npm test` and no
+browser files. Everything before the tests (preflight, snapshot, checkout, `npm ci`, `npm audit`)
+and everything after (provisioning, channel image, restart, readiness) is the same on both levels,
+and so is the rollback: a failing static check or boot smoke rolls back before the running gateway
+is stopped.
+
+- *When quick is used.* Only when the candidate's exact commit is proven: the update remote is a
+  GitHub repository and GitHub's public API (two unauthenticated GETs, `…/commits/<sha>/check-runs`
+  and `…/commits/<sha>/status`, ten seconds each, no credential ever sent) shows every check run
+  completed and successful (a job CI skips on a push, such as the sign-off check, may be skipped),
+  the CI jobs `test`, `browser` and `hygiene` among them, and no failing or pending commit status.
+  Anything else (no check runs yet, one still running, failed, cancelled or neutral, a required job
+  missing, a rate limit, a network error, a remote that is not GitHub) runs the full level exactly
+  as before and logs the reason in one line. A commit whose CI has no `browser` job (anything
+  before 0.7.3) therefore always gets the full level.
+- *The boot smoke.* The candidate's own `src/start.js` boots in a throwaway folder under the
+  system temporary directory (its own `HOME`, runtime root, work-folder root, `XDG_RUNTIME_DIR` and
+  SSH directory) on a free loopback port that is none of 4747–4749 and not the live gateway's, with
+  only `PATH`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TZ` taken from the updater's environment (no chat
+  token, admin password or license key; its working directory has no `.env`) and therefore no chat
+  transport. It passes when `/api/health` answers with the candidate's revision within three
+  minutes; the process group is then stopped and the folder removed. The container CLI it sees is a
+  stub that reports an empty rootless runtime and refuses every container command, because the
+  boot's container reconcile would otherwise sweep the live gateway's channel containers; so the
+  smoke proves that the new code loads, migrates an empty database, starts its boot services and
+  serves, not that containers run. (`src/gateway/update-smoke.js` is a different probe: one engine
+  turn in a disposable channel container, run from the admin API.)
+- *Forcing a level.* `npm run update -- --full-checks` (or `bash scripts/update.sh --full-checks`)
+  always runs the full level. `--quick-checks` asks for quick even when the setting says full, but
+  still needs the proof; adding `--trust-candidate` takes quick without it and logs a loud warning
+  with the missing proof's reason. For updates started from the dashboard or a chat, set
+  `"updateChecks": "full"` in `<runtime root>/config/settings.json` to always run the full level
+  (`"auto"`, the default, uses quick for a proven candidate; any other value runs full). The
+  runner reads the file at each update; no restart is needed.
+- *What is recorded.* `checkLevel` (`quick` or `full`) and `checkLevelReason` (the proof, the
+  reason it is missing, or the flag) are in the update state and on `/api/health` (`update`), the
+  update log has a `→ Checks: <level> — <reason>` line, and a successful quick update's result
+  sentence ends with "Quick checks ran (static checks and a boot smoke instead of the test
+  suites): …".
+
+Playwright and Chromium are not dependencies of the gateway (the channel image pins both, in
+`containers/versions.json` under `npm.playwright`). The updater looks for them as
+`scripts/run-browser-tests.ts` does, in the service account's own environment and home:
+`CG_BROWSER_MODULE` (Playwright's `index.mjs`) and `CG_BROWSER_EXECUTABLE` (a Chromium) when set,
+otherwise `playwright` or `playwright-core` in the global npm root, then a Chromium that
+Playwright downloaded for that account (`~/.cache/ms-playwright`, or `PLAYWRIGHT_BROWSERS_PATH`)
+or one on `PATH`. Do not install Playwright into the checkout: the update's `npm ci` removes it.
+One way to set a host up, with the pinned version:
+
+```sh
+cd <checkout>
+PW=$(node -p "require('./containers/versions.json').npm.playwright")
+sudo npx -y "playwright@$PW" install-deps chromium    # once, as root: Chromium's system libraries
+# As the service account (the browser lands in its own ~/.cache/ms-playwright):
+npm install --prefix ~/.local/lib/cg-playwright "playwright@$PW"
+~/.local/lib/cg-playwright/node_modules/.bin/playwright install chromium
+```
+
+Then add `CG_BROWSER_MODULE=<home>/.local/lib/cg-playwright/node_modules/playwright/index.mjs` to
+`service.env` and restart the service once, so updates started from the dashboard or a chat
+see it; export the same line in the shell when you run `npm run update` by hand. A global
+`sudo npm install -g "playwright@$PW"` works as well, without the variable. To check, run
+`npm run test:browser -- test/activity-access-launch-browser.test.ts` as the service account:
+it names the Playwright and Chromium it found, or says in one line which one is missing. Run
+`playwright install chromium` with the same Playwright version the updater finds, so the headless
+build it launches by default is downloaded too.
+
 Before promotion: run static checks, the complete suite, `npm run backup`, `npm run restore:drill`,
 then `npm run release:artifacts`. Deploy one canary service, verify `/api/health`, Slack mention/DM,
-both enabled engines, approval gating, and backup restore. The transactional updater automatically
+both enabled engines, approval gating, and backup restore. Then crawl every dashboard page of the
+canary once as an admin and once as a person:
+
+```sh
+npm run browser:pass -- --base <canary URL> --storage <storageState.json> --out <dir> --as admin
+```
+
+It signs in with a Playwright `storageState` file you made for that session (keep it outside the
+output folder), reads the dashboard release the canary serves, and writes a screenshot of each
+page at desktop and phone widths in light and dark, with its console errors, failed requests, CSP
+violations and phone-width overflow, into `report.json` and an `index.html` contact sheet. It is
+read-only: every request other than `GET` is refused in the browser and listed, unless
+`--allow-writes=<flow>` names one of the flows `--help` lists. No cookie, token or session value
+reaches the output. Playwright and Chromium are found as for `npm run test:browser` (below). The
+transactional updater automatically
 returns Git/dependencies to the prior revision after a failed health check; runtime data snapshots
 are never restored automatically. Keep the previous release artifact and backup until the canary
 has run for 24 hours.
+
+**After an upgrade, check the Slack app once.** An update changes the gateway, never the Slack
+app: a slash command a release adds to `slack-app-manifest.json` exists in Slack only after the
+app lists it. `/license` and `/effort` (in the manifest since 0.7.1) are the current case:
+re-import the manifest or add the two commands by hand, once per Slack app (`INSTALL.md`,
+section 4). Until then Slack answers "not a valid command" to them, both keep working as typed
+messages after a mention (`@agent /effort high`), and `/help` says so. Slack gives a bot no way to see
+which slash commands an installed app lists, so nothing warns about a missing one at boot (the
+boot check covers scopes only). Microsoft Teams and Google Chat take the typed commands and need
+no app change.
+
+**Updating a 0.7.0 gateway to 0.7.3.** In this order:
+
+1. **Node first.** 0.7.3 refuses to start below Node 24.22.3, and the 0.7.0 updater does not
+   check a new version's Node floor: updated on an older Node, the gateway restarts into the
+   refusal and the update rolls back. Install the new Node, make both the service's `ExecStart`
+   and the `node` on the service account's `PATH` (the one the updater runs) name it, restart once
+   on 0.7.0 (it runs on the new Node), then update. The system-service installer writes the
+   absolute path of the `node` it found into the unit's `ExecStart` and `PATH`. To keep the
+   previous Node for a rollback, install the new one in its own directory rather than over the
+   old binary, and point the unit at it with a drop-in (`sudo systemctl edit channelgate`:
+   `Environment=PATH=…` and an emptied `ExecStart=` followed by `ExecStart=<new node>
+   <checkout>/src/start.js`; `systemctl --user edit channelgate` for a user-scope unit); going
+   back is removing the drop-in. A rollback to 0.7.0 runs on the new Node as well, so the old one
+   is only for a new Node that itself misbehaves, and 0.7.3 does not start on it: roll the code
+   back first.
+2. **The update migrates the database before the restart.** Its provisioning step opens the live
+   database with the new code (`scripts/migrate-workspace.mjs`), so the schema is at migration 71
+   while 0.7.0 still serves; 0.7.0 runs on the newer schema (it applies only migrations it knows).
+   Migration 70 rebinds the Activity dashboard sessions, passkeys and call records of Microsoft
+   Teams and Google Chat people from the Slack workspace to their own chat system; Slack people's
+   rows are untouched. After a rollback to 0.7.0, which does not read the new binding, those
+   people are signed out of Activity and their call history is hidden until 0.7.3 is back, and a
+   duplicate passkey the migration could not move was deleted. Migration 71 changes approval cards
+   still waiting under a retired gateway tool name to the call that name stands for now, or closes
+   them, and drops "approve forever" entries for those names. The database as it was before the
+   update is kept at
+   `update-backups/<transaction id>/gateway.db` under the runtime root.
+3. **After the update:** take a fresh `npm run backup` before the next `npm run restore:drill`
+   (the drill wants the installed schema), rebuild the image once with
+   `npm run build:image -- --no-cache`, check the Slack app (above), the people and lists the
+   one-kind-of-user change affects (*Who may use the agent* above), and saved texts (below).
+
+**After an upgrade to 0.7.3, check saved texts for renamed gateway tools.** 0.7.3 merged most
+gateway tools into tools with an `action` (or a `type`, or a setting's `key`), and a call by an
+older name is refused: an agent following a skill or an admin-saved manual page that still names
+one gets an error and has to search for the new tool. `node scripts/retired-tool-names.mjs` (as
+the service account; `--json` for a machine) lists the admin-saved manual pages under
+`<runtime root>/config/gateway-usage/` and the catalog skills (the revision conversations
+receive) that name an older tool, each with the call to use now. It only reads: the database is
+opened read-only and nothing is rewritten. Fix a page with `gateway_guide` action `update` (or
+`reset` it to the shipped page) and a skill with `skill` action `update`, or at its source for a
+synced skill. The gateway says the same elsewhere: the boot log prints one `[guide]` line per
+such page, `gateway_guide` action `get` marks it BROKEN, and saving a page or a skill that names
+one answers with a warning line (the text is saved as given).
+
+**Admin-saved pages of the chat operating manual.** An admin may override any page of the
+`gateway-usage` manual (`gateway_guide` action `update`, behind an admin's card); the saved page
+lives under `<runtime root>/config/gateway-usage/` and wins over the shipped page in every
+conversation, including after every update: an update never resets or rewrites an override, so a
+saved page keeps hiding what later releases change in the shipped one. To make that visible, each
+saved page records the shipped page it was based on, in `config/gateway-usage/.base.json` with a
+copy of those shipped bytes under `config/gateway-usage/.base/` (a page saved before the record
+existed is matched once against the checkout's git history, else by file dates). Both are backed
+up with `config/` and are never handed to a conversation. A saved page that is older than the
+shipped page, identical to it, of unknown base, or that names a retired tool is reported:
+
+- at every start, one `[guide] <file>: …` warning line per such page in the daemon log;
+- in the admin dashboard, **Settings → Chat operating manual**: every saved page with its state
+  (Current, Older than shipped, Same as shipped, New page, Unknown) and dates, with **Compare**
+  (the difference against the shipped page, and what shipped changed since its base when known),
+  **Keep mine** (marks the page reviewed until the shipped page changes again) and **Reset to
+  shipped** (deletes the saved page), each asked first and shown in the Audit feed as "Chat
+  operating manual page kept" or "… reset" (the file and the admin, never content). This section
+  is not part of the Settings form's Save;
+- in chat, `gateway_guide` action `get` flags the page, `compare` (anyone) shows the same
+  difference, and `keep` and `reset` (admins) do what the dashboard buttons do.
+
+**Settings that need a restart.** Most gateway settings apply on save. One that counts only after
+the daemon restarts says so beside its label in the admin Settings form ("Takes effect after a
+restart"), and after a save that changed one the Save bar says "Waiting for a restart: …" with a
+link to System › Restart daemon; the save's `/api/settings` answer lists them as `restartNeeded`.
 
 The admin **Restart** button picks its exit code from the detected service manager (nonzero under
 the unit's `Restart=on-failure`, clean 0 for an unmanaged foreground run). Nothing in the test suite
 can prove a real systemd relaunch — that stays a manual canary step, and a follow-up if these
 paths ever get an automated harness: press Restart on the canary and confirm the daemon comes back
 with a new instance id.
+
+## Antigravity (Beta) licenses
+
+Google's Antigravity CLI ships in the channel image (`/opt/channelgate/bin/agy`, pinned in
+`containers/versions.json`, its self-updater off); nothing is installed on the host. In 0.7.3 an
+Antigravity license is a **personal Google sign-in**; Gemini API key and Google Cloud project
+licenses come in a later release.
+
+1. Settings → Licenses → *Add an Antigravity license* → "Google sign-in (personal)". Only a name is
+   asked. Google's terms are shown beside the kind: sharing, pooling or reselling individual
+   entitlements across users is not permitted, OAuth tokens may not be used directly inside
+   third-party software (Google recommends a Gemini API key for that), and violations may suspend
+   the Antigravity access.
+2. On the gateway host, in a terminal **as the gateway's service user** in the gateway's checkout,
+   with the same runtime root the service uses:
+
+   ```sh
+   npm run agy-login -- <license id>            # sign in (needs an interactive terminal)
+   npm run agy-login -- <license id> --status   # exit 0 when signed in
+   npm run agy-login -- <license id> --logout   # delete the sign-in
+   ```
+
+   The command loads the checkout's `.env`, takes `CHANNELGATE_DIR` from the gateway's systemd unit
+   when the shell has none, and prints the runtime root it uses on its first line: a system install
+   whose unit sets `CHANNELGATE_DIR` signs in to the wrong root if the shell disagrees. It runs the
+   image's pinned CLI in a throwaway container (the daemon user's mapping, every capability
+   dropped, no channel mount) whose HOME is the license's own directory,
+   `<runtime root>/engine-state/licenses/<id>/agy-home`. No restart is needed.
+3. Select the license for a conversation or a thread (Settings, `/model`, the `agy` directive) or
+   approve it in a conversation's Approved harnesses. It is never the gateway default.
+
+One sign-in serves every conversation that selects the license. Each attempt gets a 0600 copy of
+the sign-in file in its private run home inside the container (an accepted trade-off: there is no
+relay or placeholder for it), the model is told never to print it, and its values are redacted
+from replies. A refreshed copy goes back to the license only for the same sign-in with a later
+expiry. With a channel's network off, Antigravity's Google endpoints are admitted for that channel
+while an Antigravity attempt is live there, to every process in it; `www.googleapis.com` is not
+admitted. The hourly login watch tells admins when a license is not signed in, with the command.
+At start the gateway removes every Antigravity run folder (`<artifact dir>/agy/home-*`) a previous
+daemon left, without writing its copy back. The updater's image check includes `agy --version`
+from the update after the one that installs 0.7.3 (that update runs the previous release's
+runner).
 
 ## License keys
 
@@ -1179,7 +1713,7 @@ payloads in [`PRIVACY-AND-DATA-FLOW.md`](PRIVACY-AND-DATA-FLOW.md).
 **Day-to-day.** Settings → License shows the tier, the key's last four characters, the last
 verification, the next scheduled check, a banner for any non-quiet state, and this month's
 per-conversation usage against the limit. *Verify now* forces a check. In chat,
-`get_license_status` answers the same question for anyone allowed in the channel.
+`gateway_license` (action `status`) answers the same question for anyone allowed in the channel.
 
 **What each state means for an operator.**
 
@@ -1220,7 +1754,8 @@ Update results retain image-build warnings even when the daemon update succeeds.
 Update runs directly on the gateway host through `bash scripts/update.sh`. The managed button
 starts it in an independent systemd user service so it survives the daemon restart. Provider
 logins, token relays, quotas and engine responses are not installation prerequisites. Git safety,
-recovery snapshots, exact dependency installation, security audit, regression checks, provisioning,
+recovery snapshots, exact dependency installation, security audit, regression checks (static checks
+and a boot smoke for a candidate whose CI passed, see the quick checks above), provisioning,
 image drift/build checks, graceful restart and authenticated daemon readiness still apply.
 The same complete repair runs when the checkout is already current. Node, Claude and Codex
 executables are checked using `--version` in a temporary network-off, read-only container without

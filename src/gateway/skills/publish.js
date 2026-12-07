@@ -13,8 +13,10 @@ import { getSkill, getRevision, revisionFiles, listRevisions, listSources, adopt
 import { parseRepoUrl } from "./git-sync.js";
 import { getSkillsPublishGithubToken, getSkillsPublish } from "../../config/settings.js";
 import { logEvent } from "../../util/logger.js";
-import { CHANNEL_SECTION_DIR, normalizeChannelScope, setSkillChannelScope } from "./catalog.js";
+import { CHANNEL_SECTION_DIR, channelSectionKey, normalizeChannelScope, setSkillChannelScope } from "./catalog.js";
 import { getChannelEntry } from "../../config/store.js";
+import { platformOfConversation } from "../../platforms/ids.js";
+import { platformLabel } from "../../platforms/registry.js";
 
 const USER_AGENT = "channelgate-skill-publish";
 
@@ -109,9 +111,10 @@ async function deleteFile(fetchImpl, token, target, p, sha, message) {
 }
 
 // Where a skill's files go in the repository: the shared library (`<subpath>/<slug>`; subpath "."
-// in Settings = the repository root) or the channel's section (`channels/<channelId>/<slug>`).
+// in Settings = the repository root) or the conversation's section (`channels/<key>/<slug>`, the
+// key from channelSectionKey: a Slack id as is, a Teams or Google Chat id encoded into one name).
 export function skillDir(target, { slug, channelScope = "" } = {}) {
-  const base = channelScope ? `${CHANNEL_SECTION_DIR}/${normalizeChannelScope(channelScope)}` : (target?.subpath || "").replace(/^\/+|\/+$/g, "");
+  const base = channelScope ? `${CHANNEL_SECTION_DIR}/${channelSectionKey(channelScope)}` : (target?.subpath || "").replace(/^\/+|\/+$/g, "");
   return base ? `${base}/${slug}` : slug;
 }
 
@@ -127,15 +130,16 @@ function publishDirFor(target, skill, source) {
   return skillDir(target, skill);
 }
 
-// A channel section carries a README naming the channel, so the folder of ids stays readable.
+// A channel section carries a README naming the conversation and its chat system, so the folder
+// of ids (and encoded ids) stays readable.
 async function ensureSectionReadme(fetchImpl, token, target, channelId, message) {
-  const p = `${CHANNEL_SECTION_DIR}/${channelId}/README.md`;
+  const p = `${CHANNEL_SECTION_DIR}/${channelSectionKey(channelId)}/README.md`;
   const r = await gh(fetchImpl, token, "GET", `${contentsUrl(target, p)}?ref=${encodeURIComponent(target.branch)}`);
   if (r.ok) return "";
   if (r.status !== 404) throw new SkillCatalogError(`GitHub ${r.status} reading ${p}: ${r.text.slice(0, 200)}`, { status: 502 });
   const entry = await getChannelEntry(channelId);
   const name = entry?.name ? `#${entry.name}` : channelId;
-  const body = `# ${name}\n\nSkills in this folder belong to the Slack channel ${name} (${channelId}). ChannelGate grants them there automatically; move one to the library (the repository root) to share it.\n`;
+  const body = `# ${name}\n\nSkills in this folder belong to the ${platformLabel(platformOfConversation(channelId))} conversation ${name} (${channelId}). ChannelGate grants them there automatically; move one to the library (the repository root) to share it.\n`;
   return putFile(fetchImpl, token, target, p, Buffer.from(body), message);
 }
 

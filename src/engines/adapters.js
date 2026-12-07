@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { resolveClaudeMcpConfig } from "./claude-mcp.js";
 import { runClaude, buildClaudeEnv, buildPersistentArgs, canUseClaudeWarmPool } from "./claude.js";
@@ -11,12 +12,16 @@ import { runtimeTargetOr } from "./runtime-target.js";
 import { readCodexAuthState } from "./codex-auth.js";
 import { codexEngineHome } from "../config/paths.js";
 import { hostClaudeStateDir, hostCodexStateDir } from "./host-state.js";
-import { discoverCodexModels } from "./model-discovery.js";
+import { discoverAgyModels, discoverCodexModels } from "./model-discovery.js";
 import { requirePluginRuntime } from "../gateway/plugin-runtime.js";
 import { makeChannelCodexAdapter } from "./codex-channel.js";
 import { makeCodexEuAdapter } from "./codex-eu.js";
 import { makeBedrockAdapter } from "./bedrock.js";
 import { buildLicenseAdapters } from "./license-adapters.js";
+import { claudeUtilityTurn, codexUtilityTurn } from "./utility-turn.ts";
+import { runAgy } from "./agy.ts";
+import { AGY_EFFORTS, agyModelFamilies, agyModelSlug, agySlugsOf } from "./agy-models.ts";
+import { resolveAgyMcpConfig } from "./agy-mcp.ts";
 
 // Which Claude login the gateway is using (src/gateway/claude-login.js). Imported LAZILY: that
 // module reads a setting, src/config/settings.js imports the engine registry, and the registry
@@ -65,6 +70,8 @@ const claude = validateEngineAdapter({
   subscriptionUsage: { provider: "claude" },
   id: "claude", label: "Claude", cli: "claude", defaultModelKey: "defaultClaudeModel", defaultEffortKey: "defaultClaudeEffort", mcpMetaKey: "allowedMcps",
   instructionFile: "CLAUDE.md", skillsDir: ".claude/skills", mcpTransport: "file", contextWindow: 200_000,
+  // Read/Glob/Grep are allowed in every mode (gateway/folders.js SAFE_BUILTIN_TOOLS).
+  nativeFileRead: true,
   efforts: ["low", "medium", "high", "xhigh"], models: [
     { label: "Opus 5.5", value: "claude-opus-5-5", description: "Current Opus model for most coding and knowledge work." },
     { label: "Fable 5.2", value: "claude-fable-5-2", description: "Current Fable model for demanding long-running work." },
@@ -94,6 +101,9 @@ const claude = validateEngineAdapter({
     },
   }),
   compileConfinement: (request) => baseCompile("claude", request, FULL_NETWORK_MODES),
+  // The restricted utility turn (utility-turn.ts; today the memory reviewer): on ONE fixed model,
+  // the operator's `memoryReviewModel` or this small default — never a thread's or a channel's.
+  utilityTurn: claudeUtilityTurn({ engine: "claude", modelKey: "memoryReviewModel", model: "haiku" }),
   async run(ctx) {
     const r = ctx.runtime;
     requirePluginRuntime(r.pluginRuntime, this.id);
@@ -218,11 +228,12 @@ const makeQwenAdapter = (entry) => validateEngineAdapter({
   // id — a provider added to the table would otherwise have its saved model silently dropped from
   // the pickers by a client-side check that had never heard of it.
   modelFamily: "qwen",
-  // Deliberately the SAME channel-meta key as Claude: same CLI, same file transport, same catalog
-  // entries. One "Cloud MCP" selection serves both, so switching a channel's harness never
-  // silently drops its connectors.
+  // The conversation's one list of selected catalog connections, like every harness; this one
+  // also shares Claude's CLI, file transport and catalog entries, so it serves the same ones.
   mcpMetaKey: "allowedMcps",
   instructionFile: "CLAUDE.md", skillsDir: ".claude/skills", mcpTransport: "file", contextWindow: 200_000,
+  // Claude Code's own CLI, with its Read/Glob/Grep.
+  nativeFileRead: true,
   efforts: ["low", "medium", "high", "xhigh"],
   models: entry.models,
   // Shipped list until the account's own is read; `discoverModels` below replaces it with the live
@@ -303,12 +314,14 @@ const makeQwenAdapter = (entry) => validateEngineAdapter({
 
 const codex = validateEngineAdapter({
   pluginCapabilities: { sourceManifest: "codex", manifest: "", components: ["skills", "mcpServers"] },
-  // Same contract as Claude's resolver: { servers, rejected }. A selected server the runtime can
-  // only launch with host credentials is dropped with a reason, never fatal — see claude-mcp.js.
+  // Same contract as Claude's resolver: { servers, rejected, unavailable }. A selected server the
+  // runtime can only launch with host credentials is dropped with a reason, never fatal — see
+  // claude-mcp.js. `unavailable` names the connections of the one list this harness will not open
+  // (mcp-discovery.js codexMcpPolicyFor).
   async resolveOptionalMcpConfig(allowed, { channelId = "" } = {}) {
     const servers = {};
     const rejected = [];
-    if (!Array.isArray(allowed) || !allowed.length) return { servers, rejected };
+    if (!Array.isArray(allowed) || !allowed.length) return { servers, rejected, unavailable: [] };
     const policy = codexMcpPolicyFor(await listEngineMcps("codex", { channelId }), allowed);
     for (const server of policy.servers) {
       if (!server.enabled) continue;
@@ -320,14 +333,22 @@ const codex = validateEngineAdapter({
         ? { type: "http", url: server.definition.url }
         : { command: server.definition.command, args: server.definition.args || [] };
     }
-    return { servers, rejected };
+    return { servers, rejected, unavailable: policy.unavailable };
   },
   subscriptionUsage: { provider: "codex" },
-  id: "codex", label: "Codex", cli: "codex", defaultModelKey: "defaultCodexModel", defaultEffortKey: "defaultCodexEffort", mcpMetaKey: "allowedCodexMcps",
+  id: "codex", label: "Codex", cli: "codex", defaultModelKey: "defaultCodexModel", defaultEffortKey: "defaultCodexEffort",
+  // The conversation's ONE list of selected catalog connections, the same key every harness reads
+  // (config/connection-list.ts). What this harness cannot serve of it is reported by the resolver
+  // above, not kept in a second list.
+  mcpMetaKey: "allowedMcps",
   // Codex reports no dollar cost, so the ledger prices it from this configured rate (Settings →
   // Audit). Declared here so no other engine inherits OpenAI's rates by falling through.
   costRateKey: "codexRatePer1MTokens",
   instructionFile: "AGENTS.md", skillsDir: ".agents/skills", mcpTransport: "argv", contextWindow: 272_000,
+  // Read mode runs `--sandbox read-only` with approval_policy "never": the sandbox refuses writes,
+  // not reads, so listing, reading and searching (ls, cat, rg) run there without a card, in the
+  // additional folders too. Its variants and licenses inherit this by spreading.
+  nativeFileRead: true,
   efforts: ["none", "low", "medium", "high", "xhigh", "max", "ultra"], models: [
     ...["astra", "sol"].map((family) => ({
       label: `GPT-6.2 ${family === "astra" ? "Astra" : "Sol"}`, value: `gpt-6.2-${family}`,
@@ -337,6 +358,12 @@ const codex = validateEngineAdapter({
   ], mintsOwnSessionId: true,
   // The runner's own "the provider did not answer" kind (classifyCodexFailure), replayable in place.
   transientKinds: Object.freeze(["transient"]),
+  // A capacity refusal after tools ran continues in the same session (contract.js). Its variants
+  // and sign-in licenses inherit this by spreading; provider licenses turn it off.
+  capacityContinuation: true,
+  // A selected connection is stored as an entry of the app-server inventory (mcp-discovery.js),
+  // not as a pattern. Its variants and every license it backs (sign-in and provider) inherit this.
+  mcpSelection: "inventory",
   supports: { nativeFork: true, warmPool: false, interruptSteer: false, permissionPrompt: false, compact: false, realCost: false, usageLimitFallback: true, userSkillOverlay: true, networkModes: FULL_NETWORK_MODES },
   modelBelongs: (m) => /^(?:gpt-|o[0-9]|codex)/.test(m),
   resumeCommand: (id) => `codex exec resume ${id}`,
@@ -368,6 +395,10 @@ const codex = validateEngineAdapter({
     },
   }),
   compileConfinement: (request) => baseCompile("codex", request, FULL_NETWORK_MODES),
+  // The restricted utility turn (utility-turn.ts; today the memory reviewer): on ONE fixed model,
+  // the operator's `memoryReviewCodexModel` or this small default — the cheapest model of the
+  // list above. The model id is declared here and nowhere else.
+  utilityTurn: codexUtilityTurn({ engine: "codex", modelKey: "memoryReviewCodexModel", model: "gpt-6-luna", adapter: () => codex }),
   async run(ctx) {
     const r = ctx.runtime;
     requirePluginRuntime(r.pluginRuntime, this.id);
@@ -382,7 +413,11 @@ const codex = validateEngineAdapter({
     for (const server of codexMcpPolicy.servers) {
       if (server.enabled && !server.definition) server.enabled = false;
     }
-    return runCodex({ cwd: ctx.cwd, prompt: ctx.prompt, extraEnv: r.channelEnv, browserNamespace: r.browserNamespace, sessionId: ctx.session.id, isNewSession: ctx.session.fresh, forkSourceSessionId: r.forkSourceSessionId, dangerouslySkip: r.dangerouslySkip, writable: r.writable, networkMode: ctx.policy.network.mode, clean: r.clean, autoApprove: r.autoApprove, composioUserEndpoint: r.composioUserEndpoint, composioEndpoint: r.composioEndpoint, composioUserToken: r.composioUserToken, composioToken: r.composioToken, makeToolboxUrl: r.makeToolboxUrl, makeToolboxKey: r.makeToolboxKey, customMcps: r.customMcps, codexMcpPolicy, gatewayCapability: r.gatewayCapability, gatewayFsRoot: r.gatewayFsRoot, gatewayWorkspaceRoot: r.gatewayWorkspaceRoot, progressReport: r.progressReport, model: r.model, effort: r.effort, codexStateDir: r.codexStateDir, personalSkills: r.personalSkillCatalog, pluginSkills: requirePluginRuntime(r.pluginRuntime, this.id).skills, attachments: r.attachments, target, artifactDir: ctx.artifactDir ?? target.artifactDir ?? null, signal: r.signal, timeoutMs: r.timeoutMs, maxSilenceMs: r.maxSilenceMs, onDelta: r.onDelta, onEvent: r.onEvent, onSessionResolved: r.onSessionResolved, provider: r.codexProvider || null });
+    // `utilityRunner` is the test seam of a restricted utility turn (utility-turn.ts); an ordinary
+    // turn's runtime never carries one. `runId` and `ephemeral` likewise come only from such a
+    // turn, whose caller holds a lease under the same id; blank lets the runner mint its own, as it
+    // always has, and an ordinary turn keeps its rollout.
+    return (r.utilityRunner || runCodex)({ runId: r.runId || "", ephemeral: r.ephemeral === true, cwd: ctx.cwd, prompt: ctx.prompt, extraEnv: r.channelEnv, browserNamespace: r.browserNamespace, sessionId: ctx.session.id, isNewSession: ctx.session.fresh, forkSourceSessionId: r.forkSourceSessionId, dangerouslySkip: r.dangerouslySkip, writable: r.writable, networkMode: ctx.policy.network.mode, clean: r.clean, autoApprove: r.autoApprove, composioUserEndpoint: r.composioUserEndpoint, composioEndpoint: r.composioEndpoint, composioUserToken: r.composioUserToken, composioToken: r.composioToken, makeToolboxUrl: r.makeToolboxUrl, makeToolboxKey: r.makeToolboxKey, customMcps: r.customMcps, codexMcpPolicy, gatewayCapability: r.gatewayCapability, gatewayFsRoot: r.gatewayFsRoot, gatewayWorkspaceRoot: r.gatewayWorkspaceRoot, progressReport: r.progressReport, model: r.model, effort: r.effort, codexStateDir: r.codexStateDir, personalSkills: r.personalSkillCatalog, pluginSkills: requirePluginRuntime(r.pluginRuntime, this.id).skills, attachments: r.attachments, target, artifactDir: ctx.artifactDir ?? target.artifactDir ?? null, signal: r.signal, timeoutMs: r.timeoutMs, maxSilenceMs: r.maxSilenceMs, onDelta: r.onDelta, onEvent: r.onEvent, onSessionResolved: r.onSessionResolved, provider: r.codexProvider || null });
   },
   interrupt: () => false,
   discoverMcps: ({ channelId = "" } = {}) => listEngineMcps("codex", { channelId }),
@@ -407,8 +442,145 @@ const codex = validateEngineAdapter({
   },
 });
 
-export const BUILTIN_ENGINE_ADAPTERS = Object.freeze([claude, codex, makeChannelCodexAdapter(codex), makeCodexEuAdapter(codex), makeBedrockAdapter(claude), ...QWEN_PROVIDERS.map(makeQwenAdapter)]);
+// The Antigravity CLI version the image pins (containers/versions.json binaries.agy.version), read
+// from the file the image build reads, never from a process. "" when it cannot be read.
+function pinnedAgyVersion() {
+  try {
+    const versions = JSON.parse(readFileSync(new URL("../../containers/versions.json", import.meta.url), "utf8"));
+    return String(versions?.binaries?.agy?.version || "");
+  } catch {
+    return "";
+  }
+}
+
+// What the image's `cg.agy.version` label says about the pin, from labels a caller already read
+// (a health check never inspects the image itself): true or false when they were handed in, null
+// when nothing said.
+function agyImageFacts(options = {}) {
+  const pinned = pinnedAgyVersion();
+  const labels = options?.imageLabels && typeof options.imageLabels === "object" ? options.imageLabels : null;
+  const built = labels ? String(labels["cg.agy.version"] || "") : "";
+  const matches = labels ? Boolean(pinned) && built === pinned : null;
+  const detail = matches === null
+    ? "the built image was not inspected by this check; `npm run build:image` brings it to the pin"
+    : matches ? `the built image carries Antigravity ${built}`
+      : `the built image carries Antigravity ${built || "(none)"}, not the pinned ${pinned || "(unknown)"}; run \`npm run build:image\``;
+  return { pinned, label: "cg.agy.version", built, matches, detail };
+}
+
+// Antigravity (Google's `agy` CLI, a Beta harness), registered as a LICENSE-ONLY TEMPLATE
+// (contract.js `licenseOnly`): its id stays a registered harness so a directive, the run API and an
+// approved-harness entry can name it, but this adapter holds no credential and never runs — every
+// Antigravity turn runs on a license an administrator added (license-state.js agy kinds), which
+// spreads these facts. Until one exists it is offered nowhere (registry isOfferedHarness), enabled
+// nowhere (settings isEngineEnabled) and refused as the gateway default.
+//   • Runs only in the channel container (`hostRuntime: false`): the CLI ships in the image only.
+//   • Its MCP servers reach it through a private per-run HOME (`home-file`, gateway/agy-run-home.ts).
+//   • Its models carry the effort in the slug (agy-models.ts): the pickers list families and
+//     efforts, the runner passes the joined slug.
+//   • Every tool call goes through its PreToolUse hook to the daemon's approval policy
+//     (gateway/agy-tool-policy.ts): Claude's posture, Claude's cards and remember scopes
+//     (`supports.permissionPrompt`). The CLI's own bypass flag is never passed.
+//   • No warm pool, steer, native fork or /compact; tokens only, never a cost.
+//   • No cross-harness failover edge (registry FALLBACK_GRAPH): a failed default ends the turn
+//     with Antigravity's own error and the manual-switch hint (run-attempts/failover.ts).
+const AGY_FAMILIES = agyModelFamilies();
+const agy = validateEngineAdapter({
+  pluginCapabilities: { sourceManifest: "codex", manifest: "", components: ["skills", "mcpServers"] },
+  resolveOptionalMcpConfig: resolveAgyMcpConfig,
+  id: "agy", label: "Antigravity", cli: "agy", defaultModelKey: "defaultAgyModel", defaultEffortKey: "defaultAgyEffort",
+  // The conversation's one list of selected catalog connections, stored as Claude stores it.
+  mcpMetaKey: "allowedMcps", mcpSelection: "pattern",
+  instructionFile: "AGENTS.md", skillsDir: ".agents/skills", mcpTransport: "home-file", contextWindow: 1_000_000,
+  // The CLI lists, reads and searches with tools of its own in every mode.
+  nativeFileRead: true,
+  efforts: [...AGY_EFFORTS],
+  models: AGY_FAMILIES,
+  mintsOwnSessionId: true,
+  optIn: true,
+  licenseOnly: true,
+  // The runner's own "the provider did not answer" kind (agy-stream.ts classifyAgyFailure).
+  transientKinds: Object.freeze(["transient"]),
+  supports: { nativeFork: false, warmPool: false, interruptSteer: false, permissionPrompt: true, compact: false, realCost: false, usageLimitFallback: false, userSkillOverlay: true, settingsFile: false, hostRuntime: false, networkModes: FULL_NETWORK_MODES },
+  modelBelongs: (m) => /^gemini-/.test(m),
+  resumeCommand: (id) => `agy --conversation ${id}`,
+  // The network fact only: the tool posture is not compiled into a flag (the CLI has no bypass).
+  compileConfinement: (request) => baseCompile("agy", request, FULL_NETWORK_MODES),
+  async run(ctx) {
+    const r = ctx.runtime || {};
+    const target = runtimeTargetOr(ctx.target, ctx.cwd);
+    // Lazy for the reason claudeLogin() is: the registry imports this file.
+    const { licenseTemplateRefusal, hostRuntimeRefusal } = await import("./registry.js");
+    const refused = (message) => Object.assign(new Error(message), {
+      details: { engine: this.id, runtime: target?.backend || "", replaySafe: true, toolUseCount: 0 },
+    });
+    // The template has no credential: it fails before anything is spawned, naming the remedy.
+    if (!this.license) throw Object.assign(refused(licenseTemplateRefusal(this.id)), { code: "engine_license_only" });
+    // The run-stage refuses a host turn first (run-stages/runtime.ts); this is the runner's own
+    // guard, for a caller that reached the adapter another way.
+    if (this.supports.hostRuntime === false && target?.backend === "host") throw refused(hostRuntimeRefusal(this.id));
+    const helper = target?.runtime?.helperCommand?.(target, "agy-launcher");
+    if (!helper || !r.runHome) throw refused("Antigravity was not started: this run has no private home to start it in.");
+    // The approval hook (gateway/agy-tool-policy.ts): armed before the spawn, since agy reads its
+    // hooks once at start; a run that cannot be armed is refused, never started without it.
+    const artifactDir = ctx.artifactDir ?? target.artifactDir ?? null;
+    const hookHelper = target?.runtime?.helperCommand?.(target, "agy-pretool-hook");
+    let hook;
+    try {
+      if (!hookHelper) throw new Error("the image has no approval hook helper");
+      if (!r.gatewayCapability) throw new Error("this run has no gateway capability");
+      const { armAgyApprovalHook } = await import("../gateway/agy-tool-policy.ts");
+      hook = await armAgyApprovalHook({
+        runCapability: r.gatewayCapability, secret: process.env.CG_APPROVAL_SECRET || "", artifactDir, runHome: r.runHome, cwd: ctx.cwd, target,
+        helper: hookHelper, bypass: r.dangerouslySkip === true, clean: r.clean === true, autoApprove: r.autoApprove === true,
+        // The memory reviewer's utility turn (utility-turn.ts agyUtilityTurn): the reviewer row set.
+        reviewer: r.reviewer === true,
+      });
+    } catch (error) {
+      throw refused(`Antigravity was not started: its approval hook could not be armed (${error?.message || error}).`);
+    }
+    const onToolStep = (step) => {
+      hook.onToolStep(step);
+      r.onToolStep?.(step);
+    };
+    try {
+      // `utilityRunner` is the test seam of a restricted utility turn (utility-turn.ts); an ordinary
+      // turn never sets it.
+      return await (r.utilityRunner || runAgy)({
+      cwd: ctx.cwd, prompt: ctx.prompt, engine: this.id, runId: r.runId || "",
+      sessionId: ctx.session?.id, isNewSession: ctx.session?.fresh,
+      model: agyModelSlug(r.model || "", r.effort || "", agySlugsOf(this.models)),
+      settings: r.agySettings || null,
+      launcher: [helper.command, ...(helper.args || []), r.runHome, "--"],
+      extraEnv: r.channelEnv, identityEnv: r.agyIdentityEnv || null, browserNamespace: r.browserNamespace,
+        target, artifactDir,
+        timeoutMs: r.timeoutMs, maxSilenceMs: r.maxSilenceMs, signal: r.signal,
+        onDelta: r.onDelta, onEvent: r.onEvent, onSessionResolved: r.onSessionResolved, onToolStep,
+      });
+    } finally {
+      hook.release();
+    }
+  },
+  interrupt: () => false,
+  discoverMcps: () => listEngineMcps("claude"),
+  // The pinned CLI's catalog, from agy-models.ts: never a process.
+  discoverModels: () => discoverAgyModels(),
+  // Never starts a process: the CLI exists only inside the image. It reports the version the image
+  // pins and, when the caller read the built image's labels, whether `cg.agy.version` matches (no
+  // caller hands them in yet: the image's whole-content digest check flags a stale image
+  // separately). The template says it is one (`licenseOnly`), so a health reader never shows the id
+  // that runs nothing as a usable engine; /api/health also reports it switched off.
+  async health(options = {}) {
+    const image = agyImageFacts(options);
+    const template = this?.license ? {} : { licenseOnly: true };
+    return image.pinned
+      ? { ready: true, version: `${image.pinned} (image pin)`, image, ...template }
+      : { ready: false, error: "the Antigravity pin in containers/versions.json could not be read", image, ...template };
+  },
+});
+
+export const BUILTIN_ENGINE_ADAPTERS = Object.freeze([claude, codex, makeChannelCodexAdapter(codex), makeCodexEuAdapter(codex), makeBedrockAdapter(claude), ...QWEN_PROVIDERS.map(makeQwenAdapter), agy]);
 
 // The adapters of the licenses an administrator added (license-adapters.js), built from the same
-// two base harnesses as every built-in above. Unvalidated: the registry validates the set.
-export const licenseAdaptersFor = (records) => buildLicenseAdapters({ claude, codex }, records);
+// base harnesses as every built-in above. Unvalidated: the registry validates the set.
+export const licenseAdaptersFor = (records) => buildLicenseAdapters({ claude, codex, agy }, records);

@@ -1,8 +1,8 @@
 // A request asked through an intermediary never runs in a `/sudo` thread (src/gateway/delegated-sudo.ts).
 //
 // `/sudo` is the posture of one thread for what an organization admin TYPES there. The agent in a
-// person's direct message or channel thread (`send_to_my_conversation`, origin dm_request) and a
-// voice call's task (origin voice_call) are delegated: the conversation service refuses them before anything is
+// person's direct message (`my_conversations` send, origin dm_request) and a voice call's task
+// (origin voice_call) are delegated: the conversation service refuses them before anything is
 // posted or queued, `run()` refuses one that waited while its thread became a sudo thread, and the
 // run core refuses every delegated turn in a sudo thread before the runtime is resolved. Every
 // other sudo path still gets the host for a current admin. The voice door's own case is in
@@ -26,10 +26,12 @@ const { testLicenseEnv } = await load("./helpers.js");
 const { createConversationService } = await import("../src/gateway/conversations.ts");
 const { createDmConversations } = await import("../src/gateway/dm-conversations.ts");
 const { DELEGATED_SUDO_REFUSAL, isSudoThread } = await import("../src/gateway/delegated-sudo.ts");
-const { DELEGATED_RUN_ORIGINS, isDelegatedRunOrigin } = await import("../src/gateway/delegated-sudo.ts");
-const { RUN_ORIGINS } = await load("../src/engines/contract.js");
+const { recheckSudoAuthority } = await import("../src/gateway/run-stages/settings.ts");
+const { refuseUnauthorizedSudo } = await import("../src/gateway/run-stages/harness.ts");
+const { isRefusal } = await import("../src/gateway/run-stages/pipeline.ts");
+const { DELEGATED_ORIGINS, RUN_ORIGINS, isDelegatedOrigin } = await import("../src/gateway/origins.ts");
 const { createDelegatedRecovery } = await import("../src/gateway/delegated-recovery.ts");
-const { saveDelegatedRequest, DM_REQUEST_ORIGIN, VOICE_CALL_ORIGIN, DELEGATED_ORIGINS, isDelegatedOrigin } = await import("../src/gateway/delegated-turn.ts");
+const { saveDelegatedRequest, DM_REQUEST_ORIGIN, VOICE_CALL_ORIGIN } = await import("../src/gateway/delegated-turn.ts");
 
 const HOME = "900.000001", SUDO = "55.000001", PLAIN = "44.000001";
 
@@ -75,11 +77,9 @@ beforeEach(async () => {
   await setUser("U_ADMIN", { approved: true, isAdmin: true, name: "Admin" });
 });
 
-test("the delegated origins are exactly the DM request and the voice task, and the run core's list is the same", () => {
+test("the delegated origins are exactly the DM request and the voice task", () => {
   assert.deepEqual([...DELEGATED_ORIGINS].sort(), [DM_REQUEST_ORIGIN, VOICE_CALL_ORIGIN].sort());
-  assert.deepEqual([...DELEGATED_RUN_ORIGINS].sort(), [...DELEGATED_ORIGINS].sort());
-  assert.deepEqual(RUN_ORIGINS.filter((origin: string) => isDelegatedOrigin(origin)).sort(), [...DELEGATED_ORIGINS].sort());
-  assert.deepEqual(RUN_ORIGINS.filter((origin: string) => isDelegatedRunOrigin(origin)).sort(), [...DELEGATED_ORIGINS].sort());
+  assert.deepEqual(RUN_ORIGINS.filter((origin) => isDelegatedOrigin(origin)).sort(), [...DELEGATED_ORIGINS].sort());
 });
 
 test("an admin's agent cannot send a request into the admin's own sudo thread: refused, nothing posted, queued or run", async () => {
@@ -172,21 +172,56 @@ test("a delegated request saved before a restart is refused at resume when its t
 });
 
 // ── The run core ───────────────────────────────────────────────────────────────────────────────
-// The orchestrator gives a sudo thread's host posture to a current admin, but never to a delegated
-// origin: such a turn is refused before any runtime is resolved, so it neither reaches the host nor
-// quietly runs in the container instead.
-async function coreFixture(t: any) {
+const entry = { slug: "sudo-core", name: "sudo-core" };
+async function sudoFacts(origin: string, { admin = true, extra = {} as Record<string, unknown>, sudo = true } = {}) {
+  await setThreadSudo(entry.slug, "t-1", sudo);
+  return recheckSudoAuthority({ channelId: "C_CORE", authorId: "U_ADMIN", threadKey: "t-1", origin, entry, trustedAdminAuthor: admin, meta: { mode: "worker" }, ...extra } as any);
+}
+
+test("recheckSudoAuthority never gives a delegated origin the host, and every other sudo path keeps it", async () => {
+  for (const origin of DELEGATED_ORIGINS) {
+    const facts: any = await sudoFacts(origin);
+    assert.equal(facts.sudoThread, true, origin);
+    assert.equal(facts.meta.sudoMode, undefined, `${origin} never receives sudoModeMeta`);
+  }
+  // An admin's typed message on every chat system, the Slack replay of a stopped or interrupted
+  // turn, and a continuation keep the thread's host posture.
+  for (const origin of ["slack_foreground", "msteams_foreground", "googlechat_foreground", "recovery", "continuation"]) {
+    assert.equal(((await sudoFacts(origin)) as any).meta.sudoMode, true, origin);
+  }
+  // A background agent launched from the sudo thread, and a scheduled question asked from it.
+  await setThreadSudo(entry.slug, "launcher", true);
+  const background: any = await recheckSudoAuthority({ channelId: "C_CORE", authorId: "U_ADMIN", threadKey: "job-thread", sudoSourceThreadKey: "launcher", origin: "background_agent", entry, trustedAdminAuthor: true, meta: {} } as any);
+  assert.equal(background.meta.sudoMode, true);
+  assert.equal(((await sudoFacts("schedule", { sudo: false, extra: { scheduledQuestion: { sourceSudo: true } } })) as any).meta.sudoMode, true);
+  // A non-admin never gets it, as before.
+  assert.equal(((await sudoFacts("slack_foreground", { admin: false })) as any).meta.sudoMode, undefined);
+});
+
+test("refuseUnauthorizedSudo refuses a delegated turn in a sudo thread with the sentence, and leaves every other path as it was", async () => {
+  const ctx = (origin: string, more: Record<string, unknown> = {}) => ({ channelId: "C_CORE", authorId: "U_ADMIN", origin, entry, engine: "claude", sudoKey: "t-1", sudoThread: true, sudoSchedule: false, sudoQuestion: false, trustedAdminAuthor: true, ...more } as any);
+  for (const origin of DELEGATED_ORIGINS) {
+    const out = await refuseUnauthorizedSudo(ctx(origin));
+    assert.ok(isRefusal(out), origin);
+    const result: any = (out as any).result;
+    assert.equal(result.accessRefused, true);
+    assert.equal(result.sudoThread, true);
+    assert.equal(result.content, `⛔ ${DELEGATED_SUDO_REFUSAL}`);
+    // Not a sudo thread: a delegated request runs as before.
+    assert.deepEqual(await refuseUnauthorizedSudo(ctx(origin, { sudoThread: false })), {});
+  }
+  assert.deepEqual(await refuseUnauthorizedSudo(ctx("slack_foreground")), {}, "an admin's typed message runs");
+  const member = await refuseUnauthorizedSudo(ctx("slack_foreground", { trustedAdminAuthor: false }));
+  assert.match((member as any).result.content, /Only organization admins/, "a non-admin is refused as before");
+});
+
+test("the orchestrator ends a delegated turn in an admin's sudo thread before any runtime is resolved, for both harnesses", async (t) => {
   testLicenseEnv({ tier: "enterprise", limits: { conversations: null, messagesPerConversationPerMonth: null } });
   saveSettings({ engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, memoryReviewEvery: 0 });
   const backend = createFakeRuntimeBackend();
   const resolved: any[] = [];
   setRuntimeResolver((slug: string, meta: any, options: any) => { resolved.push(meta); return fakeTarget(backend, slug, meta, options); });
   t.after(() => setRuntimeResolver(null));
-  return { backend, resolved };
-}
-
-test("the orchestrator ends a delegated turn in an admin's sudo thread before any runtime is resolved, for both harnesses", async (t) => {
-  const { backend, resolved } = await coreFixture(t);
   const channelId = "D_SUDO_DELEGATED";
   const since = Number((getDb().prepare("SELECT COALESCE(MAX(id), 0) AS id FROM events").get() as { id: number }).id);
   const core = await upsertChannelEntry(channelId, { name: "sudo-delegated", type: "im", isDM: true });
@@ -196,7 +231,6 @@ test("the orchestrator ends a delegated turn in an admin's sudo thread before an
     for (const origin of DELEGATED_ORIGINS) {
       const result: any = await runMessage({ channelId, authorId: "U_ADMIN", text: "check the disk", threadKey: `host-${engine}`, origin, preferCold: true });
       assert.equal(result.accessRefused, true, `${engine} ${origin}`);
-      assert.equal(result.sudoThread, true);
       assert.equal(result.content, `⛔ ${DELEGATED_SUDO_REFUSAL}`);
     }
   }
@@ -204,22 +238,4 @@ test("the orchestrator ends a delegated turn in an admin's sudo thread before an
   assert.equal(backend.calls.spawn.length, 0);
   const events = getDb().prepare("SELECT COUNT(*) AS n FROM events WHERE id > ? AND event = 'sudo_thread_delegated_rejected'").get(since) as { n: number };
   assert.equal(events.n, 4);
-});
-
-test("the orchestrator still gives an admin's own typed turn the sudo thread's host posture, and a delegated turn outside a sudo thread runs", async (t) => {
-  const { resolved } = await coreFixture(t);
-  const channelId = "D_SUDO_TYPED";
-  const core = await upsertChannelEntry(channelId, { name: "sudo-typed", type: "im", isDM: true });
-  await saveChannelMeta(core.slug, { ...defaultChannelMeta({ channelId, name: "sudo-typed", type: "im", isDM: true }), engine: "claude" });
-  await setThreadSudo(core.slug, "host", true);
-  await runMessage({ channelId, authorId: "U_ADMIN", text: "check the disk", threadKey: "host", origin: "slack_foreground", preferCold: true }).catch(() => null);
-  assert.equal(resolved.length, 1, "the typed turn reached runtime resolution");
-  assert.equal(resolved[0].sudoMode, true, "with the host posture");
-  for (const origin of DELEGATED_ORIGINS) {
-    resolved.length = 0;
-    const result: any = await runMessage({ channelId, authorId: "U_ADMIN", text: "check the disk", threadKey: `plain-${origin}`, origin, preferCold: true }).catch(() => null);
-    assert.notEqual(result?.content, `⛔ ${DELEGATED_SUDO_REFUSAL}`, origin);
-    assert.equal(resolved.length, 1, `${origin} outside a sudo thread reaches runtime resolution`);
-    assert.notEqual(resolved[0].sudoMode, true, `${origin} never gets the host posture`);
-  }
 });

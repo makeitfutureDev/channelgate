@@ -51,28 +51,51 @@ export function composioSubjectPlatform({ kind = "", id = "" } = {}) {
   return "slack";
 }
 
+// How each surface's identity is written, keyed by the id composioSubjectPlatform returns: the
+// prefix, the workspace (normalized, or refused) and the subject (or refused). The workspace is
+// always checked before the subject.
+const IDENTITY_FORMATS = Object.freeze({
+  slack: Object.freeze({
+    prefix: "slack",
+    workspace: (workspaceId) => requiredId(workspaceId, "workspace"),
+    subject: (kind, raw) => requiredId(raw, kind),
+  }),
+  msteams: Object.freeze({
+    prefix: "msteams",
+    workspace(workspaceId) {
+      const tenant = String(workspaceId || "").trim().toLowerCase();
+      if (!TEAMS_TENANT_RE.test(tenant)) throw new Error("invalid Composio Microsoft Teams tenant identifier");
+      return tenant;
+    },
+    subject(kind, id) {
+      const raw = String(id || "").trim();
+      const subject = kind === "user" ? raw : TEAMS_CONVERSATION_RE.exec(raw)?.[1];
+      if (!subject) throw new Error(`invalid Composio Microsoft Teams ${kind} identifier`);
+      return subject;
+    },
+  }),
+  googlechat: Object.freeze({
+    prefix: "googlechat",
+    workspace(workspaceId) {
+      const project = String(workspaceId || "").trim();
+      if (!GCHAT_PROJECT_RE.test(project)) throw new Error("invalid Composio Google Chat project identifier");
+      return project;
+    },
+    subject(kind, id) {
+      const raw = String(id || "").trim();
+      const subject = kind === "user" ? (GCHAT_USER_RE.test(raw) ? raw : "") : GCHAT_SPACE_RE.exec(raw)?.[1];
+      if (!subject) throw new Error(`invalid Composio Google Chat ${kind} identifier`);
+      return subject;
+    },
+  }),
+});
+
 export function composioIdentity({ workspaceId = "", kind = "", id = "" } = {}) {
   if (!KINDS.has(kind)) throw new Error("invalid Composio identity kind");
-  const platform = composioSubjectPlatform({ kind, id });
-  if (platform === "googlechat") {
-    const project = String(workspaceId || "").trim();
-    if (!GCHAT_PROJECT_RE.test(project)) throw new Error("invalid Composio Google Chat project identifier");
-    const raw = String(id || "").trim();
-    const subject = kind === "user" ? (GCHAT_USER_RE.test(raw) ? raw : "") : GCHAT_SPACE_RE.exec(raw)?.[1];
-    if (!subject) throw new Error(`invalid Composio Google Chat ${kind} identifier`);
-    return `googlechat:${project}:${kind}:${subject}`;
-  }
-  if (platform === "msteams") {
-    const tenant = String(workspaceId || "").trim().toLowerCase();
-    if (!TEAMS_TENANT_RE.test(tenant)) throw new Error("invalid Composio Microsoft Teams tenant identifier");
-    const raw = String(id || "").trim();
-    const subject = kind === "user" ? raw : TEAMS_CONVERSATION_RE.exec(raw)?.[1];
-    if (!subject) throw new Error(`invalid Composio Microsoft Teams ${kind} identifier`);
-    return `msteams:${tenant}:${kind}:${subject}`;
-  }
-  const workspace = requiredId(workspaceId, "workspace");
-  const subject = requiredId(id, kind);
-  return `slack:${workspace}:${kind}:${subject}`;
+  const format = IDENTITY_FORMATS[composioSubjectPlatform({ kind, id })];
+  const workspace = format.workspace(workspaceId);
+  const subject = format.subject(kind, id);
+  return `${format.prefix}:${workspace}:${kind}:${subject}`;
 }
 
 export function composioSessionKey({ identityId = "", threadKey = "", accessKind = "" } = {}) {

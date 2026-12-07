@@ -20,8 +20,7 @@
 // and its turn is authored by the acting account — exactly what a message typed there would be,
 // in that channel's own container, mode, secrets and queue. A `/sudo` thread takes no request at
 // all (./delegated-sudo.ts): sudo is for what an admin types in that thread, so `refuseSudo()`
-// answers before anything is posted or queued, and `run()` asks again before it posts and after
-// the queue wait.
+// answers before anything is posted or queued, and `run()` asks again before it posts.
 import { getProgressView } from "../config/settings.js";
 import { getChannelEntry, getChannelMeta, getUser, listChannels } from "../config/store.js";
 import { userReplyMentionsEnabled } from "../config/user-preferences.js";
@@ -39,6 +38,9 @@ import { isForceStopping } from "./shutdown.js";
 import { runQueue } from "./thread-turn-owner.ts";
 import { deliverTurnAnswer } from "./turn-answer.ts";
 import { turnReplyCallbacks } from "./turn-replies.ts";
+import type { TurnEvent } from "../engines/events.ts";
+import type { DelegatedOrigin } from "./origins.ts";
+import type { TurnRequest } from "./turn-request.ts";
 import { recordUsage } from "./usage.js";
 
 export const INITIAL_CONVERSATIONS = 8;
@@ -82,7 +84,7 @@ export type RequestHooks = {
   /** True when a shutdown must leave this request for recovery. */
   preserved?: () => boolean;
   onRunning?: () => void;
-  onEvent?: (event: { kind: string; [field: string]: unknown }) => void;
+  onEvent?: (event: TurnEvent) => void;
   /** The engine finished or failed; the answer has not been delivered yet. */
   onSettled?: () => void;
 };
@@ -93,7 +95,7 @@ type Reservation = { handle: any; acquired: Promise<unknown> };
 type Surface = ReturnType<typeof conversationSurface>;
 type Posted = { messageId?: string; threadKey?: string; conversationId?: string } | null | undefined;
 type Deps = {
-  runner: (args: Record<string, unknown>) => Promise<any>; queue: typeof runQueue;
+  runner: (args: TurnRequest) => Promise<any>; queue: typeof runQueue;
   record: (row: Record<string, unknown>) => Promise<unknown>;
   post: (client: unknown, message: { conversationId: string; threadKey?: string; text: string; persona?: Persona | null }) => Promise<Posted>;
   loadEntry: (channelId: string) => Promise<any>; loadUser: (userId: string) => Promise<any>; channels: () => Promise<any[]>; now: () => number;
@@ -528,7 +530,9 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
           channelId, authorId: userId, workspaceId: person.workspaceId || "", threadKey,
           text: typeof request.text === "function" ? request.text() : request.text,
           ...(request.overrides ? { overrides: request.overrides } : {}),
-          origin: request.origin, signal: controller.signal, progressReport: Boolean(status),
+          // A delegated origin by construction: reserve() admitted the request through
+          // reserveDelegatedTurn, which refuses every other one, and runMessage checks it again.
+          origin: request.origin as DelegatedOrigin, signal: controller.signal, progressReport: Boolean(status),
           ...turnReplyCallbacks(controller.signal, {
             onDelta: status?.onDelta, onRuntimeResolved: status?.onRuntimeResolved,
             onEvent: (event) => { hooks.onEvent?.(event); return status?.onEvent?.(event); },

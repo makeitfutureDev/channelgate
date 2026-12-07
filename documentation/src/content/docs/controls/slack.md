@@ -1,91 +1,77 @@
 ---
 title: Native Slack controls
-description: Reference for Slack Lists, file snippets, sharing, tables, charts, history, and downloads.
+description: Reference for Slack Lists, file snippets, tables, charts, composed replies, code channels and thread forks.
 ---
 
-These tools use the gateway’s Slack bot token and trusted current conversation/thread destination, not a personal Composio connection. A signed current-run capability is required. Effective Clean turns omit them; Teams and Google Chat do not acquire equivalent native Slack surfaces. Unattended artifacts resolve to the launching Slack thread when one exists, otherwise the channel timeline. See [report formats](/docs/features/report-artifacts) and [Slack history](/docs/features/slack-history).
+These tools use the gateway’s Slack bot token and trusted current conversation/thread destination, not a personal Composio connection. A signed current-run capability is required. Effective Clean turns omit them; Teams and Google Chat do not acquire equivalent native Slack surfaces. Unattended artifacts resolve to the launching Slack thread when one exists, otherwise the channel timeline. See [report formats](/docs/features/report-artifacts) and [Slack history](/docs/features/slack-history). Reading this conversation, fetching an earlier file and sharing a workspace file are the neutral [`conversation_history`, `conversation_download_file` and `share_file`](/docs/controls/workspace-and-files#share_file), which Slack answers with the same bot token (the older tool names no longer work: a call by one runs nothing and is answered with the tool and fields to use now). The native table, chart, file snippet and composed-reply tools are `post_table`, `post_chart`, `upload_snippet` and `compose_reply`, offered where the chat system declares the native capability (today Slack only); the older tool names no longer work either: a call by one runs nothing and is answered with the tool to use now.
 
-## slack_list_create
+## chat_list
+
+Create and edit a native Slack List (the editable table/tracker) in the current conversation, as the bot: one tool with an `action` (`create`, `add_item`, `update_item`, `items`, `info`). `list_id` takes the raw List ID or a pasted List URL. It is offered where the chat system declares native Lists (today Slack only); on Microsoft Teams and Google Chat the agent offers a table instead. Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now.
+
+**Scope:** every action reaches only a List that belongs to the current conversation: one the bot created here, or one shared with it. Knowing another List's ID or URL does not bypass that check, and no destination channel parameter is accepted.
+
+### `create`
 
 **Required:** `name` (string). **Optional:** `description` (string), `todo_mode` (boolean; default false), `columns` (array of custom Slack schema objects).
 
 ```json
-{
-  "name": "Launch actions",
-  "description": "Reviewed actions for the next release"
-}
+{"action":"create","name":"Launch actions","description":"Reviewed actions for the next release"}
 ```
 
 **Scope and result:** Creates a List with the bot and shares write access with the current conversation. Returns the `list_id` and a column summary.
 
-**Limits:** Default columns are primary Name text and Status select (New / In progress / Done). `todo_mode:true` selects built-in to-do fields; custom columns use Slack’s schema (`key`, `name`, `type`, optional `is_primary_column` and `options`). The app needs Lists scopes and Slack service support. No arbitrary destination channel parameter is accepted.
+**Limits:** Default columns are primary Name text and Status select (New / In progress / Done). `todo_mode:true` selects built-in to-do fields; custom columns use Slack’s schema (`key`, `name`, `type`, optional `is_primary_column` and `options`). The app needs Lists scopes and Slack service support.
 
-## slack_list_add_item
+### `add_item`
 
 **Required:** `list_id` (raw List ID or pasted List URL). **Optional:** `name` (primary/title value), `fields` (map of column name/key/ID to value).
 
 ```json
-{
-  "list_id": "FEXAMPLELIST",
-  "name": "Review deployment",
-  "fields": {
-    "Status": "In progress"
-  }
-}
+{"action":"add_item","list_id":"FEXAMPLELIST","name":"Review deployment","fields":{"Status":"In progress"}}
 ```
 
-**Scope and result:** Adds one record to a List shared with the current conversation and accessible to the bot. Returns the new record’s item ID when provided by Slack.
+**Scope and result:** Adds one record to a List of the current conversation. Returns the new record’s item ID when provided by Slack.
 
 **Limits:** Inspect schema first when fields are unknown. Select fields accept visible option labels. This changes a shared tracker; it is not a read-only report export.
 
-## slack_list_update_item
+### `update_item`
 
-**Required:** `list_id` (ID or URL), `item_id` (record ID from the List read). **Optional:** `name`, `fields` (column-name/key/ID map).
+**Required:** `list_id` (ID or URL), `item_id` (record ID from `items`). **Optional:** `name`, `fields` (column-name/key/ID map).
 
 ```json
-{
-  "list_id": "FEXAMPLELIST",
-  "item_id": "RecExample",
-  "fields": {
-    "Status": "Done"
-  }
-}
+{"action":"update_item","list_id":"FEXAMPLELIST","item_id":"RecExample","fields":{"Status":"Done"}}
 ```
 
-**Scope and result:** Updates the identified record on a List shared with the current conversation. Returns an acknowledgement naming the List and item.
+**Scope and result:** Updates the identified record on a List of the current conversation. Returns an acknowledgement naming the List and item.
 
 **Limits:** Requires an existing item ID; a title is not an item identifier. The bot must have List access. Verify the target record instead of creating a duplicate when an update is refused.
 
-## slack_list_items
+### `items`
 
 **Required:** `list_id` (ID or URL). **Optional:** `limit` (number; handler default 100).
 
 ```json
-{
-  "list_id": "FEXAMPLELIST",
-  "limit": 50
-}
+{"action":"items","list_id":"FEXAMPLELIST","limit":50}
 ```
 
 **Scope and result:** Reads one result page of List rows and returns each item ID, title, and other field values. Empty Lists return an explicit notice.
 
-**Limits:** List must be shared with the current conversation and accessible to the bot. The MCP schema does not enforce a numeric maximum here; Slack applies its own API limit. This wrapper does not exhaustively paginate a large tracker.
+**Limits:** The MCP schema does not enforce a numeric maximum here; Slack applies its own API limit. This wrapper does not exhaustively paginate a large tracker.
 
-## slack_list_info
+### `info`
 
 **Required:** `list_id` (ID or URL).
 
 ```json
-{
-  "list_id": "FEXAMPLELIST"
-}
+{"action":"info","list_id":"FEXAMPLELIST"}
 ```
 
-**Scope and result:** Returns column names, keys, IDs, types, primary-column status, and select choices for a List accessible here.
+**Scope and result:** Returns column names, keys, IDs, types, primary-column status, and select choices for a List of the current conversation.
 
 **Limits:** It reads schema, not records. An unreadable schema can return a no-columns/access notice; do not guess field IDs or assume an inaccessible List is empty.
 
-## slack_upload_snippet
+## upload_snippet
 
 **Required:** `content` (nonblank string). **Optional:** `title`, `filename`, `comment` (strings; default empty). Filename defaults to a sanitized title-derived name with `.csv` when no extension is supplied.
 
@@ -101,22 +87,7 @@ These tools use the gateway’s Slack bot token and trusted current conversation
 
 **Limits:** Use for generated text, not to relay an existing binary file through the prompt. Slack upload/service limits apply; the schema itself has no explicit content-length bound. After success, do not duplicate the complete dataset in another message.
 
-## slack_share_file
-
-**Required:** `path` (nonempty workspace-relative string). **Optional:** `comment` (string, maximum 3,000 characters; default empty).
-
-```json
-{
-  "path": "deliverables/report.pdf",
-  "comment": "Reviewed report"
-}
-```
-
-**Scope and result:** Sends the unchanged bytes of a confined workspace file into the current conversation/thread with the bot. Returns filename and a permalink when available. No personal account selection is needed.
-
-**Limits:** Maximum 25 MiB. Files outside the current working folder and symlink file routes are refused. PDF, office documents, archives, images, and text are supported as file bytes. Do not paste file contents or re-upload through Composio after success.
-
-## slack_post_table
+## post_table
 
 **Required:** `caption` (1–300 characters), `headers` (1–20 strings, each 1–200 characters), `rows` (1–100 arrays, with 1–20 string or finite-number cells each). **Optional:** `page_size` (integer 1–100; default up to 10 visible rows), `row_header_column` (integer 0–19; default 0), `summary` (string, maximum 3,000).
 
@@ -145,7 +116,7 @@ These tools use the gateway’s Slack bot token and trusted current conversation
 
 **Limits:** Each row must match the header count; row-header index must identify an actual column. Combined cell content is capped at 10,000 characters. Use CSV/TSV for larger datasets and Lists for editable records.
 
-## slack_post_chart
+## post_chart
 
 **Required:** `chart_type` (`line`, `bar`, `area`, `pie`), `title` (1–50 characters). **Required by type:** `series` for line/bar/area (1–12 objects with `name` 1–20 and `data` 1–20 `{label,value}` points); `segments` for pie (1–12 `{label,value}` objects). Labels are 1–20 characters, values finite numbers; pie values must be positive. **Optional:** `x_label`, `y_label` (maximum 50), `summary` (maximum 3,000).
 
@@ -176,9 +147,9 @@ These tools use the gateway’s Slack bot token and trusted current conversation
 
 **Limits:** Series names and point labels must be unique. All series must use the same category set; the first series determines display order and subsequent series are normalized to it. Pie segment labels must be unique. No external renderer or public image URL is required.
 
-## slack_compose_reply
+## compose_reply
 
-**Required:** `sections` (1–12 ordered sections). Each section is a chart, table, text block, collapsible panel, card, link buttons, or divider. Chart and table sections follow the limits of `slack_post_chart` and `slack_post_table`.
+**Required:** `sections` (1–12 ordered sections). Each section is a chart, table, text block, collapsible panel, card, link buttons, or divider. Chart and table sections follow the limits of `post_chart` and `post_table`.
 
 ```json
 {
@@ -193,50 +164,11 @@ These tools use the gateway’s Slack bot token and trusted current conversation
 
 **Limits:** Available only when the run has a live Slack progress writer. The tool validates Slack section limits and refuses invalid content with a reason. It does not post a separate message.
 
-## slack_channel_history
+## code_channel
 
-**Optional:** `limit` (number; default 30, clamped to 1–100).
+Open, update and archive a code channel: one tool with an `action` (`open`, `update`, `archive`). Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update. On Google Chat the same tool and actions open and manage a code space (a new space per task, after the operator enables code spaces); Teams does not offer it.
 
-```json
-{
-  "limit": 50
-}
-```
-
-**Scope and result:** Reads recent top-level messages in the current Slack conversation and returns oldest-to-newest author/timestamp/text, safe file metadata, and thread information.
-
-**Limits:** Cannot select a different channel. One Slack result page is read, so this is not an exhaustive history archive. The bot needs membership and appropriate history scopes. Returned attachment metadata excludes private URLs.
-
-## slack_thread_replies
-
-**Required:** `thread_ts` (parent Slack timestamp string). **Optional:** `limit` (number; default 50, clamped to 1–200).
-
-```json
-{
-  "thread_ts": "1700000000.000001",
-  "limit": 100
-}
-```
-
-**Scope and result:** Reads replies to the given parent in the current Slack conversation, in chronological order. Returns author/timestamp/text and safe attachment metadata.
-
-**Limits:** This wrapper reads one bounded result page, not an unlimited thread. No other conversation ID can be supplied. The current thread already contributes normal context; use an extra read for a specific evidence need.
-
-## slack_download_file
-
-**Required:** `file_id` (Slack file ID or supported pasted file link).
-
-```json
-{
-  "file_id": "FEXAMPLEFILE"
-}
-```
-
-**Scope and result:** Asks Slack for a file descriptor, proves sharing in the current conversation, and downloads into this thread’s uploads folder. Returns a local path, MIME type when available, and size. A existing confined download is reused.
-
-**Limits:** At most 500 MiB per attachment. The bot must have file access and Slack must report the file shared here. It returns no private URL/token. Download refusals and unavailable metadata do not count as content inspection.
-
-## open_code_channel
+### `open`
 
 **Required:** `task` (3–2,000 characters). **Optional:** `name` (up to 80 characters), `mode` (`auto`, `worktree`, `in_place`; default `auto`), `private` (boolean; defaults to origin channel visibility).
 
@@ -244,7 +176,7 @@ These tools use the gateway’s Slack bot token and trusted current conversation
 
 **Limits:** Starts from a live message in a regular channel, never a DM, another code channel, scheduled run or background run. The Code tab shows the task diff; teammates can join the dedicated channel.
 
-## update_code_channel
+### `update`
 
 **Optional:** `title` (up to 200 characters), `context_items` (up to five objects with `key` up to 64, `label` up to 128, optional `icon` and `url`), `view`, `refresh_diff` (boolean). Supply at least one change.
 
@@ -252,7 +184,7 @@ These tools use the gateway’s Slack bot token and trusted current conversation
 
 **Limits:** Only an active code channel. Context items merge with defaults, with up to five items total. HTML renders sandboxed. Diff refresh normally happens after each turn; `refresh_diff:true` forces a refresh.
 
-## archive_code_channel
+### `archive`
 
 **Optional:** `summary` (up to 3,900 characters).
 
@@ -264,6 +196,6 @@ These tools use the gateway’s Slack bot token and trusted current conversation
 
 **Required:** `forks`, an array of 1–10 objects, each with `title` (one line, 1–100 characters) and `prompt` (1–2,000 characters). The whole formatted proposal must fit 2,400 characters; embedded code fences and control characters are refused.
 
-**Scope and result:** Proposes separate discussion threads from the current Slack thread. One durable card shows every title and opening prompt. The requester or an admin must click **Create N forks**, including in Auto mode. The tool returns pending immediately; the daemon waits for the source turn to finish, creates each child from the same context, requests its opening response, and posts an index. Each child has its own session and Activity entry.
+**Scope and result:** Unlike most tools on this page it is not Slack-only: it is offered on any chat system that declares thread forks (Slack threads, Microsoft Teams channel reply chains, Google Chat threaded spaces; not in a Google Chat direct message, group chat or unthreaded space). Proposes separate discussion threads from the current thread. One durable card shows every title and opening prompt. The requester or an admin must click **Create N forks**, including in Auto mode. The tool returns pending immediately; the daemon waits for the source turn to finish, creates each child from the same context, requests its opening response, and posts an index. Each child has its own session and Activity entry.
 
-**Limits:** A trusted foreground Slack turn with a supported container session is required. Sudo and code-channel sources are refused. Current requester access, session, runtime scope and working folder are rechecked on execution. Pending proposals reuse one card, and a decision executes once. Partial failures retain created links. Uncertain creates and executions interrupted by a restart are not automatically replayed. Pending unapproved cards survive restarts. Child responses follow ordinary access, license and concurrency limits.
+**Limits:** A trusted foreground turn in a real thread with a supported container session is required. Sudo and code-channel sources are refused. Current requester access, session, runtime scope and working folder are rechecked on execution. Pending proposals reuse one card, and a decision executes once. Partial failures retain created links. Uncertain creates and executions interrupted by a restart are not automatically replayed. Pending unapproved cards survive restarts. Child responses follow ordinary access, license and concurrency limits.

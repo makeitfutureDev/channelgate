@@ -27,8 +27,8 @@ Never read unrelated business records just to identify an account.
 ## Choose the executor
 
 Composio Remote Workbench and Remote Bash are admitted by the gateway for remote data processing and bulk app
-calls. Their Python/shell code is not inspected by the structured membership-approval check. Any Slack
-join/invite/channel-creation action still needs human approval: issue it as a structured action
+calls. Their Python/shell code is not inspected by the structured membership-approval check. Any Slack,
+Microsoft Teams or Google Chat join/invite/add-member/creation action still needs human approval: issue it as a structured action
 and wait for its card, following `references/messages.md`.
 
 - **Small results or independent calls:** prefer `COMPOSIO_MULTI_EXECUTE_TOOL`. Its `tools` array
@@ -95,7 +95,8 @@ connected accounts. The MCP tools run in a tool-router session scoped to this th
   with the same rules as the MCP tools. Discover the slug and its schema first
   (`COMPOSIO_SEARCH_TOOLS` / `schema`); the relay runs app tools only, not `COMPOSIO_*` meta tools.
   It enforces the organization's allowed apps, checks the account belongs to the identity, and
-  posts the same one-use approval card for a Slack join/invite/create. A personal identity pauses
+  posts the same one-use approval card for a Slack, Microsoft Teams or Google Chat
+  join/invite/add-member/create. A personal identity pauses
   while another person is working in this conversation. The grant stops working when the turn
   ends: a saved script is re-run from a later turn with that turn's grant (pass the path in, never
   hard-code it; never copy the grant anywhere else).
@@ -202,7 +203,7 @@ download URL when authorized. Do not present a raw sandbox path as a user downlo
 For a file **in this channel's working folder**, retain `references/sharing-files.md`: call
 `gateway` → `stage_file_for_composio` with the executing identity (`user` or `agent`) and destination
 tool, then pass its `{name, mimetype, s3key}` result unchanged to that identity's file-taking tool.
-A URL-only ingestion tool uses `create_public_file_link` with purpose `upload`. Never transfer
+A URL-only ingestion tool uses `add_credential` with type `public_link` and purpose `upload`. Never transfer
 file bytes as base64 or chunks through Python, bash or app tools to bypass staging, including when
 staging fails or the file is too large. To share a local file in this thread, use the gateway's
 native file-sharing tool instead.

@@ -118,7 +118,7 @@ test("an unknown type is stored as unknown, never manufactured into the public v
   assert.equal((await getChannelEntry(id)).type, "channel");
 });
 
-// Mirrors PUBLIC_CHANNEL_TYPES in src/slack/app.js — asserted through homeVisibleChannels below.
+// Mirrors PUBLIC_CHANNEL_TYPES in src/slack/handlers/home.ts — asserted through homeVisibleChannels below.
 function PUBLIC_FILTER(entry) {
   return ["channel", "C"].includes(entry.type);
 }

@@ -1,0 +1,54 @@
+{
+  "frozen": {
+    "public/activity/call-history.css": {
+      "sha256": "85a08efddd37497783dc82efdf1836583260713b237f924f8784d5c9dbc7232c",
+      "page": "ui/activity/pages/calls.ts",
+      "reason": "The older Activity Calls page's stylesheet, read from the anchor commit only for the older page; the release Calls page replaced it."
+    },
+    "public/activity/call-history.html": {
+      "sha256": "0b3a18c0991ca38538d76fc2b0c2f3a0714dfd05a966f8e38234519926bb5ac7",
+      "page": "ui/activity/pages/calls.ts",
+      "reason": "The older Activity Calls page's markup, read from the anchor commit only for the older page; the release Calls page replaced it."
+    },
+    "public/activity/call-history.ts": {
+      "sha256": "a00b39f939356c9d85b79996747cad10dd529a8e0b093e4dc6b2af3f24e18e2d",
+      "page": "ui/activity/pages/calls.ts",
+      "reason": "The older Activity Calls page's script, read from the anchor commit only for the older page; the release Calls page replaced it."
+    },
+    "src/web/activity-connections-page.js": {
+      "sha256": "1d84c66b3081df88e6524bcc986675939c27aabe455b60e2fa737fbf16481861",
+      "page": "ui/activity/pages/settings.ts",
+      "reason": "The older Activity page's Connections settings; drawn only by src/web/activity-page.js, which serves when no release can be served."
+    },
+    "src/web/activity-page.js": {
+      "sha256": "e575b738998db0e420ea068002f05dd7cdff1c8e0d4b1f477fe3a5fe35e34e6d",
+      "page": "ui/activity/pages/activity.ts",
+      "reason": "The older server-rendered Activity page, served only when no release can be served; every Activity view has a release page (activity, automations, calls, roi, settings, skills, subscriptions)."
+    },
+    "src/web/activity-settings-panel.ts": {
+      "sha256": "09ca14498478f8f0801ce8bfbd9c631f5df137743a14e75eebdb61aed41a85fa",
+      "page": "ui/views/thread-settings.ts",
+      "reason": "The older Activity page's thread Settings dialog; imported only by src/web/activity-page.js."
+    },
+    "src/web/automation-attention-badge.ts": {
+      "sha256": "7297d5acb7d93495f8a82fa45e86f4217346a68b621cfaa07fb17192ddee64ad",
+      "page": "ui/views/automation-attention.ts",
+      "reason": "The older attention badge, drawn only by the older Activity page and by the admin shell when it has no release."
+    },
+    "src/web/automation-board.js": {
+      "sha256": "4f49a05b3b041a160d7a61dcab03c81f7cb11faacef756e1089a8957a0ae5b56",
+      "page": "ui/views/automation-board.ts",
+      "reason": "The older automation board (/automation-board.js), loaded by the admin shell and the older Activity page only when no release can be served; the release board is ui/views/automation-board.ts (ui/activity/pages/automations.ts, roi.ts)."
+    },
+    "src/web/call-overlay.js": {
+      "sha256": "6e8e50d292e304d4790c3ef34dbc317a2be745a3ce2e93974df2769440d7b45f",
+      "page": "ui/activity/call-overlay.ts",
+      "reason": "The older Activity page's call panel and its worklet at /activity/call-worklet.js; the release call panel uses its own ui/activity/call-worklet.ts."
+    },
+    "src/web/skills-page.js": {
+      "sha256": "870f34e1568b3bc11f8a4adf84bc1c352366f7d667181827a779e83bc2fa2575",
+      "page": "ui/activity/pages/skills.ts",
+      "reason": "The older Activity Skills page; imported only by src/web/activity-page.js."
+    }
+  }
+}

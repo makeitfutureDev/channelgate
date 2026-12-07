@@ -31,7 +31,7 @@ After material upgrades and at least monthly, run:
 npm run restore:drill
 ```
 
-The drill restores into a disposable location and runs SQLite integrity checks. It does not replace the live installation. Retain its result and check that the key used for the drill is the key your recovery process actually preserves.
+The drill restores into a disposable location and runs SQLite integrity checks. It also fails when the restored database's schema version is not the installed release's latest migration, so after an update take a fresh `npm run backup` before running the drill. It does not replace the live installation. Retain its result and check that the key used for the drill is the key your recovery process actually preserves.
 
 ## Restore deliberately
 

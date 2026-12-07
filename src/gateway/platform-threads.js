@@ -1,8 +1,10 @@
-// Activity metadata for admitted Google Chat and Teams turns. The starter is the first
+// Activity metadata for admitted turns of the chat systems whose threads the gateway indexes
+// itself (capability `threadIndex: "gateway"`: Google Chat and Teams). The starter is the first
 // observed root human; an unseen native root never confers completion authority.
 import { activeNativeTurns, inactiveActivityRecord, onVisibleTurnStarted } from './thread-turn-view.ts';
 import { getDb } from '../db/index.js';
 import { parseConversationId } from '../platforms/ids.js';
+import { capabilitiesFor, platformOr } from '../platforms/registry.js';
 import { notifyThreadChanged } from './thread-changes.js';
 
 function runtimeSnapshot({ pendingApprovals = [] } = {}) {
@@ -25,6 +27,9 @@ function runtimeSnapshot({ pendingApprovals = [] } = {}) {
   read('SELECT id, data FROM active_runs', (run, id) => {
     if (inactiveActivityRecord(id, run)) return;
     if (run.awaitingChoice && run.queuedRunId) return;
+    // A choice card nobody answered stops holding its thread at "waiting" once it has expired,
+    // whenever its row is swept (platforms/harness-switch-choice.ts stamps `expiresAt`).
+    if (run.awaitingChoice && Number(run.expiresAt) > 0 && Number(run.expiresAt) <= Date.now()) return;
     add(run, run.awaitingChoice ? 'waiting' : 'working');
   });
   read('SELECT data FROM bg_jobs', run => add(run, 'working'));
@@ -72,27 +77,13 @@ export function isPlatformThreadParticipant(channelId, threadKey, userId) {
   return Boolean(getDb().prepare('SELECT 1 FROM platform_thread_participants WHERE channel_id=? AND thread_ts=? AND user_id=?').get(channelId, threadKey, userId));
 }
 
-// Construct links from normalized platform identifiers. Never persist a supplied URL.
+// Does the gateway index this chat system's threads? An unknown or missing platform is Slack's
+// (platformOr), whose own index is native.
+const gatewayIndexed = platform => capabilitiesFor(platform).threadIndex === 'gateway';
+// Construct links from normalized platform identifiers (the adapter's `indexedThreadLink`). Never
+// persist a supplied URL.
 function sourceUrl(message, threadKey) {
-  if (message.platform === 'googlechat') {
-    const space = /^spaces\/([A-Za-z0-9_-]+)$/.exec(message.rawConversationId);
-    const thread = /^spaces\/([A-Za-z0-9_-]+)\/threads\/([A-Za-z0-9_-]+)$/.exec(threadKey);
-    if (!space || thread && thread[1] !== space[1]) return '';
-    return `https://chat.google.com/room/${encodeURIComponent(space[1])}${thread ? `/${encodeURIComponent(thread[2])}` : ''}`;
-  }
-  if (message.platform === 'msteams') {
-    const conversation = message.rawConversationId;
-    if (!conversation || !message.messageId) return '';
-    const root = message.kind === 'channel' ? threadKey : message.messageId;
-    const url = new URL(`https://teams.microsoft.com/l/message/${encodeURIComponent(conversation)}/${encodeURIComponent(root)}`);
-    const tenant = message.raw?.tenantId;
-    const team = message.raw?.teamId;
-    if (tenant) url.searchParams.set('tenantId', String(tenant));
-    if (team) url.searchParams.set('groupId', String(team));
-    if (message.kind !== 'channel') url.searchParams.set('context', JSON.stringify({ contextType: 'chat' }));
-    return url.href;
-  }
-  return '';
+  return platformOr(message.platform).indexedThreadLink?.(message, threadKey) || '';
 }
 export function platformThreadUrl(row) {
   try {
@@ -100,6 +91,12 @@ export function platformThreadUrl(row) {
     const expected = { googlechat: 'chat.google.com', msteams: 'teams.microsoft.com' }[row?.platform];
     return expected && url.protocol === 'https:' && url.hostname === expected && !url.username && !url.password && !url.port ? url.href : '';
   } catch { return ''; }
+}
+// The checked links of ONE conversation's newest indexed threads, newest first: what a link to the
+// conversation itself is derived from (a thread's link names its conversation, team and tenant).
+export function platformThreadUrlsInChannel(channelId, { limit = 20 } = {}) {
+  return getDb().prepare(`SELECT platform, source_url FROM platform_threads WHERE channel_id=? AND source_url<>''
+    ORDER BY updated_ms DESC,thread_ts DESC LIMIT ?`).all(channelId, limit).map(platformThreadUrl).filter(Boolean);
 }
 
 function messageTime(message) {
@@ -109,13 +106,11 @@ function messageTime(message) {
 }
 export function recordPlatformThreadMessage({ message, slug, threadKey }) {
   if (!message || message.trigger && message.trigger !== 'message' || !message.userId || !message.messageId || !slug || !threadKey) return null;
-  if (!['googlechat', 'msteams'].includes(message.platform) || parseConversationId(message.conversationId).platform !== message.platform) return null;
+  if (!gatewayIndexed(message.platform) || parseConversationId(message.conversationId).platform !== message.platform) return null;
   const at = messageTime(message);
   const channel = message.conversationId;
-  const rootKnown = message.isDM === true && threadKey === message.conversationId || (message.platform === 'googlechat'
-    ? message.raw?.message?.threadReply === false && Boolean(message.threadKey)
-    : message.kind === 'channel' ? message.messageId === message.threadKey
-      : message.kind === 'group' && !message.replyToId);
+  // A direct message is its own thread; elsewhere the chat system's own root rule (`threadRoot`).
+  const rootKnown = message.isDM === true && threadKey === message.conversationId || platformOr(message.platform).threadRoot?.(message) === true;
   const title = String(message.text || '').replace(/\s+/g, ' ').trim().slice(0, 160) || 'Conversation with attachments';
   return saveThreadMessage({ platform: message.platform, channel, slug, threadKey, messageId: message.messageId, userId: message.userId,
     starter: rootKnown ? message.userId : '', title, at, url: sourceUrl(message, threadKey) });
@@ -129,7 +124,7 @@ export function recordPlatformThreadMessage({ message, slug, threadKey }) {
 /** @param {{ channelId?: string, slug?: string, threadKey?: string, messageId?: string, userId?: string, title?: string, opened?: boolean, threaded?: boolean, at?: number }} [request] */
 export function recordPlatformThreadRequest({ channelId, slug, threadKey, messageId, userId, title = '', opened = false, threaded = false, at = Date.now() } = {}) {
   const { platform, id: rawConversationId } = parseConversationId(channelId);
-  if (!['googlechat', 'msteams'].includes(platform) || !slug || !threadKey || !messageId || !userId) return null;
+  if (!gatewayIndexed(platform) || !slug || !threadKey || !messageId || !userId) return null;
   const url = opened ? sourceUrl({ platform, rawConversationId, messageId, kind: threaded ? 'channel' : 'group' }, threadKey) : '';
   return saveThreadMessage({ platform, channel: channelId, slug, threadKey, messageId, userId, starter: opened ? userId : '',
     title: String(title || '').replace(/\s+/g, ' ').trim().slice(0, 160) || 'Conversation', at, url });
@@ -180,7 +175,7 @@ export function setPlatformThreadHidden(channelId, threadKey, userId, hidden, at
   if (result.changes) changed(channelId, threadKey);
   return Boolean(result.changes);
 }
-// A turn that starts in a done Teams/Google Chat thread reopens it (see reopenSlackThreadForWork).
+// A turn that starts in a done thread of this index reopens it (see reopenSlackThreadForWork).
 export function reopenPlatformThreadForWork(channelId, threadKey, at = Date.now()) {
   const result = getDb().prepare(`UPDATE platform_threads SET done_ms=0,status='idle',updated_ms=MAX(updated_ms,?),
     completion_reopened_ms=MAX(completion_reopened_ms,?) WHERE channel_id=? AND thread_ts=? AND done_ms>0 AND ?>done_ms`)
@@ -191,7 +186,7 @@ export function reopenPlatformThreadForWork(channelId, threadKey, at = Date.now(
   return true;
 }
 onVisibleTurnStarted(({ channelId, threadTs }, at) => {
-  if (parseConversationId(channelId).platform !== 'slack') reopenPlatformThreadForWork(channelId, threadTs, at);
+  if (gatewayIndexed(parseConversationId(channelId).platform)) reopenPlatformThreadForWork(channelId, threadTs, at);
 });
 export function platformThreadIsLive(channelId, threadKey) {
   return runtimeSnapshot().states.has(`${channelId}::${threadKey}`);

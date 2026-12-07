@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
-const { createRunRecovery, membershipAdmitsRecovery, recordActiveRun, takeStaleRuns, clearActiveRun, listActiveRuns } = await import("../src/gateway/active-runs.js");
-const { hasCompletedSlackMessage } = await import("../src/slack/message-receipts.js");
+const { recordActiveRun, takeStaleRuns, clearActiveRun, listActiveRuns } = await import("../src/gateway/active-runs.js");
+const { createRunRecovery, membershipAdmitsRecovery } = await import("../src/slack/run-recovery.ts");
+const { hasCompletedMessage } = await import("../src/gateway/message-receipts.ts");
 const { runQueue } = await import("../src/slack/message-lifecycle.js");
 const { createSlackManager } = await import("../src/slack/manager.js");
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
@@ -101,12 +102,12 @@ test("reconnect resumes once without another boot, including concurrent connecti
   await s.recovery.start(); assert.equal(calls, 0);
   const first = s.connect(); const second = s.connect(); await tick();
   assert.equal(calls, 1);
-  assert.equal(hasCompletedSlackMessage(r.channelId, r.slackMessageTs), false);
+  assert.equal(hasCompletedMessage(r.channelId, r.slackMessageTs), false);
   release.resolve(); await Promise.all([first, second]); await tick();
   await s.connect();
   assert.equal(calls, 1);
   assert.equal(s.delivered.length, 1);
-  assert.equal(hasCompletedSlackMessage(r.channelId, r.slackMessageTs), true);
+  assert.equal(hasCompletedMessage(r.channelId, r.slackMessageTs), true);
   s.recovery.unsubscribe();
 });
 
@@ -121,7 +122,7 @@ test("Slack manager publishes successful connection and socket reconnection with
 });
 
 test("Stop during recovered usage accounting prevents a late final answer", async () => {
-  const { recoverRuns } = await import("../src/gateway/active-runs.js");
+  const { recoverRuns } = await import("../src/slack/run-recovery.ts");
   const r = rec("stop-accounting"); let finalized = 0; let delivered = 0;
   await recoverRuns([r], {
     slack: { snapshot: () => ({ connected: true }), getClient: () => ({ chat: { postMessage: async () => {} }, chatStream() {}, apiCall() {} }) },
@@ -253,7 +254,9 @@ test("the default admission follows Slack membership and nothing else", async ()
 });
 
 test("boot order: a Slack-channel survivor is replayed after the real membership pass, never during it", async (t) => {
-  const { upsertChannelEntry, saveChannelMeta, getChannelMeta } = await import("../src/config/store.js");
+  const { upsertChannelEntry, saveChannelMeta, getChannelMeta, setUser } = await import("../src/config/store.js");
+  // A replay runs only for an author who may still talk in the conversation.
+  await setUser("U_RECOVERY", { name: "Recovery Author", approved: true });
   const { createBotMembershipRecovery } = await import("../src/slack/bot-membership.js");
   const { assertChannelMembership } = await import("../src/gateway/channel-membership.js");
   const entry = await upsertChannelEntry("C_RACE", { name: "membership-race", type: "channel", platform: "slack" });

@@ -67,3 +67,43 @@ export function isConfirmation(text: unknown): boolean {
   const plain = normalizeUtterance(String(text ?? "")).replace(/^(?:ok(?:ay)?|oh|um+|uh+)\s+/, "").trim();
   return Boolean(plain) && CONFIRM.test(plain);
 }
+
+// The caller's answer to a question the voice just read to them ("Change Effort from default to
+// high?"), heard by the gateway in its own transcript of their microphone (./settings-tools.ts).
+// It is wider than isConfirmation, which stays as it is for held requests: a call is held in the
+// caller's language, so "ja", "oui" or "sí" is as much a yes as "yes"; after a question "okay"
+// is one too; and so is a yes that goes on to repeat the order ("yes, change it"). It is still
+// the WHOLE answer that must be a yes: one that names anything else ("yes, but use medium",
+// "yes and also deploy it") is not, and the caller is asked again.
+// Words are matched without their accents (the recognizer writes "sí" and "si" alike).
+const YES_WORDS = [
+  // English
+  "yes", "yeah", "yep", "yup", "sure", "ok", "okay", "correct", "right", "exactly", "absolutely", "definitely", "of course",
+  "confirm", "confirmed", "i confirm", "that's right", "that is right", "that's correct", "that is correct", "that's it",
+  "go ahead", "go for it", "do it", "do that", "change it", "switch it", "please do", "sounds good",
+  // Romanian
+  "da", "sigur", "desigur", "corect", "exact", "de acord", "fa-o", "schimba",
+  // German
+  "ja", "jawohl", "genau", "richtig", "korrekt", "klar", "na klar", "gerne", "einverstanden", "in ordnung", "mach das", "mach es",
+  // French
+  "oui", "ouais", "d'accord", "bien sur", "exactement", "tout a fait", "vas-y", "allez-y", "c'est ca",
+  // Spanish, Italian, Portuguese
+  "si", "claro", "vale", "correcto", "exacto", "de acuerdo", "adelante", "hazlo", "por supuesto",
+  "certo", "va bene", "esatto", "corretto", "procedi", "sim", "correto", "exato", "de acordo", "pode ser",
+  // Dutch
+  "jazeker", "zeker", "klopt", "akkoord", "doe maar", "graag",
+];
+// What may follow a yes without making it anything else.
+const YES_TAILS = [
+  "please", "thanks", "thank you", "te rog", "va rog", "multumesc", "mersi", "bitte", "danke", "s'il vous plait", "s'il te plait", "merci",
+  "por favor", "gracias", "per favore", "grazie", "obrigado", "obrigada", "alsjeblieft", "alstublieft", "dank je",
+];
+const alternatives = (words: readonly string[]): string => [...words].sort((a, b) => b.length - a.length).join("|");
+const SPOKEN_YES = new RegExp(`^(?:${alternatives(YES_WORDS)})(?: (?:${alternatives([...YES_WORDS, ...YES_TAILS])}))*$`);
+/** The words isSpokenYes is sure to know, for telling a caller what to say. */
+export const SPOKEN_YES_EXAMPLES = "yes, okay, da, ja, oui, sí";
+export function isSpokenYes(text: unknown): boolean {
+  if (isConfirmation(text)) return true;
+  const plain = normalizeUtterance(String(text ?? "")).normalize("NFD").replace(/\p{M}+/gu, "").replace(/^(?:(?:oh|ah|um+|uh+|hm+|eh|well)\s+)+/, "").trim();
+  return Boolean(plain) && SPOKEN_YES.test(plain);
+}

@@ -10,11 +10,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { ensureTestEnv } from "./helpers.js";
+import { orchestratorSource } from "./run-source.ts";
 
 ensureTestEnv();
 
 const { setUser, upsertChannelEntry, saveChannelMeta, getChannelMeta } = await import("../src/config/store.js");
-const { requestApproval, setApprovalClient } = await import("../src/slack/approvals.js");
+const { requestApproval } = await import("../src/gateway/approvals.ts");
+const { setApprovalClient } = await import("../src/slack/approvals.js");
 const { mintGatewayCapability, verifyGatewayCapability } = await import("../src/gateway/mcp-capability.js");
 const { ctxFromClaims, createDirectDaemonIpc } = await import("../src/mcp/gateway-server.js");
 const { buildEngineMcpRuntime } = await import("../src/gateway/run-engine-mcp.js");
@@ -178,12 +180,31 @@ test("the warm-pool fingerprint changes with the posture, and the minted token c
 });
 
 test("run.js signs the RESOLVED posture into both the primary and the fallback MCP mint", () => {
-  const source = readFileSync(new URL("../src/gateway/run.js", import.meta.url), "utf8");
-  const mints = source.split("\n").filter((line) => line.includes("buildEngineMcpRuntime({ ...mcpRuntimeInput"));
+  // The turn's own mint is the turn shell's (run-attempts/turn-shell.ts `mintOwnMcp`, called by the
+  // orchestrator); a takeover mints its own (run-attempts/takeover.ts).
+  const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8").split("\n").filter((line) => line.includes("buildEngineMcpRuntime") && line.includes("({ ...mcpRuntimeInput"));
+  const mints = [...read("src/gateway/run.js"), ...read("src/gateway/run-attempts/turn-shell.ts"), ...read("src/gateway/run-attempts/takeover.ts")];
   assert.equal(mints.length, 2, "the primary mint and the cross-harness fallback mint");
+  assert.equal(read("src/gateway/run-attempts/turn-shell.ts").length, 1);
+  assert.equal(read("src/gateway/run-attempts/takeover.ts").length, 1, "a takeover mints once, in mintTakeoverMcp");
   for (const call of mints) assert.match(call, /approvalPosture: approvalPostureFor\(meta\)/);
-  // Minted lazily, after the admin unattended tier set autoMode on the run's meta.
-  assert.ok(source.indexOf("if (adminUnattended) meta = { ...meta, autoMode: true };") < source.indexOf("await mintGatewayMcpRuntime();"));
+  // A takeover mints after its plan passed and its license can authenticate, and before the last
+  // checks that write its config file: the steps of `takeOver`, in that order.
+  const takeover = readFileSync(new URL("../src/gateway/run-attempts/takeover.ts", import.meta.url), "utf8");
+  const body = takeover.slice(takeover.indexOf("async function takeOver("), takeover.indexOf("async function takeoverPlan("));
+  const steps = ["await takeoverPlan(", "assertRuntimeCredentials(", "await mintTakeoverMcp(", "await launchTakeover(", "await runTakeoverAttempt(", "settleTakeover("].map((step) => body.indexOf(step));
+  assert.ok(steps.every((at) => at > 0), "every step of a takeover is called from takeOver");
+  assert.deepEqual([...steps].sort((a, b) => a - b), steps, "plan, credential check, mint, launch, attempt, settle");
+  const mintStep = takeover.slice(takeover.indexOf("async function mintTakeoverMcp("), takeover.indexOf("async function launchTakeover("));
+  assert.equal(read("src/gateway/run-attempts/takeover.ts")[0], mintStep.split("\n").find((line) => line.includes("buildEngineMcpRuntime")));
+  // Minted lazily, after the admin unattended tier set autoMode on the run's meta. That line is in
+  // the posture stage, so the position is read in the turn's execution order.
+  const turn = orchestratorSource();
+  const tier = turn.indexOf("if (adminUnattended) meta = { ...meta, autoMode: true };");
+  const mint = turn.indexOf("await mintOwnMcp();");
+  assert.ok(tier > 0, "the admin unattended tier still sets autoMode on the run's meta");
+  assert.ok(mint > 0, "the gateway MCP capability is still minted lazily");
+  assert.ok(tier < mint);
 });
 
 test("remembered grants compare effective capabilities and fail closed for malformed postures", async () => {

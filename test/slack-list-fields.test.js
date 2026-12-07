@@ -164,3 +164,48 @@ test("to-do readback and schema descriptions preserve assignees, dates and compl
   assert.ok(description.includes("Due Date (key: todo_due_date, id: ColDUE, type: todo_due_date)"));
   assert.ok(description.includes("Completed (key: todo_completed, id: ColCOMPLETED, type: todo_completed)"));
 });
+
+// The same field handling and channel boundary through chat_list (src/mcp/tools/chat-lists.ts),
+// with the Slack connector's `lists` provider: a pasted List link resolves to its id, and a List
+// of another channel is refused before any write.
+async function chatList(conversation) {
+  const { registerChatList } = await import("../src/mcp/tools/chat-lists.ts");
+  const tools = new Map();
+  registerChatList({ registerTool: (name, definition, handler) => tools.set(name, handler) }, {
+    channelId: conversation, text: (value) => ({ content: [{ type: "text", text: value }] }),
+  });
+  return tools.get("chat_list");
+}
+
+test("chat_list add_item and update_item send the same typed fields, from a pasted List link", async (t) => {
+  const calls = mockSlack(t);
+  const tool = await chatList(channelId);
+  const added = await tool({ action: "add_item", list_id: `https://example.slack.com/lists/T0001/${listId}`, name: "Source task", fields: { Message: message, Status: "Ongoing" } });
+  assert.equal(added.content[0].text, `✅ Added item "Source task" (id \`${itemId}\`) to List \`${listId}\`.`);
+  assert.deepEqual(calls.find((c) => c.method === "slackLists.items.create").body.initial_fields.slice(0, 2), [
+    { column_id: "ColMESSAGE", message: [message] },
+    { column_id: "ColSTATUS", select: ["ongoing"] },
+  ]);
+  const updated = await tool({ action: "update_item", list_id: listId, item_id: itemId, fields: { Attachments: "FONE" } });
+  assert.equal(updated.content[0].text, `✅ Updated item \`${itemId}\` in List \`${listId}\`.`);
+  assert.deepEqual(calls.at(-1).body.cells, [{ row_id: itemId, column_id: "ColFILE", attachment: ["FONE"] }]);
+});
+
+test("chat_list items and info read the List of this channel", async (t) => {
+  mockSlack(t, [{ id: itemId, fields: [{ column_id: "ColNAME", text: "Source task" }, { column_id: "ColLINK", link: ["https://three.example"] }] }]);
+  const tool = await chatList(channelId);
+  assert.equal((await tool({ action: "items", list_id: listId })).content[0].text, `List \`${listId}\` (1 item):\n• \`${itemId}\` — Source task  [Link: https://three.example]`);
+  assert.match((await tool({ action: "info", list_id: listId })).content[0].text, new RegExp(`^List \`${listId}\` columns:\n• `));
+});
+
+test("chat_list refuses a List of another channel before any write", async (t) => {
+  const calls = mockSlack(t);
+  const tool = await chatList("C_OTHER_CHANNEL");
+  const added = await tool({ action: "add_item", list_id: listId, name: "Denied", fields: { Status: "Ongoing" } });
+  assert.match(added.content[0].text, /^Couldn't add the item: .*not shared with the current channel/);
+  const updated = await tool({ action: "update_item", list_id: listId, item_id: itemId, fields: { Status: "Ongoing" } });
+  assert.match(updated.content[0].text, /^Couldn't update the item: .*not shared with the current channel/);
+  const read = await tool({ action: "items", list_id: listId });
+  assert.match(read.content[0].text, /^Couldn't read the List: .*not shared with the current channel/);
+  assert.deepEqual(calls.map(({ method }) => method), ["files.info", "files.info", "files.info"]);
+});

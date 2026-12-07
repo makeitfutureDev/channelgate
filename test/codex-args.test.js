@@ -7,12 +7,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { rm, writeFile } from "node:fs/promises";
 import { ensureTestEnv, tempDir } from "./helpers.js";
 import { createFakeRuntime } from "./fixtures/fake-runtime-backend.js";
 
 const scratch = ensureTestEnv();
-const { buildCodexArgs, buildCodexEnv, codexSecretBundle, codexSpawnDropsCapabilities, createCodexProgressState, headerHelperPath, headerHelperSource, progressFromCodexEvent } = await import("../src/engines/codex.js");
+const { buildCodexArgs, buildCodexEnv, codexSecretBundle, codexSpawnDropsCapabilities, headerHelperPath, headerHelperSource } = await import("../src/engines/codex.js");
+const { createCodexProgressState, progressFromCodexEvent } = await import("../src/engines/codex-events.ts");
 const { CONTAINER_HOME, CONTAINER_PATH } = await import("../src/engines/runtime-target.js");
 const { hostBackend } = await import("../src/runtimes/host.js");
 const { workspaceRoot } = await import("../src/config/paths.js");
@@ -71,15 +74,7 @@ test("read-only Codex runs keep Codex's own read-only sandbox as defence in dept
 // Codex's sandbox mechanism is bubblewrap, and the pinned CLI no longer honours the Landlock
 // fallback. bwrap refuses to start while the process holds the container's added (ambient)
 // capabilities, which failed every Read-mode command, reads included (live, EN-01 2026-09-27). The
-// fix is at spawn time — the backend execs a sandboxed run without those caps — so argv names no
-// mechanism at all.
-test("no sandbox mechanism is named in argv: the deprecated Landlock switch is gone", () => {
-  for (const options of [{ writable: false }, { writable: true }, { writable: false, isNewSession: false }, { dangerouslySkip: true, writable: true }]) {
-    const args = argsFor({ ...options, clean: false });
-    assert.ok(!cfgValues(args).some((value) => value.startsWith("features.use_legacy_landlock")), JSON.stringify(options));
-  }
-});
-
+// fix is at spawn time: the backend execs a sandboxed run without those caps.
 test("only a container run whose sandbox Codex enforces drops the container's added capabilities", () => {
   const container = target;
   assert.equal(codexSpawnDropsCapabilities({ target: container, writable: false }), true, "read-only sandbox → bwrap → no ambient caps");
@@ -298,10 +293,20 @@ test("clean Codex runs override selected optional MCP policy", () => {
   assert.ok(!args.some((arg) => arg.startsWith("mcp_servers.local-docs.")));
 });
 
-test("Codex gateway MCP tools are always approved by Codex, and the entry names no host path", () => {
+test("Codex gateway MCP tools are always approved by Codex, and the entry names no host path", async () => {
   const args = argsFor({ clean: false });
 
   assert.ok(args.includes(`mcp_servers.gateway.default_tools_approval_mode="approve"`));
+  // Harness parity. Codex admits the gateway server WHOLE and, outside Auto, rejects anything
+  // that would need a person (`approval_policy="never"`): it has no permission card. Claude Code
+  // admits the gateway's tools by name and asks for any other. The two agree only while every
+  // registered tool is named, so a tool may be left unnamed only once this runner states the same
+  // decision for it (per tool, through `-c mcp_servers.gateway.*`).
+  assert.ok(argsFor({ clean: false, autoApprove: false }).includes(`approval_policy="never"`));
+  assert.ok(!args.some((arg) => /^mcp_servers\.gateway\.(tools\.|enabled_tools|disabled_tools)/.test(arg)), "no per-tool gateway policy yet");
+  const { GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED } = await import("../src/gateway/mcp-catalog.js");
+  assert.deepEqual(GATEWAY_TOOLS_NOT_INDIVIDUALLY_ALLOWED, [],
+    "a gateway tool left out of Claude Code's allow-list would prompt there and run unasked on Codex: teach buildCodexArgs first");
   assert.ok(args.includes(`mcp_servers.gateway.env.CG_ENGINE="codex"`));
   // The gateway control plane is reached over the daemon socket from inside the container; the
   // daemon's filesystem and workspace roots are host facts that must never cross into it.
@@ -949,4 +954,105 @@ test("every Codex turn switches off anonymous usage metrics, bypass and resume i
 test("an SSH session's Codex overrides carry the telemetry switch into the interactive CLI", async () => {
   const { codexSessionOverrides } = await import("../src/gateway/ssh-session.js");
   assert.ok(codexSessionOverrides(argsFor()).includes("analytics.enabled=false"));
+});
+
+// ── The argv snapshot matrix ───────────────────────────────────────────────────
+// The whole argv, recorded, for a matrix of the inputs that shape it: mode (read / worker / admin)
+// × Auto × network × fresh / resume / fork, plus Lean, ephemeral, Composio (token and SDK, present
+// and absent), Make, custom MCPs, the optional MCP policy, skills, attachments, model and effort,
+// a provider license and the channel's own Codex login, on a container and on a sudo host. Moving
+// the builder must not change one flag, value or position; any diff here is a failure.
+// Re-record only for a deliberate argv change: UPDATE_CODEX_ARGV=1 node scripts/run-tests.mjs test/codex-args.test.js
+const argvGoldenFile = fileURLToPath(new URL("./fixtures/codex-args-argv.json", import.meta.url));
+const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const updateArgv = process.env.UPDATE_CODEX_ARGV === "1";
+
+// Host-only values that differ per machine and checkout are written as placeholders.
+function normalizeArgv(value) {
+  const swaps = [[process.execPath, "<node>"], [scratch, "<runtime-root>"], [repoRoot, "<repo>"]];
+  if (process.env.PATH) swaps.unshift([JSON.stringify(process.env.PATH).slice(1, -1), "<PATH>"]);
+  return JSON.parse(swaps.reduce((text, [from, to]) => text.split(from).join(to), JSON.stringify(value)));
+}
+
+function argvCase(overrides) {
+  const headerHelpers = [];
+  try {
+    const args = argsFor({ secretBundlePath: `${target.artifactDir}/run/codex-secrets.json`, gatewayCapability: "cap-1", headerHelpers, ...overrides });
+    return normalizeArgv(headerHelpers.length ? { args, headerHelpers } : { args });
+  } catch (error) {
+    return { throws: normalizeArgv(error.message) };
+  }
+}
+
+function argvMatrix() {
+  const modes = { read: { writable: false }, worker: { writable: true }, admin: { writable: true, dangerouslySkip: true } };
+  const sessions = { new: { isNewSession: true }, resume: { isNewSession: false }, fork: { isNewSession: true, forkSourceSessionId: "parent-1" } };
+  const composioToken = { composioUserEndpoint: { url: "https://composio.example/mcp", headers: { "x-consumer-api-key": "ck_user" } }, composioEndpoint: { url: "https://composio.example/mcp", headers: { "x-consumer-api-key": "ck_agent" } } };
+  const composioSdk = { composioUserEndpoint: { mode: "sdk", url: "https://app.composio.dev/tool_router/v3/trs_user/mcp" }, composioEndpoint: { mode: "sdk", url: "https://app.composio.dev/tool_router/v3/trs_channel/mcp" } };
+  const make = { makeToolboxUrl: "https://eu1.make.celonis.com/mcp/server/abc-123", makeToolboxKey: "make-key-1" };
+  const custom = { customMcps: { "custom-linear": { url: "https://mcp.linear.app/mcp", token: "relay-secret-1" }, "my-notes": { url: "https://notes.example.com/mcp", token: "relay-secret-2" } } };
+  const policy = { codexMcpPolicy: {
+    apps: ["gmail", "bad app", "drive"],
+    servers: [
+      { name: "docs", enabled: true, definition: { transport: "http", url: "https://docs.example/mcp" } },
+      { name: "local-tool", enabled: true, toolTimeoutSec: 600, defaultToolsApprovalMode: "approve", definition: { transport: "stdio", command: "/usr/bin/tool", args: ["--serve"] } },
+      { name: "off", enabled: false, definition: { transport: "http", url: "https://off.example/mcp" } },
+      { name: "bad name", enabled: false },
+    ],
+  } };
+  const host = hostBackend.prepareTarget({ slug: "sudo", cwd: "/work", workDir: "/work", cleanWorkDir: "", meta: { sudoMode: true }, settings: {} });
+  const onHost = { target: host, cwd: "/work", outFile: "/tmp/out.txt", gatewayFsRoot: "/", gatewayWorkspaceRoot: "/work", secretBundlePath: "/tmp/run/codex-secrets.json" };
+  const cases = {};
+  for (const [mode, modeArgs] of Object.entries(modes)) {
+    for (const auto of [false, true]) {
+      for (const networkMode of ["off", "on"]) {
+        for (const [session, sessionArgs] of Object.entries(sessions)) {
+          cases[`${mode} auto=${auto} network=${networkMode} ${session}`] = { ...modeArgs, ...sessionArgs, autoApprove: auto, networkMode, ...composioToken };
+        }
+      }
+    }
+    for (const [session, sessionArgs] of Object.entries(sessions)) {
+      cases[`${mode} lean ${session}`] = { ...modeArgs, ...sessionArgs, clean: true, autoApprove: true, ...composioToken, ...make, ...custom, ...policy, personalSkills: [{ name: "p" }], pluginSkills: [{ name: "q" }] };
+    }
+    cases[`${mode} ephemeral`] = { ...modeArgs, ephemeral: true };
+    cases[`${mode} ephemeral with Composio`] = { ...modeArgs, ephemeral: true, ...composioToken };
+    cases[`${mode} composio absent`] = { ...modeArgs };
+    cases[`${mode} composio sdk`] = { ...modeArgs, ...composioSdk };
+    cases[`${mode} composio user only`] = { ...modeArgs, composioUserEndpoint: composioToken.composioUserEndpoint };
+    cases[`${mode} composio no bundle`] = { ...modeArgs, ...composioToken, secretBundlePath: "" };
+    cases[`${mode} everything`] = { ...modeArgs, ...composioToken, ...make, ...custom, ...policy, progressReport: true, model: "gpt-5.5", effort: "high", personalSkills: [{ name: "p", path: "/a/SKILL.md" }], pluginSkills: [], attachments: ["/up/a.png", "/up/b.pdf", "/up/c.JPEG"] };
+    cases[`${mode} host`] = { ...modeArgs, ...onHost };
+    cases[`${mode} host everything`] = { ...modeArgs, ...onHost, ...composioToken, ...make, ...custom, ...policy, progressReport: true };
+    cases[`${mode} host composio sdk`] = { ...modeArgs, ...onHost, ...composioSdk };
+    cases[`${mode} host resume`] = { ...modeArgs, ...onHost, isNewSession: false, ...make };
+  }
+  cases["channel Codex login"] = { writable: true, target: createFakeRuntime().target({ meta: { engine: "codex-channel" } }) };
+  cases["provider license"] = { writable: true, provider: { config: ['model_provider="azure"', 'model_providers.azure.env_key="AZURE_OPENAI_API_KEY"'] } };
+  cases["provider license resume"] = { writable: false, isNewSession: false, provider: { config: ['model_provider="azure"'] } };
+  cases["plugin skills revoked in lean"] = { clean: true, personalSkills: [{ name: "p" }], pluginSkills: [{ name: "q" }] };
+  cases["prompt that looks like a flag"] = { prompt: "--help me" };
+  cases["unknown network mode"] = { networkMode: "approved" };
+  cases["ephemeral resume refused"] = { ephemeral: true, isNewSession: false };
+  cases["ephemeral fork refused"] = { ephemeral: true, forkSourceSessionId: "parent-1" };
+  cases["enabled server with an unaddressable name"] = { codexMcpPolicy: { apps: [], servers: [{ name: "bad name", enabled: true, definition: { transport: "http", url: "https://x.example" } }] } };
+  cases["enabled server without a definition"] = { codexMcpPolicy: { apps: [], servers: [{ name: "nodef", enabled: true }] } };
+  cases["enabled server with an unsupported transport"] = { codexMcpPolicy: { apps: [], servers: [{ name: "sse", enabled: true, definition: { transport: "sse", url: "https://x.example" } }] } };
+  return cases;
+}
+
+test("the codex exec argv is unchanged for every recorded input", () => {
+  const recorded = {};
+  for (const [name, overrides] of Object.entries(argvMatrix())) recorded[name] = argvCase(overrides);
+  if (updateArgv) {
+    writeFileSync(argvGoldenFile, `{\n${Object.entries(recorded).map(([name, value]) => `  ${JSON.stringify(name)}: ${JSON.stringify(value)}`).join(",\n")}\n}\n`);
+    return;
+  }
+  let golden = JSON.parse(readFileSync(argvGoldenFile, "utf8"));
+  // The fake container's helper node is the literal /usr/local/bin/node. On a host whose own Node
+  // lives there too (an official Node image), the host swap cannot tell the two apart, so the
+  // golden's container literal is read as the placeholder as well.
+  const CONTAINER_NODE = "/usr/local/bin/node";
+  if (process.execPath === CONTAINER_NODE) golden = JSON.parse(JSON.stringify(golden).split(CONTAINER_NODE).join("<node>"));
+  assert.deepEqual(Object.keys(recorded), Object.keys(golden), "the matrix's cases changed");
+  for (const name of Object.keys(golden)) assert.deepEqual(recorded[name], golden[name], `argv changed for: ${name}`);
 });

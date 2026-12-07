@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { gatewayRoot } from "../config/paths.js";
+import { gatewayRoot } from "../config/runtime-root.ts";
 
 const RESERVATION_GRACE_MS = 30_000;
 const TERMINAL_RESULTS = new Set(["updated", "rolled_back", "refused", "failed"]);
@@ -39,6 +39,14 @@ const PUBLIC_FIELDS = [
   "requiredDiskBytes",
   "availableDiskBytes",
   "optionalDownloadBytes",
+  // Whether the candidate's real-browser suite ran ("passed" | "failed" | "unavailable") and, when
+  // it could not, why: one line the runner passed through safeMessage, like candidateError.
+  "browserChecks",
+  "browserChecksReason",
+  // Which verification set the candidate got ("full" | "quick", scripts/update-runner.mjs
+  // chooseCheckLevel) and why: the CI proof, the reason it is missing, or the operator's flag.
+  "checkLevel",
+  "checkLevelReason",
 ];
 
 const stateFile = (root) => path.join(root, "update-state.json");

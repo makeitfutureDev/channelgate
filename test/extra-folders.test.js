@@ -23,7 +23,7 @@ const { buildSettings } = await import("../src/gateway/folders.js");
 const { runtimeAccessPreamble } = await import("../src/gateway/runtime-access.js");
 const { createAdminRouter } = await import("../src/web/routes/admin.js");
 const { defaultChannelMeta, getChannelMeta, saveChannelMeta, upsertChannelEntry, setUser, patchChannelMeta } = await import("../src/config/store.js");
-const { register: registerChannelAdmin } = await import("../src/mcp/tools/channel-admin.js");
+const { register: registerSettings } = await import("../src/mcp/tools/settings.ts");
 const { ctxFromClaims } = await import("../src/mcp/gateway-server.js");
 
 const real = (p) => { try { return realpathSync(p); } catch { return path.resolve(p); } };
@@ -109,7 +109,7 @@ test("an already-stored entry that no longer passes fails the spawn closed with 
     assert.throws(() => resolveRuntime(mine.slug, { ...baseMeta(), extraFolders: [{ path: dir, mode: "rw" }] }, { settings: SETTINGS }), (error) => {
       assert.equal(error.code, "extra_folder_refused");
       assert.match(error.message, /never mounts that into a container/);
-      assert.match(error.message, /remove_channel_folder/);
+      assert.match(error.message, /\/folders remove <path>, the setting workspace\.extraFolders, or Settings → Additional folders/);
       assert.match(error.message, why);
       assert.ok(error.message.includes(dir));
       return true;
@@ -141,35 +141,45 @@ test("the run preamble names the mounted additional folders and their modes, and
   assert.doesNotMatch(plain, /Additional folders an admin declared/);
 });
 
-function toolsFor(authorId) {
+// The additional folders are the setting `workspace.extraFolders` since 0.7.3 (the older
+// add/remove/list_channel_folders tools are retired names). Adding one through the agent is an
+// organization admin's approval card: `approval` is the click on it, as the daemon runs it.
+function toolsFor(authorId, origin = "slack_foreground") {
   const tools = new Map();
-  const ctx = ctxFromClaims({ channelId: "C_XF_MINE", slug: mine.slug, authorId, threadKey: "1700000000.000200", principalTrusted: true, engine: "claude" });
-  registerChannelAdmin({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
-  return tools;
+  const ctx = ctxFromClaims({ channelId: "C_XF_MINE", slug: mine.slug, authorId, threadKey: "1700000000.000200", principalTrusted: true, engine: "claude", origin });
+  registerSettings({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
+  const said = async (name, args = {}) => (await tools.get(name)(args)).content[0].text;
+  return {
+    folders: (value) => said("change_setting", { key: "workspace.extraFolders", value }),
+    listed: async () => { const all = await said("list_settings"); return all.slice(all.indexOf("- `workspace.extraFolders`")).split("\n- ")[0]; },
+  };
 }
 
-test("add_channel_folder / remove_channel_folder / list_channel_folders: admins only, validated, stored as real paths", async () => {
-  const admin = toolsFor(ADMIN);
+test("workspace.extraFolders through change_setting: admins only, a card to widen, validated, stored as real paths", async () => {
+  const admin = toolsFor(ADMIN, "approval");
+  const inTurn = toolsFor(ADMIN);
   const member = toolsFor(MEMBER);
-  assert.match((await member.get("add_channel_folder")({ path: SHARED })).content[0].text, /Only admins/);
-  assert.match((await admin.get("list_channel_folders")()).content[0].text, /mounts no additional folders/);
+  assert.match(await member.folders(`add ${SHARED} rw`), /Only/);
+  assert.equal(await inTurn.folders(`add ${SHARED} rw`), "🚫 Mounting another host folder into this conversation's container through the agent needs an organization admin's approval card. Nothing was changed.");
+  assert.match(await inTurn.listed(), /Additional folders: default\./, "none stored");
   for (const [dir, why] of [[GATEWAY_ROOT, /gateway runtime root/], [PROJECT, /already this channel's working folder/], [path.join(HOME, "Code"), /contains this channel's working folder/]]) {
-    assert.match((await admin.get("add_channel_folder")({ path: dir })).content[0].text, why, dir);
+    assert.match(await admin.folders(`add ${dir} rw`), why, dir);
     assert.deepEqual((await getChannelMeta(mine.slug)).extraFolders || [], [], "nothing was written");
   }
-  assert.match((await admin.get("add_channel_folder")({ path: OTHER_DEFAULT })).content[0].text, /✅ .*read-write/, "another conversation's default folder is an admin decision");
-  await admin.get("remove_channel_folder")({ path: OTHER_DEFAULT });
-  assert.match((await admin.get("add_channel_folder")({ path: LINK, mode: "ro" })).content[0].text, /✅ .*read-only/);
+  assert.match(await admin.folders(`add ${OTHER_DEFAULT} rw`), /^✅ .*read-write/, "another conversation's default folder is an admin decision");
+  // Removing one only narrows: no card, in the admin's own turn.
+  assert.match(await inTurn.folders(`remove ${OTHER_DEFAULT}`), /no longer mounted/);
+  assert.match(await admin.folders(`add ${LINK} ro`), /^✅ .*read-only/);
   assert.deepEqual((await getChannelMeta(mine.slug)).extraFolders, [{ path: SHARED, mode: "ro" }], "the link's real target");
-  assert.match((await admin.get("add_channel_folder")({ path: SHARED_SUB })).content[0].text, /overlaps the additional folder/);
-  assert.match((await admin.get("add_channel_folder")({ path: OTHER })).content[0].text, /✅ .*read-write/);
-  const listed = (await admin.get("list_channel_folders")()).content[0].text;
-  assert.ok(listed.includes(`${SHARED} — read-only`) && listed.includes(`${OTHER} — read-write`));
-  assert.match((await member.get("remove_channel_folder")({ path: SHARED })).content[0].text, /Only admins/);
-  assert.match((await admin.get("remove_channel_folder")({ path: path.join(HOME, "nope") })).content[0].text, /not one of this channel's additional folders/);
-  assert.match((await admin.get("remove_channel_folder")({ path: SHARED })).content[0].text, /no longer mounted/);
+  assert.match(await admin.folders(`add ${SHARED_SUB} rw`), /overlaps the additional folder/);
+  assert.match(await admin.folders(`add ${OTHER} rw`), /^✅ .*read-write/);
+  const listed = await inTurn.listed();
+  assert.ok(listed.includes(SHARED) && listed.includes(OTHER), listed);
+  assert.match(await member.folders(`remove ${SHARED}`), /Only/);
+  assert.match(await inTurn.folders(`remove ${path.join(HOME, "nope")}`), /not one of this channel's additional folders/);
+  assert.match(await inTurn.folders(`remove ${SHARED}`), /no longer mounted/);
   assert.deepEqual((await getChannelMeta(mine.slug)).extraFolders, [{ path: OTHER, mode: "rw" }]);
-  await admin.get("remove_channel_folder")({ path: OTHER });
+  assert.match(await inTurn.folders("none"), /no longer mounted/);
   assert.deepEqual((await getChannelMeta(mine.slug)).extraFolders, []);
 });
 
@@ -187,7 +197,8 @@ test("the admin UI's Additional folders field validates every changed entry agai
   for (const [dir, why] of [[GATEWAY_ROOT, /gateway runtime root/], [PROJECT, /already this channel's working folder/]]) {
     const { status, json } = await put({ extraFolders: [{ path: dir, mode: "rw" }] });
     assert.equal(status, 400, dir);
-    assert.match(json.error, /^extraFolders refused: /);
+    // The settings layer's words (src/gateway/settings/workspace.ts), the entry's own reason.
+    assert.match(json.error, /^Refused: /);
     assert.match(json.error, why);
     assert.deepEqual((await getChannelMeta(mine.slug)).extraFolders || [], []);
   }

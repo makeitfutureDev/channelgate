@@ -27,7 +27,9 @@
     "test:security-coverage": "node scripts/security-coverage.mjs",
     "runtime:storage": "node scripts/runtime-storage.mjs",
     "admin:recover": "node scripts/admin-recover.mjs",
-    "test:live-container": "CG_LIVE_CONTAINER=1 node --test test/container-durability.live.test.js test/ssh-installer-access.test.js test/vscode-shared-server.live.test.js",
+    "test:browser": "node --disable-warning=ExperimentalWarning scripts/run-browser-tests.ts",
+    "browser:pass": "node --disable-warning=ExperimentalWarning scripts/browser-pass.ts",
+    "test:live-container": "CG_LIVE_CONTAINER=1 node --test test/container-durability.live.test.js test/session-carry.live.test.js test/ssh-installer-access.test.js test/vscode-shared-server.live.test.js",
     "check:static": "node scripts/static-check.mjs",
     "check:dco": "node scripts/check-dco.mjs",
     "secret-scan": "node scripts/secret-scan.mjs",
@@ -51,30 +53,33 @@
     "build:image": "node scripts/build-image.mjs",
     "vscode": "node scripts/open-vscode.mjs",
     "vpn": "node scripts/channel-vpn.mjs",
+    "agy-login": "node scripts/agy-login.ts",
     "build:admin": "node scripts/build-admin.ts",
-    "check:types": "tsc --noEmit && node scripts/build-admin.ts --check"
+    "build:ui": "node scripts/build-ui.ts",
+    "check:ui-release": "node scripts/check-ui-release.mjs",
+    "check:types": "tsc --noEmit && node scripts/build-admin.ts --check && node scripts/build-ui.ts --check"
   },
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=24.22.3"
   },
   "dependencies": {
     "@composio/core": "0.33.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@simplewebauthn/server": "14.0.3",
-    "@slack/bolt": "^5.1.0",
+    "@simplewebauthn/server": "14.1.0",
+    "@slack/bolt": "^5.2.0",
     "express": "^5.3.0",
     "imapflow": "2.12.2",
-    "mcp-remote": "0.17.2",
+    "mcp-remote": "0.17.4",
     "nodemailer": "10.6.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "24.19.2",
+    "@types/node": "24.19.4",
     "acorn": "8.19.0",
     "acorn-globals": "7.0.1",
     "typescript": "5.9.3"
   },
   "overrides": {
-    "qs": "6.16.1"
+    "qs": "6.17.1"
   }
 }

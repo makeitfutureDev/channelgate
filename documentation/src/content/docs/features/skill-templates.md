@@ -16,18 +16,18 @@ Ask for the available templates rather than assuming a particular installation h
 List the skill templates. Preview the Development template for this channel, including gained, kept, dropped skills and context cost.
 ```
 
-`preview_skill_template` changes nothing. Its report separates the template's contribution from the effective context cost including organization grants. Assign with `set_channel_skill_template`; conversation members can do this without an approval card. The conversation must already be provisioned.
+`skill_templates` action `preview` changes nothing. Its report separates the template's contribution from the effective context cost including organization grants. Assign with `skill_templates` action `apply`; conversation members can do this without an approval card. The conversation must already be provisioned.
 
 Assignment retains the conversation's own additional grants. Personal and organization grants remain independent. A missing or staged skill can appear in a template but cannot become active until the catalog has an approved usable revision.
 
 ## Maintain a shared template
 
-Administrators manage templates in **Admin → Skills → Templates**. They can add or remove skills with `update_skill_template`. Members request an addition using `propose_skill_change` with `kind: "template"` and the template name; the administrator decides it in **Skills → Review**.
+Administrators manage templates in **Admin → Skills → Templates**. They can add or remove skills with `skill_templates` action `update`. Members request an addition using `skill_proposals` action `propose` with `kind: "template"` and the template name; the administrator decides it in **Skills → Review**.
 
 The template may include descriptive category metadata, but its active selection resolves from explicit skill slugs. Inspect the resolved list before assigning it.
 
 ## Override locally or stop following
 
-Remove a template-provided skill with `remove_channel_skills` to deactivate it in this conversation alone. Adding it again reactivates it. Assign `template: "none"` to stop following the template while retaining explicit additions and channel-section skills. Future edits to the old template then stop affecting this conversation.
+Remove a template-provided skill with `skill_grants` (action `remove`, scope `channel`) to deactivate it in this conversation alone. Adding it again reactivates it. Assign `template: "none"` to stop following the template while retaining explicit additions and channel-section skills. Future edits to the old template then stop affecting this conversation.
 
-Related: [grants](/docs/features/skill-grants), [governance](/docs/features/skill-governance), and [template controls](/docs/controls/skills#list_skill_templates).
+Related: [grants](/docs/features/skill-grants), [governance](/docs/features/skill-governance), and [template controls](/docs/controls/skills#skill_templates).

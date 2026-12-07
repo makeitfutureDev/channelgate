@@ -13,6 +13,7 @@ const {
   defaultChannelMeta,
   getChannelMeta,
   saveChannelMeta,
+  setUser,
   upsertChannelEntry,
 } = await import("../src/config/store.js");
 
@@ -137,14 +138,19 @@ test("channel members endpoint returns only the selected conversation's current 
   });
 });
 
-test("channel save persists only submitted users who are current human members", async () => {
-  const result = await request(`/channels/${channelId}/meta`, {
-    method: "PUT",
-    body: {
-      allowedUsers: ["U_STALE", "U_EXTERNAL", "U_MEMBER", "U_BOT", "U_EXTERNAL"],
-      memory: true,
-    },
-  });
+test("channel save persists only submitted users who are current human members, and adds only approved users", async (t) => {
+  const body = { allowedUsers: ["U_STALE", "U_EXTERNAL", "U_MEMBER", "U_BOT", "U_EXTERNAL"], memory: true };
+  // U_EXTERNAL is a current member and not an approved user: the dashboard cannot name them, and
+  // a refused save writes nothing. U_MEMBER was named already (by an earlier release) and stays.
+  const refused = await request(`/channels/${channelId}/meta`, { method: "PUT", body });
+  assert.equal(refused.response.status, 400);
+  assert.match(refused.json.error, /^U_EXTERNAL is not an approved ChannelGate user, so a conversation's named members cannot include them/);
+  assert.deepEqual((await getChannelMeta(entry.slug)).allowedUsers, ["U_MEMBER", "U_STALE"]);
+  assert.notEqual((await getChannelMeta(entry.slug)).memory, true);
+
+  await setUser("U_EXTERNAL", { approved: true });
+  t.after(() => setUser("U_EXTERNAL", { approved: false }));
+  const result = await request(`/channels/${channelId}/meta`, { method: "PUT", body });
 
   assert.equal(result.response.status, 200);
   assert.deepEqual(result.json.meta.allowedUsers, ["U_EXTERNAL", "U_MEMBER"]);
@@ -199,6 +205,8 @@ test("a concurrent member-left event wins over an in-flight validated guest save
   userInfoGate = new Promise((resolve) => {
     continueUserInfo = resolve;
   });
+  // The person being named is an approved user (nobody else can be added to the list).
+  await setUser("U_EXTERNAL", { approved: true });
 
   const save = request(`/channels/${channelId}/meta`, {
     method: "PUT",

@@ -5,8 +5,8 @@ import express from 'express';
 import { timingSafeEqualStr } from './security.js';
 import { requirePlatform } from '../platforms/registry.js';
 import { platformOfConversation } from '../platforms/ids.js';
-import { createTeamsSettingsContext } from '../platforms/msteams/settings.js';
-import { handleCatalogAction } from '../platforms/msteams/settings-catalog.js';
+import { createSettingsContext } from '../platforms/conversation-settings/engine.ts';
+import { handleCatalogAction } from '../platforms/conversation-settings/catalog.ts';
 import { canManageChannelConnections, CHANNEL_CONNECTIONS_REFUSAL } from '../gateway/channel-connections.ts';
 import { listChannelEnv } from '../config/channel-env.js';
 import { listUserEnv, listOrgEnv } from '../config/scoped-env.js';
@@ -47,6 +47,8 @@ function sessionFor(req) {
   const secret = pair?.slice(pair.indexOf('=') + 1);
   return session && secret && timingSafeEqualStr(hash(secret), session.cookieHash) ? session : null;
 }
+// A missing Origin (a top-level GET) or exactly the grant's origin; `null` and any other origin are
+// refused.
 function trustedOrigin(req, grant) {
   const expected = new URL(grant.origin);
   if (String(req.headers.host || '').toLowerCase() !== expected.host.toLowerCase()) return false;
@@ -57,7 +59,10 @@ function headers(res) {
   // No script at all and one nonce'd stylesheet: the page stays a plain credential form.
   const nonce = token(16);
   res.locals.styleNonce = nonce;
-  res.set({ 'Cache-Control': 'no-store, max-age=0', Pragma: 'no-cache', 'Referrer-Policy': 'no-referrer',
+  // `same-origin`, not `no-referrer`: under no-referrer a browser posts the page's own forms with
+  // `Origin: null`, which trustedOrigin() refuses (as it must: a sandboxed frame or a data: page
+  // sends null too), so no save would ever land. same-origin still sends nothing to another site.
+  res.set({ 'Cache-Control': 'no-store, max-age=0', Pragma: 'no-cache', 'Referrer-Policy': 'same-origin',
     'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
     'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'` });
 }
@@ -172,14 +177,17 @@ async function page(session, ctx) {
   return `<header><h1>Private settings <span class="slug">${escapeHtml(ctx.entry.slug)}</span></h1><p class="sub">Values stay hidden. Leave token fields blank to keep their stored values.</p></header>${notice}${variables}${connections}${getEmailAccountsEnabled() ? emailAccounts : ''}<footer>This window expires after 30 minutes. Close it when finished.</footer>`;
 }
 
+const PRIVATE_SETTINGS_CARDS = ['adaptive-cards', 'cards-v2'];
 const ALLOWED_ACTIONS = new Set(['settings.variable.save', 'settings.variable.remove', 'settings.connections.save', 'settings.connections.remove', 'settings.personal.save', 'settings.personal.remove', 'settings.email.save', 'settings.email.remove']);
 export function createConversationSettingsRouter({ authorize, connector } = {}) {
   const router = express.Router();
   router.use((_req, res, next) => { headers(res); next(); });
   router.use(express.urlencoded({ extended: false, limit: '40kb', parameterLimit: 30 }));
+  // The page is the card settings engine's (platforms/conversation-settings/), drawn for the chat systems whose
+  // cards it renders (Adaptive Cards, Cards v2); Slack keeps its own Settings modal.
   const workspace = authorize || (grant => {
     const adapter = requirePlatform(platformOfConversation(grant.channelId));
-    if (!adapter.workspaceAccess) throw new Error('Private settings unavailable.');
+    if (!PRIVATE_SETTINGS_CARDS.includes(adapter.capabilities.richCards)) throw new Error('Private settings unavailable.');
     return adapter.workspaceAccess(grant);
   });
   const checkedWorkspace = async grant => {
@@ -192,7 +200,7 @@ export function createConversationSettingsRouter({ authorize, connector } = {}) 
     const fresh = await checkedWorkspace(session.grant);
     const state = { message: { userId: session.grant.ownerId, conversationId: session.grant.channelId }, entry: fresh.entry, meta: fresh.meta,
       sharedSettings: false, publicCredentials: false, tab: session.grant.tab, sessionKey: `${session.grant.channelId}:${session.grant.threadTs}` };
-    const ctx = createTeamsSettingsContext(state, { connector, authorize: checkedWorkspace, source: 'googlechat_settings' });
+    const ctx = createSettingsContext(state, { connector, authorize: checkedWorkspace, source: 'googlechat_settings' });
     await ctx.authorize();
     return ctx;
   };

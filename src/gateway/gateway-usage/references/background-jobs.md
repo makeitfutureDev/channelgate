@@ -24,7 +24,7 @@ So there are exactly three durable mechanisms, all of them daemon-side:
 | --- | --- | --- |
 | run one long shell command that outlives the turn | `run_in_background` (below) | auto mode (starts directly in the container), or admin mode with an admin author |
 | delegate agent work that outlives the turn | `run_agent_in_background` (below) | any mode |
-| repeat or resume later, on a clock | `create_schedule` (`references/reminders.md`), or a loop (`references/loops.md`) | any mode |
+| repeat or resume later, on a clock | `schedules` `create` (`references/reminders.md`), or a loop (`references/loops.md`) | any mode |
 
 **The rule: "I'll report back when it finishes" is a promise only these three can keep.** Never
 say it after starting a harness background shell, a `nohup`, or an in-turn sleep loop — the report
@@ -32,7 +32,7 @@ will never come, and the user waits for a message that does not exist. If the wo
 mechanism this channel's mode does not allow (`run_in_background` in a read/worker channel, say),
 **say that plainly in your reply**: name the tool, name the mode it needs, and offer the
 alternatives — run it inline now if it is actually short, `run_agent_in_background` if an agent can
-do it, or `create_schedule` so a later turn picks it up. A refusal the user can act on beats a
+do it, or `schedules` `create` so a later turn picks it up. A refusal the user can act on beats a
 follow-up that never arrives.
 
 **Mandatory routing decision:** before starting an Agent/Task, ask whether you will stay in this
@@ -45,7 +45,7 @@ work that must report after this turn; that process has no durable route back to
 Use for long-running commands — builds, transcription/ASR, test suites, data jobs.
 
 - `command` — the shell command to run (bash, in this channel's working folder).
-- `label` — a short human name shown in Slack.
+- `label` — a short human name shown in {{PLATFORM}}.
 
 The channel must be in **auto mode**, or in **admin mode with an admin author**. In Auto mode the
 job runs inside this channel's container and **starts directly, with no approval card** — the
@@ -72,15 +72,22 @@ on the mode gate, say so plainly and ask an admin to enable auto mode
 shell job, no approval click. Run them in the working folder (use the project's ignore file, e.g.
 `.vercelignore`, instead of staging a copy elsewhere). If the command fails on a network error,
 check the channel's *Allow network* switch — there is no per-domain allow-list to add to; if it
-is off, ask an admin to turn it on (`set_channel_network`, effective on the NEXT message, so
+is off, ask an admin to turn it on (`change_setting` with `posture.network`, effective on the NEXT message, so
 finish the turn and retry then). If it fails on a missing credential, the channel needs that
 `/secrets` variable (see
 `references/administration.md`). Neither is fixed by `run_in_background`: a background job runs
 in the same container, with the same network and the same environment.
 
+The Supabase CLI (version 3) targets the LOCAL stack by default: pass `--remote` to reach the
+linked project (`supabase db push --remote`). It refuses every change to a hosted project from
+an agent (`HostedMutationConsentRequiredError`) unless the command carries `--yes`: get the
+person's go-ahead for that change first, then re-run it with `--yes`. Reads such as
+`supabase projects list` need neither.
+
 Never restart the gateway with a background `systemctl`, `kill`, or shell command.
-Use `restart_gateway` instead: it checks all ongoing gateway work, waits and rechecks before
-shutdown, and cancels rather than interrupting work that remains active.
+Use `restart_gateway` instead (an admin's tool, listed only for an admin): it checks all ongoing
+gateway work, waits and rechecks before shutdown, and cancels rather than interrupting work that
+remains active.
 
 ## `run_agent_in_background` — a delegated agent task
 Use when the delegated work needs an AGENT, not a command — long research, a big analysis, a
@@ -90,7 +97,7 @@ this thread when it finishes. No second parent-model turn is required.
 
 - `task` — a complete, self-contained brief. The agent starts with NO context from this
   conversation, so include everything it needs (goal, inputs, file paths, expected output).
-- `label` — a short human name shown in Slack.
+- `label` — a short human name shown in {{PLATFORM}}.
 
 Works in **every channel mode** — the agent obeys the channel's own permissions exactly like a
 normal turn (its permission prompts surface as approval buttons in this thread). Mode mapping for

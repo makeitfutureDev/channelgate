@@ -25,8 +25,11 @@ const { setUser, upsertChannelEntry, saveChannelMeta, getChannelMeta } = await i
 const { saveSettings } = await import("../src/config/settings.js");
 const { createWebApp } = await import("../src/web/app.js");
 const { createApprovalLinkRouter } = await import("../src/web/routes/approve.js");
-const { requestApproval, handleApprovalClick, setApprovalClient, listPendingApprovals } = await import("../src/slack/approvals.js");
-const { busyThreadChoices, deliverBusyThreadChoiceLinks } = await import("../src/slack/busy-thread-choice.js");
+const { requestApproval, listPendingApprovals } = await import("../src/gateway/approvals.ts");
+const { handleApprovalClick, setApprovalClient } = await import("../src/slack/approvals.js");
+const { busyThreadChoices, createBusyThreadChoiceStore, deliverBusyThreadChoiceLinks } = await import("../src/slack/busy-thread-choice.js");
+const { runQueue } = await import("../src/slack/message-lifecycle.js");
+const { clearActiveRun, listActiveRuns, recordActiveRun } = await import("../src/gateway/active-runs.js");
 const {
   mintApprovalLinkToken,
   verifyApprovalLinkToken,
@@ -88,7 +91,7 @@ saveSettings({ publicUrl: base, approvalLinks: "auto", aiTestingUsers: [ADMIN, M
 const settle = async (rounds = 6) => {
   for (let i = 0; i < rounds; i++) await new Promise((r) => setImmediate(r));
 };
-const cardId = () => posted.at(-1).blocks.find((b) => b.type === "actions").elements[0].value;
+const cardId = () => JSON.parse(posted.at(-1).blocks.find((b) => b.type === "actions").elements[0].value).r;
 const linksIn = (text) => [...String(text || "").matchAll(/• \*(.+?)\* — (\S+)/g)].map((m) => ({ label: m[1], url: m[2] }));
 const lastLinks = () => linksIn(ephemerals.at(-1)?.text);
 const findLink = (label) => lastLinks().find((l) => l.label.toLowerCase().includes(label.toLowerCase()))?.url || "";
@@ -221,7 +224,7 @@ test("an admin requester also gets the forever link; a tiered request gets deny 
     slug: SLUG,
     authorId: MEMBER,
     threadKey: "3.003",
-    toolName: "set_license_key",
+    toolName: "gateway_license",
     toolInput: { details: "change the licence" },
     approvalType: "agent",
     requiredTier: "admin",
@@ -376,49 +379,138 @@ test("every link decision writes approval_resolved_by_link — ids and the decis
 
 // ── Busy-thread cards ───────────────────────────────────────────────────────────
 
+// A queued busy-thread card as Slack keeps it: the run ahead, the waiting message and its record.
+async function queuedChoice(thread, text) {
+  const key = `${SLUG}::${thread}`;
+  const active = { runId: `${key}::active`, authorId: MEMBER, controller: new AbortController() };
+  await runQueue.acquire(key, active);
+  const queued = { runId: `${key}::queued`, authorId: MEMBER };
+  const waiting = runQueue.acquire(key, queued);
+  recordActiveRun(queued.runId, { channelId: CHANNEL, slug: SLUG, threadKey: thread, authorId: MEMBER, text });
+  const choiceId = busyThreadChoices.create({ event: { channel: CHANNEL, user: MEMBER, thread_ts: thread, ts: `${thread}.2`, text },
+    runKey: key, queuedRunId: queued.runId, targetRunId: active.runId });
+  const cleanup = async () => {
+    if (runQueue.activeHandle(key) === active) runQueue.release(key, active);
+    if (runQueue.isQueued(key, queued.runId)) runQueue.cancelQueued(key, queued.runId);
+    await waiting.catch(() => {});
+    if (runQueue.activeHandle(key) === queued) runQueue.release(key, queued);
+    clearActiveRun(queued.runId);
+    busyThreadChoices.discard(choiceId);
+  };
+  return { key, active, queued, choiceId, cleanup };
+}
+
 test("a busy-thread card is answerable by link, and cancel drops the waiting message", async () => {
-  const event = { channel: CHANNEL, user: MEMBER, ts: "3.200", text: "and also check the logs" };
-  const choiceId = busyThreadChoices.create({ event, options: {} });
-  await deliverBusyThreadChoiceLinks(client, choiceId, { channelId: CHANNEL, threadTs: "3.200", userId: MEMBER });
-  const links = lastLinks();
-  assert.deepEqual(links.map((l) => l.label), ["Steer Conversation", "Add to Queue", "Cancel Request"]);
-  assert.equal(ephemerals.at(-1).user, MEMBER, "only the person whose message is waiting gets them");
+  const q = await queuedChoice("3.200", "and also check the logs");
+  try {
+    await deliverBusyThreadChoiceLinks(client, q.choiceId, { channelId: CHANNEL, threadTs: "3.200", userId: MEMBER });
+    const links = lastLinks();
+    assert.deepEqual(links.map((l) => l.label), ["Steer Conversation", "Cancel Request"], "the message is already queued: no queue link");
+    assert.equal(ephemerals.at(-1).user, MEMBER, "only the person whose message is waiting gets them");
 
-  const cancel = links.find((l) => l.label === "Cancel Request").url;
-  const page = await fetch(cancel);
-  assert.equal(page.status, 200);
-  assert.match(await page.text(), /Cancel this message/);
-  assert.ok(busyThreadChoices.list().some((r) => r.id === choiceId), "GET left the card waiting");
+    const cancel = links.find((l) => l.label === "Cancel Request").url;
+    const page = await fetch(cancel);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /Cancel this message/);
+    assert.ok(busyThreadChoices.list().some((r) => r.id === q.choiceId), "GET left the card waiting");
+    assert.equal(runQueue.isQueued(q.key, q.queued.runId), true, "GET decided nothing");
 
-  const done = await fetch(cancel, { method: "POST" });
-  assert.equal(done.status, 200);
-  assert.match(await done.text(), /Done/);
-  assert.equal(busyThreadChoices.list().some((r) => r.id === choiceId), false, "the row is gone");
-  assert.equal(busyThreadChoices.take(choiceId, MEMBER).ok, false, "no click can resurrect it");
-  // The sibling steer link died with the card.
-  assert.equal((await fetch(links[0].url, { method: "POST" })).status, 410);
-  assert.ok(readEvents({ limit: 40 }).some((e) => e.event === "approval_resolved_by_link" && e.approvalId === choiceId && e.decision === "cancel"));
+    const done = await fetch(cancel, { method: "POST" });
+    assert.equal(done.status, 200);
+    assert.match(await done.text(), /Done/);
+    assert.equal(runQueue.isQueued(q.key, q.queued.runId), false, "the waiting message is dropped");
+    assert.equal(q.active.controller.signal.aborted, false, "the run in progress keeps going");
+    assert.equal(busyThreadChoices.list().some((r) => r.id === q.choiceId), false, "the row is gone");
+    assert.equal(busyThreadChoices.take(q.choiceId, MEMBER).ok, false, "no click can resurrect it");
+    // The link works once, and the sibling steer link died with the card.
+    assert.equal((await fetch(cancel, { method: "POST" })).status, 410);
+    assert.equal((await fetch(links[0].url, { method: "POST" })).status, 410);
+    assert.ok(readEvents({ limit: 40 }).some((e) => e.event === "approval_resolved_by_link" && e.approvalId === q.choiceId && e.decision === "cancel"));
+  } finally {
+    await q.cleanup();
+  }
+});
+
+test("a busy-thread steer link moves the queued message first and interrupts the run ahead", async () => {
+  const q = await queuedChoice("3.205", "do this instead");
+  try {
+    await deliverBusyThreadChoiceLinks(client, q.choiceId, { channelId: CHANNEL, threadTs: "3.205", userId: MEMBER });
+    const steer = findLink("Steer Conversation");
+    assert.ok(steer);
+    assert.equal((await fetch(steer, { method: "POST" })).status, 200);
+    assert.equal(q.active.controller.signal.aborted, true);
+    assert.equal(busyThreadChoices.get(q.choiceId), null);
+    assert.equal((await fetch(steer, { method: "POST" })).status, 410, "a link works exactly once");
+  } finally {
+    await q.cleanup();
+  }
 });
 
 test("a busy-thread link names the conversation by slug, on the page and in the audit row", async () => {
   // The record is built from a raw Slack event, so it carries a channel id and no slug. Without a
   // lookup the page says "C_APPROVAL_LINKS" — a string the person clicking has never seen — and the
   // audit row lands with an empty slug, which is the field every other approval event is queried by.
-  const event = { channel: CHANNEL, user: MEMBER, ts: "3.210", text: "one more thing" };
-  const choiceId = busyThreadChoices.create({ event, options: {} });
-  assert.equal(busyThreadChoices.list().find((r) => r.id === choiceId)?.slug, undefined, "the stored record has no slug");
-  await deliverBusyThreadChoiceLinks(client, choiceId, { channelId: CHANNEL, threadTs: "3.210", userId: MEMBER });
-  const cancel = lastLinks().find((l) => l.label === "Cancel Request").url;
+  const q = await queuedChoice("3.210", "one more thing");
+  try {
+    assert.equal(busyThreadChoices.list().find((r) => r.id === q.choiceId)?.slug, undefined, "the stored record has no slug");
+    await deliverBusyThreadChoiceLinks(client, q.choiceId, { channelId: CHANNEL, threadTs: "3.210", userId: MEMBER });
+    const cancel = lastLinks().find((l) => l.label === "Cancel Request").url;
 
-  const html = await (await fetch(cancel)).text();
-  assert.match(html, new RegExp(`<dt>Conversation</dt><dd>${SLUG}</dd>`), "the page names the conversation");
-  assert.doesNotMatch(html, new RegExp(CHANNEL), "not the raw channel id");
+    const html = await (await fetch(cancel)).text();
+    assert.match(html, new RegExp(`<dt>Conversation</dt><dd>${SLUG}</dd>`), "the page names the conversation");
+    assert.doesNotMatch(html, new RegExp(CHANNEL), "not the raw channel id");
 
-  assert.equal((await fetch(cancel, { method: "POST" })).status, 200);
-  const logged = readEvents({ limit: 40 }).find((e) => e.event === "approval_resolved_by_link" && e.approvalId === choiceId);
-  assert.ok(logged, "the resolution is auditable");
-  assert.equal(logged.slug, SLUG, "and queryable by conversation, like every permission-card row");
-  assert.equal(logged.channel, CHANNEL);
+    assert.equal((await fetch(cancel, { method: "POST" })).status, 200);
+    const logged = readEvents({ limit: 40 }).find((e) => e.event === "approval_resolved_by_link" && e.approvalId === q.choiceId);
+    assert.ok(logged, "the resolution is auditable");
+    assert.equal(logged.slug, SLUG, "and queryable by conversation, like every permission-card row");
+    assert.equal(logged.channel, CHANNEL);
+  } finally {
+    await q.cleanup();
+  }
+});
+
+test("a busy-thread link for a record from before queued cards decides nothing and never re-enters the pipeline", async () => {
+  const event = { channel: CHANNEL, user: MEMBER, ts: "3.220", text: "LEGACY-LINK-ASK-FIRST" };
+  // Written as a pre-0.7.0 daemon did (ask first; the message never ran), with its links.
+  const choiceId = createBusyThreadChoiceStore().create({ event, options: {} });
+  try {
+    await deliverBusyThreadChoiceLinks(client, choiceId, { channelId: CHANNEL, threadTs: "3.220", userId: MEMBER });
+    const steer = findLink("Steer Conversation");
+    assert.ok(steer);
+    const page = await fetch(steer);
+    assert.equal(page.status, 410);
+    assert.match(await page.text(), /already decided/);
+    assert.equal((await fetch(steer, { method: "POST" })).status, 410);
+    assert.equal(listActiveRuns().some((r) => r.text === event.text), false, "no turn was accepted");
+    assert.equal(readEvents({ limit: 40 }).some((e) => e.event === "approval_resolved_by_link" && e.approvalId === choiceId), false);
+  } finally {
+    busyThreadChoices.discard(choiceId);
+  }
+});
+
+// ── A real browser ──────────────────────────────────────────────────────────────
+
+// The page is served `Referrer-Policy: no-referrer`, so Chromium posts its Confirm form with
+// `Origin: null`. The POST checks no Origin — the unguessable one-use token in the URL is the
+// authority — so the decision lands; the link still works exactly once.
+test("Confirm works from a real browser although the page's form posts Origin: null", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
+  const { pending } = await raise("3.300", "Bash", { command: "npm run lint" });
+  const url = findLink("Approve once");
+  const { chromium } = await import(process.env.CG_BROWSER_MODULE);
+  const browser = await chromium.launch({ headless: true, ...(process.env.CG_BROWSER_EXECUTABLE ? { executablePath: process.env.CG_BROWSER_EXECUTABLE } : {}) });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const opened = await page.goto(url);
+  assert.equal(opened.headers()["referrer-policy"], "no-referrer");
+  const [posted] = await Promise.all([page.waitForResponse((response) => response.request().method() === "POST"), page.click("button[type=submit]")]);
+  assert.equal(posted.request().headers().origin, "null", "the browser sends a null Origin under no-referrer");
+  assert.equal(posted.status(), 200);
+  assert.match(await page.locator("main").innerText(), /Approved/);
+  const decision = await pending;
+  assert.equal(decision.allow, true);
+  assert.equal(decision.decidedBy, "link");
+  assert.equal((await page.goto(url)).status(), 410, "and the link stays spent");
 });
 
 // ── Rate limiting ───────────────────────────────────────────────────────────────
@@ -566,9 +658,9 @@ test("Slack testing allowlist gates minting and delivery for both card types, in
           const busyBefore = ephemerals.length;
           const busyTokens = countTokens();
           const links = await deliverBusyThreadChoiceLinks(client, `testing-${thread++}`, { channelId: CHANNEL, userId: authorId });
-          assert.equal(links.length, allowed ? 3 : 0);
+          assert.equal(links.length, allowed ? 2 : 0);
           assert.equal(ephemerals.length - busyBefore, allowed ? 1 : 0);
-          assert.equal(countTokens() - busyTokens, allowed ? 3 : 0);
+          assert.equal(countTokens() - busyTokens, allowed ? 2 : 0);
           if (allowed) assert.equal(ephemerals.at(-1).user, authorId);
         }
       }

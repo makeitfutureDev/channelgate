@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { changedSettingKeys, diffSettingsPayload, reconcileChannelMeta, settingValuesEqual } from "../public/admin-state.js";
+import { settingsPageSource, settingsReleased } from "./settings-release.js";
 
 test("channel save reconciliation adopts authoritative tool and skill selections", () => {
   const current = {
@@ -68,21 +69,63 @@ test("channel save reconciliation derives Make toolbox key state", () => {
 
 test("Admin save handlers repaint from their successful PUT responses", () => {
   const client = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
-  const channelSave = client.slice(
-    client.indexOf('savebar.querySelector(".save-channel")'),
-    client.indexOf("// Discard: re-render the detail"),
-  );
+  const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  // The channel editor is the legacy one in app.js, or the admin page of the checkout's dashboard
+  // release once the shell no longer carries its template (ui/admin-pages/channels/channel-editor.ts,
+  // reconciling with the release's port of reconcileChannelMeta).
+  if (!html.includes('<template id="channel-card">')) {
+    const editor = readFileSync(new URL("../ui/admin-pages/channels/channel-editor.ts", import.meta.url), "utf8");
+    const channelSave = editor.slice(editor.indexOf("bar.save.addEventListener"), editor.indexOf("// Discard: paint the editor again"));
+    assert.match(editor, /import \{[\s\S]*?reconcileChannelMeta,[\s\S]*?\} from "\.\/detail-model\.ts"/);
+    assert.match(channelSave, /const result = await api\.put</);
+    assert.match(channelSave, /ch\.meta = reconcileChannelMeta\(ch\.meta, result\.meta\)/);
+  } else {
+    const channelSave = client.slice(
+      client.indexOf('savebar.querySelector(".save-channel")'),
+      client.indexOf("// Discard: re-render the detail"),
+    );
+    assert.match(client, /import \{[\s\S]*?reconcileChannelMeta,[\s\S]*?\} from "\.\/admin-state\.js"/);
+    assert.match(channelSave, /const result = await api\(/);
+    assert.match(channelSave, /ch\.meta = reconcileChannelMeta\(ch\.meta, result\.meta\)/);
+  }
+  // Variables uses its own masked endpoint. The Settings form still paints from one fetch. The
+  // Variables view is the legacy one in app.js, or the admin page of the checkout's dashboard
+  // release once that release provides it (ui/admin-pages/variables.ts on ui/views/secret-editor.ts).
+  const release = JSON.parse(readFileSync(new URL("../public/ui/release.json", import.meta.url), "utf8"));
+  const releaseVariables = release.admin?.pages?.some((page) => page.view === "variables");
+  if (releaseVariables) {
+    const page = readFileSync(new URL("../ui/admin-pages/variables.ts", import.meta.url), "utf8");
+    const editor = readFileSync(new URL("../ui/views/secret-editor.ts", import.meta.url), "utf8");
+    assert.match(page, /"\/api\/org-secrets"/);
+    assert.match(editor, /readSecretVars\(result\)/);
+    assert.doesNotMatch(client, /loadOrgSecrets/);
+  } else {
+    assert.match(client, /if \(name === "variables"\) loadOrgSecrets\(\)/);
+    assert.match(client, /api\("\/api\/org-secrets"\)/);
+  }
+  // The Settings page is the admin shell's, or the release's once it serves it.
+  if (settingsReleased()) {
+    const page = settingsPageSource();
+    const load = page.slice(page.indexOf("async function load()"), page.indexOf("// The first read starts at mount"));
+    assert.match(load, /api\.get<Settings>\("\/api\/settings"\)/);
+    assert.match(load, /api\.get<unknown>\("\/api\/users"\)\.catch/);
+    assert.match(load, /paint\(settings, users\);\s*await Promise\.all\(\[license\.load\(\), adminAccess\.load\(\)/);
+    assert.doesNotMatch(load, /org-secrets/);
+    const save = page.slice(page.indexOf('save.addEventListener("click"'), page.indexOf("reload: () =>"));
+    assert.match(save, /const result = await api\.put<Settings>\("\/api\/settings"/);
+    assert.match(save, /paint\(result, null\)/);
+    assert.doesNotMatch(save, /await load\(\)|reload\(\)/);
+    assert.match(client, /async function loadSettings\(\) \{[\s\S]*?page\.reload\(\)/);
+    assert.doesNotMatch(client, /function paintSettings\(s\)/);
+    return;
+  }
   const settingsSave = client.slice(
     client.indexOf('document.getElementById("save-settings")'),
     client.indexOf('document.getElementById("reconnect-slack")'),
   );
-
-  assert.match(client, /import \{[\s\S]*?reconcileChannelMeta,[\s\S]*?\} from "\.\/admin-state\.js"/);
-  assert.match(channelSave, /const result = await api\(/);
-  assert.match(channelSave, /ch\.meta = reconcileChannelMeta\(ch\.meta, result\.meta\)/);
   assert.match(client, /function paintSettings\(s\)/);
-  // Variables uses its own masked endpoint. The Settings form still paints from one fetch.
-  const loadSettings = client.slice(client.indexOf("async function loadSettings()"), client.indexOf("async function loadOrgSecrets()"));
+  const settingsEnd = client.indexOf(releaseVariables ? "async function loadLicense()" : "async function loadOrgSecrets()");
+  const loadSettings = client.slice(client.indexOf("async function loadSettings()"), settingsEnd);
   assert.match(loadSettings, /api\("\/api\/settings"\)/);
   assert.match(loadSettings, /api\("\/api\/users"\)\.catch/);
   assert.match(loadSettings, /paintSettings\(settings\);\s*await Promise\.all\(\[loadLicense\(\), mountAdminAccess\(/);
@@ -90,8 +133,6 @@ test("Admin save handlers repaint from their successful PUT responses", () => {
   // The org-secrets card paints from ITS endpoint and from the full masked list every mutation
   // answers with — never from a locally patched copy.
   assert.doesNotMatch(loadSettings, /loadOrgSecrets\(\)/);
-  assert.match(client, /if \(name === "variables"\) loadOrgSecrets\(\)/);
-  assert.match(client, /api\("\/api\/org-secrets"\)/);
   assert.match(settingsSave, /paintSettings\(r\)/);
   assert.doesNotMatch(settingsSave, /await loadSettings\(\)/);
 });

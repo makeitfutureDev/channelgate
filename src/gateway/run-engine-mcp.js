@@ -7,6 +7,8 @@ import { requireAdapter } from "../engines/registry.js";
 import { requirePluginRuntime } from "./plugin-runtime.js";
 import { safeCodexMcpDefinition } from "./mcp-discovery.js";
 import { perplexityResearchMcp } from "./perplexity-research.js";
+import { mintApprovalHookCapabilityFor, mintedCapabilityClaims } from "./mcp-capability.js";
+import { toolAudienceStampFor } from "../mcp/gateway-server.js";
 
 // Capabilities live for six hours; a persistent Claude process idles out after ten minutes, but a
 // continuously active thread can keep it alive much longer. Rotate the warm fingerprint at least
@@ -17,19 +19,33 @@ const CAPABILITY_FINGERPRINT_BUCKET_MS = 5 * 60 * 60 * 1000;
 // engine reaches the gateway control server: a host run spawns the stdio server from this checkout,
 // an isolated run gets the in-container bridge instead (there is no DB and no checkout on that
 // side). Passed through explicitly rather than riding in `identity`, so the dependency is visible.
-export async function buildEngineMcpRuntime({ clean = false, engine = "claude", target = null, allowedMcps = [], pluginRuntime = null, fingerprintNow = Date.now(), ...identity } = {}) {
+export async function buildEngineMcpRuntime({ clean = false, engine = "claude", target = null, allowedMcps = [], connectionList = allowedMcps, pluginRuntime = null, fingerprintNow = Date.now(), ...identity } = {}) {
   if (clean) {
     const mcpConfigJson = JSON.stringify({ mcpServers: {} });
-    return { mcpConfigJson, mcpConfigFingerprint: mcpConfigJson, gatewayCapability: "", relayJti: "", rejectedMcps: [] };
+    return { mcpConfigJson, mcpConfigFingerprint: mcpConfigJson, gatewayCapability: leanHookCapability(engine, identity), relayJti: "", rejectedMcps: [], unavailableConnections: [] };
   }
-  // Every engine's resolver answers { servers, rejected }: an optional selection it cannot admit
-  // safely is dropped here rather than ending the turn, and `rejectedMcps` is what the caller
-  // reports in the thread so the drop is visible to the admin who has to fix the selection.
-  const optional = await requireAdapter(engine).resolveOptionalMcpConfig?.(allowedMcps, { channelId: engine === "codex-channel" ? target.meta.channelId : "" }) || {};
+  // `allowedMcps` is the conversation's ONE list of selected catalog connections, the same for
+  // every harness (config/connection-list.ts); what the harness that is about to run serves of it
+  // comes from its adapter, not from a second list.
+  // Every engine's resolver answers { servers, rejected, unavailable }: an optional selection it
+  // cannot admit safely is dropped here rather than ending the turn, and `rejectedMcps` is what the
+  // caller reports in the thread so the drop is visible to the admin who has to fix the selection.
+  // `unavailable` is the adapter's availability report — the selected connections this harness
+  // has no way to serve — which the caller tells the person once (connection-notice.ts).
+  // `allowedMcps` is the list the adapter's own key names (`mcpMetaKey`); `connectionList` is the
+  // conversation's one list, which differs only for a license that keeps a list of its own (the
+  // channel's own Codex account): it reports what of the one list it does not open.
+  const optional = await requireAdapter(engine).resolveOptionalMcpConfig?.(allowedMcps, { channelId: engine === "codex-channel" ? target.meta.channelId : "", connectionList }) || {};
   const payload = await buildMcpRuntimePayload({ ...identity, engine, target });
   try {
     const managed = perplexityResearchMcp(target);
-    return finishEngineMcpRuntime({ payload, optional, managed, engine, pluginRuntime, fingerprintNow, identity });
+    // The gateway server lists the tools the AUTHOR can use, read when the engine connects
+    // (src/mcp/tool-audience.ts). A warm process keeps that list, so what the list depends on is
+    // part of its fingerprint: the same person promoted to admin, made a manager or demoted
+    // between two turns gets a fresh process and the list that is theirs now. Read from the claims
+    // just signed, by the server's own rule, so the two can never disagree about a caller.
+    const toolAudience = await toolAudienceStampFor(mintedCapabilityClaims(payload.gatewayCapability));
+    return finishEngineMcpRuntime({ payload, optional, managed, engine, pluginRuntime, fingerprintNow, identity, toolAudience });
   } catch (error) {
     // A payload the caller never receives must not leave its relay registration behind.
     if (payload.relayJti) releaseRemoteMcps(payload.relayJti);
@@ -37,11 +53,24 @@ export async function buildEngineMcpRuntime({ clean = false, engine = "claude", 
   }
 }
 
-function finishEngineMcpRuntime({ payload, optional, managed, engine, pluginRuntime, fingerprintNow, identity }) {
+// A harness that takes approval cards but has no settings file to lock asks through its own
+// PreToolUse hook (gateway/agy-tool-policy.ts), and that hook needs a capability in Lean too: Lean
+// serves no MCP server, so the model gets none, and the run's capability is the hook's own (its
+// signed toolset lists only the decision tool). Every other harness's Lean run gets none, as before.
+function leanHookCapability(engine, identity) {
+  const adapter = requireAdapter(engine);
+  if (adapter.supports?.permissionPrompt !== true || adapter.supports?.settingsFile !== false) return "";
+  return mintApprovalHookCapabilityFor({
+    ...identity, engine: adapter.id, principalTrusted: identity.principalTrusted !== false,
+  }, { secret: process.env.CG_APPROVAL_SECRET || "" }).token;
+}
+
+function finishEngineMcpRuntime({ payload, optional, managed, engine, pluginRuntime, fingerprintNow, identity, toolAudience }) {
   const optionalServers = optional.servers || {};
   // A built-in remote an isolated run could not be relayed (a non-https override) is reported the
   // same way as an unadmittable selection: dropped, named, never silently absent.
   const rejectedMcps = [...(Array.isArray(optional.rejected) ? optional.rejected : []), ...(payload.rejectedRemotes || [])];
+  const unavailableConnections = Array.isArray(optional.unavailable) ? optional.unavailable : [];
   const parsed = JSON.parse(payload.configJson);
   const managedServers = [];
   for (const [name, definition] of Object.entries(managed)) {
@@ -92,6 +121,8 @@ function finishEngineMcpRuntime({ payload, optional, managed, engine, pluginRunt
     // A different Auto/Admin posture is a different authority: a warm process holding an Auto
     // turn's token must not answer a read-mode run's permission prompts.
     approvalPosture: identity.approvalPosture ?? null,
+    // Which gateway tools the author is offered (see buildEngineMcpRuntime).
+    toolAudience,
     renewalBucket: Math.floor(Number(fingerprintNow) / CAPABILITY_FINGERPRINT_BUCKET_MS),
   });
   for (const server of Object.values(fingerprintView.mcpServers)) {
@@ -108,5 +139,6 @@ function finishEngineMcpRuntime({ payload, optional, managed, engine, pluginRunt
     pluginServers,
     managedServers,
     rejectedMcps,
+    unavailableConnections,
   };
 }

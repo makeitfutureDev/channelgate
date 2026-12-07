@@ -1,0 +1,164 @@
+{
+ "slack": {
+  "owner": {
+   "hide": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "hidden": ["owner"], "followupDone": [], "reactions": []}},
+   "unhide": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "later": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": true, "hidden": [], "followupDone": [], "reactions": ["+clock3"]}},
+   "unlater": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": ["-clock3"]}},
+   "done": {"status": 200, "json": {"ok": true}, "state": {"done": true, "later": false, "hidden": [], "followupDone": ["owner"], "reactions": ["+white_check_mark"]}},
+   "reopen": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": ["-white_check_mark"]}},
+   "closeAllPreview": {"status": 200, "json": {"count": 1}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAll": {"status": 200, "json": {"marked": 1, "skipped": 0, "failed": 0}, "state": {"done": true, "later": false, "hidden": [], "followupDone": ["owner"], "reactions": []}},
+   "reopenAfterCloseAll": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": ["-white_check_mark"]}},
+   "markAllDone": {"status": 200, "json": {"marked": 1, "skipped": 0, "failed": 0}, "state": {"done": true, "later": false, "hidden": [], "followupDone": ["owner"], "reactions": []}},
+   "reopenAfterMarkAll": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": ["-white_check_mark"]}}
+  },
+  "linked": {
+   "hide": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "hidden": ["owner"], "followupDone": [], "reactions": []}},
+   "unhide": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "later": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": true, "hidden": [], "followupDone": [], "reactions": ["+clock3", "-white_check_mark"]}},
+   "unlater": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": ["-clock3", "-white_check_mark"]}},
+   "done": {"status": 200, "json": {"ok": true}, "state": {"done": true, "later": false, "hidden": [], "followupDone": ["owner"], "reactions": ["+white_check_mark"]}},
+   "reopen": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": ["-white_check_mark"]}},
+   "closeAllPreview": {"status": 200, "json": {"count": 1}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAll": {"status": 200, "json": {"marked": 1, "skipped": 0, "failed": 0}, "state": {"done": true, "later": false, "hidden": [], "followupDone": ["owner"], "reactions": []}},
+   "reopenAfterCloseAll": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": ["-white_check_mark"]}},
+   "markAllDone": {"status": 200, "json": {"marked": 1, "skipped": 0, "failed": 0}, "state": {"done": true, "later": false, "hidden": [], "followupDone": ["owner"], "reactions": []}},
+   "reopenAfterMarkAll": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": ["-white_check_mark"]}}
+  },
+  "participant": {
+   "hide": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "hidden": ["participant"], "followupDone": [], "reactions": []}},
+   "unhide": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "later": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "unlater": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "done": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "reopen": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAllPreview": {"status": 200, "json": {"count": 0}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAll": {"status": 200, "json": {"marked": 0, "skipped": 0, "failed": 0}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterCloseAll": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "markAllDone": {"status": 200, "json": {"marked": 0, "skipped": 0, "failed": 0}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterMarkAll": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}}
+  },
+  "outsider": {
+   "hide": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "unhide": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "later": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "unlater": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "done": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "reopen": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAllPreview": {"status": 200, "json": {"count": 0}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAll": {"status": 200, "json": {"marked": 0, "skipped": 0, "failed": 0}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterCloseAll": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "markAllDone": {"status": 200, "json": {"marked": 0, "skipped": 0, "failed": 0}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterMarkAll": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "hidden": [], "followupDone": [], "reactions": []}}
+  }
+ },
+ "googlechat": {
+  "owner": {
+   "hide": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": ["owner"], "followupDone": [], "reactions": []}},
+   "unhide": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "later": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": true, "status": "later", "hidden": [], "followupDone": [], "reactions": []}},
+   "unlater": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "done": {"status": 200, "json": {"ok": true}, "state": {"done": true, "later": false, "status": "done", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopen": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAllPreview": {"status": 200, "json": {"count": 1}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAll": {"status": 200, "json": {"marked": 1, "skipped": 0, "failed": 0}, "state": {"done": true, "later": false, "status": "done", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterCloseAll": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "markAllDone": {"status": 200, "json": {"marked": 1, "skipped": 0, "failed": 0}, "state": {"done": true, "later": false, "status": "done", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterMarkAll": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}}
+  },
+  "linked": {
+   "hide": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": ["owner"], "followupDone": [], "reactions": []}},
+   "unhide": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "later": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": true, "status": "later", "hidden": [], "followupDone": [], "reactions": []}},
+   "unlater": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "done": {"status": 200, "json": {"ok": true}, "state": {"done": true, "later": false, "status": "done", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopen": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAllPreview": {"status": 200, "json": {"count": 1}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAll": {"status": 200, "json": {"marked": 1, "skipped": 0, "failed": 0}, "state": {"done": true, "later": false, "status": "done", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterCloseAll": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "markAllDone": {"status": 200, "json": {"marked": 1, "skipped": 0, "failed": 0}, "state": {"done": true, "later": false, "status": "done", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterMarkAll": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}}
+  },
+  "participant": {
+   "hide": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": ["participant"], "followupDone": [], "reactions": []}},
+   "unhide": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "later": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "unlater": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "done": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopen": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAllPreview": {"status": 200, "json": {"count": 0}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAll": {"status": 200, "json": {"marked": 0, "skipped": 1, "failed": 0}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterCloseAll": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "markAllDone": {"status": 200, "json": {"marked": 0, "skipped": 1, "failed": 0}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterMarkAll": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}}
+  },
+  "outsider": {
+   "hide": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "unhide": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "later": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "unlater": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "done": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopen": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAllPreview": {"status": 200, "json": {"count": 0}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAll": {"status": 200, "json": {"marked": 0, "skipped": 0, "failed": 0}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterCloseAll": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "markAllDone": {"status": 200, "json": {"marked": 0, "skipped": 0, "failed": 0}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterMarkAll": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}}
+  }
+ },
+ "msteams": {
+  "owner": {
+   "hide": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": ["owner"], "followupDone": [], "reactions": []}},
+   "unhide": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "later": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": true, "status": "later", "hidden": [], "followupDone": [], "reactions": []}},
+   "unlater": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "done": {"status": 200, "json": {"ok": true}, "state": {"done": true, "later": false, "status": "done", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopen": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAllPreview": {"status": 200, "json": {"count": 1}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAll": {"status": 200, "json": {"marked": 1, "skipped": 0, "failed": 0}, "state": {"done": true, "later": false, "status": "done", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterCloseAll": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "markAllDone": {"status": 200, "json": {"marked": 1, "skipped": 0, "failed": 0}, "state": {"done": true, "later": false, "status": "done", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterMarkAll": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}}
+  },
+  "linked": {
+   "hide": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": ["owner"], "followupDone": [], "reactions": []}},
+   "unhide": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "later": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": true, "status": "later", "hidden": [], "followupDone": [], "reactions": []}},
+   "unlater": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "done": {"status": 200, "json": {"ok": true}, "state": {"done": true, "later": false, "status": "done", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopen": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAllPreview": {"status": 200, "json": {"count": 1}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAll": {"status": 200, "json": {"marked": 1, "skipped": 0, "failed": 0}, "state": {"done": true, "later": false, "status": "done", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterCloseAll": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "markAllDone": {"status": 200, "json": {"marked": 1, "skipped": 0, "failed": 0}, "state": {"done": true, "later": false, "status": "done", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterMarkAll": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}}
+  },
+  "participant": {
+   "hide": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": ["participant"], "followupDone": [], "reactions": []}},
+   "unhide": {"status": 200, "json": {"ok": true}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "later": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "unlater": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "done": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopen": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAllPreview": {"status": 200, "json": {"count": 0}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAll": {"status": 200, "json": {"marked": 0, "skipped": 1, "failed": 0}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterCloseAll": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "markAllDone": {"status": 200, "json": {"marked": 0, "skipped": 1, "failed": 0}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterMarkAll": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}}
+  },
+  "outsider": {
+   "hide": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "unhide": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "later": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "unlater": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "done": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopen": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAllPreview": {"status": 200, "json": {"count": 0}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "closeAll": {"status": 200, "json": {"marked": 0, "skipped": 0, "failed": 0}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterCloseAll": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "markAllDone": {"status": 200, "json": {"marked": 0, "skipped": 0, "failed": 0}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}},
+   "reopenAfterMarkAll": {"status": 403, "json": {"error": "Activity is unavailable. Open a new dashboard link from your chat with the agent."}, "state": {"done": false, "later": false, "status": "idle", "hidden": [], "followupDone": [], "reactions": []}}
+  }
+ }
+}

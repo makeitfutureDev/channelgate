@@ -6,12 +6,21 @@ import { fileURLToPath } from "node:url";
 import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
+// The admin shell as the web app serves it, naming the dashboard release: a view that is one of
+// its pages (the Conversations list) is mounted as in production.
+const { serveAdminShell } = await import("./fixtures/ui/admin-shell.ts");
 const { createChannelsRouter } = await import("../src/web/routes/channels.js");
 const { createAdminRouter } = await import("../src/web/routes/admin.js");
 const { authMiddleware, noPasswordLockdown, handleLogin, invalidateAllSessions } = await import("../src/web/auth.js");
 const { saveSettings } = await import("../src/config/settings.js");
 const { defaultChannelMeta, saveChannelMeta, upsertChannelEntry } = await import("../src/config/store.js");
 saveSettings({ adminPassword: "vpn-web-test-password", apiKey: "vpn-web-run-api-key" });
+// The switch is the settings layer's `vpn.enabled`, which exists only for a registered conversation
+// whose VPN service an administrator prepared.
+for (const id of ["C_VPN_WEB", "C_EXACT_TARGET"]) {
+  const entry = await upsertChannelEntry(id, { name: id.toLowerCase(), type: "channel", isDM: false, platform: "slack" });
+  await saveChannelMeta(entry.slug, { ...defaultChannelMeta({ channelId: id, name: id.toLowerCase(), type: "channel", isDM: false }), allowNetwork: true, vpnService: { version: 1 } });
+}
 const calls = [];
 const statuses = new Map();
 const off = { configured: true, enabled: false, running: false, state: "off", message: "VPN is off.", missingSecrets: [], busy: false, allowNetwork: true };
@@ -45,7 +54,7 @@ app.use("/api", createChannelsRouter({
 app.use("/api", createAdminRouter({ slack: { snapshot: () => ({ status: "disconnected", connected: false }), getClient: () => null } }));
 const publicDir = fileURLToPath(new URL("../public", import.meta.url));
 app.use(express.static(publicDir, { dotfiles: "allow" }));
-app.get("/conversations/channel/:channelId", (_req, res) => res.sendFile(path.join(publicDir, "index.html"), { dotfiles: "allow" }));
+serveAdminShell(app, "/conversations/channel/:channelId");
 const server = await new Promise((resolve) => { const instance = app.listen(0, "127.0.0.1", () => resolve(instance)); });
 const base = `http://127.0.0.1:${server.address().port}`;
 after(() => { server.closeAllConnections(); server.close(); });
@@ -82,7 +91,9 @@ test("VPN API accepts only a boolean switch and never forwards injected service 
   const response = await request(cookie, { enabled: true }, "C_EXACT_TARGET");
   assert.equal(response.status, 200);
   assert.equal((await response.json()).state, "starting", "accepted start does not claim a connected tunnel");
-  assert.deepEqual(calls, [{ channelId: "C_EXACT_TARGET", enabled: true, actor: "admin-ui", source: "admin_ui" }]);
+  // The layer reads the status first (what the deployment withholds); the control's audit names
+  // the signed-in admin account, as every other admin save does.
+  assert.deepEqual(calls.filter((call) => !call.read).map(({ actor, ...call }) => ({ ...call, actor: /^admin:/.test(actor) })), [{ channelId: "C_EXACT_TARGET", enabled: true, actor: true, source: "admin_ui" }]);
   assert.equal((await request(cookie, { enabled: false }, "C_EXACT_TARGET")).status, 200);
 });
 
@@ -108,7 +119,7 @@ test("browser VPN switch applies immediately, polls connection state, and shows 
   const { chromium } = await import(process.env.CG_BROWSER_MODULE);
   for (const id of ["C_VPN_BROWSER", "C_VPN_SETUP"]) {
     const entry = await upsertChannelEntry(id, { name: id.toLowerCase(), type: "channel", isDM: false, platform: "slack" });
-    await saveChannelMeta(entry.slug, { ...defaultChannelMeta({ channelId: id, name: id.toLowerCase(), type: "channel", isDM: false }), allowNetwork: true });
+    await saveChannelMeta(entry.slug, { ...defaultChannelMeta({ channelId: id, name: id.toLowerCase(), type: "channel", isDM: false }), allowNetwork: true, ...(id === "C_VPN_BROWSER" ? { vpnService: { version: 1 } } : {}) });
   }
   statuses.set("C_VPN_SETUP", { ...off, configured: false, state: "unconfigured", message: "VPN is not configured. An administrator must import the profile and prepare the service first." });
   const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });

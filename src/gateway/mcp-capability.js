@@ -5,6 +5,8 @@ import { validApprovalPosture } from "./approval-posture.ts";
 const VERSION = 2;
 const DEFAULT_TTL_MS = 6 * 60 * 60 * 1000;
 import { RUN_ORIGINS } from "../engines/contract.js";
+import { platformOfConversation } from "../platforms/ids.js";
+import { platformOr } from "../platforms/registry.js";
 
 const MAX_TTL_MS = 24 * 60 * 60 * 1000;
 const ORIGINS = new Set(RUN_ORIGINS); // single source: engines/contract.js
@@ -105,10 +107,16 @@ function validComposioGrants(claims) {
 }
 
 // A schedule's native reply address is separate from its per-fire engine session. Both are
-// daemon-signed; a tool's input cannot select another thread or assert host execution.
+// daemon-signed; a tool's input cannot select another thread or assert host execution. The
+// scheduler signs it on every chat system: a scheduled question form is shown there, and the
+// run's tables, charts, snippets and shared files are posted there (chat-replies.ts). The address
+// is "" (the conversation itself) or a thread of the capability's OWN conversation, as that chat
+// system's adapter defines one (`questionFormThread`: a Slack ts, a Teams reply chain, a Google
+// Chat thread of that space) — never a synthetic session key.
 function validQuestionRouting(claims) {
-  return (claims.questionThreadKey === undefined || (typeof claims.questionThreadKey === "string" &&
-    (claims.questionThreadKey === "" || /^\d+\.\d+$/.test(claims.questionThreadKey)))) &&
+  const ownThread = (key) => typeof key === "string" && key.length <= 512 &&
+    platformOr(platformOfConversation(claims.channelId)).questionFormThread?.(key, claims.channelId) === true;
+  return (claims.questionThreadKey === undefined || claims.questionThreadKey === "" || ownThread(claims.questionThreadKey)) &&
     (claims.sudoSchedule === undefined || typeof claims.sudoSchedule === "boolean");
 }
 
@@ -159,6 +167,41 @@ export function mintedCapabilityClaims(token) {
 }
 
 export const GATEWAY_CAPABILITY_TTL_MS = DEFAULT_TTL_MS;
+
+// The signed toolset of an Antigravity run's PreToolUse hook (src/gateway/hooks/agy-pretool.ts):
+// the decision tool and nothing else (src/mcp/gateway-server.js). Only the daemon mints it.
+export const APPROVAL_HOOK_TOOLSET = "approval-hook";
+
+// The hook's own capability, derived from the run's VERIFIED one: the same identity and the same
+// signed approval posture, the hook toolset, a fresh id, no Composio or relayed-server grant, and
+// never a longer life than the run's. Throws when the run's capability does not verify.
+/** @param {string} runCapability @param {{ secret?: string, now?: number }} [options] */
+export function mintApprovalHookCapability(runCapability, { secret, now = Date.now() } = {}) {
+  const verified = verifyGatewayCapability(runCapability, { secret, now });
+  if (!verified.ok) throw new Error(`the run's capability does not verify: ${verified.reason}`);
+  const c = verified.claims;
+  const { token, jti } = mintApprovalHookCapabilityFor({ ...c, ttlMs: Math.max(1, c.exp - now) }, { secret, now });
+  return { token, jti, claims: c };
+}
+
+// The same hook capability straight from a run's identity, for a run that has no capability of
+// its own to derive it from: a Lean run serves no MCP server, so nothing is minted for the model
+// (run-engine-mcp.js), yet its tool calls still pass the hook. The caller is the daemon, holding
+// the turn's resolved identity; the token never reaches the model's MCP configuration.
+/**
+ * @param {{ channelId: string, slug: string, authorId: string, threadKey: string, admissionThreadKey?: string, settingsThreadKey?: string, questionThreadKey?: string, sudoSchedule?: boolean, origin: string, engine: string, principalTrusted?: boolean, approvalPosture?: object, ttlMs?: number }} identity
+ * @param {{ secret?: string, now?: number }} [options]
+ */
+export function mintApprovalHookCapabilityFor(identity, { secret, now = Date.now() } = {}) {
+  const jti = randomUUID();
+  const token = mintGatewayCapability({
+    secret, channelId: identity.channelId, slug: identity.slug, authorId: identity.authorId, threadKey: identity.threadKey,
+    admissionThreadKey: identity.admissionThreadKey, settingsThreadKey: identity.settingsThreadKey, questionThreadKey: identity.questionThreadKey,
+    sudoSchedule: identity.sudoSchedule === true, origin: identity.origin, engine: identity.engine, principalTrusted: identity.principalTrusted === true,
+    toolset: APPROVAL_HOOK_TOOLSET, approvalPosture: identity.approvalPosture, jti, now, ...(identity.ttlMs ? { ttlMs: identity.ttlMs } : {}),
+  });
+  return { token, jti };
+}
 
 // The thread whose own settings a background launch from this run resolves (thread-settings.js).
 // Present only when it differs from threadKey, and then only as the thread that launched this

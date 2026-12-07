@@ -1,0 +1,2635 @@
+{
+  "last7/all/all": {
+    "range": "last7",
+    "historyDays": null,
+    "harness": "all",
+    "source": "all",
+    "unit": "day",
+    "start": "<start>",
+    "end": "<end>",
+    "totals": {
+      "runs": 8,
+      "tokens": 4455,
+      "tokensIn": 4050,
+      "tokensOut": 405,
+      "cost": 1.27,
+      "harnessCost": {
+        "claude": 0.97,
+        "codex": 0.3,
+        "agy": 0
+      },
+      "harnessTokens": {
+        "claude": 3773,
+        "codex": 682,
+        "agy": 0
+      },
+      "harnessPricedRuns": {
+        "claude": 4,
+        "codex": 1,
+        "agy": 0
+      },
+      "harnessCostBasis": {
+        "claude": "reported",
+        "codex": "estimated",
+        "agy": "none"
+      },
+      "claudeCost": 0.97,
+      "codexCost": 0.3,
+      "unpricedRuns": 3,
+      "assumedRuns": 2,
+      "users": 3,
+      "channels": 3,
+      "gatewayRuns": 5,
+      "gatewayCost": 1.05,
+      "externalRuns": 3,
+      "externalRequests": 8,
+      "externalSessions": 2,
+      "externalCost": 0.22,
+      "models": 6
+    },
+    "series": [
+      {
+        "key": "<bucket>",
+        "runs": 8,
+        "tokens": 4455,
+        "cost": 1.27,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 33,
+            "cost": 0.02
+          },
+          "claude-opus-5": {
+            "runs": 3,
+            "tokens": 1540,
+            "cost": 0.7
+          },
+          "claude-opus-5[1m]": {
+            "runs": 1,
+            "tokens": 2200,
+            "cost": 0.25
+          },
+          "gpt-5.6-sol": {
+            "runs": 2,
+            "tokens": 132,
+            "cost": 0
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      }
+    ],
+    "models": [
+      {
+        "model": "claude-opus-5",
+        "engine": "claude",
+        "runs": 3,
+        "tokens": 1540,
+        "cost": 0.7,
+        "gatewayRuns": 1,
+        "externalRuns": 2,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "Opus 5"
+      },
+      {
+        "model": "claude-opus-5[1m]",
+        "engine": "claude",
+        "runs": 1,
+        "tokens": 2200,
+        "cost": 0.25,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "Opus 5 1M"
+      },
+      {
+        "model": "gpt-6-sol",
+        "engine": "codex",
+        "runs": 1,
+        "tokens": 330,
+        "cost": 0.2,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "GPT-6 Sol"
+      },
+      {
+        "model": "gpt-6-astra",
+        "engine": "codex",
+        "runs": 0,
+        "tokens": 220,
+        "cost": 0.1,
+        "gatewayRuns": 0,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "GPT-6 Astra"
+      },
+      {
+        "model": "claude-haiku-4-5",
+        "engine": "claude-lic-abc12345",
+        "runs": 1,
+        "tokens": 33,
+        "cost": 0.02,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 2,
+        "assumedRuns": 0,
+        "label": "Haiku 4.5"
+      },
+      {
+        "model": "gpt-5.6-sol",
+        "engine": "codex",
+        "runs": 2,
+        "tokens": 132,
+        "cost": 0,
+        "gatewayRuns": 1,
+        "externalRuns": 1,
+        "unpriced": 2,
+        "assumedRuns": 2,
+        "label": "GPT-5.6 Sol"
+      }
+    ],
+    "origins": [
+      {
+        "origin": "gateway",
+        "runs": 5,
+        "tokens": 3938,
+        "cost": 1.05,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          },
+          "claude-opus-5": {
+            "runs": 1,
+            "tokens": 1100,
+            "cost": 0.5
+          },
+          "claude-opus-5[1m]": {
+            "runs": 1,
+            "tokens": 2200,
+            "cost": 0.25
+          },
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "origin": "terminal",
+        "runs": 2,
+        "tokens": 440,
+        "cost": 0.2,
+        "models": {
+          "claude-opus-5": {
+            "runs": 2,
+            "tokens": 440,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "origin": "vscode",
+        "runs": 1,
+        "tokens": 55,
+        "cost": 0,
+        "models": {
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 55,
+            "cost": 0
+          }
+        }
+      },
+      {
+        "origin": "other",
+        "runs": 0,
+        "tokens": 22,
+        "cost": 0.02,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 0,
+            "tokens": 22,
+            "cost": 0.02
+          }
+        }
+      }
+    ],
+    "byUser": [
+      {
+        "userId": "U_A",
+        "runs": 2,
+        "tokens": 1177,
+        "cost": 0.5,
+        "models": {
+          "claude-opus-5": {
+            "runs": 1,
+            "tokens": 1100,
+            "cost": 0.5
+          },
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          }
+        }
+      },
+      {
+        "userId": "U_B",
+        "runs": 2,
+        "tokens": 561,
+        "cost": 0.3,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      }
+    ],
+    "byChannel": [
+      {
+        "channelId": "C_ONE",
+        "slug": "room-one",
+        "runs": 4,
+        "tokens": 2090,
+        "cost": 1,
+        "externalCost": 0.2,
+        "models": {
+          "claude-opus-5": {
+            "runs": 3,
+            "tokens": 1540,
+            "cost": 0.7
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "channelId": "C_TWO",
+        "slug": "room-two",
+        "runs": 2,
+        "tokens": 88,
+        "cost": 0,
+        "externalCost": 0,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          },
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          }
+        }
+      },
+      {
+        "channelId": "C_THREE",
+        "slug": "room-three",
+        "runs": 0,
+        "tokens": 22,
+        "cost": 0.02,
+        "externalCost": 0.02,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 0,
+            "tokens": 22,
+            "cost": 0.02
+          }
+        }
+      }
+    ]
+  },
+  "last7/all/gateway": {
+    "range": "last7",
+    "historyDays": null,
+    "harness": "all",
+    "source": "gateway",
+    "unit": "day",
+    "start": "<start>",
+    "end": "<end>",
+    "totals": {
+      "runs": 5,
+      "tokens": 3938,
+      "tokensIn": 3580,
+      "tokensOut": 358,
+      "cost": 1.05,
+      "harnessCost": {
+        "claude": 0.75,
+        "codex": 0.3,
+        "agy": 0
+      },
+      "harnessTokens": {
+        "claude": 3311,
+        "codex": 627,
+        "agy": 0
+      },
+      "harnessPricedRuns": {
+        "claude": 2,
+        "codex": 1,
+        "agy": 0
+      },
+      "harnessCostBasis": {
+        "claude": "reported",
+        "codex": "estimated",
+        "agy": "none"
+      },
+      "claudeCost": 0.75,
+      "codexCost": 0.3,
+      "unpricedRuns": 2,
+      "assumedRuns": 1,
+      "users": 3,
+      "channels": 3,
+      "gatewayRuns": 5,
+      "gatewayCost": 1.05,
+      "externalRuns": 0,
+      "externalRequests": 0,
+      "externalSessions": 0,
+      "externalCost": 0,
+      "models": 6
+    },
+    "series": [
+      {
+        "key": "<bucket>",
+        "runs": 5,
+        "tokens": 3938,
+        "cost": 1.05,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          },
+          "claude-opus-5": {
+            "runs": 1,
+            "tokens": 1100,
+            "cost": 0.5
+          },
+          "claude-opus-5[1m]": {
+            "runs": 1,
+            "tokens": 2200,
+            "cost": 0.25
+          },
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      }
+    ],
+    "models": [
+      {
+        "model": "claude-opus-5",
+        "engine": "claude",
+        "runs": 1,
+        "tokens": 1100,
+        "cost": 0.5,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "Opus 5"
+      },
+      {
+        "model": "claude-opus-5[1m]",
+        "engine": "claude",
+        "runs": 1,
+        "tokens": 2200,
+        "cost": 0.25,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "Opus 5 1M"
+      },
+      {
+        "model": "gpt-6-sol",
+        "engine": "codex",
+        "runs": 1,
+        "tokens": 330,
+        "cost": 0.2,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "GPT-6 Sol"
+      },
+      {
+        "model": "gpt-6-astra",
+        "engine": "codex",
+        "runs": 0,
+        "tokens": 220,
+        "cost": 0.1,
+        "gatewayRuns": 0,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "GPT-6 Astra"
+      },
+      {
+        "model": "gpt-5.6-sol",
+        "engine": "codex",
+        "runs": 1,
+        "tokens": 77,
+        "cost": 0,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 1,
+        "assumedRuns": 1,
+        "label": "GPT-5.6 Sol"
+      },
+      {
+        "model": "claude-haiku-4-5",
+        "engine": "claude-lic-abc12345",
+        "runs": 1,
+        "tokens": 11,
+        "cost": 0,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 2,
+        "assumedRuns": 0,
+        "label": "Haiku 4.5"
+      }
+    ],
+    "origins": [
+      {
+        "origin": "gateway",
+        "runs": 5,
+        "tokens": 3938,
+        "cost": 1.05,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          },
+          "claude-opus-5": {
+            "runs": 1,
+            "tokens": 1100,
+            "cost": 0.5
+          },
+          "claude-opus-5[1m]": {
+            "runs": 1,
+            "tokens": 2200,
+            "cost": 0.25
+          },
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      }
+    ],
+    "byUser": [
+      {
+        "userId": "U_A",
+        "runs": 2,
+        "tokens": 1177,
+        "cost": 0.5,
+        "models": {
+          "claude-opus-5": {
+            "runs": 1,
+            "tokens": 1100,
+            "cost": 0.5
+          },
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          }
+        }
+      },
+      {
+        "userId": "U_B",
+        "runs": 2,
+        "tokens": 561,
+        "cost": 0.3,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      }
+    ],
+    "byChannel": [
+      {
+        "channelId": "C_ONE",
+        "slug": "room-one",
+        "runs": 2,
+        "tokens": 1650,
+        "cost": 0.8,
+        "externalCost": 0,
+        "models": {
+          "claude-opus-5": {
+            "runs": 1,
+            "tokens": 1100,
+            "cost": 0.5
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "channelId": "C_TWO",
+        "slug": "room-two",
+        "runs": 2,
+        "tokens": 88,
+        "cost": 0,
+        "externalCost": 0,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          },
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          }
+        }
+      }
+    ]
+  },
+  "last7/all/external": {
+    "range": "last7",
+    "historyDays": null,
+    "harness": "all",
+    "source": "external",
+    "unit": "day",
+    "start": "<start>",
+    "end": "<end>",
+    "totals": {
+      "runs": 3,
+      "tokens": 517,
+      "tokensIn": 470,
+      "tokensOut": 47,
+      "cost": 0.22,
+      "harnessCost": {
+        "claude": 0.22,
+        "codex": 0,
+        "agy": 0
+      },
+      "harnessTokens": {
+        "claude": 462,
+        "codex": 55,
+        "agy": 0
+      },
+      "harnessPricedRuns": {
+        "claude": 2,
+        "codex": 0,
+        "agy": 0
+      },
+      "harnessCostBasis": {
+        "claude": "reported",
+        "codex": "estimated",
+        "agy": "none"
+      },
+      "claudeCost": 0.22,
+      "codexCost": 0,
+      "unpricedRuns": 1,
+      "assumedRuns": 1,
+      "users": 0,
+      "channels": 0,
+      "gatewayRuns": 0,
+      "gatewayCost": 0,
+      "externalRuns": 3,
+      "externalRequests": 8,
+      "externalSessions": 2,
+      "externalCost": 0.22,
+      "models": 3
+    },
+    "series": [
+      {
+        "key": "<bucket>",
+        "runs": 3,
+        "tokens": 517,
+        "cost": 0.22,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 0,
+            "tokens": 22,
+            "cost": 0.02
+          },
+          "claude-opus-5": {
+            "runs": 2,
+            "tokens": 440,
+            "cost": 0.2
+          },
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 55,
+            "cost": 0
+          }
+        }
+      }
+    ],
+    "models": [
+      {
+        "model": "claude-opus-5",
+        "engine": "claude",
+        "runs": 2,
+        "tokens": 440,
+        "cost": 0.2,
+        "gatewayRuns": 0,
+        "externalRuns": 2,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "Opus 5"
+      },
+      {
+        "model": "claude-haiku-4-5",
+        "engine": "claude",
+        "runs": 0,
+        "tokens": 22,
+        "cost": 0.02,
+        "gatewayRuns": 0,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "Haiku 4.5"
+      },
+      {
+        "model": "gpt-5.6-sol",
+        "engine": "codex",
+        "runs": 1,
+        "tokens": 55,
+        "cost": 0,
+        "gatewayRuns": 0,
+        "externalRuns": 1,
+        "unpriced": 1,
+        "assumedRuns": 1,
+        "label": "GPT-5.6 Sol"
+      }
+    ],
+    "origins": [
+      {
+        "origin": "terminal",
+        "runs": 2,
+        "tokens": 440,
+        "cost": 0.2,
+        "models": {
+          "claude-opus-5": {
+            "runs": 2,
+            "tokens": 440,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "origin": "vscode",
+        "runs": 1,
+        "tokens": 55,
+        "cost": 0,
+        "models": {
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 55,
+            "cost": 0
+          }
+        }
+      },
+      {
+        "origin": "other",
+        "runs": 0,
+        "tokens": 22,
+        "cost": 0.02,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 0,
+            "tokens": 22,
+            "cost": 0.02
+          }
+        }
+      }
+    ],
+    "byUser": [],
+    "byChannel": [
+      {
+        "channelId": "C_ONE",
+        "slug": "room-one",
+        "runs": 2,
+        "tokens": 440,
+        "cost": 0.2,
+        "externalCost": 0.2,
+        "models": {
+          "claude-opus-5": {
+            "runs": 2,
+            "tokens": 440,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "channelId": "C_THREE",
+        "slug": "room-three",
+        "runs": 0,
+        "tokens": 22,
+        "cost": 0.02,
+        "externalCost": 0.02,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 0,
+            "tokens": 22,
+            "cost": 0.02
+          }
+        }
+      }
+    ]
+  },
+  "last7/claude/all": {
+    "range": "last7",
+    "historyDays": null,
+    "harness": "claude",
+    "source": "all",
+    "unit": "day",
+    "start": "<start>",
+    "end": "<end>",
+    "totals": {
+      "runs": 5,
+      "tokens": 3773,
+      "tokensIn": 3430,
+      "tokensOut": 343,
+      "cost": 0.97,
+      "harnessCost": {
+        "claude": 0.97,
+        "codex": 0,
+        "agy": 0
+      },
+      "harnessTokens": {
+        "claude": 3773,
+        "codex": 0,
+        "agy": 0
+      },
+      "harnessPricedRuns": {
+        "claude": 4,
+        "codex": 0,
+        "agy": 0
+      },
+      "harnessCostBasis": {
+        "claude": "reported",
+        "codex": "estimated",
+        "agy": "none"
+      },
+      "claudeCost": 0.97,
+      "codexCost": 0,
+      "unpricedRuns": 1,
+      "assumedRuns": 0,
+      "users": 3,
+      "channels": 3,
+      "gatewayRuns": 3,
+      "gatewayCost": 0.75,
+      "externalRuns": 2,
+      "externalRequests": 7,
+      "externalSessions": 1,
+      "externalCost": 0.22,
+      "models": 3
+    },
+    "series": [
+      {
+        "key": "<bucket>",
+        "runs": 5,
+        "tokens": 3773,
+        "cost": 0.97,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 33,
+            "cost": 0.02
+          },
+          "claude-opus-5": {
+            "runs": 3,
+            "tokens": 1540,
+            "cost": 0.7
+          },
+          "claude-opus-5[1m]": {
+            "runs": 1,
+            "tokens": 2200,
+            "cost": 0.25
+          }
+        }
+      }
+    ],
+    "models": [
+      {
+        "model": "claude-opus-5",
+        "engine": "claude",
+        "runs": 3,
+        "tokens": 1540,
+        "cost": 0.7,
+        "gatewayRuns": 1,
+        "externalRuns": 2,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "Opus 5"
+      },
+      {
+        "model": "claude-opus-5[1m]",
+        "engine": "claude",
+        "runs": 1,
+        "tokens": 2200,
+        "cost": 0.25,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "Opus 5 1M"
+      },
+      {
+        "model": "claude-haiku-4-5",
+        "engine": "claude-lic-abc12345",
+        "runs": 1,
+        "tokens": 33,
+        "cost": 0.02,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 2,
+        "assumedRuns": 0,
+        "label": "Haiku 4.5"
+      }
+    ],
+    "origins": [
+      {
+        "origin": "gateway",
+        "runs": 3,
+        "tokens": 3311,
+        "cost": 0.75,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          },
+          "claude-opus-5": {
+            "runs": 1,
+            "tokens": 1100,
+            "cost": 0.5
+          },
+          "claude-opus-5[1m]": {
+            "runs": 1,
+            "tokens": 2200,
+            "cost": 0.25
+          }
+        }
+      },
+      {
+        "origin": "terminal",
+        "runs": 2,
+        "tokens": 440,
+        "cost": 0.2,
+        "models": {
+          "claude-opus-5": {
+            "runs": 2,
+            "tokens": 440,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "origin": "other",
+        "runs": 0,
+        "tokens": 22,
+        "cost": 0.02,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 0,
+            "tokens": 22,
+            "cost": 0.02
+          }
+        }
+      }
+    ],
+    "byUser": [
+      {
+        "userId": "U_A",
+        "runs": 1,
+        "tokens": 1100,
+        "cost": 0.5,
+        "models": {
+          "claude-opus-5": {
+            "runs": 1,
+            "tokens": 1100,
+            "cost": 0.5
+          }
+        }
+      },
+      {
+        "userId": "U_B",
+        "runs": 1,
+        "tokens": 11,
+        "cost": 0,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          }
+        }
+      }
+    ],
+    "byChannel": [
+      {
+        "channelId": "C_ONE",
+        "slug": "room-one",
+        "runs": 3,
+        "tokens": 1540,
+        "cost": 0.7,
+        "externalCost": 0.2,
+        "models": {
+          "claude-opus-5": {
+            "runs": 3,
+            "tokens": 1540,
+            "cost": 0.7
+          }
+        }
+      },
+      {
+        "channelId": "C_TWO",
+        "slug": "room-two",
+        "runs": 1,
+        "tokens": 11,
+        "cost": 0,
+        "externalCost": 0,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          }
+        }
+      },
+      {
+        "channelId": "C_THREE",
+        "slug": "room-three",
+        "runs": 0,
+        "tokens": 22,
+        "cost": 0.02,
+        "externalCost": 0.02,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 0,
+            "tokens": 22,
+            "cost": 0.02
+          }
+        }
+      }
+    ]
+  },
+  "last7/claude/gateway": {
+    "range": "last7",
+    "historyDays": null,
+    "harness": "claude",
+    "source": "gateway",
+    "unit": "day",
+    "start": "<start>",
+    "end": "<end>",
+    "totals": {
+      "runs": 3,
+      "tokens": 3311,
+      "tokensIn": 3010,
+      "tokensOut": 301,
+      "cost": 0.75,
+      "harnessCost": {
+        "claude": 0.75,
+        "codex": 0,
+        "agy": 0
+      },
+      "harnessTokens": {
+        "claude": 3311,
+        "codex": 0,
+        "agy": 0
+      },
+      "harnessPricedRuns": {
+        "claude": 2,
+        "codex": 0,
+        "agy": 0
+      },
+      "harnessCostBasis": {
+        "claude": "reported",
+        "codex": "estimated",
+        "agy": "none"
+      },
+      "claudeCost": 0.75,
+      "codexCost": 0,
+      "unpricedRuns": 1,
+      "assumedRuns": 0,
+      "users": 3,
+      "channels": 3,
+      "gatewayRuns": 3,
+      "gatewayCost": 0.75,
+      "externalRuns": 0,
+      "externalRequests": 0,
+      "externalSessions": 0,
+      "externalCost": 0,
+      "models": 3
+    },
+    "series": [
+      {
+        "key": "<bucket>",
+        "runs": 3,
+        "tokens": 3311,
+        "cost": 0.75,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          },
+          "claude-opus-5": {
+            "runs": 1,
+            "tokens": 1100,
+            "cost": 0.5
+          },
+          "claude-opus-5[1m]": {
+            "runs": 1,
+            "tokens": 2200,
+            "cost": 0.25
+          }
+        }
+      }
+    ],
+    "models": [
+      {
+        "model": "claude-opus-5",
+        "engine": "claude",
+        "runs": 1,
+        "tokens": 1100,
+        "cost": 0.5,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "Opus 5"
+      },
+      {
+        "model": "claude-opus-5[1m]",
+        "engine": "claude",
+        "runs": 1,
+        "tokens": 2200,
+        "cost": 0.25,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "Opus 5 1M"
+      },
+      {
+        "model": "claude-haiku-4-5",
+        "engine": "claude-lic-abc12345",
+        "runs": 1,
+        "tokens": 11,
+        "cost": 0,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 2,
+        "assumedRuns": 0,
+        "label": "Haiku 4.5"
+      }
+    ],
+    "origins": [
+      {
+        "origin": "gateway",
+        "runs": 3,
+        "tokens": 3311,
+        "cost": 0.75,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          },
+          "claude-opus-5": {
+            "runs": 1,
+            "tokens": 1100,
+            "cost": 0.5
+          },
+          "claude-opus-5[1m]": {
+            "runs": 1,
+            "tokens": 2200,
+            "cost": 0.25
+          }
+        }
+      }
+    ],
+    "byUser": [
+      {
+        "userId": "U_A",
+        "runs": 1,
+        "tokens": 1100,
+        "cost": 0.5,
+        "models": {
+          "claude-opus-5": {
+            "runs": 1,
+            "tokens": 1100,
+            "cost": 0.5
+          }
+        }
+      },
+      {
+        "userId": "U_B",
+        "runs": 1,
+        "tokens": 11,
+        "cost": 0,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          }
+        }
+      }
+    ],
+    "byChannel": [
+      {
+        "channelId": "C_ONE",
+        "slug": "room-one",
+        "runs": 1,
+        "tokens": 1100,
+        "cost": 0.5,
+        "externalCost": 0,
+        "models": {
+          "claude-opus-5": {
+            "runs": 1,
+            "tokens": 1100,
+            "cost": 0.5
+          }
+        }
+      },
+      {
+        "channelId": "C_TWO",
+        "slug": "room-two",
+        "runs": 1,
+        "tokens": 11,
+        "cost": 0,
+        "externalCost": 0,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          }
+        }
+      }
+    ]
+  },
+  "last7/claude/external": {
+    "range": "last7",
+    "historyDays": null,
+    "harness": "claude",
+    "source": "external",
+    "unit": "day",
+    "start": "<start>",
+    "end": "<end>",
+    "totals": {
+      "runs": 2,
+      "tokens": 462,
+      "tokensIn": 420,
+      "tokensOut": 42,
+      "cost": 0.22,
+      "harnessCost": {
+        "claude": 0.22,
+        "codex": 0,
+        "agy": 0
+      },
+      "harnessTokens": {
+        "claude": 462,
+        "codex": 0,
+        "agy": 0
+      },
+      "harnessPricedRuns": {
+        "claude": 2,
+        "codex": 0,
+        "agy": 0
+      },
+      "harnessCostBasis": {
+        "claude": "reported",
+        "codex": "estimated",
+        "agy": "none"
+      },
+      "claudeCost": 0.22,
+      "codexCost": 0,
+      "unpricedRuns": 0,
+      "assumedRuns": 0,
+      "users": 0,
+      "channels": 0,
+      "gatewayRuns": 0,
+      "gatewayCost": 0,
+      "externalRuns": 2,
+      "externalRequests": 7,
+      "externalSessions": 1,
+      "externalCost": 0.22,
+      "models": 2
+    },
+    "series": [
+      {
+        "key": "<bucket>",
+        "runs": 2,
+        "tokens": 462,
+        "cost": 0.22,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 0,
+            "tokens": 22,
+            "cost": 0.02
+          },
+          "claude-opus-5": {
+            "runs": 2,
+            "tokens": 440,
+            "cost": 0.2
+          }
+        }
+      }
+    ],
+    "models": [
+      {
+        "model": "claude-opus-5",
+        "engine": "claude",
+        "runs": 2,
+        "tokens": 440,
+        "cost": 0.2,
+        "gatewayRuns": 0,
+        "externalRuns": 2,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "Opus 5"
+      },
+      {
+        "model": "claude-haiku-4-5",
+        "engine": "claude",
+        "runs": 0,
+        "tokens": 22,
+        "cost": 0.02,
+        "gatewayRuns": 0,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "Haiku 4.5"
+      }
+    ],
+    "origins": [
+      {
+        "origin": "terminal",
+        "runs": 2,
+        "tokens": 440,
+        "cost": 0.2,
+        "models": {
+          "claude-opus-5": {
+            "runs": 2,
+            "tokens": 440,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "origin": "other",
+        "runs": 0,
+        "tokens": 22,
+        "cost": 0.02,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 0,
+            "tokens": 22,
+            "cost": 0.02
+          }
+        }
+      }
+    ],
+    "byUser": [],
+    "byChannel": [
+      {
+        "channelId": "C_ONE",
+        "slug": "room-one",
+        "runs": 2,
+        "tokens": 440,
+        "cost": 0.2,
+        "externalCost": 0.2,
+        "models": {
+          "claude-opus-5": {
+            "runs": 2,
+            "tokens": 440,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "channelId": "C_THREE",
+        "slug": "room-three",
+        "runs": 0,
+        "tokens": 22,
+        "cost": 0.02,
+        "externalCost": 0.02,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 0,
+            "tokens": 22,
+            "cost": 0.02
+          }
+        }
+      }
+    ]
+  },
+  "last7/codex/all": {
+    "range": "last7",
+    "historyDays": null,
+    "harness": "codex",
+    "source": "all",
+    "unit": "day",
+    "start": "<start>",
+    "end": "<end>",
+    "totals": {
+      "runs": 3,
+      "tokens": 682,
+      "tokensIn": 620,
+      "tokensOut": 62,
+      "cost": 0.3,
+      "harnessCost": {
+        "claude": 0,
+        "codex": 0.3,
+        "agy": 0
+      },
+      "harnessTokens": {
+        "claude": 0,
+        "codex": 682,
+        "agy": 0
+      },
+      "harnessPricedRuns": {
+        "claude": 0,
+        "codex": 1,
+        "agy": 0
+      },
+      "harnessCostBasis": {
+        "claude": "reported",
+        "codex": "estimated",
+        "agy": "none"
+      },
+      "claudeCost": 0,
+      "codexCost": 0.3,
+      "unpricedRuns": 2,
+      "assumedRuns": 2,
+      "users": 2,
+      "channels": 2,
+      "gatewayRuns": 2,
+      "gatewayCost": 0.3,
+      "externalRuns": 1,
+      "externalRequests": 1,
+      "externalSessions": 1,
+      "externalCost": 0,
+      "models": 3
+    },
+    "series": [
+      {
+        "key": "<bucket>",
+        "runs": 3,
+        "tokens": 682,
+        "cost": 0.3,
+        "models": {
+          "gpt-5.6-sol": {
+            "runs": 2,
+            "tokens": 132,
+            "cost": 0
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      }
+    ],
+    "models": [
+      {
+        "model": "gpt-6-sol",
+        "engine": "codex",
+        "runs": 1,
+        "tokens": 330,
+        "cost": 0.2,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "GPT-6 Sol"
+      },
+      {
+        "model": "gpt-6-astra",
+        "engine": "codex",
+        "runs": 0,
+        "tokens": 220,
+        "cost": 0.1,
+        "gatewayRuns": 0,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "GPT-6 Astra"
+      },
+      {
+        "model": "gpt-5.6-sol",
+        "engine": "codex",
+        "runs": 2,
+        "tokens": 132,
+        "cost": 0,
+        "gatewayRuns": 1,
+        "externalRuns": 1,
+        "unpriced": 2,
+        "assumedRuns": 2,
+        "label": "GPT-5.6 Sol"
+      }
+    ],
+    "origins": [
+      {
+        "origin": "gateway",
+        "runs": 2,
+        "tokens": 627,
+        "cost": 0.3,
+        "models": {
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "origin": "vscode",
+        "runs": 1,
+        "tokens": 55,
+        "cost": 0,
+        "models": {
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 55,
+            "cost": 0
+          }
+        }
+      }
+    ],
+    "byUser": [
+      {
+        "userId": "U_B",
+        "runs": 1,
+        "tokens": 550,
+        "cost": 0.3,
+        "models": {
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "userId": "U_A",
+        "runs": 1,
+        "tokens": 77,
+        "cost": 0,
+        "models": {
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          }
+        }
+      }
+    ],
+    "byChannel": [
+      {
+        "channelId": "C_ONE",
+        "slug": "room-one",
+        "runs": 1,
+        "tokens": 550,
+        "cost": 0.3,
+        "externalCost": 0,
+        "models": {
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "channelId": "C_TWO",
+        "slug": "room-two",
+        "runs": 1,
+        "tokens": 77,
+        "cost": 0,
+        "externalCost": 0,
+        "models": {
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          }
+        }
+      }
+    ]
+  },
+  "last7/codex/gateway": {
+    "range": "last7",
+    "historyDays": null,
+    "harness": "codex",
+    "source": "gateway",
+    "unit": "day",
+    "start": "<start>",
+    "end": "<end>",
+    "totals": {
+      "runs": 2,
+      "tokens": 627,
+      "tokensIn": 570,
+      "tokensOut": 57,
+      "cost": 0.3,
+      "harnessCost": {
+        "claude": 0,
+        "codex": 0.3,
+        "agy": 0
+      },
+      "harnessTokens": {
+        "claude": 0,
+        "codex": 627,
+        "agy": 0
+      },
+      "harnessPricedRuns": {
+        "claude": 0,
+        "codex": 1,
+        "agy": 0
+      },
+      "harnessCostBasis": {
+        "claude": "reported",
+        "codex": "estimated",
+        "agy": "none"
+      },
+      "claudeCost": 0,
+      "codexCost": 0.3,
+      "unpricedRuns": 1,
+      "assumedRuns": 1,
+      "users": 2,
+      "channels": 2,
+      "gatewayRuns": 2,
+      "gatewayCost": 0.3,
+      "externalRuns": 0,
+      "externalRequests": 0,
+      "externalSessions": 0,
+      "externalCost": 0,
+      "models": 3
+    },
+    "series": [
+      {
+        "key": "<bucket>",
+        "runs": 2,
+        "tokens": 627,
+        "cost": 0.3,
+        "models": {
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      }
+    ],
+    "models": [
+      {
+        "model": "gpt-6-sol",
+        "engine": "codex",
+        "runs": 1,
+        "tokens": 330,
+        "cost": 0.2,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "GPT-6 Sol"
+      },
+      {
+        "model": "gpt-6-astra",
+        "engine": "codex",
+        "runs": 0,
+        "tokens": 220,
+        "cost": 0.1,
+        "gatewayRuns": 0,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "GPT-6 Astra"
+      },
+      {
+        "model": "gpt-5.6-sol",
+        "engine": "codex",
+        "runs": 1,
+        "tokens": 77,
+        "cost": 0,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 1,
+        "assumedRuns": 1,
+        "label": "GPT-5.6 Sol"
+      }
+    ],
+    "origins": [
+      {
+        "origin": "gateway",
+        "runs": 2,
+        "tokens": 627,
+        "cost": 0.3,
+        "models": {
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      }
+    ],
+    "byUser": [
+      {
+        "userId": "U_B",
+        "runs": 1,
+        "tokens": 550,
+        "cost": 0.3,
+        "models": {
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "userId": "U_A",
+        "runs": 1,
+        "tokens": 77,
+        "cost": 0,
+        "models": {
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          }
+        }
+      }
+    ],
+    "byChannel": [
+      {
+        "channelId": "C_ONE",
+        "slug": "room-one",
+        "runs": 1,
+        "tokens": 550,
+        "cost": 0.3,
+        "externalCost": 0,
+        "models": {
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "channelId": "C_TWO",
+        "slug": "room-two",
+        "runs": 1,
+        "tokens": 77,
+        "cost": 0,
+        "externalCost": 0,
+        "models": {
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          }
+        }
+      }
+    ]
+  },
+  "last7/codex/external": {
+    "range": "last7",
+    "historyDays": null,
+    "harness": "codex",
+    "source": "external",
+    "unit": "day",
+    "start": "<start>",
+    "end": "<end>",
+    "totals": {
+      "runs": 1,
+      "tokens": 55,
+      "tokensIn": 50,
+      "tokensOut": 5,
+      "cost": 0,
+      "harnessCost": {
+        "claude": 0,
+        "codex": 0,
+        "agy": 0
+      },
+      "harnessTokens": {
+        "claude": 0,
+        "codex": 55,
+        "agy": 0
+      },
+      "harnessPricedRuns": {
+        "claude": 0,
+        "codex": 0,
+        "agy": 0
+      },
+      "harnessCostBasis": {
+        "claude": "reported",
+        "codex": "estimated",
+        "agy": "none"
+      },
+      "claudeCost": 0,
+      "codexCost": 0,
+      "unpricedRuns": 1,
+      "assumedRuns": 1,
+      "users": 0,
+      "channels": 0,
+      "gatewayRuns": 0,
+      "gatewayCost": 0,
+      "externalRuns": 1,
+      "externalRequests": 1,
+      "externalSessions": 1,
+      "externalCost": 0,
+      "models": 1
+    },
+    "series": [
+      {
+        "key": "<bucket>",
+        "runs": 1,
+        "tokens": 55,
+        "cost": 0,
+        "models": {
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 55,
+            "cost": 0
+          }
+        }
+      }
+    ],
+    "models": [
+      {
+        "model": "gpt-5.6-sol",
+        "engine": "codex",
+        "runs": 1,
+        "tokens": 55,
+        "cost": 0,
+        "gatewayRuns": 0,
+        "externalRuns": 1,
+        "unpriced": 1,
+        "assumedRuns": 1,
+        "label": "GPT-5.6 Sol"
+      }
+    ],
+    "origins": [
+      {
+        "origin": "vscode",
+        "runs": 1,
+        "tokens": 55,
+        "cost": 0,
+        "models": {
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 55,
+            "cost": 0
+          }
+        }
+      }
+    ],
+    "byUser": [],
+    "byChannel": []
+  },
+  "today/all/all": {
+    "range": "today",
+    "historyDays": null,
+    "harness": "all",
+    "source": "all",
+    "unit": "hour",
+    "start": "<start>",
+    "end": "<end>",
+    "totals": {
+      "runs": 8,
+      "tokens": 4455,
+      "tokensIn": 4050,
+      "tokensOut": 405,
+      "cost": 1.27,
+      "harnessCost": {
+        "claude": 0.97,
+        "codex": 0.3,
+        "agy": 0
+      },
+      "harnessTokens": {
+        "claude": 3773,
+        "codex": 682,
+        "agy": 0
+      },
+      "harnessPricedRuns": {
+        "claude": 4,
+        "codex": 1,
+        "agy": 0
+      },
+      "harnessCostBasis": {
+        "claude": "reported",
+        "codex": "estimated",
+        "agy": "none"
+      },
+      "claudeCost": 0.97,
+      "codexCost": 0.3,
+      "unpricedRuns": 3,
+      "assumedRuns": 2,
+      "users": 3,
+      "channels": 3,
+      "gatewayRuns": 5,
+      "gatewayCost": 1.05,
+      "externalRuns": 3,
+      "externalRequests": 8,
+      "externalSessions": 2,
+      "externalCost": 0.22,
+      "models": 6
+    },
+    "series": [
+      {
+        "key": "<bucket>",
+        "runs": 8,
+        "tokens": 4455,
+        "cost": 1.27,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 33,
+            "cost": 0.02
+          },
+          "claude-opus-5": {
+            "runs": 3,
+            "tokens": 1540,
+            "cost": 0.7
+          },
+          "claude-opus-5[1m]": {
+            "runs": 1,
+            "tokens": 2200,
+            "cost": 0.25
+          },
+          "gpt-5.6-sol": {
+            "runs": 2,
+            "tokens": 132,
+            "cost": 0
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      }
+    ],
+    "models": [
+      {
+        "model": "claude-opus-5",
+        "engine": "claude",
+        "runs": 3,
+        "tokens": 1540,
+        "cost": 0.7,
+        "gatewayRuns": 1,
+        "externalRuns": 2,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "Opus 5"
+      },
+      {
+        "model": "claude-opus-5[1m]",
+        "engine": "claude",
+        "runs": 1,
+        "tokens": 2200,
+        "cost": 0.25,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "Opus 5 1M"
+      },
+      {
+        "model": "gpt-6-sol",
+        "engine": "codex",
+        "runs": 1,
+        "tokens": 330,
+        "cost": 0.2,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "GPT-6 Sol"
+      },
+      {
+        "model": "gpt-6-astra",
+        "engine": "codex",
+        "runs": 0,
+        "tokens": 220,
+        "cost": 0.1,
+        "gatewayRuns": 0,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "GPT-6 Astra"
+      },
+      {
+        "model": "claude-haiku-4-5",
+        "engine": "claude-lic-abc12345",
+        "runs": 1,
+        "tokens": 33,
+        "cost": 0.02,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 2,
+        "assumedRuns": 0,
+        "label": "Haiku 4.5"
+      },
+      {
+        "model": "gpt-5.6-sol",
+        "engine": "codex",
+        "runs": 2,
+        "tokens": 132,
+        "cost": 0,
+        "gatewayRuns": 1,
+        "externalRuns": 1,
+        "unpriced": 2,
+        "assumedRuns": 2,
+        "label": "GPT-5.6 Sol"
+      }
+    ],
+    "origins": [
+      {
+        "origin": "gateway",
+        "runs": 5,
+        "tokens": 3938,
+        "cost": 1.05,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          },
+          "claude-opus-5": {
+            "runs": 1,
+            "tokens": 1100,
+            "cost": 0.5
+          },
+          "claude-opus-5[1m]": {
+            "runs": 1,
+            "tokens": 2200,
+            "cost": 0.25
+          },
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "origin": "terminal",
+        "runs": 2,
+        "tokens": 440,
+        "cost": 0.2,
+        "models": {
+          "claude-opus-5": {
+            "runs": 2,
+            "tokens": 440,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "origin": "vscode",
+        "runs": 1,
+        "tokens": 55,
+        "cost": 0,
+        "models": {
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 55,
+            "cost": 0
+          }
+        }
+      },
+      {
+        "origin": "other",
+        "runs": 0,
+        "tokens": 22,
+        "cost": 0.02,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 0,
+            "tokens": 22,
+            "cost": 0.02
+          }
+        }
+      }
+    ],
+    "byUser": [
+      {
+        "userId": "U_A",
+        "runs": 2,
+        "tokens": 1177,
+        "cost": 0.5,
+        "models": {
+          "claude-opus-5": {
+            "runs": 1,
+            "tokens": 1100,
+            "cost": 0.5
+          },
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          }
+        }
+      },
+      {
+        "userId": "U_B",
+        "runs": 2,
+        "tokens": 561,
+        "cost": 0.3,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      }
+    ],
+    "byChannel": [
+      {
+        "channelId": "C_ONE",
+        "slug": "room-one",
+        "runs": 4,
+        "tokens": 2090,
+        "cost": 1,
+        "externalCost": 0.2,
+        "models": {
+          "claude-opus-5": {
+            "runs": 3,
+            "tokens": 1540,
+            "cost": 0.7
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "channelId": "C_TWO",
+        "slug": "room-two",
+        "runs": 2,
+        "tokens": 88,
+        "cost": 0,
+        "externalCost": 0,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          },
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          }
+        }
+      },
+      {
+        "channelId": "C_THREE",
+        "slug": "room-three",
+        "runs": 0,
+        "tokens": 22,
+        "cost": 0.02,
+        "externalCost": 0.02,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 0,
+            "tokens": 22,
+            "cost": 0.02
+          }
+        }
+      }
+    ]
+  },
+  "year/all/all": {
+    "range": "year",
+    "historyDays": null,
+    "harness": "all",
+    "source": "all",
+    "unit": "month",
+    "start": "<start>",
+    "end": "<end>",
+    "totals": {
+      "runs": 8,
+      "tokens": 4455,
+      "tokensIn": 4050,
+      "tokensOut": 405,
+      "cost": 1.27,
+      "harnessCost": {
+        "claude": 0.97,
+        "codex": 0.3,
+        "agy": 0
+      },
+      "harnessTokens": {
+        "claude": 3773,
+        "codex": 682,
+        "agy": 0
+      },
+      "harnessPricedRuns": {
+        "claude": 4,
+        "codex": 1,
+        "agy": 0
+      },
+      "harnessCostBasis": {
+        "claude": "reported",
+        "codex": "estimated",
+        "agy": "none"
+      },
+      "claudeCost": 0.97,
+      "codexCost": 0.3,
+      "unpricedRuns": 3,
+      "assumedRuns": 2,
+      "users": 3,
+      "channels": 3,
+      "gatewayRuns": 5,
+      "gatewayCost": 1.05,
+      "externalRuns": 3,
+      "externalRequests": 8,
+      "externalSessions": 2,
+      "externalCost": 0.22,
+      "models": 6
+    },
+    "series": [
+      {
+        "key": "<bucket>",
+        "runs": 8,
+        "tokens": 4455,
+        "cost": 1.27,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 33,
+            "cost": 0.02
+          },
+          "claude-opus-5": {
+            "runs": 3,
+            "tokens": 1540,
+            "cost": 0.7
+          },
+          "claude-opus-5[1m]": {
+            "runs": 1,
+            "tokens": 2200,
+            "cost": 0.25
+          },
+          "gpt-5.6-sol": {
+            "runs": 2,
+            "tokens": 132,
+            "cost": 0
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      }
+    ],
+    "models": [
+      {
+        "model": "claude-opus-5",
+        "engine": "claude",
+        "runs": 3,
+        "tokens": 1540,
+        "cost": 0.7,
+        "gatewayRuns": 1,
+        "externalRuns": 2,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "Opus 5"
+      },
+      {
+        "model": "claude-opus-5[1m]",
+        "engine": "claude",
+        "runs": 1,
+        "tokens": 2200,
+        "cost": 0.25,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "Opus 5 1M"
+      },
+      {
+        "model": "gpt-6-sol",
+        "engine": "codex",
+        "runs": 1,
+        "tokens": 330,
+        "cost": 0.2,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "GPT-6 Sol"
+      },
+      {
+        "model": "gpt-6-astra",
+        "engine": "codex",
+        "runs": 0,
+        "tokens": 220,
+        "cost": 0.1,
+        "gatewayRuns": 0,
+        "externalRuns": 0,
+        "unpriced": 0,
+        "assumedRuns": 0,
+        "label": "GPT-6 Astra"
+      },
+      {
+        "model": "claude-haiku-4-5",
+        "engine": "claude-lic-abc12345",
+        "runs": 1,
+        "tokens": 33,
+        "cost": 0.02,
+        "gatewayRuns": 1,
+        "externalRuns": 0,
+        "unpriced": 2,
+        "assumedRuns": 0,
+        "label": "Haiku 4.5"
+      },
+      {
+        "model": "gpt-5.6-sol",
+        "engine": "codex",
+        "runs": 2,
+        "tokens": 132,
+        "cost": 0,
+        "gatewayRuns": 1,
+        "externalRuns": 1,
+        "unpriced": 2,
+        "assumedRuns": 2,
+        "label": "GPT-5.6 Sol"
+      }
+    ],
+    "origins": [
+      {
+        "origin": "gateway",
+        "runs": 5,
+        "tokens": 3938,
+        "cost": 1.05,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          },
+          "claude-opus-5": {
+            "runs": 1,
+            "tokens": 1100,
+            "cost": 0.5
+          },
+          "claude-opus-5[1m]": {
+            "runs": 1,
+            "tokens": 2200,
+            "cost": 0.25
+          },
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "origin": "terminal",
+        "runs": 2,
+        "tokens": 440,
+        "cost": 0.2,
+        "models": {
+          "claude-opus-5": {
+            "runs": 2,
+            "tokens": 440,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "origin": "vscode",
+        "runs": 1,
+        "tokens": 55,
+        "cost": 0,
+        "models": {
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 55,
+            "cost": 0
+          }
+        }
+      },
+      {
+        "origin": "other",
+        "runs": 0,
+        "tokens": 22,
+        "cost": 0.02,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 0,
+            "tokens": 22,
+            "cost": 0.02
+          }
+        }
+      }
+    ],
+    "byUser": [
+      {
+        "userId": "U_A",
+        "runs": 2,
+        "tokens": 1177,
+        "cost": 0.5,
+        "models": {
+          "claude-opus-5": {
+            "runs": 1,
+            "tokens": 1100,
+            "cost": 0.5
+          },
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          }
+        }
+      },
+      {
+        "userId": "U_B",
+        "runs": 2,
+        "tokens": 561,
+        "cost": 0.3,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      }
+    ],
+    "byChannel": [
+      {
+        "channelId": "C_ONE",
+        "slug": "room-one",
+        "runs": 4,
+        "tokens": 2090,
+        "cost": 1,
+        "externalCost": 0.2,
+        "models": {
+          "claude-opus-5": {
+            "runs": 3,
+            "tokens": 1540,
+            "cost": 0.7
+          },
+          "gpt-6-astra": {
+            "runs": 0,
+            "tokens": 220,
+            "cost": 0.1
+          },
+          "gpt-6-sol": {
+            "runs": 1,
+            "tokens": 330,
+            "cost": 0.2
+          }
+        }
+      },
+      {
+        "channelId": "C_TWO",
+        "slug": "room-two",
+        "runs": 2,
+        "tokens": 88,
+        "cost": 0,
+        "externalCost": 0,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 1,
+            "tokens": 11,
+            "cost": 0
+          },
+          "gpt-5.6-sol": {
+            "runs": 1,
+            "tokens": 77,
+            "cost": 0
+          }
+        }
+      },
+      {
+        "channelId": "C_THREE",
+        "slug": "room-three",
+        "runs": 0,
+        "tokens": 22,
+        "cost": 0.02,
+        "externalCost": 0.02,
+        "models": {
+          "claude-haiku-4-5": {
+            "runs": 0,
+            "tokens": 22,
+            "cost": 0.02
+          }
+        }
+      }
+    ]
+  }
+}

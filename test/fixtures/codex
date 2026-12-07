@@ -339,6 +339,14 @@ elif [ "${CODEX_HOME##*/}" = ".codex-eu" ]; then
 else
   printf '%s\n' '{"type":"thread.started","thread_id":"codex-stub-session"}'
 fi
+# A memory reviewer that saves: the gateway's save tool is called, and the verdict line names what
+# was saved (mirrors CLAUDE_STUB_MEMORY_SAVE in test/fixtures/claude).
+case "$*" in *CODEX_STUB_MEMORY_SAVE*)
+  printf '%s\n' '{"type":"item.started","item":{"id":"mem","type":"mcp_tool_call","server":"gateway","tool":"update_channel_memory"}}'
+  printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":30,"output_tokens":8}}'
+  printf '%s\n' 'Saved: Alex prefers short replies.' > "$out"
+  exit 0 ;;
+esac
 printf '%s\n' '{"type":"item.started","item":{"type":"mcp_tool_call","server":"gateway","tool":"slack_channel_history"}}'
 # The answer as a streamed assistant message, the way a real turn reports it: the Slack message is
 # written from these deltas, so anything the gateway adds to the finished reply afterwards is NOT

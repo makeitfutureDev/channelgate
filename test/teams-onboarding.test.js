@@ -1,9 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { settingsShellSections } from "./settings-release.js";
 
-const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
 const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+// The Teams card's copy is index.html's while the admin shell renders the chat connections, and the
+// shell's card declaration in app.js once the dashboard release's Settings page renders them.
+const shell = settingsShellSections();
+const html = shell ? readFileSync(new URL("../public/index.html", import.meta.url), "utf8") : app;
 const docs = readFileSync(new URL("../docs/PLATFORMS.md", import.meta.url), "utf8");
 
 test("Teams onboarding uses the official CLI and the ChannelGate event endpoint", () => {
@@ -24,7 +28,7 @@ test("Teams onboarding keeps the HTTP messaging mode of Teams CLI 3.1", () => {
 });
 
 test("the admin UI builds the create command from the configured messaging endpoint", () => {
-  assert.match(html, /id="teams-create-command"/);
+  assert.match(html, shell ? /id="teams-create-command"/ : /id: "teams-create-command"/);
   assert.match(app, /teams-create-command/);
   assert.match(app, /s\.teams\?\.messagingEndpoint/);
 });

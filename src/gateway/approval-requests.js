@@ -42,8 +42,21 @@ export function approvalActionKey(action = {}) {
     exact.sourceEngine = action.sourceEngine;
     exact.sourceScope = action.sourceScope;
   }
+  if (action.kind === "agy_workspace_config") {
+    // One card per file content per channel, whichever thread or author tripped it.
+    exact.path = String(action.path || "");
+    exact.sha256 = String(action.sha256 || "");
+    exact.threadKey = "";
+    exact.authorId = "";
+  }
   if (action.kind === "channel_access") {
     // One card per person per channel, whichever thread they wrote in.
+    exact.threadKey = "";
+  }
+  if (action.kind === "user_approval") {
+    // One card per PERSON across the whole gateway, whichever conversation they wrote in.
+    exact.channelId = "";
+    exact.slug = "";
     exact.threadKey = "";
   }
   if (action.kind === "channel_instructions") {

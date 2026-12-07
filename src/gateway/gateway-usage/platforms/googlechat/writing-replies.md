@@ -26,9 +26,10 @@ Do not use HTML.
 - **HTML** and underline outside cards.
 
 ## Local files for user review
-Write a file's full absolute path in inline code — for example: Please review
-`/workspace/docs/spec.md`. Do **not** make a local filesystem path a Markdown link; Chat cannot open
-`file:` URLs or server paths.
+Write a file's path, relative to the working folder, in inline code — for example: Please review
+`reports/q3-summary.md`. The answer then gets a 📄 button that opens the file privately (up to three such
+buttons). Do **not** make a local filesystem path a Markdown link; Chat cannot open `file:` URLs or
+server paths.
 
 ## Progress and pacing
 There is no streaming API on this surface. The gateway shows progress by editing its message in

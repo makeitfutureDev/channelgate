@@ -1,34 +1,32 @@
 // Combined Activity resolves explicitly linked identities only. Platform accounts retain their
 // own admission policy and fresh native membership; a link grants neither (it says only which
-// accounts are the same person, src/config/activity-identities.js).
-import { activityIdentityIds } from '../config/activity-identities.js';
-import { getChannelEntry, getChannelMeta } from '../config/store.js';
+// accounts are the same person, src/config/activity-identities.js). The signed-in account may be
+// any of the person's accounts: the group is read from either side of the administrator's link
+// (src/gateway/person-identities.ts), and an unlinked account is a group of one.
+import { personIdentities } from '../gateway/person-identities.ts';
 import { platformOfConversation } from '../platforms/ids.js';
-import { googleChatWorkspaceContext } from '../platforms/googlechat/workspace-access.js';
-import { teamsWorkspaceContext } from '../platforms/msteams/workspace-access.js';
+import { capabilitiesFor, platformLabel } from '../platforms/registry.js';
+import { conversationSurface, hasConversationSurface } from '../platforms/conversation-surface.ts';
 import { getThreadSudo } from '../gateway/thread-engine.js';
 import { listPlatformThreadsForUser, getPlatformThread, isPlatformThreadParticipant } from '../gateway/platform-threads.js';
 
+// Every account of the person the signed-in account belongs to, re-read on each use.
+const activityIdentityIds = async ownerId => (await personIdentities(ownerId)).map(identity => identity.userId);
+
+// Does the gateway index this chat system's threads itself (src/gateway/platform-threads.js)?
+// Those are the threads this module lists; the default chat system's own index is read elsewhere.
+export const gatewayIndexesThreads = platform => capabilitiesFor(platform).threadIndex === 'gateway';
+
+// The conversation's own chat system decides, for any of the person's accounts there (its
+// surface's `activityAccess`, src/platforms/thread-conversation-surface.ts): the admitted
+// account's facts, or null.
 export async function platformActivityAccess(ownerId, channelId, threadKey = '', identityId = '') {
   const platform = platformOfConversation(channelId);
-  if (!['googlechat', 'msteams'].includes(platform)) return null;
-  const entry = await getChannelEntry(channelId);
-  if (!entry || entry.disabled || entry.archived || entry.deleted) return null;
-  const meta = await getChannelMeta(entry.slug);
-  if (!meta || meta.disabled || meta.archived || meta.deleted || meta.botMembership && meta.botMembership !== 'member') return null;
-  for (const userId of await activityIdentityIds(ownerId)) {
-    if (identityId && userId !== identityId) continue;
-    if (threadKey && !isPlatformThreadParticipant(channelId, threadKey, userId)) continue;
-    try {
-      const check = platform === 'googlechat' ? googleChatWorkspaceContext : teamsWorkspaceContext;
-      const context = await check({ channelId, ownerId: userId, slug: entry.slug });
-      if (threadKey && !context.userIsAdmin && await getThreadSudo(entry.slug, threadKey)) continue;
-      // Linking can be revoked while the native roster request is in flight.
-      if (!(await activityIdentityIds(ownerId)).includes(userId)) continue;
-      return { ...context, userId, platform };
-    } catch { /* Missing membership and disconnected transports fail closed. */ }
-  }
-  return null;
+  if (!gatewayIndexesThreads(platform) || !hasConversationSurface(platform)) return null;
+  const surface = conversationSurface(platform);
+  if (typeof surface.activityAccess !== 'function') return null;
+  const access = await surface.activityAccess({ ownerId, ...(identityId ? { accountId: identityId } : {}) }, channelId, threadKey);
+  return access.allowed ? access : null;
 }
 
 export async function platformActivityThread(ownerId, channelId, threadKey) {
@@ -58,7 +56,7 @@ export async function platformActivitySnapshot(ownerId) {
     if (!access.userIsAdmin && await getThreadSudo(row.slug, row.thread_ts)) continue;
     seen.add(key);
     rows.push({ ...row, activityUserId: userId, canComplete: row.starter_id === userId,
-      channelName: `${access.entry.name || 'Conversation'} · ${access.platform === 'googlechat' ? 'Google Chat' : 'Microsoft Teams'}`,
+      channelName: `${access.entry.name || 'Conversation'} · ${platformLabel(access.platform)}`,
       isDM: Boolean(access.meta.isDM) });
   }
   return { rows, unavailable, truncated };

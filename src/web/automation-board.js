@@ -2,6 +2,7 @@
 // (served as an ES module at /automation-board.js) and the Activity dashboard (serialized inline).
 // Admins and members get the same page, filters and actions; only the server-side scope differs.
 // Everything the server sends is rendered as text — never as markup.
+import { automationAttentionBrowser } from "./automation-attention-badge.ts";
 
 // `config`: { boardApi, boardHeaders, adminConsole, teamId, base, csrf, rootId, page, roiHref,
 // boardHref }. Mounts into #ab-root (or `rootId`); `page: "roi"` renders the ROI page instead of
@@ -393,8 +394,17 @@ export function automationBoardBrowser(config, browser) {
       title: (urls.thread ? "Open this run's thread in the Slack app" : "Open the conversation in the Slack app") + " · Ctrl/⌘-click opens it in the browser",
       onclick: (e) => { e.stopPropagation(); if (e.ctrlKey || e.metaKey) { e.preventDefault(); openSlack(urls, true); } } }, icon("ext"), label);
   }
+  // A run on another chat system: the link the server supplied from that system's own stored
+  // thread link, or none. Never a link built here in one chat system's shape.
+  const storedUrl = (url) => (typeof url === "string" && /^https:\/\/[^\s"'<>]+$/.test(url) ? url : "");
+  function storedLink(url, label) {
+    const href = storedUrl(url);
+    if (!href) return null;
+    return h("a", { class: "ab-link ab-slack", href, target: "_blank", rel: "noopener noreferrer", title: "Open this run's thread",
+      onclick: (e) => e.stopPropagation() }, icon("ext"), label);
+  }
   // The last run's own thread when it has one, else its conversation.
-  const lastRunLink = (a) => a.lastRun ? slackLink(a.channelId, a.lastRun.thread, a.lastRun.thread ? "Open last run" : "Open in Slack") : null;
+  const lastRunLink = (a) => a.lastRun ? slackLink(a.channelId, a.lastRun.thread, a.lastRun.thread ? "Open last run" : "Open in Slack") || storedLink(a.lastRun.url, "Open last run") : null;
   function toggle(a) {
     const busy = state.busy.has(keyOf(a) + ":update");
     if (a.kind === "API") return null;
@@ -413,6 +423,7 @@ export function automationBoardBrowser(config, browser) {
     const last = a.lastRun && slackUrls(a.channelId, a.lastRun.thread);
     if (last?.thread) items.push(["ext", "Open last run in Slack", () => openSlack(last)]);
     if (conv) items.push(["ext", "Open conversation in Slack", () => openSlack(conv)]);
+    if (!last && storedUrl(a.lastRun?.url)) items.push(["ext", "Open last run", () => browser.open(storedUrl(a.lastRun.url), "_blank", "noopener")]);
     if (a.canDelete) items.push(["trash", "Delete", () => remove(a), true]);
     const details = h("details", { class: "ab-menu", onclick: (e) => e.stopPropagation() });
     details.append(h("summary", { class: "ab-icon-btn", "aria-label": "More actions for " + a.title, title: "More actions" }, icon("dots")));
@@ -861,7 +872,7 @@ export function automationBoardBrowser(config, browser) {
         if (r.duplicates) body.append(h("p", { class: "ab-muted", text: plural(r.duplicates, "repeated call") + " with the same idempotency key answered with this run instead of starting another." }));
         if (r.request) body.append(h("p", { class: "ab-run-summary" }, h("b", { text: "Request: " }), r.request));
         if (r.summary) body.append(h("p", { class: "ab-run-summary", text: r.summary }));
-        const runLink = r.thread ? slackLink(a.channelId, r.thread, "Open this run in Slack") : null;
+        const runLink = (r.thread ? slackLink(a.channelId, r.thread, "Open this run in Slack") : null) || storedLink(r.url, "Open this run");
         if (runLink) body.append(h("p", { class: "ab-run-open" }, runLink));
         body.append(h("dl", { class: "ab-run-facts" },
           fact("Run id", h("code", { text: r.id })),
@@ -969,10 +980,13 @@ export function automationBoardBrowser(config, browser) {
     const notify = pingSelect(a.notify);
     const notifyUser = personSelect(a.notifyUserId);
     const notifyUserWrap = field("Person to ping", notifyUser);
+    // A reminder's or thread loop's one failure switch (`failureNotify`; a reminder's is on for good).
+    const reminder = a.kind === "Reminder";
+    const failureSwitch = h("input", { type: "checkbox", checked: a.failureNotify, disabled: ro || (reminder && a.failureNotify) });
     // ── when a run fails ─────────────────────────────────────────────────────────────────────
     const failDest = h("select", { disabled: ro });
     for (const [v, label] of [["run-thread", "In the run’s own thread"], ["channel", "As a new message in the conversation"], ["thread", "In an existing thread"], ["dm", "In the owner’s direct message"], ["webhook", "To a webhook"], ["none", "Don’t post (Automations page only)"]]) failDest.append(h("option", { value: v, selected: a.failureDelivery === v }, label));
-    const failThread = h("input", { type: "text", value: a.failureThread, disabled: ro, placeholder: "Thread timestamp, e.g. 1732443600.123456", class: "ab-mono" });
+    const failThread = h("input", { type: "text", value: a.failureThread, disabled: ro, placeholder: "Thread id in this conversation", class: "ab-mono" });
     const failThreadWrap = field("Failure thread", failThread);
     const failWebhook = h("input", { type: "url", value: "", disabled: ro, maxlength: "2000", class: "ab-mono",
       placeholder: a.failureWebhookHost ? "Saved: " + a.failureWebhookHost + " (enter a new URL to replace it)" : "https://example.com/hooks/automation-failed" });
@@ -1005,6 +1019,7 @@ export function automationBoardBrowser(config, browser) {
       const body = { description: name.value.trim(), prompt: prompt.value, notify: notify.value };
       if (notify.value === "user") body.notifyUserId = notifyUser.value;
       if (canOwn && owner.value && owner.value !== a.createdBy) body.owner = owner.value;
+      if (!task && failureSwitch.checked !== a.failureNotify) body.failureNotify = failureSwitch.checked;
       if (task) {
         Object.assign(body, { successCriteria: criteria.value, delivery: delivery.value, resultPolicy: policy.value, executionVisibility: start.value,
           failureDelivery: failDest.value, failurePing: failPing.value });
@@ -1037,6 +1052,8 @@ export function automationBoardBrowser(config, browser) {
       h("h4", { class: "ab-form-head", text: task ? "Delivery" : "Notifications" }),
       task ? h("div", { class: "ab-form-grid ab-grid-3" }, field("Where the result goes", delivery), field("Announce the start", start), field("Who gets pinged", notify)) : h("div", { class: "ab-form-grid ab-grid-3" }, field("Who gets pinged", notify), notifyUserWrap),
       task ? h("div", { class: "ab-form-grid ab-grid-3" }, field("Which results post", policy, "Filters the agent's answer of a run that finished. A run that could not finish is handled below."), threadWrap, notifyUserWrap) : null,
+      !task ? h("label", { class: "ab-field ab-inline" }, failureSwitch, h("span", { text: "Post a notice in the conversation when a run fails" })) : null,
+      !task && reminder && a.failureNotify ? h("p", { class: "ab-muted ab-small-note", text: "A reminder always posts this notice; only thread loops can turn it off." }) : null,
       task ? h("h4", { class: "ab-form-head", text: "When a run fails" }) : null,
       task ? h("div", { class: "ab-form-grid ab-grid-3" }, field("Post the failure", failDest), field("Ping about the failure", failPing), failPingUserWrap) : null,
       task ? h("div", { class: "ab-form-grid" }, failThreadWrap, failWebhookWrap) : null,
@@ -1312,7 +1329,10 @@ export const AUTOMATION_BOARD_CSS = `
 @media (max-width:520px){.ab-strip-row{grid-template-columns:repeat(30,minmax(2px,7px));gap:2px}.ab-hero{padding:16px}.ab-headline{font-size:20px}.ab-card-head{gap:10px;grid-template-columns:minmax(0,1fr) auto}.ab-card-head>.ab-kind{display:none}.ab-rate span{font-size:10px}.ab-card-actions{margin-left:0;width:100%}.ab-card-actions .ab-primary{flex:1;justify-content:center}.ab-toolbar .ab-select{flex:1}}
 `;
 
-// The admin console loads the same component as a module (src/web/app.js serves this text).
+// The admin console loads the same component as a module (src/web/app.js serves this text). Its
+// legacy page (a shell without a dashboard release) imports the board and the
+// sidebar's Automations badge from here; the release shell draws the badge with
+// ui/views/automation-attention.ts. Both follow the same rules (automation-attention-badge.ts).
 export function automationBoardModuleSource() {
-  return `export const automationBoardBrowser = ${automationBoardBrowser.toString()};\nexport const AUTOMATION_BOARD_CSS = ${JSON.stringify(AUTOMATION_BOARD_CSS)};\nexport const AUTOMATION_BOARD_HTML = ${JSON.stringify(AUTOMATION_BOARD_HTML)};\nexport const AUTOMATION_ROI_HTML = ${JSON.stringify(AUTOMATION_ROI_HTML)};\n`;
+  return `export const automationBoardBrowser = ${automationBoardBrowser.toString()};\nexport const automationAttentionBrowser = ${automationAttentionBrowser.toString()};\nexport const AUTOMATION_BOARD_CSS = ${JSON.stringify(AUTOMATION_BOARD_CSS)};\nexport const AUTOMATION_BOARD_HTML = ${JSON.stringify(AUTOMATION_BOARD_HTML)};\nexport const AUTOMATION_ROI_HTML = ${JSON.stringify(AUTOMATION_ROI_HTML)};\n`;
 }

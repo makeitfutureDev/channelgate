@@ -379,7 +379,7 @@ test("the admin API adds, lists, edits, verifies and removes licenses without ev
   const listed = await call("GET", "/engine-licenses");
   assert.equal(listed.status, 200);
   assert.deepEqual(listed.body.licenses, []);
-  assert.deepEqual(listed.body.catalog.harnesses.map((h) => h.id).sort(), ["claude", "codex"]);
+  assert.deepEqual(listed.body.catalog.harnesses.map((h) => h.id).sort(), ["agy", "claude", "codex"]);
   assert.ok(listed.body.catalog.kinds.some((kind) => kind.id === "codex-login" && kind.harness === "codex"));
 
   const bad = await call("POST", "/engine-licenses", { kind: "codex-login", label: "" });
@@ -459,7 +459,12 @@ test("a health check starts each CLI once, however many licenses run on it", asy
   const checks = await registry.engineHealth({ spawnImpl });
   // Every license still gets its own verdict, with the CLI version its harness reported …
   assert.deepEqual(checks.map((check) => check.id), [...registry.ENGINE_IDS]);
-  for (const check of checks) assert.equal(check.version, `${check.cli} 9.9.9`, check.id);
+  // A license-only template runs no process at all: it reports the image's pinned version.
+  for (const check of checks) {
+    if (registry.isLicenseTemplate(check.id)) assert.match(check.version, /\(image pin\)$/, check.id);
+    else assert.equal(check.version, `${check.cli} 9.9.9`, check.id);
+  }
+  assert.ok(!started.includes("agy"), "the Antigravity CLI is never started by a health check");
   const codexSeats = checks.filter((check) => registry.adapterFor(check.id)?.license?.kind === "codex-login");
   assert.equal(codexSeats.length, 4);
   for (const seat of codexSeats) assert.equal(seat.auth.authenticated, false, "an unsigned license still reports its own sign-in state");

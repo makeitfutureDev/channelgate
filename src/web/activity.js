@@ -1,5 +1,7 @@
 import { incomingCalls, getIncomingCallList } from "../gateway/voice/incoming.ts";
-// A private user dashboard: ten-minute Slack launch grant -> path-scoped browser session.
+// A private user dashboard: ten-minute launch grant from the person's chat system -> path-scoped
+// browser session. A session belongs to ONE account of ONE chat system (activity-launch.ts); the
+// person's other accounts come only from an administrator's link (gateway/person-identities.ts).
 // Ordinary routes use Activity cookies only. The explicit admin shortcut can mint the owner's
 // Activity session from a verified, linked administrator browser session; API keys never qualify.
 import crypto from "node:crypto";
@@ -8,19 +10,16 @@ import { activityIcon } from "./activity-icons.js";
 import express from "express";
 import { getPublicUrl, getLogoColor } from "../config/settings.js";
 import { getChannelEntry, getUser, setUser } from "../config/store.js";
-import { licenseDefaultFacts, makeDefaultLicense } from "../gateway/default-license.ts";
+import { licenseDefaultFacts, makeDefaultLicense, previewDefaultLicense } from "../gateway/default-license.ts";
 import { onConfigChange } from "../config/change-events.js";
-import { getSlackThread, slackThreadRootOwner, isSlackThreadEligible, isSlackThreadParticipant, setSlackThreadHidden, setSlackThreadLater, setSlackThreadDone, slackThreadIsLive } from "../gateway/slack-threads.js";
+import { getSlackThread, slackThreadRootOwner, isSlackThreadEligible, isSlackThreadParticipant } from "../gateway/slack-threads.js";
 import { pendingActivityTurns } from "../platforms/pending-activity.ts";
 import { activityTurnProjection } from "../gateway/thread-turn-view.ts";
 import { onThreadChanged } from "../gateway/thread-changes.js";
 import { onActiveRunsChanged } from "../gateway/active-runs.js";
-import { syncThreadDoneMarker } from "../slack/thread-done-marker.js";
-import { clearDone, markDone } from "../gateway/followups.js";
-import { activityChannelName, discoverSlackThreadHistory, homeThreadsRefreshKey, markAllSlackThreadsDone, openOwnedSlackThreads } from "../slack/home-threads.js";
-import { conversationSurface } from "../platforms/conversation-surface.ts";
-import { createHomeThreadReader } from "../slack/home-thread-reader.js";
-import { isSlackTs } from "../slack/thread-keys.js";
+import { activityChannelName } from "../gateway/activity-names.ts";
+import { conversationSurface, hasConversationSurface } from "../platforms/conversation-surface.ts";
+import { isSlackTs } from "../platforms/thread-keys.ts";
 import { isLoopbackHost, timingSafeEqualStr } from "./security.js";
 import { readSubscriptionUsage } from "../gateway/subscription-usage.js";
 import { activityPage } from "./activity-page.js";
@@ -39,24 +38,38 @@ import { registerActivityConnectionRoutes } from "./activity-connections.js";
 import { CALL_WORKLET_PATH, CALL_WORKLET_SOURCE } from "./call-overlay.js";
 import { callManager as defaultCallManager } from "../gateway/voice/calls.js";
 import { clearAttentionCounts } from "../gateway/automation-attention.ts";
-import { automationAttention, automationChannels, checkedChannel, channelAutomations, automationRuns, deleteAutomation, automationBoard, updateAutomation, runAutomationNow, acknowledgeAutomation, setAutomationRoi } from "../gateway/automations-view.js";
+import { automationAttention, automationChannels, checkedConversation, channelAutomations, automationRuns, deleteAutomation, automationBoard, updateAutomation, runAutomationNow, acknowledgeAutomation, setAutomationRoi, automationPreferences, automationPreferencesPatch, saveAutomationPreferences } from "../gateway/automations-view.js";
 import { roiOverview, setSkillRoi, setDefaultRate } from "../gateway/roi-view.js";
 import { PERSONAL_SKILLS_ID, channelSkillsView, personalSkillsView, saveSkillSelection, skillChannels } from "../gateway/skills-view.js";
 import { listCallHistory, readCallHistory } from "../gateway/voice/history.js";
+import { linkedCallThreadUrl } from "../gateway/call-thread-links.ts";
+import { conversationViewers } from "../gateway/dashboard-viewers.ts";
 import { apiTokenChannels, apiTokenChannelView, createDashboardApiToken, revokeDashboardApiToken } from "../gateway/api-tokens-view.js";
 import { ApiTokenError } from "../gateway/api-tokens.js";
-import { voiceCallsAvailable } from "../config/settings.js";
+import { getEmailAccountsEnabled, voiceCallsAvailable } from "../config/settings.js";
+import { activityBoot, activityNav, activityPlatforms, admittedPages, feedPlatformFacts, legacyView, LEGACY_VIEWS } from "./activity-boot.ts";
+import { activityShell } from "./activity-shell.ts";
+import { uiAssets } from "./ui-assets.ts";
+import { epochGate, releaseEvents, releaseHeaders } from "./ui-headers.ts";
+import { reservedPagePath } from "./ui-contract.ts";
 
 import { platformOfConversation } from '../platforms/ids.js';
-import { activityIdentityIds } from '../config/activity-identities.js';
-import { platformActivityAccess, platformActivityThread, platformActivitySnapshot } from './activity-platforms.js';
-import { listPlatformThreadsForUser, isPlatformThreadParticipant, setPlatformThreadHidden, setPlatformThreadDone, setPlatformThreadLater, platformThreadUrl, platformThreadIsLive } from '../gateway/platform-threads.js';
+import { postDirectMessage } from '../platforms/notify.js';
+import { DEFAULT_PLATFORM, capabilitiesFor, isPlatformId, platformLabel } from '../platforms/registry.js';
+import { accountPlatform, personIdentities } from '../gateway/person-identities.ts';
+import { accountBinding, activityAutomationPath, activityCallPath, bindingPlatform, callTarget as parseCallTarget, validActivityNext } from './activity-launch.ts';
+import { gatewayIndexesThreads, platformActivityThread, platformActivitySnapshot } from './activity-platforms.js';
+import { activityThreadSettings } from './activity-thread-settings.ts';
+import { listPlatformThreadsForUser, isPlatformThreadParticipant, platformThreadUrl, platformThreadIsLive } from '../gateway/platform-threads.js';
 
-// The access rule and the list of a person's own conversations are the ones a voice call and the
-// direct-message conversation tools use (src/gateway/conversations.ts): one registered surface.
-// Resolved per call: this module is loaded while the surface registry is still being built.
-const accessContext = (client, userId) => conversationSurface("slack").access(client, userId);
-const activityThreadSnapshot = (...args) => conversationSurface("slack").snapshot(...args);
+// The list of a person's own conversations is the one a voice call and the direct-message
+// conversation tools use (src/gateway/conversations.ts): one registered surface. Resolved per
+// call: this module is loaded while the surface registry is still being built.
+const activityThreadSnapshot = (...args) => conversationSurface(DEFAULT_PLATFORM).snapshot(...args);
+// A chat system's conversation surface, or null when it has none.
+const surfaceOf = (platform) => (hasConversationSurface(platform) ? conversationSurface(platform) : null);
+// The default chat system's refresh key for its own per-account thread index; "" without one.
+const nativeRefreshKey = (userId) => { const surface = surfaceOf(DEFAULT_PLATFORM); return typeof surface?.refreshKey === "function" ? surface.refreshKey(userId) : ""; };
 
 export const ACTIVITY_GRANT_TTL_MS = 10 * 60_000;
 export { ACTIVITY_SESSION_TTL_MS, ACTIVITY_PASSKEY_SESSION_TTL_MS } from "./activity-sessions.js";
@@ -91,20 +104,11 @@ function prune(now) {
   sessions.prune(now);
 }
 
-// A launch may carry ONE in-app destination, opened after the exchange: today the dashboard with
-// the voice-call overlay bound to a conversation (and optionally its thread). Anything else is
-// refused at mint time, so a grant can never redirect outside the session's own path.
-// Where a launch link may land after the grant: a call bound to a conversation (and thread), or one
-// automation's tab on the Automations page (the ⏰ Automation button, slack/reply-dashboard.js).
-export const ACTIVITY_NEXT_PATTERN = /^(?:\?call=[A-Z0-9_]{1,32}(?:&thread=\d{1,13}\.\d{1,6})?|\/automations#automation=[A-Za-z0-9%._~-]{1,300}&tab=(?:overview|runs|settings))$/;
-export function activityAutomationPath(channelId, scheduleId, tab = "settings") {
-  const path = `/automations#automation=${encodeURIComponent(`${channelId || ""}/${scheduleId || ""}`)}&tab=${tab}`;
-  return channelId && scheduleId && ACTIVITY_NEXT_PATTERN.test(path) ? path : "";
-}
-export function activityCallPath(channelId, threadTs = "") {
-  const path = `?call=${encodeURIComponent(String(channelId || ""))}${threadTs ? `&thread=${encodeURIComponent(String(threadTs))}` : ""}`;
-  return ACTIVITY_NEXT_PATTERN.test(path) ? path : "";
-}
+// A launch may carry ONE in-app destination, opened after the exchange: the dashboard with the
+// voice-call overlay bound to a conversation (and optionally its thread) of any chat system, or one
+// automation's tab on the Automations page (activity-launch.ts). Anything else is refused at mint
+// time, so a grant can never redirect outside the session's own path.
+export { activityAutomationPath, activityCallPath };
 
 // The Slack web client's own thread route, which opens the thread pane in the browser without
 // the workspace permalink's launch page. Every id is shape-checked; anything else yields null.
@@ -116,23 +120,33 @@ export function slackWebThreadUrl(teamId, channelId, threadTs) {
 export function createActivityGrantUrl({ baseUrl = getPublicUrl(), ownerId, teamId, now = Date.now(), next = "" } = {}) {
   const base = baseFor(baseUrl);
   if (!base || !ownerId || !teamId) return "";
-  if (next && !ACTIVITY_NEXT_PATTERN.test(next)) return "";
+  if (next && !validActivityNext(next)) return "";
   prune(now); capOwner(grants, String(ownerId), 20); cap(grants, 2000);
   const secret = token();
   grants.set(hash(secret), { ownerId: String(ownerId), teamId: String(teamId), origin: base.origin, expiresAt: now + ACTIVITY_GRANT_TTL_MS, ...(next ? { next } : {}) });
-  // The fragment never travels in HTTP requests, proxy logs or Slack link-unfurl requests.
+  // The fragment never travels in HTTP requests, proxy logs or a chat system's link-unfurl requests.
   return `${base.origin}/activity/open#${secret}`;
 }
 
-// The workspace the running Activity router serves (set when it is created), so a person's
-// private `/home` answer on another chat system can carry their own sign-in link. "" while no
-// router is mounted or its workspace is not connected: the caller then says Activity is unavailable.
-let activityWorkspace = () => "";
-/** @param {string} ownerId @param {{ baseUrl?: string, now?: number }} [options] */
-export function createOwnerActivityUrl(ownerId, { baseUrl = getPublicUrl(), now = Date.now() } = {}) {
+// What the running Activity router binds an account of a chat system to (set when it is created),
+// so a private answer on any chat system (`/home`, `/dashboard`, `/call`, a reply's own buttons)
+// can carry the person's sign-in link. "" while no router is mounted or that chat system is not
+// connected: the caller then says Activity is unavailable.
+let activityBindingFor = (_platform) => "";
+/**
+ * The sign-in link of ONE account: `userId` on `platform`. Refused ("") unless that account is on
+ * record as an approved user (or an administrator) of exactly that chat system. Whoever asks must
+ * already have verified that the person receiving the link IS this account, and must deliver it
+ * where only they can read it.
+ * @param {{ platform: string, userId: string, baseUrl?: string, now?: number, next?: string }} options
+ */
+export async function createAccountActivityUrl({ platform, userId, baseUrl = getPublicUrl(), now = Date.now(), next = "" } = {}) {
+  if (!userId || typeof userId !== "string" || !isPlatformId(platform)) return "";
+  const user = await getUser(userId).catch(() => null);
+  if (!user || (!user.approved && !user.isAdmin) || accountPlatform(userId, user) !== platform) return "";
   let teamId = "";
-  try { teamId = String(activityWorkspace() || ""); } catch { teamId = ""; }
-  return teamId ? createActivityGrantUrl({ baseUrl, ownerId, teamId, now }) : "";
+  try { teamId = String(activityBindingFor(platform) || ""); } catch { teamId = ""; }
+  return teamId ? createActivityGrantUrl({ baseUrl, ownerId: userId, teamId, now, next }) : "";
 }
 
 // `worklet` admits the call page's same-origin AudioWorklet module: a nonce cannot cover a
@@ -156,7 +170,7 @@ export function createActivityBrowserLoginHandler({ getBaseUrl = getPublicUrl } 
   };
 }
 function unavailable(res, status = 401) {
-  return res.status(status).json({ error: "Activity is unavailable. Open a new dashboard link from Slack Activity." });
+  return res.status(status).json({ error: "Activity is unavailable. Open a new dashboard link from your chat with the agent." });
 }
 
 async function latestMessageTs(client, channelId, root) {
@@ -241,22 +255,59 @@ export function activityFeedWindow(all, limits = {}) {
 }
 
 export function createActivityRouter({
-  getClient, getTeamId, getBaseUrl = getPublicUrl, getBotIdentity = () => null,
-  snapshot = activityThreadSnapshot, refreshKey = homeThreadsRefreshKey, readSubscriptions = readSubscriptionUsage,
+  // The default chat system's live client and workspace; absent (or null) while it is not connected.
+  getClient = /** @type {() => any} */ (() => null), getTeamId = /** @type {() => any} */ (() => ""), getBaseUrl = getPublicUrl, getBotIdentity = /** @type {() => any} */ (() => null),
+  // The gateway's live connection to a chat system other than the default one, or null while it is down.
+  connectionFor = /** @type {(platform: string) => any} */ ((platform) => { try { return conversationSurface(platform).connection(); } catch { return null; } }),
+  identities = personIdentities,
+  snapshot = activityThreadSnapshot, refreshKey = nativeRefreshKey, readSubscriptions = readSubscriptionUsage,
   now = Date.now, pollMs = 1000, accessRefreshMs = 15_000, maxStreams = 100, drainTimeoutMs = 30_000,
   calls = /** @type {object | null} */ (null), voiceAvailable = voiceCallsAvailable, incoming = /** @type {ReturnType<typeof incomingCalls> | null} */ (null),
   connectionServices = {},
+  // The settings service the thread Settings panel is served by (a test hands over its own).
+  settingsService = /** @type {any} */ (undefined),
+  // The versioned dashboard release store (ui-assets.ts): the web app hands over its own.
+  ui = /** @type {import("./ui-assets.ts").UiStore | null} */ (null),
+  // The chat systems' declared capability facts (src/platforms/registry.js); a test hands over its own.
+  capabilities = /** @type {(platform: string) => Record<string, any>} */ (capabilitiesFor),
 } = {}) {
+  const releases = ui || uiAssets();
+  // The served release, or null when the anchor has none or it is refused: every view then falls
+  // back to its legacy page.
+  const releaseNow = () => { try { return releases.current(); } catch { return null; } };
   const callsFor = () => calls || defaultCallManager();
   const incomingFor = () => incoming || incomingCalls();
   if (!incoming) incomingFor().start();
-  const linkedIds = new Map();
-  const combinedRefreshKey = (ownerId) => JSON.stringify([refreshKey(ownerId), configVersion,
-    ...(linkedIds.get(ownerId) || []).map(id => listPlatformThreadsForUser(id))]);
-  if (typeof getClient !== "function" || typeof getTeamId !== "function") throw new Error("Activity requires its live Slack connection");
-  activityWorkspace = () => (getClient() ? getTeamId() : "");
+  // Per signed-in account, as its last snapshot resolved the person: every account an
+  // administrator linked (`ids`) and the one whose threads the default chat system indexes (`nativeId`).
+  const people = new Map();
+  const combinedRefreshKey = (ownerId) => JSON.stringify([refreshKey(people.get(ownerId)?.nativeId ?? ownerId), configVersion,
+    ...(people.get(ownerId)?.ids || []).map(id => listPlatformThreadsForUser(id))]);
+  // The gateway's live connection to one chat system, or null while it is down. The default
+  // system's is this router's own client and workspace; every other one's is its conversation surface's.
+  const live = (platform) => {
+    if (platform === DEFAULT_PLATFORM) {
+      const client = getClient(), teamId = client ? String(getTeamId() || "") : "", bot = getBotIdentity() || {};
+      return client && teamId ? { client, workspaceId: teamId, botUserId: typeof bot.userId === "string" ? bot.userId : "" } : null;
+    }
+    if (!isPlatformId(platform)) return null;
+    let connection = null;
+    try { connection = connectionFor(platform); } catch { connection = null; }
+    return connection?.client ? { client: connection.client, workspaceId: String(connection.workspaceId || ""), botUserId: String(connection.botUserId || "") } : null;
+  };
+  activityBindingFor = (platform) => { const connection = live(platform); return connection ? accountBinding(platform, connection.workspaceId) : ""; };
+  const sessionPlatform = (session) => bindingPlatform(session?.teamId);
+  const isNative = (session) => sessionPlatform(session) === DEFAULT_PLATFORM;
+  // What a session is bound to when it is minted for an account without a launch grant (an admin
+  // hand-off, an administrator passkey): that account's own chat system.
+  const bindingOf = async (userId) => {
+    const platform = accountPlatform(userId, await getUser(userId));
+    return platform === DEFAULT_PLATFORM ? getTeamId() : accountBinding(platform);
+  };
   const router = express.Router({ caseSensitive: true });
-  const reader = createHomeThreadReader();
+  // The default chat system's cached thread evidence (message links) for this router; null when
+  // its surface keeps none.
+  const reader = surfaceOf(DEFAULT_PLATFORM)?.threadReader?.() ?? null;
   router.use((req, res, next) => {
     // /activity itself is the existing administrator history page; it retains admin auth.
     if (req.path === "/") return next("router");
@@ -272,10 +323,20 @@ export function createActivityRouter({
   const smallJson = express.json({ limit: "8kb" }), settingsJson = express.json({ limit: "48kb" }), offerJson = express.json({ limit: "96kb" });
   router.use((req, res, next) => (req.method === "POST" && /^\/[^/]+\/api\/(?:settings|automations\/[^/]+\/[^/]+\/update)$/.test(req.path) ? settingsJson
     : req.method === "POST" && /^\/[^/]+\/call\/[^/]+\/offer$/.test(req.path) ? offerJson : smallJson)(req, res, next));
+  // The release headers go only on a JSON answer to a request context() authorized (ui-headers.ts);
+  // a tab running a revoked release is refused before any route runs. Its stream is told so by
+  // the stream itself.
+  router.use("/:id/api", releaseHeaders(releases, (req) => req.cgAuthorized === true));
+  const gate = epochGate(releases);
+  router.use("/:id", (req, res, next) => (req.path === "/stream" ? next() : gate(req, res, next)));
   const authorize = async (session) => {
     if (!session || session.expiresAt <= now() || session.origin !== baseFor(getBaseUrl())?.origin) throw Object.assign(new Error("Activity expired"), { status: 401 });
     const user = await getUser(session.ownerId);
-    if (!user || (!user.approved && !user.isAdmin) || session.teamId !== getTeamId()) throw Object.assign(new Error("Activity access ended"), { status: 403 });
+    // The account must still be an approved user of the chat system the session names; a session
+    // of the default system also still belongs to the connected workspace.
+    const platform = sessionPlatform(session);
+    if (!user || (!user.approved && !user.isAdmin) || !platform || accountPlatform(session.ownerId, user) !== platform
+      || (platform === DEFAULT_PLATFORM && session.teamId !== getTeamId())) throw Object.assign(new Error("Activity access ended"), { status: 403 });
     if (session.credentialId) {
       const key = activityPasskey(session.credentialId);
       if (!key || key.owner_id !== session.ownerId || key.team_id !== session.teamId || key.origin !== session.origin) throw Object.assign(new Error("Activity passkey removed"), { status: 401 });
@@ -286,27 +347,66 @@ export function createActivityRouter({
       if (!account?.enabled || !account.userId || account.userId !== session.ownerId || account.authVersion !== session.adminAuth.authVersion
         || (session.adminAuth.credentialId && key?.accountId !== account.id)) throw Object.assign(new Error("Administrator access changed"), { status: 401 });
     }
-    const client = getClient();
-    if (!client) throw Object.assign(new Error("Slack disconnected"), { status: 403 });
-    return client;
+    // A session needs its OWN chat system connected: nothing about the account can be proved
+    // without it. Another chat system being down only hides that system's conversations.
+    if (!live(platform)) throw Object.assign(new Error(`${platformLabel(platform)} disconnected`), { status: 403 });
+    // The default chat system's client, for the thread index it serves: null while it is down.
+    return getClient() || null;
   };
+  // The session account's own chat system, as the conversation service and a call reach it.
+  const homeOf = (session) => live(sessionPlatform(session));
+  const personOf = (session) => { const home = homeOf(session); return { client: home?.client || null, userId: session.ownerId, workspaceId: session.teamId, botUserId: home?.botUserId || "" }; };
+  // The Activity access rule of the session account on its own chat system.
+  const homeAccess = (session, client) => conversationSurface(sessionPlatform(session))
+    .access(isNative(session) ? client : homeOf(session)?.client ?? null, session.ownerId);
+  // The person's account on the default chat system (the one whose threads slack-threads.js
+  // indexes), with its live client: the session's own account, or — signed in from another chat
+  // system — the account an administrator linked. Null when the person has none; `client` is
+  // null while that system is down, and everything that needs it then fails closed.
+  const nativeSide = async (session, client) => {
+    if (isNative(session)) return { userId: session.ownerId, client, teamId: session.teamId };
+    const linked = (await identities(session.ownerId)).find((identity) => identity.userId !== session.ownerId && identity.platform === DEFAULT_PLATFORM);
+    if (!linked) return null;
+    const teamId = client ? String(getTeamId() || "") : "";
+    return client && teamId ? { userId: linked.userId, client, teamId } : { userId: linked.userId, client: null, teamId: "" };
+  };
+  // May the person open this conversation (and, given, that thread) right now? The one Activity
+  // access rule, asked of the conversation's own chat system (its surface's `activityAccess`): on
+  // the default chat system as the person's account there, through this router's client (`own`,
+  // resolved by nativeSide unless the caller already holds it); on any other as whichever of
+  // their accounts the surface finds linked. { allowed, ... }: the admitted account's facts, or a
+  // refusal (`unavailable` when the chat system could not be asked).
+  const conversationAccess = async (session, client, channelId, threadKey = "", own = undefined) => {
+    const platform = platformOfConversation(channelId);
+    const surface = hasConversationSurface(platform) ? conversationSurface(platform) : null;
+    if (typeof surface?.activityAccess !== "function") return { allowed: false };
+    const side = platform === DEFAULT_PLATFORM ? (own === undefined ? await nativeSide(session, client) : own) : null;
+    return surface.activityAccess({ ownerId: session.ownerId, ...(side?.client ? { accountId: side.userId, client: side.client } : {}) }, channelId, threadKey);
+  };
+  // The default chat system's workspace id for the page's own conversation links; "" without one.
+  const nativeTeam = (session) => isNative(session) ? session.teamId : (getClient() ? String(getTeamId() || "") : "");
+  const denied = () => Object.assign(new Error("Thread denied"), { status: 403 });
   const sessionFor = (req) => {
     const session = sessions.get(req.params.id);
     const pair = String(req.headers.cookie || "").split(";").map((s) => s.trim()).find((s) => s.startsWith(`${cookieName(req.params.id)}=`));
     const secret = pair?.slice(pair.indexOf("=") + 1);
     return session && validToken(secret) && timingSafeEqualStr(hash(secret), session.cookieHash) ? session : null;
   };
+  // Marks the request authorized while its latest check holds, for the release headers.
   const context = async (req) => {
+    req.cgAuthorized = false;
     const session = sessionFor(req);
     if (!session || sessions.get(req.params.id) !== session) throw Object.assign(new Error("Activity session missing"), { status: 401 });
-    return { session, client: await authorize(session) };
+    const client = await authorize(session);
+    req.cgAuthorized = true;
+    return { session, client };
   };
   const issueSession = (res, identity, { redirect = false } = {}) => {
     const id = token(12), secret = token(); prune(now());
     sessions.capOwner(identity.ownerId, 10); sessions.capTotal(1000);
     // A passkey sign-in, or a hand-off from an admin dashboard session (itself earned by a passkey
     // or password plus Slack code), proved the person on this device: it lasts 30 days. A
-    // Slack-link launch keeps the 12-hour life.
+    // launch from a chat link keeps the 12-hour life.
     const ttl = identity.credentialId || identity.adminAuth ? ACTIVITY_PASSKEY_SESSION_TTL_MS : ACTIVITY_SESSION_TTL_MS;
     const session = { ownerId: identity.ownerId, teamId: identity.teamId, origin: identity.origin,
       ...(identity.credentialId ? { credentialId: identity.credentialId } : {}),
@@ -317,7 +417,7 @@ export function createActivityRouter({
     res.append("Set-Cookie", `${cookieName(id)}=${secret}; HttpOnly; SameSite=Lax; Path=/activity/${id}; Max-Age=${ttl / 1000}${secure ? "; Secure" : ""}`);
     // The installed app's launcher resumes this session; it learns the id only, never the secret.
     res.append("Set-Cookie", activityAppCookie(id, { maxAgeSeconds: ttl / 1000, secure }));
-    const next = ACTIVITY_NEXT_PATTERN.test(identity.next || "") ? identity.next : "";
+    const next = validActivityNext(identity.next || "") ? identity.next : "";
     return redirect ? res.redirect(303, `/activity/${id}${next}`) : res.json({ url: `/activity/${id}${next}` });
   };
   const sendPage = (res, page) => { headers(res, page.nonce); return res.type("html").send(page.html); };
@@ -332,7 +432,7 @@ export function createActivityRouter({
     }
     const signedIn = adminSession(req);
     if (!signedIn || signedIn.bootstrap || !signedIn.account.userId) return res.redirect(303, "/activity/login");
-    const identity = { ownerId: signedIn.account.userId, teamId: getTeamId(), origin: req.activityOrigin,
+    const identity = { ownerId: signedIn.account.userId, teamId: await bindingOf(signedIn.account.userId), origin: req.activityOrigin,
       expiresAt: now() + ACTIVITY_SESSION_TTL_MS, adminAuth: { accountId: signedIn.accountId, authVersion: signedIn.authVersion } };
     const before = configVersion;
     try {
@@ -341,18 +441,23 @@ export function createActivityRouter({
       return issueSession(res, identity, { redirect: true });
     } catch (error) { return unavailable(res, error.status || 403); }
   });
-  installActivityPasskeys(router, { context, authorize, issueSession, sendPage, getTeamId, version: () => configVersion, now });
+  // A passkey added or removed is told to the owner in a direct message on the session account's
+  // own chat system, addressed by the id the gateway knows them by (the chat system's connector
+  // resolves an e-mail key to the resource name it recorded for them).
+  const passkeyNotice = async (session, text) => postDirectMessage(homeOf(session)?.client ?? null, { userId: session.ownerId, text });
+  installActivityPasskeys(router, { context, authorize, issueSession, sendPage, getTeamId, bindingOf, version: () => configVersion, now, notify: passkeyNotice });
+  // A thread the person took part in and may open right now, from the index that holds its chat
+  // system's threads: the gateway's own (any linked account) or the default system's (per account).
   const participatingThread = async (client, session, channelId, threadTs) => {
-    if (platformOfConversation(channelId) !== 'slack') {
+    if (gatewayIndexesThreads(platformOfConversation(channelId))) {
       const row = await platformActivityThread(session.ownerId, channelId, threadTs);
-      if (!row) throw Object.assign(new Error('Thread denied'), { status: 403 });
+      if (!row) throw denied();
       return row;
     }
     const row = getSlackThread(channelId, threadTs);
-    if (!row || !isSlackThreadParticipant(channelId, threadTs, session.ownerId) || !isSlackThreadEligible(row)) throw Object.assign(new Error("Thread denied"), { status: 403 });
-    const entry = await getChannelEntry(channelId);
-    const access = await accessContext(client, session.ownerId);
-    if (!await access.allows(entry && { ...entry, channelId }, threadTs)) throw Object.assign(new Error("Thread denied"), { status: 403 });
+    const own = await nativeSide(session, client);
+    if (!own?.client || !row || !isSlackThreadParticipant(channelId, threadTs, own.userId) || !isSlackThreadEligible(row)) throw denied();
+    if (!(await conversationAccess(session, client, channelId, threadTs, own)).allowed) throw denied();
     return row;
   };
   const recheckParticipant = async (req, client, session, channelId, threadTs) => {
@@ -362,37 +467,77 @@ export function createActivityRouter({
     if (version !== configVersion) throw Object.assign(new Error("Thread access changed"), { status: 403 });
     return row;
   };
+  // Write one Activity mark through the thread's chat system (its surface's setThreadState), for
+  // the account the checks above admitted; false when that chat system keeps no marks.
+  const writeThreadState = (userId, channelId, threadTs, state, value) => {
+    const surface = surfaceOf(platformOfConversation(channelId));
+    return typeof surface?.setThreadState === "function" && surface.setThreadState(userId, channelId, threadTs, state, value);
+  };
+  // A link to the conversation itself, built by its chat system's conversation surface where that
+  // system declares conversation links; "" when it has none or cannot derive one. `browser` asks
+  // for the web client where the system declares an app link and a web one.
+  const conversationLink = async (channelId, { browser = false, workspaceId = "" } = {}) => {
+    const platform = platformOfConversation(channelId), links = capabilities(platform).conversationLinks;
+    if (!links || links === "none" || !hasConversationSurface(platform)) return "";
+    const surface = conversationSurface(platform);
+    if (typeof surface.channelLink !== "function") return "";
+    try { return String(await surface.channelLink(live(platform)?.client ?? null, channelId, { browser: browser && links === "app-and-web", workspaceId }) || ""); }
+    catch { return ""; }
+  };
+  // The conversation's open redirect (GET /:id/open-channel/:channelId) where a link exists, one
+  // check per conversation per snapshot.
+  const channelHrefs = (session, id) => {
+    const known = new Map();
+    return (channelId) => {
+      if (!known.has(channelId)) known.set(channelId, conversationLink(channelId, { workspaceId: nativeTeam(session) })
+        .then((link) => (link ? { channelHref: `/activity/${id}/open-channel/${encodeURIComponent(channelId)}` } : {})));
+      return known.get(channelId);
+    };
+  };
   const browserSnapshot = async (client, session, id) => {
     const user = await getUser(session.ownerId);
     const pins = new Set(Array.isArray(user?.activityPinnedThreads) ? user.activityPinnedThreads : []);
     const channelPins = new Set(Array.isArray(user?.activityPinnedChannels) ? user.activityPinnedChannels : []);
     const comments = activityComments(user?.activityComments);
-    const access = await accessContext(client, session.ownerId);
+    const own = await nativeSide(session, client);
     const pinnedChannels = [];
+    const channelHref = channelHrefs(session, id);
+    let pinsUnavailable = false;
     for (const channelId of channelPins) {
       if (typeof channelId !== "string") continue;
-      const entry = await getChannelEntry(channelId);
-      if (platformOfConversation(channelId) === 'slack' ? await access.allows(entry && { ...entry, channelId }) : await platformActivityAccess(session.ownerId, channelId)) pinnedChannels.push({ channelId, channelName: await activityChannelName({ ...entry, channelId }) });
+      const checked = await conversationAccess(session, client, channelId, "", own);
+      if (!checked.allowed) { pinsUnavailable ||= Boolean(checked.unavailable); continue; }
+      const entry = checked.entry ?? await getChannelEntry(channelId);
+      if (entry) pinnedChannels.push({ channelId, channelName: await activityChannelName({ ...entry, channelId }),
+        platformLabel: platformLabel(platformOfConversation(channelId)), ...(await channelHref(channelId)) });
     }
-    const data = await snapshot(client, session.ownerId, { filter: "all-statuses", pageSize: 1000, includeHidden: true,
-      pinnedThreads: [...pins], pinnedChannels: pinnedChannels.map((entry) => entry.channelId) }, { backgroundRootReads: true });
-    linkedIds.set(session.ownerId, await activityIdentityIds(session.ownerId));
+    // The default chat system's threads are listed for the person's account there, only while
+    // that system is connected: an account that cannot be checked right now lists nothing and
+    // the snapshot says so. A person with no account there has none to list.
+    const data = own?.client ? await snapshot(own.client, own.userId, { filter: "all-statuses", pageSize: 1000, includeHidden: true,
+      pinnedThreads: [...pins], pinnedChannels: pinnedChannels.map((entry) => entry.channelId) }, { backgroundRootReads: true })
+      : { rows: [], total: 0, unavailable: Boolean(own), truncated: false };
+    people.set(session.ownerId, { nativeId: own?.userId || "", ids: (await identities(session.ownerId)).map((identity) => identity.userId) });
     const external = await platformActivitySnapshot(session.ownerId);
     data.rows.push(...external.rows);
     const turnProjection = activityTurnProjection(await pendingActivityTurns(external.rows));
-    const all = data.rows.map((row) => ({ platform: row.platform || 'slack', channelId: row.channel_id, threadTs: row.thread_ts,
-        hidden: row.hidden_ms > 0, dismissed: row.dismissed_ms > 0, canComplete: row.canComplete ?? row.starter_id === session.ownerId,
+    const all = data.rows.map((row) => ({ platform: row.platform || DEFAULT_PLATFORM, channelId: row.channel_id, threadTs: row.thread_ts,
+        hidden: row.hidden_ms > 0, dismissed: row.dismissed_ms > 0, canComplete: row.canComplete ?? row.starter_id === own?.userId,
         pinned: pins.has(JSON.stringify([row.channel_id, row.thread_ts])), channelPinned: channelPins.has(row.channel_id),
         comment: Object.hasOwn(comments, JSON.stringify([row.channel_id, row.thread_ts])) ? comments[JSON.stringify([row.channel_id, row.thread_ts])] : "",
         title: row.title, channelName: row.channelName, status: row.status, lastMessageMs: row.last_message_ms,
         completedMs: row.status === "done" ? Math.max(0, row.done_ms || 0, row.root_done ? row.root_reaction_ms || 0 : 0) : 0,
         ...(Number.isSafeInteger(row.working_since_ms) ? { workingSinceMs: row.working_since_ms } : {}),
-        ...turnProjection(row.channel_id, row.thread_ts, row.activityUserId || session.ownerId, row.status),
+        ...turnProjection(row.channel_id, row.thread_ts, row.activityUserId || own?.userId || session.ownerId, row.status),
+        // Only a conversation and thread a call can be bound to offers the row's Call link.
+        ...(parseCallTarget(row.channel_id, row.thread_ts)?.threadTs ? { call: true } : {}),
         url: `/activity/${id}/open/${encodeURIComponent(row.channel_id)}/${encodeURIComponent(row.thread_ts)}` }));
     const page = activityFeedWindow(all, session.feedLimits);
+    // API v2: each row says what its chat system offers (activity-boot.ts feedPlatformFacts).
+    for (const row of page.rows) Object.assign(row, feedPlatformFacts(row.platform, capabilities), await channelHref(row.channelId));
     return {
       rows: page.rows, counts: page.counts, more: page.more, limits: page.limits,
-      pinnedChannels, unavailable: Boolean(data.unavailable || access.unavailable || external.unavailable), truncated: Boolean(data.truncated || external.truncated), total: data.total + external.rows.length, updatedAt: now(),
+      pinnedChannels, unavailable: Boolean(data.unavailable || pinsUnavailable || external.unavailable), truncated: Boolean(data.truncated || external.truncated), total: data.total + external.rows.length, updatedAt: now(),
       groupBy: activityGrouping(user?.activityGroupBy), groupByVersion: activityGroupOrderVersion(user?.activityGroupByVersion),
       groupOrder: activityGroupOrder(user?.activityGroupOrder), groupOrderVersion: activityGroupOrderVersion(user?.activityGroupOrderVersion),
       columns: activityColumns(user?.activityColumns), columnsVersion: activityGroupOrderVersion(user?.activityColumnsVersion),
@@ -443,18 +588,61 @@ export function createActivityRouter({
     if (name) agentCache = { key, name, at: now() };
     return name;
   };
+  // The server feature gates of this session, evaluated now (ui-contract.ts PAGE_REQUIREMENTS).
+  const featuresOf = async (session) => ({ voiceCalls: voiceAvailable() === true, emailAccounts: getEmailAccountsEnabled() === true,
+    admin: (await getUser(session.ownerId))?.isAdmin === true });
+  // A page's path below /activity/<id>/ ("" for the dashboard's home).
+  const pagePathOf = (req) => req.path.split("/").slice(2).join("/").replace(/\/$/, "");
+  const notFound = (res) => res.status(404).json({ error: "There is no such page." });
+  const bootFor = async (req, { session, client, release, view, features, pagePath = "", callTarget = null }) => {
+    const user = await getUser(session.ownerId);
+    return activityBoot({
+      release, base: `/activity/${encodeURIComponent(req.params.id)}`, view, features,
+      theme: activityTheme(user?.activityTheme), agent: await agentName(client).catch(() => ""), logoColor: getLogoColor(),
+      sub: { connections: pagePath.startsWith("settings/connections"), connectionsNew: pagePath === "settings/connections/new", emailPage: pagePath === "settings/email" },
+      platforms: activityPlatforms((await identities(session.ownerId)).map((identity) => identity.platform), capabilities),
+      callTarget, prefs: automationPreferences(user),
+    });
+  };
+  // `?call=<channel>[&thread=<ts>]` opens the voice-call overlay bound to that conversation.
+  const launchTarget = (req, view, voiceCalls) => {
+    const launch = view === "activity" && voiceCalls && typeof req.query?.call === "string" ? callTarget({ query: { channel: req.query.call, thread: req.query.thread } }) : null;
+    return launch?.channelId ? launch : null;
+  };
+  // Every dashboard page. A path a page of the served release claims, and this session is
+  // admitted to (its `requires` gates, re-evaluated on every request), gets the release shell;
+  // a legacy view the release does not provide gets its server-rendered page, with the same
+  // navigation; a reserved or unknown path is a 404.
   const serveDashboard = async (req, res) => {
+    const pagePath = pagePathOf(req);
+    if (reservedPagePath(pagePath)) return notFound(res);
+    const release = releaseNow();
+    const claimed = release?.manifest.activity.pages.find((page) => page.paths.includes(pagePath));
+    const view = legacyView(pagePath);
+    if (!claimed && !view) return notFound(res);
     try {
       const { session, client } = await context(req);
+      const features = await featuresOf(session);
+      const admitted = admittedPages(release, features);
+      const page = claimed && admitted.includes(claimed) ? claimed : null;
+      if (!page && !view) return notFound(res);
+      if (page) {
+        const boot = await bootFor(req, { session, client, release, view: page.view, features, pagePath, callTarget: launchTarget(req, page.view, features.voiceCalls) });
+        await context(req);
+        const shell = activityShell({ origin: req.activityOrigin, release, page, boot: { ...boot, base: `/activity/${encodeURIComponent(req.params.id)}`, csrf: session.csrf } });
+        headers(res);
+        res.set("Content-Security-Policy", shell.csp);
+        return res.type("html").send(shell.html);
+      }
       const agent = await agentName(client).catch(() => "");
       const theme = activityTheme((await getUser(session.ownerId))?.activityTheme);
-      const view = req.path.endsWith("/automations") ? "automations" : req.path.endsWith("/roi") ? "roi" : req.path.endsWith("/skills") ? "skills" : req.path.endsWith("/calls") ? "calls" : req.path.endsWith("/subscriptions") ? "subscriptions" : /\/settings(?:\/(?:connections(?:\/new)?|email))?$/.test(req.path) ? "settings" : "activity";
-      const voiceCalls = voiceAvailable();
-      // `?call=<channel>[&thread=<ts>]` opens the voice-call overlay bound to that conversation.
-      const launch = view === "activity" && voiceCalls && typeof req.query?.call === "string" ? callTarget({ query: { channel: req.query.call, thread: req.query.thread } }) : null;
-      const page = activityPage({ sessionId: req.params.id, csrf: session.csrf, agent, theme, teamId: session.teamId, view, voiceCalls,
-        emailPage: req.path.endsWith("/settings/email"), connectionsPage: req.path.includes("/settings/connections"), connectionsNew: req.path.endsWith("/settings/connections/new"), callTarget: launch?.channelId ? launch : null });
-      headers(res, page.nonce, { worklet: voiceCalls && view === "activity" }); return res.type("html").send(page.html);
+      const voiceCalls = features.voiceCalls;
+      const launch = launchTarget(req, view, voiceCalls);
+      const base = `/activity/${encodeURIComponent(req.params.id)}`;
+      const legacyPage = activityPage({ sessionId: req.params.id, csrf: session.csrf, agent, theme, teamId: nativeTeam(session), view, voiceCalls,
+        emailPage: pagePath === "settings/email", connectionsPage: pagePath.startsWith("settings/connections"), connectionsNew: pagePath === "settings/connections/new", callTarget: launch,
+        nav: activityNav(base, admitted, view) });
+      headers(res, legacyPage.nonce, { worklet: voiceCalls && view === "activity" }); return res.type("html").send(legacyPage.html);
     } catch (error) { return sendPage(res.status(error.status || 401), activityAccessPage({ mode: "login" })); }
   };
   // ── Voice calls (gateway/voice/calls.js) ─────────────────────────────────────
@@ -463,12 +651,8 @@ export function createActivityRouter({
   // the manager re-checks the caller on every audio chunk and on hang-up.
   // A call may start unbound (the voice then offers the caller's conversations); a thread needs
   // its conversation. Anything malformed is refused rather than guessed.
-  const callTarget = (req) => {
-    const channelId = String(req.query?.channel || req.body?.channelId || "");
-    const threadTs = String(req.query?.thread || req.body?.threadTs || "");
-    if ((channelId && !/^[A-Z0-9_]{1,32}$/.test(channelId)) || (threadTs && (!channelId || !isSlackTs(threadTs)))) return null;
-    return { channelId, threadTs };
-  };
+  // The conversation may be on any chat system a call can be bound to (activity-launch.ts).
+  const callTarget = (req) => parseCallTarget(String(req.query?.channel || req.body?.channelId || ""), String(req.query?.thread || req.body?.threadTs || ""));
   // The token is read from the X-CG-CSRF header and nowhere else. A query string lands in access
   // logs, browser history and Referer headers, and a header is also something a cross-site form
   // or link can never set. The call panel's page-hide notice — once a sendBeacon, which cannot
@@ -519,12 +703,13 @@ export function createActivityRouter({
   });
   router.post("/:id/call/accept", async (req, res) => {
     try {
-      const { session, client } = await context(req);
+      const { session } = await context(req);
       if (!csrfOk(req, session)) return unavailable(res, 403);
-      const identity = getBotIdentity() || {};
+      // The caller is the session account, reached through its own chat system.
+      const caller = personOf(session);
       const call = await incomingFor().accept(session.ownerId, req.body?.token, (target, reason) => callsFor().start({
-        ownerId: session.ownerId, channelId: target.channelId, threadTs: target.threadTs, openingReason: reason, client,
-        teamId: session.teamId, botUserId: typeof identity.userId === "string" ? identity.userId : "" }));
+        ownerId: session.ownerId, channelId: target.channelId, threadTs: target.threadTs, openingReason: reason, client: caller.client,
+        teamId: session.teamId, botUserId: caller.botUserId }));
       return res.json(call);
     } catch (e) { return res.status(e.status || 503).json({ error: "The call invitation is unavailable or could not connect." }); }
   });
@@ -537,14 +722,17 @@ export function createActivityRouter({
   });
   router.post("/:id/call/start", async (req, res) => {
     try {
-      const { session, client } = await context(req);
+      const { session } = await context(req);
       if (!csrfOk(req, session)) return unavailable(res, 403);
       const target = callTarget(req);
       if (!target) return res.status(400).json({ error: "That conversation reference is malformed." });
-      const identity = getBotIdentity() || {};
+      // The caller is the session account, reached through its own chat system; the manager admits
+      // the conversation through the conversation service for that account (or the one an
+      // administrator linked on the conversation's chat system).
+      const caller = personOf(session);
       // `webrtc: true` = this browser can carry a ChatGPT (GPT-Live) call; the manager picks the
       // caller's provider and, for ChatGPT, waits for the offer below.
-      const call = await callsFor().start({ ownerId: session.ownerId, channelId: target.channelId, threadTs: target.threadTs, client, teamId: session.teamId, botUserId: typeof identity.userId === "string" ? identity.userId : "", webrtc: req.body?.webrtc === true });
+      const call = await callsFor().start({ ownerId: session.ownerId, channelId: target.channelId, threadTs: target.threadTs, client: caller.client, teamId: session.teamId, botUserId: caller.botUserId, webrtc: req.body?.webrtc === true });
       await context(req);
       return res.json(call);
     } catch (error) {
@@ -684,22 +872,35 @@ export function createActivityRouter({
     if (session && session.expiresAt > now() && session.origin === req.activityOrigin) return res.redirect(303, `/activity/${id}`);
     return res.redirect(303, "/activity/login");
   });
-  router.get("/:id", serveDashboard);
-  router.get("/:id/subscriptions", serveDashboard);
-  router.get("/:id/settings", serveDashboard);
-  router.get("/:id/settings/email", serveDashboard);
-  router.get("/:id/settings/connections", serveDashboard);
-  router.get("/:id/settings/connections/new", serveDashboard);
-  router.get("/:id/calls", serveDashboard);
-  router.get("/:id/automations", serveDashboard);
-  router.get("/:id/roi", serveDashboard);
-  router.get("/:id/skills", serveDashboard);
+  // The legacy views' own paths; every other page path reaches the same resolver through the
+  // generic route registered last.
+  for (const path of new Set(LEGACY_VIEWS.flatMap((entry) => entry.paths))) router.get(path ? `/:id/${path}` : "/:id", serveDashboard);
+  // What a release page is told about its session (activity-boot.ts), re-read between two checks of
+  // the session. The CSRF token is only ever in the shell's own data block.
+  router.get("/:id/api/boot", async (req, res) => {
+    try {
+      const { session, client } = await context(req);
+      const release = releaseNow(), features = await featuresOf(session);
+      const requested = typeof req.query.view === "string" ? req.query.view : "";
+      const known = new Set([...LEGACY_VIEWS.map((entry) => entry.view), ...admittedPages(release, features).map((page) => page.view)]);
+      const boot = await bootFor(req, { session, client, release, view: known.has(requested) ? requested : "", features });
+      await context(req);
+      return res.json(boot);
+    } catch (error) { return unavailable(res, error.status || 503); }
+  });
+  // One thread's Settings panel: what the thread runs on, through the settings layer. The page
+  // supplies its own checks and nothing else (activity-thread-settings.ts): this session, the
+  // conversation as the account the person holds on its chat system, their part in the thread.
+  router.use("/:id/api/conversations/:channelId", activityThreadSettings({
+    context, csrfOk, unavailable, thread: recheckParticipant,
+    conversation: async (session, client, channelId) => checkedConversation(await homeAccess(session, client), session.ownerId, channelId),
+  }, settingsService));
   // Skills: the same access rule as Automations, re-derived from the session owner on every
   // request; a channel id from the browser only narrows what that access already allows.
   router.get("/:id/api/skills", async (req, res) => {
     try {
       const { session, client } = await context(req);
-      const channels = await skillChannels(await accessContext(client, session.ownerId), session.ownerId);
+      const channels = await skillChannels(await homeAccess(session, client), session.ownerId);
       await context(req);
       return res.json({ channels });
     } catch (error) { return unavailable(res, error.status || 503); }
@@ -707,10 +908,11 @@ export function createActivityRouter({
   router.get("/:id/api/skills/:channelId", async (req, res) => {
     try {
       const { session, client } = await context(req);
-      const access = await accessContext(client, session.ownerId);
-      const data = req.params.channelId === PERSONAL_SKILLS_ID
-        ? await personalSkillsView(session.ownerId, access.user?.isAdmin === true)
-        : await channelSkillsView(access, session.ownerId, await checkedChannel(access, session.ownerId, req.params.channelId));
+      const access = await homeAccess(session, client);
+      // A conversation is read as the account that opened it (the viewer's own on another chat system).
+      const opened = req.params.channelId === PERSONAL_SKILLS_ID ? null : await checkedConversation(access, session.ownerId, req.params.channelId);
+      const data = opened ? await channelSkillsView(opened.access, opened.userId, opened.entry)
+        : await personalSkillsView(session.ownerId, access.user?.isAdmin === true);
       await context(req);
       return res.json(data);
     } catch (error) { return unavailable(res, error.status || 503); }
@@ -722,7 +924,7 @@ export function createActivityRouter({
       if (!csrfOk(req, session)) return unavailable(res, 403);
     } catch (error) { return unavailable(res, error.status || 403); }
     try {
-      const access = await accessContext(client, session.ownerId);
+      const access = await homeAccess(session, client);
       const result = await saveSkillSelection(access, session.ownerId, req.params.channelId, req.body?.selected, {
         authorize: async () => { const current = await context(req); if (current.session !== session) throw Object.assign(new Error("Activity session changed"), { status: 401 }); },
       });
@@ -739,7 +941,7 @@ export function createActivityRouter({
     try {
       const { session, client } = await context(req);
       const started = performance.now();
-      const data = await automationChannels(await accessContext(client, session.ownerId), session.ownerId);
+      const data = await automationChannels(await homeAccess(session, client), session.ownerId);
       await context(req);
       timed(res, "automations", started, data.length);
       return res.json({ channels: data });
@@ -749,18 +951,18 @@ export function createActivityRouter({
   router.get("/:id/api/automations/board", async (req, res) => {
     try {
       const { session, client } = await context(req);
-      const access = await accessContext(client, session.ownerId);
-      const board = await automationBoard(access, session.ownerId, { days: Number(req.query.days) || 7, botName: await agentName(client).catch(() => ""), teamId: session.teamId });
+      const access = await homeAccess(session, client);
+      const board = await automationBoard(access, session.ownerId, { days: Number(req.query.days) || 7, botName: await agentName(client).catch(() => ""), teamId: nativeTeam(session) });
       await context(req);
       return res.json(board);
     } catch (error) { return unavailable(res, error.status || 503); }
   });
-  // The menu's red badge: how many automations need this viewer's attention (cached a minute).
-  // Registered before /api/automations/:channelId, which would otherwise take "attention".
+  // The menu's red badge: how many automations need this viewer's attention (the board's own
+  // count, cached a minute). Registered before /api/automations/:channelId, which would take it.
   router.get("/:id/api/automations/attention", async (req, res) => {
     try {
       const { session, client } = await context(req);
-      const attention = await automationAttention(await accessContext(client, session.ownerId), session.ownerId);
+      const attention = await automationAttention(await homeAccess(session, client), session.ownerId);
       await context(req);
       return res.json({ attention });
     } catch (error) { return unavailable(res, error.status || 503); }
@@ -769,11 +971,25 @@ export function createActivityRouter({
   router.get("/:id/api/automations/roi", async (req, res) => {
     try {
       const { session, client } = await context(req);
-      const access = await accessContext(client, session.ownerId);
+      const access = await homeAccess(session, client);
       const overview = await roiOverview(access, session.ownerId, { days: Number(req.query.days) || 30 });
       await context(req);
       return res.json(overview);
     } catch (error) { return unavailable(res, error.status || 503); }
+  });
+  // The viewer's own Automations and ROI day ranges, kept on their user record (boot `prefs`).
+  // Only the session owner's record is written, and only the two validated fields.
+  router.post("/:id/api/automations/preferences", async (req, res) => {
+    try {
+      const { session } = await context(req);
+      if (!csrfOk(req, session)) return unavailable(res, 403);
+      automationPreferencesPatch(req.body);
+      await context(req);
+      return res.json(await saveAutomationPreferences(session.ownerId, req.body));
+    } catch (error) {
+      if (error.userFacing) return res.status(error.status || 400).json({ error: error.message });
+      return unavailable(res, error.status || 503);
+    }
   });
   // Organization-wide ROI inputs (a skill's, the default hourly rate): admins only.
   for (const [name, handler] of [["skill", setSkillRoi], ["default", setDefaultRate]]) {
@@ -781,7 +997,7 @@ export function createActivityRouter({
       try {
         const { session, client } = await context(req);
         if (!csrfOk(req, session)) return unavailable(res, 403);
-        const access = await accessContext(client, session.ownerId);
+        const access = await homeAccess(session, client);
         await context(req);
         return res.json(await handler(access, session.ownerId, req.body || {}));
       } catch (error) {
@@ -793,9 +1009,9 @@ export function createActivityRouter({
   router.get("/:id/api/automations/:channelId", async (req, res) => {
     try {
       const { session, client } = await context(req);
-      const access = await accessContext(client, session.ownerId);
-      const entry = await checkedChannel(access, session.ownerId, req.params.channelId);
-      const automations = channelAutomations(access, session.ownerId, entry);
+      const access = await homeAccess(session, client);
+      const opened = await checkedConversation(access, session.ownerId, req.params.channelId);
+      const automations = channelAutomations(opened.access, opened.userId, opened.entry);
       await context(req);
       return res.json({ automations });
     } catch (error) { return unavailable(res, error.status || 503); }
@@ -803,9 +1019,9 @@ export function createActivityRouter({
   router.get("/:id/api/automations/:channelId/:scheduleId/runs", async (req, res) => {
     try {
       const { session, client } = await context(req);
-      const access = await accessContext(client, session.ownerId);
-      const entry = await checkedChannel(access, session.ownerId, req.params.channelId);
-      const runs = automationRuns(access, entry, String(req.params.scheduleId).slice(0, 64), session.ownerId);
+      const access = await homeAccess(session, client);
+      const opened = await checkedConversation(access, session.ownerId, req.params.channelId);
+      const runs = automationRuns(opened.access, opened.entry, String(req.params.scheduleId).slice(0, 64), opened.userId);
       await context(req);
       return res.json({ runs });
     } catch (error) { return unavailable(res, error.status || 503); }
@@ -822,11 +1038,12 @@ export function createActivityRouter({
       try {
         const { session, client } = await context(req);
         if (!csrfOk(req, session)) return unavailable(res, 403);
-        const access = await accessContext(client, session.ownerId);
-        const entry = await checkedChannel(access, session.ownerId, req.params.channelId);
+        const access = await homeAccess(session, client);
+        const opened = await checkedConversation(access, session.ownerId, req.params.channelId);
         await context(req);
-        clearAttentionCounts();
-        return res.json(await handler(access, session.ownerId, entry, String(req.params.scheduleId).slice(0, 64), req));
+        const result = await handler(opened.access, opened.userId, opened.entry, String(req.params.scheduleId).slice(0, 64), req);
+        clearAttentionCounts(); // the menu's badge follows the change at once
+        return res.json(result);
       } catch (error) {
         if (error.userFacing) return res.status(error.status || 400).json({ error: error.message });
         return unavailable(res, error.status || 503);
@@ -837,11 +1054,12 @@ export function createActivityRouter({
     try {
       const { session, client } = await context(req);
       if (!csrfOk(req, session)) return unavailable(res, 403);
-      const access = await accessContext(client, session.ownerId);
-      const entry = await checkedChannel(access, session.ownerId, req.params.channelId);
+      const access = await homeAccess(session, client);
+      const opened = await checkedConversation(access, session.ownerId, req.params.channelId);
       await context(req);
+      const ok = deleteAutomation(opened.access, opened.userId, opened.entry, String(req.params.scheduleId).slice(0, 64));
       clearAttentionCounts();
-      return res.json({ ok: deleteAutomation(access, session.ownerId, entry, String(req.params.scheduleId).slice(0, 64)) });
+      return res.json({ ok });
     } catch (error) { return unavailable(res, error.status || 503); }
   });
 
@@ -850,7 +1068,7 @@ export function createActivityRouter({
   router.get("/:id/api/api-tokens", async (req, res) => {
     try {
       const { session, client } = await context(req);
-      const channels = await apiTokenChannels(await accessContext(client, session.ownerId), session.ownerId);
+      const channels = await apiTokenChannels(await homeAccess(session, client), session.ownerId);
       await context(req);
       return res.json({ channels });
     } catch (error) { return unavailable(res, error.status || 503); }
@@ -858,7 +1076,7 @@ export function createActivityRouter({
   router.get("/:id/api/api-tokens/:channelId", async (req, res) => {
     try {
       const { session, client } = await context(req);
-      const data = await apiTokenChannelView(await accessContext(client, session.ownerId), session.ownerId, req.params.channelId);
+      const data = await apiTokenChannelView(await homeAccess(session, client), session.ownerId, req.params.channelId);
       await context(req);
       return res.json(data);
     } catch (error) { return unavailable(res, error.status || 503); }
@@ -870,7 +1088,7 @@ export function createActivityRouter({
       if (!csrfOk(req, session)) return unavailable(res, 403);
     } catch (error) { return unavailable(res, error.status || 403); }
     try {
-      const minted = await createDashboardApiToken(await accessContext(client, session.ownerId), session.ownerId, req.params.channelId, req.body?.name, {
+      const minted = await createDashboardApiToken(await homeAccess(session, client), session.ownerId, req.params.channelId, req.body?.name, {
         authorize: async () => { const current = await context(req); if (current.session !== session) throw Object.assign(new Error("Activity session changed"), { status: 401 }); },
       });
       res.set("Cache-Control", "no-store");
@@ -887,7 +1105,7 @@ export function createActivityRouter({
       if (!csrfOk(req, session)) return unavailable(res, 403);
     } catch (error) { return unavailable(res, error.status || 403); }
     try {
-      const token = await revokeDashboardApiToken(await accessContext(client, session.ownerId), session.ownerId, req.params.channelId, req.params.tokenId, {
+      const token = await revokeDashboardApiToken(await homeAccess(session, client), session.ownerId, req.params.channelId, req.params.tokenId, {
         authorize: async () => { const current = await context(req); if (current.session !== session) throw Object.assign(new Error("Activity session changed"), { status: 401 }); },
       });
       return res.json({ token });
@@ -916,12 +1134,17 @@ export function createActivityRouter({
       if (!call) return unavailable(res, 404);
       // The receipt proves the caller visited each thread, not that they may open it today:
       // project current channel access so a thread they lost is shown, but never as a link.
-      const access = await accessContext(client, session.ownerId);
+      // A thread on another chat system is opened as the account the caller holds there
+      // (gateway/call-thread-links.ts); without one, or while it cannot be checked, it is no link.
+      // A session of another chat system decides every thread that way, its own system's included.
+      const access = isNative(session) ? await homeAccess(session, client) : null;
+      const who = access ? await conversationViewers(access, session.ownerId) : null;
       const threads = await Promise.all(call.threads.map(async (thread) => {
         let accessible = false;
         try {
           const entry = await getChannelEntry(thread.channelId);
-          accessible = Boolean(entry && await access.allows({ ...entry, channelId: thread.channelId }, thread.threadTs));
+          accessible = who?.own(thread) ? Boolean(entry && await access.allows({ ...entry, channelId: thread.channelId }, thread.threadTs))
+            : Boolean(await linkedCallThreadUrl(personOf(session), thread));
         } catch { accessible = false; }
         return { ...thread, accessible };
       }));
@@ -941,13 +1164,24 @@ export function createActivityRouter({
       const index = Number(req.params.index);
       const thread = Number.isSafeInteger(index) && index >= 0 ? call?.threads[index] : null;
       if (!thread) return unavailable(res, 404);
+      if (!isNative(session) || !(await conversationViewers(await homeAccess(session, client), session.ownerId)).own(thread)) {
+        // Another chat system (or a session of one): the thread's own stored link, for the account
+        // the caller holds on the thread's chat system.
+        const version = configVersion;
+        const target = await linkedCallThreadUrl(personOf(session), thread);
+        if (!target) return unavailable(res, 403);
+        await context(req);
+        if (version !== configVersion) return unavailable(res, 403);
+        return res.redirect(303, target);
+      }
       const check = async () => {
         const entry = await getChannelEntry(thread.channelId);
-        const access = await accessContext(client, session.ownerId);
+        const access = await homeAccess(session, client);
         if (!entry || !await access.allows({ ...entry, channelId: thread.channelId }, thread.threadTs)) throw Object.assign(new Error("Thread denied"), { status: 403 });
       };
       const version = configVersion;
       await check();
+      if (!reader) return unavailable(res, 404);
       const link = await reader.permalink(client, thread.channelId, thread.messageTs || thread.threadTs);
       const target = new URL(link.permalink);
       if (target.protocol !== "https:" || target.username || target.password || !target.hostname.endsWith(".slack.com") || !target.pathname.startsWith("/archives/")) return unavailable(res, 403);
@@ -1001,6 +1235,23 @@ export function createActivityRouter({
       return res.json({ ...data, canManageDefaults: true, subscriptions: data.subscriptions.map((row) => ({ ...row, defaults: defaults.licenses[row.provider] || null })) });
     } catch (error) { return unavailable(res, error.status || 503); }
   });
+  // What Make default would move, for the confirmation before it. The same administrator check as
+  // the change itself, re-read live; the count is published only while this session still holds.
+  router.get("/:id/api/subscriptions/:engine/default-preview", async (req, res) => {
+    let session;
+    try {
+      ({ session } = await context(req));
+      if ((await getUser(session.ownerId))?.isAdmin !== true) return res.status(403).json({ error: "Only an organization administrator can change the default license." });
+    } catch (error) { return unavailable(res, error.status || 403); }
+    try {
+      const preview = await previewDefaultLicense(String(req.params.engine || ""));
+      const current = await context(req);
+      if (current.session !== session) return unavailable(res, 401);
+      if ((await getUser(session.ownerId))?.isAdmin !== true) return res.status(403).json({ error: "Only an organization administrator can change the default license." });
+      res.set("Cache-Control", "no-store");
+      return res.json({ ok: true, ...preview });
+    } catch (error) { return unavailable(res, error.status || 503); }
+  });
   router.post("/:id/api/subscriptions/:engine/default", async (req, res) => {
     let session;
     try {
@@ -1047,9 +1298,13 @@ export function createActivityRouter({
     try {
       const { session, client } = await context(req);
       if (req.headers.origin !== req.activityOrigin || !timingSafeEqualStr(String(req.headers["x-cg-csrf"] || ""), session.csrf)) return unavailable(res, 403);
-      const history = await discoverSlackThreadHistory(client, session.ownerId, {
-        beforeWrite: async () => { await context(req); },
-      });
+      // Only the default chat system can keep history beyond the gateway's own index (its
+      // surface's discoverHistory), read for the person's account there while it is connected.
+      const own = await nativeSide(session, client);
+      const discover = surfaceOf(DEFAULT_PLATFORM)?.discoverHistory;
+      const history = typeof discover !== "function" ? { scanned: 0, moreHistory: false, incomplete: false }
+        : own?.client ? await discover(own.client, own.userId, { beforeWrite: async () => { await context(req); } })
+        : { scanned: 0, moreHistory: false, incomplete: Boolean(own) };
       await context(req);
       const version = configVersion;
       const data = await browserSnapshot(client, session, req.params.id);
@@ -1062,7 +1317,7 @@ export function createActivityRouter({
     try {
       const { session, client } = await context(req);
       const row = await participatingThread(client, session, req.params.channelId, req.params.threadTs);
-      if (platformOfConversation(req.params.channelId) !== 'slack') {
+      if (gatewayIndexesThreads(platformOfConversation(req.params.channelId))) {
         const target = platformThreadUrl(row);
         if (!target) return unavailable(res, 404);
         await recheckParticipant(req, client, session, req.params.channelId, req.params.threadTs);
@@ -1071,25 +1326,45 @@ export function createActivityRouter({
       // Resolve the latest reply at click time. The index's millisecond activity date loses
       // Slack's microsecond precision and is not a message identifier. Root metadata usually
       // supplies latest_reply; only its absence on a nonempty thread requires pagination.
-      const page = await client.conversations.replies({ channel: req.params.channelId, ts: req.params.threadTs, limit: 1 });
+      // participatingThread admitted the person's account there, through its live client.
+      const own = await nativeSide(session, client);
+      if (!own?.client) return unavailable(res, 403);
+      const page = await own.client.conversations.replies({ channel: req.params.channelId, ts: req.params.threadTs, limit: 1 });
       const root = page?.ok !== false && page?.messages?.find((message) => message.ts === req.params.threadTs);
       if (slackThreadRootOwner(req.params.channelId, root) !== getSlackThread(req.params.channelId, req.params.threadTs)?.starter_id) return unavailable(res, 403);
-      const latest = await latestMessageTs(client, req.params.channelId, root);
-      const link = await reader.permalink(client, req.params.channelId, latest);
+      const latest = await latestMessageTs(own.client, req.params.channelId, root);
+      if (!reader) return unavailable(res, 404);
+      const link = await reader.permalink(own.client, req.params.channelId, latest);
       const target = new URL(link.permalink);
       if (target.protocol !== "https:" || target.username || target.password || !target.hostname.endsWith(".slack.com") || !target.pathname.startsWith("/archives/")) return unavailable(res, 403);
       const app = new URL("slack://channel");
-      app.searchParams.set("team", session.teamId);
+      app.searchParams.set("team", own.teamId);
       app.searchParams.set("id", req.params.channelId);
       app.searchParams.set("message", latest);
       app.searchParams.set("thread_ts", req.params.threadTs);
       // The browser alternative opens the Slack web client's thread route directly. The
       // workspace permalink validated above stops on Slack's "Redirecting… / Launching" page
       // with one more "open this link in your browser" step.
-      const web = req.query.browser === "1" ? slackWebThreadUrl(session.teamId, req.params.channelId, req.params.threadTs) : null;
+      const web = req.query.browser === "1" ? slackWebThreadUrl(own.teamId, req.params.channelId, req.params.threadTs) : null;
       if (req.query.browser === "1" && !web) return unavailable(res, 403);
       await recheckParticipant(req, client, session, req.params.channelId, req.params.threadTs);
       return res.redirect(303, web || app.toString());
+    } catch (error) { return unavailable(res, error.status || 403); }
+  });
+  // A conversation itself, opened in its chat system: the person may open it right now, its chat
+  // system's surface builds the link (?browser=1 asks for the web client where the system has an
+  // app link too), and the session is checked again before the redirect. 404 when the person may
+  // not open the conversation or its chat system gives no link to it.
+  router.get("/:id/open-channel/:channelId", async (req, res) => {
+    try {
+      const { session, client } = await context(req);
+      const version = configVersion, channelId = req.params.channelId;
+      if (!(await conversationAccess(session, client, channelId)).allowed) return unavailable(res, 404);
+      const link = await conversationLink(channelId, { browser: req.query.browser === "1", workspaceId: nativeTeam(session) });
+      if (!link) return unavailable(res, 404);
+      await context(req);
+      if (version !== configVersion) return unavailable(res, 403);
+      return res.redirect(303, link);
     } catch (error) { return unavailable(res, error.status || 403); }
   });
   // Hide changes only the authenticated viewer's membership; it never completes work.
@@ -1100,10 +1375,10 @@ export function createActivityRouter({
       const { channelId, threadTs, hidden } = req.body || {};
       if (typeof channelId !== "string" || typeof threadTs !== 'string' || !threadTs || typeof hidden !== "boolean") return unavailable(res, 400);
       const row = await recheckParticipant(req, client, session, channelId, threadTs);
-      const changed = platformOfConversation(channelId) === 'slack'
-        ? setSlackThreadHidden(channelId, threadTs, session.ownerId, hidden)
-        : setPlatformThreadHidden(channelId, threadTs, row.activityUserId, hidden);
-      if (!changed) return unavailable(res, 403);
+      // The viewer's account the mark belongs to: the one the gateway's index admitted, or the
+      // person's account on a chat system that indexes its threads per account.
+      const account = gatewayIndexesThreads(platformOfConversation(channelId)) ? row.activityUserId : (await nativeSide(session, client))?.userId || "";
+      if (!writeThreadState(account, channelId, threadTs, "hidden", hidden)) return unavailable(res, 403);
       return res.json({ ok: true });
     } catch (error) { return unavailable(res, error.status || 403); }
   });
@@ -1152,9 +1427,7 @@ export function createActivityRouter({
       const { channelId, pinned } = req.body || {};
       if (typeof channelId !== "string" || !/^(?:[A-Z0-9_]{1,32}|gchat:spaces\/[A-Za-z0-9_-]+|teams:[^\s]{1,2000})$/.test(channelId) || typeof pinned !== "boolean") return unavailable(res, 400);
       const version = configVersion;
-      const entry = await getChannelEntry(channelId);
-      const access = await accessContext(client, session.ownerId);
-      if (!(platformOfConversation(channelId) === 'slack' ? await access.allows(entry && { ...entry, channelId }) : await platformActivityAccess(session.ownerId, channelId))) return unavailable(res, 403);
+      if (!(await conversationAccess(session, client, channelId)).allowed) return unavailable(res, 403);
       await context(req);
       if (version !== configVersion) return unavailable(res, 403);
       await setUser(session.ownerId, (current) => {
@@ -1236,9 +1509,11 @@ export function createActivityRouter({
     const keep = channelId === undefined ? undefined : await pinnedKeep(session.ownerId);
     // Every write revalidates this exact session and the current owned-thread policy after
     // asynchronous Slack root/membership reads.
-    const result = await markAllSlackThreadsDone(client, session.ownerId, {
+    const own = await nativeSide(session, client);
+    const native = surfaceOf(DEFAULT_PLATFORM);
+    const result = own?.client && typeof native?.markAllDone === "function" ? await native.markAllDone(own.client, own.userId, {
       beforeWrite: async () => { await context(req); }, channelId, keep,
-    });
+    }) : { marked: 0, skipped: 0, failed: 0 };
     const external = await platformActivitySnapshot(session.ownerId);
     for (const row of external.rows) {
       if (channelId !== undefined && row.channel_id !== channelId || keep?.(row)) continue;
@@ -1246,7 +1521,7 @@ export function createActivityRouter({
       try {
         const checked = await recheckParticipant(req, client, session, row.channel_id, row.thread_ts);
         if (!checked.canComplete) { result.skipped++; continue; }
-        if (setPlatformThreadDone(row.channel_id, row.thread_ts, checked.activityUserId, true)) result.marked++;
+        if (writeThreadState(checked.activityUserId, row.channel_id, row.thread_ts, "done", true)) result.marked++;
         else result.skipped++;
       } catch (error) {
         if (error.status === 401 || error.status === 403) throw error;
@@ -1274,7 +1549,9 @@ export function createActivityRouter({
       if (preview === true) {
         const keep = await pinnedKeep(session.ownerId);
         const external = await platformActivitySnapshot(session.ownerId);
-        const count = openOwnedSlackThreads(session.ownerId, { channelId, keep }).length
+        const own = await nativeSide(session, client);
+        const native = surfaceOf(DEFAULT_PLATFORM);
+        const count = (own?.client && typeof native?.openOwnedCount === "function" ? native.openOwnedCount(own.userId, { channelId, keep }) : 0)
           + external.rows.filter((row) => row.channel_id === channelId && externalCompletable(row) && !keep(row)).length;
         return res.json({ count });
       }
@@ -1290,29 +1567,30 @@ export function createActivityRouter({
       if (typeof channelId !== "string" || typeof threadTs !== "string" || typeof value !== "boolean") return unavailable(res, 400);
       const row = await participatingThread(client, session, channelId, threadTs);
       // A running thread cannot be done; the person marks it done after the work stops.
-      if (operation === "completion" && value && (platformOfConversation(channelId) === "slack" ? slackThreadIsLive(channelId, threadTs) : platformThreadIsLive(channelId, threadTs))) {
+      // Whether it runs is its chat system's answer (the surface's isLive), else the gateway's index.
+      const platform = platformOfConversation(channelId), surface = surfaceOf(platform);
+      if (operation === "completion" && value && (typeof surface?.isLive === "function" ? surface.isLive(channelId, threadTs) : platformThreadIsLive(channelId, threadTs))) {
         return res.status(409).json({ error: "still running", running: true });
       }
-      if (platformOfConversation(channelId) !== 'slack') {
+      const state = operation === "later" ? "later" : "done";
+      // The gateway's own index says whether the admitted account started the thread.
+      if (gatewayIndexesThreads(platform)) {
         if (!row.canComplete) return unavailable(res, 403);
         const checked = await recheckParticipant(req, client, session, channelId, threadTs);
         if (!checked.canComplete) return unavailable(res, 403);
-        const change = operation === 'later' ? setPlatformThreadLater : setPlatformThreadDone;
-        if (!change(channelId, threadTs, checked.activityUserId, value)) return unavailable(res, 403);
+        if (!writeThreadState(checked.activityUserId, channelId, threadTs, state, value)) return unavailable(res, 403);
         return res.json({ ok: true });
       }
-      const result = await client.conversations.replies({ channel: channelId, ts: threadTs, limit: 1 });
-      const root = result?.ok !== false && result?.messages?.find((row) => row.ts === threadTs);
-      if (slackThreadRootOwner(channelId, root) !== session.ownerId) return unavailable(res, 403);
+      // participatingThread admitted the person's account on this thread's chat system, which
+      // indexes threads per account: the chat system itself confirms that account started it.
+      const own = await nativeSide(session, client);
+      if (!own?.client || typeof surface?.threadStarter !== "function") return unavailable(res, 403);
+      if (await surface.threadStarter(own.client, channelId, threadTs) !== own.userId) return unavailable(res, 403);
       await recheckParticipant(req, client, session, channelId, threadTs);
-      const change = operation === "later" ? setSlackThreadLater : setSlackThreadDone;
-      if (!change(channelId, threadTs, session.ownerId, value)) return unavailable(res, 403);
-      if (operation === "completion") {
-        if (value) markDone(session.ownerId, channelId, threadTs); else clearDone(session.ownerId, channelId, threadTs);
-      }
-      // The decision is durable; the ✅/🕒 reaction is decoration. Answer now and let Slack catch
-      // up (the marker sync serializes per thread and schedules its own retry on failure).
-      syncThreadDoneMarker(client, channelId, threadTs).catch(() => {});
+      if (!writeThreadState(own.userId, channelId, threadTs, state, value)) return unavailable(res, 403);
+      // The decision is durable; what the chat system shows for it (Slack's ✅/🕒 reaction) is
+      // decoration. Answer now and let it catch up (it serializes and retries on its own).
+      surface.afterDone?.(own.client, channelId, threadTs).catch(() => {});
       return res.json({ ok: true });
     } catch (error) { return unavailable(res, error.status || 403); }
   });
@@ -1323,7 +1601,7 @@ export function createActivityRouter({
       || [...streams].filter((stream) => stream.ownerId === initial.session.ownerId).length >= 3) return unavailable(res, 429);
     res.status(200).set({ "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", Connection: "keep-alive" });
     res.flushHeaders(); res.write("retry: 2000\n\n");
-    let closed = false, sending = false, dirty = false, lastKey, lastAccess = 0, queued, timer, unthread, unruns, release, grace;
+    let closed = false, sending = false, dirty = false, lastKey, lastAccess = 0, queued, timer, unthread, unruns, release, grace, stopRelease;
     const queue = () => { if (!closed && !queued) queued = setTimeout(() => { queued = null; void send(); }, 25); };
     // Every way a stream stops (client gone, drain timeout, access ended, test reset) goes through
     // here once: a stalled client never fires 'close' after res.end(), so the poll timer, the
@@ -1334,7 +1612,7 @@ export function createActivityRouter({
       if (closed) return;
       closed = true;
       clearInterval(timer); clearTimeout(queued); queued = null;
-      unthread?.(); unruns?.(); streams.delete(stream); release?.();
+      unthread?.(); unruns?.(); stopRelease?.(); streams.delete(stream); release?.();
       if (res.destroyed) return;
       if (destroy) { res.destroy(); return; }
       if (!res.writableEnded) { if (last) res.write(last); res.end(); }
@@ -1379,8 +1657,9 @@ export function createActivityRouter({
       } finally { sending = false; }
     };
     unthread = onThreadChanged(({ channelId, threadTs }) => {
-      if (isSlackThreadParticipant(channelId, threadTs, initial.session.ownerId)
-        || (linkedIds.get(initial.session.ownerId) || []).some(id => isPlatformThreadParticipant(channelId, threadTs, id))) queue();
+      const person = people.get(initial.session.ownerId);
+      if (isSlackThreadParticipant(channelId, threadTs, person ? person.nativeId : initial.session.ownerId)
+        || (person?.ids || []).some(id => isPlatformThreadParticipant(channelId, threadTs, id))) queue();
     });
     unruns = onActiveRunsChanged(queue);
     let checking = false;
@@ -1396,8 +1675,13 @@ export function createActivityRouter({
     }, pollMs);
     timer.unref?.();
     res.on("close", () => { clearTimeout(grace); finish(); });
-    if (res.destroyed) finish(); else void send();
+    // The served release, now and whenever it changes; a tab on a revoked one must reload.
+    if (!res.destroyed) stopRelease = releaseEvents(releases, (chunk) => { if (!closed && !res.destroyed) res.write(chunk); },
+      { client: req.query.ui, onStale: () => finish(), pollMs });
+    if (res.destroyed || closed) finish(); else void send();
   });
+  // Any other page path, after every route of the server's own: the release's pages and a 404.
+  router.get("/:id/*rest", serveDashboard);
   router.use((_error, _req, res, _next) => unavailable(res, 400));
   return router;
 }

@@ -28,7 +28,7 @@ most restrictive surface the gateway supports — write plainly and the reply wi
 When asked to send or attach a file here, use `gateway` → `share_file` with its workspace-relative
 path. It posts **Open file** in this conversation; the requester opens a private Teams window
 with a text preview and download/edit controls. No Composio account or public link is needed.
-Do not use Slack tools in Teams or promise automatic file buttons from a path in your reply.
+A workspace file you name in inline code also gets a 📄 button under your answer (up to three).
 For manual browsing, send `@bot /files` in channels/groups or `/files` in personal chat;
 `/sendfile <workspace-relative path>` opens a selected file.
 Text/Markdown previews show up to 2,600 bytes, and **Edit file** opens a browser editor for text

@@ -1,0 +1,7 @@
+{
+  "view": "audit",
+  "label": "Activity",
+  "order": 70,
+  "paths": ["activity"],
+  "requires": ["admin"]
+}

@@ -40,7 +40,17 @@ export const CHANNEL_ENV_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 // _INIT_SCRIPTS choose what runs inside the browser MCP child (which the engine CLI spawns
 // OUTSIDE the folder sandbox), and _NAMESPACE picks WHICH channel's browser daemon this run
 // attaches to. See gateway/browser-env.js.
-const RESERVED_PREFIXES = ["LD_", "DYLD_", "BASH_FUNC_", "XDG_", "CG_", "CLAUDE_", "CODEX_", "ANTHROPIC_", "OPENAI_", "SLACK_", "AGENT_BROWSER_"];
+// AGY_ and ANTIGRAVITY_ are the Antigravity CLI's own switches (AGY_ADC_AUTH picks its sign-in,
+// the others its configuration and server), the twins of CLAUDE_ and CODEX_. GEMINI_ and GOOGLE_
+// are deliberately NOT reserved: a channel's own code may need GEMINI_API_KEY; the Antigravity
+// runner strips those names at its own spawn boundary instead.
+const RESERVED_PREFIXES = ["LD_", "DYLD_", "BASH_FUNC_", "XDG_", "CG_", "CLAUDE_", "CODEX_", "AGY_", "ANTIGRAVITY_", "ANTHROPIC_", "OPENAI_", "SLACK_", "AGENT_BROWSER_"];
+// The reason a refusal gives when the generic one ("the gateway sets it, or it can change what the
+// agent executes") would not tell the person why.
+const RESERVED_PREFIX_REASONS = Object.freeze({
+  AGY_: "the Antigravity CLI reads AGY_ and ANTIGRAVITY_ variables to choose its sign-in and configuration",
+  ANTIGRAVITY_: "the Antigravity CLI reads AGY_ and ANTIGRAVITY_ variables to choose its sign-in and configuration",
+});
 const RESERVED_EXACT = new Set([
   // Anything the daemon itself sets or passes through. One source of truth: child-env.js.
   ...PASSTHROUGH_ENV_NAMES,
@@ -90,7 +100,9 @@ export function assertValidEnvName(name) {
     throw new Error(`"${typed}" is not a valid name — use A–Z, 0–9 and underscores, starting with a letter (e.g. SUPABASE_ACCESS_TOKEN).`);
   }
   if (isReservedEnvName(key)) {
-    throw new Error(`"${key}" is reserved — the gateway sets it, or it can change what the agent executes. Pick a different name.`);
+    const prefix = Object.keys(RESERVED_PREFIX_REASONS).find((candidate) => key.startsWith(candidate));
+    const reason = prefix ? RESERVED_PREFIX_REASONS[prefix] : "the gateway sets it, or it can change what the agent executes";
+    throw new Error(`"${key}" is reserved — ${reason}. Pick a different name.`);
   }
   return key;
 }

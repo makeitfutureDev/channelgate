@@ -2,6 +2,8 @@
 import { notifyInboxThread } from "../inbox-thread-change.ts";
 import { pendingActivityReader } from "../pending-activity.ts";
 import { notifyThreadChanged } from "../../gateway/thread-changes.js";
+import { markAgentPresent, markAgentRemoved } from "../../gateway/conversation-presence.ts";
+import { qualifyConversationId } from "../ids.js";
 import { isStopActiveCommand } from "../stop-active-command.ts";
 import { createHash } from "node:crypto";
 import { forkSessionHolds } from "../fork-session-holds.ts";
@@ -12,11 +14,17 @@ import { createPubSubPuller } from "./pubsub.js";
 import { createPersistentSeenThreads } from "./seen-threads.ts";
 import { parseChatEvent, normalizeMessage, normalizeCardEvent, eventShape, messageCommandText, resolveThreadKey, GOOGLE_CHAT_CONTROL_COMMAND, GOOGLE_CHAT_QUEUED_COMMAND } from "./events.js";
 import { createGoogleChatConnector } from "./connector.js";
+import { hasVoiceClip, isVoiceClipCandidate, inboundVoiceClipFacts } from "../voice-auto-start.ts";
+import { noteThreadSpeaker } from "../../gateway/thread-speaker-store.ts";
 import { sessionKeyForMessage } from "../reply-sessions.js";
 import { makeInbound } from "../inbound.js";
 import { attachQueuedEventControls } from "../queued-events.js";
 import { GOOGLE_CHAT_QUEUE_LANE } from "./queue-controls.js";
-import { getDb, fromJson, metaGet, metaSet } from "../../db/index.js";
+import { fromJson, metaGet, metaSet } from "../../db/index.js";
+import {
+  cancelQueuedInboundEvents, closeQueuedReactionEvents, countWaitingInboundEvents, deleteQueuedInboundEvent,
+  inboundEventExistsInEither, inboundEventQueued, queuedInboundEvent, queuedInboundEvents,
+} from "../../gateway/inbound-event-store.ts";
 import { getUsers } from "../../config/store.js";
 import { logEvent } from "../../util/logger.js";
 import { isReactionEventType, parseReactionEvent, googleChatReactionAction, reactionIsFresh, resolveReactor, SUBSCRIPTION_LIFECYCLE_PREFIX } from "./reactions.js";
@@ -27,13 +35,13 @@ import { createGoogleJwks, verifyGoogleChatRequest, GOOGLE_OIDC_CERTS_URL, CHAT_
 import { createGoogleChatWebhook } from "./webhook.js";
 import { createGoogleChatSenderPin, googleChatSharedSenderNote } from "./sender-pin.ts";
 import { closeDialogResponse } from "./dialogs.ts";
-import { googleChatConnection, googleChatConnectionSummary } from "./connection.ts";
+import { googleChatConnection, googleChatConnectionSummary } from "../../config/chat-config/googlechat-connection.ts";
 
 export async function startGoogleChat({
   serviceAccountJson,
   // Optional over the HTTP endpoint connection (then only reaction and edit events use it).
   subscription = "",
-  // "pubsub" | "http" (connection.ts). Only says what the Chat app is configured to use; both
+  // "pubsub" | "http" (googlechat-connection.ts). Only says what the Chat app is configured to use; both
   // intakes stay open, because a verified event is real whichever path carried it.
   connection = "",
   botUserId = "",
@@ -133,8 +141,9 @@ export async function startGoogleChat({
   const isControl = event => {
     // Stop and Tick bypass the session queue like /stop, so they reach a turn while it runs.
     if (event.type === 'card' || (event.type === 'reaction' && event.action !== 'engage')) return true;
-    // A fork's opening request is a request in its new thread, whatever its text says.
-    if (event.fork) return false;
+    // A fork's opening request is a request in its new thread, whatever its text says; a submitted
+    // question form is its answers.
+    if (event.fork || event.questionAnswer) return false;
     const text = messageCommandText(event.message, { appCommand: event.appCommand });
     return isStopActiveCommand(text) || (GOOGLE_CHAT_CONTROL_COMMAND.test(text) && !GOOGLE_CHAT_QUEUED_COMMAND.test(text));
   };
@@ -143,7 +152,11 @@ export async function startGoogleChat({
     const normalized = normalizeMessage(event, { botUserId: botId, api });
     // An edit that newly mentions the app runs like a mention, labelled as an edit. A fork's
     // opening request is addressed to the app by construction (only the daemon writes one).
-    let message = event.edit ? { ...normalized, trigger: 'edit' } : event.fork || event.textTrigger ? { ...normalized, mentionsBot: true } : normalized;
+    // Likewise a submitted question form (the app's own card).
+    let message = event.edit ? { ...normalized, trigger: 'edit' } : event.fork || event.textTrigger || event.questionAnswer ? { ...normalized, mentionsBot: true } : normalized;
+    // A voice clip handed over unmentioned (Workspace Events): only a mention of THIS app counts.
+    // The loose annotation test reads any app's mention as ours, which would skip the voice rule.
+    if (event.voiceClip) message = { ...message, mentionsBot: mentionsApp(event.message, botId) };
     // A sender Google named only as users/NNN that the gateway cannot map to a person runs under a
     // synthetic id (`gchat:users/NNN`), never an e-mail it does not have.
     if (event.unrecognized) message = { ...message, userEmail: String(message.userId).includes('@') ? message.userEmail : '',
@@ -171,13 +184,18 @@ export async function startGoogleChat({
         if (card) await onCard?.(card);
       } else if (payload.event.type === 'reaction') await handleReaction(payload);
       else if (payload.event.fork) await onMessage(inboundFor(payload), { fork: payload.event.fork });
-      else await onMessage(inboundFor(payload));
+      else await onMessage(inboundFor(payload), harnessTurn(payload));
     },
-    interrupted: async payload => {
+    // A turn a restart interrupted is re-run once by the intake itself (durable-inbox.js). This
+    // notice is for what is not: a failed handler, a command, a fork's opening request, a button
+    // click, and a turn interrupted again during its one re-run.
+    interrupted: async (payload, { rerunAttempted = false } = {}) => {
       // A reaction control interrupted by a restart is not re-announced: the reactor can react again.
-      if (payload.event.type === 'reaction') return;
+      // Its turn, once re-run and interrupted again, is reported like a typed message's.
+      const reaction = payload.event.type === 'reaction';
+      if (reaction && !rerunAttempted) return;
       const card = payload.event.type === 'card';
-      const message = card ? normalizeCardEvent(payload.event) : inboundFor(payload);
+      const message = card ? normalizeCardEvent(payload.event) : reaction ? await resolvedReaction(payload, { quiet: true }) : inboundFor(payload);
       if (!message) return;
       // A button click concerns only its clicker; never announce it to the whole space.
       const viewer = card ? message.userResourceName : '';
@@ -185,9 +203,29 @@ export async function startGoogleChat({
         ...(card && /^users\/[A-Za-z0-9_-]+$/.test(viewer) ? { ephemeralTo: viewer } : {}),
         text: card
           ? "Your button action was interrupted by a gateway restart before its outcome could be confirmed. Reopen the controls to check the current state before trying again."
+          // Slack's wording for a turn interrupted again during its re-run (gateway/active-runs.js).
+          : rerunAttempted ? "⚠️ I was interrupted repeatedly while working on your last message and have stopped retrying — please resend it (or `continue`) when you're ready."
           : "This request was interrupted before its outcome could be confirmed. External actions may already have happened. Inspect the task before retrying; it was not run again automatically." });
     },
     log,
+  };
+  // ── "Ask before switching harness" (../harness-switch-choice.ts) ─────────────────────────────
+  // Every message turn carries its own durable payload as `replay`. A waiting card keeps it, and
+  // an accepted click re-accepts it here as a NEW durable event (`harness:<choice id>`) with the
+  // chosen harness beside it — so the re-run rebuilds the message (and its attachment downloads)
+  // from the original event, takes its place in the session queue, and follows the restart rule
+  // like any turn: `harnessRun` stays on the event's own row, so the intake's one re-run after a
+  // restart keeps the chosen harness. Only daemon code writes `harnessRun`: it sits
+  // beside the event, which parseChatEvent builds from named fields. A reaction-triggered turn
+  // carries no replay, so it is never asked about and fails over on its own.
+  // A submitted question form (`event.questionAnswer`, below) rides the same way.
+  const harnessTurn = ({ harnessRun = null, ...payload }) =>
+    ({ replay: { payload }, ...(harnessRun?.choice ? { harnessChoice: harnessRun.choice } : {}),
+      ...(payload.event?.questionAnswer?.id ? { questionAnswer: { id: payload.event.questionAnswer.id } } : {}) });
+  connector.rerunTurn = ({ choiceId, replay, choice }) => {
+    const payload = replay?.payload;
+    if (!choiceId || payload?.event?.type !== 'message' || payload.event.fork) throw new Error('The waiting Google Chat message can no longer be run again.');
+    return inbox.accept({ id: `harness:${choiceId}`, conversationId: queueKey(payload), payload: { ...payload, harnessRun: { id: choiceId, choice } } });
   };
   // Sessions a thread fork is copying (src/platforms/googlechat/thread-forks.js): their queued
   // messages wait in SQLite, holding no run slot, until the copy is taken. Control commands
@@ -197,11 +235,13 @@ export async function startGoogleChat({
     ...inboxOptions, namespace,
     queuedNamespace: payload => isControl(payload.event) ? controlNamespace : null,
     isReady: sessionHolds.isReady,
+    // A person's message or reaction whose turn was running; never a fork's opening request.
+    rerunInterrupted: payload => payload.event.type !== 'card' && !payload.event.fork,
   });
   connector.holdSession = sessionHolds.acquire;
   // A fork's opening request, authored by its requester in the fork's new thread, enters the same
-  // durable intake as a typed message: the same session queue, run slots and restart handling (an
-  // interrupted one is announced, never replayed). Only daemon code reaches this; a Chat event can
+  // durable intake as a typed message: the same session queue and run slots (an interrupted one is
+  // announced, never replayed). Only daemon code reaches this; a Chat event can
   // never carry `fork`, because parseChatEvent builds every event from named fields.
   connector.startForkTurn = ({ space, spaceName = '', threadKey, messageId, sender = {}, text, fork }) => {
     if (!isSpaceName(space) || !isThreadName(threadKey) || !threadKey.startsWith(`${space}/threads/`)
@@ -223,16 +263,14 @@ export async function startGoogleChat({
   const noticeInbox = deps.noticeInbox || (deps.createInbox || createDurableInbox)({
     namespace: `googlechat-queue-notices:${laneKey}`, concurrencyGroup: 'platform-events',
     handle: async ({ payload, eventId, position }) => {
-      const isQueued = () => getDb().prepare("SELECT 1 FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'queued'").get(namespace, eventId);
+      const isQueued = () => inboundEventQueued(namespace, eventId);
       const message = payload.event.type === 'reaction' ? await resolvedReaction(payload, { quiet: true }) : inboundFor(payload);
       if (message && isQueued()) await onMessage(message, { queuedNoticeOnly: true, position, isQueued, queuedEvent: { kind: GOOGLE_CHAT_QUEUE_LANE, eventId } });
     },
     // Queue notices have no engine effects; an interrupted, obsolete position can be omitted.
     log,
   });
-  const pendingRows = (conversationId, sessionKey) => getDb().prepare(`SELECT event_id, data FROM inbound_events
-    WHERE namespace = ? AND conversation_id = ? AND status = 'queued' ORDER BY rowid`)
-    .all(namespace, JSON.stringify([conversationId, sessionKey]));
+  const pendingRows = (conversationId, sessionKey) => queuedInboundEvents(namespace, JSON.stringify([conversationId, sessionKey]));
   const pendingMessage = row => {
     const payload = fromJson(row.data, {});
     return payload.event.type === "reaction" ? resolvedReaction(payload, { quiet: true }) : inboundFor(payload);
@@ -249,21 +287,14 @@ export async function startGoogleChat({
   // `/stop`, `/cancel`, `/clear` and 🛑 drop every queued request of the session, whoever sent it:
   // the caller already admitted the person to the conversation (Slack's stop rule).
   connector.cancelPendingForSession = async ({ conversationId, sessionKey }) => {
-    const db = getDb();
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const rows = pendingRows(conversationId, sessionKey);
-      const cancel = db.prepare("UPDATE inbound_events SET status = 'done', data = '{}' WHERE namespace = ? AND event_id = ? AND status = 'queued'");
-      let cancelled = 0;
-      for (const row of rows) cancelled += Number(cancel.run(namespace, row.event_id).changes);
-      db.exec('COMMIT');
-      for (const row of rows) {
-        const fork = fromJson(row.data, {}).event?.fork;
-        if (fork) connector.settleFork?.(fork.id);
-      }
-      if (cancelled) notifyThreadChanged({ channelId: conversationId, threadTs: sessionKey });
-      return { allowed: true, cancelled };
-    } catch (error) { db.exec('ROLLBACK'); throw error; }
+    // One immediate transaction reads the session's queued rows and closes them (inbound-event-store.ts).
+    const { rows, cancelled } = cancelQueuedInboundEvents(namespace, JSON.stringify([conversationId, sessionKey]));
+    for (const row of rows) {
+      const fork = fromJson(row.data, {}).event?.fork;
+      if (fork) connector.settleFork?.(fork.id);
+    }
+    if (cancelled) notifyThreadChanged({ channelId: conversationId, threadTs: sessionKey });
+    return { allowed: true, cancelled };
   };
 
   // The busy-thread Steer / Cancel card names one waiting row of THIS subscription's message lane.
@@ -292,7 +323,7 @@ export async function startGoogleChat({
       platform: 'googlechat', conversationId: base.rawConversationId, conversationName: base.conversationName, kind: base.kind,
       threadKey: threadKey ?? base.threadKey, messageId: reaction.id, replyToId: String(message?.name || reaction.messageName),
       userId, userName: userName || userId, userEmail: userId.includes('@') ? userId : '',
-      trigger: 'reaction', reactionAction: action,
+      trigger: 'reaction', reactionAction: action, sentAt: reaction.eventTime,
       // Reacting to the app's own answer continues that task; reacting to a person's message asks
       // the app to act on its text. The reacted text is content: it never runs as a command.
       text: fromApp ? 'Continue the task from this message.' : base.text,
@@ -356,8 +387,7 @@ export async function startGoogleChat({
     if (removedReactions.size > 2000) removedReactions.delete(removedReactions.keys().next().value);
     // A queued (not yet started) action for this reaction is withdrawn. Running work is not undone:
     // removing a Stop after it acted cannot restart anything.
-    const withdrawn = getDb().prepare(`UPDATE inbound_events SET status = 'done', data = '{}' WHERE namespace IN (?, ?) AND status = 'queued'
-      AND json_extract(data, '$.event.reaction.name') = ? RETURNING conversation_id`).all(namespace, controlNamespace, item.name);
+    const withdrawn = closeQueuedReactionEvents(namespace, controlNamespace, item.name);
     for (const row of withdrawn) notifyInboxThread(row.conversation_id);
   }
   async function fetchReacted(messageName) {
@@ -380,6 +410,9 @@ export async function startGoogleChat({
     if (spaceCache.size > 500) spaceCache.delete(spaceCache.keys().next().value);
     return space;
   }
+  // Work already queued or running in a session: what a newly accepted turn waits behind.
+  const waitingAhead = (conversationId) => Number(countWaitingInboundEvents(namespace, conversationId));
+
   async function onReactionEvent(envelope, attributes) {
     if (!reactionsEnabled) return;
     const activation = getActivationReactions();
@@ -422,8 +455,7 @@ export async function startGoogleChat({
       const payload = { event: { type: 'reaction', reaction: item, action, message, space, userId, userName: who.userName, ...(who.unrecognized ? { unrecognized: true } : {}) }, botId: selfId, threadKey };
       const control = action !== 'engage';
       const conversationId = queueKey(payload);
-      const position = control ? 0 : Number(getDb().prepare("SELECT count(*) AS n FROM inbound_events WHERE namespace = ? AND conversation_id = ? AND status IN ('queued', 'running')")
-        .get(namespace, conversationId).n);
+      const position = control ? 0 : waitingAhead(conversationId);
       const accepted = (control ? controlInbox : inbox).accept({ id: item.id, conversationId, payload });
       if (position && accepted?.accepted) {
         try { noticeInbox.accept({ id: item.id, conversationId, payload: { payload, eventId: item.id, position } }); }
@@ -435,18 +467,17 @@ export async function startGoogleChat({
   // ── Edit trigger (Workspace Events message updates, same subscriptions as reactions) ────────
   // "Newly mentioned" is judged against the durable inbox: a message already accepted under its
   // own name — its original mention, or an earlier edit — never runs again, whatever the edit.
-  const handledMessage = name => Boolean(getDb().prepare("SELECT 1 FROM inbound_events WHERE namespace IN (?, ?) AND event_id = ?")
-    .get(namespace, controlNamespace, name));
+  const handledMessage = name => Boolean(inboundEventExistsInEither(namespace, controlNamespace, name));
   function withdrawEdit(item) {
     // The mention was edited away before its queued run started: that run is withdrawn. The row is
     // deleted rather than tombstoned so adding the mention back later still counts as new. An
     // update older than the queued edit (out-of-order delivery) withdraws nothing.
     const at = Date.parse(item.lastUpdateTime);
     for (const ns of [namespace, controlNamespace]) {
-      const row = getDb().prepare("SELECT conversation_id,data FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'queued'").get(ns, item.messageName);
+      const row = queuedInboundEvent(ns, item.messageName);
       const queued = row ? fromJson(row.data, {}).event : null;
       if (!queued?.edit || !(Date.parse(queued.message?.lastUpdateTime) < at)) continue;
-      getDb().prepare("DELETE FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'queued'").run(ns, item.messageName);
+      deleteQueuedInboundEvent(ns, item.messageName);
       notifyInboxThread(row.conversation_id);
       log.info?.(`[googlechat] mention removed from ${item.messageName} before its edit trigger ran; withdrawn`);
     }
@@ -493,26 +524,38 @@ export async function startGoogleChat({
     }
   }
 
-  // ── Text triggers (Workspace Events new messages, same subscriptions) ──────────────────────
+  // ── Text triggers and voice clips (Workspace Events new messages, same subscriptions) ───────
   // "@atlas" / "#atlas" typed as plain text is an address to the app in a space. A message with a
   // REAL mention of the app is left to its interaction event (the same message name is the durable
   // inbox id, so whichever arrives second is dropped). DMs need no trigger: Chat delivers them.
+  // A voice clip replied into a thread is handed to the intake too, unmentioned: the shared rule
+  // decides there whether its author's voice auto-start starts it (../voice-auto-start.ts).
   let warnedNoTriggers = false;
   async function onMessageCreatedEvent(envelope, attributes) {
     if (!reactionsEnabled) return;
     for (const item of parseMessageCreatedEvent(envelope, attributes)) {
+      // Another app posting in a thread: this app no longer spoke last there (voice auto-start).
+      const thread = String(item.message?.thread?.name || '');
+      if (item.senderType === 'BOT' && selfId && item.senderName && item.senderName !== selfId && isThreadName(thread) && thread.startsWith(`${item.space}/threads/`)) {
+        try { noteThreadSpeaker({ conversationId: qualifyConversationId('googlechat', item.space), threadKey: thread, self: false, at: Date.parse(item.createTime) || Date.now() }); }
+        catch (error) { log.warn?.(`[googlechat] thread speaker not recorded: ${error?.message || error}`); }
+      }
       // Every other app's message and the app's own answers arrive here too: never act on a bot.
       if (item.senderType === 'BOT' || !item.senderName || (selfId && item.senderName === selfId)) continue;
       learnSelfNameFrom(item.message);
       if (selfId && mentionsApp(item.message, selfId)) continue;
       const triggers = textTriggers();
-      if (!triggers.length) {
-        if (!warnedNoTriggers) { warnedNoTriggers = true; log.warn?.("[googlechat] text triggers inactive until the app's name is known (mention the app once, or set Text triggers in Settings → Google Chat)"); }
-        continue;
+      if (!triggers.length && !warnedNoTriggers) {
+        warnedNoTriggers = true;
+        log.warn?.("[googlechat] text triggers inactive until the app's name is known (mention the app once, or set Text triggers in Settings → Google Chat)");
       }
       const text = String(item.message?.text || '');
-      if (!matchTextTrigger(text, triggers)) continue;
-      if (!createdIsFresh(item)) { log.info?.(`[googlechat] stale text trigger in ${item.messageName} ignored`); continue; }
+      const triggered = triggers.length > 0 && Boolean(matchTextTrigger(text, triggers));
+      // The cheap shape first: a reply inside a thread carrying an audio attachment.
+      const voiceClip = !triggered && item.message?.threadReply === true
+        && hasVoiceClip((item.message?.attachment || []).map(att => ({ name: String(att?.contentName || att?.name || ''), contentType: String(att?.contentType || '') })));
+      if (!triggered && !voiceClip) continue;
+      if (!createdIsFresh(item)) { log.info?.(`[googlechat] stale ${triggered ? 'text trigger' : 'voice clip'} in ${item.messageName} ignored`); continue; }
       if (handledMessage(item.messageName)) continue;
       const space = await spaceFor(item.space).catch(error => { if ([403, 404].includes(error?.status)) return null; throw error; });
       if (!space || space.name !== item.space) continue;
@@ -521,6 +564,16 @@ export async function startGoogleChat({
       if (threadName && (!isThreadName(threadName) || !threadName.startsWith(`${item.space}/threads/`))) continue;
       const who = await senderIdentity(item.space, item.senderName, item.senderDisplayName);
       if (!who) continue;
+      if (voiceClip) {
+        // Unmentioned, so no `textTrigger`: the intake's mention gate asks the voice rule.
+        const message = { ...item.message, sender: { ...item.message.sender, email: who.userId, displayName: who.userName } };
+        const event = { type: 'message', voiceClip: true, message, space, ...(who.unrecognized ? { unrecognized: true } : {}) };
+        const normalized = normalizeMessage(event, { botUserId: selfId, seen: seenThreads, api });
+        if (!isVoiceClipCandidate(inboundVoiceClipFacts(normalized))) continue;
+        log.info?.(`[googlechat] voice clip reply in ${item.messageName}; handed to the intake`);
+        acceptMessage({ event, id: item.messageName, threadKey: normalized.threadKey });
+        continue;
+      }
       const stripped = stripTextTriggers(text, triggers);
       // argumentText is what the model reads; text keeps its annotation offsets (person mentions).
       const message = { ...item.message, argumentText: stripped,
@@ -532,6 +585,21 @@ export async function startGoogleChat({
     }
   }
 
+  // The agent's presence in a space, recorded as Slack records its own
+  // (gateway/conversation-presence.ts). The endpoint's added/removed payloads and the legacy
+  // types are only ever about the app itself and name no member; an event that does name its
+  // member counts only when that member is this app (another member leaving says nothing).
+  async function recordPresence(event, present) {
+    const spaceName = String(event.space?.name || "");
+    if (!isSpaceName(spaceName)) return;
+    const member = event.membership?.member;
+    if (member?.name && !(member.type === "BOT" && selfId && member.name === selfId)) return;
+    const conversationId = qualifyConversationId("googlechat", spaceName);
+    try {
+      if (present) await markAgentPresent(conversationId, { detail: "added-to-space", platform: "googlechat" });
+      else await markAgentRemoved(conversationId, { detail: "removed-from-space", platform: "googlechat" });
+    } catch (error) { log.warn?.(`[googlechat] presence not recorded for ${spaceName}: ${error?.message || error}`); }
+  }
   async function onEvent(envelope, attributes, metadata = {}) {
     const ceType = String(attributes?.["ce-type"] || "");
     if (isReactionEventType(ceType)) return onReactionEvent(envelope, attributes);
@@ -558,10 +626,11 @@ export async function startGoogleChat({
         learnSelf(member.name, "added to a space");
         if (member.name === selfId && member.displayName) learnSelfName(member.displayName);
       }
+      await recordPresence(event, true);
       subscriptions?.reconcile();
       return;
     }
-    if (event.type === "membership.removed") { subscriptions?.reconcile(); return; }
+    if (event.type === "membership.removed") { await recordPresence(event, false); subscriptions?.reconcile(); return; }
     if (event.type === 'card' && event.isDialogEvent) return handleDialog(event, envelope, attributes, metadata);
     if (event.type === 'card') {
       const card = normalizeCardEvent(event);
@@ -622,8 +691,7 @@ export async function startGoogleChat({
     const payload = { event, botId: selfId, threadKey };
     const control = isControl(event);
     const conversationId = queueKey(payload);
-    const position = control ? 0 : Number(getDb().prepare("SELECT count(*) AS n FROM inbound_events WHERE namespace = ? AND conversation_id = ? AND status IN ('queued', 'running')")
-      .get(namespace, conversationId).n);
+    const position = control ? 0 : waitingAhead(conversationId);
     const accepted = (control ? controlInbox : inbox).accept({ id, conversationId, payload });
     if (position && accepted?.accepted) {
       try { noticeInbox.accept({ id, conversationId, payload: { payload, eventId: id, position } }); }
@@ -631,6 +699,31 @@ export async function startGoogleChat({
     }
     return accepted;
   }
+
+  // ── Question forms (../question-forms.ts) ────────────────────────────────────────────────────
+  // A submitted form's answers are the requester's next message in the form's session, queued in
+  // the same durable lane as their typed ones. Called inside the transaction that closes the form
+  // (gateway/questions.js acceptQuestionAnswers), so it is synchronous and takes the session key
+  // as given instead of resolving it. Only daemon code reaches this, and only daemon code writes
+  // `questionAnswer`: a Chat event can never carry it, because parseChatEvent builds every event
+  // from named fields. ingest.js runs it only for a form submitted by this author in this session.
+  connector.continueWithAnswers = ({ id, event, threadKey = '', sessionKey }) => {
+    const space = String(event?.space?.name || '');
+    if (!id || !sessionKey || event?.type !== 'message' || !isSpaceName(space)
+      || (threadKey ? !isThreadName(threadKey) || !threadKey.startsWith(`${space}/threads/`) || threadKey !== sessionKey : sessionKey !== `gchat:${space}`)) {
+      throw new Error('The answers could not be queued for this Google Chat conversation.');
+    }
+    const eventId = `question:${id}`;
+    const payload = { event: { ...event, questionAnswer: { id } }, botId: selfId, threadKey };
+    const conversationId = JSON.stringify([`gchat:${space}`, sessionKey]);
+    const position = waitingAhead(conversationId);
+    const accepted = inbox.accept({ id: eventId, conversationId, payload });
+    if (position && accepted?.accepted) {
+      try { noticeInbox.accept({ id: eventId, conversationId, payload: { payload, eventId, position } }); }
+      catch (error) { log.warn?.(`[googlechat] queue notice could not be accepted: ${error?.message || error}`); }
+    }
+    return accepted;
+  };
 
   const endpoint = String(endpointUrl || "").replace(/\/$/, "");
   const oidcKeys = deps.oidcKeys || createGoogleJwks({ url: GOOGLE_OIDC_CERTS_URL, fetchImpl: deps.fetchImpl });

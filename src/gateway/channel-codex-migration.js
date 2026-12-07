@@ -132,6 +132,11 @@ function repoint(db, slug, meta, id) {
   if (Array.isArray(next.approvedEngines) && !next.approvedEngines.length && Array.isArray(meta.approvedEngines) && meta.approvedEngines.length) {
     next.approvedEngines = ["harness:codex"];
   }
+  // Written directly, not through the store's write gate (config/store.js patchChannelMeta), and
+  // deliberately: this runs inside the caller's own transaction with the session, override and
+  // schedule rows it repoints, and it must store exactly this record — the gate would also apply
+  // the policy checks (an entitlement refusal fails the move), rewrite the license pool, strip
+  // retired fields and save a linked conversation's projected values as its own.
   db.prepare("UPDATE channel_meta SET data = ? WHERE slug = ?").run(JSON.stringify(next), slug);
   if (id) {
     db.prepare("UPDATE sessions SET engine = ? WHERE slug = ? AND engine = ?").run(id, slug, LEGACY);

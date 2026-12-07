@@ -5,6 +5,7 @@
 // to prove the outbound credentials work before reporting itself connected.
 import { pendingActivityReader } from "../pending-activity.ts";
 import { notifyThreadChanged } from "../../gateway/thread-changes.js";
+import { markAgentPresent, markAgentPresentInGroup, markAgentRemoved } from "../../gateway/conversation-presence.ts";
 import { isStopActiveCommand } from "../stop-active-command.ts";
 import { createTeamsFileResolver } from "./files.js";
 import { createTeamsHistory } from "./history.js";
@@ -22,21 +23,25 @@ import { createTeamsApi, DEFAULT_SERVICE_URL, validateServiceUrl, isConversation
 import { createTeamsConnector } from "./connector.js";
 import { createTeamsActivityDispatcher, createTeamsWebhook } from "./webhook.js";
 import { activityFingerprint, createJwksCache } from "./verify.js";
-import { teamsActivationFingerprint } from "./reactions.js";
+import { teamsActivationFingerprint } from "../../config/chat-config/teams-reactions.ts";
 import { sessionKeyForMessage } from "../reply-sessions.js";
 import { attachQueuedEventControls } from "../queued-events.js";
-import { getDb, fromJson, toJson } from "../../db/index.js";
+import { fromJson, toJson } from "../../db/index.js";
+import {
+  cancelQueuedInboundEventsInEither, closeHeldInboundEvent, countWaitingInboundEventsInEither, deleteInboundEventsBefore,
+  heldInboundEvent, holdInboundEvent, inboundEventQueued, queuedInboundEventsInEither, runningInboundEventData,
+  writeRunningInboundEventData,
+} from "../../gateway/inbound-event-store.ts";
 import { recordPlatformThreadOutcome } from "../../gateway/platform-threads.js";
 import { interruptedCard } from "./recovery-controls.js";
 import { logEvent } from "../../util/logger.js";
 import { postNotice } from "../notify.js";
-import { classifyLifecycle, recordInstaller, recordLifecycle, refreshConversationMetadata, retiresSubscriptions, retiresTeam } from "./membership.ts";
+import { classifyLifecycle, recordInstaller, recordLifecycle, refreshConversationMetadata, restoresConversation, restoresTeam, retiresSubscriptions, retiresTeam, teamReferences } from "./membership.ts";
 import { sendWelcome, wantsWelcome } from "./onboarding.ts";
-import { SESSION_CONTROL_COMMAND } from "../session-controls.ts";
-import { PERSONAL_COMMAND } from "../../gateway/personal-commands.ts";
+import { CONTROL_COMMAND } from "../../gateway/command-names.ts";
 import { createMeetingTranscripts, createTeamsGraphNotificationRouter } from "./meeting-transcripts.ts";
 import { createGraphClient } from "./graph-request.ts";
-import { readMeetingTranscriptSettings } from "./meeting-transcript-settings.ts";
+import { readMeetingTranscriptSettings } from "../../config/chat-config/teams-meeting-transcripts.ts";
 import { teamsServiceUrl } from "./service-routing.js";
 import { makeInbound } from "../inbound.js";
 import { parseConversationId } from "../ids.js";
@@ -111,14 +116,10 @@ export async function startTeams({
   const botNamespace = `msteams-bot:${appId}`;
   const graphNamespace = `msteams-graph-dispatch:${appId}`;
   function queuePosition(conversationId) {
-    return getDb().prepare(`SELECT count(*) AS n FROM inbound_events
-      WHERE namespace IN (?, ?) AND conversation_id = ? AND status IN ('queued', 'running')`)
-      .get(botNamespace, graphNamespace, conversationId).n;
+    return countWaitingInboundEventsInEither(botNamespace, graphNamespace, conversationId);
   }
   function pendingRows(conversationId, sessionKey) {
-    return getDb().prepare(`SELECT namespace, event_id, data FROM inbound_events
-      WHERE namespace IN (?, ?) AND conversation_id = ? AND status = 'queued' ORDER BY rowid`)
-      .all(botNamespace, graphNamespace, JSON.stringify([conversationId, sessionKey]));
+    return queuedInboundEventsInEither(botNamespace, graphNamespace, JSON.stringify([conversationId, sessionKey]));
   }
   const pendingAuthor = row => {
     const payload = fromJson(row.data, {});
@@ -138,21 +139,14 @@ export async function startTeams({
   // `/stop`, `/cancel`, `/clear` and 🛑 drop every queued request of the session, whoever sent it:
   // the caller already admitted the person to the conversation (Slack's stop rule).
   connector.cancelPendingForSession = async ({ conversationId, sessionKey }) => {
-    const db = getDb();
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      const rows = pendingRows(conversationId, sessionKey);
-      const cancel = db.prepare("UPDATE inbound_events SET status = 'done', data = '{}' WHERE namespace = ? AND event_id = ? AND status = 'queued'");
-      let cancelled = 0;
-      for (const row of rows) cancelled += Number(cancel.run(row.namespace, row.event_id).changes);
-      db.exec("COMMIT");
-      for (const row of rows) {
-        const fork = fromJson(row.data, {}).fork;
-        if (fork) connector.settleFork?.(fork.id);
-      }
-      if (cancelled) notifyThreadChanged({ channelId: conversationId, threadTs: sessionKey });
-      return { allowed: true, cancelled };
-    } catch (error) { db.exec("ROLLBACK"); throw error; }
+    // One immediate transaction reads the session's queued rows and closes them (inbound-event-store.ts).
+    const { rows, cancelled } = cancelQueuedInboundEventsInEither(botNamespace, graphNamespace, JSON.stringify([conversationId, sessionKey]));
+    for (const row of rows) {
+      const fork = fromJson(row.data, {}).fork;
+      if (fork) connector.settleFork?.(fork.id);
+    }
+    if (cancelled) notifyThreadChanged({ channelId: conversationId, threadTs: sessionKey });
+    return { allowed: true, cancelled };
   };
   // A queued message's own controls (the Steer / Cancel card) name it by its lane and durable id.
   // The lane is a closed word mapped to THIS bot's namespaces, so card data can never point at
@@ -162,23 +156,49 @@ export async function startTeams({
   // ── Interrupted work ────────────────────────────────────────────────────────────────────────
   // A running turn remembers its visible "working" message on its own durable row, so after a
   // restart the interruption notice replaces that message instead of leaving it spinning beside a
-  // second one. The notice offers "Run again": an explicit choice of the person who asked, never an
-  // automatic replay (the outcome of the interrupted run is unknown). The choice is a held row in
+  // second one. The notice offers "Run again": an explicit choice of the person who asked. It is
+  // what remains once the intake's one automatic re-run of an interrupted turn is spent or does
+  // not apply (the outcome of the interrupted run is unknown). The choice is a held row in
   // its own namespace holding the original request; the card names only that row.
   const retryNamespace = `msteams-retry:${appId}`;
+  // Slack's wording for a turn interrupted again during its re-run (gateway/active-runs.js).
+  const RERUN_GAVE_UP_TEXT = "⚠️ I was interrupted repeatedly while working on your last message and have stopped retrying — please resend it (or `continue`) when you're ready.";
   const RETRY_TTL_MS = 24 * 60 * 60 * 1000;
-  getDb().prepare("DELETE FROM inbound_events WHERE namespace = ? AND created_ms < ?").run(retryNamespace, Date.now() - 7 * RETRY_TTL_MS);
+  deleteInboundEventsBefore(retryNamespace, Date.now() - 7 * RETRY_TTL_MS);
   const recordWorking = (namespace, eventId, placeholder) => {
     if (!placeholder?.messageId || !eventId) return;
-    const db = getDb();
-    const row = db.prepare("SELECT data FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'running'").get(namespace, eventId);
+    const row = runningInboundEventData(namespace, eventId);
     if (!row) return;
     const data = fromJson(row.data, {});
     data.working = { conversationId: String(placeholder.conversationId || ""), messageId: String(placeholder.messageId) };
-    db.prepare("UPDATE inbound_events SET data = ? WHERE namespace = ? AND event_id = ? AND status = 'running'").run(toJson(data), namespace, eventId);
+    writeRunningInboundEventData(namespace, eventId, toJson(data));
   };
-  const withWorking = (namespace, eventId) => (message, context = {}) =>
-    onMessage(message, { ...context, onWorking: placeholder => recordWorking(namespace, eventId, placeholder) });
+  // `turn` (harnessTurn below) adds what the harness-switch card needs to a turn a person sent.
+  // `interrupted`: the working message a restart left behind on this row, which the re-run's
+  // notice replaces (conversation-turn.ts).
+  const withWorking = (namespace, eventId, turn = null, interrupted = null) => (message, context = {}) =>
+    onMessage(message, { ...context, ...turn, onWorking: placeholder => recordWorking(namespace, eventId, placeholder),
+      ...(interrupted?.messageId ? { interruptedWorking: interrupted } : {}) });
+  // ── "Ask before switching harness" (../harness-switch-choice.ts) ─────────────────────────────
+  // Every turn a person sent carries its own durable payload as `replay`. A waiting card keeps it,
+  // and an accepted click re-accepts it here as a NEW durable event (`harness:<choice id>`) with
+  // the chosen harness beside it — so the re-run rebuilds its attachment downloads from the
+  // original activity, takes its place in the session queue, and follows the restart rule like any
+  // turn: the event keeps `harnessRun` on its own row, so the intake's one re-run after a restart
+  // (durable-inbox.js) carries the chosen harness, and so does Run again once that is spent. Only
+  // daemon code writes `harnessRun`.
+  // A submitted question form (`questionRun`, below) rides the same way: its marker stays on the
+  // payload, so a re-run after a restart is still that form's answers.
+  const harnessTurn = (lane, { working: _working, retryId: _retryId, harnessRun = null, ...payload }) =>
+    ({ replay: { lane, payload }, ...(harnessRun?.choice ? { harnessChoice: harnessRun.choice } : {}),
+      ...(payload.questionRun?.id ? { questionAnswer: { id: payload.questionRun.id } } : {}) });
+  connector.rerunTurn = ({ choiceId, replay, choice }) => {
+    const payload = replay?.payload;
+    const target = replay?.lane === "graph" ? dispatchInbox : replay?.lane === "bot" ? botInbox : null;
+    const inbound = replay?.lane === "graph" || payload?.inbound ? payload?.inbound : normalizeActivity(payload?.activity, { botId, activationReactions: getActivationReactions() });
+    if (!target || !inbound || !choiceId) throw new Error("The waiting Teams message can no longer be run again.");
+    return target.accept({ id: `harness:${choiceId}`, conversationId: queueKey(inbound), payload: { ...payload, harnessRun: { id: choiceId, choice } } });
+  };
   async function noticeInterrupted({ lane, payload, inbound, text }) {
     const { working = null, ...original } = payload || {};
     const sessionKey = sessionKeyForMessage(inbound);
@@ -186,9 +206,8 @@ export async function startTeams({
     let retryId = "";
     if (typeof connector.postCard === "function" && inbound.userId) {
       retryId = randomUUID();
-      getDb().prepare("INSERT INTO inbound_events(namespace, event_id, conversation_id, status, created_ms, owner, data) VALUES (?, ?, ?, 'held', ?, '', ?)")
-        .run(retryNamespace, retryId, JSON.stringify([inbound.conversationId, sessionKey]), Date.now(),
-          toJson({ lane, payload: original, authorId: inbound.userId, conversationId: inbound.conversationId }));
+      holdInboundEvent(retryNamespace, retryId, JSON.stringify([inbound.conversationId, sessionKey]), Date.now(),
+        toJson({ lane, payload: original, authorId: inbound.userId, conversationId: inbound.conversationId }));
     }
     const card = retryId ? interruptedCard(text, retryId) : null;
     if (card && working?.messageId) {
@@ -210,15 +229,14 @@ export async function startTeams({
   // The person who asked chooses to run the interrupted request again. Their current access is
   // checked again when it runs, like any message.
   connector.retryInterrupted = ({ id, actorId, conversationId }) => {
-    const db = getDb();
     const row = typeof id === "string" && /^[0-9a-f-]{36}$/.test(id)
-      ? db.prepare("SELECT created_ms, data FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'held'").get(retryNamespace, id) : null;
+      ? heldInboundEvent(retryNamespace, id) : null;
     if (!row) return { ok: false, reason: "gone" };
     const held = fromJson(row.data, {});
     if (held.conversationId !== conversationId) return { ok: false, reason: "conversation" };
     if (!actorId || held.authorId !== actorId) return { ok: false, reason: "owner" };
-    const claimed = db.prepare("UPDATE inbound_events SET status = 'done', data = '{}' WHERE namespace = ? AND event_id = ? AND status = 'held'").run(retryNamespace, id);
-    if (claimed.changes !== 1) return { ok: false, reason: "gone" };
+    const claimed = closeHeldInboundEvent(retryNamespace, id);
+    if (claimed !== 1) return { ok: false, reason: "gone" };
     if (Date.now() - row.created_ms > RETRY_TTL_MS) return { ok: false, reason: "expired" };
     const target = held.lane === "graph" ? dispatchInbox : botInbox;
     const inbound = held.lane === "graph" || held.payload?.inbound ? held.payload?.inbound : normalizeActivity(held.payload?.activity, { botId, activationReactions: getActivationReactions() });
@@ -243,7 +261,8 @@ export async function startTeams({
       current.conversationId === row.conversationId && current.startedAt === row.startedAt);
     const graphDispatchOptions = {
       conversationKey: ({ inbound }) => queueKey(inbound),
-      handle: async ({ inbound, serviceUrl: sourceUrl, subscription, retryId = "" }) => {
+      handle: async payload => {
+        const { inbound, serviceUrl: sourceUrl, subscription, retryId = "", harnessRun = null, working = null } = payload;
         connector.queuedEventStarted?.({ kind: "graph", eventId: inbound?.raw?.eventId || "" });
         if (!await activeSubscription(subscription)) return;
         if (inbound.reactionAction === 'engage') {
@@ -256,18 +275,19 @@ export async function startTeams({
             || current?.activationReactionsStartedAt !== subscription.activationReactionsStartedAt) return;
         }
         if (resolveFile) inbound.attachments = (inbound.attachments || []).map(file => ({ ...file, download: file.reference ? resolveFile(file.reference) : null }));
-        await withWorking(graphNamespace, retryId ? `retry:${retryId}` : inbound?.raw?.eventId || "")(inbound, { serviceUrl: sourceUrl });
+        await withWorking(graphNamespace, retryId ? `retry:${retryId}` : harnessRun ? `harness:${harnessRun.id}` : inbound?.raw?.eventId || "", harnessTurn("graph", payload), working)(inbound, { serviceUrl: sourceUrl });
       },
-      interrupted: async payload => {
+      interrupted: async (payload, { rerunAttempted = false } = {}) => {
         const { inbound, serviceUrl: sourceUrl } = payload;
         if (sourceUrl) connector.rememberServiceUrl?.(inbound.rawConversationId || inbound.conversationId, sourceUrl);
         await noticeInterrupted({ lane: "graph", payload, inbound: { ...inbound, rawConversationId: inbound.rawConversationId || inbound.conversationId },
-          text: "A Teams edit or reaction request was interrupted before its outcome could be confirmed. Check the conversation before retrying; it was not run again automatically." });
+          text: rerunAttempted ? RERUN_GAVE_UP_TEXT
+            : "A Teams edit or reaction request was interrupted before its outcome could be confirmed. Check the conversation before retrying; it was not run again automatically." });
       },
       log,
     };
     dispatchInbox = deps.graphDispatchInbox || (deps.createInbox || createDurableInbox)({
-      ...graphDispatchOptions, namespace: graphNamespace, isReady: sourceHolds.isReady,
+      ...graphDispatchOptions, namespace: graphNamespace, isReady: sourceHolds.isReady, rerunInterrupted: () => true,
       queuedNamespace: ({ inbound }) => ["stop", "ack", "reopen"].includes(inbound?.reactionAction) ? `msteams-graph-controls:${appId}` : null,
     });
     graphControlInbox = deps.graphControlInbox || (deps.createInbox || createDurableInbox)({
@@ -356,11 +376,49 @@ export async function startTeams({
       } catch (error) { log.warn?.(`[msteams] conversation metadata refresh failed: ${error?.message || error}`); }
       await recordInstaller(event);
       await (deps.recordLifecycle || recordLifecycle)(event, slug);
+      // The agent's presence, recorded as Slack records its own (gateway/conversation-presence.ts):
+      // a conversation the bot can no longer post in is marked archived, and restored when the
+      // bot is back. Known conversations only; nothing is registered here.
+      // A team-wide removal archives every channel of the team under the team's references, so
+      // that the ONE event Teams sends when the bot is back (added, installed, the team
+      // unarchived or restored) restores them all: by then the Graph subscriptions that named
+      // each channel's team are gone. A restored channel restores only itself.
+      const mark = { detail: event.kind, platform: "msteams" };
+      if (retiresSubscriptions(event)) {
+        const left = await conversationsLeft(activity, event);
+        for (const conversationId of left.conversations) await markAgentRemoved(conversationId, { ...mark, groups: left.groups, at: activity.timestamp });
+      } else if (restoresConversation(event)) {
+        await markAgentPresent(event.conversationId, mark);
+        if (restoresTeam(event)) await markAgentPresentInGroup(teamReferences(activity.channelData?.team), mark);
+      }
       if (trustedService && wantsWelcome(event)) {
         const outcome = await (deps.sendWelcome || sendWelcome)(event, { appId, post: message => postNotice(connector, message) });
         if (outcome === "failed") log.warn?.("[msteams] welcome message could not be delivered; the next install event retries");
       }
     } catch (error) { log.warn?.(`[msteams] membership event handling failed: ${error?.message || error}`); }
+  }
+  // The conversations a removal event takes the bot out of. A deleted channel is only itself;
+  // losing the bot is the conversation the event arrived in and, for a team, every channel of
+  // that team the gateway can name: Teams reports a team-wide removal once, in the team's own
+  // conversation, and the only place a channel's team is recorded is its Graph subscription.
+  // `groups` are the team's references for a team-wide removal (none for a deleted channel, a
+  // group chat or a personal chat): the event's own and those of the saved rows that matched, so
+  // either form of the team's identity finds the archive again.
+  async function conversationsLeft(activity, event) {
+    const affected = new Set([event.conversationId]);
+    const removedTeam = activity.channelData?.team || {};
+    const groups = new Set(retiresTeam(event) ? teamReferences(removedTeam) : []);
+    if (eventStore && retiresTeam(event) && (removedTeam.id || removedTeam.aadGroupId)) {
+      for (const row of await eventStore.list()) {
+        const savedTeam = row.context?.channelData?.team;
+        if (savedTeam && (removedTeam.id && savedTeam.id === removedTeam.id
+          || removedTeam.aadGroupId && savedTeam.aadGroupId === removedTeam.aadGroupId)) {
+          affected.add(row.conversationId);
+          for (const reference of teamReferences(savedTeam)) groups.add(reference);
+        }
+      }
+    }
+    return { conversations: affected, groups: [...groups] };
   }
   async function onActivity(activity) {
     const trustedService = validateServiceUrl(activity.serviceUrl);
@@ -372,18 +430,9 @@ export async function startTeams({
     const activityTenant = activity.channelData?.tenant?.id || activity.conversation?.tenantId;
     if (!nativeId || !isConversationId(nativeId) || !trustedService || activityTenant !== tenantId) return;
     if (retiresSubscriptions(lifecycle)) {
-      const removedTeam = activity.channelData?.team || {};
       // A deleted channel retires only its own subscription; losing the bot retires the
       // conversation it arrived in and, for a team, every channel of that team.
-      const affected = new Set([lifecycle.kind === "channel-deleted" ? lifecycle.conversationId : `teams:${nativeId}`]);
-      if (retiresTeam(lifecycle) && (removedTeam.id || removedTeam.aadGroupId)) {
-        for (const row of await eventStore.list()) {
-          const savedTeam = row.context?.channelData?.team;
-          if (savedTeam && (removedTeam.id && savedTeam.id === removedTeam.id
-            || removedTeam.aadGroupId && savedTeam.aadGroupId === removedTeam.aadGroupId)) affected.add(row.conversationId);
-        }
-      }
-      for (const conversationId of affected) await graph.remove(conversationId);
+      for (const conversationId of (await conversationsLeft(activity, lifecycle)).conversations) await graph.remove(conversationId);
       return;
     }
     const kind = activity.conversation?.conversationType;
@@ -425,26 +474,34 @@ export async function startTeams({
         const eventId = payload.retryId ? `retry:${payload.retryId}` : `fork:${payload.fork.id}`;
         return withWorking(namespace, eventId)(payload.inbound, { fork: payload.fork });
       }
-      const eventId = payload.retryId ? `retry:${payload.retryId}` : payload.inbound ? payload.eventId : activityFingerprint(payload.activity);
+      const eventId = payload.retryId ? `retry:${payload.retryId}` : payload.harnessRun ? `harness:${payload.harnessRun.id}`
+        : payload.inbound ? payload.eventId : activityFingerprint(payload.activity);
       connector.queuedEventStarted?.({ kind: "bot", eventId });
+      const turn = harnessTurn("bot", payload);
       // A message action's request (message-actions.ts) is accepted already normalized: its
       // verified invoke is not a message activity, and it never carries attachments.
-      if (payload.inbound) return withWorking(namespace, eventId)(payload.inbound, { serviceUrl: payload.serviceUrl });
-      return createTeamsActivityDispatcher({ botId, onMessage: withWorking(namespace, eventId), resolveFile, onActivity, graphEventsEnabled, getActivationReactions })(payload);
+      if (payload.inbound) return withWorking(namespace, eventId, turn, payload.working)(payload.inbound, { serviceUrl: payload.serviceUrl });
+      return createTeamsActivityDispatcher({ botId, onMessage: withWorking(namespace, eventId, turn, payload.working), resolveFile, onActivity, graphEventsEnabled, getActivationReactions })(payload);
     },
-    interrupted: async payload => {
+    interrupted: async (payload, { rerunAttempted = false } = {}) => {
       const message = payload.inbound || normalizeActivity(payload.activity, { botId, activationReactions: getActivationReactions() });
       if (!message) return;
-      // Both a failed handler and a restart may leave unknown external effects. Notify in the
-      // original verified conversation instead of repeating the request automatically.
+      // A turn a restart interrupted is re-run once by the intake itself (durable-inbox.js) and
+      // never reaches this notice the first time. What does: a handler that failed while the
+      // daemon stayed up, a command or a fork's opening request cut short, and a turn interrupted
+      // again during its one re-run. Each may leave unknown external effects, so the original
+      // verified conversation is told and the person decides ("Run again").
       if (payload.serviceUrl) connector.rememberServiceUrl?.(message.rawConversationId, payload.serviceUrl);
       await noticeInterrupted({ lane: "bot", payload, inbound: message,
-        text: "This Teams request was interrupted before its outcome could be confirmed. External actions may already have happened. Inspect the task before retrying; it was not run again automatically." });
+        text: rerunAttempted ? RERUN_GAVE_UP_TEXT
+          : "This Teams request was interrupted before its outcome could be confirmed. External actions may already have happened. Inspect the task before retrying; it was not run again automatically." });
     },
     log,
   });
   const botInbox = deps.botInbox || (deps.createInbox || createDurableInbox)({
     ...botInboxOptions(botNamespace), namespace: botNamespace, isReady: sourceHolds.isReady,
+    // A fork's opening request copies another session; it is reported, not repeated.
+    rerunInterrupted: payload => !payload.fork,
   });
   connector.startForkTurn = turn => {
     const inbound = teamsForkInbound(turn);
@@ -457,8 +514,7 @@ export async function startTeams({
   noticeInbox = deps.botNoticeInbox || (deps.createInbox || createDurableInbox)({
     namespace: `msteams-bot-queue-notices:${appId}`, concurrencyGroup: "platform-events",
     handle: async payload => {
-      const isQueued = () => getDb().prepare("SELECT 1 FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'queued'")
-        .get(payload.namespace || botNamespace, payload.eventId || activityFingerprint(payload.activity));
+      const isQueued = () => inboundEventQueued(payload.namespace || botNamespace, payload.eventId || activityFingerprint(payload.activity));
       if (!isQueued()) return;
       const queuedEvent = { kind: queueKind(payload.namespace || botNamespace), eventId: payload.eventId || activityFingerprint(payload.activity) };
       if (payload.inbound) {
@@ -478,8 +534,7 @@ export async function startTeams({
     acceptActivity: ({ activity, serviceUrl: sourceUrl }) => {
       const inbound = normalizeActivity(activity, { botId, activationReactions: getActivationReactions() });
       const isControl = inbound && (inbound.trigger === "reaction" ? ["stop", "ack", "reopen"].includes(inbound.reactionAction)
-        : isStopActiveCommand(inbound.text) || /^\/(help|status|clear|stop|cancel|model|license|effort|harnesses|settings|files|secrets|sendfile|jobs)(?:\s|$)/i.test(inbound.text)
-          || SESSION_CONTROL_COMMAND.test(inbound.text) || PERSONAL_COMMAND.test(inbound.text));
+        : isStopActiveCommand(inbound.text) || CONTROL_COMMAND.test(inbound.text));
       const selectedInbox = isControl ? controlInbox : botInbox;
       const conversationId = inbound ? queueKey(inbound)
         : splitConversationId(activity.conversation.id).conversationId;
@@ -502,6 +557,24 @@ export async function startTeams({
     const conversationId = queueKey(inbound);
     const position = queuePosition(conversationId);
     const accepted = botInbox.accept({ id: eventId, conversationId, payload: { inbound, eventId, serviceUrl: sourceUrl } });
+    if (position && accepted?.accepted) {
+      try { noticeInbox.accept({ id: eventId, conversationId, payload: { inbound, namespace: botNamespace, eventId, serviceUrl: sourceUrl, position } }); }
+      catch (error) { log.warn?.(`[msteams] queue notice could not be accepted: ${error?.message || error}`); }
+    }
+    return accepted;
+  };
+  // ── Question forms (../question-forms.ts) ────────────────────────────────────────────────────
+  // A submitted form's answers are the requester's next message in the form's session, queued in
+  // the same durable lane as their typed ones. Called inside the transaction that closes the form
+  // (gateway/questions.js acceptQuestionAnswers), so it is synchronous and takes the session key
+  // as given instead of resolving it. Only daemon code writes `questionRun`; ingest.js runs it
+  // only for a form that was submitted by this author in this session.
+  connector.continueWithAnswers = ({ id, inbound, sessionKey, serviceUrl: sourceUrl = "" }) => {
+    if (!id || !sessionKey || !inbound?.conversationId || inbound.platform !== "msteams") throw new Error("Incomplete question form answers");
+    const eventId = `question:${id}`;
+    const conversationId = JSON.stringify([inbound.conversationId, sessionKey]);
+    const position = queuePosition(conversationId);
+    const accepted = botInbox.accept({ id: eventId, conversationId, payload: { inbound, eventId, serviceUrl: sourceUrl, questionRun: { id } } });
     if (position && accepted?.accepted) {
       try { noticeInbox.accept({ id: eventId, conversationId, payload: { inbound, namespace: botNamespace, eventId, serviceUrl: sourceUrl, position } }); }
       catch (error) { log.warn?.(`[msteams] queue notice could not be accepted: ${error?.message || error}`); }
@@ -562,11 +635,9 @@ export async function startTeams({
       makeInbound,
       runTurn: (inbound, options) => onMessage(inbound, options),
       markTurn: (eventId, turn) => {
-        const db = getDb();
-        const row = db.prepare("SELECT data FROM inbound_events WHERE namespace = ? AND event_id = ? AND status = 'running'").get(meetingNamespace, eventId);
+        const row = runningInboundEventData(meetingNamespace, eventId);
         if (!row) return;
-        db.prepare("UPDATE inbound_events SET data = ? WHERE namespace = ? AND event_id = ? AND status = 'running'")
-          .run(toJson({ ...fromJson(row.data, {}), turn }), meetingNamespace, eventId);
+        writeRunningInboundEventData(meetingNamespace, eventId, toJson({ ...fromJson(row.data, {}), turn }));
       },
       observe: deps.observeGraph || logEvent,
       log: (message, detail) => log.warn?.(`[msteams] ${message} ${JSON.stringify(detail || {})}`),

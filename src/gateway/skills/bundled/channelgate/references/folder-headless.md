@@ -8,7 +8,8 @@ configuration automatically.
 
 The container is the boundary; `.claude/settings.json` is policy. Keep automatic Claude memory and
 dreaming off, admit only the intended MCPs/tools, prevent ordinary bypass/auto modes, leave
-additional directories empty, and never add a `sandbox` block.
+additional directories empty (the gateway's own file lists only the additional folders a
+conversation's container actually mounts), and never add a `sandbox` block.
 
 ```json
 {

@@ -1,9 +1,17 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdir, readFile, symlink } from "node:fs/promises";
 import path from "node:path";
 import express from "express";
 import { ensureTestEnv, tempDir } from "./helpers.js";
+
+// The Conversations list is a page of the dashboard release once the checkout's release provides it
+// (public/ui/release.json, ui/admin-pages/channels.ts): the legacy list's source is then gone from
+// public/app.js and public/index.html, and the same rule is read from the release page.
+const CONVERSATIONS_ON_RELEASE = JSON.parse(readFileSync(new URL("../public/ui/release.json", import.meta.url), "utf8"))
+  .admin.pages.some((page) => page.view === "channels");
+const conversationsPage = (file) => readFileSync(new URL(`../ui/admin-pages/${file}`, import.meta.url), "utf8");
 
 ensureTestEnv();
 const fsRoot = tempDir("cg-workspace-warning-");
@@ -98,10 +106,23 @@ test("admin UI identifies linked conversations and explains inherited folder set
     readFile(new URL("../public/styles.css", import.meta.url), "utf8"),
   ]);
   assert.match(html, /id="fs-conflict" class="fs-conflict" role="alert" hidden/);
-  assert.match(client, /workDirConflictSummary/);
-  assert.match(client, /className = "list-item conv-item" \+ \(conflictText \? " workdir-conflict"/);
+  if (CONVERSATIONS_ON_RELEASE) {
+    assert.match(conversationsPage("channels/model.ts"), /export function workDirConflictSummary/);
+    assert.match(conversationsPage("channels.ts"), /class: \["list-item conv-item", conflictText && "workdir-conflict"/);
+  } else {
+    assert.match(client, /workDirConflictSummary/);
+    assert.match(client, /className = "list-item conv-item" \+ \(conflictText \? " workdir-conflict"/);
+  }
   assert.match(client, /Already assigned to .*Selecting it links this conversation to the existing folder setup/);
-  assert.match(client, /if \(!\(await refreshConversationRows\(\)\)\) renderConvList\(\)/);
+  // A working-folder save reads both lists again (and repaints from its rows when that read fails):
+  // the legacy channel editor in app.js, or the release's once the shell no longer carries its
+  // template (ui/admin-pages/channels/channel-editor.ts asking the page, channels.ts).
+  if (!html.includes('<template id="channel-card">')) {
+    assert.match(conversationsPage("channels/channel-editor.ts"), /await context\.rowsChanged\(\{ reread: true \}\)/);
+    assert.match(conversationsPage("channels.ts"), /if \(reread && \(await refreshRows\(\)\)\) return;\s*render\(\);/);
+  } else {
+    assert.match(client, /if \(!\(await refreshConversationRows\(\)\)\) renderConvList\(\)/);
+  }
   assert.match(css, /\.conv-item\.workdir-conflict[^}]*rgba\(91, 155, 213/);
   assert.match(css, /\.fs-conflict[^}]*color: var\(--accent\)/);
 });

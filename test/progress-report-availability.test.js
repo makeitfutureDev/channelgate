@@ -2,6 +2,9 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
+// The run orchestrator in execution order: its pre-attempt stages, then runMessageImpl, then the
+// turn shell that builds what every attempt is handed (run-attempts/turn-shell.ts).
+import { orchestratorSource } from "./run-source.ts";
 
 ensureTestEnv();
 const { createScopedRunEventHandler } = await import("../src/gateway/run.js");
@@ -10,7 +13,7 @@ const source = async (relativePath) => readFile(new URL(`../${relativePath}`, im
 
 test("runMessage defaults progress report off and threads the opt-in through both engines", async () => {
   const [run, adapters, engineMcp] = await Promise.all([
-    source("src/gateway/run.js"),
+    orchestratorSource(),
     source("src/engines/adapters.js"),
     source("src/gateway/run-engine-mcp.js"),
   ]);
@@ -23,7 +26,15 @@ test("runMessage defaults progress report off and threads the opt-in through bot
   assert.match(run, /progressReport: progressReportEnabled,/);
   assert.ok((run.match(/progressReport: progressReportEnabled/g) || []).length >= 2);
   assert.match(adapters, /progressReport: r\.progressReport/);
-  assert.ok((run.match(/onEvent: scopedOnEvent/g) || []).length >= 2);
+  // The scoped handler is one of the turn's facts, and both attempts (the turn's own and a
+  // takeover's) build their context from those facts (gateway/attempt-context.ts).
+  assert.match(run, /const attemptTurnFacts = \(\) => \(\{[\s\S]*?onEvent: scopedOnEvent/);
+  // ONE attempt function hands those facts to the harness (run-attempts/attempt.ts): the turn's own
+  // attempt and a takeover's are the same call, and the orchestrator has no second one.
+  const attempt = await source("src/gateway/run-attempts/attempt.ts");
+  assert.equal((attempt.match(/validateRunContext\(buildAttemptContext\(io\.attemptTurnFacts\(\), \{/g) || []).length, 1);
+  assert.match(run, /io: \{[\s\S]*?attemptTurnFacts,/);
+  assert.doesNotMatch(run, /buildAttemptContext\(|\.run\(validateRunContext/);
 });
 
 test("run event boundary suppresses hidden progress reports without dropping ordinary progress", () => {
@@ -65,8 +76,9 @@ test("run event boundary forwards progress reports for visible non-clean runs", 
 
 test("live foreground Slack and restart recovery keep the progress-report launch capability", async () => {
   const [slack, activeRuns, apiRuns] = await Promise.all([
-    source("src/slack/message-pipeline.js"),
-    source("src/gateway/active-runs.js"),
+    // The Slack turn's run arguments are built in its run preparation (src/slack/turn/prepare-run.ts).
+    source("src/slack/turn/prepare-run.ts"),
+    source("src/slack/run-recovery.ts"),
     source("src/gateway/api-runs.js"),
   ]);
 
@@ -90,7 +102,7 @@ test("non-visible runMessage callers rely on the false default", async () => {
 
 test("runMessage threads one per-channel Make toolbox through Claude, Codex, and fallback", async () => {
   const [run, adapters, engineMcp, integrations] = await Promise.all([
-    source("src/gateway/run.js"),
+    orchestratorSource(),
     source("src/engines/adapters.js"),
     source("src/gateway/run-engine-mcp.js"),
     source("src/gateway/run-integrations.js"),
@@ -100,7 +112,7 @@ test("runMessage threads one per-channel Make toolbox through Claude, Codex, and
   // an interactive SSH session share — and threaded into run.js's MCP input from there.
   assert.match(integrations, /makeToolboxUrl:\s*meta\.makeToolboxUrl/);
   assert.match(integrations, /makeToolboxKey:\s*meta\.makeToolboxKey/);
-  assert.match(run, /makeToolboxUrl, makeToolboxKey, customMcps, composioIdentityPrefix,\s*\} = await resolveRunIntegrations\(/);
+  assert.match(run, /makeToolboxUrl, makeToolboxKey, customMcps, composioIdentityPrefix,\s*\}(?:: [^=]+)? = await resolveRunIntegrations\(/);
   assert.match(run, /const mcpRuntimeInput = \{[\s\S]*?makeToolboxUrl, makeToolboxKey/);
   // `target` rides alongside `engine`: mcp.js needs both to pick the gateway server entry (the
   // checkout's stdio server on the host, the in-container bridge for an isolated runtime).

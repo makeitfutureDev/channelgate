@@ -13,7 +13,7 @@
 // conversation's, the owner for a personal one — operator decision 2026-10-07, so a member's work
 // no longer waits on an admin for a credential that is theirs or their channel's.
 import { getChannelEntry, getChannelMeta, isAdminPrincipal, isApproved } from "../config/store.js";
-import { isIndividuallyAuthorized } from "./modes.js";
+import { isAuthorized } from "./modes.js";
 import { getSecretEntry, patchSecretEntry } from "../config/scoped-env.js";
 import { normalizeEnvName } from "../config/channel-env.js";
 import { listPendingApprovalRequests } from "./approval-requests.js";
@@ -22,6 +22,8 @@ import { hostMatches, normalizeHost } from "./egress/rules.js";
 import { isValidRuleHost } from "./egress/catalog-rules.js";
 import { approvalTurnIn } from "./egress/liveness.js";
 import { getDb, fromJson } from "../db/index.js";
+import { runQueue } from "./thread-turn-owner.ts";
+import { isRunOrigin } from "./origins.ts";
 import { logEvent } from "../util/logger.js";
 
 export const SECRET_HOST_ACTION = "secret_host";
@@ -74,7 +76,22 @@ function pendingCardsIn(channelId) {
   }
 }
 
-export function buildSecretHostAction({ channelId, slug, authorId = "", threadKey = "", secretName, scope, ownerId = "", host, entrySetAt = 0 }) {
+// The origin of the turn a card pauses, as the DAEMON knows it: the run-queue entry that holds
+// the turn's thread for its author (every turn on a real thread joins that queue, holding the
+// origin its run capability is signed with). Nothing the refused request, the container or a tool
+// argument says can set it. "" when the thread's holder is not that turn's (a schedule or
+// background agent runs on its own synthetic key, so none is found) — and "" continues as a plain
+// `continuation` (secret-host-continuation.js).
+function pausedTurnOrigin(slug, turn) {
+  try {
+    const active = runQueue.snapshot(`${slug}::${turn.threadKey}`).active;
+    return active && active.authorId === turn.ownerId && isRunOrigin(active.origin) ? active.origin : "";
+  } catch {
+    return "";
+  }
+}
+
+export function buildSecretHostAction({ channelId, slug, authorId = "", threadKey = "", secretName, scope, ownerId = "", host, entrySetAt = 0, origin = "" }) {
   return {
     kind: SECRET_HOST_ACTION,
     channelId: String(channelId || ""),
@@ -88,6 +105,9 @@ export function buildSecretHostAction({ channelId, slug, authorId = "", threadKe
     // Which VERSION of the secret was asked about: a card approved after the secret was deleted and
     // re-created (or re-set) under the same name must not bless the new credential.
     entrySetAt: Number(entrySetAt) || 0,
+    // The paused turn's origin (pausedTurnOrigin): decides whether the automatic continuation
+    // goes on with a person's own request. Only a declared origin id is kept.
+    origin: isRunOrigin(origin) ? origin : "",
   };
 }
 
@@ -110,6 +130,8 @@ function describe(action) {
 // awaited.
 export async function requestSecretHostApprovals(refusals, { channelId, slug, hostname, target = null } = {}) {
   const { turn } = target || approvalTurnIn(channelId);
+  // Read now, before anything is awaited: the turn the card is attributed to still holds its thread.
+  const origin = turn?.threadKey ? pausedTurnOrigin(slug, turn) : "";
   const host = normalizeHost(hostname);
   if (!requester || !channelId || !slug || !isValidRuleHost(host) || (await neverApprovable(host))) return [];
   const now = Date.now();
@@ -118,7 +140,8 @@ export async function requestSecretHostApprovals(refusals, { channelId, slug, ho
   // live turns, or one beside other work (another thread's job, a memory review, an SSH session,
   // an editor window): the proxy cannot tell who asked, so none is asked in — the card and its
   // automatic continuation would otherwise land in a thread that did not ask, under that person's
-  // name. The 403 says which case it is; an admin can approve with allow_secret_host.
+  // name. The 403 says which case it is; an admin can approve with change_credential (type
+  // `secret`, `allow_host`).
   if (!turn?.threadKey) return [];
   const out = [];
   for (const refusal of refusals) {
@@ -131,7 +154,7 @@ export async function requestSecretHostApprovals(refusals, { channelId, slug, ho
     if (!entry) continue;
     const action = buildSecretHostAction({
       channelId, slug, authorId: turn.ownerId, threadKey: turn.threadKey,
-      secretName: refusal.secretName, scope: refusal.scope, ownerId: refusal.owner || "", host, entrySetAt: entry.setAt,
+      secretName: refusal.secretName, scope: refusal.scope, ownerId: refusal.owner || "", host, entrySetAt: entry.setAt, origin,
     });
     out.push(await requester({
       channelId, slug, authorId: turn.ownerId, threadKey: turn.threadKey,
@@ -168,7 +191,7 @@ export async function executeSecretHostApproval(record, { enqueueContinuation } 
       if (action.scope === "channel" && !admin) {
         const entry = await getChannelEntry(action.channelId);
         const meta = await getChannelMeta(action.slug);
-        const member = Boolean(entry && meta) && isIndividuallyAuthorized(meta, clicker, Boolean(entry.isDM), { isAdminUser: false, isApprovedUser: await isApproved(clicker) });
+        const member = Boolean(entry && meta) && isAuthorized(meta, clicker, Boolean(entry.isDM), { isAdminUser: false, isApprovedUser: await isApproved(clicker) });
         if (!member) throw new Error("Only someone working in this channel (or an admin) can approve where its secret may be sent.");
       }
     }
@@ -176,9 +199,9 @@ export async function executeSecretHostApproval(record, { enqueueContinuation } 
     if (!entry) throw new Error(`${action.secretName} no longer exists.`);
     if ((Number(entry.setAt) || 0) !== action.entrySetAt) throw new Error(`${action.secretName} was changed after this approval was requested. Retry the request to get a fresh card.`);
     const row = await patchSecretEntry({ scope: action.scope, slug: action.slug, userId: action.ownerId, name: action.secretName, addApprovedHost: host });
-    // The same event allow_secret_host records (mcp/tools/tokens.js), so the trail of where a
-    // secret may go does not depend on which path approved it: the approver is the actor ("admin
-    // UI", "link" or the clicker), the requester rides beside it. Never a value.
+    // The same event change_credential's `allow_host` records (mcp/tools/tokens.js), so the trail
+    // of where a secret may go does not depend on which path approved it: the approver is the
+    // actor ("admin UI", "link" or the clicker), the requester rides beside it. Never a value.
     await logEvent("secret_host_approved", {
       scope: action.scope,
       ...(action.scope === "personal" ? { user: action.ownerId } : {}),

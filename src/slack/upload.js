@@ -13,7 +13,11 @@ import path from "node:path";
 import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 
-export const MAX_FILE_UPLOAD_BYTES = 25 * 1024 * 1024;
+// One limit for every door a channel file leaves or enters through; the core owns the number.
+import { MAX_FILE_UPLOAD_BYTES } from "../gateway/channel-files.ts";
+import { platformOfConversation } from "../platforms/ids.js";
+import { slackThreadFor } from "../platforms/thread-keys.ts";
+export { MAX_FILE_UPLOAD_BYTES };
 
 const API = "https://slack.com/api";
 
@@ -137,6 +141,38 @@ export async function uploadOpenedFile({ handle, filename, title = "", channelId
   const bytes = await handle.readFile();
   if (bytes.length > MAX_FILE_UPLOAD_BYTES) throw new Error(`File grew larger than the ${Math.round(MAX_FILE_UPLOAD_BYTES / 1024 / 1024)} MB Slack upload limit before it could be shared.`);
   return { ...(await uploadBytes({ bytes, filename, title, channelId, threadTs, comment })), bytes: bytes.length };
+}
+
+// The Slack connector's `shareFile` (src/platforms/slack.js), for the neutral `share_file` tool:
+// the agent-side twin of the file explorer's Share button. The same confinement (a regular file
+// inside this channel's working folder, never through a symlink), the same cap, the same bot-token
+// upload into THIS conversation's thread (top-level for a run without a real thread) and the same
+// audit event. The bytes are the file's own, so a PDF, a spreadsheet or an archive arrives intact,
+// and no personal account is involved. A path the confinement refuses throws with `refused` set.
+// `upload` is injectable only so the tests can observe what reaches Slack.
+export async function shareSlackFile({ channelId, slug, authorId = "", threadKey = "", relative, comment = "" } = {}, { upload = uploadOpenedFile, loadMeta = null } = {}) {
+  if (!channelId || platformOfConversation(channelId) !== "slack") throw new Error("This is not a Slack conversation.");
+  // Loaded on first use: this module is also the explorer's uploader, which needs none of them.
+  const [{ openConfinedFile }, { channelFileRoot }, { getChannelMeta }, { logEvent }] = await Promise.all([
+    import("../gateway/confined-file.js"), import("../gateway/channel-file-root.js"), import("../config/store.js"), import("../util/logger.js"),
+  ]);
+  let opened;
+  try {
+    const meta = slug ? await (loadMeta || getChannelMeta)(slug) : null;
+    // Into THIS thread, for the people who can already browse the folder: lenient export policy
+    // (hidden and credential-shaped files still never leave; MEMORY.md or a report may).
+    opened = await openConfinedFile(channelFileRoot(slug, meta), relative, { protectedNames: "lenient" });
+  } catch (error) {
+    throw Object.assign(new Error(String(error?.message || error)), { refused: true });
+  }
+  try {
+    const threadTs = slackThreadFor(threadKey) || "";
+    const { permalink, bytes } = await upload({ handle: opened.handle, filename: opened.name, title: opened.name, channelId, threadTs, comment });
+    await logEvent("channel_file_shared", { channel: channelId, author: authorId || "", slug, file: opened.relative, bytes, via: "agent" });
+    return { name: opened.name, permalink: permalink || "", inThread: Boolean(threadTs) };
+  } finally {
+    await opened.handle.close().catch(() => {});
+  }
 }
 
 // Delete a Slack file by id (used by the verification harness to clean up test uploads).

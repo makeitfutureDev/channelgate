@@ -65,10 +65,15 @@ test("the run API note keeps its singular caller wording and gains the hint for 
 });
 
 test("the Slack pipeline builds its attachment note through the shared helper", async () => {
-  const source = await readFile(new URL("../src/slack/message-pipeline.js", import.meta.url), "utf8");
-  assert.match(source, /import \{ attachmentNote \} from "\.\.\/gateway\/attachment-note\.ts";/);
+  // The attachment stage of the Slack pipeline lives in src/slack/turn/attachments.ts.
+  const source = await readFile(new URL("../src/slack/turn/attachments.ts", import.meta.url), "utf8");
+  const pipeline = await readFile(new URL("../src/slack/message-pipeline.js", import.meta.url), "utf8");
+  assert.match(source, /import \{ attachmentNote \} from "\.\.\/\.\.\/gateway\/attachment-note\.ts";/);
   assert.match(source, /note \+= attachmentNote\(ordinary\);/);
-  assert.doesNotMatch(source, /saved locally\. Use your Read tool/, "no second copy of the wording in the Slack pipeline");
+  assert.match(pipeline, /prepareAttachments\(turn\) \{\s*return prepareSlackAttachments\(turn\);/);
+  for (const text of [source, pipeline]) {
+    assert.doesNotMatch(text, /saved locally\. Use your Read tool/, "no second copy of the wording in the Slack pipeline");
+  }
 });
 
 // Microsoft Teams and Google Chat share src/platforms/conversation-turn.ts: the saved files must be
@@ -94,7 +99,7 @@ for (const [platform, adapter, conversationId] of surfaces) {
     const seen: RunArgs[] = [];
     // Options and inbound fields go through variables, as in message-flow.test.ts: the JS modules'
     // destructured defaults infer narrower parameter types than the shapes they actually accept.
-    const options = { connector, run: async (args: RunArgs) => { seen.push(args); return { content: "ok", engine: "claude" }; }, log: { ...console, info: () => {}, warn: () => {} } };
+    const options = { connector, run: async (args: { text: string; attachments?: string[] }) => { seen.push(args as RunArgs); return { content: "ok", engine: "claude" }; }, log: { ...console, info: () => {}, warn: () => {} } };
     const ingest = createIngest(options);
     // Spread over makeInbound's result: its JS default (`attachments = []`) infers as never[].
     const fields = { platform, conversationId, kind: "channel", userId, userName: "Att Note", text: "what happens here?", mentionsBot: true };

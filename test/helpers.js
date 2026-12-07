@@ -4,7 +4,7 @@
 // importing any src module that opens the DB, so getDb() opens the scratch file — never the real
 // ~/.channelgate one.
 import { generateKeyPairSync, sign as edSign } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -66,6 +66,67 @@ export function trackedTempDirs() {
   return [...scratchDirs];
 }
 
+// ── Model lists (src/engines/registry.js refreshEngineModels) ─────────────────────────────────
+// The gateway refreshes a license's model list from its provider before it offers one, and the
+// Codex list comes from `codex … debug models` on PATH. A test that opens a settings page, a card
+// or `/model` would otherwise offer whatever the developer's own Codex account lists today (or
+// wait on it), and pass or fail by machine. So in every test process that ONE invocation fails,
+// and the registry keeps the lists it ships: what a machine without the CLI (CI) sees anyway.
+//
+// It is a `codex` in front of PATH that fails for `debug models` and hands every other
+// invocation, unchanged, to the next `codex` on PATH — a fixture a test put there earlier, or the
+// real one. A test that prepends its own `codex` after ensureTestEnv() is first again, discovery
+// included (the tests about discovery do exactly that). Installed only where a `codex` is on PATH
+// at all: without one, nothing can be discovered and spawning it must keep failing as "not found".
+const CODEX_WITHOUT_DISCOVERY = `#!/bin/sh
+case " $* " in *" debug models "*) exit 1 ;; esac
+self=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+old_ifs=$IFS
+IFS=:
+for dir in $PATH; do
+  IFS=$old_ifs
+  [ -n "$dir" ] || continue
+  [ "$dir" = "$self" ] && continue
+  [ "$dir/codex" -ef "$0" ] && continue
+  if [ -f "$dir/codex" ] && [ -x "$dir/codex" ]; then exec "$dir/codex" "$@"; fi
+done
+echo "codex: not found" >&2
+exit 127
+`;
+
+// The test process's own directory in front of PATH: a sibling of the scratch root, like TMPDIR —
+// never inside the daemon root, and under a name the scratch sweeper
+// (scripts/test-scratch-sweep.mjs) clears after a crash. Created and prepended once.
+function testBinDir(scratch) {
+  const bin = path.join(path.dirname(scratch), `cg-tmp-bin-${path.basename(scratch)}`);
+  if (!existsSync(bin)) {
+    trackTempDir(bin);
+    mkdirSync(bin, { recursive: true });
+    process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
+  }
+  return bin;
+}
+
+function keepShippedModelLists(scratch) {
+  const onPath = (process.env.PATH || "").split(path.delimiter).some((dir) => {
+    try { accessSync(path.join(dir, "codex"), constants.X_OK); return true; } catch { return false; }
+  });
+  if (!onPath) return;
+  writeFileSync(path.join(testBinDir(scratch), "codex"), CODEX_WITHOUT_DISCOVERY, { mode: 0o755 });
+}
+
+// ── Antigravity (`agy`) ───────────────────────────────────────────────────────────────────────
+// No test ever runs the developer's real Antigravity CLI (a sign-in in the OS keyring, a model
+// call billed to it): every test process gets an `agy` in front of PATH that refuses to run. A
+// test that needs one prepends its own fake after ensureTestEnv(), which is then first.
+const AGY_REFUSED = `#!/bin/sh
+echo "agy: the real Antigravity CLI is not run by the test suite" >&2
+exit 127
+`;
+function noRealAgy(scratch) {
+  writeFileSync(path.join(testBinDir(scratch), "agy"), AGY_REFUSED, { mode: 0o755 });
+}
+
 export function ensureTestEnv() {
   if (!process.env.CG_TEST_SCRATCH) {
     const dir = tempDir("cg-test-");
@@ -109,6 +170,8 @@ export function ensureTestEnv() {
     const tmp = trackTempDir(path.join(path.dirname(dir), `cg-tmp-${path.basename(dir)}`)); // no shared string prefix with dir
     mkdirSync(tmp, { recursive: true });
     process.env.TMPDIR = tmp;
+    keepShippedModelLists(dir);
+    noRealAgy(dir);
   }
   process.env.CG_APPROVAL_SECRET ||= "test-only-gateway-signing-secret";
   ensureTestLicense();

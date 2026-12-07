@@ -58,6 +58,20 @@ test("search indexes the masked shape and never leaks a matching secret", async 
 test("the Users page wires a debounced server search and clear control", () => {
   const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   const client = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  // The legacy view in index.html and app.js, or the admin page of the checkout's dashboard release
+  // once that release provides the Users view (ui/admin-pages/users.ts).
+  const release = JSON.parse(readFileSync(new URL("../public/ui/release.json", import.meta.url), "utf8"));
+  if (release.admin?.pages?.some((page) => page.view === "users")) {
+    const page = readFileSync(new URL("../ui/admin-pages/users.ts", import.meta.url), "utf8");
+    assert.match(page, /id: "users-search", type: "search"/);
+    assert.match(page, /id: "users-search-clear"/);
+    assert.match(page, /api\.get\(`\/api\/users\?q=\$\{encodeURIComponent\(asked\)\}`/);
+    assert.match(page, /const SEARCH_DELAY_MS = 220;/);
+    assert.match(page, /setTimeout\(\(\) => \{ loadResults\(\)[\s\S]*?, SEARCH_DELAY_MS\)/);
+    assert.match(page, /if \(turn !== searchTurn \|\| asked !== query/, "an older answer never replaces a newer one");
+    assert.doesNotMatch(client, /USER_RESULTS|loadUserResults/);
+    return;
+  }
   assert.match(html, /id="users-search"[^>]*type="search"/);
   assert.match(html, /id="users-search-clear"/);
   assert.match(client, /api\(`\/api\/users\?q=\$\{encodeURIComponent\(query\)\}`\)/);

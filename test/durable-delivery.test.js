@@ -14,19 +14,25 @@ const scratch = ensureTestEnv();
 process.env.CG_WORKSPACE_DIR = path.join(scratch, "workspaces");
 
 const [
-  { clearActiveRun, listActiveRuns, recordActiveRun, recoverRuns, takeStaleRuns },
+  { clearActiveRun, listActiveRuns, recordActiveRun, takeStaleRuns },
+  { recoverRuns },
   { BackgroundJobs, pidIdentityAlive, recoveredWatchAction },
   { processStartTime },
-  { handleApprovalClick, isSlackTs, requestApproval, slackThreadFor },
+  { requestApproval },
+  { handleApprovalClick, setApprovalClient },
+  { isSlackTs, slackThreadFor },
   scheduler,
   { addSchedule, getSchedules },
   { getDb, fromJson },
   { saveChannelMeta, setUser, upsertChannelEntry },
 ] = await Promise.all([
   import("../src/gateway/active-runs.js"),
+  import("../src/slack/run-recovery.ts"),
   import("../src/gateway/background.js"),
   import("../src/util/proc.js"),
+  import("../src/gateway/approvals.ts"),
   import("../src/slack/approvals.js"),
+  import("../src/platforms/thread-keys.ts"),
   import("../src/gateway/scheduler.js"),
   import("../src/config/schedules.js"),
   import("../src/db/index.js"),
@@ -187,6 +193,62 @@ test("a replay that DID report its failure is terminal and drops its row", async
   });
 
   assert.equal(durableRun(id), null, "the thread was told, so the row is retired");
+});
+
+test("a replay that failed beside its saved answer is not announced as failed: the outbox owns the answer", async () => {
+  const id = "durable-saved::message";
+  const rec = { id, channelId: "C_SAVED", slug: "durable-saved", authorId: "U_SAVED", threadKey: "1700000000.000270",
+    text: "answer, then fail beside it", attachments: [] };
+  recordActiveRun(id, rec);
+  const posts = [];
+  let delivered = 0;
+
+  await recoverRuns([{ ...rec }], {
+    slack: { snapshot: () => ({ connected: true }), getClient: () => ({
+      chatStream() {}, apiCall: async () => ({}),
+      chat: { postMessage: async (p) => { posts.push(p); return { ok: true }; } } }) },
+    runner: async () => ({ content: "the saved answer", engine: "claude", usage: { output_tokens: 7 } }),
+    deliver: async () => { delivered += 1; },
+    usageRecorder: async () => {},
+    directoryResolver: async () => null,
+    // The progress card cannot be closed: that throws after the answer was saved, before it is sent.
+    progressFactory: () => ({ onEvent() {}, onDelta() {}, stop() { throw new Error("slack rejected the progress update"); } }),
+  });
+
+  assert.equal(delivered, 0, "nothing was sent in this pass");
+  assert.ok(!posts.some(post => /but it failed|send it again/i.test(post.text)), "no failed-replay notice beside an answer that still arrives");
+  const saved = getDb().prepare("SELECT state, payload FROM turn_answers WHERE id=?").get(id);
+  assert.equal(saved.state, "pending", "the outbox still owns the answer");
+  assert.equal(JSON.parse(saved.payload).text, "the saved answer");
+  assert.equal(durableRun(id), null, "the replay is over: the turn is not run a second time");
+  const audited = getDb().prepare("SELECT data FROM events WHERE event = 'run_recover_error' AND slug = ? ORDER BY id DESC").get("durable-saved");
+  assert.equal(fromJson(audited.data, {}).answerSaved, true, "an owner can still see it");
+});
+
+test("a replay that returns an empty result is the same failure, with the same hint, as any other turn, and names the harness that ran", async () => {
+  const { emptyResultText } = await import("../src/gateway/turn-lifecycle.ts");
+  for (const [engine, name] of [["claude", "Claude"], ["codex", "Codex"]]) {
+    const id = `durable-empty-${engine}::message`;
+    const rec = { id, channelId: "C_EMPTY", slug: "durable-empty", authorId: "U_EMPTY", threadKey: "1700000000.000280",
+      text: "resume into a broken session", attachments: [] };
+    recordActiveRun(id, rec);
+    const posts = [];
+
+    await recoverRuns([{ ...rec }], {
+      slack: { snapshot: () => ({ connected: true }), getClient: () => ({ chat: { postMessage: async (p) => { posts.push(p); return { ok: true }; } } }) },
+      runner: async () => ({ content: "", engine, usage: { input_tokens: 0, output_tokens: 0 } }),
+      deliver: async () => assert.fail("an empty result is never delivered"),
+      usageRecorder: async () => {},
+    });
+
+    const notice = posts.find(post => /but it failed/.test(post.text));
+    assert.ok(notice, "the thread is told");
+    // One sentence in the product: the shared lifecycle's own (turn-lifecycle.ts).
+    assert.ok(notice.text.endsWith(`but it failed: ${emptyResultText(engine)} Send it again and I'll retry.`), notice.text);
+    assert.match(notice.text, new RegExp(`but it failed: ${name} returned an empty result — 0 tokens, no output; the thread's session may be in a bad state\\. Try again, or \`\\/clear\` to start fresh\\.`));
+    assert.equal(getDb().prepare("SELECT 1 FROM turn_answers WHERE id=?").get(id), undefined, "no answer reading (no output) was saved");
+    assert.equal(durableRun(id), null);
+  }
 });
 
 // ── H3: background jobs ──────────────────────────────────────────────────────────
@@ -465,6 +527,8 @@ test("an approval from a synthetic session key posts a real thread and validates
   await saveChannelMeta(entry.slug, { channelId: CHANNEL, access: "approved" });
 
   const { client } = fakeSlack();
+  // A click is decided through the card action router, which repaints the card with the app's live client.
+  setApprovalClient(client);
   const ask = {
     channelId: CHANNEL,
     slug: entry.slug,
@@ -482,7 +546,8 @@ test("an approval from a synthetic session key posts a real thread and validates
   assert.equal(card.thread_ts, undefined, "a synthetic key can't be a thread_ts, so the card posts top-level");
   assert.ok(isSlackTs(card.ts), "…which creates a REAL thread the decision can be anchored to");
 
-  const id = card.blocks.find((block) => block.type === "actions").elements[0].value;
+  // The card model's button names its request (`r`); the legacy cg_approve button carried the bare id.
+  const id = JSON.parse(card.blocks.find((block) => block.type === "actions").elements[0].value).r;
   await handleApprovalClick({
     ack: async () => {},
     body: { user: { id: APPROVER }, channel: { id: CHANNEL }, message: { ts: card.ts } },

@@ -1,8 +1,9 @@
 import { BUILTIN_ENGINE_ADAPTERS, licenseAdaptersFor } from "./adapters.js";
 import { createAdapterRegistry } from "./contract.js";
+import { NON_TEXT_RE, QWEN_MODEL_RE } from "./qwen.js";
 import {
-  DEFAULT_LICENSE_NAME, LICENSE_POOL_ANY, builtinLicenseName, harnessLabel, harnessOfLicenseId, isHarnessId, isRemovedLicenseId,
-  licenseChannelOf, normalizeLicenseRecords, readLicensePool, removedLicenseIds, setLicenseRecords,
+  DEFAULT_LICENSE_NAME, HARNESSES, HARNESS_IDS, LICENSE_POOL_ANY, builtinLicenseName, harnessLabel, harnessOfLicenseId, isHarnessId, isRemovedLicenseId,
+  licenseChannelOf, licenseKindOfId, normalizeLicenseRecords, readLicensePool, removedLicenseIds, setLicenseRecords,
 } from "./license-state.js";
 
 export const engineRegistry = createAdapterRegistry(BUILTIN_ENGINE_ADAPTERS);
@@ -14,17 +15,30 @@ export function requireAdapter(engine) { return engineRegistry.require(engine); 
 export function adapterOr(engine, fallbackId = "claude") { return adapterFor(engine) || requireAdapter(fallbackId); }
 export function engineSupports(engine, capability) { return Boolean(adapterFor(engine)?.supports?.[capability]); }
 export function mintsOwnSessionId(engine) { return Boolean(adapterFor(engine)?.mintsOwnSessionId); }
-export function usesMcpConfigFile(engine) { return requireAdapter(engine).mcpTransport === "file"; }
+// How this license is handed the run's MCP servers (contract.js MCP_TRANSPORTS): "file" (a 0600
+// config file the CLI is pointed at), "argv" (overrides built from the runtime bag) or
+// "home-file" (a config file inside a private per-run HOME, gateway/agy-run-home.ts).
+export function mcpTransportOf(engine) { return requireAdapter(engine).mcpTransport; }
+// The restricted utility turn THIS license declared (contract.js `utilityTurn`), or null. A
+// declaration that names another adapter was inherited by spreading a base adapter and is not
+// this license's: it approves nothing, so a license that never declared one never runs one.
+export function utilityTurnOf(engine) {
+  const adapter = adapterFor(engine);
+  const turn = adapter?.utilityTurn;
+  return turn && turn.engine === adapter.id ? turn : null;
+}
 // What an engine id is called on its own. A shipped license an administrator renamed answers to
-// that name; a harness's own sign-in stays the harness here (its name is a LICENSE name, below).
+// that name; a harness's own sign-in stays the harness here (its name is a LICENSE name, below). A
+// harness declared before it can run (no adapter yet) is called by its harness label.
 export function engineLabel(engine) {
   const adapter = adapterFor(engine);
-  if (!adapter) return String(engine || "");
+  if (!adapter) return isHarnessId(engine) ? harnessLabel(engine) : String(engine || "");
   return (adapter.id !== adapter.cli && engineRegistry.isBuiltin(adapter.id) && builtinLicenseName(adapter.id)) || adapter.label;
 }
 
 // ── Harness and license (license-state.js) ────────────────────────────────────────────────────
-// Every engine id is a LICENSE of one of the two harnesses; the harness is the CLI that runs it.
+// Every engine id is a LICENSE of one harness (license-state.js HARNESSES); the harness is the CLI
+// that runs it.
 // A license-shaped id of a license deleted since still answers, so a stored reference can be
 // explained ("a removed Codex license") instead of read as an unknown engine.
 export function harnessOf(engine) {
@@ -32,6 +46,57 @@ export function harnessOf(engine) {
   return isHarnessId(cli) ? cli : harnessOfLicenseId(String(engine || ""));
 }
 export const sameHarness = (a, b) => Boolean(harnessOf(a)) && harnessOf(a) === harnessOf(b);
+// A harness's own id registered as a TEMPLATE (contract.js `licenseOnly`): it never runs, and is
+// never enabled, pooled or the gateway default; only an administrator-added license of its harness
+// runs. A license spread from the template inherits the flag and is not a template (`license`).
+export const isLicenseTemplate = (engine) => {
+  const adapter = adapterFor(engine);
+  return Boolean(adapter) && adapter.licenseOnly === true && !adapter.license;
+};
+// The sentence a template is refused with, wherever it would be selected, run or made default.
+export function licenseTemplateRefusal(engine) {
+  const label = harnessLabel(harnessOf(engine)) || engineLabel(engine);
+  return `${label} runs through an added license. An organization admin adds one on the gateway's Licenses page, then picks ${label} again.`;
+}
+// A harness id that is registered at all — the template included — so a stored approved-harness
+// entry naming it stays well-formed while its last license is gone (channel-engines.js).
+export const isRegisteredHarness = (id) => isHarnessId(id) && isEngineId(id);
+// The harnesses a person may choose, approve or be told to switch to: those whose own id is a
+// registered engine. A harness declared before this build can run it (license-state.js) is
+// offered nowhere until then, and a license-only harness only once a license of it exists.
+export const isOfferedHarness = (id) => isRegisteredHarness(id)
+  && (!isLicenseTemplate(id) || licensesOfHarness(id).some((license) => license !== id && !isRemovedLicense(license)));
+export const offeredHarnessIds = () => HARNESS_IDS.filter(isOfferedHarness);
+// Whether the harness of `engine` can run on the daemon's own host (a `/sudo` thread). A harness
+// that declares no answer could always do so.
+export const runsOnHost = (engine) => adapterFor(engine)?.supports?.hostRuntime !== false;
+// The sentence a host turn of such a harness is refused with, naming the harnesses that do run there.
+export function hostRuntimeRefusal(engine) {
+  const others = offeredHarnessIds().filter((id) => id !== harnessOf(engine) && runsOnHost(id)).map((id) => engineLabel(id));
+  const use = others.length ? ` Use ${others.length > 1 ? `${others.slice(0, -1).join(", ")} or ${others.at(-1)}` : others[0]} here.` : "";
+  return `${harnessLabel(harnessOf(engine)) || engineLabel(engine)} runs only in the channel container; this /sudo thread runs on the host.${use}`;
+}
+// The harness has no cross-harness failover edge (FALLBACK_GRAPH below), so a failure of it is never
+// answered by another harness automatically, whether the thread pinned it or a default chose it.
+// Read off the harness, not the license: a shipped license outside the graph (a provider endpoint)
+// still belongs to a harness that has one.
+export const harnessOutsideFailover = (engine) => Boolean(harnessOf(engine)) && fallbackTargets(harnessOf(engine)).length === 0;
+// Why `engine` cannot be the gateway default for a reason of its HARNESS, or "": a template runs
+// through an added license, and a Beta harness is chosen per conversation, never for everyone.
+export function gatewayDefaultHarnessRefusal(engine) {
+  if (isLicenseTemplate(engine)) return licenseTemplateRefusal(engine);
+  const harness = harnessOf(engine);
+  if (HARNESSES.find((entry) => entry.id === harness)?.beta === true) {
+    return `${harnessLabel(harness)} is in Beta, so it cannot be the gateway default. Pick it for a conversation or a thread instead.`;
+  }
+  return "";
+}
+// A model value an older picker posted for this engine's harness (license-state.js
+// `legacyPickerModels`): still a valid click on a button or dropdown already sitting in a chat.
+export function isLegacyPickerModel(engine, value) {
+  const harness = harnessOf(engine);
+  return Boolean(HARNESSES.find((entry) => entry.id === harness)?.legacyPickerModels.includes(value));
+}
 // The licenses of a harness, built-ins first, in registry order.
 export function licensesOfHarness(harness) {
   return ENGINE_IDS.filter((id) => harnessOf(id) === harness);
@@ -86,8 +151,9 @@ export const isGatewayWideLicense = (engine) => {
   const adapter = adapterFor(engine);
   return Boolean(adapter) && !adapter.channelScoped && !licenseChannelOf(adapter.id);
 };
-// The licenses a surface may LIST: everything registered that has not been removed.
-export const listedEngineIds = () => ENGINE_IDS.filter((id) => !isRemovedLicense(id));
+// The licenses a surface may LIST: everything registered that has not been removed, and is not a
+// license-only template (a harness id that names no credential of its own).
+export const listedEngineIds = () => ENGINE_IDS.filter((id) => !isRemovedLicense(id) && !isLicenseTemplate(id));
 // The provider-failure kinds this engine's runner reports as "the provider did not answer" — the
 // only kinds the orchestrator replays in place (src/gateway/run.js withTransientRetry). An engine
 // that declares none is simply never retried that way.
@@ -181,7 +247,7 @@ export function unservedModelReason(model, engine) {
 }
 // A model id an admin LISTED on a license. A custom server speaks its own vocabulary ("glm-4.6",
 // "llama3.1:70b", "accounts/acme/models/large"), which the family-shape gate of the built-in
-// harnesses (isValidModel in src/slack/util.js) knows nothing about. The license's own list —
+// harnesses (isValidModel in ./model-shape.ts) knows nothing about. The license's own list —
 // shape-checked when it was saved (normalizeLicenseModels) — is what admits such a name: with
 // `engine`, that license's list; without, any registered license's.
 export function isLicenseListedModel(model, engine = "") {
@@ -315,11 +381,52 @@ const modelCatalog = createEngineModelCatalog(engineRegistry);
 export function refreshEngineModels(engine = "", options = {}) { return modelCatalog.refresh(engine, options); }
 export function modelsForEngine(engine) { return modelCatalog.snapshot(engine).models; }
 export function effortsForModel(engine, model = "") { return modelCatalog.effortsFor(engine, model); }
+// Whether a capacity refusal after tools ran may continue in the same session (contract.js
+// `capacityContinuation`). An unknown engine never does.
+export function continuesAfterCapacity(engine) { return adapterFor(engine)?.capacityContinuation === true; }
+// The shape a selected catalog connection is stored in for this engine (contract.js
+// `mcpSelection`): "inventory" or the default "pattern". An unknown engine throws.
+export function mcpSelectionShape(engine) { return requireAdapter(engine).mcpSelection || "pattern"; }
+// The models a capacity continuation may move to, in catalog order: the built-in Codex catalog
+// (the one harness that continues after capacity) without its generic "codex" alias and without
+// the model that was at capacity.
+export function capacityAlternativeModels(current) {
+  return modelsForEngine("codex")
+    .map((entry) => String(entry.value || ""))
+    .filter((value) => value && value !== "codex" && value !== current);
+}
+// True only for the built-in Codex sign-in itself, never one of its variants or licenses: the
+// meaning of the original Claude→Codex fallback flag a run result still carries (`fellBackToCodex`).
+export function isBuiltinCodex(engine) { return engine === "codex"; }
+// True only for the gateway's own Claude sign-in, never a variant or a license.
+export function isBuiltinClaude(engine) { return engine === "claude"; }
+// Which gateway-managed sign-in the container credential gate checks before an engine spawns
+// (src/runtimes/container/credentials.js credentialError): the relay of the gateway's own Claude
+// login, the channel's own Codex account, Codex EU's isolated login, an admin-added ChatGPT
+// sign-in license (a removed one included, so it is refused as one), an Antigravity personal
+// sign-in license (whose sign-in file the gate checks through src/gateway/agy-login.ts), or the shared
+// Codex sign-in. "" for every other engine: its credential is not one of these sign-ins (a
+// provider key, a Claude license's own login), so the gate has nothing to check for it.
+const BUILTIN_SIGN_IN_KINDS = Object.freeze({ claude: "claude-relay", "codex-channel": "codex-channel", "codex-eu": "codex-eu", codex: "codex-shared" });
+const LICENSE_SIGN_IN_KINDS = Object.freeze({ "codex-login": "codex-license", "agy-login": "agy-license" });
+export function signInKindOf(engine) {
+  if (typeof engine !== "string") return "";
+  if (Object.hasOwn(BUILTIN_SIGN_IN_KINDS, engine)) return BUILTIN_SIGN_IN_KINDS[engine];
+  const kind = licenseKindOfId(engine)?.id;
+  return kind && Object.hasOwn(LICENSE_SIGN_IN_KINDS, kind) ? LICENSE_SIGN_IN_KINDS[kind] : "";
+}
+// The directory that replaces a container's shared Codex home (`container.codexHome`) for this
+// engine — a Codex variant's or license's own — or "" when the engine keeps the shared one.
+export function engineCodexHome(engine, container) {
+  const state = adapterFor(engine)?.cli === "codex" ? adapterFor(engine).sessionState : null;
+  const dir = typeof state?.containerDir === "function" ? state.containerDir(container) : container[state?.containerDirKey || ""];
+  return dir || "";
+}
 // The effort a run uses when nobody chose one: the model catalog's declared default (Codex reports
 // one per model), else the harness's own fallback. Claude Code takes its default from the provider
 // per account, which the gateway cannot read, so a Claude run is given this level explicitly — the
 // effort a status shows is then the effort the run actually has.
-const HARNESS_FALLBACK_EFFORT = Object.freeze({ claude: "high", codex: "medium" });
+const HARNESS_FALLBACK_EFFORT = Object.freeze({ claude: "high", codex: "medium", agy: "medium" });
 export function fallbackEffortFor(engine, model = "") {
   const declared = modelsForEngine(engine).find((entry) => entry.value === String(model || "").trim())?.defaultEffort || "";
   const efforts = effortsForModel(engine, model);
@@ -331,6 +438,25 @@ export function effortBelongsToModel(effort, engine, model = "") {
   const value = String(effort || "").trim().toLowerCase();
   return !value || effortsForModel(engine, model).includes(value);
 }
+// Which model ids the admin UI keeps as a saved model beyond the listed ones (public/app.js
+// modelMatchesEngine), as `{ source, flags }` regex facts: a declared model family's own
+// vocabulary (the provider harnesses' shared one, minus the models that cannot hold a
+// conversation — isQwenTextModel), else the harness's for its own family and for a license's own
+// family ("license:<id>"). Null: the UI's default test.
+const regexFact = (re) => Object.freeze({ source: re.source, flags: "i" });
+const FAMILY_MODEL_IDS = Object.freeze({ qwen: Object.freeze({ pattern: regexFact(QWEN_MODEL_RE), exclude: regexFact(NON_TEXT_RE) }) });
+function modelIdFacts(manifest) {
+  if (Object.hasOwn(FAMILY_MODEL_IDS, manifest.modelFamily || "")) {
+    const { pattern, exclude } = FAMILY_MODEL_IDS[manifest.modelFamily];
+    return { modelIdPattern: pattern, modelIdExclude: exclude };
+  }
+  const family = String(manifest.modelFamily || manifest.id);
+  const harness = isHarnessId(family) ? family : family.startsWith("license:") ? harnessOf(manifest.id) : "";
+  return { modelIdPattern: HARNESSES.find((entry) => entry.id === harness)?.modelIdPattern || null, modelIdExclude: null };
+}
+
+const addLicenseLabel = (label) => `Add ${/^[aeiou]/i.test(label) ? "an" : "a"} ${label} license`;
+
 // What the admin UI draws every engine control from. A removed built-in license is not in it, so
 // no picker, lock list or settings card can offer it.
 export function engineUiManifest() {
@@ -354,6 +480,22 @@ export function engineUiManifest() {
     modelListClosed: adapterFor(manifest.id)?.modelListClosed === true,
     // The one conversation an administrator limited this license to ("" = every conversation).
     limitedToChannel: licenseChannelOf(manifest.id),
+    // The saved-model test (modelIdFacts above).
+    ...modelIdFacts(manifest),
+    // A harness's default license: the flow its own sign-in runs (license-state.js `gatewaySignIn`).
+    gatewaySignIn: isDefaultLicense(manifest.id) ? HARNESSES.find((entry) => entry.id === harnessOf(manifest.id))?.gatewaySignIn || "" : "",
+    // A license-only template (isLicenseTemplate): never a usable engine, listed so the admin lists
+    // can offer `addLicenseLabel` instead. A license spread from it reads false here.
+    licenseOnly: isLicenseTemplate(manifest.id),
+    addLicenseLabel: isLicenseTemplate(manifest.id) ? addLicenseLabel(harnessLabel(harnessOf(manifest.id))) : "",
+    // The harness is in Beta (license-state.js): it is never the gateway default.
+    harnessBeta: HARNESSES.find((entry) => entry.id === harnessOf(manifest.id))?.beta === true,
+    // Why it can never be the gateway default for a reason of its harness ("" when it can be):
+    // the Settings page shows it beside the default picker, which leaves such a license out.
+    gatewayDefaultRefusal: gatewayDefaultHarnessRefusal(manifest.id),
+    // The settings key of the model this license's restricted utility turn (the memory review)
+    // runs, when it declares one (utilityTurnOf): the Settings page draws one row per key.
+    utilityModelKey: utilityTurnOf(manifest.id)?.modelKey || "",
   }));
 }
 
@@ -377,7 +519,8 @@ export function syncLicenseAdapters(records) {
 // terminal node would mean "primary engine at its usage limit = every turn in that channel fails
 // until the quota resets". Ping-pong is impossible because the failover runs the target adapter
 // directly (it never re-enters the orchestrator), so a target that also fails just rethrows the
-// original error.
+// original error. Antigravity (a Beta harness) is no node of it, by the owner's decision: it is
+// chosen explicitly and never moved to, or away from, automatically.
 const FALLBACK_GRAPH = Object.freeze({ claude: Object.freeze(["codex"]), codex: Object.freeze(["claude"]) });
 // A license an administrator ADDED fails over across harnesses the way its harness's own sign-in
 // does. The other built-in licenses (dedicated logins, provider endpoints) stay outside the graph.

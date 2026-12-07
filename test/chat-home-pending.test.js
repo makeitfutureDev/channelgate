@@ -30,12 +30,13 @@ test("usable conversations: the App Home authorization rule, DMs never listed", 
     { channelId: "C1", name: "open", type: "channel", meta: {} },
     { channelId: "C2", name: "admins", type: "channel", meta: { access: "admins" } },
     { channelId: "C3", name: "closed", type: "channel", meta: { access: "none" } },
-    { channelId: "C4", name: "guest", type: "channel", meta: { allowedUsers: ["U9"] } },
+    { channelId: "C4", name: "named", type: "channel", meta: { access: "none", allowedUsers: ["U9"] } },
     { channelId: "D1", name: "dm", type: "im", isDM: true, meta: {} },
   ];
-  assert.deepEqual(usableConversations(channels, "U1", { isApprovedUser: true }).map(c => c.name), ["open", "guest"]);
-  assert.deepEqual(usableConversations(channels, "U1", { isAdminUser: true }).map(c => c.name), ["open", "admins", "guest"]);
-  assert.deepEqual(usableConversations(channels, "U9", {}).map(c => c.name), ["guest"], "an unapproved user sees only their guest grants");
+  assert.deepEqual(usableConversations(channels, "U1", { isApprovedUser: true }).map(c => c.name), ["open"]);
+  assert.deepEqual(usableConversations(channels, "U1", { isAdminUser: true }).map(c => c.name), ["open", "admins"]);
+  assert.deepEqual(usableConversations(channels, "U9", { isApprovedUser: true }).map(c => c.name), ["open", "named"], "an approved user also sees the locked channel that names them");
+  assert.deepEqual(usableConversations(channels, "U9", {}).map(c => c.name), [], "a listed person who is not an approved user sees nothing");
   assert.deepEqual(usableConversations(channels, "U2", {}).map(c => c.name), []);
 });
 
@@ -135,7 +136,7 @@ test("/home lists only this surface's usable conversations the person is a membe
   assert.match(text, /`\/pending`/);
 });
 
-test("/home for an admin includes admin-only conversations; a guest gets no Activity or open list", async () => {
+test("/home for an admin includes admin-only conversations; a person who is not approved gets no conversation, Activity or open list", async () => {
   const admin = await homeOverviewText({ platform: "msteams", userId: "29:p" }, homeDeps({ loadUser: async () => ({ isAdmin: true }) }));
   assert.match(admin, /\*\*Admins\*\*/);
   let asked = 0;
@@ -145,9 +146,9 @@ test("/home for an admin includes admin-only conversations; a guest gets no Acti
     access: async () => ({ allows: () => true }),
     openConversations: async () => { asked++; return { rows: [], more: false, unavailable: false }; },
     activityUrl: async () => { asked++; return "https://gw.example.com/activity/open#x"; } }));
-  assert.match(guest, /Guest room/);
-  assert.doesNotMatch(guest, /Sales|activity\/open/);
-  assert.equal(asked, 0, "neither the Activity list nor a sign-in link is produced for a guest");
+  assert.match(guest, /not an approved ChannelGate user yet/);
+  assert.doesNotMatch(guest, /Guest room|Sales|activity\/open/);
+  assert.equal(asked, 0, "neither the Activity list nor a sign-in link is produced for someone who is not approved");
 });
 
 test("/home says when memberships could not be confirmed, caps the list and bounds roster reads", async () => {

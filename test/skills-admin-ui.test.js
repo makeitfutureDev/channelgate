@@ -1,8 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+// Once the dashboard release provides the Skills page, its tabs come from the page's module
+// instead of the static section in index.html; the test reads whichever the checkout serves.
+const releaseTabs = new URL("../ui/admin-pages/skills/model.ts", import.meta.url);
+const tabs = existsSync(releaseTabs) ? await readFile(releaseTabs, "utf8") : null;
 const js = await readFile(new URL("../public/admin-skills.js", import.meta.url), "utf8");
 const css = await readFile(new URL("../public/styles.css", import.meta.url), "utf8");
 
@@ -17,9 +22,15 @@ test("source dialog offers only GitHub and ChannelGate with kind-specific fields
 });
 
 test("Skills admin navigation separates sources, synchronization and MCP", () => {
-  assert.match(html, /data-tab="sources"[^>]*>Sources/);
-  assert.match(html, /data-tab="sync"[^>]*>Sync settings/);
-  assert.match(html, /data-tab="mcp"[^>]*>MCP/);
+  if (tabs) {
+    assert.match(tabs, /\["sources", "Sources"\]/);
+    assert.match(tabs, /\["sync", "Sync settings"\]/);
+    assert.match(tabs, /\["mcp", "MCP"\]/);
+  } else {
+    assert.match(html, /data-tab="sources"[^>]*>Sources/);
+    assert.match(html, /data-tab="sync"[^>]*>Sync settings/);
+    assert.match(html, /data-tab="mcp"[^>]*>MCP/);
+  }
   assert.match(js, /data-action="open-source"/);
   assert.match(js, /role="dialog"[^>]*aria-labelledby="add-source-title"/);
 });

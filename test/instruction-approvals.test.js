@@ -10,7 +10,8 @@ ensureTestEnv();
 process.env.CG_FS_ROOT = process.env.TMPDIR;
 const { setUser, upsertChannelEntry, saveChannelMeta, getChannelMeta } = await import("../src/config/store.js");
 const { prepareInstructionApproval, executeInstructionApproval } = await import("../src/gateway/instruction-approvals.js");
-const { requestApproval, lookupApproval, applyApprovalDecision, handleApprovalClick, listPendingApprovals, setDurableApprovalExecutor } = await import("../src/slack/approvals.js");
+const { requestApproval, lookupApproval, applyApprovalDecision, listPendingApprovals, setDurableApprovalExecutor } = await import("../src/gateway/approvals.ts");
+const { handleApprovalClick } = await import("../src/slack/approvals.js");
 const { approvalActionKey, getApprovalRequest, transitionApprovalRequest, recoverInterruptedApprovalExecutions } = await import("../src/gateway/approval-requests.js");
 const repo = fileURLToPath(new URL("..", import.meta.url));
 let serial = 0;
@@ -87,7 +88,8 @@ test("an approval created in a terminated process is actionable in a fresh proce
   const f = await fixture();
   const script = `
     const { prepareInstructionApproval, executeInstructionApproval } = await import('./src/gateway/instruction-approvals.js');
-    const { requestApproval, lookupApproval, applyApprovalDecision, setDurableApprovalExecutor } = await import('./src/slack/approvals.js');
+    const { requestApproval, lookupApproval, applyApprovalDecision, setDurableApprovalExecutor } = await import('./src/gateway/approvals.ts');
+    await import('./src/slack/approvals.js'); // registers the Slack card renderer
     const input = JSON.parse(process.argv[1]);
     if (input.id) {
       setDurableApprovalExecutor(executeInstructionApproval);
@@ -133,6 +135,19 @@ test("denial and change-request comments never change instructions", async () =>
     assert.equal(getApprovalRequest(id).status, "denied");
     assert.equal(await readFile(f.file, "utf8"), "Existing instructions.\n");
   }
+});
+
+// The live restart-dialog step in TEST-PLAN.md quotes this repaint: a member's own Comment decides
+// the durable instruction card and the card names the tool and the request.
+test("a member's comment repaints the durable instruction card as a change request", async () => {
+  const f = await fixture();
+  const id = await ask(f);
+  assert.equal((await decide(f, id, { decision: "comment", comment: "Not now, please" })).ok, true);
+  assert.equal(getApprovalRequest(id).status, "denied");
+  const painted = JSON.stringify(f.updates.at(-1));
+  assert.match(painted, /💬 update_channel_instructions/);
+  assert.match(painted, new RegExp(`Changes requested by <@${f.authorId}>:\\\\nNot now, please`));
+  assert.equal(await readFile(f.file, "utf8"), "Existing instructions.\n");
 });
 
 test("changing the file or destination while pending fails closed", async () => {

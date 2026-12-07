@@ -3,7 +3,7 @@ title: Engines, models, and effort defaults
 description: Set gateway defaults, conversation overrides, and thread-specific harness, license, model, and effort selections.
 ---
 
-ChannelGate selects a harness first, Claude Code or Codex, then a [license](/docs/features/engine-licenses) of that harness, then a model and supported effort setting for that license. Organization defaults help make new conversations predictable, while a conversation or thread can deliberately choose a different runtime.
+ChannelGate selects a harness first, Claude Code, Codex or Antigravity (Beta), then a [license](/docs/features/engine-licenses) of that harness, then a model and supported effort setting for that license. Organization defaults help make new conversations predictable, while a conversation or thread can deliberately choose a different runtime. Antigravity is in Beta and can never be the gateway default; select it per conversation or thread.
 
 ## Configure gateway defaults
 
@@ -18,7 +18,7 @@ Open **Settings → Agent defaults → Engine & runtime**. Licenses themselves a
 | Default Claude / Codex effort | Sets reasoning effort when a conversation or thread does not override it |
 | License default model and effort | Independent defaults for each further license, such as an optional Qwen provider card or a license an administrator added |
 | Automatic failover between harnesses | Enables supported recovery between Claude Code and Codex before work starts; defaults on. Moving between the licenses of one selection does not depend on it |
-| How a failover happens | Automatic, or ask in a live Slack thread; automatic is the default |
+| How a failover happens | Automatic, or ask in the thread (a Switch / Try again card on every chat system); automatic is the default |
 
 Optional built-in licenses must be explicitly switched on and authenticated; a license an administrator adds is switched on when it is added. At least one license must remain switched on. A model listed for one license is not interchangeable with another license's model.
 

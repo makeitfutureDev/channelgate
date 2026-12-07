@@ -132,6 +132,18 @@ export function scheduleRunsSince({ scheduleId, channelId, sinceMs, limit = 500 
     .all(scheduleId, channelId, Math.floor(Number(sinceMs) || 0), Math.max(1, Math.min(2000, Math.floor(limit)))).map((r) => fromJson(r.data, {}));
 }
 
+// The automation whose newest run in one conversation was posted in (or delivered into) one of
+// these threads or messages, or "" (the typed `/automation`, gateway/dashboard-launch.ts). Keys
+// are native thread keys and message ids; the API half of the ledger is never an automation.
+export function scheduleIdForThread(channelId, keys) {
+  const list = [...new Set((keys || []).filter((key) => typeof key === "string" && key && key.length <= 512))].slice(0, 16);
+  if (!channelId || !list.length) return "";
+  const row = getDb().prepare(`SELECT schedule_id FROM schedule_runs WHERE channel_id = ? AND NOT ${API_ROWS}
+    AND (json_extract(data, '$.thread') IN (SELECT value FROM json_each(?)) OR json_extract(data, '$.deliveryThread') IN (SELECT value FROM json_each(?)))
+    ORDER BY rowid DESC LIMIT 1`).get(channelId, JSON.stringify(list), JSON.stringify(list));
+  return row ? String(row.schedule_id) : "";
+}
+
 // Mark runs as acknowledged (a person looked at the error and handled it), or clear the mark.
 // The run's own outcome is never rewritten: history stays truthful, only the health verdict
 // stops treating it as an open problem. Bounded to one automation inside one conversation.

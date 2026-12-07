@@ -2,11 +2,16 @@
 // organization defaults + conversation grants + the active user's grants. The union is resolved
 // for every run, so changing the organization tier immediately affects existing channels; nothing
 // is copied when the bot joins a channel.
+//
+// `allowedMcps` is the ONE list of selected catalog connections a tier holds, whichever harness
+// runs (config/connection-list.ts). A tier that still carries the retired per-harness twin is read
+// as the union of both, and two tiers naming the same connection merge into one entry that keeps
+// the descriptor each of them recorded.
+import { connectionListOf, unionConnectionLists } from "../config/connection-list.ts";
 
 export const ACCESS_GRANT_FIELDS = [
   "skills",
   "allowedMcps",
-  "allowedCodexMcps",
   "allowedChannelCodexMcps",
 ];
 
@@ -64,7 +69,9 @@ export function resolveAccessGrants({ organization = {}, channel = {}, thread = 
             sanitizeSkillGrantNames(thread?.[field]),
             sanitizeSkillGrantNames(user?.[field]),
           )
-        : unionGrantEntries(organization?.[field], channel?.[field], thread?.[field], user?.[field]),
+        : field === "allowedMcps"
+          ? unionConnectionLists(connectionListOf(organization), connectionListOf(channel), connectionListOf(thread), connectionListOf(user))
+          : unionGrantEntries(organization?.[field], channel?.[field], thread?.[field], user?.[field]),
     ]),
   );
 }

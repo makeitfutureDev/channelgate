@@ -1,14 +1,17 @@
 // Self-service Composio key entry from the App Home tab.
 //
 // Until now the only way for a non-admin to attach their PERSONAL Composio token was to paste it
-// into a Slack message so `set_my_composio_token` could pick it up — which leaves the secret
-// sitting in Slack history (and search) until the author remembers to delete that message. A modal
-// is a private surface: the value never becomes a message, is never echoed back, and never rides a
-// Home view. That makes this the preferred path; the DM tool stays as the fallback for people who
-// are already in a conversation with the bot.
+// into a Slack message so the agent could save it (`change_setting` with `personal.composioToken`)
+// — which leaves the secret sitting in Slack history (and search) until the author remembers to
+// delete that message. A modal is a private surface: the value never becomes a message, is never
+// echoed back, and never rides a Home view. That makes this the preferred path; the agent's tool,
+// in the person's own DM only, stays as the fallback for people who are already in a conversation
+// with the bot.
 import { slackActorId } from "./actor.js";
-import { getUser, setUser } from "../config/store.js";
-import { logEvent } from "../util/logger.js";
+import { getUser } from "../config/store.js";
+import { changePersonalSettings } from "../gateway/personal-settings.ts";
+import { composioTokenProblem } from "../gateway/settings/personal.ts";
+import { appHomeDoor } from "./home-settings-door.ts";
 
 export const COMPOSIO_HOME_SET_ACTION = "cg_home_composio_set";
 export const COMPOSIO_HOME_CLEAR_ACTION = "cg_home_composio_clear";
@@ -18,18 +21,15 @@ export const COMPOSIO_TOKEN_INPUT = "cg_composio_token_input";
 export const COMPOSIO_LABEL_BLOCK = "cg_composio_label";
 export const COMPOSIO_LABEL_INPUT = "cg_composio_label_input";
 
-const MIN_TOKEN_LEN = 6;
-
 export const normalizeComposioToken = (raw) => String(raw ?? "").trim();
 
-// Same shape check the MCP tool applies, plus a whitespace guard: a key pasted with a stray line
-// break silently authenticates as nothing at all, and the failure would only surface later as a
-// dead MCP server mid-run.
+// The settings layer's one shape check (src/gateway/settings/personal.ts), plus "enter one": a
+// modal that saves nothing is a mistake here, not a removal. A key pasted with a stray line break
+// silently authenticates as nothing at all, and the failure would only surface later as a dead
+// MCP server mid-run.
 export function composioTokenError(token) {
   if (!token) return "Paste your Composio API key.";
-  if (token.length < MIN_TOKEN_LEN) return "That doesn't look like a valid Composio key.";
-  if (/\s/.test(token)) return "The key can't contain spaces or line breaks — paste it exactly as Composio shows it.";
-  return "";
+  return composioTokenProblem(token);
 }
 
 // The Home tab's Composio controls. SDK mode mints an identity per user at run time, so there is
@@ -140,8 +140,9 @@ export function registerComposioHomeActions(app, { publishHome } = {}) {
     const userId = slackActorId(body);
     if (!userId) return;
     try {
-      await setUser(userId, { composioToken: "", composioTokenLabel: "" });
-      await logEvent("composio_token_cleared", { author: userId, via: "app_home" });
+      // The settings layer's one writer: the label goes with the key and the live relays are dropped.
+      const result = await changePersonalSettings(appHomeDoor(userId), { "personal.composioToken": "" });
+      if (!result.ok) throw new Error(result.refusal.text);
     } catch (e) {
       console.error("[slack] composio key clear error:", e.message);
       return;
@@ -160,12 +161,16 @@ export function registerComposioHomeActions(app, { publishHome } = {}) {
     const label = normalizeComposioToken(inputValue(view, COMPOSIO_LABEL_BLOCK, COMPOSIO_LABEL_INPUT)).slice(0, 60);
     // Save BEFORE acking success: a storage failure the user was told nothing about would leave
     // them believing they're connected while every run still falls back to the shared account.
+    let refused = "";
     try {
-      await setUser(userId, { composioToken: token, composioTokenLabel: label });
-      await logEvent("composio_token_set", { author: userId, via: "app_home" });
+      const result = await changePersonalSettings(appHomeDoor(userId), { "personal.composioToken": token, "personal.composioLabel": label });
+      if (!result.ok) refused = result.refusal.text.slice(0, 150);
     } catch (e) {
       console.error("[slack] composio key save error:", e.message);
-      await ack({ response_action: "errors", errors: { [COMPOSIO_TOKEN_BLOCK]: "Couldn't save the key — try again." } });
+      refused = "Couldn't save the key — try again.";
+    }
+    if (refused) {
+      await ack({ response_action: "errors", errors: { [COMPOSIO_TOKEN_BLOCK]: refused } });
       return;
     }
     await ack();

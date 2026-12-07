@@ -7,12 +7,14 @@ import { runAdmissionRefusalKind } from "./run-admission-result.js";
 // a turn into the SAME Slack thread (same threadKey → same Claude session resumes with full
 // context) and post the continuation. This is a local reimplementation of the interactive
 // harness's <task-notification> auto-continue.
-import { backgroundStartedCard, backgroundStartedChatCard } from "./background-status.js";
+import { backgroundStartedUi } from "./background-status.js";
 import { randomUUID } from "node:crypto";
 import { createWriteStream, mkdirSync } from "node:fs";
 import { ensureSharedDir, readSharedFile } from "./shared-files.ts";
 import path from "node:path";
-import { getChannelEntry, getChannelMeta, defaultChannelMeta, isAdminPrincipal } from "../config/store.js";
+import { getChannelEntry, getChannelMeta, defaultChannelMeta } from "../config/store.js";
+import { isAdminAuthorNow } from "./principal.ts";
+import { storedAuthorRefused } from "./stored-author.ts";
 import { buildShellEnv, serviceSecretValues } from "../engines/child-env.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
 import { newRunId, runtimeSupports } from "../runtimes/contract.js";
@@ -22,9 +24,10 @@ import { appendTail } from "../util/tail.js";
 import { effectiveWorkDir } from "./folders.js";
 import { gatewayRoot } from "../config/paths.js";
 import { runMessage, effectiveMeta } from "./run.js";
-import { deliverResult } from "../slack/deliver.js";
+import { deliverResult } from "../platforms/deliver.ts";
 import { platformOfConversation } from "../platforms/ids.js";
-import { isSlackTs, slackThreadFor } from "../slack/thread-keys.js";
+import { platformOr } from "../platforms/registry.js";
+import { displayThreadFor, slackThreadFor } from "../platforms/thread-keys.ts";
 import { runQueue } from "./thread-turn-owner.ts";
 import { logEvent } from "../util/logger.js";
 import { recordSlackThreadOutcome } from "./slack-threads.js";
@@ -64,15 +67,20 @@ const MAX_SHELL_APPROVAL_CMD = 2_000; // a shell command must fit the approval c
 const MAX_GLOBAL = 20; // total concurrent background jobs (runaway backstop)
 const MAX_PER_THREAD = 3; // concurrent jobs per Slack thread
 // How many boot-recovery delivery attempts a finished-but-undelivered job gets before we give up
-// loudly (mirrors active-runs' MAX_RECOVER_ATTEMPTS). Slack being unreachable never burns an
+// loudly (mirrors MAX_RECOVER_ATTEMPTS in ../slack/run-recovery.ts). Slack being unreachable never burns an
 // attempt — only a crash/failure mid-delivery does.
 const MAX_DELIVERY_ATTEMPTS = 2;
 
 // For a schedule fire, the scheduler signs its native delivery thread as the admission key.
 // Jobs, including nested and recovered jobs, already retain both that key and their own session.
-// Use the Slack address only for posting. A channel-level fire has no native thread.
-function backgroundDeliveryThread(rec) {
-  if (platformOfConversation(rec.channelId) === "slack" && rec.threadKey?.startsWith("sched-") && isSlackTs(rec.admissionThreadKey)) {
+// Use that address only for posting, and only where the chat system cannot post into the fire's
+// session key itself (its adapter shows no thread for it: Slack, where `sched-…` is no message
+// timestamp) and the signed key is one of its real delivery threads. Elsewhere the connector
+// scopes the session key. A channel-level fire has no native thread. Exported for tests.
+export function backgroundDeliveryThread(rec) {
+  const adapter = platformOr(platformOfConversation(rec.channelId));
+  if (rec.threadKey?.startsWith("sched-") && !displayThreadFor(adapter, rec.threadKey)
+    && adapter.validDeliveryThread?.(rec.admissionThreadKey, rec.channelId) === true) {
     return rec.admissionThreadKey;
   }
   return rec.threadKey;
@@ -211,7 +219,7 @@ export class BackgroundJobs {
     // reason `runner`/`deliver` are: the durability boundary must be testable without a container.
     this.resolveTarget = resolveTarget || resolveRuntime;
     // Out-of-band human sign-off for shell jobs (the 2026-08 update plan (internal repo) A1). Injected from
-    // server.js (→ slack/approvals.requestApproval) so this module stays testable without Bolt.
+    // server.js (→ gateway/approvals.requestApproval) so this module stays testable without Bolt.
     this.requestShellApproval = requestShellApproval || null;
     // The continuation turn + its reply, injectable for the same reason: the delivery boundary is
     // the whole point of this module's durability and must be testable without a real engine.
@@ -348,9 +356,21 @@ export class BackgroundJobs {
       (await getChannelMeta(entry.slug)) ??
         defaultChannelMeta({ channelId, name: entry.name, type: entry.type, isDM: entry.isDM })
     );
+    // Background work runs as its stored author, later and unattended: an approval card can be
+    // clicked days after the request was saved. Ask again whether that person may talk here (the
+    // typed door's own rule, stored-author.ts) before anything is persisted or spawned.
+    // No origin is exempt, the diagnosis turn included (gateway/diagnosis.js): the daemon places
+    // that turn in the diagnosis conversation as the person whose run failed, whether or not that
+    // conversation admits them, but work that OUTLIVES the turn (a job and its continuation, with
+    // the diagnosis conversation's container and secrets) is not the daemon's to hand them. The
+    // conversation's own tools refuse such a turn by the same rule (mcp/gateway-server.js
+    // requireChannelAccess), so this is one answer, not a second one.
+    if (await storedAuthorRefused({ channelId, authorId, origin: isAgent ? "background_agent" : "background_job" })) {
+      return { ok: false, error: `Background work was not started: the person it would run as is no longer allowed to use the agent in this conversation.` };
+    }
     const sudoThread = await getThreadSudo(entry.slug, threadKey);
     if (sudoThread) {
-      if (!(await isAdminPrincipal(authorId))) {
+      if (!(await isAdminAuthorNow(authorId))) {
         return { ok: false, error: "This is a sudo thread. Only organization admins can run background work here." };
       }
       meta = sudoModeMeta(meta);
@@ -374,7 +394,7 @@ export class BackgroundJobs {
     let isolatedJob = false;
     if (!isAgent) {
       try {
-        target = this.resolveTarget(entry.slug, meta, { isAdminAuthor: await isAdminPrincipal(authorId) });
+        target = this.resolveTarget(entry.slug, meta, { isAdminAuthor: await isAdminAuthorNow(authorId) });
         isolatedJob = runtimeSupports(target, "isolated");
       } catch (e) {
         return { ok: false, error: `Background job could not resolve this channel's runtime: ${redactSecretValues(e.message, serviceSecretValues())}` };
@@ -386,7 +406,7 @@ export class BackgroundJobs {
 
     if (!isAgent) {
       // The author's rank, where the HTTP run API principal (an admin key) counts as an admin.
-      const adminAuthorInAdminMode = meta.adminMode === true && (await isAdminPrincipal(authorId));
+      const adminAuthorInAdminMode = meta.adminMode === true && (await isAdminAuthorNow(authorId));
       const allowed = meta.autoMode === true || adminAuthorInAdminMode;
       // Auto mode inside the channel's container: the same confinement and the same auto-approval
       // every foreground command already runs under, so no second click. The author is the audit
@@ -736,22 +756,14 @@ export class BackgroundJobs {
     if (!client) return;
     const what = rec.kind === "agent" ? "🤖 Background agent" : "⚙️ Background job";
     try {
-      // The "Check status" button is Block Kit on Slack, an Adaptive Card on Teams and a Cards v2
-      // card on Google Chat; postNotice sends whichever the surface renders, and the plain `text`
-      // everywhere else — a job that starts silently is exactly what this notice exists to prevent.
+      // The "Check status" card is defined once (background-status.js) and rendered by each chat
+      // system; the plain `text` is its line everywhere — a job that starts silently is exactly what
+      // this notice exists to prevent.
       await postNotice(client, {
-        card: backgroundStartedCard(rec),
-        chatCard: backgroundStartedChatCard(rec),
+        ui: backgroundStartedUi(rec),
         conversationId: rec.channelId,
         threadKey: backgroundDeliveryThread(rec),
         text: `${what} *${rec.label}* started (id ${rec.id}) — the result will be posted in this thread when it finishes.`,
-        blocks: [
-          { type: "section", text: { type: "mrkdwn", text: `${what} *${rec.label}* is running — I'll post the result in this thread when it finishes.` } },
-          {
-            type: "actions",
-            elements: [{ type: "button", text: { type: "plain_text", text: "Check status" }, action_id: "cg_bgjob_status", value: rec.id }],
-          },
-        ],
       });
     } catch {
       /* visibility is best-effort — the finish notification still lands */
@@ -919,6 +931,11 @@ export class BackgroundJobs {
       } else if (pending.continuationStarted) {
         await postNotice(client, { conversationId: rec.channelId, threadKey: deliveryThread,
           text: `⚠️ ${what} *${rec.label}* finished, but its continuation was interrupted. Its external actions are unknown. Check the result before explicitly continuing; it was not run again.` });
+      } else if (await storedAuthorRefused({ channelId: rec.channelId, authorId: rec.authorId, origin: "continuation", id: rec.id })) {
+        // The continuation is an engine turn as the person who launched the job. They may no
+        // longer talk here, so that turn does not start; the thread is told once, in plain words.
+        await postNotice(client, { conversationId: rec.channelId, threadKey: deliveryThread,
+          text: `⚠️ ${what} *${rec.label}* ${status}, but its result was not continued: the person who launched it is no longer allowed to use the agent in this conversation. A current user can pick it up from the job's output.` });
       } else {
         // Shell output and failed/incomplete agent runs still need interpretation. Their
         // continuation is a real turn in a real Slack thread, so it takes the SAME per-thread
@@ -1136,7 +1153,7 @@ export class BackgroundJobs {
   async _attachRecoveredRuntime(rec) {
     try {
       const meta = effectiveMeta((await getChannelMeta(rec.slug)) || {});
-      const target = this.resolveTarget(rec.slug, meta, { isAdminAuthor: await isAdminPrincipal(rec.authorId) });
+      const target = this.resolveTarget(rec.slug, meta, { isAdminAuthor: await isAdminAuthorNow(rec.authorId) });
       if (!target || target.backend !== rec.runtime.backend) return;
       if (rec.runtime.container && target.container?.name !== rec.runtime.container) return;
       rec.target = target;

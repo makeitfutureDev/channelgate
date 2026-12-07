@@ -11,6 +11,14 @@ import {
   titleForView,
   viewForPath,
 } from "../public/admin-routes.js";
+import { isAdminShellPath } from "../src/web/admin-paths.ts";
+
+// The Conversations list is a page of the dashboard release once the checkout's release provides it
+// (public/ui/release.json, ui/admin-pages/channels.ts): the legacy list's source is then gone from
+// public/app.js and public/index.html, and the same rule is read from the release page.
+const CONVERSATIONS_ON_RELEASE = JSON.parse(readFileSync(new URL("../public/ui/release.json", import.meta.url), "utf8"))
+  .admin.pages.some((page) => page.view === "channels");
+const conversationsPage = (file) => readFileSync(new URL(`../ui/admin-pages/${file}`, import.meta.url), "utf8");
 
 ensureTestEnv();
 process.env.CG_BIND_HOST = "127.0.0.1";
@@ -52,25 +60,30 @@ test("admin navigation uses real links and browser history", () => {
   assert.match(app, /history\.pushState/);
   assert.match(app, /history\.replaceState/);
   assert.match(app, /addEventListener\("popstate"/);
-  assert.match(app, /el\.href = conversationPathForKey\(key\)/);
+  if (CONVERSATIONS_ON_RELEASE) assert.match(conversationsPage("channels.ts"), /href: pathForKey\(key, state\.channels\)/);
+  else assert.match(app, /el\.href = conversationPathForKey\(key\)/);
   assert.match(app, /initialConversationRoute/);
 });
 
-test("MCP checklists show Claude and Codex together while persisting separate grants", () => {
+test("MCP checklists show one list of selected connections for every harness", () => {
   const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
 
-  assert.match(app, /AVAILABLE_MCPS\s*=\s*\{\s*claude:\s*null,\s*codex:\s*null\s*\}/);
-  assert.match(app, /\/api\/mcp\/available\?engine=\$\{encodeURIComponent\(engine\)\}/);
-  assert.match(app, /for \(const engine of \["claude", "codex"\]\)/);
+  assert.match(app, /AVAILABLE_MCPS\s*=\s*\{\s*connections:\s*null\s*\}/);
+  assert.match(app, /\/api\/mcp\/available\?engine=\$\{encodeURIComponent\(list\)\}/);
+  assert.match(app, /loadMcpCatalog\("connections"\)/);
   assert.match(app, /data-mcp-engine/);
   assert.match(app, /loading MCP lists/);
-  assert.match(app, /allowedCodexMcps/);
+  assert.match(app, /allowedMcps: selectedMcpEntries\(mcpsBox, "connections"\)/);
+  assert.doesNotMatch(app, /allowedCodexMcps:/, "the retired per-harness list is never sent");
   assert.match(app, /captureMcpSelection/);
   assert.match(app, /paintAllMcpBoxes/);
 });
 
 test("admin capability labels state the effective network boundary", () => {
-  const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  // The legacy editors' labels in app.js, and the Conversations page's (ui/admin-pages/channels/
+  // model.ts), the one source once the dashboard release paints the editors too.
+  const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8")
+    + readFileSync(new URL("../ui/admin-pages/channels/model.ts", import.meta.url), "utf8");
   assert.match(app, /approved-domain network/);
   assert.match(app, /unrestricted network/);
   // The switch belongs to the channel's container: no harness makes the label say otherwise.
@@ -107,8 +120,42 @@ test("channel, DM, and group detail paths round-trip to selection keys", () => {
   assert.equal(conversationRouteForPath("/conversations/channel/bad/id"), null);
 });
 
+test("the server's shell predicate answers every address the browser router builds, and no sign-in path", () => {
+  for (const path of ADMIN_VIEW_PATHS) assert.equal(isAdminShellPath(path), true, path);
+  for (const [kind, id] of [["channel", "C123"], ["dm", "D456"], ["group", "mpdm-A1.B2-3"], ["template", "admin"]]) {
+    const path = pathForConversation(kind, id);
+    assert.ok(conversationRouteForPath(path), path);
+    assert.equal(isAdminShellPath(path), true, path);
+  }
+  // src/web/auth.js OPEN_PATHS, reachable without a session: never the shell.
+  for (const path of ["/login", "/login.html", "/api/login", "/api/health", "/api/skills/webhook/github", "/mcp/skills", "/login.js", "/passkeys.js", "/favicon.svg",
+    "/fonts/geist-latin.woff2"]) {
+    assert.equal(isAdminShellPath(path), false, path);
+  }
+  for (const path of ["/conversations/channel/a.b/c", "/conversations/other/a.b", "/x.y", "/2fa", "/activity/x", "/file-editor", "/internal/x"]) {
+    assert.equal(isAdminShellPath(path), false, path);
+  }
+});
+
 test("API docs preserve the verified Make Slack trigger requirements", () => {
   const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  // The legacy view in index.html, or the admin page of the checkout's dashboard release once that
+  // release provides the API view (ui/admin-pages/api/reference.ts), with the chat system's own
+  // names and the bot's member ID passed in by the admin shell (public/app.js apiDocsHost).
+  const release = JSON.parse(readFileSync(new URL("../public/ui/release.json", import.meta.url), "utf8"));
+  if (release.admin?.pages?.some((page) => page.view === "api")) {
+    const reference = readFileSync(new URL("../ui/admin-pages/api/reference.ts", import.meta.url), "utf8");
+    const shell = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+    assert.match(shell, /messageModule: "slack:CreateMessage"/);
+    assert.match(shell, /botMemberId: typeof settings\?\.slack\?\.botUserId === "string"/, "the Make help names the connected bot's member ID dynamically");
+    assert.match(reference, /code\(botMemberId \|\| "your bot's member ID"\)/);
+    for (const source of [reference, shell]) assert.doesNotMatch(source, /U0BAQFWHNAK|U05ABGR1NSC/, "no workspace-specific member IDs are baked into the product");
+    assert.match(reference, /A0X0JM3SB/);
+    assert.match(reference, /B059F7J9QR4/);
+    assert.match(reference, /ifempty\(62\.thread_ts; 62\.ts\)/);
+    assert.match(reference, /Both the gateway bot and the Make app must be members/);
+    return;
+  }
   assert.match(html, /slack:CreateMessage/);
   assert.match(html, /data-bot-user-id/, "the Make help names the connected bot's member ID dynamically");
   assert.doesNotMatch(html, /U0BAQFWHNAK|U05ABGR1NSC/, "no workspace-specific member IDs are baked into the product");
@@ -128,7 +175,9 @@ const base = `http://127.0.0.1:${server.address().port}`;
 after(() => server.close());
 
 test("direct visits and refreshes serve the admin shell at every page path", async () => {
-  const paths = [...ADMIN_VIEW_PATHS, "/conversations/channel/C123", "/conversations/dm/D456", "/conversations/group/G789", "/conversations/template/user"];
+  // A conversation id may carry a dot (a group conversation's name): its address is a view, not a file.
+  const paths = [...ADMIN_VIEW_PATHS, "/conversations/channel/C123", "/conversations/dm/D456", "/conversations/group/G789", "/conversations/group/mpdm-A1.B2-3",
+    "/conversations/group/mpdm-A1.B2-3/", "/conversations/template/user"];
   for (const path of paths) {
     const response = await fetch(base + path);
     assert.equal(response.status, 200, path);
@@ -138,9 +187,24 @@ test("direct visits and refreshes serve the admin shell at every page path", asy
   }
 });
 
-test("unknown paths still return 404 instead of silently opening Overview", async () => {
-  for (const path of ["/not-an-admin-page", "/conversations/unknown/C123", "/conversations/channel/bad/id", "/conversations/template/unknown"]) {
+test("an unknown view-shaped path gets the shell, whose router shows its not-found state instead of Overview", async () => {
+  for (const path of ["/not-an-admin-page", "/conversations/unknown/C123", "/conversations/channel/bad/id", "/conversations/template/unknown", "/ops/runs"]) {
     const response = await fetch(base + path);
-    assert.equal(response.status, 404, path);
+    assert.equal(response.status, 200, path);
+    assert.match(await response.text(), /id="view-dashboard"/, path);
+    assert.equal(viewForPath(path), null, `${path}: no view claims it, so app.js shows the not-found state`);
+  }
+  // A release page claims its own paths, ahead of a legacy view of the same path.
+  const pages = [{ view: "ops", label: "Operations", paths: ["ops", "ops/runs"], entry: "admin-pages/ops.js" }, { view: "people", label: "People", paths: ["users"], entry: "admin-pages/people.js" }];
+  assert.equal(viewForPath("/ops/runs", pages), "ops");
+  assert.equal(viewForPath("/users", pages), "people");
+  assert.equal(pathForView("ops", pages), "/ops");
+  assert.equal(titleForView("ops", pages), "Operations");
+  assert.equal(viewForPath("/index.html"), "dashboard");
+  // Files, other routers, the sign-in paths and case variants never get the shell.
+  for (const path of ["/not.a.page", "/Overview", "/api", "/api/not-a-route", "/ui", "/ui/x", "/f", "/approve", "/resume/x", "/file-anything", "/conversation-settings", "/login"]) {
+    const response = await fetch(base + path, { redirect: "manual" });
+    assert.notEqual(response.status, 200, path);
+    assert.doesNotMatch(await response.text(), /id="view-dashboard"/, path);
   }
 });

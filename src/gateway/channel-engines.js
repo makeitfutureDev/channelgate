@@ -1,23 +1,42 @@
 // Managed harness policy belongs to the conversation, independently of the current license.
 // Enterprise admits changes; a downgrade must never silently widen an existing restriction.
-import { ENGINE_IDS, adapterFor, engineLabel, harnessOf, isEngineId } from "../engines/registry.js";
+import { ENGINE_IDS, adapterFor, engineLabel, harnessOf, isEngineId, isLicenseTemplate, isRegisteredHarness, offeredHarnessIds } from "../engines/registry.js";
 import { RETIRED_ENGINE_IDS, isRetiredEngineId } from "../engines/retired.js";
-import { HARNESS_IDS, harnessLabel, isLicenseShapedId, licenseChannelOf } from "../engines/license-state.js";
+import { harnessLabel, isLicenseShapedId, licenseChannelOf } from "../engines/license-state.js";
 import { getLicenseStatus } from "../ee/license.js";
 import { enterpriseFeatureEnabled } from "../ee/feature-entitlements.js";
 
 // A policy entry is a LICENSE (an engine id: only that credential may run here) or a whole
 // HARNESS, written `harness:claude` / `harness:codex`: every license of that harness, including
 // ones an administrator adds later. A plain `claude` or `codex` keeps meaning exactly what it
-// always did — that harness's default sign-in and nothing else — so no stored policy widens.
+// always did — that harness's default sign-in and nothing else — so no stored policy widens. Only
+// a harness that is offered (registry.js offeredHarnessIds) can be an entry.
 export const HARNESS_POLICY_PREFIX = "harness:";
 export const harnessPolicyEntry = (harness) => `${HARNESS_POLICY_PREFIX}${harness}`;
-const harnessOfEntry = (id) => (typeof id === "string" && id.startsWith(HARNESS_POLICY_PREFIX) && HARNESS_IDS.includes(id.slice(HARNESS_POLICY_PREFIX.length)) ? id.slice(HARNESS_POLICY_PREFIX.length) : "");
+const harnessOfEntry = (id) => (typeof id === "string" && id.startsWith(HARNESS_POLICY_PREFIX) && offeredHarnessIds().includes(id.slice(HARNESS_POLICY_PREFIX.length)) ? id.slice(HARNESS_POLICY_PREFIX.length) : "");
 // Stored ids that name nothing runnable any more: a harness an earlier release shipped
 // (engines/retired.js), or a license an administrator has since removed. Both are stored data to
 // step over, never malformed input.
 const isGoneEngineId = (id) => isRetiredEngineId(id) || (isLicenseShapedId(id) && !isEngineId(id));
-const isPolicyEntry = (id) => typeof id === "string" && (isEngineId(id) || Boolean(harnessOfEntry(id)) || isGoneEngineId(id));
+// A license-only template's own id (registry isLicenseTemplate) is no entry of a NEW list: it would
+// approve only itself, which never runs, so a list of it alone refuses every turn. Its harness is
+// approved as `harness:<id>` once a license of it exists; Settings never offers the bare id
+// (approved-harnesses.js), and a raw value naming it is refused in words (templateEntryRefusal).
+const isPolicyEntry = (id) => typeof id === "string" && !isLicenseTemplate(id) && (isEngineId(id) || Boolean(harnessOfEntry(id)) || isGoneEngineId(id));
+// What a STORED list may hold beyond that: a registered harness that is not offered right now (a
+// license-only harness whose last license was removed), or a template's bare id. Stepped over like
+// a gone license — it approves nothing runnable by itself, and never makes the whole stored list
+// read as malformed.
+const isStoredPolicyEntry = (id) => isPolicyEntry(id) || isLicenseTemplate(id)
+  || (typeof id === "string" && id.startsWith(HARNESS_POLICY_PREFIX) && isRegisteredHarness(id.slice(HARNESS_POLICY_PREFIX.length)));
+// What a new list naming a template's bare id is told: the harness-wide entry is how it is approved.
+function templateEntryRefusal(id) {
+  const harness = harnessOf(id) || id;
+  const label = harnessLabel(harness);
+  return offeredHarnessIds().includes(harness)
+    ? `Approve ${label} as ${harnessPolicyEntry(harness)} (every ${label} license) or name one of its licenses; "${id}" alone runs nothing.`
+    : `Approve ${label} as ${harnessPolicyEntry(harness)} once an organization admin has added a ${label} license on the gateway's Licenses page; "${id}" alone runs nothing.`;
+}
 
 // A stored policy may still name a harness an earlier release shipped (engines/retired.js) or a
 // license that was removed. That id approves nothing and is not a malformed entry either: the
@@ -27,10 +46,12 @@ const isPolicyEntry = (id) => typeof id === "string" && (isEngineId(id) || Boole
 // silently widen a restriction — until an entitled administrator picks what this channel may use.
 export function normalizeApprovedEngines(value) {
   if (value == null) return null;
+  const template = Array.isArray(value) ? value.find((id) => isLicenseTemplate(id)) : undefined;
+  if (template) throw Object.assign(new Error(templateEntryRefusal(template)), { status: 400, statusCode: 400, code: "invalid_approved_engines" });
   if (!Array.isArray(value) || !value.length || value.some(id => !isPolicyEntry(id))) {
-    throw Object.assign(new Error(`Approved harnesses must be null (all) or a nonempty list of harnesses (${HARNESS_IDS.map(harnessPolicyEntry).join(", ")}) and licenses (${ENGINE_IDS.join(", ")}).`), { status: 400, statusCode: 400, code: "invalid_approved_engines" });
+    throw Object.assign(new Error(`Approved harnesses must be null (all) or a nonempty list of harnesses (${offeredHarnessIds().map(harnessPolicyEntry).join(", ")}) and licenses (${ENGINE_IDS.filter((id) => !isLicenseTemplate(id)).join(", ")}).`), { status: 400, statusCode: 400, code: "invalid_approved_engines" });
   }
-  const current = [...HARNESS_IDS.map(harnessPolicyEntry).filter(id => value.includes(id)), ...ENGINE_IDS.filter(id => value.includes(id))];
+  const current = [...offeredHarnessIds().map(harnessPolicyEntry).filter(id => value.includes(id)), ...ENGINE_IDS.filter(id => value.includes(id))];
   if (current.length) return current;
   return [...RETIRED_ENGINE_IDS.filter(id => value.includes(id)), ...[...new Set(value)].filter(id => !isRetiredEngineId(id) && isGoneEngineId(id)).sort()];
 }
@@ -94,7 +115,7 @@ export function isChannelEngineApproved(meta, engine) {
   if (policy == null) return true;
   // Malformed persisted policies are never interpreted as unrestricted. A retired harness in one
   // is stepped over (see normalizeApprovedEngines); it never approves anything by itself.
-  if (!Array.isArray(policy) || !policy.length || !policy.every(isPolicyEntry)) return false;
+  if (!Array.isArray(policy) || !policy.length || !policy.every(isStoredPolicyEntry)) return false;
   return policy.includes(engine) || policy.includes(harnessPolicyEntry(harnessOf(engine)));
 }
 

@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { normalizeText, searchTerms, rankSettings } from "../public/admin-settings-search.js";
+import { settingsPageSource, settingsReleased, settingsShellSections } from "./settings-release.js";
 
 const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
 
@@ -16,6 +17,15 @@ test("each settings deep link has one named category in a navigation group", () 
     assert.ok(html.includes(`<h3 id="set-${section}-h">`));
     return section;
   });
+  // The Settings page of the dashboard release renders its own sections and places the admin
+  // shell's in its category order (ui/admin-pages/settings.ts SECTION_ORDER).
+  const page = settingsReleased() ? settingsPageSource() : "";
+  const order = page ? JSON.parse(`[${/SECTION_ORDER = \[([^\]]+)\]/.exec(page)[1]}]`) : [];
+  for (const section of order) {
+    if (sections.includes(section)) continue;
+    assert.match(page, new RegExp(`(?:sec: "${section}"|section\\("${section}")`), `the page renders #set-${section}`);
+    sections.push(section);
+  }
   assert.equal(sections.length, new Set(sections).size);
   // Old URLs are also used by Activity, provider setup, and admin identity enrollment.
   for (const key of ["connection", "appearance", "agent", "engine-licenses", "calls", "messaging", "integrations", "license", "access", "admin-access", "system"]) {
@@ -24,16 +34,30 @@ test("each settings deep link has one named category in a navigation group", () 
 });
 
 test("chat setup is collapsed and optional feature cards point to their own activation control", () => {
-  const connection = html.split('id="set-connection"')[1].split("</section>")[0];
-  const setup = [...connection.matchAll(/<details([^>]*)>\s*<summary><h4>([^<]+)<\/h4>/g)];
-  assert.equal(setup.length, 3);
-  for (const [, attributes] of setup) assert.doesNotMatch(attributes, /\bopen\b/);
+  if (settingsShellSections()) {
+    const connection = html.split('id="set-connection"')[1].split("</section>")[0];
+    const setup = [...connection.matchAll(/<details([^>]*)>\s*<summary><h4>([^<]+)<\/h4>/g)];
+    assert.equal(setup.length, 3);
+    for (const [, attributes] of setup) assert.doesNotMatch(attributes, /\bopen\b/);
+  } else {
+    // The release page draws one closed card per chat system the admin shell declares.
+    const cards = readFileSync(new URL("../ui/admin-pages/settings/connections.ts", import.meta.url), "utf8");
+    assert.match(cards, /h\("details", \{ class: "setcard", dataset: \{ setkey: card\.keywords \} \}/);
+    const client = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+    const declared = client.slice(client.indexOf("const SETTINGS_CONNECTIONS = ["), client.indexOf("const SETTINGS_CHAT_COPY"));
+    assert.deepEqual([...declared.matchAll(/^    title: "([^"]+)",$/gm)].map(([, title]) => title), ["Slack", "Google Chat (Beta)", "Microsoft Teams (Beta)"]);
+  }
   const features = [...html.matchAll(/<article([^>]*data-feature-toggle="[^"]+"[^>]*)>([\s\S]*?)<\/article>/g)];
-  assert.ok(features.length >= 7);
   for (const [, attributes, body] of features) {
     const id = /data-feature-toggle="([^"]+)"/.exec(attributes)[1];
     assert.match(body, new RegExp(`<input(?=[^>]*id="${id}")(?=[^>]*type="checkbox")[^>]*>`), id);
   }
+  // The release page's feature cards: the card names its switch, and its header renders that switch
+  // (featureHead, or a declared field drawn as the card's switch).
+  const page = settingsReleased() ? settingsPageSource() : "";
+  const released = [...page.matchAll(/featureToggle: "([^"]+)"/g)].map(([, id]) => id);
+  for (const id of released) assert.match(page, new RegExp(`featureHead\\([^\\n]*"${id}"|id: "${id}", look: "switch"`), id);
+  assert.ok(features.length + released.length >= 7);
 });
 
 test("query normalization accepts ordinary keyboard input for typographic labels", () => {

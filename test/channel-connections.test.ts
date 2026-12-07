@@ -1,8 +1,10 @@
 // Who may change a conversation's shared connections — its Composio account (`composio-agent`)
 // and its Make toolbox (src/gateway/channel-connections.ts) — asked the same way on every surface:
 // Slack's Settings forms, the Microsoft Teams and Google Chat settings cards (one shared page) and
-// the private browser settings. A member and a guest are refused, a manager and an admin are not,
-// and a person's own account stays theirs.
+// the private browser settings. A member is refused, and so is an approved user the conversation
+// names without making them a manager; a manager and an admin are not; a person's own account
+// stays theirs. There is one kind of user: a person who is not approved is admitted nowhere,
+// listed or not, so every door refuses them before the question of connections arises.
 import assert from "node:assert/strict";
 import test from "node:test";
 import express from "express";
@@ -13,33 +15,50 @@ const load = (name: string) => import(name);
 const store = await load("../src/config/store.js");
 const { saveSettingsForm, removeSettingsForm, channelSettingsEditOptions } = await load("../src/slack/app.js");
 const { buildChannelSettingsView, parseActionValue } = await load("../src/slack/channel-settings.js");
-const { renderCatalogPage, handleCatalogAction } = await load("../src/platforms/msteams/settings-catalog.js");
+const { renderCatalogPage, handleCatalogAction } = await load("../src/platforms/conversation-settings/catalog.ts");
 const { createConversationSettingsGrantUrl, createConversationSettingsRouter, resetConversationSettingsStateForTests } = await load("../src/web/conversation-settings.js");
 const { canManageChannelConnections, assertCanManageChannelConnections, CHANNEL_CONNECTIONS_REFUSAL } = await import("../src/gateway/channel-connections.ts");
+const { isAuthorized } = await load("../src/gateway/modes.js");
 
 const REFUSED = /Only this conversation's managers or an admin can change its shared connections/;
 const MAKE_URL = "https://eu1.make.com/mcp/server/shared-1";
-type Role = "admin" | "manager" | "member" | "guest";
-const ROLES: Role[] = ["admin", "manager", "member", "guest"];
-const MAY: Record<Role, boolean> = { admin: true, manager: true, member: false, guest: false };
+type Role = "admin" | "manager" | "member" | "named";
+type Person = Role | "unapproved";
+type Access = "approved" | "admins";
+const ROLES: Role[] = ["admin", "manager", "member", "named"];
+const MAY: Record<Role, boolean> = { admin: true, manager: true, member: false, named: false };
+const ACCESS: Access[] = ["approved", "admins"];
+// Who the conversation admits. Open to approved users: all four. Admins only: the admin and the
+// two people it names (the manager and the named member); the approved member it does not name
+// is not let in, so no door is theirs to try.
+const admitted = (access: Access): Role[] => ROLES.filter((role) => access === "approved" || role !== "member");
+const refusedRoles = (access: Access): Role[] => admitted(access).filter((role) => !MAY[role]);
 
-// One conversation managed by a named list, and its four people: an admin, a listed manager, an
-// approved member who is not listed, and a guest (not approved, admitted by name).
+// One conversation managed by a named list, and its people: an admin, a listed manager, an
+// approved member who is not listed anywhere, an approved user on the named-member list who is
+// not a manager, and a person who is not approved but whom an earlier build left on that list
+// (today's write refuses to add one; a stored entry admits nobody).
 let counter = 0;
-async function conversation(prefix: string, platform: string) {
+async function conversation(prefix: string, platform: string, access: Access = "approved") {
   const n = ++counter;
   const channelId = `${prefix}conn-${n}`;
-  const people: Record<Role, string> = { admin: `${prefix}admin-${n}`, manager: `${prefix}manager-${n}`, member: `${prefix}member-${n}`, guest: `${prefix}guest-${n}` };
+  const people: Record<Person, string> = { admin: `${prefix}admin-${n}`, manager: `${prefix}manager-${n}`, member: `${prefix}member-${n}`, named: `${prefix}named-${n}`, unapproved: `${prefix}unapproved-${n}` };
   const entry = await store.upsertChannelEntry(channelId, { name: `conn-${n}`, platform, type: "channel", isDM: false });
   await store.saveChannelMeta(entry.slug, { ...store.defaultChannelMeta({ channelId, name: entry.name, platform, type: "channel", isDM: false }),
-    access: "approved", manageAccess: "custom", managers: [people.manager], allowedUsers: [people.guest] });
+    access, manageAccess: "custom", managers: [people.manager], allowedUsers: [people.manager, people.named, people.unapproved] });
   await store.setUser(people.admin, { name: "Admin", approved: true, isAdmin: true });
   await store.setUser(people.manager, { name: "Manager", approved: true, isAdmin: false });
   await store.setUser(people.member, { name: "Member", approved: true, isAdmin: false });
-  await store.setUser(people.guest, { name: "Guest", approved: false, isAdmin: false });
+  await store.setUser(people.named, { name: "Named member", approved: true, isAdmin: false });
+  await store.setUser(people.unapproved, { name: "Not a user", approved: false, isAdmin: false });
   const meta = () => store.getChannelMeta(entry.slug);
-  const roles = async (role: Role) => ({ userIsAdmin: await store.isAdmin(people[role]), userIsApproved: await store.isApproved(people[role]) });
-  return { channelId, entry, people, meta, roles };
+  const roles = async (role: Person) => ({ userIsAdmin: await store.isAdmin(people[role]), userIsApproved: await store.isApproved(people[role]) });
+  // The fixture is what it claims: the conversation's own rule admits exactly these people.
+  for (const role of [...ROLES, "unapproved"] as Person[]) {
+    const { userIsAdmin, userIsApproved } = await roles(role);
+    assert.equal(isAuthorized(await meta(), people[role], false, { isAdminUser: userIsAdmin, isApprovedUser: userIsApproved }), role !== "unapproved" && admitted(access).includes(role as Role), `${access}: ${role} admitted`);
+  }
+  return { channelId, entry, people, meta, roles, access };
 }
 
 test("the rule: admins, the conversation's managers and a direct message's owner; nobody else", () => {
@@ -47,15 +66,22 @@ test("the rule: admins, the conversation's managers and a direct message's owner
   assert.equal(canManageChannelConnections(custom, { authorId: "U_ADMIN", isAdminUser: true, isApprovedUser: true }), true);
   assert.equal(canManageChannelConnections(custom, { authorId: "U_MANAGER", isApprovedUser: true }), true);
   assert.equal(canManageChannelConnections(custom, { authorId: "U_MEMBER", isApprovedUser: true }), false);
-  assert.equal(canManageChannelConnections(custom, { authorId: "U_GUEST", isApprovedUser: false }), false);
+  // Being named a member of the conversation (admitted to it) is not managing it.
+  for (const access of ["approved", "admins", "none"]) {
+    const naming = { ...custom, access, allowedUsers: ["U_NAMED"] };
+    assert.equal(canManageChannelConnections(naming, { authorId: "U_NAMED", isApprovedUser: true }), false, `named member, access ${access}`);
+  }
+  assert.equal(canManageChannelConnections(custom, { authorId: "U_UNAPPROVED", isApprovedUser: false }), false);
   // Managed by admins (the fallback for a record without the field): only an admin.
   for (const meta of [{ manageAccess: "admins" }, {}, null, undefined]) {
     assert.equal(canManageChannelConnections(meta, { authorId: "U_MEMBER", isApprovedUser: true }), false);
     assert.equal(canManageChannelConnections(meta, { authorId: "U_ADMIN", isAdminUser: true }), true);
   }
-  // Managed by its members: an approved member is a manager, a guest is not.
+  // Managed by its members: an approved member is a manager; a person who is not approved is
+  // not, even when a stored list still names them.
   assert.equal(canManageChannelConnections({ manageAccess: "members" }, { authorId: "U_MEMBER", isApprovedUser: true }), true);
-  assert.equal(canManageChannelConnections({ manageAccess: "members" }, { authorId: "U_GUEST", isApprovedUser: false }), false);
+  const stillListed = { manageAccess: "members", allowedUsers: ["U_UNAPPROVED"] };
+  assert.equal(canManageChannelConnections(stillListed, { authorId: "U_UNAPPROVED", isApprovedUser: false }), false);
   // A direct message is its owner's: they may, whatever the stored manager policy; nobody else.
   for (const dm of [{ isDM: true, dmUserId: "U_OWNER", manageAccess: "admins" }, { type: "im", dmUserId: "U_OWNER" }]) {
     assert.equal(canManageChannelConnections(dm, { authorId: "U_OWNER", isApprovedUser: true }), true);
@@ -68,9 +94,9 @@ test("the rule: admins, the conversation's managers and a direct message's owner
   assert.match(CHANNEL_CONNECTIONS_REFUSAL, /Your own account is yours to change under You/);
 });
 
-test("Slack Settings: only a manager or an admin is offered, and may use, the shared connection forms", async () => {
-  const c = await conversation("C_", "slack");
-  const ctxFor = async (role: Role) => ({ entry: c.entry, meta: await c.meta(), clicker: c.people[role], ...(await c.roles(role)) });
+for (const access of ACCESS) test(`Slack Settings (${access === "approved" ? "open to approved users" : "admins only, with named members"}): only a manager or an admin is offered, and may use, the shared connection forms`, async () => {
+  const c = await conversation("C_", "slack", access);
+  const ctxFor = async (role: Person) => ({ entry: c.entry, meta: await c.meta(), clicker: c.people[role], ...(await c.roles(role)) });
   const forms = (view: any) => JSON.stringify(view.blocks).match(/cg_channel_settings_form_open/g)?.length || 0;
   const offered = async (role: Role) => {
     const ctx = await ctxFor(role);
@@ -80,8 +106,10 @@ test("Slack Settings: only a manager or an admin is offered, and may use, the sh
       .map((element: any) => parseActionValue(element.value).f);
     return { options, open, text: JSON.stringify(view.blocks), count: forms(view) };
   };
+  const refused = refusedRoles(access);
+  assert.ok(refused.includes("named"), "the named member who is not a manager is in every matrix");
 
-  for (const role of ROLES) {
+  for (const role of admitted(access)) {
     const shown = await offered(role);
     assert.equal(shown.options.canManageConnections, MAY[role], `${role}: canManageConnections`);
     assert.equal(shown.open.includes("composio:c"), MAY[role], `${role}: Composio control`);
@@ -90,12 +118,16 @@ test("Slack Settings: only a manager or an admin is offered, and may use, the sh
   }
 
   // The handlers ask again, whatever the view offered: set, replace and clear.
-  for (const role of ["member", "guest"] as Role[]) {
+  for (const role of refused) {
     await assert.rejects(saveSettingsForm("composio:c", { label: "Mine", token: `ck_${role}_secret_123456` }, await ctxFor(role)), REFUSED, `${role} cannot set the shared Composio account`);
     await assert.rejects(saveSettingsForm("make:c", { url: MAKE_URL, token: `mk_${role}_secret_123456` }, await ctxFor(role)), REFUSED, `${role} cannot set the Make toolbox`);
     await assert.rejects(removeSettingsForm("composio:c", await ctxFor(role)), REFUSED);
     await assert.rejects(removeSettingsForm("make:c", await ctxFor(role)), REFUSED);
   }
+  // A person who is not approved never reaches these forms (Settings does not open for them); a
+  // forged submission is refused all the same.
+  await assert.rejects(saveSettingsForm("composio:c", { label: "Mine", token: "ck_unapproved_secret_123456" }, await ctxFor("unapproved")), REFUSED);
+  await assert.rejects(removeSettingsForm("make:c", await ctxFor("unapproved")), REFUSED);
   assert.equal((await c.meta()).composioToken || "", "");
   assert.equal((await c.meta()).makeToolboxKey || "", "");
 
@@ -104,9 +136,9 @@ test("Slack Settings: only a manager or an admin is offered, and may use, the sh
     assert.equal((await c.meta()).composioToken, `ck_${role}_secret_123456`);
     assert.match((await saveSettingsForm("make:c", { url: MAKE_URL, token: `mk_${role}_secret_123456` }, await ctxFor(role))).notice, /Saved the Make toolbox/);
     assert.equal((await c.meta()).makeToolboxKey, `mk_${role}_secret_123456`);
-    // A member cannot clear what the manager set.
-    await assert.rejects(removeSettingsForm("composio:c", await ctxFor("member")), REFUSED);
-    await assert.rejects(removeSettingsForm("make:c", await ctxFor("guest")), REFUSED);
+    // Neither the named member nor a person who is not approved can clear what the manager set.
+    await assert.rejects(removeSettingsForm("composio:c", await ctxFor("named")), REFUSED);
+    await assert.rejects(removeSettingsForm("make:c", await ctxFor("unapproved")), REFUSED);
     assert.equal((await c.meta()).composioToken, `ck_${role}_secret_123456`);
     assert.match(await removeSettingsForm("composio:c", await ctxFor(role)), /Removed the channel's Composio token/);
     assert.match(await removeSettingsForm("make:c", await ctxFor(role)), /Removed the channel's Make MCP connection/);
@@ -114,8 +146,8 @@ test("Slack Settings: only a manager or an admin is offered, and may use, the sh
     assert.equal((await c.meta()).makeToolboxUrl, "");
   }
 
-  // A person's OWN account is theirs, guest included, and never lands on the conversation.
-  for (const role of ["member", "guest"] as Role[]) {
+  // A person's OWN account is theirs, and never lands on the conversation.
+  for (const role of refused) {
     assert.match((await saveSettingsForm("composio:p", { label: "Me", token: `ck_own_${role}_123456` }, await ctxFor(role))).notice, /Saved your Composio account/);
     assert.equal((await store.getUser(c.people[role])).composioToken, `ck_own_${role}_123456`);
     assert.match(await removeSettingsForm("composio:p", await ctxFor(role)), /Removed your Composio account/);
@@ -123,7 +155,8 @@ test("Slack Settings: only a manager or an admin is offered, and may use, the sh
   }
   assert.equal((await c.meta()).composioToken, "");
 
-  // A manager who is taken off the list is refused at the next save, with the roles of that moment.
+  // A manager who is taken off the list is refused at the next save, with the roles of that
+  // moment. They stay a named member, so this is the same refusal the named member gets.
   await store.patchChannelMeta(c.entry.slug, { managers: [] });
   await assert.rejects(saveSettingsForm("composio:c", { label: "late", token: "ck_former_manager_123456" }, await ctxFor("manager")), REFUSED);
   assert.equal((await c.meta()).composioToken, "");
@@ -138,12 +171,13 @@ const ui = {
   execute: (title: string, action: string, data = {}, associatedInputs?: string) => ({ title, action, data, associatedInputs }),
   buttons: (actions: unknown[]) => ({ type: "ActionSet", actions }),
 };
-for (const [label, prefix, platform] of [["Microsoft Teams", "teams:19:", "msteams"], ["Google Chat", "gchat:spaces/", "googlechat"]]) {
-  test(`${label} settings: only a manager or an admin is offered, and may use, the shared connection controls`, async () => {
-    const c = await conversation(prefix, platform);
+for (const [label, prefix, platform] of [["Microsoft Teams", "teams:19:", "msteams"], ["Google Chat", "gchat:spaces/", "googlechat"]]) for (const access of ACCESS) {
+  test(`${label} settings (${access === "approved" ? "open to approved users" : "admins only, with named members"}): only a manager or an admin is offered, and may use, the shared connection controls`, async () => {
+    const c = await conversation(prefix, platform, access);
+    const refused = refusedRoles(access);
     // The settings context as the surface builds it: the owner is fixed, and `authorize()` reads
     // the stored record and the person's current roles again before every render and write.
-    const ctxFor = async (role: Role) => {
+    const ctxFor = async (role: Person) => {
       const ownerId = c.people[role];
       const ctx: any = { entry: c.entry, ownerId, channelId: c.channelId, state: {}, isShared: false, publicCredentials: false };
       ctx.authorize = async () => Object.assign(ctx, { meta: await c.meta(), ...(await c.roles(role)) });
@@ -154,7 +188,7 @@ for (const [label, prefix, platform] of [["Microsoft Teams", "teams:19:", "mstea
     const card = async (role: Role) => JSON.stringify(await renderCatalogPage("mcp", await ctxFor(role), ui));
     await store.patchChannelMeta(c.entry.slug, { composioToken: "ck_existing_shared_123456", makeToolboxUrl: MAKE_URL, makeToolboxKey: "mk_existing_shared_123456" });
 
-    for (const role of ROLES) {
+    for (const role of admitted(access)) {
       const text = await card(role);
       assert.equal(text.includes('"id":"composioToken"'), MAY[role], `${role}: Composio token input`);
       assert.equal(text.includes('"id":"makeToolboxKey"'), MAY[role], `${role}: Make token input`);
@@ -167,7 +201,7 @@ for (const [label, prefix, platform] of [["Microsoft Teams", "teams:19:", "mstea
       assert.ok(text.includes("settings.personal.save"), `${role}: own connection`);
     }
 
-    for (const role of ["member", "guest"] as Role[]) {
+    for (const role of [...refused, "unapproved"] as Person[]) {
       await assert.rejects(handleCatalogAction("settings.connections.save", { composioToken: `ck_${role}_secret_123456`, makeToolboxUrl: MAKE_URL, makeToolboxKey: `mk_${role}_secret_123456` }, await ctxFor(role), ui), REFUSED);
       for (const connection of ["composio", "make"]) await assert.rejects(handleCatalogAction("settings.connections.remove", { connection }, await ctxFor(role), ui), REFUSED);
       // Claims in the submitted data are never authority.
@@ -186,7 +220,7 @@ for (const [label, prefix, platform] of [["Microsoft Teams", "teams:19:", "mstea
     }
 
     // A person's own connection is theirs to set and clear.
-    for (const role of ["member", "guest"] as Role[]) {
+    for (const role of refused) {
       await handleCatalogAction("settings.personal.save", { personalComposioToken: `ck_own_${role}_123456` }, await ctxFor(role), ui);
       assert.equal((await store.getUser(c.people[role])).composioToken, `ck_own_${role}_123456`);
       await handleCatalogAction("settings.personal.remove", { connection: "composio" }, await ctxFor(role), ui);
@@ -205,10 +239,10 @@ for (const [label, prefix, platform] of [["Microsoft Teams", "teams:19:", "mstea
   });
 }
 
-test("private browser settings: the shared connection form and Disconnect buttons follow the same rule", async (t) => {
+for (const access of ACCESS) test(`private browser settings (${access === "approved" ? "open to approved users" : "admins only, with named members"}): the shared connection form and Disconnect buttons follow the same rule`, async (t) => {
   resetConversationSettingsStateForTests();
   t.after(resetConversationSettingsStateForTests);
-  const c = await conversation("gchat:spaces/web-", "googlechat");
+  const c = await conversation("gchat:spaces/web-", "googlechat", access);
   await store.patchChannelMeta(c.entry.slug, { composioToken: "ck_existing_shared_123456", makeToolboxUrl: MAKE_URL, makeToolboxKey: "mk_existing_shared_123456" });
   const app = express();
   app.use("/conversation-settings", createConversationSettingsRouter({ authorize: async (grant: any) => ({ entry: c.entry, meta: await c.meta(), userId: grant.ownerId, members: [{ id: grant.ownerId }] }) }));
@@ -226,7 +260,15 @@ test("private browser settings: the shared connection form and Disconnect button
     return { html, page, post };
   };
 
-  for (const role of ROLES) {
+  // A person the conversation does not admit gets no settings page at all: one who is not an
+  // approved user, whatever list still names them, and under "admins only" the approved member
+  // it does not name.
+  for (const person of ["unapproved", ...ROLES.filter((role) => !admitted(access).includes(role))] as Person[]) {
+    const closed = await fetch(createConversationSettingsGrantUrl({ baseUrl: base, channelId: c.channelId, slug: c.entry.slug, ownerId: c.people[person] }), { redirect: "manual" });
+    assert.equal(closed.status, 403, `${person}: no settings page`);
+  }
+
+  for (const role of admitted(access)) {
     const { html } = await open(role);
     assert.equal(html.includes('name="action" value="settings.connections.save"'), MAY[role], `${role}: the shared connection form`);
     assert.equal(html.includes('name="action" value="settings.connections.remove"'), MAY[role], `${role}: Disconnect`);
@@ -236,7 +278,7 @@ test("private browser settings: the shared connection form and Disconnect button
   }
 
   // A hand-built POST from someone who was offered no form is refused and stores nothing.
-  for (const role of ["member", "guest"] as Role[]) {
+  for (const role of refusedRoles(access)) {
     const session = await open(role);
     assert.equal((await session.post({ action: "settings.connections.save", composioToken: `ck_${role}_secret_123456` })).status, 303);
     assert.equal((await session.post({ action: "settings.connections.remove", connection: "composio" })).status, 303);

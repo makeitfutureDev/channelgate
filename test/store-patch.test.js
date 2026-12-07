@@ -300,14 +300,16 @@ test("patchChannelMeta function form derives the partial from the current record
   assert.deepEqual(next.allowedMcps.map((m) => m.name), ["one", "two"]);
 });
 
-test("channel and DM-template defaults preserve a separate Codex MCP selection", () => {
+test("channel and DM-template defaults hold one list of selected connections", () => {
   const channel = defaultChannelMeta({ channelId: "C1", name: "one", type: "channel", isDM: false });
   assert.deepEqual(channel.allowedMcps, []);
-  assert.deepEqual(channel.allowedCodexMcps, []);
+  assert.equal(Object.hasOwn(channel, "allowedCodexMcps"), false, "the retired per-harness list is not a default");
 
   const templates = getDmTemplates();
-  assert.deepEqual(templates.user.allowedCodexMcps, []);
-  assert.deepEqual(templates.admin.allowedCodexMcps, []);
+  assert.deepEqual(templates.user.allowedMcps, []);
+  assert.deepEqual(templates.admin.allowedMcps, []);
+  assert.equal(Object.hasOwn(templates.user, "allowedCodexMcps"), false);
+  assert.equal(Object.hasOwn(templates.admin, "allowedCodexMcps"), false);
 });
 
 test("new-channel template defaults to autonomous approved-domain network and round-trips", () => {
@@ -345,7 +347,6 @@ test("setUser transaction merges field-scoped patches without clearing omitted v
     composioToken: "kept",
     skills: [],
     allowedMcps: [],
-    allowedCodexMcps: [],
   });
 });
 

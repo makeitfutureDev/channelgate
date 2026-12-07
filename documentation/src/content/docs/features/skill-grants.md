@@ -19,7 +19,7 @@ Conversation members can add or deactivate their conversation's skills without a
 Add the project-report skill to this conversation. Explain any dependencies and context warnings.
 ```
 
-Use **Slack Settings → Skills**, the conversation's Skills controls in the admin UI, or the `add_channel_skills` and `remove_channel_skills` tools. Changes take effect on the next message. `add_my_skills` and `remove_my_skills` affect only the verified requesting person; HTTP API runs have no personal catalog.
+Use **Slack Settings → Skills**, the conversation's Skills controls in the admin UI, or the `skill_grants` tool (actions `add` and `remove`, scope `channel`). Changes take effect on the next message. The same actions with scope `personal` affect only the verified requesting person; HTTP API runs have no personal catalog.
 
 ## Understand removal
 
@@ -29,6 +29,6 @@ A dependency is not a separate grant. If a selected skill declares `requires: [a
 
 ## Keep the profile useful
 
-`show_channel_skills` labels inherited sources and estimates always-on descriptions. The default soft warning is 6,000 tokens; it does not block a grant. Personal packages are delivered privately to their author's run rather than copied into the shared project skill folder.
+`skill_grants` (action `show`) labels inherited sources and estimates always-on descriptions. The default soft warning is 6,000 tokens; it does not block a grant. Personal packages are delivered privately to their author's run rather than copied into the shared project skill folder.
 
 Related: [templates](/docs/features/skill-templates), [usage](/docs/features/skill-usage), and [control reference](/docs/controls/skills).

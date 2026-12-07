@@ -12,7 +12,7 @@ import { ensureTestEnv, tempDir } from "./helpers.js";
 
 ensureTestEnv();
 
-// The admin UI's workDir field (and set_channel_workdir) only accept a directory inside the
+// The admin UI's workDir field (and the setting workspace.workDir) only accept a directory inside the
 // allowlisted root, so pin the root at a scratch dir before anything reads it.
 const FS_ROOT = tempDir("cg-audit-root-");
 process.env.CG_FS_ROOT = FS_ROOT;
@@ -23,7 +23,7 @@ const { policyDiff, ADMIN_UI_ACTOR } = await import("../src/config/channel-audit
 const { readEvents } = await import("../src/util/logger.js");
 const { createAdminRouter } = await import("../src/web/routes/admin.js");
 const { defaultChannelMeta, getChannelMeta, saveChannelMeta, upsertChannelEntry, setUser } = await import("../src/config/store.js");
-const { register: registerChannelAdmin } = await import("../src/mcp/tools/channel-admin.js");
+const { register: registerSettings } = await import("../src/mcp/tools/settings.ts");
 const { egressProvider, setEgressProvider } = await import("../src/runtimes/container/egress-hook.js");
 const { ctxFromClaims } = await import("../src/mcp/gateway-server.js");
 
@@ -110,7 +110,9 @@ test("a policy change through the API logs exactly one channel_meta_changed with
   const events = policyEvents();
   assert.equal(events.length, before + 1, "exactly one row per save");
   const e = events[0];
-  assert.deepEqual(e.keys.sort(), ["adminMode", "allowNetwork", "workDir"], "only the keys that moved");
+  // Admin mode asked for by its flag is written by the one mode function (src/web/admin-posture-door.ts):
+  // shell access and the mode's name move with it.
+  assert.deepEqual(e.keys.sort(), ["adminMode", "allowBash", "allowNetwork", "profile", "workDir"], "only the keys that moved");
   assert.deepEqual(e.changes.allowNetwork, { from: false, to: true });
   assert.deepEqual(e.changes.adminMode, { from: false, to: true });
   assert.deepEqual(e.changes.workDir, { from: "", to: PROJECT_DIR });
@@ -148,11 +150,18 @@ test("an environment-secret change stays in its own name-only audit and never du
 
 // ── The MCP twins ─────────────────────────────────────────────────────────────────────────────
 
-test("the network tool description distinguishes proxy enforcement from direct-host policy", () => {
+// The conversation's switches are settings: `change_setting` (src/mcp/tools/settings.ts), whose
+// older single-switch names (`set_channel_network`, `set_channel_admin_mode`, …) answer through it.
+const claimsOf = (authorId, extra = {}) => ({ channelId: CHANNEL_ID, slug: entry.slug, authorId, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude", origin: "slack_foreground", ...extra });
+function settingsTools(claims) {
+  const tools = new Map();
   const definitions = new Map();
-  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: ADMIN_ID, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude" });
-  registerChannelAdmin({ registerTool: (name, definition) => definitions.set(name, definition) }, ctx);
-  const description = definitions.get("set_channel_network").description;
+  registerSettings({ registerTool: (name, definition, handler) => { tools.set(name, handler); definitions.set(name, definition); } }, ctxFromClaims(claims));
+  return { definitions, change: async (key, value) => (await tools.get("change_setting")({ key, value })).content[0].text };
+}
+
+test("the network setting's description distinguishes proxy enforcement from direct-host policy", () => {
+  const description = settingsTools(claimsOf(ADMIN_ID)).definitions.get("change_setting").description;
   assert.match(description, /ordinary proxy-mode containers/i);
   assert.match(description, /\/sudo direct-host.*advisory.*no OS-level egress cutoff/i);
   assert.match(description, /legacy open-bridge.*rawNetwork.*advisory/i);
@@ -160,7 +169,7 @@ test("the network tool description distinguishes proxy enforcement from direct-h
   assert.match(description, /any public host.*no domain allowlist/i);
   assert.match(description, /off limits.*engine endpoints.*selected connectors/i);
   assert.match(description, /Private and loopback addresses are refused unless an organization admin approved that exact host and port for this channel/);
-  assert.match(description, /Cloud-metadata addresses are always refused/);
+  assert.match(description, /cloud-metadata addresses are always refused/i);
   assert.doesNotMatch(description, /raw sockets make the policy advisory|Private, loopback and cloud-metadata.*never reachable/);
   const guide = readFileSync(new URL("../src/gateway/gateway-usage/references/administration.md", import.meta.url), "utf8");
   assert.match(guide, /private and loopback addresses are refused unless an organization admin approved that exact host and port for this channel/);
@@ -169,36 +178,31 @@ test("the network tool description distinguishes proxy enforcement from direct-h
 });
 
 test("network scope guidance directs another channel's request to its own controls or an admin", () => {
-  const definitions = new Map();
-  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: ADMIN_ID, principalTrusted: true, engine: "codex" });
-  registerChannelAdmin({ registerTool: (name, definition) => definitions.set(name, definition) }, ctx);
-  const definition = definitions.get("set_channel_network");
-  assert.match(definition.description, /only the current channel/i);
+  const definition = settingsTools(claimsOf(ADMIN_ID, { engine: "codex" })).definitions.get("change_setting");
+  assert.match(definition.description, /changes only the conversation this turn runs in/i);
   assert.match(definition.description, /another channel.*tell the user.*\/settings.*request in that channel.*ask an admin/i);
-  assert.deepEqual(Object.keys(definition.inputSchema), ["enabled"], "no foreign channel argument is offered");
+  assert.deepEqual(Object.keys(definition.inputSchema), ["key", "value"], "no foreign channel argument is offered");
 });
 
-test("network authorization refusal points to an admin without changing the policy", async () => {
-  const tools = new Map();
-  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: "U_POLICY_MEMBER", principalTrusted: true, engine: "codex" });
-  registerChannelAdmin({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
+test("network authorization refusal names who may, without changing the policy", async () => {
+  await setUser("U_POLICY_MEMBER", { name: "Policy Member", isAdmin: false, approved: true });
   const before = await getChannelMeta(entry.slug);
   const auditCount = policyEvents().length;
-  const result = await tools.get("set_channel_network")({ enabled: !before.allowNetwork });
-  assert.match(result.content[0].text, /Only admins/);
-  assert.match(result.content[0].text, /ask an admin.*\/settings/i);
+  // The gate refuses a member first, with no card …
+  const { withGatewayClient } = await import("./fixtures/gateway-tool-listing.ts");
+  const refused = await withGatewayClient(claimsOf("U_POLICY_MEMBER", { engine: "codex" }), async (client) => (await client.callTool({ name: "change_setting", arguments: { key: "posture.network", value: before.allowNetwork ? "off" : "on" } })).content[0].text);
+  assert.equal(refused, "🚫 Only organization admins can change that. Nothing was changed.");
+  // … and the settings layer behind it refuses the same caller in its own words.
+  assert.equal(await settingsTools(claimsOf("U_POLICY_MEMBER", { engine: "codex" })).change("posture.network", before.allowNetwork ? "off" : "on"),
+    "🚫 Only organization admins can change that. Nothing was changed.");
   assert.deepEqual(await getChannelMeta(entry.slug), before);
   assert.equal(policyEvents().length, auditCount);
 });
 
-test("the MCP set_channel_network handler logs the change with the Slack author", async () => {
-  const tools = new Map();
-  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: ADMIN_ID, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude" });
-  registerChannelAdmin({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
-
+test("the agent's network change logs the change with the chat author", async () => {
+  const { change } = settingsTools(claimsOf(ADMIN_ID));
   const before = policyEvents().length;
-  const result = await tools.get("set_channel_network")({ enabled: false });
-  assert.match(result.content[0].text, /Network OFF/);
+  assert.match(await change("posture.network", "off"), /^✅ Network OFF/);
   assert.equal((await getChannelMeta(entry.slug)).allowNetwork, false);
 
   const events = policyEvents();
@@ -212,35 +216,36 @@ test("the MCP set_channel_network handler logs the change with the Slack author"
 
   // A no-op flip still writes nothing: the diff, not the call, decides.
   const noop = policyEvents().length;
-  await tools.get("set_channel_network")({ enabled: false });
+  assert.equal(await change("posture.network", "off"), "Nothing changed: this conversation already has that.");
   assert.equal(policyEvents().length, noop, "re-setting the same value is not a change");
 });
 
 test("the network-on response preserves the approved private route exception", async () => {
   const previousProvider = egressProvider();
   setEgressProvider({ running: () => true, socketDirFor: () => "/unused-test-socket", caBundlePath: () => "/unused-test-ca" });
-  const tools = new Map();
-  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: ADMIN_ID, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude" });
-  registerChannelAdmin({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
+  const { change } = settingsTools(claimsOf(ADMIN_ID));
   try {
-    const result = await tools.get("set_channel_network")({ enabled: true });
-    assert.match(result.content[0].text, /private and loopback destinations require organization-admin approval for the exact host and port/);
-    assert.match(result.content[0].text, /cloud-metadata addresses stay blocked/);
+    const result = await change("posture.network", "on");
+    assert.match(result, /private and loopback destinations require organization-admin approval for the exact host and port/);
+    assert.match(result, /cloud-metadata addresses stay blocked/);
   } finally {
-    await tools.get("set_channel_network")({ enabled: false });
+    await change("posture.network", "off");
     setEgressProvider(previousProvider);
   }
 });
 
-test("the MCP admin-mode and workdir twins are audited too", async () => {
-  const tools = new Map();
-  const ctx = ctxFromClaims({ channelId: CHANNEL_ID, slug: entry.slug, authorId: ADMIN_ID, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude" });
-  registerChannelAdmin({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
-
-  await tools.get("set_channel_admin_mode")({ enabled: false });
+test("a saved admin-mode card and the workdir twin are audited too", async () => {
+  const ctx = ctxFromClaims(claimsOf(ADMIN_ID, { origin: "approval" }));
+  // A saved card leaving Admin mode, applied on the click as the daemon does.
+  const { createGatewayMcpServer } = await import("../src/mcp/gateway-server.js");
+  const applied = await createGatewayMcpServer(ctx).invokeApproved("change_setting", { key: "posture.mode", value: "worker" });
+  assert.equal(applied.ok, true, applied.text);
   assert.deepEqual(policyEvents()[0].changes.adminMode, { from: true, to: false });
+  assert.equal(policyEvents()[0].source, "mcp");
 
-  await tools.get("clear_channel_workdir")({});
+  // The work folder is a setting since 0.7.3: clearing it from a chat turn audits the same row.
+  const { change } = settingsTools(claimsOf(ADMIN_ID));
+  assert.match(await change("workspace.workDir", "none"), /^✅ Reverted to the default gateway working folder \(on the next message\)\./);
   const e = policyEvents()[0];
   assert.deepEqual(e.keys, ["workDir"]);
   assert.deepEqual(e.changes.workDir, { from: PROJECT_DIR, to: "" });

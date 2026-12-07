@@ -14,7 +14,8 @@ import { userReplyMentionsEnabled } from "../config/user-preferences.js";
 // membership (`capabilities.agentDirectory`) — Slack and Google Chat today. Both conversations must
 // be on the SAME platform: a person's identity differs per platform, so membership could not be
 // proven on the other side. A natively streaming surface (Slack) keeps its streamed progress view,
-// assistant status and Slack reply path; every other surface runs each hop the way its own ingest
+// assistant status and reply path, reached through its conversation surface
+// (src/platforms/conversation-surface.ts); every other surface runs each hop the way its own ingest
 // runs a turn (a working placeholder with a heartbeat, the answer edited into it, the thread's own
 // session lane), and posts through its connector.
 //
@@ -34,7 +35,11 @@ import { userReplyMentionsEnabled } from "../config/user-preferences.js";
 // construction; the remaining guards (one in flight per pair, a per-hour cap per pair and per
 // source channel, a turn-time ceiling) bound a chatty origin thread.
 import { randomUUID } from "node:crypto";
-import { getDb, toJson, fromJson } from "../db/index.js";
+import { toJson, fromJson } from "../db/index.js";
+import {
+  agentMessageById, agentMessagesInStatus, recentAgentMessages, insertAgentMessage, saveAgentMessageProgress,
+  countAgentMessagesOfPairSince, countAgentMessagesInFlight, countAgentMessagesOfSourceSince,
+} from "./agent-mail-store.ts";
 import { getChannelEntry, getChannelMeta, getUser, listChannels, defaultChannelMeta } from "../config/store.js";
 import { agentPrincipal } from "../config/api-principal.js";
 import { effectiveMeta } from "./effective-meta.js";
@@ -46,13 +51,11 @@ import { createConversationProgress } from "../platforms/conversation-progress.j
 import { deliverConversationAnswer } from "../platforms/answer-delivery.js";
 import { footerText } from "./reply-stats.js";
 import { runMessage } from "./run.js";
-import { deliverResult } from "../slack/deliver.js";
-import { startProgress, setAssistantStatus } from "../slack/progress.js";
-import { getDirectory } from "../slack/directory.js";
+import { deliverResult } from "../platforms/deliver.ts";
+import { conversationSurface } from "../platforms/conversation-surface.ts";
 import { getProgressView } from "../config/settings.js";
 import { runQueue } from "./thread-turn-owner.ts";
-import { slackThreadFor } from "../slack/thread-keys.js";
-import { defangControlSeqs, mdToMrkdwn } from "../slack/format.js";
+import { slackThreadFor } from "../platforms/thread-keys.ts";
 import { postNotice, automationTarget } from "../platforms/notify.js";
 import { threadPermalink } from "./api-conversations.js";
 import { recordUsage } from "./usage.js";
@@ -124,40 +127,38 @@ function rowToRecord(row) {
 }
 
 export function getAgentMessage(id) {
-  return rowToRecord(getDb().prepare("SELECT * FROM agent_messages WHERE id = ?").get(String(id || "")));
+  return rowToRecord(agentMessageById(String(id || "")));
 }
 
 export function listAgentMessages({ status = "", limit = 50 } = {}) {
   const take = Math.max(1, Math.min(500, Number(limit) || 50));
   const rows = status
-    ? getDb().prepare("SELECT * FROM agent_messages WHERE status = ? ORDER BY created_ms DESC LIMIT ?").all(status, take)
-    : getDb().prepare("SELECT * FROM agent_messages ORDER BY created_ms DESC LIMIT ?").all(take);
+    ? agentMessagesInStatus(status, take)
+    : recentAgentMessages(take);
   return rows.map(rowToRecord);
 }
 
 function insert(record) {
   const { id, fromChannelId, fromSlug, fromThreadKey, requestedBy, toChannelId, toSlug, toThreadKey = "", status, createdMs, updatedMs, ...data } = record;
-  getDb().prepare(`INSERT INTO agent_messages (id, from_channel_id, from_slug, from_thread_key, requested_by, to_channel_id, to_slug, to_thread_key, status, created_ms, updated_ms, data)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, fromChannelId, fromSlug, fromThreadKey, requestedBy, toChannelId, toSlug, toThreadKey, status, createdMs, updatedMs, toJson(data));
+  insertAgentMessage({ id, fromChannelId, fromSlug, fromThreadKey, requestedBy, toChannelId, toSlug, toThreadKey, status, createdMs, updatedMs, data: toJson(data) });
 }
 
 function update(record, patch = {}) {
   if (patch.status && !STATUSES.includes(patch.status)) throw new Error(`unknown agent message status ${patch.status}`);
   Object.assign(record, patch, { updatedMs: Date.now() });
   const { id, fromChannelId, fromSlug, fromThreadKey, requestedBy, toChannelId, toSlug, toThreadKey = "", status, createdMs, updatedMs, ...data } = record;
-  getDb().prepare("UPDATE agent_messages SET to_thread_key = ?, status = ?, updated_ms = ?, data = ? WHERE id = ?")
-    .run(toThreadKey, status, updatedMs, toJson(data), id);
+  saveAgentMessageProgress({ id, toThreadKey, status, updatedMs, data: toJson(data) });
   return record;
 }
 
 function countPair({ fromThreadKey, toChannelId, sinceMs }) {
-  return getDb().prepare("SELECT count(*) AS n FROM agent_messages WHERE from_thread_key = ? AND to_channel_id = ? AND created_ms >= ? AND status <> 'refused'").get(fromThreadKey, toChannelId, sinceMs).n;
+  return countAgentMessagesOfPairSince(fromThreadKey, toChannelId, sinceMs);
 }
 function countInFlight({ fromThreadKey, toChannelId }) {
-  return getDb().prepare("SELECT count(*) AS n FROM agent_messages WHERE from_thread_key = ? AND to_channel_id = ? AND status IN ('queued', 'running', 'answered', 'awaiting_origin')").get(fromThreadKey, toChannelId).n;
+  return countAgentMessagesInFlight(fromThreadKey, toChannelId);
 }
 function countSource({ fromChannelId, sinceMs }) {
-  return getDb().prepare("SELECT count(*) AS n FROM agent_messages WHERE from_channel_id = ? AND created_ms >= ? AND status <> 'refused'").get(fromChannelId, sinceMs).n;
+  return countAgentMessagesOfSourceSince(fromChannelId, sinceMs);
 }
 
 // Can a reply be brought back to this session? A real Slack thread (or a key derived from one),
@@ -233,7 +234,7 @@ export class AgentMail {
     loadUser = getUser,
     resolveClient = null,
     progress = null,
-    setStatus = setAssistantStatus,
+    setStatus = null,
     turnMaxMs = DEFAULT_TURN_MAX_MS,
     now = Date.now,
   } = {}) {
@@ -250,10 +251,11 @@ export class AgentMail {
     // streamed answer): both the delivered turn in the target thread and the reply turn in the
     // origin thread get one, so an exchange never looks dead while an engine works. Null where the
     // connector has no Slack chat API (another surface, tests).
-    // The asking thread's "working" status while the OTHER side's agent has the floor: Slack's
-    // native assistant status, labeled with the other agent's persona, cleared when its reply
-    // arrives (the origin's own turn then shows its own status) or when the exchange ends.
-    this.setStatus = setStatus;
+    // The asking thread's "working" status while the OTHER side's agent has the floor: the chat
+    // system's native assistant status (its conversation surface's `assistantStatus`; Slack's),
+    // labeled with the other agent's persona, cleared when its reply arrives (the origin's own
+    // turn then shows its own status) or when the exchange ends.
+    this.setStatus = setStatus || ((client, channelId, ...rest) => conversationSurface(platformOfConversation(channelId)).assistantStatus?.(client, channelId, ...rest));
     this.progress = progress || (({ client, channelId, threadKey, authorId, menuOwnerId }) => this._native(channelId)
       ? this._startProgress({ client, channelId, threadKey, authorId, menuOwnerId })
       : this._surfaceProgress({ client, channelId, threadKey, menuOwnerId }));
@@ -264,9 +266,10 @@ export class AgentMail {
 
   async _startProgress({ client, channelId, threadKey, authorId, menuOwnerId }) {
     if (!client?.chat?.postMessage) return null;
-    const dir = await getDirectory(client).catch(() => null);
+    const surface = conversationSurface(platformOfConversation(channelId));
+    const dir = await surface.directory(client).catch(() => null);
     const entry = await this.loadEntry(channelId);
-    return startProgress(getProgressView(), client, channelId, threadKey, {
+    return surface.progress(getProgressView(), client, channelId, threadKey, {
       isDM: Boolean(entry?.isDM), authorId, teamId: this.slack?.snapshot?.().teamId || null, dir, menuOwnerId,
       replyMentions: userReplyMentionsEnabled(await this.loadUser(authorId)),
     });
@@ -507,7 +510,7 @@ export class AgentMail {
     let threadKey;
     try {
       threadKey = this._native(record.toChannelId)
-        ? (await postNotice(client, { conversationId: record.toChannelId, text: `💬 *${channelRef(facts.source)} agent* (for <@${record.requestedBy}>): ${speech(record.message)}` }))?.messageId
+        ? (await postNotice(client, { conversationId: record.toChannelId, text: `💬 *${channelRef(facts.source)} agent* (for <@${record.requestedBy}>): ${speech(record.toChannelId, record.message)}` }))?.messageId
         : await this._openThread(client, record, facts);
     } catch (err) {
       return this._fail(record, `Could not post into ${channelRef(facts.target)}: ${err.message}`);
@@ -850,8 +853,8 @@ export class AgentMail {
   }
 }
 
-// Model- or person-authored text landing in ANOTHER channel: defang every Slack control sequence
-// (mentions, broadcasts, links) first, exactly as unattended replies do.
-function speech(body) {
-  return defangControlSeqs(mdToMrkdwn(String(body || ""))).trim();
+// Model- or person-authored text landing in ANOTHER channel: the channel's own formatter defangs
+// every control sequence (mentions, broadcasts, links) first, exactly as unattended replies do.
+function speech(channelId, body) {
+  return conversationSurface(platformOfConversation(channelId)).format(String(body || "")).trim();
 }

@@ -1,7 +1,9 @@
-// One tool per verb for environment secrets (src/mcp/tools/tokens.js): `list_secrets` shows every
-// scope a run receives in one live call (names, never values), `set_secret` / `remove_secret` take
-// the scope as an argument and the approval tier follows it. Six tools became three (owner ask,
-// 2026-09-24: "why have so many different tools in your toolbox?").
+// Environment secrets are the credential tools' `secret` type (src/mcp/tools/credentials.ts, the
+// handlers in src/mcp/tools/tokens.js): `list_credentials` shows every scope a run receives in one
+// live call (names, never values), `add_credential` / `remove_credential` take the scope as an
+// argument and the approval tier follows it, and `change_credential` chooses hidden or readable
+// and approves servers. Six tools became three (owner ask, 2026-09-24: "why have so many different
+// tools in your toolbox?"), and the three became types of the credential tools in 0.7.3.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
@@ -10,7 +12,7 @@ import { ensureTestEnv } from "./helpers.js";
 const scratch = ensureTestEnv();
 const store = await import("../src/config/store.js");
 const scoped = await import("../src/config/scoped-env.js");
-const { register } = await import("../src/mcp/tools/tokens.js");
+const { register } = await import("../src/mcp/tools/credentials.ts");
 const { buildControlPlane, secretScopeTier, gateAuthz, ctxFromClaims } = await import("../src/mcp/gateway-server.js");
 const { GATEWAY_TOOL_NAMES } = await import("../src/gateway/mcp-catalog.js");
 
@@ -31,41 +33,46 @@ function toolsFor(authorId, { trusted = true } = {}) {
 }
 const reply = async (tools, name, args = {}) => (await tools.get(name).handler(args)).content[0].text;
 
-test("the tool set is five, on the allowlist, and the old six are gone", () => {
-  const names = [...toolsFor(DEV).keys()].filter((n) => n.includes("secret"));
-  assert.deepEqual(names.sort(), ["allow_secret_host", "list_secrets", "remove_secret", "set_secret", "set_secret_mode"]);
-  for (const name of names) assert.ok(GATEWAY_TOOL_NAMES.includes(name), `${name} on the Claude permission allowlist`);
-  for (const old of ["list_my_secrets", "list_org_secrets", "set_my_secret", "set_org_secret", "remove_my_secret", "remove_org_secret"]) {
-    assert.ok(!GATEWAY_TOOL_NAMES.includes(old), `${old} retired`);
+test("a secret is a type of the four credential tools, each on the allowlist; the five older names are retired", async () => {
+  const { retiredTool } = await import("../src/mcp/tool-names.ts");
+  const tools = toolsFor(DEV);
+  assert.deepEqual([...tools.keys()].sort(), ["add_credential", "change_credential", "list_credentials", "remove_credential"]);
+  for (const name of tools.keys()) {
+    assert.ok(GATEWAY_TOOL_NAMES.includes(name), `${name} on the Claude permission allowlist`);
+    assert.match(tools.get(name).def.description, /`secret`/, `${name} describes the secret type`);
+  }
+  for (const [old, now] of [["list_secrets", "list_credentials"], ["set_secret", "add_credential"], ["remove_secret", "remove_credential"], ["set_secret_mode", "change_credential"], ["allow_secret_host", "change_credential"]]) {
+    assert.equal(retiredTool(old)?.tool, now, old);
+    assert.ok(!GATEWAY_TOOL_NAMES.includes(old), `${old} is no longer named`);
   }
 });
 
-test("list_secrets: one call, every scope, names only; filterable; the organization's tails only for admins", async () => {
+test("list_credentials (type secret): one call, every scope, names only; filterable; the organization's tails only for admins", async () => {
   scoped.patchOrgEnv({ set: { name: "ORG_TOKEN", value: "org-value-1234567890" }, actor: ADMIN });
   await scoped.patchUserEnv(DEV, { set: { name: "MY_TOKEN", value: "my-value-1234567890" } });
-  const all = await reply(toolsFor(DEV), "list_secrets");
+  const all = await reply(toolsFor(DEV), "list_credentials", { type: "secret" });
   for (const heading of ["**Organization**", "**Personal**", "**This conversation**"]) assert.ok(all.includes(heading), heading);
   assert.ok(all.includes("`ORG_TOKEN`") && all.includes("`MY_TOKEN`") && all.includes("`CHAN_TOKEN`"));
   assert.ok(all.includes("…7890") && all.includes(`set by <@${ADMIN}>`), "the conversation's and the author's own rows carry a masked tail and the author");
   assert.ok(!all.includes("value-1234567890"), "never a value");
   assert.ok(!all.match(/ORG_TOKEN`[^\n]*…7890/), "a non-admin sees the organization NAMES (as the run prompt already does), not the tails");
-  const adminAll = await reply(toolsFor(ADMIN), "list_secrets", { scope: "org" });
+  const adminAll = await reply(toolsFor(ADMIN), "list_credentials", { type: "secret", scope: "org" });
   assert.ok(adminAll.match(/ORG_TOKEN`[^\n]*…7890/), "an admin sees the organization tails");
   assert.ok(!adminAll.includes("**Personal**") && !adminAll.includes("**This conversation**"), "the filter narrows to one scope");
-  const mine = await reply(toolsFor(DEV), "list_secrets", { scope: "personal" });
+  const mine = await reply(toolsFor(DEV), "list_credentials", { type: "secret", scope: "personal" });
   assert.ok(mine.includes("`MY_TOKEN`") && !mine.includes("ORG_TOKEN"));
-  const other = await reply(toolsFor(ADMIN), "list_secrets", { scope: "personal" });
+  const other = await reply(toolsFor(ADMIN), "list_credentials", { type: "secret", scope: "personal" });
   assert.ok(!other.includes("MY_TOKEN"), "a person only ever sees their OWN personal secrets");
-  const untrusted = await reply(toolsFor(DEV, { trusted: false }), "list_secrets", { scope: "all" });
+  const untrusted = await reply(toolsFor(DEV, { trusted: false }), "list_credentials", { type: "secret", scope: "all" });
   assert.ok(untrusted.includes("No verified user context") && untrusted.includes("`CHAN_TOKEN`"), "an unverified principal gets no personal scope, the shared scopes still list");
-  const chan = await reply(toolsFor(DEV), "list_secrets", { scope: "channel" });
+  const chan = await reply(toolsFor(DEV), "list_credentials", { type: "secret", scope: "channel" });
   assert.ok(chan.includes("`CHAN_TOKEN`") && !chan.includes("**Organization**"));
 });
 
 // Regression (fire 70): the Slack Variables form stored the setter as `<@U…>` and list_secrets
 // wrapped it again, rendering "<@<@U…>>". A legacy wrapped row and a bare-id row both read as
 // exactly one mention; a label never becomes one.
-test("list_secrets names a channel secret's setter as exactly one mention, legacy or bare", async () => {
+test("list_credentials (type secret) names a channel secret's setter as exactly one mention, legacy or bare", async () => {
   const before = (await store.getChannelMeta(SLUG)).env;
   await store.patchChannelMeta(SLUG, (existing) => ({ env: {
     ...existing.env,
@@ -74,7 +81,7 @@ test("list_secrets names a channel secret's setter as exactly one mention, legac
     WEB_UI_TOKEN: { provider: "local", value: "web-ui-value-9012", setBy: "admin UI", setAt: 1 },
   } }));
   try {
-    const listed = await reply(toolsFor(DEV), "list_secrets", { scope: "channel" });
+    const listed = await reply(toolsFor(DEV), "list_credentials", { type: "secret", scope: "channel" });
     assert.doesNotMatch(listed, /<@<@|>>/, "never a double-wrapped mention");
     assert.match(listed, new RegExp(`\`LEGACY_FORM_TOKEN\`[^\\n]* — set by <@${ADMIN}>(?!>)`));
     assert.match(listed, new RegExp(`\`BARE_TOOL_TOKEN\`[^\\n]* — set by <@${DEV}>(?!>)`));
@@ -86,49 +93,50 @@ test("list_secrets names a channel secret's setter as exactly one mention, legac
   }
 });
 
-test("set_secret / remove_secret: the scope argument picks the store and the tier; a conversation's own are not written here", async () => {
+test("add_credential / remove_credential (type secret): the scope argument picks the store and the tier; a conversation's own are not written here", async () => {
   const dev = toolsFor(DEV);
   const admin = toolsFor(ADMIN);
-  assert.match(await reply(dev, "set_secret", { name: "dev_added", value: "dev-added-1234567890" }), /Saved your personal secret `DEV_ADDED`/);
-  assert.match(await reply(dev, "set_secret", { name: "ORG_ADDED", value: "org-added-1234567890", scope: "organization" }), /Only organization admins/);
-  assert.match(await reply(admin, "set_secret", { name: "ORG_ADDED", value: "org-added-1234567890", scope: "org" }), /Saved the organization secret `ORG_ADDED`/);
+  assert.match(await reply(dev, "add_credential", { type: "secret", name: "dev_added", value: "dev-added-1234567890" }), /Saved your personal secret `DEV_ADDED`/);
+  assert.match(await reply(dev, "add_credential", { type: "secret", name: "ORG_ADDED", value: "org-added-1234567890", scope: "organization" }), /Only organization admins/);
+  assert.match(await reply(admin, "add_credential", { type: "secret", name: "ORG_ADDED", value: "org-added-1234567890", scope: "org" }), /Saved the organization secret `ORG_ADDED`/);
   assert.deepEqual(scoped.listOrgEnv().map((v) => v.name).sort(), ["ORG_ADDED", "ORG_TOKEN"]);
-  assert.match(await reply(dev, "set_secret", { name: "X", value: "x", scope: "conversation" }), /Secrets modal or the admin UI/);
-  assert.match(await reply(dev, "remove_secret", { name: "ORG_ADDED", scope: "organization" }), /Only organization admins/);
-  assert.match(await reply(admin, "remove_secret", { name: "ORG_ADDED", scope: "organization" }), /Removed the organization secret `ORG_ADDED`/);
-  assert.match(await reply(dev, "remove_secret", { name: "DEV_ADDED" }), /Removed your personal secret `DEV_ADDED`/);
+  // A conversation's own secret is never written here: the scope is not one this type takes.
+  assert.match(await reply(dev, "add_credential", { type: "secret", name: "X", value: "x", scope: "conversation" }), /`scope`: Invalid option: expected one of "personal"\|"organization"\|"my"\|"org"[\s\S]*Nothing was changed\./);
+  assert.match(await reply(dev, "remove_credential", { type: "secret", name: "ORG_ADDED", scope: "organization" }), /Only organization admins/);
+  assert.match(await reply(admin, "remove_credential", { type: "secret", name: "ORG_ADDED", scope: "organization" }), /Removed the organization secret `ORG_ADDED`/);
+  assert.match(await reply(dev, "remove_credential", { type: "secret", name: "DEV_ADDED" }), /Removed your personal secret `DEV_ADDED`/);
   assert.deepEqual((await scoped.listUserEnv(DEV)).map((v) => v.name), ["MY_TOKEN"]);
-  assert.match(await reply(toolsFor(DEV, { trusted: false }), "set_secret", { name: "A", value: "b" }), /No verified user context/);
+  assert.match(await reply(toolsFor(DEV, { trusted: false }), "add_credential", { type: "secret", name: "A", value: "b" }), /No verified user context/);
   // The gate's authority follows the scope (an organization write needs an admin); the write
   // itself is automatic for that caller — the value is in their own message (2026-10-07).
   const plane = buildControlPlane({ loadMeta: async () => ({}) });
-  for (const name of ["set_secret", "remove_secret"]) {
-    assert.equal(gateAuthz(plane.get(name), { scope: "organization" }), "admin");
-    assert.equal(gateAuthz(plane.get(name), { scope: "org" }), "admin");
-    assert.equal(gateAuthz(plane.get(name), {}), "any");
-    assert.equal(plane.get(name).details({ name: "T", scope: "organization" }), null, "no card for the caller who holds the authority");
-    assert.equal(plane.get(name).details({ name: "T" }), null);
+  for (const name of ["add_credential", "remove_credential"]) {
+    assert.equal(gateAuthz(plane.get(name), { type: "secret", scope: "organization" }), "admin");
+    assert.equal(gateAuthz(plane.get(name), { type: "secret", scope: "org" }), "admin");
+    assert.equal(gateAuthz(plane.get(name), { type: "secret" }), "any");
+    assert.equal(plane.get(name).details({ type: "secret", name: "T", scope: "organization" }), null, "no card for the caller who holds the authority");
+    assert.equal(plane.get(name).details({ type: "secret", name: "T" }), null);
   }
-  assert.equal(plane.has("list_secrets"), false, "a masked listing carries no card");
+  assert.equal(plane.has("list_credentials"), false, "a masked listing carries no card");
   assert.equal(secretScopeTier(undefined), "any");
   assert.equal(gateAuthz({ authz: "manage" }, { scope: "organization" }), "manage", "a string tier is unchanged");
 });
 
-test("list_secrets reports the remaining raw (unruled) secrets as a FINDING, worded for the strict setting in force", async () => {
+test("list_credentials (type secret) reports the remaining raw (unruled) secrets as a FINDING, worded for the strict setting in force", async () => {
   const { saveSettings } = await import("../src/config/settings.js");
   const { unruledFinding } = await import("../src/mcp/tools/tokens.js");
   // CHAN_DB_PASSWORD is READABLE (a password); CHAN_TOKEN, ORG_TOKEN and MY_TOKEN are HIDDEN behind
   // approval rules and a GitHub token is ruled by the catalog — none of those is a finding.
   await scoped.patchUserEnv(DEV, { set: { name: "GITHUB_TOKEN", value: "gh-value-1234567890" } });
   saveSettings({ containerEgressSecretsStrict: true, containerEgressMode: "proxy" });
-  const strict = await reply(toolsFor(DEV), "list_secrets");
+  const strict = await reply(toolsFor(DEV), "list_credentials", { type: "secret" });
   assert.match(strict, /\*\*Finding:\*\* 1 secret is READABLE — `CHAN_DB_PASSWORD`: WITHHELD from containers \(strict mode\)\./);
   assert.doesNotMatch(strict.match(/\*\*Finding:\*\*[^\n]*/)[0], /GITHUB_TOKEN|CHAN_TOKEN/, "a ruled or hidden secret is not a finding");
   assert.match(strict, /`CHAN_TOKEN`[^\n]*hidden \(placeholder\); approved servers: none yet/);
   assert.match(strict, /`CHAN_DB_PASSWORD`[^\n]*readable \(withheld by strict mode\)/);
   assert.match(strict, /an automatically readable one is withheld \(strict mode\), while an explicitly readable one is injected raw/);
   saveSettings({ containerEgressSecretsStrict: false });
-  const raw = await reply(toolsFor(DEV), "list_secrets", { scope: "channel" });
+  const raw = await reply(toolsFor(DEV), "list_credentials", { type: "secret", scope: "channel" });
   assert.match(raw, /\*\*Finding:\*\* 1 secret is READABLE — `CHAN_DB_PASSWORD`: injected RAW into containers\./);
   assert.match(raw, /`CHAN_DB_PASSWORD`[^\n]*readable \(raw\)/);
   assert.equal(unruledFinding([], { strict: true }), "", "nothing unruled, no finding");
@@ -136,29 +144,29 @@ test("list_secrets reports the remaining raw (unruled) secrets as a FINDING, wor
   saveSettings({ containerEgressSecretsStrict: true });
 });
 
-test("list_secrets distinguishes explicit readable from automatic withholding and uses the winning scope", async () => {
+test("list_credentials (type secret) distinguishes explicit readable from automatic withholding and uses the winning scope", async () => {
   const { saveSettings } = await import("../src/config/settings.js");
   saveSettings({ containerEgressSecretsStrict: true, containerEgressMode: "proxy" });
   await scoped.patchUserEnv(DEV, { set: { name: "CLI_API_KEY", value: "fixture-cli-value-123456", exposure: "readable" } });
   try {
-    const listed = await reply(toolsFor(DEV), "list_secrets");
+    const listed = await reply(toolsFor(DEV), "list_credentials", { type: "secret" });
     assert.match(listed, /\*\*Explicit readable:\*\* `CLI_API_KEY`: injected RAW into containers \(explicit readable choice, including in strict mode\)/);
     assert.doesNotMatch(listed.match(/\*\*Finding:\*\*[^\n]*/)[0], /CLI_API_KEY/);
     assert.doesNotMatch(listed, /fixture-cli-value-123456/);
-    const explicitOnly = await reply(toolsFor(DEV), "list_secrets", { scope: "personal" });
+    const explicitOnly = await reply(toolsFor(DEV), "list_credentials", { type: "secret", scope: "personal" });
     assert.match(explicitOnly, /\*\*Explicit readable:\*\*/);
     assert.doesNotMatch(explicitOnly, /\*\*Finding:\*\*/);
     // An explicit lower-scope entry cannot opt the automatic conversation entry into raw access.
     scoped.patchOrgEnv({ set: { name: "CHAN_DB_PASSWORD", value: "fixture-org-password-1", exposure: "readable" } });
-    const shadowed = await reply(toolsFor(DEV), "list_secrets");
+    const shadowed = await reply(toolsFor(DEV), "list_credentials", { type: "secret" });
     assert.match(shadowed, /\*\*Finding:\*\* 1 secret is READABLE — `CHAN_DB_PASSWORD`: WITHHELD/);
     assert.doesNotMatch(shadowed.match(/\*\*Explicit readable:\*\*[^\n]*/)[0], /CHAN_DB_PASSWORD/);
     // A higher-scope hidden entry likewise removes a lower-scope readable finding.
     await scoped.patchUserEnv(DEV, { set: { name: "CHAN_TOKEN", value: "fixture-user-token-001", exposure: "readable" } });
-    const hidden = await reply(toolsFor(DEV), "list_secrets");
+    const hidden = await reply(toolsFor(DEV), "list_credentials", { type: "secret" });
     assert.doesNotMatch(hidden.match(/\*\*Explicit readable:\*\*[^\n]*/)[0], /CHAN_TOKEN/);
-    await reply(toolsFor(DEV), "set_secret_mode", { name: "CLI_API_KEY", mode: "auto" });
-    const auto = await reply(toolsFor(DEV), "list_secrets", { scope: "personal" });
+    await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "CLI_API_KEY", mode: "auto" });
+    const auto = await reply(toolsFor(DEV), "list_credentials", { type: "secret", scope: "personal" });
     assert.match(auto, /`CLI_API_KEY`[^\n]*hidden \(placeholder\)/);
     assert.doesNotMatch(auto.match(/\*\*Explicit readable:\*\*[^\n]*/)?.[0] || "", /CLI_API_KEY/);
   } finally {
@@ -183,57 +191,63 @@ test("strict is the default when nothing is stored; the boot pin keeps an existi
 });
 
 // Hidden/readable and approved servers (src/gateway/secret-host-approvals.js, 2026-09-27).
-test("set_secret_mode and allow_secret_host: scoped authority, the value untouched, engine APIs refused", async () => {
+test("change_credential (type secret) mode and allow_host: scoped authority, the value untouched, engine APIs refused", async () => {
   const { secretModeTier, secretCardTier, buildControlPlane: plane, gateCardTier } = await import("../src/mcp/gateway-server.js");
   assert.deepEqual(["organization", "conversation", "personal", undefined].map((scope) => secretModeTier(scope)), ["admin", "manage", "any", "any"]);
   // The card (only for READABLE) is approved by the organization's admin, anyone working in the
   // conversation, or the personal secret's owner — never a bystander for someone else's.
   assert.deepEqual(["organization", "conversation", "personal", undefined].map((scope) => secretCardTier(scope)), ["admin", "", "owner", "owner"]);
-  const gates = plane({ loadMeta: async () => ({}) });
-  assert.equal(gates.get("set_secret_mode").details({ name: "T", mode: "hidden" }), null, "hiding is automatic");
-  assert.match(gates.get("set_secret_mode").details({ name: "T", mode: "readable" }), /READABLE/);
-  assert.equal(gateCardTier(gates.get("set_secret_mode"), { scope: "personal", mode: "readable" }), "owner");
-  assert.equal(gateCardTier(gates.get("set_secret_mode"), { scope: "conversation", mode: "readable" }), "");
-  assert.equal(gateCardTier(gates.get("allow_secret_host"), { scope: "organization" }), "admin");
-  assert.equal(gateAuthz(gates.get("allow_secret_host"), { scope: "conversation" }), "any");
+  const change = plane({ loadMeta: async () => ({}) }).get("change_credential");
+  assert.equal(change.details({ type: "secret", name: "T", mode: "hidden" }), null, "hiding is automatic");
+  assert.match(change.details({ type: "secret", name: "T", mode: "readable" }), /READABLE/);
+  assert.equal(gateCardTier(change, { type: "secret", scope: "personal", mode: "readable" }), "owner");
+  assert.equal(gateCardTier(change, { type: "secret", scope: "conversation", mode: "readable" }), "");
+  assert.equal(gateAuthz(change, { type: "secret", scope: "conversation", mode: "readable" }), "manage");
+  assert.equal(gateCardTier(change, { type: "secret", scope: "organization", allow_host: "h.example" }), "admin");
+  assert.equal(gateAuthz(change, { type: "secret", scope: "conversation", allow_host: "h.example" }), "any");
+  assert.match(change.details({ type: "secret", name: "T", allow_host: "h.example" }), /to be sent to h\.example/);
+  // One change per call: both or neither is refused before any card.
+  assert.match(await change.precheck({ type: "secret", name: "T", mode: "readable", allow_host: "h.example" }), /exactly one of `mode` or `allow_host`/);
+  assert.match(await change.precheck({ type: "secret", name: "T" }), /exactly one of `mode` or `allow_host`/);
+  assert.match(await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "T", mode: "hidden", allow_host: "h.example" }), /exactly one of `mode` or `allow_host`\. Nothing was changed\./);
   await scoped.patchUserEnv(DEV, { set: { name: "MY_PAY_TOKEN", value: "my-pay-value-1234567" } });
-  assert.match(await reply(toolsFor(DEV), "list_secrets", { scope: "personal" }), /`MY_PAY_TOKEN`[^\n]*hidden \(placeholder\); approved servers: none yet/);
-  assert.match(await reply(toolsFor(DEV), "set_secret_mode", { name: "MY_PAY_TOKEN", mode: "readable" }), /now readable/);
+  assert.match(await reply(toolsFor(DEV), "list_credentials", { type: "secret", scope: "personal" }), /`MY_PAY_TOKEN`[^\n]*hidden \(placeholder\); approved servers: none yet/);
+  assert.match(await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "MY_PAY_TOKEN", mode: "readable" }), /now readable/);
   assert.equal((await scoped.getUserEnv(DEV)).MY_PAY_TOKEN.value, "my-pay-value-1234567", "the value is untouched");
-  assert.match(await reply(toolsFor(DEV), "set_secret_mode", { name: "MY_PAY_TOKEN", mode: "auto" }), /now hidden \(decided automatically\)/);
+  assert.match(await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "MY_PAY_TOKEN", mode: "auto" }), /now hidden \(decided automatically\)/);
   // A member cannot change the organization's, nor this conversation's without managing it.
-  assert.match(await reply(toolsFor(DEV), "set_secret_mode", { name: "ORG_TOKEN", mode: "readable", scope: "organization" }), /Only organization admins/);
+  assert.match(await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "ORG_TOKEN", mode: "readable", scope: "organization" }), /Only organization admins/);
   // Approved members manage a channel by default (2026-10-07), so a member changes this
   // conversation's secret modes; a channel that keeps managers to admins still refuses them.
-  assert.match(await reply(toolsFor(DEV), "set_secret_mode", { name: "CHAN_TOKEN", mode: "readable", scope: "conversation" }), /now readable/);
-  assert.match(await reply(toolsFor(DEV), "set_secret_mode", { name: "CHAN_TOKEN", mode: "hidden", scope: "conversation" }), /now hidden/);
+  assert.match(await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "CHAN_TOKEN", mode: "readable", scope: "conversation" }), /now readable/);
+  assert.match(await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "CHAN_TOKEN", mode: "hidden", scope: "conversation" }), /now hidden/);
   await store.patchChannelMeta(SLUG, { manageAccess: "admins" });
-  assert.match(await reply(toolsFor(DEV), "set_secret_mode", { name: "CHAN_TOKEN", mode: "readable", scope: "conversation" }), /managers/);
+  assert.match(await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "CHAN_TOKEN", mode: "readable", scope: "conversation" }), /managers/);
   await store.patchChannelMeta(SLUG, { manageAccess: "members" });
-  // allow_secret_host: the organization's needs an admin, a personal one its owner, a conversation's
+  // allow_host: the organization's needs an admin, a personal one its owner, a conversation's
   // anyone working there; exact hosts only, never an engine API.
-  assert.match(await reply(toolsFor(DEV), "allow_secret_host", { name: "ORG_TOKEN", host: "api.pay.example", scope: "organization" }), /Only organization admins/);
-  assert.match(await reply(toolsFor(DEV), "allow_secret_host", { name: "MY_PAY_TOKEN", host: "api.pay.example" }), /may now be used on api\.pay\.example/);
+  assert.match(await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "ORG_TOKEN", allow_host: "api.pay.example", scope: "organization" }), /Only organization admins/);
+  assert.match(await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "MY_PAY_TOKEN", allow_host: "api.pay.example" }), /may now be used on api\.pay\.example/);
   assert.deepEqual((await scoped.getUserEnv(DEV)).MY_PAY_TOKEN.approvedHosts, ["api.pay.example"]);
-  assert.match(await reply(toolsFor(DEV), "allow_secret_host", { name: "CHAN_TOKEN", host: "api.pay.example", scope: "conversation" }), /may now be used on api\.pay\.example/);
-  assert.match(await reply(toolsFor(ADMIN), "allow_secret_host", { name: "ORG_TOKEN", host: "api.anthropic.com", scope: "organization" }), /model API/);
-  assert.match(await reply(toolsFor(ADMIN), "allow_secret_host", { name: "ORG_TOKEN", host: "*.pay.example", scope: "organization" }), /single host name/);
-  assert.match(await reply(toolsFor(ADMIN), "allow_secret_host", { name: "ORG_TOKEN", host: "API.pay.example", scope: "organization" }), /may now be used on api\.pay\.example/);
+  assert.match(await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "CHAN_TOKEN", allow_host: "api.pay.example", scope: "conversation" }), /may now be used on api\.pay\.example/);
+  assert.match(await reply(toolsFor(ADMIN), "change_credential", { type: "secret", name: "ORG_TOKEN", allow_host: "api.anthropic.com", scope: "organization" }), /model API/);
+  assert.match(await reply(toolsFor(ADMIN), "change_credential", { type: "secret", name: "ORG_TOKEN", allow_host: "*.pay.example", scope: "organization" }), /single host name/);
+  assert.match(await reply(toolsFor(ADMIN), "change_credential", { type: "secret", name: "ORG_TOKEN", allow_host: "API.pay.example", scope: "organization" }), /may now be used on api\.pay\.example/);
   assert.deepEqual(scoped.getOrgEnv().ORG_TOKEN.approvedHosts, ["api.pay.example"]);
-  assert.match(await reply(toolsFor(ADMIN), "allow_secret_host", { name: "CHAN_TOKEN", host: "api.other.example", scope: "conversation" }), /may now be used on api\.other\.example/);
+  assert.match(await reply(toolsFor(ADMIN), "change_credential", { type: "secret", name: "CHAN_TOKEN", allow_host: "api.other.example", scope: "conversation" }), /may now be used on api\.other\.example/);
   await scoped.patchUserEnv(DEV, { remove: "MY_PAY_TOKEN" });
 });
 
 
-test("set_secret_mode reports automatic password withholding under the current strict policy", async () => {
+test("change_credential (type secret) mode reports automatic password withholding under the current strict policy", async () => {
   const { getSettings, saveSettings } = await import("../src/config/settings.js");
   const previous = getSettings().containerEgressSecretsStrict;
   try {
     saveSettings({ containerEgressSecretsStrict: true });
     await scoped.patchUserEnv(DEV, { set: { name: "QA_MODE_PASSWORD", value: "fixture-mode-password-123", exposure: "readable" } });
-    const automatic = await reply(toolsFor(DEV), "set_secret_mode", { name: "QA_MODE_PASSWORD", mode: "auto" });
+    const automatic = await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "QA_MODE_PASSWORD", mode: "auto" });
     assert.match(automatic, /withheld by strict mode/);
-    const readable = await reply(toolsFor(DEV), "set_secret_mode", { name: "QA_MODE_PASSWORD", mode: "readable" });
+    const readable = await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "QA_MODE_PASSWORD", mode: "readable" });
     assert.match(readable, /readable \(raw\).*set readable/);
   } finally {
     await scoped.patchUserEnv(DEV, { remove: "QA_MODE_PASSWORD" });
@@ -250,18 +264,18 @@ test("secret tool mutations are audited like every other secret surface, never w
   const baseline = readEvents({ limit: 1000 }).length;
   const fresh = () => { const all = readEvents({ limit: 1000 }); return all.slice(0, all.length - baseline).filter((e) => /_env_|secret_/.test(e.event) && e.via === "gateway_tool"); };
   const VALUE = "audit-value-ab12cd34ef56";
-  assert.match(await reply(toolsFor(DEV), "set_secret", { name: "audit_tool_token", value: VALUE }), /Saved your personal secret/);
-  assert.match(await reply(toolsFor(DEV), "set_secret_mode", { name: "AUDIT_TOOL_TOKEN", mode: "readable" }), /now readable/);
-  assert.match(await reply(toolsFor(DEV), "allow_secret_host", { name: "AUDIT_TOOL_TOKEN", host: "api.audit.example" }), /may now|Recorded/);
-  assert.match(await reply(toolsFor(DEV), "remove_secret", { name: "audit_tool_token" }), /Removed your personal secret/);
-  assert.match(await reply(toolsFor(ADMIN), "set_secret", { name: "AUDIT_ORG_TOKEN", value: VALUE, scope: "org" }), /Saved the organization secret/);
-  assert.match(await reply(toolsFor(ADMIN), "set_secret_mode", { name: "AUDIT_ORG_TOKEN", mode: "hidden", scope: "organization" }), /now hidden/);
-  assert.match(await reply(toolsFor(ADMIN), "remove_secret", { name: "AUDIT_ORG_TOKEN", scope: "organization" }), /Removed the organization secret/);
-  assert.match(await reply(toolsFor(DEV), "set_secret_mode", { name: "CHAN_TOKEN", mode: "hidden", scope: "conversation" }), /now hidden/);
-  assert.match(await reply(toolsFor(DEV), "allow_secret_host", { name: "CHAN_TOKEN", host: "api.audit.example", scope: "conversation" }), /may now/);
+  assert.match(await reply(toolsFor(DEV), "add_credential", { type: "secret", name: "audit_tool_token", value: VALUE }), /Saved your personal secret/);
+  assert.match(await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "AUDIT_TOOL_TOKEN", mode: "readable" }), /now readable/);
+  assert.match(await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "AUDIT_TOOL_TOKEN", allow_host: "api.audit.example" }), /may now|Recorded/);
+  assert.match(await reply(toolsFor(DEV), "remove_credential", { type: "secret", name: "audit_tool_token" }), /Removed your personal secret/);
+  assert.match(await reply(toolsFor(ADMIN), "add_credential", { type: "secret", name: "AUDIT_ORG_TOKEN", value: VALUE, scope: "org" }), /Saved the organization secret/);
+  assert.match(await reply(toolsFor(ADMIN), "change_credential", { type: "secret", name: "AUDIT_ORG_TOKEN", mode: "hidden", scope: "organization" }), /now hidden/);
+  assert.match(await reply(toolsFor(ADMIN), "remove_credential", { type: "secret", name: "AUDIT_ORG_TOKEN", scope: "organization" }), /Removed the organization secret/);
+  assert.match(await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "CHAN_TOKEN", mode: "hidden", scope: "conversation" }), /now hidden/);
+  assert.match(await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "CHAN_TOKEN", allow_host: "api.audit.example", scope: "conversation" }), /may now/);
   // Refusals change nothing and log nothing.
-  assert.match(await reply(toolsFor(DEV), "set_secret", { name: "AUDIT_REFUSED", value: VALUE, scope: "org" }), /Only organization admins/);
-  assert.match(await reply(toolsFor(DEV), "set_secret", { name: "PATH", value: VALUE }), /❌/);
+  assert.match(await reply(toolsFor(DEV), "add_credential", { type: "secret", name: "AUDIT_REFUSED", value: VALUE, scope: "org" }), /Only organization admins/);
+  assert.match(await reply(toolsFor(DEV), "add_credential", { type: "secret", name: "PATH", value: VALUE }), /❌/);
 
   const events = fresh().reverse();
   const shape = events.map((e) => [e.event, e.scope, e.name, e.actor, e.user || "", e.slug || "", e.channel || ""]);
@@ -295,9 +309,9 @@ test("a card-gated secret tool call applied on a click audits the approver besid
     return tools;
   };
   // The saved call as server.js's control-plane invoker builds it: origin "approval" + the clicker.
-  assert.match(await reply(applied({ origin: "approval", approvedBy: ADMIN }), "allow_secret_host", { name: "CHAN_TOKEN", host: " API.Card.Example. ", scope: "conversation" }), /may now/);
+  assert.match(await reply(applied({ origin: "approval", approvedBy: ADMIN }), "change_credential", { type: "secret", name: "CHAN_TOKEN", allow_host: " API.Card.Example. ", scope: "conversation" }), /may now/);
   // A run's own capability naming an approver is not an approval and is not recorded as one.
-  assert.match(await reply(applied({ approvedBy: ADMIN }), "set_secret_mode", { name: "CHAN_TOKEN", mode: "hidden", scope: "conversation" }), /now hidden/);
+  assert.match(await reply(applied({ approvedBy: ADMIN }), "change_credential", { type: "secret", name: "CHAN_TOKEN", mode: "hidden", scope: "conversation" }), /now hidden/);
   assert.deepEqual(fresh().map((e) => [e.event, e.actor, e.approvedBy ?? null, e.host ?? null]), [
     ["secret_host_approved", DEV, ADMIN, "api.card.example"],
     ["secret_mode_set", DEV, null, null],

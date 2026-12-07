@@ -4,7 +4,7 @@
 
 [![License: Sustainable Use License 1.4](https://img.shields.io/badge/license-Sustainable%20Use%20License%201.4-2f6f4e)](./LICENSE.md)
 [![CI](https://github.com/makeitfutureDev/channelgate/actions/workflows/ci.yml/badge.svg)](https://github.com/makeitfutureDev/channelgate/actions/workflows/ci.yml)
-[![Node.js minimum version](https://img.shields.io/badge/node-%E2%89%A5%2024.0.0-3c873a)](./docs/COMPATIBILITY.md)
+[![Node.js minimum version](https://img.shields.io/badge/node-%E2%89%A5%2024.22.3-3c873a)](./docs/COMPATIBILITY.md)
 [![Chat platforms and support status](https://img.shields.io/badge/platforms-Slack%20%C2%B7%20Teams%20%C2%B7%20Google%20Chat-4a154b)](#supported-platforms-and-ai-engines)
 [![AI engines and support status](https://img.shields.io/badge/engines-Claude%20Code%20%C2%B7%20Codex-8a3ffc)](#supported-platforms-and-ai-engines)
 
@@ -34,13 +34,13 @@ Formerly Claude Gateway for Slack.
 | --- | --- |
 | Put AI to work where decisions happen | Claude Code and Codex in chat threads, with file access, code execution and connected tools according to the channel's permissions. |
 | Keep project work organized | A container, working folder, conversation history and persistent memory for each channel or DM, with separate sessions per thread. |
-| Control access to tools and accounts | Approved users and channel guests, selectable permissions, MCP grants, and separate personal and shared connector identities. |
+| Control access to tools and accounts | Approved users only, per-channel access settings, selectable permissions, MCP grants, and separate personal and shared connector identities. |
 | Turn repeated requests into automation | Reusable skills, scheduled agent runs, reminders, follow-ups and background work that reports to the originating conversation. |
 | Operate and inspect the deployment | A built-in admin UI, usage and cost reporting, audit history, backups and verified updates on infrastructure you control. |
 
 ## Getting started
 
-**Requirements:** Linux, Node.js ≥ 24.0.0, rootless Podman, and credentials for the engine you will
+**Requirements:** Linux, Node.js ≥ 24.22.3, rootless Podman, and credentials for the engine you will
 use. The default Claude setup uses the daemon user's host login, a configured setup token or
 `ANTHROPIC_API_KEY`; Codex requires its own authentication. See the
 [installation guide](./INSTALL.md) for prerequisites and service-account setup.
@@ -67,8 +67,9 @@ prerequisite and run `npm run build:image` before sending the first prompt.
    `connections:write`, install the app, and copy its bot token and signing secret.
 3. Paste those three values into **Settings → Save & connect**. The connection applies live.
 4. In **Users**, approve the people who may talk to the bot. In **Channels**, configure the working
-   folder, permissions, MCP connections and skills. Choose whether a channel admits approved members, admins only or nobody by default;
-   explicit channel guest grants admit additional users. DMs require approval or admin status.
+   folder, permissions, MCP connections and skills. Choose whether a channel admits approved members, admins only or only its named members.
+   Only approved users and admins ever talk to the bot, in channels and DMs alike; when someone who is not
+   approved writes to it in a channel, admins get a card to approve them as a user.
 5. DM the bot, or invite it to a channel and mention it: `@channelgate summarize the files in this folder`.
 
 For a shared deployment, follow the [first team workflow checklist](./INSTALL.md#set-up-a-first-team-workflow)
@@ -135,12 +136,15 @@ catalog, including edge cases and links to regression coverage.
   removes the container boundary for that thread, so use it only for trusted host operations.
 - **Read-only, Worker and Admin modes:** choose the base permission level. Auto review and Lean
   context are separate options; permission bypass requires both an admin author and Admin mode.
+  A shared conversation's mode, Auto, Lean and network switch are an organization admin's on every
+  chat system and screen; anyone who may talk there chooses its harness, license, model and effort.
   Each attempt tells the assistant whether its actual launch has admin permission bypass;
   the channel's Admin label and writable container tools do not establish that permission.
 - **Approval controls:** interactive approvals and automatic review apply according to mode;
   tool permissions remain separate from the container's filesystem boundary.
-- **User and guest access:** select approved-member access, admins only or locked access,
-  with separate use/manage controls and channel guest grants. DMs require admin or approved status.
+- **User access:** one kind of user. Select approved-member access, admins only or locked access
+  per channel, with separate use/manage controls and named members. Channels and DMs alike require
+  admin or approved status; an admin approves a new person from a card in the channel or on the Users page.
 - **Scoped MCP access:** grant external tool servers per channel and select optional engine
   integrations. Composio is per channel (`composio-agent`) and per person (`composio-user`).
 - **Channel environment secrets:** configure credentials for tools such as provider CLIs through
@@ -196,8 +200,8 @@ catalog, including edge cases and links to regression coverage.
   to the workspace through short-lived, scoped links.
 - **Voice prompts:** optional local Whisper transcription with Slack transcript fallback turns
   supported voice clips into text instructions. Raw audio is not passed to the coding engines.
-- **Voice calls (Beta):** a **📞 Call** reply button opens a private browser call bound to the
-  thread. The gateway speaks through Google's Gemini Live API, your spoken requests run as normal
+- **Voice calls (Beta):** a **📞 Call** reply button or the typed `/call`, on Slack, Microsoft
+  Teams and Google Chat, opens a private browser call bound to the thread. The gateway speaks through Google's Gemini Live API, your spoken requests run as normal
   turns in that thread, and the transcript lands there when you hang up (`docs/VOICE-CALLS.md`).
 - **Video and screen recordings:** bundled media tools and a video-analysis workflow extract
   frames and speech for the agent to inspect inside the channel workspace.
@@ -241,13 +245,20 @@ catalog, including edge cases and links to regression coverage.
   personal or shared account; these are separate from the gateway's native bot tools.
 - **Channel history and thread retrieval:** read the current channel through scoped bot tools;
   broader search uses an explicitly selected connector account.
-- **In-chat settings:** authorized users can manage supported conversation settings from Slack;
-  each action rechecks access, and administrative capabilities retain their own checks.
+- **In-chat settings:** the conversation's Settings page or card and typed commands (`/model`,
+  `/mode`, `/workdir`, `/vpn` and more) on Slack, Microsoft Teams and Google Chat offer only what
+  the person may change; each action rechecks access, and administrative capabilities retain
+  their own checks.
 
 ### Administration, monitoring and operations
 
 - **Built-in web admin UI:** manage users, conversations, permissions, models, MCP connections,
-  secrets, skills, schedules, runtime settings and licenses. Supported connection settings apply live.
+  secrets, skills, schedules, runtime settings and licenses. Supported connection settings apply
+  live; a setting that needs a restart says so.
+- **Activity dashboard:** every approved user opens a private dashboard of their own conversations,
+  automations, calls and personal settings from Slack, Microsoft Teams or Google Chat (`/dashboard`
+  or a reply's **Dashboard** button), signs back in with a passkey, and is told in chat whenever a
+  passkey is added or removed.
 - **Usage and costs:** inspect runs by user, channel, engine and model, with tokens, Claude's
   reported cost and Codex estimates from configured rates. Estimates are not provider invoices.
 - **Audit and health:** inspect event history, activity, queue state, engine availability and
@@ -260,6 +271,8 @@ catalog, including edge cases and links to regression coverage.
   runtime maintenance tools cover local state. See the [operations runbook](./docs/OPERATIONS.md).
 - **Verified updates:** the admin UI, Slack `/update` and `npm run update` use the same locked
   update transaction with preflight checks, tests, restart verification and rollback on failure.
+  Dashboards are served from verified commits, and a dashboard-only release ships without a
+  restart.
 
 ## Use cases
 
@@ -290,8 +303,9 @@ release gate. They do not provide every Slack interaction or artifact. See
 | --- | --- | --- |
 | **Claude Code** | Default engine | Warm processes, thread resume, steering, skills, MCP tools and provider-reported cost. |
 | **OpenAI Codex** | Supported engine | Fresh process per turn with thread resume, skills, MCP tools, token usage and configured cost estimates. |
+| **Google Antigravity** | Beta, on an admin-added personal Google sign-in license | Channel container only, fresh process per turn with conversation resume, skills, MCP tools and the same approval cards as Claude; token usage without cost; never the gateway default and never switched to automatically. |
 
-Claude and Codex versions are pinned in the runtime image. Check the [compatibility matrix](./docs/COMPATIBILITY.md)
+Claude, Codex and Antigravity versions are pinned in the runtime image. Check the [compatibility matrix](./docs/COMPATIBILITY.md)
 and [engine capabilities](./docs/ENGINE-CAPABILITIES.md) before choosing a deployment profile.
 
 ## How it works
@@ -327,11 +341,12 @@ background and scheduled engine run uses the same runtime boundary.
    swapped in by the egress proxy on the Anthropic API only. Secrets with an egress rule (built in
    for GitHub, Vercel, Supabase, Make and Composio tokens, or declared "used on hosts") are
    placeholders too; any other secret is injected raw and flagged unprotected. Codex's host sign-in
-   file is still shared with its containers while sessions stay per channel. Channel environment
+   is relayed the same way: a container gets an access-only stand-in, never the host's login file
+   (only the legacy open-network mode still mounts it). Channel environment
    secrets have no reveal endpoint, but an agent can use whatever it is given; masking and
    redaction are not a vault.
-4. **Authorization is checked before a run.** Channel use/manage policies and guest grants are
-   enforced; unknown users without a guest grant are denied, and DMs require approval or admin status. Admin bypass needs an admin author and Admin mode. API callers cannot
+4. **Authorization is checked before a run.** Channel use/manage policies are
+   enforced; anyone who is not an approved user or an admin is denied everywhere, DMs included. Admin bypass needs an admin author and Admin mode. API callers cannot
    claim personal connector identities or widen a channel's durable tool permissions.
 5. **Self-hosted storage still uses external AI services.** Configuration, sessions, work files,
    usage and audit records are local. Prompt/context goes to the selected model provider; enabled

@@ -31,6 +31,12 @@ export const CAPABILITY_SPEC = Object.freeze({
   // Teams: channels yes, 1:1 and group chats no). The connector reports per-conversation via
   // `supportsThreads(conversation)`; this flag says the platform is mixed at all.
   mixedThreading: { default: false },
+  // The surface mints a new thread for every top-level message in some conversations (Google Chat's
+  // unthreaded spaces and group chats), so a typed session control (`/stop`, a session-scoped
+  // command) can reach a running turn only by quoting the request or the bot's reply. When true, an
+  // un-threaded top-level control that quotes a message follows the quoted message's session
+  // (./reply-sessions.js); ordinary work and in-thread replies keep their own thread.
+  quotedControlTarget: { default: false },
   ephemeral: { default: false },
   deleteMessage: { default: false },
   // Deleting a message leaves a visible "message deleted" marker behind (Google Chat, Teams). Cleanup of a
@@ -64,10 +70,34 @@ export const CAPABILITY_SPEC = Object.freeze({
   // delivers no clicks there and documents no dialogs) and both with its HTTP endpoint — a fact of
   // the running connection, declared through `liveCapabilityKeys` below.
   modals: { default: false },
+  // The card link rung (./ui-plan.ts): where clicks never arrive, a card's decision can still be
+  // taken through a signed, single-use browser link sent privately to the one person who may take
+  // it (src/web/routes/approve.js). Google Chat over Pub/Sub — a fact of the running connection.
+  cardLinks: { default: false },
+  // An approval's decision links may be handed to the requester privately, beside the request or
+  // in place of its controls (src/platforms/approval-delivery.js, gateway/approvals.ts). False where
+  // the only private place is another conversation the decision must not move into: Teams decides
+  // by verified invokes in the source thread and has no private in-conversation message.
+  privateDecisionLinks: { default: false },
+  // A question form (`ask_questions`): the form's inputs with a Submit that reaches the gateway,
+  // built once as a UI intent (./ui-intent.ts) and rendered by each chat system — as a card in the
+  // thread where clicks arrive (`buttons`), or behind the card link rung (`cardLinks`). The tool
+  // and its manual page exist only where this is true.
+  questionForms: { default: false },
+  // A scheduled run may ask its creator too: the form is shown in the schedule's delivery thread
+  // (or, without one, in the conversation) and the answers resume that run's own session. It
+  // follows `questionForms`.
+  scheduledQuestionForms: { default: false },
 
   // ── Native artifacts (these gate MCP tool registration) ───────────────────
+  // post_table, post_chart and upload_snippet (src/mcp/tools/chat-replies.ts) are offered where
+  // the capability holds AND the connector has the method (postTable, postChart, uploadSnippet).
   nativeTables: { default: false },
   nativeCharts: { default: false },
+  // compose_reply: native blocks attached UNDER the final streamed answer, read by the daemon from
+  // the engine stream (./reply-blocks.ts) and rendered by the progress writer. Offered where this
+  // holds, the connector can check the sections (composeReply) and the run has a live progress writer.
+  composedReplies: { default: false },
   lists: { default: false },
   canvases: { default: false },
   fileUpload: { default: false },
@@ -82,6 +112,19 @@ export const CAPABILITY_SPEC = Object.freeze({
   // RSC `ChannelMessage.Read.Group` grant, Chat only delivers what the app is @-mentioned in
   // (outside DMs). Gating logic must not assume it can see everything.
   seesUnmentionedMessages: { default: false },
+  // How a person's voice message reaches the gateway: "audio-attachments" = as an audio file on
+  // the message (a voice clip), recognized by its content type or file extension through the one
+  // shared check (gateway/transcribe.js isAudioFile on the inbound attachment record); "none" =
+  // not at all.
+  voiceClips: { default: "none", values: ["none", "audio-attachments"] },
+  // Does a person's reply INSIDE a thread, with its attachments, reach the gateway when it does
+  // not mention the app? What voice auto-start needs (./voice-auto-start.ts):
+  //   "always"             — every thread reply is delivered (Slack)
+  //   "all-message-events" — only once an administrator turned on the surface's delivery of
+  //                          unmentioned messages (Teams: the RSC message permissions; Google
+  //                          Chat: the Workspace Events subscriptions of setup step 8)
+  //   "none"               — never
+  unmentionedThreadReplies: { default: "none", values: ["none", "always", "all-message-events"] },
   // A reply under one of the bot's own unattended posts (a schedule result, a reminder, a digest,
   // a nudge, a background report) — in that post's thread, or quoting it in a flat chat — is
   // admitted without a mention and continues the post's session (src/platforms/own-posts.ts). The
@@ -94,7 +137,13 @@ export const CAPABILITY_SPEC = Object.freeze({
   personaPosts: { default: false },
 
   // ── Mentions ──────────────────────────────────────────────────────────────
-  mentionSyntax: { default: "none", values: ["none", "slack", "gchat", "teams"] },
+  // How a person is mentioned in outbound text:
+  //   "inline-id" — inline control markup carrying the id, `<@ID>`, and `<!channel>` for a broadcast
+  //                 (Slack mrkdwn)
+  //   "gchat"     — `<users/ID>` / `<chat-user data-user="users/ID">`, `users/all` for a broadcast
+  //   "teams"     — `<at>Name</at>` in the text plus a mention entity that travels with it
+  //   "none"      — no mentions
+  mentionSyntax: { default: "none", values: ["none", "inline-id", "gchat", "teams"] },
   mentionByEmail: { default: false },
   // @channel / @here style broadcasts. A SECURITY-relevant capability: the outbound formatter must
   // defang model-authored broadcast sequences on every platform that has them.
@@ -126,12 +175,19 @@ export const CAPABILITY_SPEC = Object.freeze({
   homeOverview: { default: "none", values: ["none", "app-home", "command"] },
   // Live metadata and complete membership proof for audience-scoped specialist discovery.
   agentDirectory: { default: false },
-  // The live people of one conversation for the admin dashboard's guest picker and the server
-  // check that keeps a guest grant (`meta.allowedUsers`) to current members: the connector's
-  // `memberRoster` provider (src/platforms/member-roster.ts). Without it guest access is not
+  // The live people of one conversation for the admin dashboard's named-members picker and the
+  // server check that keeps a channel's named members (`meta.allowedUsers`) to current members: the
+  // connector's `memberRoster` provider (src/platforms/member-roster.ts). Without it the list is not
   // editable from the dashboard — never answered from an organization-wide user list.
   memberRoster: { default: false },
-  // Dedicated one-task conversations opened from a channel thread (`open_code_channel`):
+  // The gateway SEEDS a conversation's named members on this chat system: under the open
+  // "Approved members" policy it adds the approved people it sees there (the bot joining, a member
+  // joining), so the Access page can show them. Where this is false every entry on the list was
+  // ticked by a manager. Narrowing a conversation drops seeded entries only
+  // (src/config/named-members.ts), and a list stored before seeds were marked is read as a seed
+  // only where this is true.
+  namedMemberSeed: { default: false },
+  // Dedicated one-task conversations opened from a channel thread (the `code_channel` tool):
   //   "none"   — not available (the tools do not register)
   //   "native" — the platform's own code-channel API: a channel-wide session that answers without
   //              a mention, artifact tabs, a context bar, archive (Slack Code)
@@ -147,6 +203,63 @@ export const CAPABILITY_SPEC = Object.freeze({
   // Actions people pick on a message from its own menu (Slack message shortcuts, a Teams
   // action-based message extension). Google Chat apps have no message menu.
   messageActions: { default: false },
+
+  // ── Dashboard facts (what the Activity dashboard may offer for this chat system) ──
+  // A link a person can open to reach a conversation itself, built by the chat system's
+  // conversation surface (`channelLink`, ./conversation-surface.ts) behind the dashboard's
+  // /open-channel redirect:
+  //   "none"        — no conversation link (the dashboard shows the name as plain text)
+  //   "web"         — one https link that opens the web client or hands over to the app
+  //   "app-and-web" — an app link, plus a web client link the dashboard offers as a separate
+  //                   "open in the browser" alternative (Slack's slack:// and app.slack.com)
+  conversationLinks: { default: "none", values: ["none", "web", "app-and-web"] },
+  // A voice clip a person replies into a thread the agent answered last starts a turn without a
+  // mention, once that person turned it on (./voice-auto-start.ts). Its rule needs `voiceClips`
+  // and `unmentionedThreadReplies` (checked below); this is the fact the dashboard reads.
+  voiceClipAutoStart: { default: false },
+  // The chat system has its own surface for a person's settings (Slack App Home) besides the
+  // dashboard, so the dashboard may point there.
+  nativePersonalSettings: { default: false },
+  // How a thread marked Done shows that in the chat itself:
+  //   "none"     — it does not; Done lives on the dashboard only
+  //   "reaction" — the gateway adds a completion reaction to the thread's root
+  //                (src/slack/thread-done-marker.js). Not `reactions`: every surface can react,
+  //                but only this one marks completion with one.
+  completionMark: { default: "none", values: ["none", "reaction"] },
+  // Where the Activity dashboard finds a person's threads of this chat system:
+  //   "gateway" — the gateway records them itself as messages arrive, for every account
+  //               (src/gateway/platform-threads.js); the conversation surface decides access
+  //               for any of the person's linked accounts (`activityAccess`)
+  //   "native"  — the default chat system's own index, read per account through its client
+  //               (src/gateway/slack-threads.js)
+  threadIndex: { default: "gateway", values: ["gateway", "native"] },
+  // Which queue serializes the turns of one thread, so daemon-driven work started outside a
+  // person's message (the continuation after a server approval, src/gateway/secret-host-continuation.js)
+  // knows whether it may wait in line there:
+  //   "transport" — the chat system's transport keeps its own session lanes (the connector's
+  //                 `conversationLanes`, src/platforms/boot.js); work that does not go through them
+  //                 would bypass their coordination, so it is not started
+  //   "gateway"   — the gateway's shared per-thread run queue (src/gateway/thread-turn-owner.ts
+  //                 `runQueue`, keyed `<slug>::<threadKey>`), which daemon-driven work joins
+  sessionQueue: { default: "transport", values: ["transport", "gateway"] },
+
+  // ── Identity (who a person or conversation is, beyond this chat system) ──
+  // The workspace half of a Composio SDK identity for this chat system's people and conversations
+  // (src/gateway/composio-workspace.js): "slack-team" — the Slack team id; "entra-tenant" — the
+  // Microsoft Entra tenant; "gcp-project" — the Chat app's Google Cloud project; "none" — none.
+  composioWorkspace: { default: "none", values: ["none", "slack-team", "entra-tenant", "gcp-project"] },
+  // A person is named to Composio by the account resource the gateway RECORDED from the chat
+  // system's own events (Google Chat's immutable `users/<id>`), never by the id the gateway keys
+  // them by (an e-mail address, which can be renamed or handed to someone else). Without a
+  // recorded resource there is no Composio subject.
+  composioSubjectFromRecordedResource: { default: false },
+  // An administrator may link this chat system's accounts to a person's main account, so that
+  // person's Activity lists their conversations (src/config/activity-identities.js).
+  linkedIdentities: { default: false },
+  // The bot's membership of a channel is asserted from the chat system's own channel membership:
+  // after a reconnect, configuration changes in a channel pause until the transport's membership
+  // pass confirms the bot is still in it (src/gateway/channel-membership.js).
+  botMembershipVerification: { default: false },
 });
 
 const CAPABILITY_KEYS = Object.freeze(Object.keys(CAPABILITY_SPEC));
@@ -162,6 +275,37 @@ const CAPABILITY_KEYS = Object.freeze(Object.keys(CAPABILITY_SPEC));
 const REQUIRED_MANIFEST = ["id", "label", "transport", "status", "conversationKinds", "folderName"];
 const REQUIRED_METHODS = ["formatOutbound", "createConnector", "health"];
 export const PLATFORM_STATUSES = Object.freeze(["ga", "beta", "preview", "scaffold"]);
+
+// The adapter SERVICES: per-chat-system functions the core reaches through the registry
+// (`platformService`, ./registry.js) instead of importing a chat system's folder. Each names the
+// capability key it serves, or null, and what a person reads when a chat system lacks it. A
+// service paired with a capability exists exactly when that capability is above its least value,
+// so the two can never disagree; a listed name that is present must be a function. A service that
+// serves one VALUE of a many-valued capability names it (`value`), and then exists exactly when
+// the capability holds that value.
+//   workspaceAccess(grant, options) — the conversation's work folder for one person right now:
+//     the conversation still exists, the gateway admits the person and they are a member of it
+//     (read from the chat system's own roster). Resolves { root, entry, meta, userIsAdmin, userId };
+//     a decided "no" throws with code "access_refused", anything else (an unreadable roster) is not
+//     an answer.
+//   postQuestionForm(context, input) — shows an `ask_questions` form.
+//   health(options) — the transport's readiness (also required, above).
+//   adminRouter({ transports }) — an Express Router of the chat system's own admin console routes,
+//     built synchronously; src/web/routes/admin.js mounts it inside the admin router, behind the
+//     admin auth stack, for every adapter that declares one.
+//   codeChannels() — native code channels (`codeChannels: "native"`): synchronously, an object with
+//     the facts the `code_channel` tool describes (`contextBarIcons`) and the async calls it makes
+//     (open, rename, setContext, setView, refresh, archive, defaultContextItems,
+//     normalizeContextItems, isEligibilityError), each pinned to the code channel the gateway
+//     registered. The chat system's implementation loads on the first call. A "space" surface
+//     opens its code spaces through its live connector instead (src/mcp/tools/code-spaces.ts).
+export const ADAPTER_SERVICES = Object.freeze({
+  workspaceAccess: Object.freeze({ capability: null, purpose: "open their workspace from here" }),
+  postQuestionForm: Object.freeze({ capability: "questionForms", purpose: "show question forms" }),
+  health: Object.freeze({ capability: null, purpose: "report their health" }),
+  adminRouter: Object.freeze({ capability: null, purpose: "add admin console routes" }),
+  codeChannels: Object.freeze({ capability: "codeChannels", value: "native", purpose: "open native code channels" }),
+});
 
 function normalizeCapabilities(id, declared) {
   const caps = {};
@@ -209,6 +353,29 @@ export function validatePlatformAdapter(adapter) {
   for (const method of REQUIRED_METHODS) {
     if (typeof adapter[method] !== "function") throw new TypeError(`PlatformAdapter ${adapter.id} missing ${method}()`);
   }
+  // Optional: a connector usable outside a live transport (the conversation tools' reach).
+  if (adapter.standaloneConnector != null && typeof adapter.standaloneConnector !== "function") {
+    throw new TypeError(`PlatformAdapter ${adapter.id} standaloneConnector must be a function when declared`);
+  }
+  // Optional text fact: what to do instead when a conversation of this chat system has no threads
+  // to fork into (src/gateway/thread-fork-approvals.js). Required where forks exist in only some
+  // conversations (below).
+  if (adapter.forkUnavailableHint != null && (typeof adapter.forkUnavailableHint !== "string" || !adapter.forkUnavailableHint.trim())) {
+    throw new TypeError(`PlatformAdapter ${adapter.id} forkUnavailableHint must be a non-empty string when declared`);
+  }
+  // Optional thread rules, each read with a fallback where it is absent:
+  //   displayThread(threadKey) — the chat system's own thread for a session key, or null for "top
+  //     level" (Slack: the message timestamp, ./thread-keys.ts). Absent: the key itself, which that
+  //     chat system's connector scopes (displayThreadFor).
+  //   threadRoot(message) — is this inbound message the root of its thread, so its author started
+  //     it (the gateway's thread index, src/gateway/platform-threads.js). Absent: never.
+  //   indexedThreadLink(message, threadKey) — the link to that thread the gateway's index records,
+  //     built from normalized ids only, never a supplied URL. Absent: none.
+  for (const method of ["displayThread", "threadRoot", "indexedThreadLink"]) {
+    if (adapter[method] != null && typeof adapter[method] !== "function") {
+      throw new TypeError(`PlatformAdapter ${adapter.id} ${method} must be a function when declared`);
+    }
+  }
   if (!Array.isArray(adapter.conversationKinds) || !adapter.conversationKinds.length) {
     throw new TypeError(`PlatformAdapter ${adapter.id} must declare at least one conversation kind`);
   }
@@ -224,6 +391,12 @@ export function validatePlatformAdapter(adapter) {
   if (capabilities.modals && !capabilities.buttons) {
     throw new TypeError(`PlatformAdapter ${adapter.id}: modals require buttons`);
   }
+  if (capabilities.questionForms && !capabilities.buttons && !capabilities.cardLinks) {
+    throw new TypeError(`PlatformAdapter ${adapter.id}: questionForms require buttons or card links`);
+  }
+  if (capabilities.scheduledQuestionForms && !capabilities.questionForms) {
+    throw new TypeError(`PlatformAdapter ${adapter.id}: scheduledQuestionForms require questionForms`);
+  }
   if ((capabilities.buttons || capabilities.modals) && capabilities.richCards === "none") {
     throw new TypeError(`PlatformAdapter ${adapter.id}: interactive surfaces require a richCards primitive`);
   }
@@ -233,6 +406,25 @@ export function validatePlatformAdapter(adapter) {
   }
   if (capabilities.mixedThreading && capabilities.threading !== "native") {
     throw new TypeError(`PlatformAdapter ${adapter.id}: mixedThreading only makes sense with native threading`);
+  }
+  if (capabilities.voiceClipAutoStart && (capabilities.voiceClips === "none" || capabilities.unmentionedThreadReplies === "none")) {
+    throw new TypeError(`PlatformAdapter ${adapter.id}: voiceClipAutoStart requires voiceClips and unmentionedThreadReplies`);
+  }
+  if (capabilities.threadForks && capabilities.mixedThreading && !adapter.forkUnavailableHint) {
+    throw new TypeError(`PlatformAdapter ${adapter.id}: threadForks with mixedThreading requires a forkUnavailableHint`);
+  }
+  // Services fail closed both ways: a declared service that is not callable, a service offered
+  // without its capability, and a capability declared without the service that delivers it.
+  for (const [name, { capability, value }] of Object.entries(ADAPTER_SERVICES)) {
+    const present = adapter[name] != null;
+    if (present && typeof adapter[name] !== "function") {
+      throw new TypeError(`PlatformAdapter ${adapter.id} ${name} must be a function when declared`);
+    }
+    if (!capability) continue;
+    const offered = value === undefined ? capabilities[capability] !== CAPABILITY_SPEC[capability].default : capabilities[capability] === value;
+    const wanted = value === undefined ? capability : `${capability} "${value}"`;
+    if (present && !offered) throw new TypeError(`PlatformAdapter ${adapter.id}: ${name}() requires the ${wanted} capability`);
+    if (offered && !present) throw new TypeError(`PlatformAdapter ${adapter.id}: ${wanted} requires ${name}()`);
   }
 
   // Capabilities that depend on how the surface is CONNECTED (Google Chat: buttons and dialogs only
@@ -266,8 +458,10 @@ export function effectiveCapabilities(adapter) {
   try { live = adapter.liveCapabilities(); } catch { live = null; }
   const out = { ...adapter.capabilities };
   for (const key of keys) out[key] = live?.[key] === true ? true : CAPABILITY_SPEC[key].default;
-  // The same consistency rules as the descriptor: no dialogs without buttons.
+  // The same consistency rules as the descriptor: no dialogs without buttons, no forms without buttons or links.
   if (out.modals && !out.buttons) out.modals = false;
+  if (out.questionForms && !out.buttons && !out.cardLinks) out.questionForms = false;
+  if (out.scheduledQuestionForms && !out.questionForms) out.scheduledQuestionForms = false;
   return Object.freeze(out);
 }
 
@@ -280,6 +474,8 @@ export function narrowCapabilities(capabilities, confirmed = {}, keys = []) {
     out[key] = capabilities[key] === true && confirmed[key] === true ? true : CAPABILITY_SPEC[key].default;
   }
   if (out.modals && !out.buttons) out.modals = false;
+  if (out.questionForms && !out.buttons && !out.cardLinks) out.questionForms = false;
+  if (out.scheduledQuestionForms && !out.questionForms) out.scheduledQuestionForms = false;
   return Object.freeze(out);
 }
 

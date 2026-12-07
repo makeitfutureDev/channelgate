@@ -2,11 +2,11 @@
 // so they keep working where Chat cannot deliver card clicks (a Pub/Sub-connected app). Each one
 // maps onto the SAME guarded General-settings action the card buttons call — authorization,
 // manager checks, mode policy and audit stay in one place.
-import { RUNTIME_DEFAULT_VALUE } from '../../gateway/runtime-settings.js';
+import { RUNTIME_DEFAULT_VALUE } from '../../gateway/settings/runtime.ts';
 
 const ACCESS = {
   mode: { field: 'mode', values: ['read', 'worker', 'admin'] },
-  access: { field: 'access', values: ['approved', 'admins', 'none', 'everyone'] },
+  access: { field: 'access', values: ['approved', 'admins', 'none'] },
   managers: { field: 'manageAccess', values: ['admins', 'members', 'custom'] },
   auto: { field: 'autoMode', values: ['on', 'off'] },
   lean: { field: 'cleanMode', values: ['on', 'off'] },
@@ -20,7 +20,7 @@ const RUNTIME = { harness: 'engine', engine: 'engine', model: 'model', effort: '
 export const GOOGLE_CHAT_SETTINGS_COMMANDS = [
   '`/settings mode read|worker|admin`',
   '`/settings auto on|off` · `/settings lean on|off` · `/settings network on|off` · `/settings skillswap on|off`',
-  '`/settings access approved|admins|none|everyone` · `/settings managers admins|members|custom`',
+  '`/settings access approved|admins|none` · `/settings managers admins|members|custom`',
   '`/settings vpn on|off`',
   '`/settings [thread|channel] harness|model|effort <value|default>` (thread is the default)',
   '`/settings [thread|channel] license <any|name[, name…]|default>` — where the harness has several licenses; `/license` lists them',

@@ -1,5 +1,5 @@
 // The engine adapter behind each license an administrator added (license-state.js explains the
-// model: two harnesses, any number of licenses per harness).
+// model: a few harnesses, any number of licenses per harness).
 //
 // Nothing here is a new way to run a turn. Each kind is the generalization of a harness the
 // gateway already shipped as a one-off, built from the SAME base adapter and the same guarantees:
@@ -8,6 +8,8 @@
 //   • `claude-login` — the extra Claude subscription, per license: an isolated Claude sign-in in
 //     its own config dir, relayed as that license's placeholder. Subscription only; the AWS wizard
 //     stays on the built-in Claude Extra harness.
+//   • `agy-login`    — Antigravity, per license: a personal Google sign-in an admin signs in in the
+//     server terminal, copied into each attempt's private run home (gateway/agy-login.ts).
 //   • the PROVIDER kinds (`claude-api`, `claude-aws`, `claude-gcp`, `claude-azure`, `codex-api`,
 //     `codex-aws`, `codex-gcp`, `codex-azure`) — the provider table, per license: the harness
 //     pointed at a server (the vendor's API, any compatible server, Amazon Bedrock, Google Vertex
@@ -17,19 +19,23 @@
 // only (the pool key carries no license), no default-account MCP or model discovery crossing into
 // it, and a credential failure that names the license and is replay-safe — which is what lets the
 // orchestrator move a turn to the next license of the channel's pool (gateway/license-pool.js).
+// A license runs its harness's own CLI, so it keeps that harness's tool facts by spreading the base
+// (`nativeFileRead`: the CLI's own file tools) and never re-declares them.
 import { mkdirSync } from "node:fs";
 import { commandHealth } from "./contract.js";
 import { runClaude } from "./claude.js";
+import { AGY_UTILITY_TURN, agyUtilityTurn, claudeUtilityTurn, codexUtilityTurn } from "./utility-turn.ts";
 import { isIsolatedTarget, runtimeTargetOr } from "./runtime-target.js";
 import { discoverCodexModels } from "./model-discovery.js";
-import { dedicatedCodexCredentialState } from "./codex-eu.js";
+import { dedicatedCodexCredentialState, isolatedSignInOpensNoConnections } from "./codex-eu.js";
 import { preserveMigratedChannelCodexHistory } from "./codex-channel-history.js";
 import { extraClaudeCredentialState, resolveExtraClaudeProvider, resolveExtraClaudeToken } from "./bedrock.js";
 import { codexAuthProcessEnv, codexHarnessFor } from "../gateway/channel-codex-paths.js";
 import { requirePluginRuntime } from "../gateway/plugin-runtime.js";
+import { agyLoginStatus } from "../gateway/agy-login.ts";
 import { createSecretRedactor, redactSecretFields, redactSecretValues } from "../util/redact.js";
 import {
-  describeLicensePlan, licenseContainerDir, licenseCredentialStored, licenseEndpoint, licenseIsVendorApi, licenseLoginCommand,
+  describeLicensePlan, kindUnavailableText, licenseContainerDir, licenseCredentialStored, licenseEndpoint, licenseIsVendorApi, licenseLoginCommand,
   licenseLoginHome, licenseRelaySecretName, licenseTypeLabel, LICENSE_KINDS,
 } from "./license-state.js";
 
@@ -74,14 +80,17 @@ function codexLoginLicense(codex, record) {
     const ready = auth.authenticated === true && plan?.matches !== false;
     return { ready, signedIn: auth.authenticated === true, method: auth.method || "", plan, detail: ready ? plan.detail : auth.authenticated ? plan.detail : `Not signed in — ${auth.detail}.`, fingerprint: auth.fingerprint || "" };
   };
-  return {
+  const adapter = {
     ...codex,
     subscriptionUsage: { provider: "codex", login: id },
     id, label: record.label, license: licenseFacts(record), optIn: true, modelFamily: "codex",
     defaultModelKey: licenseDefaultModelKey(id), defaultEffortKey: licenseDefaultEffortKey(id),
-    // Deliberately a key no channel carries: the host Codex account's MCP configuration belongs to
-    // that account and must not cross into an isolated sign-in.
-    mcpMetaKey: "allowedCodexLicenseMcps",
+    // Its own ChatGPT sign-in keeps the CLI's session, so a capacity refusal continues there.
+    capacityContinuation: true,
+    // The conversation's one list of selected connections, which this license reports it opens
+    // none of: the host Codex account's MCP configuration belongs to that account and must not
+    // cross into an isolated sign-in.
+    mcpMetaKey: "allowedMcps",
     supports: { ...codex.supports },
     resumeCommand(sessionId, { target = null } = {}) {
       const home = isIsolatedTarget(target) ? licenseContainerDir(id, target?.container?.home) : licenseLoginHome(id);
@@ -89,7 +98,7 @@ function codexLoginLicense(codex, record) {
     },
     sessionState: sessionDirs(codex, id),
     discoverMcps: async () => [],
-    resolveOptionalMcpConfig: async () => ({ servers: {}, rejected: [] }),
+    resolveOptionalMcpConfig: isolatedSignInOpensNoConnections,
     async discoverModels() {
       const auth = await state();
       if (!auth.authenticated) throw new Error(auth.detail);
@@ -124,8 +133,13 @@ function codexLoginLicense(codex, record) {
         throw error;
       }
     },
+    // A ChatGPT sign-in of its own is a license the gateway's restricted utility turn (the memory
+    // reviewer) may run on, on the harness's one fixed model. Declared for THIS license: the
+    // base's declaration names the base and would approve nothing here (registry.js utilityTurnOf).
+    utilityTurn: codexUtilityTurn({ engine: id, modelKey: codex.utilityTurn.modelKey, model: codex.utilityTurn.model, adapter: () => adapter }),
     updateSmoke: undefined,
   };
+  return adapter;
 }
 
 // Runs Claude Code with every stream, event, result and error passed through a redactor that
@@ -252,6 +266,11 @@ function claudeLoginLicense(claude, record) {
       }, access.secrets, ctx.runtime);
     },
     claudeRunAccess,
+    // The gateway's restricted utility turn (the memory reviewer) on this sign-in, on the harness's
+    // one fixed model. Declared for THIS license (registry.js utilityTurnOf); a provider license
+    // declares none — its server need not serve that model, and a run nobody asked for must not
+    // be billed to a metered key.
+    utilityTurn: claudeUtilityTurn({ engine: id, modelKey: claude.utilityTurn.modelKey, model: claude.utilityTurn.model, label: record.label, licenseAccess: claudeRunAccess }),
     // An interactive `claude` on this license in a channel's container — an SSH session
     // (gateway/ssh-session.js). → { configDir, env } — the environment a turn gets, whose sign-in
     // is the channel's PLACEHOLDER for this license — or { problem }. Never a live token: a
@@ -559,8 +578,13 @@ function codexProviderLicense(codex, record) {
     id, label: record.label, license: licenseFacts(record), optIn: true, modelFamily: `license:${id}`,
     defaultModelKey: licenseDefaultModelKey(id), defaultEffortKey: licenseDefaultEffortKey(id),
     models, modelCatalogSource: "fallback",
-    // A key no channel carries: the host Codex account's MCP configuration is that account's.
-    mcpMetaKey: "allowedCodexLicenseMcps",
+    // Another server's capacity refusal is not the Codex sign-in's: no in-session continuation.
+    capacityContinuation: false,
+    // The conversation's one list, of which this license opens none: the host Codex account's MCP
+    // configuration is that account's.
+    mcpMetaKey: "allowedMcps",
+    // `mcpSelection` is inherited from the Codex adapter ("inventory"), as on every Codex license:
+    // a selection is a Codex harness's shape whatever server answers the turn.
     // The gateway estimates a Codex turn from OpenAI's rate table, which is this license's bill
     // only when the server IS OpenAI's: any other server records tokens and no dollar figure.
     costRateKey: vendor ? codex.costRateKey : "",
@@ -569,7 +593,7 @@ function codexProviderLicense(codex, record) {
     modelListClosed: Boolean(own.length) || !vendor,
     sessionState: sessionDirs(codex, id),
     discoverMcps: async () => [],
-    resolveOptionalMcpConfig: async () => ({ servers: {}, rejected: [] }),
+    resolveOptionalMcpConfig: isolatedSignInOpensNoConnections,
     ...providerAdapterFacts(record, status, "codex"),
     // An interactive `codex` on this license in a channel's container — an SSH session
     // (gateway/ssh-session.js). → { home, config, env } — the routing a turn gets,
@@ -651,15 +675,72 @@ function codexProviderLicense(codex, record) {
   };
 }
 
-const FACTORIES = Object.freeze({
+// ── Antigravity · personal Google sign-in ─────────────────────────────────────────────────────
+// The template's facts and runner (adapters.js `agy`) with this license's identity. No identity
+// environment: the sign-in FILE is the credential, copied into the attempt's run home by the turn
+// (run-attempts/turn-shell.ts → gateway/agy-login.ts), so the runner is the template's own.
+function agyLoginLicense(agy, record) {
+  const id = record.id;
+  const status = () => agyLoginStatus(record);
+  const adapter = {
+    ...agy,
+    id, label: record.label, license: licenseFacts(record), optIn: true,
+    defaultModelKey: licenseDefaultModelKey(id), defaultEffortKey: licenseDefaultEffortKey(id),
+    credentialState: async () => {
+      const current = status();
+      return { authenticated: current.signedIn, method: current.method, detail: current.detail, fingerprint: current.fingerprint };
+    },
+    licenseStatus: async () => status(),
+    async selectionReadiness() {
+      const current = status();
+      return { ready: current.ready, reason: current.ready ? "" : current.detail };
+    },
+    async health(options) {
+      const image = await agy.health.call(this, options);
+      const current = status();
+      return { ...image, auth: { known: true, authenticated: current.ready, method: current.method, detail: current.detail } };
+    },
+    async run(ctx) {
+      const current = status();
+      if (!current.ready) throw notReady(id, ctx.target, `${record.label} cannot run: ${current.detail}`);
+      return agy.run.call(this, ctx);
+    },
+    // The gateway's restricted utility turn (the memory reviewer) on this sign-in, on one fixed
+    // model, read-only through the approval hook's reviewer row set. Declared for THIS license
+    // (registry.js utilityTurnOf); the provider kinds (API key, Google Cloud) wait for a later release.
+    utilityTurn: agyUtilityTurn({ engine: id, modelKey: AGY_UTILITY_TURN.modelKey, model: AGY_UTILITY_TURN.model, adapter: () => adapter }),
+    updateSmoke: undefined,
+  };
+  return adapter;
+}
+
+// The factory a kind's adapter is built by: each sign-in kind has its own, the provider kinds one
+// per harness. A kind with none — a harness this build cannot run yet, or a kind declared
+// `available: false` — gets NO adapter, never another harness's: its stored licenses are listed
+// as not available (src/config/engine-licenses.js licenseStatusFor) and no turn can select them.
+const SIGN_IN_FACTORIES = Object.freeze({
   "codex-login": (bases, record) => codexLoginLicense(bases.codex, record),
   "claude-login": (bases, record) => claudeLoginLicense(bases.claude, record),
+  "agy-login": (bases, record) => (bases.agy ? agyLoginLicense(bases.agy, record) : null),
 });
-const factoryFor = (kind) => FACTORIES[kind.id] || (kind.harness === "codex" ? (bases, record) => codexProviderLicense(bases.codex, record) : (bases, record) => claudeProviderLicense(bases.claude, record));
+const PROVIDER_FACTORIES = Object.freeze({
+  codex: (bases, record) => codexProviderLicense(bases.codex, record),
+  claude: (bases, record) => claudeProviderLicense(bases.claude, record),
+});
+export function licenseFactoryFor(kind) {
+  if (!kind || kind.available === false) return null;
+  if (Object.hasOwn(SIGN_IN_FACTORIES, kind.id)) return SIGN_IN_FACTORIES[kind.id];
+  return kind.provider && Object.hasOwn(PROVIDER_FACTORIES, kind.harness) ? PROVIDER_FACTORIES[kind.harness] : null;
+}
 
-// One unvalidated adapter per record; the registry validates and freezes them as a set.
+// One unvalidated adapter per record that has a factory; the registry validates and freezes them
+// as a set.
 export function buildLicenseAdapters(bases, records) {
-  return (records || []).map((record) => factoryFor(LICENSE_KINDS[record.kind])(bases, record));
+  return (records || []).flatMap((record) => {
+    const factory = licenseFactoryFor(LICENSE_KINDS[record.kind]);
+    const adapter = factory ? factory(bases, record) : null;
+    return adapter ? [adapter] : [];
+  });
 }
 
 // ── Verification ──────────────────────────────────────────────────────────────────────────────
@@ -687,6 +768,9 @@ function verifyRequest(record, credential) {
 const VERIFY_CREDENTIAL_HEADERS = new Set(["authorization", "x-api-key", "api-key"]);
 
 export async function verifyProviderLicense(record, { fetchImpl, timeoutMs = 15_000, credentialValue = null } = {}) {
+  // A kind this build cannot run is never checked: its credential is sent nowhere.
+  const declared = LICENSE_KINDS[record?.kind];
+  if (declared && !licenseFactoryFor(declared)) return { ok: false, verified: false, detail: kindUnavailableText(declared) };
   const problem = providerLicenseProblem(record);
   if (problem) return { ok: false, verified: false, detail: `Not configured — ${problem}.` };
   const kind = LICENSE_KINDS[record.kind];

@@ -1,0 +1,200 @@
+{
+  "slack-member 0 | /context": [
+    {
+      "text": "No activity in this thread yet — send a message first.",
+      "blocks": false
+    }
+  ],
+  "slack-member 1 | /help": [
+    {
+      "text": "<the Slack guide>",
+      "blocks": false
+    }
+  ],
+  "slack-member 2 | /HELP me": [
+    {
+      "text": "<the Slack guide>",
+      "blocks": false
+    }
+  ],
+  "slack-member 3 | /harnesses": [
+    {
+      "text": "Approved here: every harness and license (no restriction).\nOnly an organization admin can change this list.",
+      "blocks": false
+    }
+  ],
+  "slack-member 4 | /harnesses all": [
+    {
+      "text": "Only organization admins can change this channel's approved harnesses.",
+      "blocks": false
+    }
+  ],
+  "slack-member 5 | /harnesses nope": [
+    {
+      "text": "Only organization admins can change this channel's approved harnesses.",
+      "blocks": false
+    }
+  ],
+  "slack-member 6 | /Harnesses  harness:claude": [
+    {
+      "text": "Only organization admins can change this channel's approved harnesses.",
+      "blocks": false
+    }
+  ],
+  "slack-member 7 | /model": [
+    {
+      "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
+      "blocks": true
+    }
+  ],
+  "slack-member 8 | /model sonnet": [
+    {
+      "text": "Thread harness: Claude Code; model: sonnet.",
+      "blocks": false
+    }
+  ],
+  "slack-member 9 | /MODEL claude default": [
+    {
+      "text": "Thread harness: Claude Code; model: inherited default.",
+      "blocks": false
+    }
+  ],
+  "slack-member 10 | /effort high": [
+    {
+      "text": "Thread effort: high.",
+      "blocks": false
+    }
+  ],
+  "slack-member 11 | /engine codex": [
+    {
+      "text": "`/engine` was removed — `/model` now does it all: scope (channel or just this thread) → harness (Claude/Codex) → model → effort.",
+      "blocks": false
+    }
+  ],
+  "slack-member 12 | /files": [
+    {
+      "text": "The /files command has been removed. Use the 📂 button on a reply or the Browse channel files message shortcut.",
+      "blocks": false
+    }
+  ],
+  "slack-member 13 | /pending": [
+    {
+      "text": "✅ Nothing pending — I'm not waiting on your decision in any thread.",
+      "blocks": false
+    }
+  ],
+  "slack-admin 0 | /context": [
+    {
+      "text": "No activity in this thread yet — send a message first.",
+      "blocks": false
+    }
+  ],
+  "slack-admin 1 | /help": [
+    {
+      "text": "<the Slack guide>",
+      "blocks": false
+    }
+  ],
+  "slack-admin 2 | /HELP me": [
+    {
+      "text": "<the Slack guide>",
+      "blocks": false
+    }
+  ],
+  "slack-admin 3 | /harnesses": [
+    {
+      "text": "Approved here: every harness and license (no restriction).\nEntries an admin can approve (pass them to `/harnesses <entry>, <entry>…` or `/harnesses all`):\n- `harness:claude` — Claude Code (any license)\n- `harness:codex` — Codex (any license)\n- `claude` — Claude Code · Default sign-in\n- `codex` — Codex · Default sign-in\n- `codex-channel` — Codex · Codex (channel account)\n- `codex-eu` — Codex · Codex EU\n- `claude-bedrock` — Claude Code · Claude Extra\n- `qwen` — Claude Code · Qwen (Claude Code)\n- `qwen-eu` — Claude Code · Qwen EU (Claude Code)",
+      "blocks": false
+    }
+  ],
+  "slack-admin 4 | /harnesses all": [
+    {
+      "text": "✅ Approved for this channel: every harness and license (no restriction). Applies to future engine launches, including fallback.",
+      "blocks": false
+    }
+  ],
+  "slack-admin 5 | /harnesses nope": [
+    {
+      "text": "Nothing was changed: \"nope\" is not an entry I can approve (unknown, or a name more than one license carries). Use one of:\n- `harness:claude` — Claude Code (any license)\n- `harness:codex` — Codex (any license)\n- `claude` — Claude Code · Default sign-in\n- `codex` — Codex · Default sign-in\n- `codex-channel` — Codex · Codex (channel account)\n- `codex-eu` — Codex · Codex EU\n- `claude-bedrock` — Claude Code · Claude Extra\n- `qwen` — Claude Code · Qwen (Claude Code)\n- `qwen-eu` — Claude Code · Qwen EU (Claude Code)",
+      "blocks": false
+    }
+  ],
+  "slack-admin 6 | /Harnesses  harness:claude": [
+    {
+      "text": "✅ Approved for this channel: Claude Code (any license). Applies to future engine launches, including fallback.",
+      "blocks": false
+    }
+  ],
+  "slack-admin 7 | /model": [
+    {
+      "text": "Change the model: pick scope, then harness (Claude Code), then model, then effort.",
+      "blocks": true
+    }
+  ],
+  "slack-admin 8 | /model sonnet": [
+    {
+      "text": "Thread harness: Claude Code; model: sonnet.",
+      "blocks": false
+    }
+  ],
+  "slack-admin 9 | /MODEL claude default": [
+    {
+      "text": "Thread harness: Claude Code; model: inherited default.",
+      "blocks": false
+    }
+  ],
+  "slack-admin 10 | /effort high": [
+    {
+      "text": "Thread effort: high.",
+      "blocks": false
+    }
+  ],
+  "slack-admin 11 | /engine codex": [
+    {
+      "text": "`/engine` was removed — `/model` now does it all: scope (channel or just this thread) → harness (Claude/Codex) → model → effort.",
+      "blocks": false
+    }
+  ],
+  "slack-admin 12 | /files": [
+    {
+      "text": "The /files command has been removed. Use the 📂 button on a reply or the Browse channel files message shortcut.",
+      "blocks": false
+    }
+  ],
+  "slack-admin 13 | /pending": [
+    {
+      "text": "✅ Nothing pending — I'm not waiting on your decision in any thread.",
+      "blocks": false
+    }
+  ],
+  "slack-codex 0 | /context": [
+    {
+      "text": "No activity in this thread yet — send a message first.",
+      "blocks": false
+    }
+  ],
+  "slack-codex 1 | /compact": [
+    {
+      "text": "Codex doesn't support `/compact` — use `/clear` to start fresh, or open a new thread.",
+      "blocks": false
+    }
+  ],
+  "slack-codex 2 | /Compact": [
+    {
+      "text": "Codex doesn't support `/compact` — use `/clear` to start fresh, or open a new thread.",
+      "blocks": false
+    }
+  ],
+  "slack-codex 3 | /compact keep the plan": [
+    {
+      "text": "Codex doesn't support `/compact` — use `/clear` to start fresh, or open a new thread.",
+      "blocks": false
+    }
+  ],
+  "slack-codex 4 | /help": [
+    {
+      "text": "<the Slack guide>",
+      "blocks": false
+    }
+  ]
+}

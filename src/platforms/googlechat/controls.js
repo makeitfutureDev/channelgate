@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { getPublicUrl } from '../../config/settings.js';
 import { getChannelEntry, getChannelMeta, getUser, setUser } from '../../config/store.js';
 import { acquireKeyedLock } from '../../util/keyed-lock.js';
-import { normalizeRelativePath, listVisibleDirectory, resolveVisiblePath, canEditChannelFiles, readEditableFile, PREVIEW_BYTES, formatFileSize } from '../../slack/file-explorer.js';
+import { normalizeRelativePath, listVisibleDirectory, resolveVisiblePath, canEditChannelFiles, readEditableFile, PREVIEW_BYTES, formatFileSize } from '../../gateway/channel-files.ts';
 import { effectiveMeta } from '../../gateway/run.js';
 import { openConfinedFile } from '../../gateway/confined-file.js';
 import { docxText, DOCX_MAX_FILE_BYTES } from '../../util/docx-text.js';
@@ -18,17 +18,21 @@ import { chatText, chatButtons, chatAction, chatDialogAction, chatLink, chatCard
 import { googleChatHelpText, createGoogleChatHelpCard } from './help.js';
 import { buildGoogleChatSettings, handleGoogleChatSettings, createGoogleChatSettingsContext } from './settings.js';
 import { parseSettingsCommand, GOOGLE_CHAT_SETTINGS_USAGE } from './settings-commands.js';
-import { handleGeneral, generalRuntimeScopes } from '../msteams/settings-general.js';
-import { verifyMenuAction, menuActionData } from './reply-menu.js';
+import { handleGeneral, generalRuntimeScopes } from '../conversation-settings/general.ts';
+import { verifyMenuAction, menuActionData, LAUNCH_KINDS } from './reply-menu.js';
+import { replyButtonLaunch } from '../../gateway/dashboard-launch.ts';
 import { createGoogleChatDialogs } from './dialogs.ts';
 import { createGoogleChatModelDialog } from './model-dialog.ts';
-import { handlePlatformApproval } from '../../slack/approvals.js';
+import { routeCardAction } from '../../gateway/card-actions.ts';
+import { routeChatCardClick } from './ui-actions.ts';
 import { createConversationControls } from '../conversation-controls.js';
 import { createGoogleChatQueueControls } from './queue-controls.js';
+import { createGoogleChatHarnessSwitchControls } from './harness-switch-controls.ts';
+import { createGoogleChatQuestionControls } from './question-controls.ts';
 import { createGoogleChatBackgroundControls } from './background-controls.js';
 import { createGoogleChatReminderAckControls } from './reminder-ack-controls.ts';
 
-const FORMS = /^(?:(?:channel|thread)_(?:engine|license|also|model|effort)|access_(?:mode|access|manageAccess|autoMode|cleanMode|allowNetwork|skillRuntimeSwap|allowedUsers|managers)|skillTemplate|resumeCommand|scope|comment|settingsPage)$/;
+const FORMS = /^(?:(?:channel|thread)_(?:engine|license|also|model|effort)|access_(?:mode|access|manageAccess|autoMode|cleanMode|allowNetwork|skillRuntimeSwap|approvedEngines|allowedUsers|managers)|config_(?:workDir|extraFolders|driveFolder|agentDescription|agentExamples|agentHidden)|skillTemplate|resumeCommand|scope|comment|settingsPage)$/;
 // The private settings DIALOG (dialogs.ts) also takes the credential forms a posted card never may:
 // variables, connections and email accounts. Their values are used once and never stored here.
 const DIALOG_FORMS = /^(?:variable(?:Scope|Name|Value|HostsMode|Hosts)|composioToken(?:Label)?|makeToolbox(?:Url|Key)|personalComposioToken|emailScope|name|address|displayName|(?:imap|smtp)(?:Host|Port|User|Password))$/;
@@ -70,16 +74,32 @@ export function googleChatControlMessage(error) {
   return message && message.length <= 300 && !/[\r\n]/.test(message) && !/^Google Chat /.test(message) ? message : GENERIC_FAILURE;
 }
 
+// What the private card of an Automation, Dashboard or Call click says around the clicker's link.
+const LAUNCH_WORDS = Object.freeze({
+  automation: { title: 'Automation settings', text: 'A sign-in link for you only. It expires in 10 minutes.', link: 'Open automation settings' },
+  dashboard: { title: 'Activity dashboard', text: 'A sign-in link for you only. It expires in 10 minutes.', link: 'Open my Activity' },
+  call: { title: 'Call the agent', text: 'Your private call link. It expires in 10 minutes; the call is logged into this conversation.', link: '📞 Call the agent' },
+});
+
 // `conversation` is the live session lanes the ingest owns (boot.js shares one set): the queue
 // card's Steer interrupts the run that ingest started.
-export function createGoogleChatControls({ connector, conversation = createConversationControls(), authorize = googleChatWorkspaceContext, publicUrl = getPublicUrl, now = Date.now, log = console } = {}) {
+export function createGoogleChatControls({ connector, conversation = createConversationControls(), authorize = googleChatWorkspaceContext, publicUrl = getPublicUrl, now = Date.now, launch: launchFor = replyButtonLaunch, route = routeCardAction, log = console } = {}) {
   const states = new Map();
-  const queue = createGoogleChatQueueControls({ connector, conversation, log });
-  const background = createGoogleChatBackgroundControls({ connector, log });
-  // What this CONNECTION delivers (connection.ts): clicks and dialogs over the HTTP endpoint only.
+  const queue = createGoogleChatQueueControls({ connector, conversation, log, route });
+  const harnessSwitch = createGoogleChatHarnessSwitchControls({ connector, log, route });
+  const questions = createGoogleChatQuestionControls({ connector, log, route });
+  const background = createGoogleChatBackgroundControls({ connector, log, route });
+  // What this CONNECTION delivers (config/chat-config/googlechat-connection.ts): clicks and dialogs over the HTTP endpoint only.
   const interactive = () => connector.capabilities?.buttons === true;
   const dialogsOpen = () => interactive() && connector.capabilities?.modals === true;
-  const reminderAck = createGoogleChatReminderAckControls({ connector, log });
+  const reminderAck = createGoogleChatReminderAckControls({ connector, log, route });
+  // Every card click outside this module's own controls goes through the one card action router
+  // (gateway/card-actions.ts). Each feature hands it its transport hooks and keeps its Chat look
+  // (./ui-actions.ts). An approval's decision repaints its own card with the outcome
+  // (gateway/approvals.ts approvalOutcomeNotice), as on Teams, so the router does not paint over it;
+  // a refusal is answered privately by onCard's own "Action unavailable" card, as it always was.
+  const cardRoutes = [queue.cardRoute, harnessSwitch.cardRoute, questions.cardRoute, background.cardRoute, reminderAck.cardRoute,
+    { actions: ['approval.respond'], look: { repaintsItself: true, answer: (_event, result) => { throw controlError(result.reply?.text || result.text); } } }];
   const prune = () => { for (const [id, state] of states) if (state.expires <= now()) states.delete(id); while (states.size >= 500) states.delete(states.keys().next().value); };
   const grant = state => ({ channelId: state.message.conversationId, slug: state.entry.slug, ownerId: state.message.userId, threadTs: state.sessionKey });
   const ownerResource = state => state.message.raw?.senderName || state.message.userId;
@@ -290,26 +310,34 @@ export function createGoogleChatControls({ connector, conversation = createConve
     let release;
     try {
       const { action, data } = googleChatActionData(event);
-      if (action === 'approval.respond') {
-        const result = await handlePlatformApproval({ ...data, conversationId: event.conversationId, messageId: event.messageId, actorId: event.userId });
-        // Teams answers the clicker with the shared policy's reason; the card itself stays live for
-        // whoever may still decide it, so a refusal is private and never edits the shared card.
-        if (!result.ok) throw controlError(`Approval unavailable: ${result.error || 'this request cannot be decided here.'}`);
-        await connector.updateCard({ conversationId: event.rawConversationId, messageId: event.messageId,
-          card: chatCard('Approval recorded', [chatText(result.outcome || 'Handled.')]), text: 'Approval recorded' });
-        return;
-      }
-      // Queue and background-status buttons name a durable row or a job id only; each re-checks the
-      // clicker against the verified conversation, so they need no opened-controls state.
-      if (queue.isAction(action)) return await queue.onAction(event, { action, data });
-      if (background.isAction(action)) return await background.onAction(event, { action, data });
-      if (reminderAck.isAction(action)) return await reminderAck.onAction(event, { data });
+      // Queue, harness, question, background-status, reminder and approval buttons name a durable
+      // record only; the router's handler re-checks the clicker against the verified conversation, so
+      // they need no opened-controls state. Menu, settings, files (and dialog-only model) clicks stay here.
+      if (!/^(?:menu|settings|files|model)\./.test(action)) return await routeChatCardClick(event, { action, data, connector, routes: cardRoutes, route, log });
       if (action.startsWith('menu.')) {
         const sealed = verifyMenuAction(action, data);
-        if (!sealed || sealed.conversationId !== event.rawConversationId || sealed.authorId && sealed.authorId !== event.userId) throw controlError('These buttons belong to the original requester and conversation.');
+        // Files, Variables and Settings open for the requester; Automation, Dashboard and Call are for
+        // anyone with access, so the requester a button names decides nothing for those three.
+        const launching = LAUNCH_KINDS.includes(sealed?.kind);
+        if (!sealed || sealed.conversationId !== event.rawConversationId || !launching && sealed.authorId && sealed.authorId !== event.userId) throw controlError('These buttons belong to the original requester and conversation.');
         const entry = await getChannelEntry(event.conversationId);
         const meta = entry && await getChannelMeta(entry.slug);
         if (!entry || !meta) throw controlError('Conversation no longer exists.');
+        // Automation, Dashboard and Call: a sign-in link minted for the person Google Chat says
+        // clicked, posted as a card only they can see. The shared rule decides whether that account
+        // may, and for Automation whether the automation still lives here
+        // (gateway/dashboard-launch.ts, replyButtonLaunch); a private post that fails is reported
+        // by the private error card below, never retried in public.
+        if (launching) {
+          const launch = await launchFor({ kind: sealed.kind, platform: connector.platform, userId: event.userId,
+            conversationId: event.conversationId, threadKey: sealed.sessionKey || '', connector, ...(sealed.automationId ? { automationId: sealed.automationId } : {}) });
+          const words = LAUNCH_WORDS[sealed.kind] || LAUNCH_WORDS.dashboard;
+          const viewer = event.userResourceName || event.raw?.senderName || event.userId;
+          if (!viewer) throw controlError('This button is unavailable here. Send /dashboard or /call in your direct message with me.');
+          await connector.postCard({ conversationId: event.rawConversationId, threadKey: event.threadKey, privateTo: viewer, text: words.title,
+            card: launch.ok ? chatCard(words.title, [chatText(words.text), chatButtons([chatLink(words.link, launch.url)])]) : chatCard(words.title, [chatText(launch.text)]) });
+          return;
+        }
         return await open({ message: { ...event, isDM: Boolean(meta.isDM), raw: { senderName: event.raw?.senderName || event.userResourceName || '' } },
           entry, meta, sessionKey: sealed.sessionKey, tab: sealed.kind === 'secrets' ? 'secrets' : 'general', relative: sealed.relative }, sealed.kind === 'file' ? 'file' : sealed.kind === 'files' ? 'files' : 'settings');
       }
@@ -341,6 +369,6 @@ export function createGoogleChatControls({ connector, conversation = createConve
     return open({ message: { conversationId: channelId, rawConversationId: channelId.slice(6), userId: authorId,
       threadKey: isThreadName(threadKey) ? threadKey : '', isDM: Boolean(meta.isDM), raw: { senderName: user?.googleChatUserName || '' } }, entry, meta, sessionKey: threadKey, relative: normalizeRelativePath(relative) }, 'file');
   }
-  return { onCommand, onCard, onDialog: dialogs.onDialog, shareFile, queueNotice: queue.notice, conversation,
+  return { onCommand, onCard, onDialog: dialogs.onDialog, shareFile, queueNotice: queue.notice, harnessSwitch, conversation,
     recordUser: message => rememberIdentity(message.userId, message.raw?.senderName), stop() { states.clear(); dialogs.stop(); } };
 }

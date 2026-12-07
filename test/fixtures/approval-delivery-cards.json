@@ -1,0 +1,1374 @@
+{
+  "slack": {
+    "permission": {
+      "text": "🔒 Permission needed — Bash\n\ntouch fixture.txt\n\nThe requester's request wants to do this. Approve?",
+      "blocks": [
+        {
+          "type": "header",
+          "text": {
+            "type": "plain_text",
+            "text": "🔒 Permission needed — Bash",
+            "emoji": true
+          }
+        },
+        {
+          "type": "section",
+          "text": {
+            "type": "mrkdwn",
+            "text": "```touch fixture.txt```"
+          }
+        },
+        {
+          "type": "section",
+          "text": {
+            "type": "mrkdwn",
+            "text": "<@U0DELIVERY>'s request wants to do this. Approve?"
+          }
+        },
+        {
+          "type": "actions",
+          "elements": [
+            {
+              "type": "button",
+              "action_id": "cgui:approval.respond:0",
+              "text": {
+                "type": "plain_text",
+                "text": "Approve once",
+                "emoji": true
+              },
+              "value": "{\"r\":\"appr_delivery_fixture\",\"scope\":\"once\"}",
+              "style": "primary"
+            },
+            {
+              "type": "button",
+              "action_id": "cgui:approval.respond:1",
+              "text": {
+                "type": "plain_text",
+                "text": "Approve for this thread",
+                "emoji": true
+              },
+              "value": "{\"r\":\"appr_delivery_fixture\",\"scope\":\"thread\"}"
+            },
+            {
+              "type": "button",
+              "action_id": "cgui:approval.respond:2",
+              "text": {
+                "type": "plain_text",
+                "text": "Approve forever",
+                "emoji": true
+              },
+              "value": "{\"r\":\"appr_delivery_fixture\",\"scope\":\"forever\"}"
+            },
+            {
+              "type": "button",
+              "action_id": "cgui:approval.respond:3",
+              "text": {
+                "type": "plain_text",
+                "text": "Deny",
+                "emoji": true
+              },
+              "value": "{\"r\":\"appr_delivery_fixture\",\"decision\":\"deny\"}",
+              "style": "danger"
+            }
+          ]
+        }
+      ]
+    },
+    "model-requested": {
+      "text": "Deploy\n\nnpm run deploy\n\nThe requester asked for approval before continuing.",
+      "blocks": [
+        {
+          "type": "header",
+          "text": {
+            "type": "plain_text",
+            "text": "Deploy",
+            "emoji": true
+          }
+        },
+        {
+          "type": "section",
+          "text": {
+            "type": "mrkdwn",
+            "text": "```npm run deploy```"
+          }
+        },
+        {
+          "type": "section",
+          "text": {
+            "type": "mrkdwn",
+            "text": "<@U0DELIVERY> asked for approval before continuing."
+          }
+        },
+        {
+          "type": "actions",
+          "elements": [
+            {
+              "type": "button",
+              "action_id": "cgui:approval.respond:0",
+              "text": {
+                "type": "plain_text",
+                "text": "Approve",
+                "emoji": true
+              },
+              "value": "{\"r\":\"appr_delivery_fixture\",\"scope\":\"once\"}",
+              "style": "primary"
+            },
+            {
+              "type": "button",
+              "action_id": "cgui:approval.respond:1",
+              "text": {
+                "type": "plain_text",
+                "text": "Deny",
+                "emoji": true
+              },
+              "value": "{\"r\":\"appr_delivery_fixture\",\"decision\":\"deny\"}",
+              "style": "danger"
+            },
+            {
+              "type": "button",
+              "action_id": "cgui:approval.respond:2",
+              "text": {
+                "type": "plain_text",
+                "text": "Comment",
+                "emoji": true
+              },
+              "value": "{\"r\":\"appr_delivery_fixture\",\"decision\":\"comment\"}"
+            }
+          ]
+        }
+      ]
+    },
+    "sign-off": {
+      "text": "Background shell\n\n$ make build\n\nThe requester asked for approval.\n\nThis exact request remains actionable across gateway restarts until handled.\n\nOnly a gateway admin can approve this; anyone eligible may Deny or Comment.",
+      "blocks": [
+        {
+          "type": "header",
+          "text": {
+            "type": "plain_text",
+            "text": "Background shell",
+            "emoji": true
+          }
+        },
+        {
+          "type": "section",
+          "text": {
+            "type": "mrkdwn",
+            "text": "```$ make build```"
+          }
+        },
+        {
+          "type": "section",
+          "text": {
+            "type": "mrkdwn",
+            "text": "<@U0DELIVERY> asked for approval."
+          }
+        },
+        {
+          "type": "section",
+          "text": {
+            "type": "mrkdwn",
+            "text": "This exact request remains actionable across gateway restarts until handled."
+          }
+        },
+        {
+          "type": "section",
+          "text": {
+            "type": "mrkdwn",
+            "text": "Only a gateway admin can approve this; anyone eligible may Deny or Comment."
+          }
+        },
+        {
+          "type": "actions",
+          "elements": [
+            {
+              "type": "button",
+              "action_id": "cgui:approval.respond:0",
+              "text": {
+                "type": "plain_text",
+                "text": "Approve",
+                "emoji": true
+              },
+              "value": "{\"r\":\"appr_delivery_fixture\",\"scope\":\"once\"}",
+              "style": "primary"
+            },
+            {
+              "type": "button",
+              "action_id": "cgui:approval.respond:1",
+              "text": {
+                "type": "plain_text",
+                "text": "Deny",
+                "emoji": true
+              },
+              "value": "{\"r\":\"appr_delivery_fixture\",\"decision\":\"deny\"}",
+              "style": "danger"
+            },
+            {
+              "type": "button",
+              "action_id": "cgui:approval.respond:2",
+              "text": {
+                "type": "plain_text",
+                "text": "Comment",
+                "emoji": true
+              },
+              "value": "{\"r\":\"appr_delivery_fixture\",\"decision\":\"comment\"}"
+            }
+          ]
+        }
+      ]
+    },
+    "own-words": {
+      "text": "Create 2 forks\n\nFork twice\n\nThe requester asked for approval.\n\nThis exact request remains actionable across gateway restarts until handled.\n\nOnly the requester (or a gateway admin) can approve this; anyone eligible may Deny or Comment.",
+      "blocks": [
+        {
+          "type": "header",
+          "text": {
+            "type": "plain_text",
+            "text": "Create 2 forks",
+            "emoji": true
+          }
+        },
+        {
+          "type": "section",
+          "text": {
+            "type": "mrkdwn",
+            "text": "```Fork twice```"
+          }
+        },
+        {
+          "type": "section",
+          "text": {
+            "type": "mrkdwn",
+            "text": "<@U0DELIVERY> asked for approval."
+          }
+        },
+        {
+          "type": "section",
+          "text": {
+            "type": "mrkdwn",
+            "text": "This exact request remains actionable across gateway restarts until handled."
+          }
+        },
+        {
+          "type": "section",
+          "text": {
+            "type": "mrkdwn",
+            "text": "Only the requester (or a gateway admin) can approve this; anyone eligible may Deny or Comment."
+          }
+        },
+        {
+          "type": "actions",
+          "elements": [
+            {
+              "type": "button",
+              "action_id": "cgui:approval.respond:0",
+              "text": {
+                "type": "plain_text",
+                "text": "Create 2 forks",
+                "emoji": true
+              },
+              "value": "{\"r\":\"appr_delivery_fixture\",\"scope\":\"once\"}",
+              "style": "primary"
+            },
+            {
+              "type": "button",
+              "action_id": "cgui:approval.respond:1",
+              "text": {
+                "type": "plain_text",
+                "text": "Cancel",
+                "emoji": true
+              },
+              "value": "{\"r\":\"appr_delivery_fixture\",\"decision\":\"deny\"}",
+              "style": "danger"
+            },
+            {
+              "type": "button",
+              "action_id": "cgui:approval.respond:2",
+              "text": {
+                "type": "plain_text",
+                "text": "Comment",
+                "emoji": true
+              },
+              "value": "{\"r\":\"appr_delivery_fixture\",\"decision\":\"comment\"}"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "msteams": {
+    "permission": {
+      "conversationId": "teams:19:delivery@thread.v2",
+      "threadKey": "thread-1",
+      "card": {
+        "type": "AdaptiveCard",
+        "version": "1.4",
+        "fallbackText": "🔒 Permission needed — Bash\n\ntouch fixture.txt\n\nThe requester's request wants to do this. Approve?",
+        "body": [
+          {
+            "type": "TextBlock",
+            "text": "🔒 Permission needed — Bash",
+            "wrap": true,
+            "weight": "Bolder",
+            "size": "Medium"
+          },
+          {
+            "type": "RichTextBlock",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "touch fixture.txt",
+                "fontType": "Monospace"
+              }
+            ]
+          },
+          {
+            "type": "TextBlock",
+            "text": "<at>Delivery Author</at>'s request wants to do this. Approve?",
+            "wrap": true
+          }
+        ],
+        "actions": [
+          {
+            "type": "Action.Execute",
+            "title": "Approve once",
+            "verb": "approval.respond",
+            "data": {
+              "cgAction": "approval.respond",
+              "r": "appr_delivery_fixture",
+              "scope": "once"
+            },
+            "associatedInputs": "none",
+            "style": "positive",
+            "fallback": {
+              "type": "Action.Submit",
+              "title": "Approve once",
+              "data": {
+                "cgAction": "approval.respond",
+                "r": "appr_delivery_fixture",
+                "scope": "once"
+              },
+              "associatedInputs": "none"
+            }
+          },
+          {
+            "type": "Action.Execute",
+            "title": "Approve for this thread",
+            "verb": "approval.respond",
+            "data": {
+              "cgAction": "approval.respond",
+              "r": "appr_delivery_fixture",
+              "scope": "thread"
+            },
+            "associatedInputs": "none",
+            "fallback": {
+              "type": "Action.Submit",
+              "title": "Approve for this thread",
+              "data": {
+                "cgAction": "approval.respond",
+                "r": "appr_delivery_fixture",
+                "scope": "thread"
+              },
+              "associatedInputs": "none"
+            }
+          },
+          {
+            "type": "Action.Execute",
+            "title": "Approve forever",
+            "verb": "approval.respond",
+            "data": {
+              "cgAction": "approval.respond",
+              "r": "appr_delivery_fixture",
+              "scope": "forever"
+            },
+            "associatedInputs": "none",
+            "fallback": {
+              "type": "Action.Submit",
+              "title": "Approve forever",
+              "data": {
+                "cgAction": "approval.respond",
+                "r": "appr_delivery_fixture",
+                "scope": "forever"
+              },
+              "associatedInputs": "none"
+            }
+          },
+          {
+            "type": "Action.Execute",
+            "title": "Deny",
+            "verb": "approval.respond",
+            "data": {
+              "cgAction": "approval.respond",
+              "r": "appr_delivery_fixture",
+              "decision": "deny"
+            },
+            "associatedInputs": "none",
+            "style": "destructive",
+            "fallback": {
+              "type": "Action.Submit",
+              "title": "Deny",
+              "data": {
+                "cgAction": "approval.respond",
+                "r": "appr_delivery_fixture",
+                "decision": "deny"
+              },
+              "associatedInputs": "none"
+            }
+          }
+        ],
+        "msteams": {
+          "entities": [
+            {
+              "type": "mention",
+              "text": "<at>Delivery Author</at>",
+              "mentioned": {
+                "id": "29:delivery-author",
+                "name": "Delivery Author"
+              }
+            }
+          ]
+        }
+      },
+      "text": "Approval requested: Bash"
+    },
+    "model-requested": {
+      "conversationId": "teams:19:delivery@thread.v2",
+      "threadKey": "thread-1",
+      "card": {
+        "type": "AdaptiveCard",
+        "version": "1.4",
+        "fallbackText": "Deploy\n\nnpm run deploy\n\nThe requester asked for approval before continuing.",
+        "body": [
+          {
+            "type": "TextBlock",
+            "text": "Deploy",
+            "wrap": true,
+            "weight": "Bolder",
+            "size": "Medium"
+          },
+          {
+            "type": "RichTextBlock",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "npm run deploy",
+                "fontType": "Monospace"
+              }
+            ]
+          },
+          {
+            "type": "TextBlock",
+            "text": "<at>Delivery Author</at> asked for approval before continuing.",
+            "wrap": true
+          },
+          {
+            "type": "Input.Text",
+            "id": "comment",
+            "label": "Comment (only the Comment button sends it; Approve and Deny ignore this box). A comment refuses this request and passes your feedback on.",
+            "isMultiline": true,
+            "maxLength": 4000,
+            "isRequired": true,
+            "errorMessage": "Write an answer."
+          }
+        ],
+        "actions": [
+          {
+            "type": "Action.Execute",
+            "title": "Approve",
+            "verb": "approval.respond",
+            "data": {
+              "cgAction": "approval.respond",
+              "r": "appr_delivery_fixture",
+              "scope": "once"
+            },
+            "associatedInputs": "none",
+            "style": "positive",
+            "fallback": {
+              "type": "Action.Submit",
+              "title": "Approve",
+              "data": {
+                "cgAction": "approval.respond",
+                "r": "appr_delivery_fixture",
+                "scope": "once"
+              },
+              "associatedInputs": "none"
+            }
+          },
+          {
+            "type": "Action.Execute",
+            "title": "Deny",
+            "verb": "approval.respond",
+            "data": {
+              "cgAction": "approval.respond",
+              "r": "appr_delivery_fixture",
+              "decision": "deny"
+            },
+            "associatedInputs": "none",
+            "style": "destructive",
+            "fallback": {
+              "type": "Action.Submit",
+              "title": "Deny",
+              "data": {
+                "cgAction": "approval.respond",
+                "r": "appr_delivery_fixture",
+                "decision": "deny"
+              },
+              "associatedInputs": "none"
+            }
+          },
+          {
+            "type": "Action.Execute",
+            "title": "Comment",
+            "verb": "approval.respond",
+            "data": {
+              "cgAction": "approval.respond",
+              "r": "appr_delivery_fixture",
+              "decision": "comment"
+            },
+            "fallback": {
+              "type": "Action.Submit",
+              "title": "Comment",
+              "data": {
+                "cgAction": "approval.respond",
+                "r": "appr_delivery_fixture",
+                "decision": "comment"
+              }
+            }
+          }
+        ],
+        "msteams": {
+          "entities": [
+            {
+              "type": "mention",
+              "text": "<at>Delivery Author</at>",
+              "mentioned": {
+                "id": "29:delivery-author",
+                "name": "Delivery Author"
+              }
+            }
+          ]
+        }
+      },
+      "text": "Approval requested: Deploy"
+    },
+    "sign-off": {
+      "conversationId": "teams:19:delivery@thread.v2",
+      "threadKey": "thread-1",
+      "card": {
+        "type": "AdaptiveCard",
+        "version": "1.4",
+        "fallbackText": "Background shell\n\n$ make build\n\nThe requester asked for approval.\n\nThis exact request remains actionable across gateway restarts until handled.\n\nOnly a gateway admin can approve this; anyone eligible may Deny or Comment.",
+        "body": [
+          {
+            "type": "TextBlock",
+            "text": "Background shell",
+            "wrap": true,
+            "weight": "Bolder",
+            "size": "Medium"
+          },
+          {
+            "type": "RichTextBlock",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "$ make build",
+                "fontType": "Monospace"
+              }
+            ]
+          },
+          {
+            "type": "TextBlock",
+            "text": "<at>Delivery Author</at> asked for approval.",
+            "wrap": true
+          },
+          {
+            "type": "TextBlock",
+            "text": "This exact request remains actionable across gateway restarts until handled.",
+            "wrap": true
+          },
+          {
+            "type": "TextBlock",
+            "text": "Only a gateway admin can approve this; anyone eligible may Deny or Comment.",
+            "wrap": true
+          },
+          {
+            "type": "Input.Text",
+            "id": "comment",
+            "label": "Comment (only the Comment button sends it; Approve and Deny ignore this box). A comment refuses this request and passes your feedback on.",
+            "isMultiline": true,
+            "maxLength": 4000,
+            "isRequired": true,
+            "errorMessage": "Write an answer."
+          }
+        ],
+        "actions": [
+          {
+            "type": "Action.Execute",
+            "title": "Approve",
+            "verb": "approval.respond",
+            "data": {
+              "cgAction": "approval.respond",
+              "r": "appr_delivery_fixture",
+              "scope": "once"
+            },
+            "associatedInputs": "none",
+            "style": "positive",
+            "fallback": {
+              "type": "Action.Submit",
+              "title": "Approve",
+              "data": {
+                "cgAction": "approval.respond",
+                "r": "appr_delivery_fixture",
+                "scope": "once"
+              },
+              "associatedInputs": "none"
+            }
+          },
+          {
+            "type": "Action.Execute",
+            "title": "Deny",
+            "verb": "approval.respond",
+            "data": {
+              "cgAction": "approval.respond",
+              "r": "appr_delivery_fixture",
+              "decision": "deny"
+            },
+            "associatedInputs": "none",
+            "style": "destructive",
+            "fallback": {
+              "type": "Action.Submit",
+              "title": "Deny",
+              "data": {
+                "cgAction": "approval.respond",
+                "r": "appr_delivery_fixture",
+                "decision": "deny"
+              },
+              "associatedInputs": "none"
+            }
+          },
+          {
+            "type": "Action.Execute",
+            "title": "Comment",
+            "verb": "approval.respond",
+            "data": {
+              "cgAction": "approval.respond",
+              "r": "appr_delivery_fixture",
+              "decision": "comment"
+            },
+            "fallback": {
+              "type": "Action.Submit",
+              "title": "Comment",
+              "data": {
+                "cgAction": "approval.respond",
+                "r": "appr_delivery_fixture",
+                "decision": "comment"
+              }
+            }
+          }
+        ],
+        "msteams": {
+          "entities": [
+            {
+              "type": "mention",
+              "text": "<at>Delivery Author</at>",
+              "mentioned": {
+                "id": "29:delivery-author",
+                "name": "Delivery Author"
+              }
+            }
+          ]
+        }
+      },
+      "text": "Approval requested: Background shell"
+    },
+    "own-words": {
+      "conversationId": "teams:19:delivery@thread.v2",
+      "threadKey": "thread-1",
+      "card": {
+        "type": "AdaptiveCard",
+        "version": "1.4",
+        "fallbackText": "Create 2 forks\n\nFork twice\n\nThe requester asked for approval.\n\nThis exact request remains actionable across gateway restarts until handled.\n\nOnly the requester (or a gateway admin) can approve this; anyone eligible may Deny or Comment.",
+        "body": [
+          {
+            "type": "TextBlock",
+            "text": "Create 2 forks",
+            "wrap": true,
+            "weight": "Bolder",
+            "size": "Medium"
+          },
+          {
+            "type": "RichTextBlock",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "Fork twice",
+                "fontType": "Monospace"
+              }
+            ]
+          },
+          {
+            "type": "TextBlock",
+            "text": "<at>Delivery Author</at> asked for approval.",
+            "wrap": true
+          },
+          {
+            "type": "TextBlock",
+            "text": "This exact request remains actionable across gateway restarts until handled.",
+            "wrap": true
+          },
+          {
+            "type": "TextBlock",
+            "text": "Only the requester (or a gateway admin) can approve this; anyone eligible may Deny or Comment.",
+            "wrap": true
+          },
+          {
+            "type": "Input.Text",
+            "id": "comment",
+            "label": "Comment (only the Comment button sends it; Approve and Deny ignore this box). A comment refuses this request and passes your feedback on.",
+            "isMultiline": true,
+            "maxLength": 4000,
+            "isRequired": true,
+            "errorMessage": "Write an answer."
+          }
+        ],
+        "actions": [
+          {
+            "type": "Action.Execute",
+            "title": "Create 2 forks",
+            "verb": "approval.respond",
+            "data": {
+              "cgAction": "approval.respond",
+              "r": "appr_delivery_fixture",
+              "scope": "once"
+            },
+            "associatedInputs": "none",
+            "style": "positive",
+            "fallback": {
+              "type": "Action.Submit",
+              "title": "Create 2 forks",
+              "data": {
+                "cgAction": "approval.respond",
+                "r": "appr_delivery_fixture",
+                "scope": "once"
+              },
+              "associatedInputs": "none"
+            }
+          },
+          {
+            "type": "Action.Execute",
+            "title": "Cancel",
+            "verb": "approval.respond",
+            "data": {
+              "cgAction": "approval.respond",
+              "r": "appr_delivery_fixture",
+              "decision": "deny"
+            },
+            "associatedInputs": "none",
+            "style": "destructive",
+            "fallback": {
+              "type": "Action.Submit",
+              "title": "Cancel",
+              "data": {
+                "cgAction": "approval.respond",
+                "r": "appr_delivery_fixture",
+                "decision": "deny"
+              },
+              "associatedInputs": "none"
+            }
+          },
+          {
+            "type": "Action.Execute",
+            "title": "Comment",
+            "verb": "approval.respond",
+            "data": {
+              "cgAction": "approval.respond",
+              "r": "appr_delivery_fixture",
+              "decision": "comment"
+            },
+            "fallback": {
+              "type": "Action.Submit",
+              "title": "Comment",
+              "data": {
+                "cgAction": "approval.respond",
+                "r": "appr_delivery_fixture",
+                "decision": "comment"
+              }
+            }
+          }
+        ],
+        "msteams": {
+          "entities": [
+            {
+              "type": "mention",
+              "text": "<at>Delivery Author</at>",
+              "mentioned": {
+                "id": "29:delivery-author",
+                "name": "Delivery Author"
+              }
+            }
+          ]
+        }
+      },
+      "text": "Approval requested: Create 2 forks"
+    }
+  },
+  "googlechat": {
+    "permission": {
+      "conversationId": "gchat:spaces/delivery",
+      "threadKey": "thread-1",
+      "card": {
+        "header": {
+          "title": "🔒 Permission needed — Bash"
+        },
+        "sections": [
+          {
+            "widgets": [
+              {
+                "textParagraph": {
+                  "text": "<pre><code>touch fixture.txt</code></pre>"
+                }
+              },
+              {
+                "textParagraph": {
+                  "text": "<users/delivery-author>&#39;s request wants to do this. Approve?"
+                }
+              },
+              {
+                "buttonList": {
+                  "buttons": [
+                    {
+                      "text": "Approve once",
+                      "onClick": {
+                        "action": {
+                          "function": "approval.respond",
+                          "parameters": [
+                            {
+                              "key": "cgAction",
+                              "value": "approval.respond"
+                            },
+                            {
+                              "key": "stateId",
+                              "value": ""
+                            },
+                            {
+                              "key": "r",
+                              "value": "\"appr_delivery_fixture\""
+                            },
+                            {
+                              "key": "scope",
+                              "value": "\"once\""
+                            },
+                            {
+                              "key": "cgInputs",
+                              "value": "\"none\""
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "text": "Approve for this thread",
+                      "onClick": {
+                        "action": {
+                          "function": "approval.respond",
+                          "parameters": [
+                            {
+                              "key": "cgAction",
+                              "value": "approval.respond"
+                            },
+                            {
+                              "key": "stateId",
+                              "value": ""
+                            },
+                            {
+                              "key": "r",
+                              "value": "\"appr_delivery_fixture\""
+                            },
+                            {
+                              "key": "scope",
+                              "value": "\"thread\""
+                            },
+                            {
+                              "key": "cgInputs",
+                              "value": "\"none\""
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "text": "Approve forever",
+                      "onClick": {
+                        "action": {
+                          "function": "approval.respond",
+                          "parameters": [
+                            {
+                              "key": "cgAction",
+                              "value": "approval.respond"
+                            },
+                            {
+                              "key": "stateId",
+                              "value": ""
+                            },
+                            {
+                              "key": "r",
+                              "value": "\"appr_delivery_fixture\""
+                            },
+                            {
+                              "key": "scope",
+                              "value": "\"forever\""
+                            },
+                            {
+                              "key": "cgInputs",
+                              "value": "\"none\""
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "text": "Deny",
+                      "onClick": {
+                        "action": {
+                          "function": "approval.respond",
+                          "parameters": [
+                            {
+                              "key": "cgAction",
+                              "value": "approval.respond"
+                            },
+                            {
+                              "key": "stateId",
+                              "value": ""
+                            },
+                            {
+                              "key": "r",
+                              "value": "\"appr_delivery_fixture\""
+                            },
+                            {
+                              "key": "decision",
+                              "value": "\"deny\""
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Approval requested: Bash"
+    },
+    "model-requested": {
+      "conversationId": "gchat:spaces/delivery",
+      "threadKey": "thread-1",
+      "card": {
+        "header": {
+          "title": "Deploy"
+        },
+        "sections": [
+          {
+            "widgets": [
+              {
+                "textParagraph": {
+                  "text": "<pre><code>npm run deploy</code></pre>"
+                }
+              },
+              {
+                "textParagraph": {
+                  "text": "<users/delivery-author> asked for approval before continuing."
+                }
+              },
+              {
+                "textParagraph": {
+                  "text": "Comment (only the Comment button sends it; Approve and Deny ignore this box). A comment refuses this request and passes your feedback on."
+                }
+              },
+              {
+                "textInput": {
+                  "name": "comment",
+                  "label": "Your answer",
+                  "type": "MULTIPLE_LINE"
+                }
+              },
+              {
+                "buttonList": {
+                  "buttons": [
+                    {
+                      "text": "Approve",
+                      "onClick": {
+                        "action": {
+                          "function": "approval.respond",
+                          "parameters": [
+                            {
+                              "key": "cgAction",
+                              "value": "approval.respond"
+                            },
+                            {
+                              "key": "stateId",
+                              "value": ""
+                            },
+                            {
+                              "key": "r",
+                              "value": "\"appr_delivery_fixture\""
+                            },
+                            {
+                              "key": "scope",
+                              "value": "\"once\""
+                            },
+                            {
+                              "key": "cgInputs",
+                              "value": "\"none\""
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "text": "Deny",
+                      "onClick": {
+                        "action": {
+                          "function": "approval.respond",
+                          "parameters": [
+                            {
+                              "key": "cgAction",
+                              "value": "approval.respond"
+                            },
+                            {
+                              "key": "stateId",
+                              "value": ""
+                            },
+                            {
+                              "key": "r",
+                              "value": "\"appr_delivery_fixture\""
+                            },
+                            {
+                              "key": "decision",
+                              "value": "\"deny\""
+                            },
+                            {
+                              "key": "cgInputs",
+                              "value": "\"none\""
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "text": "Comment",
+                      "onClick": {
+                        "action": {
+                          "function": "approval.respond",
+                          "parameters": [
+                            {
+                              "key": "cgAction",
+                              "value": "approval.respond"
+                            },
+                            {
+                              "key": "stateId",
+                              "value": ""
+                            },
+                            {
+                              "key": "r",
+                              "value": "\"appr_delivery_fixture\""
+                            },
+                            {
+                              "key": "decision",
+                              "value": "\"comment\""
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Approval requested: Deploy"
+    },
+    "sign-off": {
+      "conversationId": "gchat:spaces/delivery",
+      "threadKey": "thread-1",
+      "card": {
+        "header": {
+          "title": "Background shell"
+        },
+        "sections": [
+          {
+            "widgets": [
+              {
+                "textParagraph": {
+                  "text": "<pre><code>$ make build</code></pre>"
+                }
+              },
+              {
+                "textParagraph": {
+                  "text": "<users/delivery-author> asked for approval."
+                }
+              },
+              {
+                "textParagraph": {
+                  "text": "This exact request remains actionable across gateway restarts until handled."
+                }
+              },
+              {
+                "textParagraph": {
+                  "text": "Only a gateway admin can approve this; anyone eligible may Deny or Comment."
+                }
+              },
+              {
+                "textParagraph": {
+                  "text": "Comment (only the Comment button sends it; Approve and Deny ignore this box). A comment refuses this request and passes your feedback on."
+                }
+              },
+              {
+                "textInput": {
+                  "name": "comment",
+                  "label": "Your answer",
+                  "type": "MULTIPLE_LINE"
+                }
+              },
+              {
+                "buttonList": {
+                  "buttons": [
+                    {
+                      "text": "Approve",
+                      "onClick": {
+                        "action": {
+                          "function": "approval.respond",
+                          "parameters": [
+                            {
+                              "key": "cgAction",
+                              "value": "approval.respond"
+                            },
+                            {
+                              "key": "stateId",
+                              "value": ""
+                            },
+                            {
+                              "key": "r",
+                              "value": "\"appr_delivery_fixture\""
+                            },
+                            {
+                              "key": "scope",
+                              "value": "\"once\""
+                            },
+                            {
+                              "key": "cgInputs",
+                              "value": "\"none\""
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "text": "Deny",
+                      "onClick": {
+                        "action": {
+                          "function": "approval.respond",
+                          "parameters": [
+                            {
+                              "key": "cgAction",
+                              "value": "approval.respond"
+                            },
+                            {
+                              "key": "stateId",
+                              "value": ""
+                            },
+                            {
+                              "key": "r",
+                              "value": "\"appr_delivery_fixture\""
+                            },
+                            {
+                              "key": "decision",
+                              "value": "\"deny\""
+                            },
+                            {
+                              "key": "cgInputs",
+                              "value": "\"none\""
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "text": "Comment",
+                      "onClick": {
+                        "action": {
+                          "function": "approval.respond",
+                          "parameters": [
+                            {
+                              "key": "cgAction",
+                              "value": "approval.respond"
+                            },
+                            {
+                              "key": "stateId",
+                              "value": ""
+                            },
+                            {
+                              "key": "r",
+                              "value": "\"appr_delivery_fixture\""
+                            },
+                            {
+                              "key": "decision",
+                              "value": "\"comment\""
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Approval requested: Background shell"
+    },
+    "own-words": {
+      "conversationId": "gchat:spaces/delivery",
+      "threadKey": "thread-1",
+      "card": {
+        "header": {
+          "title": "Create 2 forks"
+        },
+        "sections": [
+          {
+            "widgets": [
+              {
+                "textParagraph": {
+                  "text": "<pre><code>Fork twice</code></pre>"
+                }
+              },
+              {
+                "textParagraph": {
+                  "text": "<users/delivery-author> asked for approval."
+                }
+              },
+              {
+                "textParagraph": {
+                  "text": "This exact request remains actionable across gateway restarts until handled."
+                }
+              },
+              {
+                "textParagraph": {
+                  "text": "Only the requester (or a gateway admin) can approve this; anyone eligible may Deny or Comment."
+                }
+              },
+              {
+                "textParagraph": {
+                  "text": "Comment (only the Comment button sends it; Approve and Deny ignore this box). A comment refuses this request and passes your feedback on."
+                }
+              },
+              {
+                "textInput": {
+                  "name": "comment",
+                  "label": "Your answer",
+                  "type": "MULTIPLE_LINE"
+                }
+              },
+              {
+                "buttonList": {
+                  "buttons": [
+                    {
+                      "text": "Create 2 forks",
+                      "onClick": {
+                        "action": {
+                          "function": "approval.respond",
+                          "parameters": [
+                            {
+                              "key": "cgAction",
+                              "value": "approval.respond"
+                            },
+                            {
+                              "key": "stateId",
+                              "value": ""
+                            },
+                            {
+                              "key": "r",
+                              "value": "\"appr_delivery_fixture\""
+                            },
+                            {
+                              "key": "scope",
+                              "value": "\"once\""
+                            },
+                            {
+                              "key": "cgInputs",
+                              "value": "\"none\""
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "text": "Cancel",
+                      "onClick": {
+                        "action": {
+                          "function": "approval.respond",
+                          "parameters": [
+                            {
+                              "key": "cgAction",
+                              "value": "approval.respond"
+                            },
+                            {
+                              "key": "stateId",
+                              "value": ""
+                            },
+                            {
+                              "key": "r",
+                              "value": "\"appr_delivery_fixture\""
+                            },
+                            {
+                              "key": "decision",
+                              "value": "\"deny\""
+                            },
+                            {
+                              "key": "cgInputs",
+                              "value": "\"none\""
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "text": "Comment",
+                      "onClick": {
+                        "action": {
+                          "function": "approval.respond",
+                          "parameters": [
+                            {
+                              "key": "cgAction",
+                              "value": "approval.respond"
+                            },
+                            {
+                              "key": "stateId",
+                              "value": ""
+                            },
+                            {
+                              "key": "r",
+                              "value": "\"appr_delivery_fixture\""
+                            },
+                            {
+                              "key": "decision",
+                              "value": "\"comment\""
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "text": "Approval requested: Create 2 forks"
+    }
+  }
+}

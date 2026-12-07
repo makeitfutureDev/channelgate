@@ -4,7 +4,7 @@ import { ensureTestEnv, tempDir } from './helpers.js';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 ensureTestEnv();
-const { renderCatalogPage, handleCatalogAction } = await import('../src/platforms/msteams/settings-catalog.js');
+const { renderCatalogPage, handleCatalogAction } = await import('../src/platforms/conversation-settings/catalog.ts');
 const { upsertChannelEntry, defaultChannelMeta, saveChannelMeta, getChannelMeta, patchChannelMeta, getUser, setUser } = await import('../src/config/store.js');
 const { saveSettings } = await import('../src/config/settings.js');
 const { patchOrgEnv, listOrgEnv } = await import('../src/config/scoped-env.js');
@@ -163,11 +163,11 @@ test('personal connection forms bind to the dialog owner, keep blanks, hide valu
 
 test('cloud mutations reject stale admins and inherited organization grants', async () => {
   const ctx = await context();
-  await assert.rejects(invoke(ctx, 'settings.cloud.toggle', { engine: 'claude', key: 'cloud-fixture', activate: true, userIsAdmin: true }), /Only administrators/);
+  await assert.rejects(invoke(ctx, 'settings.cloud.toggle', { engine: 'claude', key: 'server:cloud-fixture', activate: true, userIsAdmin: true }), /Only administrators/);
   await setUser(ctx.ownerId, { isAdmin: true });
   saveSettings({ accessGrants: { allowedMcps: [{ name: 'cloud-fixture', match: 'cloud-fixture', namespace: 'cloud-fixture' }] } });
-  await assert.rejects(invoke(ctx, 'settings.cloud.toggle', { engine: 'claude', key: 'cloud-fixture', activate: false }), /inherited/);
-  await assert.rejects(invoke(ctx, 'settings.cloud.toggle', { engine: 'unknown', key: 'cloud-fixture', activate: false }), /Invalid Cloud/);
+  await assert.rejects(invoke(ctx, 'settings.cloud.toggle', { engine: 'claude', key: 'server:cloud-fixture', activate: false }), /inherited/);
+  await assert.rejects(invoke(ctx, 'settings.cloud.toggle', { engine: 'unknown', key: 'server:cloud-fixture', activate: false }), /Invalid Cloud/);
   saveSettings({ accessGrants: {} });
 });
 
@@ -267,7 +267,7 @@ test('Cloud MCP activation uses live discovered selections, pages them, and rech
   process.env.CLAUDE_CONFIG_DIR = configDir;
   try {
     const ctx = await context({ admin: true });
-    for (const key of ['catalog-credentialed', 'catalog-missing']) {
+    for (const key of ['server:catalog-credentialed', 'server:catalog-missing']) {
       await assert.rejects(invoke(ctx, 'settings.cloud.toggle', { engine: 'claude', key, activate: true }), /no longer available/);
       assert.deepEqual((await getChannelMeta(ctx.entry.slug)).allowedMcps, []);
     }
@@ -275,19 +275,19 @@ test('Cloud MCP activation uses live discovered selections, pages them, and rech
     await writeFile(path.join(configDir, '.claude.json'), JSON.stringify({ mcpServers: {
       ...mcpServers, 'catalog-server-3': { ...mcpServers['catalog-server-3'], headers: { Authorization: 'Bearer stale-teams-secret-fixture' } },
     } }));
-    await assert.rejects(invoke(ctx, 'settings.cloud.toggle', { engine: 'claude', key: 'catalog-server-3', activate: true }), /credential/i);
+    await assert.rejects(invoke(ctx, 'settings.cloud.toggle', { engine: 'claude', key: 'server:catalog-server-3', activate: true }), /credential/i);
     assert.deepEqual((await getChannelMeta(ctx.entry.slug)).allowedMcps, []);
     await writeFile(path.join(configDir, '.claude.json'), JSON.stringify({ mcpServers }));
     const unavailableCard = await renderCatalogPage('mcp', ctx, ui);
     assert.match(JSON.stringify(unavailableCard), /catalog-credentialed.*unavailable|unavailable.*catalog-credentialed/);
     assert.doesNotMatch(JSON.stringify(unavailableCard), /teams-cloud-secret-fixture/);
-    assert.ok(!unavailableCard.body.some(item => item.actions?.some(action => ['catalog-credentialed', 'catalog-missing'].includes(action.data.key))));
+    assert.ok(!unavailableCard.body.some(item => item.actions?.some(action => ['server:catalog-credentialed', 'server:catalog-missing'].includes(action.data.key))));
     await ctx.patch(() => ({ allowedMcps: [{ name: 'catalog-missing', namespace: 'catalog-missing', match: { serverUrl: 'https://mcp.example.com/missing' } }] }));
     const existingUnavailable = await renderCatalogPage('mcp', ctx, ui);
-    assert.ok(existingUnavailable.body.some(item => item.actions?.some(action => action.data.key === 'catalog-missing' && action.title === 'Deactivate')));
-    await invoke(ctx, 'settings.cloud.toggle', { engine: 'claude', key: 'catalog-missing', activate: false });
+    assert.ok(existingUnavailable.body.some(item => item.actions?.some(action => action.data.key === 'server:catalog-missing' && action.title === 'Deactivate')));
+    await invoke(ctx, 'settings.cloud.toggle', { engine: 'claude', key: 'server:catalog-missing', activate: false });
     assert.deepEqual((await getChannelMeta(ctx.entry.slug)).allowedMcps, []);
-    await invoke(ctx, 'settings.cloud.toggle', { engine: 'claude', key: 'catalog-server-1', activate: true, selection: { name: 'forged-server' } });
+    await invoke(ctx, 'settings.cloud.toggle', { engine: 'claude', key: 'server:catalog-server-1', activate: true, selection: { name: 'forged-server' } });
     const selection = (await getChannelMeta(ctx.entry.slug)).allowedMcps[0];
     assert.equal(selection.name, 'catalog-server-1');
     assert.deepEqual(selection.match, { serverUrl: 'https://mcp.example.com/1' });
@@ -295,13 +295,13 @@ test('Cloud MCP activation uses live discovered selections, pages them, and rech
     const card = await renderCatalogPage('mcp', ctx, ui);
     assert.ok(card.actions.some(action => action.title === 'Next'));
     assert.ok(Buffer.byteLength(JSON.stringify(card)) < 16_000);
-    await invoke(ctx, 'settings.cloud.toggle', { engine: 'claude', key: 'catalog-server-1', activate: false });
+    await invoke(ctx, 'settings.cloud.toggle', { engine: 'claude', key: 'server:catalog-server-1', activate: false });
     assert.deepEqual((await getChannelMeta(ctx.entry.slug)).allowedMcps, []);
-    await assert.rejects(invoke(ctx, 'settings.cloud.toggle', { engine: 'claude', key: 'not-in-live-catalog', activate: true }), /no longer available/);
+    await assert.rejects(invoke(ctx, 'settings.cloud.toggle', { engine: 'claude', key: 'server:not-in-live-catalog', activate: true }), /no longer available/);
     const authorize = ctx.authorize;
     let calls = 0;
     ctx.authorize = async () => { if (++calls === 3) await setUser(ctx.ownerId, { isAdmin: false }); return authorize(); };
-    await assert.rejects(invoke(ctx, 'settings.cloud.toggle', { engine: 'claude', key: 'catalog-server-2', activate: true }), /Only administrators/);
+    await assert.rejects(invoke(ctx, 'settings.cloud.toggle', { engine: 'claude', key: 'server:catalog-server-2', activate: true }), /Only administrators/);
     assert.deepEqual((await getChannelMeta(ctx.entry.slug)).allowedMcps, []);
   } finally {
     process.env.PATH = originalPath;

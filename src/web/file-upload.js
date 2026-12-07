@@ -5,7 +5,7 @@
 // and file write repeats Slack authorization/membership/mode checks through `authorize`.
 import crypto from "node:crypto";
 import express from "express";
-import { MAX_BROWSER_UPLOAD_BYTES, normalizeBrowserUploadPath, resolveVisiblePath, saveBrowserUploadedFile } from "../slack/file-explorer.js";
+import { MAX_BROWSER_UPLOAD_BYTES, normalizeBrowserUploadPath, resolveVisiblePath, saveBrowserUploadedFile } from "../gateway/channel-files.ts";
 import { logEvent } from "../util/logger.js";
 import { timingSafeEqualStr } from "./security.js";
 

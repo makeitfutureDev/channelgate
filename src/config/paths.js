@@ -4,39 +4,17 @@
 //
 // Both roots were renamed with the product (formerly ~/.claude-gateway and ~/Slack Agent) and the
 // per-channel folders gained a platform component. scripts/migrate-channelgate.mjs moves an
-// existing install; the legacy env names below keep a machine that still exports them working.
+// existing install; the legacy env names (./runtime-root.ts) keep a machine that still exports them working.
 import os from "node:os";
 import path from "node:path";
 import { realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { platformFolderName } from "../platforms/registry.js";
+import { gatewayRoot, readRootEnv } from "./runtime-root.ts";
 
-// The pre-rename env names, honoured for one major so an operator's exported shell profile, a
-// stale systemd unit, or an old plist does not silently point the daemon at a brand-new empty
-// root. Warned about ONCE per process — this is read on nearly every path lookup.
-const LEGACY_ENV = Object.freeze({ CHANNELGATE_DIR: "CLAUDE_GATEWAY_DIR", CHANNELGATE_DB: "CLAUDE_GATEWAY_DB" });
-const warnedLegacyEnv = new Set();
-export function readRootEnv(name, env = process.env) {
-  const current = env[name];
-  if (current) return current;
-  const legacyName = LEGACY_ENV[name];
-  const legacy = legacyName ? env[legacyName] : "";
-  if (!legacy) return "";
-  if (!warnedLegacyEnv.has(legacyName)) {
-    warnedLegacyEnv.add(legacyName);
-    console.warn(`[paths] ${legacyName} is deprecated — rename it to ${name}. Honoured for now; support is removed in the next major.`);
-  }
-  return legacy;
-}
-// Test seam: the once-per-process warning would otherwise fire in whichever test ran first.
-export function resetLegacyEnvWarnings() {
-  warnedLegacyEnv.clear();
-}
-
-export function gatewayRoot() {
-  const dir = readRootEnv("CHANNELGATE_DIR");
-  return dir ? path.resolve(dir) : path.join(os.homedir(), ".channelgate");
-}
+// The runtime root itself (and the Whisper model path the self-updater checks) resolve in a
+// built-ins-only module the updater can load without node_modules; see ./runtime-root.ts.
+export { gatewayRoot, readRootEnv, resetLegacyEnvWarnings, WHISPER_MODEL_NAME, whisperModelPath } from "./runtime-root.ts";
 
 export function configDir() {
   return path.join(gatewayRoot(), "config");
@@ -101,7 +79,6 @@ export function backupKeyFile() {
 }
 
 export const WHISPER_CPP_VERSION = "v1.9.1";
-export const WHISPER_MODEL_NAME = "ggml-large-v3-turbo.bin";
 export function whisperToolsDir() {
   return path.join(gatewayRoot(), "tools", "whisper", WHISPER_CPP_VERSION);
 }
@@ -125,11 +102,6 @@ export function whisperVadModelPath() {
   return process.env.WHISPER_VAD_MODEL_PATH
     ? path.resolve(process.env.WHISPER_VAD_MODEL_PATH)
     : path.join(gatewayRoot(), "models", "whisper", WHISPER_VAD_MODEL_NAME);
-}
-export function whisperModelPath() {
-  return process.env.WHISPER_MODEL_PATH
-    ? path.resolve(process.env.WHISPER_MODEL_PATH)
-    : path.join(gatewayRoot(), "models", "whisper", WHISPER_MODEL_NAME);
 }
 
 // Visible workspace root where each channel's working folder ("discussion") lives — separate

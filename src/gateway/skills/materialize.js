@@ -257,8 +257,10 @@ export async function materializeSkill(skillsDir, name, { lookup = getSkill, bun
 }
 
 // Remove managed folders whose slug is not wanted. Never touches an unmarked (project-owned)
-// folder, a symlink, or a library stub (those have their own pruner).
-export async function pruneManagedSkills(skillsDir, keep, { authoritative = false, backupDir = "" } = {}) {
+// folder, a symlink, or a library stub (those have their own pruner). An authoritative caller's
+// archived entries are reported one by one to `onArchived({ name, archivePath })`
+// (skills/displaced.ts decides which of them were skills).
+export async function pruneManagedSkills(skillsDir, keep, { authoritative = false, backupDir = "", onArchived = null } = {}) {
   const wanted = new Set([...keep].map((s) => String(s).toLowerCase()));
   let parent;
   try {
@@ -271,8 +273,9 @@ export async function pruneManagedSkills(skillsDir, keep, { authoritative = fals
         await rm(path.join(directoryPath(parent), entry.name), { recursive: true, force: true });
         removed++;
       } else if (authoritative) {
-        await archiveWorkspaceEntry(path.join(skillsDir, entry.name), backupDir);
+        const archivePath = await archiveWorkspaceEntry(path.join(skillsDir, entry.name), backupDir);
         removed++;
+        onArchived?.({ name: entry.name, archivePath });
       }
     }
     return removed;

@@ -1,493 +1,188 @@
-import { requireEnterpriseFeature } from "../../ee/feature-entitlements.js";
-import { assertNewMcpSelections } from "../../gateway/mcp-selection.js";
-// Channel-admin tools for the gateway control MCP server: the channel's MCP allowlist, the
-// mode switches (admin/bash/network/auto), working folder, Google Drive sync link, standing
-// instructions + memory, the gateway updater, and the gateway-usage guide. Split out of
-// gateway-server.js — registered via register(server, ctx); the tool contracts are unchanged.
+// Channel-admin tools for the gateway control MCP server: the channel's MCP allowlist
+// (`channel_connections`), the host folder browser, a Google Drive sync now, standing
+// instructions + memory, the gateway updater, and the gateway-usage guide (`gateway_guide`). The
+// conversation's mode, Auto, network, skill model swap, approved harnesses, work folder, additional
+// folders, Drive folder and VPN are settings: `change_setting` / `list_settings` (./settings.ts).
+// Split out of gateway-server.js — registered via register(server, ctx); the tool contracts are
+// unchanged.
 import { z } from "zod";
-import { getChannelVpnStatus, setChannelVpnEnabled } from "../../gateway/channel-vpn-control.js";
-import { statSync } from "node:fs";
 import path from "node:path";
-import { getChannelMeta, patchChannelMeta } from "../../config/store.js";
+import { getChannelMeta } from "../../config/store.js";
 import { effectiveWorkDir, updateChannelInstructions } from "../../gateway/folders.js";
 import { authorModeMeta } from "../../gateway/modes.js";
 import { memoryEnabled, applyMemoryOperations, MEMORY_SECTIONS } from "../../gateway/channel-memory.js";
 import { searchChannelMemory, readChannelMemorySource } from "../../gateway/memory-search.js";
 import { logEvent } from "../../util/logger.js";
-// Every switch below rewrites the channel's security posture, so every successful one leaves an
-// audit row naming the chat author who flipped it (config/channel-audit.js).
-import { logChannelPolicyChange } from "../../config/channel-audit.js";
-import { persistedSelectionForEngine, selectionFieldForEngine } from "../../gateway/mcp-discovery.js";
-import { engineLabel, requireAdapter } from "../../engines/registry.js";
-import { describeChannelApprovedHarnesses, setChannelApprovedHarnesses } from "../../gateway/approved-harnesses.js";
-import { networkEnforcedFor } from "../../engines/network-policy.js";
-import { getDriveSyncEnabled, getDriveSyncKeyJson, getDriveSyncKeyFile, getDriveSyncKeyEmail } from "../../config/settings.js";
-import { parseDriveFolderId, testChannelSync } from "../../gateway/drivesync.js";
+// Every connection change below rewrites the channel's policy, so every successful one leaves an
+// audit row naming the chat author who made it (config/channel-audit.js).
+import { changeChannelSettings } from "../../config/channel-settings-service.ts";
+import { assertNewConnectionSelections, connectionListById, connectionListRows, listAfterToggle, reselectedEntry, sameStoredSelection, selectedNames, selectionKeyFor } from "../../gateway/connection-selection.ts";
+import { connectionStatusLine } from "../../gateway/connection-availability.ts";
+import { connectionName } from "../../config/connection-list.ts";
+import { engineLabel } from "../../engines/registry.js";
+import { getOrgAccessGrants } from "../../config/settings.js";
+import { describeDriveSyncStatus } from "../../gateway/drive-status.ts";
 
-// Human wording for a daemon drive-sync status ({ running, runningSince, last }).
-function describeDriveSyncStatus(status) {
-  if (!status) return "";
-  const when = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
-  if (status.running) return `⏳ A sync pass is running now (started ${when(status.runningSince)}).`;
-  const last = status.last;
-  if (!last) return "No sync pass has run since the gateway last started.";
-  const first = last.firstRun ? " (first full resync)" : "";
-  return last.ok
-    ? `✔️ Last sync succeeded at ${when(last.at)}${first}.`
-    : `⚠️ Last sync failed at ${when(last.at)}${first}: ${last.summary || "unknown error"}`;
-}
 import { allowedFsRoots, allowedRootFor, listSubfolderNames, resolveWithinRoots } from "../../web/security.js";
-import { forbiddenWorkDirReason } from "../../gateway/workdir-boundary.js";
-import { EXTRA_FOLDER_MODES, MAX_EXTRA_FOLDERS, normalizeExtraFolders, validateExtraFolder } from "../../gateway/extra-folders.js";
 import { formatUpdateResult, startUpdate } from "../../gateway/updater.js";
-import { updateGatewayGuide, resetGatewayGuide, readGatewayGuide } from "../../gateway/guide.js";
-import { slackThreadFor } from "../../slack/thread-keys.js";
+import { updateGatewayGuide, resetGatewayGuide, readGatewayGuide, compareGatewayGuide, keepGatewayGuide } from "../../gateway/guide.js";
+import { FLAGGED_STATES, isBroken, needsLook, overrideFlag, day } from "../../gateway/guide-overrides.ts";
+import { retiredMentionsWarning } from "../tool-names.ts";
+import { slackThreadFor } from "../../platforms/thread-keys.ts";
 import { listCustomMcps } from "../../gateway/custom-mcps.js";
+import { audience } from "../tool-audience.ts";
+import { actionTool } from "../tool-actions.ts";
+import { platformOfConversation } from "../../platforms/ids.js";
+import { platformOr } from "../../platforms/registry.js";
 
 export function register(server, ctx) {
   const { channelId, slug, createdBy, threadKey, activeEngine, text, daemon, requireAdmin, requireManage, loadMeta } = ctx;
+  // The chat system this conversation runs on, named in the words a tool shows.
+  const chatLabel = platformOr(platformOfConversation(channelId)).label;
 
   // Patch this channel's meta AND write the policy-audit row for whatever actually changed. The
   // replaced record is captured inside the store's write transaction, so the diff is against what
   // this call really overwrote even when another writer lands between the read and the commit.
   // Returns exactly what patchChannelMeta returns (null = channel not set up yet → nothing written,
-  // and nothing audited). Every set_channel_* tool goes through here; a bare patchChannelMeta in
-  // this file would be a posture change with no trail.
+  // and nothing audited). Every MCP connection change here goes through it; a bare patchChannelMeta
+  // in this file would be a policy change with no trail.
+  // The write itself is the shared audited one (config/channel-settings-service.ts).
   async function patchAuditedMeta(patch) {
-    let replaced = null;
-    const next = await patchChannelMeta(slug, (meta) => {
-      if (!meta) return null; // channel isn't set up yet — nothing written, nothing audited
-      const partial = typeof patch === "function" ? patch(meta) : patch;
-      if (partial == null) return null;
-      replaced = meta;
-      return partial;
-    });
-    if (next) await logChannelPolicyChange({ channelId, slug, actor: createdBy, before: replaced, after: next, source: "mcp" });
-    return next;
+    return changeChannelSettings({ channelId, slug, actor: createdBy, source: "mcp", patch });
   }
 
-  server.registerTool(
-    "list_available_mcps",
-    { description: "List the MCP servers available to allow in this channel (from the host's configured servers).", inputSchema: {} },
-    async () => {
-      const meta = await loadMeta();
-      const servers = await requireAdapter(activeEngine).discoverMcps({ channelId: activeEngine === "codex-channel" ? channelId : "" });
-      if (!servers.length) return text("No MCP servers available on the host.");
-      return text(servers.map((s) => `• ${s.name}${s.selectable === false ? " (unavailable: " + s.admissionReason + ")" : s.connected ? "" : " (offline)"}`).join("\n"));
-    }
-  );
-
-  server.registerTool(
-    "list_channel_mcps",
-    { description: "List the MCP servers currently allowed in this channel.", inputSchema: {} },
-    async () => {
-      const meta = await loadMeta();
-      const field = selectionFieldForEngine(activeEngine);
-      const names = (meta?.[field] || []).map((m) => m.name);
-      // Custom MCP connections (gateway/custom-mcps.js) are added by a person in the admin UI and
-      // reach every engine; names only — a URL may carry a query-string key.
-      const custom = listCustomMcps(meta?.customMcps, "channel").map((m) => m.serverName);
-      const customLine = custom.length ? `\nCustom MCP servers here (every engine; managed in the admin UI): ${custom.join(", ")}` : "";
-      return text((names.length ? `Allowed here for ${engineLabel(activeEngine)}: ${names.join(", ")}` : `No extra ${engineLabel(activeEngine)} MCP servers are allowed in this channel (personal/shared Composio + gateway controls are built in when configured).`) + customLine);
-    }
-  );
-
-  server.registerTool(
-    "add_channel_mcps",
-    {
-      description: "ADMINS / CHANNEL MANAGERS. Allow one or more MCP servers in this channel (by their names from list_available_mcps). Takes effect on the next message.",
-      inputSchema: { names: z.array(z.string()) },
-    },
-    async ({ names }) => {
-      if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change its MCP servers.");
-      const sourceMeta = await loadMeta();
-      const available = await requireAdapter(activeEngine).discoverMcps({ channelId: activeEngine === "codex-channel" ? channelId : "" });
-      const requested = available.filter(s => names.some(name => s.name.toLowerCase() === String(name).toLowerCase()))
-        .map(s => persistedSelectionForEngine(activeEngine, s)).filter(Boolean);
-      try { await assertNewMcpSelections(activeEngine, requested); }
-      catch (error) { return text(error.message); }
-      const field = selectionFieldForEngine(activeEngine);
-      const added = [];
-      const unknown = [];
-      // Atomic merge: the current list is re-read inside the store's write transaction, so a
-      // concurrent add/remove (daemon or another run) can't be clobbered by a stale whole-record save.
-      const next = await patchAuditedMeta((meta) => {
-        if (!meta) return null; // channel isn't set up yet — nothing written
-        added.length = unknown.length = 0; // fresh pass over the current list
-        const current = [...(meta[field] || [])];
-        const have = new Set(current.map((m) => m.name));
-        for (const n of names) {
-          const s = available.find((x) => x.name === n || x.name.toLowerCase() === String(n).toLowerCase());
-          if (!s) unknown.push(n);
-          else if (!have.has(s.name)) {
-            const selection = persistedSelectionForEngine(activeEngine, s);
-            if (!selection) {
-              unknown.push(n);
-              continue;
-            }
-            current.push(selection);
-            have.add(s.name);
-            added.push(s.name);
+  // The conversation's selected catalog connections are ONE list whichever harness runs
+  // (gateway/connection-selection.ts); a license signing in as the channel's own account keeps its
+  // own. `channel_connections` (merged in 0.7.3 from list_available_mcps, list_channel_mcps,
+  // add_channel_mcps and remove_channel_mcps, retired names in ../tool-names.ts) acts on the list
+  // the running license reads, with `names` as before; each entry says which harness cannot open it.
+  const listFor = () => connectionListById(activeEngine);
+  const rowsFor = async (meta, choice) => connectionListRows(meta || {}, choice, { organization: getOrgAccessGrants(), channelId });
+  const sameName = (row, name) => row.name.toLowerCase() === String(name).toLowerCase() || row.key.toLowerCase() === String(name).toLowerCase();
+  const NAMES = z.array(z.string());
+  actionTool(server, ctx, {
+    name: "channel_connections",
+    header: "The MCP servers (connections) allowed in this channel, out of those the host offers.",
+    actions: {
+      available: {
+        audience: "everyone",
+        fields: {},
+        line: "List the MCP servers available to allow in this channel (from the host's configured servers), with any harness that cannot open one.",
+        handler: async () => {
+          const meta = await loadMeta();
+          const rows = (await rowsFor(meta, listFor())).filter((row) => row.selectable || row.direct);
+          if (!rows.length) return text("No MCP servers available on the host.");
+          return text(rows.map((row) => `• ${row.name}${row.direct ? " (allowed here)" : ""}${row.connected ? "" : " (offline)"}${row.note ? ` — ${row.note}` : ""}`).join("\n"));
+        },
+      },
+      list: {
+        audience: "everyone",
+        fields: {},
+        line: "List the MCP servers currently allowed in this channel.",
+        handler: async () => {
+          const meta = await loadMeta();
+          const choice = listFor();
+          const names = selectedNames(meta?.[choice.field]);
+          // Custom MCP connections (gateway/custom-mcps.js) are added by a person in the admin UI and
+          // reach every engine; names only — a URL may carry a query-string key.
+          const custom = listCustomMcps(meta?.customMcps, "channel").map((m) => m.serverName);
+          const customLine = custom.length ? `\nCustom MCP servers here (every engine; managed in the admin UI): ${custom.join(", ")}` : "";
+          const unavailable = names.length ? await connectionStatusLine(activeEngine, meta?.[choice.field] || [], { channelId }) : "";
+          const where = choice.engine ? `for ${engineLabel(activeEngine)}` : "(one list for every harness)";
+          return text((names.length ? `Allowed here ${where}: ${names.join(", ")}${unavailable ? `\n${unavailable}` : ""}` : `No extra MCP servers are allowed in this channel ${where} (personal/shared Composio + gateway controls are built in when configured).`) + customLine);
+        },
+      },
+      add: {
+        audience: "manager",
+        fields: { names: NAMES },
+        line: "ADMINS / CHANNEL MANAGERS. Allow one or more MCP servers in this channel (by their names from action `available`), for every harness that can open them. Takes effect on the next message.",
+        handler: async ({ names }) => {
+          if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change its MCP servers.");
+          const choice = listFor();
+          const rows = await rowsFor(await loadMeta(), choice);
+          const requested = [];
+          const unknown = [];
+          for (const name of names) {
+            const row = rows.find((item) => sameName(item, name));
+            if (!row?.selection) unknown.push(name);
+            else if (!requested.some((item) => item.key === row.key)) requested.push(row);
           }
-        }
-        return { [field]: current };
-      });
-      if (!next) return text("Channel isn't set up yet — send a normal message first.");
-      return text(`✅ Allowed: ${added.join(", ") || "(nothing new)"}${unknown.length ? `\nUnknown (ignored): ${unknown.join(", ")}` : ""}\nActive on the next message in this channel.`);
-    }
-  );
-
-  server.registerTool(
-    "remove_channel_mcps",
-    {
-      description: "ADMINS / CHANNEL MANAGERS. Stop allowing one or more MCP servers in this channel. Takes effect on the next message.",
-      inputSchema: { names: z.array(z.string()) },
+          try { await assertNewConnectionSelections(choice, requested.map((row) => row.selection), [], { channelId: choice.engine ? channelId : "" }); }
+          catch (error) { return text(error.message); }
+          const added = [];
+          const refreshed = [];
+          // Atomic merge: the current list is re-read inside the store's write transaction, so a
+          // concurrent add/remove (daemon or another run) can't be clobbered by a stale whole-record save.
+          const next = await patchAuditedMeta((meta) => {
+            if (!meta) return null; // channel isn't set up yet — nothing written
+            added.length = 0; // fresh pass over the current list
+            refreshed.length = 0;
+            let current = [...(meta[choice.field] || [])];
+            for (const row of requested) {
+              const index = current.findIndex((entry) => selectionKeyFor(choice, entry) === row.key);
+              if (index < 0) {
+                current = listAfterToggle(current, choice, row.key, { activate: true, selection: row.selection });
+                added.push(row.name);
+                continue;
+              }
+              // Selected again: an entry picked from one harness's catalog gains the descriptor of every
+              // harness that opens it now (checked above like a new selection), in place. This is what
+              // an availability note asking to select it again means.
+              // A channel account's own list keeps its entries as they are, as before.
+              if (choice.engine) continue;
+              const entry = reselectedEntry(current[index], row.selection);
+              if (sameStoredSelection(current[index], entry)) continue;
+              current = current.map((item, at) => (at === index ? entry : item));
+              refreshed.push(row.name);
+            }
+            return { [choice.field]: current };
+          });
+          if (!next) return text("Channel isn't set up yet — send a normal message first.");
+          const changed = [...added, ...refreshed];
+          const notes = requested.filter((row) => changed.includes(row.name) && row.note).map((row) => `${row.name}: ${row.note}`);
+          return text(`✅ Allowed: ${added.join(", ") || "(nothing new)"}${refreshed.length ? `\nSelected again for every harness that can open ${refreshed.length === 1 ? "it" : "them"}: ${refreshed.join(", ")}` : ""}${unknown.length ? `\nUnknown or unavailable (ignored): ${unknown.join(", ")}` : ""}${notes.length ? `\n${notes.join("\n")}` : ""}\nActive on the next message in this channel.`);
+        },
+      },
+      remove: {
+        audience: "manager",
+        fields: { names: NAMES },
+        line: "ADMINS / CHANNEL MANAGERS. Stop allowing one or more MCP servers in this channel, for every harness. Takes effect on the next message.",
+        handler: async ({ names }) => {
+          if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change its MCP servers.");
+          const drop = new Set(names.map((n) => String(n).toLowerCase()));
+          const choice = listFor();
+          let removed = 0;
+          // Atomic: filter the CURRENT list inside the store's write transaction (see action `add`).
+          const next = await patchAuditedMeta((meta) => {
+            if (!meta) return null;
+            const selected = meta[choice.field] || [];
+            const kept = selected.filter((entry) => !drop.has(connectionName(entry).toLowerCase()) && !drop.has(selectionKeyFor(choice, entry).toLowerCase()));
+            removed = selected.length - kept.length;
+            return { [choice.field]: kept };
+          });
+          if (!next) return text("Channel isn't set up yet.");
+          return text(`🗑️ Removed ${removed} server(s). Now allowed: ${selectedNames(next[choice.field]).join(", ") || "(none)"}.\nActive on the next message.`);
+        },
+      },
     },
-    async ({ names }) => {
-      if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change its MCP servers.");
-      const drop = new Set(names.map((n) => String(n).toLowerCase()));
-      const field = selectionFieldForEngine(activeEngine);
-      let removed = 0;
-      // Atomic: filter the CURRENT list inside the store's write transaction (see add_channel_mcps).
-      const next = await patchAuditedMeta((meta) => {
-        if (!meta) return null;
-        const selected = meta[field] || [];
-        const kept = selected.filter((m) => !drop.has(m.name.toLowerCase()));
-        removed = selected.length - kept.length;
-        return { [field]: kept };
-      });
-      if (!next) return text("Channel isn't set up yet.");
-      return text(`🗑️ Removed ${removed} server(s). Now allowed: ${(next[field] || []).map((m) => m.name).join(", ") || "(none)"}.\nActive on the next message.`);
-    }
-  );
-
-  // ── Channel admin mode / full permissions (admins only) ─────────────────────────
-  server.registerTool(
-    "set_channel_admin_mode",
-    {
-      description:
-        "ADMIN ONLY. Turn this channel's Admin/Full-access tool preset on or off. Admin authors bypass " +
-        "engine tool permission prompts inside the channel's container; admitted non-admin authors retain " +
-        "restricted tools. The container remains the filesystem/process boundary. While the operator's " +
-        "separate gateway-wide Full-access home switch is on, qualifying channels also mount the operator's " +
-        "whole home read-write, except masked container-engine storage; use current resolved mount facts. " +
-        "This tool changes neither that global switch nor the network policy. Effective next message.",
-      inputSchema: { enabled: z.boolean() },
-    },
-    async ({ enabled }) => {
-      if (!(await requireAdmin())) return text("Only admins can change this channel's admin mode.");
-      // Atomic partial patch: only this flag changes (no whole-record save from a stale read).
-      if (!(await patchAuditedMeta((meta) => (meta ? { adminMode: Boolean(enabled) } : null)))) {
-        return text("Channel isn't set up yet — send a normal message first.");
-      }
-      return text(
-        enabled
-          ? "✅ Admin mode ON — admin authors bypass engine tool permission prompts inside this channel's container; non-admins retain restricted tools. Resolved mounts still apply, including the optional operator-home grant. Effective next message."
-          : "✅ Admin mode OFF — this channel is back to the restricted tool allowlist (effective on the next message)."
-      );
-    }
-  );
-
-  server.registerTool(
-    "set_channel_bash",
-    {
-      description:
-        "ADMINS / CHANNEL MANAGERS. Turn shell access on or off for this channel. With it ON, the agent can use Bash " +
-        "and file-edit tools inside this channel's container. The tool preset does not add host mounts; " +
-        "filesystem visibility follows the current resolved runtime, including any separately configured " +
-        "Admin/Full-access operator-home grant. Network policy is a separate channel setting. " +
-        "Takes effect on the next message.",
-      inputSchema: { enabled: z.boolean() },
-    },
-    async ({ enabled }) => {
-      if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change its shell access.");
-      if (!(await patchAuditedMeta((meta) => (meta ? { allowBash: Boolean(enabled) } : null)))) {
-        return text("Channel isn't set up yet — send a normal message first.");
-      }
-      return text(
-        enabled
-          ? "✅ Bash + file edits ON inside this channel's container; resolved mounts and separate network policy still apply. Effective next message."
-          : "✅ Bash preset OFF — read-only tool policy applies when no other mode enables writes. Effective next message."
-      );
-    }
-  );
-
-  server.registerTool(
-    "set_channel_network",
-    {
-      description:
-        "ADMIN ONLY. Set this channel's allowed network policy. This tool can change only the current channel. " +
-        "For another channel, tell the user to open /settings or send the request in that channel, or ask an admin. " +
-        "For ordinary proxy-mode containers, " +
-        "on permits internet use (any public host, " +
-        "no domain allowlist); off limits the channel to the engine endpoints and its selected connectors. " +
-        "The gateway's egress proxy enforces this policy; the container has no network of its own. " +
-        "Legacy open-bridge egress or rawNetwork (the open bridge beside the proxy) makes the policy advisory. In /sudo direct-host threads " +
-        "it is advisory, with no OS-level egress cutoff. " +
-        "Raw protocols tunnelled through the proxy remain subject to this policy. " +
-        "Private and loopback addresses are refused unless an organization admin approved that exact host and port for this channel. " +
-        "Cloud-metadata addresses are always refused. It grants no " +
-        "host credential files or mounts. Takes effect on the next request.",
-      inputSchema: { enabled: z.boolean() },
-    },
-    async ({ enabled }) => {
-      if (!(await requireAdmin())) return text("Only admins can change this channel's network access. Ask an admin to change Allow network in this channel's /settings.");
-      if (!(await patchAuditedMeta((meta) => (meta ? { allowNetwork: Boolean(enabled) } : null)))) {
-        return text("Channel isn't set up yet — send a normal message first.");
-      }
-      const enforced = networkEnforcedFor({ meta: (await loadMeta()) || {} });
-      return text(
-        enabled
-          ? `✅ Network ON — public internet allowed, with no domain allowlist${enforced ? " (through the egress proxy: private and loopback destinations require organization-admin approval for the exact host and port; cloud-metadata addresses stay blocked)" : ""}. Effective on the next request.`
-          : enforced
-            ? "✅ Network OFF — enforced by the egress proxy: only the engine endpoints and this channel's selected connectors are reachable. Effective on the next request."
-            : "✅ Network OFF — policy instructs the engine not to use the network; for this channel it is advisory, not an egress cutoff (legacy bridge egress or rawNetwork). Effective next message."
-      );
-    }
-  );
-
-  server.registerTool(
-    "get_channel_approved_harnesses",
-    {
-      description:
-        "Show which harnesses and licenses this channel may run on — its Approved harnesses list. " +
-        "Everyone in the channel can then pick among them with /model. For an admin the answer also " +
-        "lists every entry that can be approved, with the id to pass to set_channel_approved_harnesses.",
-      inputSchema: {},
-    },
-    async () => {
-      return text(describeChannelApprovedHarnesses(await loadMeta(), { isAdmin: await requireAdmin() }));
-    }
-  );
-
-  server.registerTool(
-    "set_channel_approved_harnesses",
-    {
-      description:
-        "ADMIN ONLY (Enterprise). Set which harnesses and licenses this channel may run on — the same " +
-        "Approved harnesses list as channel Settings. `approved` is \"all\" (no restriction) or a list of " +
-        "entries: `harness:claude` / `harness:codex` (every license of that harness, including ones added " +
-        "later) and single license ids or names (see get_channel_approved_harnesses). The plain ids `claude` " +
-        "and `codex` mean that harness's default sign-in only. The list must keep the license the channel " +
-        "currently runs on. People in the channel choose among the approved entries with /model; a license " +
-        "outside the list is refused for every turn, pool move and fallback. Applies to the next engine launch.",
-      inputSchema: { approved: z.union([z.literal("all"), z.array(z.string().min(1).max(200)).min(1).max(100)]) },
-    },
-    async ({ approved }) => {
-      const result = await setChannelApprovedHarnesses({ slug, channelId, actor: createdBy, source: "mcp", isAdmin: await requireAdmin(), approved });
-      return text(result.text);
-    }
-  );
-
-  server.registerTool(
-    "set_channel_auto_mode",
-    {
-      description:
-        "ADMINS / CHANNEL MANAGERS. Turn AUTO MODE on or off for this channel. With it ON, the agent works " +
-        "autonomously: engine tool permission prompts are auto-approved and workspace writes are enabled. " +
-        "The channel's container remains the boundary; resolved mounts and network policy are separate. " +
-        "Explicit control-plane sign-offs still require their authorized human decision. Effective next message.",
-      inputSchema: { enabled: z.boolean() },
-    },
-    async ({ enabled }) => {
-      if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change its auto mode.");
-      if (!(await patchAuditedMeta((meta) => (meta ? { autoMode: Boolean(enabled) } : null)))) {
-        return text("Channel isn't set up yet — send a normal message first.");
-      }
-      return text(
-        enabled
-          ? "✅ Auto mode ON — engine tool prompts auto-approved and workspace writable inside the channel's container. Control-plane sign-offs still require a human decision. Effective next message."
-          : "✅ Auto mode OFF — back to asking for approval on tool permissions (effective on the next message)."
-      );
-    }
-  );
-
-  server.registerTool(
-    "set_channel_skill_swap",
-    {
-      description:
-        "ADMINS / CHANNEL MANAGERS. Allow or forbid skill engine and model swapping in this conversation. With it ON, " +
-        "a skill that declares a preferred model (its SKILL.md `model:` field) switches the turn to that model when the " +
-        "skill is used: the same session is resumed on it when the model belongs to the current engine, and a skill " +
-        "preferring the other engine is delegated to a background agent there. A person's /model pin always wins. " +
-        "OFF (the default) leaves every skill on the conversation's configured model. Effective on the next use_skill call.",
-      inputSchema: { enabled: z.boolean() },
-    },
-    async ({ enabled }) => {
-      if (!(await requireManage())) return text("Only this channel's managers (or an admin) can change skill model swapping.");
-      if (!(await patchAuditedMeta((meta) => (meta ? { skillRuntimeSwap: Boolean(enabled) } : null)))) {
-        return text("Channel isn't set up yet — send a normal message first.");
-      }
-      return text(
-        enabled
-          ? "✅ Skill engine/model swapping ON — a skill with a preferred model switches the turn to it when used (a person's pin still wins)."
-          : "✅ Skill engine/model swapping OFF — skills run on the conversation's configured model."
-      );
-    }
-  );
-
-  // A run can act only on its capability-bound channel. The daemon controls the host
-  // helper; no container gains a shell, Podman socket, NET_ADMIN or credential mount.
-  const vpnControl = ctx.vpnControl || { getStatus: getChannelVpnStatus, setEnabled: setChannelVpnEnabled };
-  const vpnAccess = async () => (await ctx.verifyCapability?.())?.ok === true && await ctx.requireChannelAccess?.();
-  server.registerTool("get_channel_vpn_status", {
-    description: "Read this channel's configured VPN status and missing secret names. Distinguishes connecting, connected, off and failed. Never returns secrets or profiles.",
-    inputSchema: {},
-  }, async () => {
-    if (!await vpnAccess()) return text("You no longer have access to this channel's VPN status.");
-    try { return text(JSON.stringify(await vpnControl.getStatus(channelId))); }
-    catch { return text("VPN status is unavailable. Ask an administrator to check the service."); }
-  });
-  server.registerTool("set_channel_vpn", {
-    description: "ADMINS / CHANNEL MANAGERS. Enable or disable this channel's already configured isolated VPN service, including automatic startup. Use when the user asks to turn VPN on/off. Does not configure profiles, change routes or grant container rights. A starting result is NOT a connected VPN; check get_channel_vpn_status for readiness and safe errors.",
-    inputSchema: { enabled: z.boolean() },
-  }, async ({ enabled }) => {
-    const authorize = async () => await vpnAccess() && await requireManage();
-    if (!await authorize()) return text("Only this channel's current managers or an administrator can control its VPN.");
-    try { return text(JSON.stringify(await vpnControl.setEnabled(channelId, enabled, { actor: createdBy, source: "mcp", authorize }))); }
-    catch (error) { return text(error.statusCode ? error.message : "VPN control failed. Refresh its status before retrying."); }
   });
 
-  // ── Channel working folder (admins only) ────────────────────────────────────────
-  server.registerTool(
-    "get_channel_workdir",
-    { description: "Show the working folder this channel's agent runs in (or the default if none is set).", inputSchema: {} },
-    async () => {
-      const meta = await loadMeta();
-      const wd = (meta?.workDir || "").trim();
-      return text(wd ? `This channel runs in: ${wd}` : "This channel uses the default gateway working folder (~/ChannelGate/<platform>/<channel>).");
-    }
-  );
-
-  server.registerTool(
-    "set_channel_workdir",
-    {
-      description:
-        "ADMIN ONLY. Set the working folder this channel's agent runs in — an ABSOLUTE path to an " +
-        "existing directory (e.g. a real project at /Users/me/Code/my-project). The agent reads/writes " +
-        "there instead of the default gateway folder. Takes effect on the next message. Use " +
-        "clear_channel_workdir to revert to the default.",
-      inputSchema: { path: z.string() },
-    },
-    async ({ path: dir }) => {
-      if (!(await requireAdmin())) return text("Only admins can change this channel's working folder.");
-      const p = (dir || "").trim();
-      if (!p || !path.isAbsolute(p)) return text("Provide an ABSOLUTE path, e.g. /Users/me/Code/my-project.");
-      // Same containment as the admin UI's workDir field (src/web/security.js): the sandbox and
-      // admin-mode runs execute in this folder, so it must realpath-resolve (symlinks followed)
-      // inside the allowlisted root — an out-of-root or nonexistent path is refused.
-      const roots = allowedFsRoots();
-      const real = resolveWithinRoots(p, roots);
-      if (!real) return text(`That path doesn't exist or is outside the allowed root${roots.length > 1 ? "s" : ""} (${roots.join(", ")}).`);
-      // Existence was proven by resolveWithinRoot; the catch only guards a delete race.
-      let isDir = false;
-      try {
-        isDir = statSync(real).isDirectory();
-      } catch {
-        isDir = false;
-      }
-      if (!isDir) return text(`That path is not a directory:\n${real}`);
-      // Never the daemon's own trees or a parent exposing multiple conversations.
-      // Exact workspace sharing is an explicit admin choice and inherits its existing setup.
-      const forbidden = forbiddenWorkDirReason(real, { slug, allowSharedFolder: true });
-      if (forbidden) return text(`Refused: ${real} is ${forbidden}. Choose a project directory instead.`);
-      if (!(await patchAuditedMeta((meta) => (meta ? { workDir: real } : null)))) {
-        return text("Channel isn't set up yet — send a normal message first.");
-      }
-      const linked = (await getChannelMeta(slug))?.workspaceLink;
-      return text(`✅ This channel now runs in:\n${real}\n${linked ? `Shared setup is linked to ${linked.name}; edit shared settings there. Harness and model remain independent.\n` : ""}Active on the next message. (Dangerous tools still also require admin mode + an admin author.)`);
-    }
-  );
-
-  server.registerTool(
-    "clear_channel_workdir",
-    { description: "ADMIN ONLY. Revert this channel to the default gateway working folder.", inputSchema: {} },
-    async () => {
-      if (!(await requireAdmin())) return text("Only admins can change this channel's working folder.");
-      if (!(await patchAuditedMeta((meta) => (meta ? { workDir: "" } : null)))) {
-        return text("Channel isn't set up yet.");
-      }
-      return text("✅ Reverted to the default gateway working folder (on the next message).");
-    }
-  );
-
-  // ── Additional folders (admins only) ─────────────────────────────────────────────
-  // Host directories mounted beside the work folder at their identical paths, so one directory
-  // can be shared by several channels that each keep their own work folder
-  // (src/gateway/extra-folders.js). Validated like the work folder; a symlink in the work folder
-  // pointing at a mounted entry then resolves inside the container.
-  server.registerTool(
-    "list_channel_folders",
-    { description: "Show the additional host folders mounted into this channel's container beside its working folder, with each one's read-write/read-only mode.", inputSchema: {} },
-    async () => {
-      const meta = await loadMeta();
-      const entries = normalizeExtraFolders(meta?.extraFolders);
-      if (!entries.length) return text("This channel mounts no additional folders. Its container sees only its working folder, clean workspace and artifacts.");
-      return text(`Additional folders mounted into this channel's container:\n${entries.map((entry) => `• ${entry.path} — ${entry.mode === "ro" ? "read-only" : "read-write"}`).join("\n")}`);
-    }
-  );
-
-  server.registerTool(
-    "add_channel_folder",
-    {
-      description:
-        "ADMIN ONLY. Mount an additional host folder into this channel's container at its identical ABSOLUTE path, " +
-        "beside the working folder (e.g. a project several channels share, or a mounted file server). `mode` is " +
-        "\"rw\" (default) or \"ro\". The folder must be an existing directory inside the allowed root, outside the " +
-        "daemon's own trees (runtime root, SSH and engine logins, container storage), and must not overlap the working " +
-        "folder or another entry. Another conversation's folder is allowed: this channel's members then see its files, " +
-        "instructions and memory. Takes effect on the next " +
-        "message (the container is recreated). Once mounted, a symlink in the working folder pointing at it resolves.",
-      inputSchema: { path: z.string(), mode: z.enum(EXTRA_FOLDER_MODES).optional() },
-    },
-    async ({ path: dir, mode }) => {
-      if (!(await requireAdmin())) return text("Only admins can change this channel's additional folders.");
-      const meta = await loadMeta();
-      if (!meta) return text("Channel isn't set up yet — send a normal message first.");
-      const current = normalizeExtraFolders(meta.extraFolders);
-      if (current.length >= MAX_EXTRA_FOLDERS) return text(`This channel already mounts ${MAX_EXTRA_FOLDERS} additional folders, the maximum. Remove one first.`);
-      const checked = validateExtraFolder(dir, { slug, workDir: effectiveWorkDir(slug, { ...meta, cleanMode: false }), others: current });
-      if (checked.error) return text(checked.error);
-      const entry = { path: checked.path, mode: mode === "ro" ? "ro" : "rw" };
-      if (!(await patchAuditedMeta((m) => (m ? { extraFolders: [...normalizeExtraFolders(m.extraFolders), entry] } : null)))) {
-        return text("Channel isn't set up yet — send a normal message first.");
-      }
-      return text(`✅ ${entry.path} is now mounted into this channel's container (${entry.mode === "ro" ? "read-only" : "read-write"}) at the same path. Active on the next message, which recreates the container.`);
-    }
-  );
-
-  server.registerTool(
-    "remove_channel_folder",
-    { description: "ADMIN ONLY. Stop mounting an additional host folder into this channel's container (pass the exact path shown by list_channel_folders).", inputSchema: { path: z.string() } },
-    async ({ path: dir }) => {
-      if (!(await requireAdmin())) return text("Only admins can change this channel's additional folders.");
-      const wanted = path.resolve(String(dir || "").trim());
-      let removed = false;
-      const next = await patchAuditedMeta((m) => {
-        if (!m) return null;
-        const current = normalizeExtraFolders(m.extraFolders);
-        const kept = current.filter((entry) => entry.path !== wanted);
-        removed = kept.length !== current.length;
-        return removed ? { extraFolders: kept } : null;
-      });
-      if (!next) return text(removed ? "Channel isn't set up yet." : `${wanted} is not one of this channel's additional folders. Use list_channel_folders to see them.`);
-      return text(`✅ ${wanted} is no longer mounted into this channel's container (on the next message).`);
-    }
-  );
-
+  // The conversation's VPN, work folder and additional folders are settings since 0.7.3: read
+  // with `list_settings`, changed with `change_setting` (./settings.ts). Browsing the host for a
+  // folder stays a tool of its own.
   server.registerTool(
     "list_folders",
-    {
+    audience("admin", {
       description:
-        "ADMIN ONLY. Browse folders on the host machine to find one to use with set_channel_workdir or add_channel_folder. " +
+        "ADMIN ONLY. Browse folders on the host machine to find one to use with change_setting `workspace.workDir` or `workspace.extraFolders`. " +
         "Pass an absolute `path` to list its sub-folders (defaults to the primary allowed root). Returns the " +
         "resolved path, its parent (to go up), each sub-folder's full path (to go down or to set), and — at the " +
         "primary root — the other allowed roots an admin configured (Settings → Container runtime).",
       inputSchema: { path: z.string().optional() },
-    },
+    }),
     async ({ path: dir }) => {
       if (!(await requireAdmin())) return text("Only admins can browse the host filesystem.");
-      // Browsing is confined to the same allowlisted root as set_channel_workdir / the admin UI.
+      // Browsing is confined to the same allowlisted root as the work folder setting / the admin UI.
       const roots = allowedFsRoots();
       const target = resolveWithinRoots(dir && dir.trim() ? dir.trim() : roots[0], roots);
       if (!target) return text(`That path doesn't exist or is outside the allowed root${roots.length > 1 ? "s" : ""} (${roots.join(", ")}).`);
@@ -506,55 +201,22 @@ export function register(server, ctx) {
     }
   );
 
-  // ── Channel Google Drive sync link (get: anyone; set/clear: admins only) ────────
-  // A per-channel Drive folder link (meta.syncDriveFolder) two-way-syncs into the folder's Drive/
-  // subdir on a timer (src/gateway/drivesync.js). Until now it was settable only from the admin UI;
-  // these tools let an admin wire it up by asking. The global enable switch and the service-account
-  // key are separate admin-only Settings — the folder link alone does nothing until those are set.
-
-  // Advisory one-liner: is the scheduled sync actually armed right now? (folder link aside.)
-  function driveSyncStatusLine({ linked = true } = {}) {
-    const enabled = getDriveSyncEnabled();
-    const hasKey = Boolean((getDriveSyncKeyJson() || "").trim() || (getDriveSyncKeyFile() || "").trim());
-    if (enabled && hasKey) {
-      return linked
-        ? "Drive sync is enabled and a service-account key is configured — this folder will sync on the next sweep."
-        : "Drive sync is enabled and a service-account key is configured. Link a folder to this channel to enable its sync.";
-    }
-    const missing = [];
-    if (!enabled) missing.push("the global switch is OFF");
-    if (!hasKey) missing.push("no service-account key is configured");
-    return `⚠️ Not syncing yet — ${missing.join(" and ")} (an admin sets these in Settings → Google Drive sync).`;
-  }
-
-  server.registerTool(
-    "get_channel_drive_folder",
-    { description: "Show this channel's Google Drive sync folder link (the Drive folder two-way-synced with the channel's whole working folder, minus agent instructions, memory and secrets), or that none is set.", inputSchema: {} },
-    async () => {
-      const meta = await loadMeta();
-      const link = (meta?.syncDriveFolder || "").trim();
-      if (!link) return text(`No Google Drive folder is linked to this channel (sync off).\n${driveSyncStatusLine({ linked: false })}`);
-      const id = parseDriveFolderId(link);
-      let last = "";
-      try {
-        if (daemon.available("drivesync")) last = describeDriveSyncStatus((await daemon.call("drivesync", { action: "status", slug }))?.status);
-      } catch {}
-      return text(`This channel syncs with: ${link}${id ? ` (folder id ${id})` : ""}\nSynced with the whole channel folder (agent instructions, memory, secrets and anything in .driveignore stay local).\n${driveSyncStatusLine()}${last ? `\n${last}` : ""}`);
-    }
-  );
-
+  // ── Sync the channel's Google Drive folder now (anyone) ──────────────────────────────────────
+  // The Drive folder link itself (meta.syncDriveFolder) is the setting `workspace.driveFolder`
+  // (./settings.ts): read with `list_settings`, linked and unlinked with `change_setting`. It
+  // two-way-syncs into the channel folder on a timer (src/gateway/drivesync.js); this starts a pass now.
   server.registerTool(
     "sync_channel_drive",
-    {
+    audience("everyone", {
       description:
         "Sync THIS channel's linked Google Drive folder NOW (two-way rclone bisync into the channel " +
         "folder, minus agent instructions, memory and secrets) instead of waiting for the next scheduled sweep. Use when someone " +
         "asks to 'sync Drive', 'pull the latest from Drive' or 'push my files to Drive'. Only syncs the " +
-        "folder already linked to this channel (see get_channel_drive_folder); it cannot target another " +
-        "channel. Waits up to ~40s for the result; a longer pass keeps running in the gateway — check it " +
-        "later with get_channel_drive_folder. Needs Drive sync enabled and a service-account key in Settings.",
+        "folder already linked to this channel (the setting `workspace.driveFolder`, shown by list_settings); it cannot target another " +
+        "channel. Waits up to ~40s for the result; a longer pass keeps running in the gateway — check the outcome " +
+        "later with list_settings. Needs Drive sync enabled and a service-account key in Settings.",
       inputSchema: {},
-    },
+    }),
     async () => {
       if (!daemon.available("drivesync")) return text("Drive sync can't be started from this run (the gateway daemon isn't reachable).");
       let result;
@@ -565,66 +227,15 @@ export function register(server, ctx) {
       }
       if (!result?.ok) return text(`⚠️ Drive sync not started: ${result?.error || "unknown error"}`);
       if (result.busy) return text(`A sync pass for this channel is already running — no second one was started.\n${describeDriveSyncStatus(result.status)}`);
-      if (!result.done) return text("⏳ Drive sync started and is still running in the gateway (large folders or the first full resync can take minutes). Check the outcome later with get_channel_drive_folder.");
+      if (!result.done) return text("⏳ Drive sync started and is still running in the gateway (large folders or the first full resync can take minutes). Check the outcome later with list_settings.");
       return text(describeDriveSyncStatus(result.status) || "Drive sync finished.");
-    }
-  );
-
-  server.registerTool(
-    "set_channel_drive_folder",
-    {
-      description:
-        "ADMIN ONLY. Link a Google Drive folder to THIS channel so it two-way-syncs (rclone bisync) on a " +
-        "timer with the channel's WHOLE working folder. Agent instructions and skills (CLAUDE.md, AGENTS.md, " +
-        ".claude/, …), MEMORY.md/memory/, secrets (.env, keys), .git and dependency trees never cross, " +
-        "and a .driveignore file at the folder root adds exclusions. Pass `link` as a Drive folder URL " +
-        "(https://drive.google.com/drive/folders/<id>), an ?id=<id> open link, or a bare folder id. " +
-        "Runs a read-only connection test and reports the result. NOTE: also needs Drive sync enabled " +
-        "globally + a service-account key configured in Settings, and the folder shared with the service " +
-        "account. Takes effect on the next sync. Use clear_channel_drive_folder to turn it off.",
-      inputSchema: { link: z.string() },
-    },
-    async ({ link }) => {
-      if (!(await requireAdmin())) return text("Only admins can set this channel's Google Drive sync folder.");
-      requireEnterpriseFeature("driveSync");
-      const raw = (link || "").trim();
-      const folderId = parseDriveFolderId(raw);
-      if (!folderId) return text("That doesn't look like a Google Drive folder link. Paste the folder URL (…/folders/<id>), an ?id=<id> link, or the bare folder id.");
-      if (!(await patchAuditedMeta((meta) => (meta ? { syncDriveFolder: raw } : null)))) {
-        return text("Channel isn't set up yet — send a normal message first.");
-      }
-      const lines = [`✅ Linked this channel to Google Drive folder id ${folderId}. It syncs with the whole channel folder on the next sweep (agent instructions, memory and secrets stay local; add exclusions in .driveignore).`];
-      const email = (getDriveSyncKeyEmail() || "").trim();
-      if (email) lines.push(`Make sure the folder is shared (Editor) with the service account: ${email}`);
-      // Same read-only `rclone lsf` check the admin UI's Test button uses — proves the service account
-      // authenticates AND can see the folder. Never throws; returns a clean message when no key/rclone.
-      try {
-        const t = await testChannelSync({ syncDriveFolder: raw });
-        lines.push(t.ok ? "✔️ Connection test passed — the service account can see the folder." : `⚠️ Connection test failed:\n${t.output}`);
-      } catch (e) {
-        lines.push(`⚠️ Couldn't run the connection test: ${e.message}`);
-      }
-      lines.push(driveSyncStatusLine());
-      return text(lines.join("\n"));
-    }
-  );
-
-  server.registerTool(
-    "clear_channel_drive_folder",
-    { description: "ADMIN ONLY. Unlink this channel's Google Drive folder (turns the scheduled two-way sync off). Already-synced files are left in place on both sides.", inputSchema: {} },
-    async () => {
-      if (!(await requireAdmin())) return text("Only admins can change this channel's Google Drive sync folder.");
-      if (!(await patchAuditedMeta((meta) => (meta ? { syncDriveFolder: "" } : null)))) {
-        return text("Channel isn't set up yet.");
-      }
-      return text("✅ Unlinked — this channel's Google Drive sync is off (on the next sweep). The existing Drive/ folder is left as-is.");
     }
   );
 
   // ── Channel standing instructions (any allowed user; replace = admins) ──────────
   server.registerTool(
     "update_channel_instructions",
-    {
+    audience("everyone", {
       description:
         "Add a STANDING rule/instruction to THIS channel's CLAUDE.md — the channel's persistent " +
         "instructions that every future session (both engines, and after /clear) reads at start. " +
@@ -644,7 +255,7 @@ export function register(server, ctx) {
         text: z.string(),
         mode: z.enum(["append", "replace"]).optional(),
       },
-    },
+    }),
     async ({ text: body, mode }) => {
       if (!slug) return text("No channel context — can't update instructions here.");
       const t = String(body || "").trim();
@@ -672,14 +283,14 @@ export function register(server, ctx) {
   // ── Update the gateway (admins only) ─────────────────────────────────────────────
   server.registerTool(
     "update_gateway",
-    {
+    audience("admin", {
       description:
         "ENTERPRISE ADMIN ONLY. Update the gateway to the latest version: git pull, install deps, migrate working " +
         "folders, and restart the service. The bot goes offline for a few seconds while it restarts. " +
         "Runs detached so it survives the restart; progress is logged to ~/.channelgate/logs/update.log. " +
-        "Auto/Admin channels start immediately; Read/Worker channels require a Slack approval click.",
+        "An admin's call starts it in every mode, with no approval card; anyone else is refused.",
       inputSchema: {},
-    },
+    }),
     async () => {
       if (!(await requireAdmin())) return text("Only admins can update the gateway.");
       try {
@@ -700,7 +311,7 @@ export function register(server, ctx) {
           return text(formatUpdateResult(started.transaction));
         }
         return text(
-          `🚀 Update transaction ${started.transaction.id} started. Preflight, snapshot, dependency audit/tests, restart, Slack + isolated Claude health checks, and automatic rollback are enabled. The final result will be posted in this thread. Details: ~/.channelgate/logs/update.log.`,
+          `🚀 Update transaction ${started.transaction.id} started. Preflight, snapshot, dependency audit/tests, restart, chat connection + isolated engine health checks, and automatic rollback are enabled. The final result will be posted in this thread. Details: ~/.channelgate/logs/update.log.`,
         );
       } catch (e) {
         return text(`Couldn't start the update: ${e.message}`);
@@ -710,15 +321,15 @@ export function register(server, ctx) {
 
   server.registerTool(
     "restart_gateway",
-    {
+    audience("admin", {
       description:
         "ADMIN ONLY. Safely restart the gateway daemon. The daemon lets this requesting turn finish, " +
         "checks foreground turns, background jobs, API runs, and update transactions, then rechecks " +
         "every 30 seconds for up to five minutes. It restarts only after work is idle; if work remains, " +
-        "the restart is cancelled and reported in this thread. Admin mode starts without another click; " +
-        "Auto/Read/Worker modes require a Slack approval.",
+        "the restart is cancelled and reported in this thread. An admin's call queues it in every mode, " +
+        "with no approval card; anyone else is refused.",
       inputSchema: {},
-    },
+    }),
     async () => {
       if (!(await requireAdmin())) return text("Only admins can restart the gateway.");
       if (!daemon.available("restart")) return text("Safe restart is unavailable right now.");
@@ -727,7 +338,7 @@ export function register(server, ctx) {
           channelId,
           threadKey,
           requestedBy: createdBy,
-          reason: "Slack admin restart",
+          reason: `${chatLabel} admin restart`,
         }, { timeoutMs: 15_000 });
         if (!result.ok) return text(result.message || `Couldn't queue the safe restart: ${result.error || "unknown error"}`);
         return text(
@@ -740,85 +351,170 @@ export function register(server, ctx) {
   );
 
   // ── The gateway-usage guide (read: anyone; edit/restore: admins) ────────────────
-  // The `gateway-usage` skill is the Slack operating manual injected into every channel folder. Its
-  // built-in default ships in the repo (git — restorable); admins can override any file live and it
-  // propagates to every channel on the next message. See src/gateway/guide.js.
-  server.registerTool(
-    "get_gateway_guide",
-    {
-      description:
-        "Show the gateway-usage guide (the Slack operating manual injected into every channel). With " +
-        "no args, lists its files and flags whether the active version is the built-in default or a " +
-        "customized override. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read " +
-        "that file's current content.",
-      inputSchema: { file: z.string().optional() },
-    },
-    async ({ file }) => {
-      try {
-        const r = await readGatewayGuide({ file: file || "" });
-        if (r.content !== undefined) {
-          return text(`📄 ${r.file}${r.overridden ? " (customized override)" : " (built-in default)"}:\n\n${r.content}`);
-        }
-        const lines = r.files.map((f) => `• ${f.file}${f.overridden ? "  — customized" : ""}`);
-        const head = r.overridden ? "This guide has admin customizations (override active)." : "This guide is the built-in default (no customizations).";
-        return text(`${head}\n${lines.join("\n")}\n\nRead one with get_gateway_guide file:"references/<name>.md".`);
-      } catch (e) {
-        return text(`Couldn't read the gateway guide: ${e.message}`);
-      }
-    }
-  );
+  // The `gateway-usage` skill is the chat operating manual injected into every channel folder,
+  // resolved for each conversation's chat system. Its built-in default ships in the repo (git —
+  // restorable); admins can override any file live and it propagates to every channel on the next
+  // message. See src/gateway/guide.js. `gateway_guide` (merged in 0.7.3 from get_gateway_guide,
+  // update_gateway_guide and reset_gateway_guide, retired names in ../tool-names.ts): each action's
+  // handler is its own function below, so a later action is one more entry.
+  // An admin-saved page records the shipped page it was based on (src/gateway/guide-overrides.ts):
+  // `get` flags a page the shipped manual has moved past, `compare` shows the difference and `keep`
+  // marks the saved page as reviewed. A saved page that still names a retired tool is flagged as
+  // broken (an agent following it is refused), and saving one says so; nothing is ever blocked or
+  // rewritten. The flags are the same for everyone; who may act on them differs (`keep`, `update`
+  // and `reset` are an admin's).
+  const staleHint = async () => ((await requireAdmin())
+    ? "See the difference with gateway_guide action `compare`, then `reset` the page to the shipped one or `keep` the saved page as reviewed."
+    : "See the difference with gateway_guide action `compare`; an admin can keep the saved page or reset it to the shipped one.");
+  const brokenHint = async () => ((await requireAdmin())
+    ? "Replace each older name with the call references/renamed-tools.md names (gateway_guide action `update`), or `reset` the page to the shipped one."
+    : "An admin can update the page with the new names or reset it to the shipped one.");
+  const statusLine = (status) => `${status.platformLabel ? `${status.platformLabel} page; ` : ""}${overrideFlag(status)}`;
+  const pageFlag = async (status) => {
+    if (!status || !needsLook(status)) return "";
+    const hints = [...(FLAGGED_STATES.has(status.state) ? [await staleHint()] : []), ...(isBroken(status) ? [await brokenHint()] : [])];
+    return `⚠️ Admin-saved page: ${statusLine(status)}. ${hints.join(" ")}\n`;
+  };
 
-  server.registerTool(
-    "update_gateway_guide",
-    {
-      description:
-        "ADMIN ONLY. Customize the gateway-usage guide (the Slack operating manual every channel " +
-        "reads). Replaces one file's content in the override overlay on top of the built-in default; " +
-        "it propagates to every channel on the next message. `file` is the path within the skill — " +
-        "\"SKILL.md\" (the always-on overview; default) or \"references/<name>.md\" (a reference page; " +
-        "creating a new reference name is allowed). `content` is the full new Markdown for that file. " +
-        "Keep it GENERAL (how to operate the gateway in Slack) — org-specific facts belong in channel " +
-        "memory/instructions. Use reset_gateway_guide to restore the built-in default.",
-      inputSchema: { file: z.string().optional(), content: z.string() },
-    },
-    async ({ file, content }) => {
-      if (!(await requireAdmin())) return text("Only admins can edit the gateway-usage guide.");
-      try {
-        const r = await updateGatewayGuide({ file: file || "SKILL.md", content });
-        return text(
-          `✅ Updated the gateway-usage guide file \`${r.file}\`. It applies in every channel on the next message. ` +
-            `Restore the built-in default with reset_gateway_guide (file:"${r.file}" for just this file, or no file for the whole guide).`
-        );
-      } catch (e) {
-        return text(`Couldn't update the guide: ${e.message}`);
+  async function guideGet({ file }) {
+    try {
+      const r = await readGatewayGuide({ file: file || "" });
+      if (r.content !== undefined) {
+        const flag = await pageFlag(r.status);
+        return text(`📄 ${r.file}${r.overridden ? " (customized override)" : " (built-in default)"}:\n${flag}\n${r.content}`);
       }
+      const byFile = new Map((r.status || []).map((entry) => [entry.file, entry]));
+      const lines = r.files.map((f) => `• ${f.file}${f.overridden ? `  — customized${byFile.has(f.file) ? ` (${statusLine(byFile.get(f.file))})` : ""}` : ""}`);
+      const head = r.overridden ? "This guide has admin customizations (override active)." : "This guide is the built-in default (no customizations).";
+      const stale = (r.status || []).filter((entry) => entry.state === "stale").length;
+      const broken = (r.status || []).filter(isBroken).length;
+      const warning = (stale ? `\n⚠️ ${stale} admin-saved page${stale === 1 ? " is" : "s are"} older than the shipped page. ${await staleHint()}` : "")
+        + (broken ? `\n⚠️ ${broken} admin-saved page${broken === 1 ? " is" : "s are"} BROKEN: ${broken === 1 ? "it names" : "they name"} gateway tools that are refused now. ${await brokenHint()}` : "");
+      return text(`${head}${warning}\n${lines.join("\n")}\n\nRead one with gateway_guide action \`get\` file:"references/<name>.md".`);
+    } catch (e) {
+      return text(`Couldn't read the gateway guide: ${e.message}`);
     }
-  );
+  }
 
-  server.registerTool(
-    "reset_gateway_guide",
-    {
-      description:
-        "ADMIN ONLY. Restore the gateway-usage guide to its built-in default (the version shipped in " +
-        "the repo). Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to reset just that " +
-        "file; omit `file` to drop ALL customizations and restore the entire guide. Takes effect in " +
-        "every channel on the next message.",
-      inputSchema: { file: z.string().optional() },
-    },
-    async ({ file }) => {
-      if (!(await requireAdmin())) return text("Only admins can restore the gateway-usage guide.");
-      try {
-        const r = await resetGatewayGuide({ file: file || "" });
-        return text(
-          r.file
-            ? `✅ Restored the built-in default for \`${r.file}\`. Active in every channel on the next message.`
-            : "✅ Restored the entire gateway-usage guide to its built-in default (all customizations dropped). Active in every channel on the next message."
-        );
-      } catch (e) {
-        return text(`Couldn't restore the guide: ${e.message}`);
-      }
+  async function guideUpdate({ file, content }) {
+    if (!(await requireAdmin())) return text("Only admins can edit the gateway-usage guide.");
+    try {
+      const r = await updateGatewayGuide({ file: file || "SKILL.md", content, by: createdBy });
+      const still = r.status?.state === "stale"
+        ? ` ⚠️ This saved page is still based on an older shipped version (${overrideFlag(r.status)}): see the difference with gateway_guide action \`compare\` (against "base" for what shipped changed since), or \`keep\` it once reviewed.`
+        : r.wasStale && r.status?.state === "unknown"
+          ? ` ⚠️ The page this save replaced was older than the shipped page, and it is not known which shipped version it was based on: see the difference with gateway_guide action \`compare\`, or \`keep\` it once reviewed.`
+          : "";
+      const broken = retiredMentionsWarning(r.status?.retiredNames || [], "This saved page");
+      return text(
+        `✅ Updated the gateway-usage guide file \`${r.file}\`. It applies in every channel on the next message. ` +
+          `Restore the built-in default with gateway_guide action \`reset\` (file:"${r.file}" for just this file, or no file for the whole guide).${still}${broken ? `\n${broken}` : ""}`
+      );
+    } catch (e) {
+      return text(`Couldn't update the guide: ${e.message}`);
     }
-  );
+  }
+
+  async function guideCompare({ file, against }) {
+    try {
+      const r = await compareGatewayGuide({ file, against: against || "shipped" });
+      if (!r.ok) return text(r.reason);
+      if (r.identical) {
+        return text(r.against === "base"
+          ? `The shipped page \`${r.file}\` has not changed since the version the admin-saved page is based on.`
+          : `The admin-saved page \`${r.file}\` is the same as the shipped page.`);
+      }
+      const what = r.against === "base"
+        ? `What the shipped page \`${r.file}\` changed since the version the admin-saved page is based on (lines with + are in today's shipped page):`
+        : `How the admin-saved page \`${r.file}\` differs from the shipped page (lines with - are only in the saved page, + only in the shipped page):`;
+      const clipped = r.inputClipped ? "\nOnly the first 5000 lines of each page were compared." : "";
+      // The pages hold code fences of their own: the diff's fence is longer than any run inside it.
+      const fence = "`".repeat(Math.max(3, ...(r.diff.match(/`+/g) || []).map((run) => run.length + 1)));
+      return text(`${what}\n\n${fence}diff\n${r.diff}${fence}${clipped}`);
+    } catch (e) {
+      return text(`Couldn't compare the guide page: ${e.message}`);
+    }
+  }
+
+  async function guideKeep({ file }) {
+    if (!(await requireAdmin())) return text("Only admins can keep an admin-saved page of the gateway-usage guide.");
+    try {
+      const r = await keepGatewayGuide({ file, by: createdBy });
+      const version = r.base.commit ? ` (shipped version ${r.base.commit.slice(0, 8)}${r.base.committedAt ? ` of ${day(r.base.committedAt)}` : ""})` : "";
+      return text(
+        `✅ Kept the admin-saved page \`${r.file}\` as reviewed against the current shipped page${version}. Every channel keeps receiving the saved page; ` +
+          "it is flagged again only when the shipped page changes. Restore the shipped page any time with gateway_guide action `reset`."
+      );
+    } catch (e) {
+      return text(`Couldn't keep the guide page: ${e.message}`);
+    }
+  }
+
+  async function guideReset({ file }) {
+    if (!(await requireAdmin())) return text("Only admins can restore the gateway-usage guide.");
+    try {
+      const r = await resetGatewayGuide({ file: file || "" });
+      return text(
+        r.file
+          ? `✅ Restored the built-in default for \`${r.file}\`. Active in every channel on the next message.`
+          : "✅ Restored the entire gateway-usage guide to its built-in default (all customizations dropped). Active in every channel on the next message."
+      );
+    } catch (e) {
+      return text(`Couldn't restore the guide: ${e.message}`);
+    }
+  }
+
+  actionTool(server, ctx, {
+    name: "gateway_guide",
+    header: "The gateway-usage guide: the chat operating manual injected into every channel, resolved for each conversation's chat system. Its built-in default ships with the gateway; an admin's override of a file applies in every channel on the next message. " +
+      "Each admin-saved page records the shipped page it was based on, and the file list flags one that is older than today's shipped page.",
+    actions: {
+      get: {
+        audience: "everyone",
+        fields: { file: z.string().optional() },
+        line: "Show the guide. With no `file`, lists its files and flags whether the active version is the built-in " +
+          "default or a customized override. Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to read " +
+          "that file's current content.",
+        handler: guideGet,
+      },
+      compare: {
+        audience: "everyone",
+        fields: { file: z.string(), against: z.enum(["shipped", "base"]).optional() },
+        line: "Show how an admin-saved page differs, as a unified line diff. `file` is the page (e.g. \"references/reminders.md\"). " +
+          "`against` is \"shipped\" (default: the saved page against today's shipped page) or \"base\" (what the shipped page changed " +
+          "since the version the saved page was based on; refused when that version is not known). Changes nothing.",
+        handler: guideCompare,
+      },
+      update: {
+        audience: "admin",
+        fields: { file: z.string().optional(), content: z.string() },
+        line: "ADMIN ONLY. Customize the guide. Replaces one file's content in the override overlay on top of the built-in default; " +
+          "it propagates to every channel on the next message. `file` is the path within the skill — " +
+          "\"SKILL.md\" (the always-on overview; default) or \"references/<name>.md\" (a reference page; " +
+          "creating a new reference name is allowed). `content` is the full new Markdown for that file. " +
+          "Keep it GENERAL (how to operate the gateway in chat) — org-specific facts belong in channel " +
+          "memory/instructions. An admin approves the change on a card before the file is written. Use action `reset` to " +
+          "restore the built-in default.",
+        handler: guideUpdate,
+      },
+      reset: {
+        audience: "admin",
+        fields: { file: z.string().optional() },
+        line: "ADMIN ONLY. Restore the guide to its built-in default (the version shipped in " +
+          "the repo). Pass `file` (e.g. \"SKILL.md\" or \"references/reminders.md\") to reset just that " +
+          "file; omit `file` to drop ALL customizations and restore the entire guide. Takes effect in " +
+          "every channel on the next message.",
+        handler: guideReset,
+      },
+      keep: {
+        audience: "admin",
+        fields: { file: z.string() },
+        line: "ADMIN ONLY. Keep an admin-saved page as reviewed against today's shipped page: the page stays as saved in every " +
+          "channel and is no longer flagged as older, until the shipped page changes again. `file` is the page.",
+        handler: guideKeep,
+      },
+    },
+  });
 }
 
 // The run derives its Lean exception from the authenticated author's current rank. Use
@@ -834,10 +530,10 @@ export function registerMemoryReadTools(server, ctx) {
   const { slug, text } = ctx;
   server.registerTool(
     "search_channel_memory",
-    {
+    audience("everyone", {
       description: "Search THIS channel's uncapped persistent memory. Use request-relevant terms; returns ranked source paths and excerpts without loading the whole memory library.",
       inputSchema: { query: z.string(), limit: z.number().int().min(1).max(20).optional() },
-    },
+    }),
     async ({ query, limit }) => {
       if (!slug) return text("No channel context — can't search memory here.");
       const meta = await memoryToolMeta(ctx);
@@ -853,10 +549,10 @@ export function registerMemoryReadTools(server, ctx) {
   );
   server.registerTool(
     "read_channel_memory",
-    {
+    audience("everyone", {
       description: "Read one source returned by search_channel_memory. Accepts MEMORY.md or memory/<topic>.md; never use it to load every source preemptively.",
       inputSchema: { source: z.string() },
-    },
+    }),
     async ({ source }) => {
       if (!slug) return text("No channel context — can't read memory here.");
       const meta = await memoryToolMeta(ctx);
@@ -893,7 +589,7 @@ export function registerMemoryTool(server, ctx) {
   const { channelId, slug, createdBy, origin, text } = ctx;
   server.registerTool(
     "update_channel_memory",
-    {
+    audience("everyone", {
       description:
         "Save to THIS channel's PERSISTENT memory — durable facts future sessions must know. The " +
         "memory is stored as uncapped Markdown and is retrieved on demand; memory/<topic>.md files " +
@@ -924,7 +620,7 @@ export function registerMemoryTool(server, ctx) {
         content: z.string().optional(),
         operations: z.array(z.object(memoryOpShape)).optional(),
       },
-    },
+    }),
     async (args = {}) => {
       if (!slug) return text("No channel context — can't save memory here.");
       const ops = Array.isArray(args.operations) && args.operations.length

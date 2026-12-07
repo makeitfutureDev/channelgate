@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Dedicated coverage floors for the four security-sensitive areas. Each area runs independently,
+// Dedicated coverage floors for the security-sensitive areas. Each area runs independently,
 // so excellent coverage in ordinary UI code cannot hide a regression in an authorization boundary.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -12,7 +12,7 @@ const branchFlag = help.includes("--test-coverage-branches") ? "--test-coverage-
 const areas = [
   {
     name: "incoming-iphone-calls", floor: [90, 80, 70],
-    include: ["src/gateway/voice/apns.ts", "src/gateway/voice/incoming.ts", "src/mcp/tools/incoming-calls.ts"],
+    include: ["src/gateway/voice/apns.ts", "src/gateway/voice/incoming.ts", "src/gateway/voice/incoming-store.ts", "src/mcp/tools/incoming-calls.ts"],
     tests: ["test/incoming-calls.test.ts", "test/incoming-calls-routes.test.ts", "test/incoming-calls-tools.test.ts"],
   },
   {
@@ -26,7 +26,7 @@ const areas = [
     // Function coverage counts the abort/cleanup arrow callbacks that only fire on a live Slack
     // stream; lines and branches are the meaningful floors here.
     name: "agent-mail", floor: [95, 70, 55],
-    include: ["src/gateway/agent-mail.js", "src/mcp/tools/agent-mail.js", "src/config/api-principal.js"],
+    include: ["src/gateway/agent-mail.js", "src/gateway/agent-mail-store.ts", "src/mcp/tools/agent-mail.js", "src/config/api-principal.js"],
     tests: ["test/agent-mail.test.js", "test/agent-mail-tools.test.js", "test/googlechat-agent-mail.test.js"],
   },
   {
@@ -34,7 +34,18 @@ const areas = [
     include: ["src/gateway/plugin-runtime.js", "src/gateway/skills/plugin-package.js"],
     tests: ["test/plugin-runtime.test.js", "test/plugin-grant-integration.test.js", "test/skills-plugin-import.test.js"],
   },
-  { name: "authorization", floor: [95, 95, 95], include: ["src/gateway/modes.js"], tests: ["test/authorization.test.js", "test/modes.test.js", "test/channel-access-everyone.test.js"] },
+  { name: "authorization", floor: [95, 95, 95], include: ["src/gateway/modes.js"], tests: ["test/authorization.test.js", "test/modes.test.js", "test/one-kind-of-user.test.ts"] },
+  // Who becomes a ChannelGate user, and who is let into a restricted conversation: the two access
+  // cards (their request rules and their executors' authority re-checks), the one entry both
+  // intake paths call, and the one approval write the Users page shares with the card.
+  // Function coverage counts the `.catch(() => {})` guards on audit rows; lines and branches are
+  // the meaningful floors. Set just under measured reality when added (99/86/76 on 2026-12-05).
+  {
+    name: "access-requests", floor: [95, 82, 72],
+    include: ["src/gateway/user-approval-requests.ts", "src/gateway/access-requests.ts", "src/gateway/channel-access-approvals.js", "src/config/user-approval.ts", "src/config/named-members.ts"],
+    tests: ["test/one-kind-of-user.test.ts", "test/named-members-upkeep.test.ts", "test/access-card-top-level.test.ts", "test/conversation-presence.test.ts",
+      "test/retired-tool-cards-migration.test.ts"],
+  },
   {
     name: "access-grants",
     floor: [95, 75, 70],
@@ -48,6 +59,7 @@ const areas = [
       "test/access-grants.test.js",
       "test/mcp-capability.test.js",
       "test/run-engine-mcp.test.js",
+      "test/agy-approval-hook.test.ts",
       "test/run-grant-isolation.test.js",
       "test/plugin-grant-integration.test.js",
       "test/plugin-runtime.test.js",
@@ -73,6 +85,15 @@ const areas = [
   // instruction-update and host-folder-grant paths and brings the area back over its floor.
   //
   { name: "settings-generator", floor: [72, 57, 75], include: ["src/gateway/folders.js"], tests: ["test/folders-settings.test.js", "test/folders-generator-paths.test.js", "test/subagent-completion.test.js", "test/runtime-integration-folders.test.js"] },
+  // The Antigravity harness's two boundaries: the turn environment (which identity redirectors a
+  // channel or the daemon can never hand to `agy`, the license identity over the channel, the egress
+  // group last) and the stream reader (a sign-in prompt ends the turn, its link never kept; a soft
+  // deny is never an empty success). Set just under measured reality (99/73/97 on 2026-12-07).
+  {
+    name: "agy-runner", floor: [97, 70, 95],
+    include: ["src/engines/agy-env.ts", "src/engines/agy-stream.ts"],
+    tests: ["test/agy-env.test.ts", "test/agy-stream.test.ts", "test/agy-runner.test.ts"],
+  },
   // channel-env.js belongs here because its name rules
   // are what stop a "secret" from being LD_PRELOAD or ANTHROPIC_BASE_URL, so a bug in it is a
   // confinement bug. Floor set just under measured reality when it was added (2026-08-26).
@@ -109,6 +130,133 @@ const areas = [
   // re-based on measured reality for scripts/update-runner.mjs (58/74/57 on 2026-08-08); the
   // transactional heavy paths are live-update-exercised, not unit-covered. Raise as tests grow.
   { name: "updates", floor: [55, 70, 52], include: ["src/gateway/update-state.js", "scripts/update-runner.mjs"], tests: ["test/update-state.test.js", "test/update-runner.test.js", "test/update-smoke.test.js", "test/update-entrypoints.test.js", "test/update-marker.test.js", "test/update-script.test.js"] },
+  // ── Added 2026-12-05 ──────────────────────────────────────────────────────────────────────
+  // Nine areas whose modules decide authority and whose tests existed with no floor under them.
+  // Each floor is set just under what was measured that day (the three numbers in each comment
+  // are lines/branches/functions as this script runs the area). Read the three together, as the
+  // settings-generator note above explains: a branch % that falls while lines and functions
+  // climb is new code being reached. Raise a floor as tests appear; never lower one to pass.
+  // src/ee/ (the product license plane) has its own area below since the owner approved it
+  // (2026-12-05).
+  //
+  // The gate in front of every control-plane tool: who is offered a tool, who may call it, which
+  // calls wait for a card and for whom, and the one-time migration of cards saved under a retired
+  // tool name (it must never widen what a card asked for). Measured 98.4/86.1/96.3.
+  {
+    name: "control-plane", floor: [96, 83, 92],
+    include: ["src/mcp/gateway-server.js", "src/mcp/tool-audience.ts", "src/gateway/control-plane-approvals.js", "src/db/retired-tool-cards-migration.ts"],
+    tests: ["test/gateway-tool-audience.test.ts", "test/mcp-control-plane-approval.test.js", "test/control-plane-approvals.test.js", "test/gateway-mcp-authz.test.js", "test/unvouched-run-standing.test.ts",
+      "test/control-plane-cards-auto-mode.test.ts", "test/skill-source-tools-refusal.test.ts", "test/mcp-socket-tool-listing.test.ts",
+      "test/tool-actions.test.ts", "test/retired-tool-names.test.ts", "test/settings-tool.test.ts", "test/permission-prompt-masking.test.ts",
+      "test/credential-links-secrets.test.ts", "test/secrets-tool.test.js", "test/engine-native-file-read.test.ts", "test/channel-connections-tool.test.ts", "test/gateway-guide-tool.test.ts", "test/guide-override-staleness.test.ts",
+      "test/retired-tool-cards-migration.test.ts", "test/agy-approval-hook.test.ts", "test/automation-webhook-approval.test.ts",
+      "test/my-conversations-send-origin.test.ts"],
+  },
+  // The egress proxy's decisions: the destination policy, the placeholder swap rules and grants,
+  // liveness, the response scrubber, the gateway's own address, a secret's approved hosts.
+  // Measured 89.3/80.3/87.6; grants.js (74/66/57) and the branches of liveness.js and
+  // secret-host-approvals.js (61 and 62) are what hold the area down.
+  {
+    name: "egress", floor: [87, 77, 84],
+    include: ["src/gateway/egress/rules.js", "src/gateway/egress/policy.js", "src/gateway/egress/grants.js", "src/gateway/egress/scrub.js", "src/gateway/egress/liveness.js",
+      "src/gateway/egress/self-destination.ts", "src/gateway/egress/catalog-rules.js", "src/gateway/secret-host-approvals.js"],
+    tests: ["test/egress-ca.test.js", "test/egress-connect.test.js", "test/egress-decode.test.ts", "test/egress-forwarder.test.js", "test/egress-grants.test.js", "test/egress-hosts.test.js",
+      "test/egress-policy.test.js", "test/egress-private-hosts.test.js", "test/egress-proxy-hardening.test.js", "test/egress-proxy.test.js", "test/egress-rules.test.js", "test/egress-run.test.js",
+      "test/egress-scrub.test.js", "test/egress-secret-approval.test.js", "test/egress-self-destination.test.ts", "test/egress-service.test.js", "test/egress-supabase-shape.test.ts",
+      "test/capability-liveness.test.js", "test/turn-liveness-window.test.ts"],
+  },
+  // One decision path for every approval: tiers, scopes, replay, the click bound to its card,
+  // single-use browser links. Measured 89.4/63.4/74.0; direct-permission-requests.ts
+  // (72/38/25) is the least covered file of the nine areas.
+  {
+    name: "approvals", floor: [87, 60, 70],
+    include: ["src/gateway/approvals.ts", "src/gateway/approval-requests.js", "src/gateway/approval-link-tokens.js", "src/gateway/direct-permission-requests.ts", "src/web/approval-links.js"],
+    tests: ["test/approvals-layer.test.js", "test/approvals-api.test.js", "test/approval-links.test.js", "test/durable-approvals.test.js", "test/approval-click-mismatch.test.ts",
+      "test/card-link-rung.test.ts"],
+  },
+  // The HTTP run API and the key that is an admin credential. Measured 62.8/69.2/62.3:
+  // api-runs.js is 55/66/55, its run lifecycle is exercised by the live gates more than by units.
+  {
+    name: "run-api", floor: [60, 66, 59],
+    include: ["src/gateway/api-runs.js", "src/web/auth.js"],
+    tests: ["test/run-api.test.js", "test/api-tokens.test.js", "test/api-runs-admission.test.js", "test/admin-auth-http.test.js"],
+  },
+  // Authority nobody is watching: a stored author's standing at the moment an unattended turn
+  // starts, the credential tools, a person's own SSH access, a conversation's shared accounts.
+  // Measured 99.7/79.7/84.2.
+  {
+    name: "unattended-authority", floor: [97, 76, 80],
+    include: ["src/gateway/stored-author.ts", "src/gateway/credential-tools.ts", "src/gateway/ssh-self-grant.ts", "src/gateway/channel-connections.ts"],
+    tests: ["test/stored-author-automation.test.ts", "test/stored-author-edges.test.ts", "test/stored-author-automation-platforms.test.ts", "test/credential-tools.test.ts",
+      "test/ssh-self-grant.test.ts", "test/channel-connections.test.ts"],
+  },
+  // What a container can reach on the host: shared files, no-follow writes, the additional
+  // folders, the masks over the operator's home. Measured 82.4/82.9/88.6; safe-fs.js is
+  // 47/64/33 under these four tests (its other callers' tests are not in this list).
+  {
+    name: "host-boundary", floor: [80, 79, 85],
+    include: ["src/gateway/shared-files.ts", "src/gateway/safe-fs.js", "src/gateway/extra-folders.js", "src/runtimes/container/operator-home-masks.ts"],
+    tests: ["test/shared-files.test.ts", "test/extra-folders.test.js", "test/operator-home-credential-masks.test.js", "test/container-bind-boundary.test.js"],
+  },
+  // SSH into a channel container: key, user, channel, grant, then the session. Measured
+  // 94.2/79.3/83.0.
+  {
+    name: "ssh", floor: [92, 76, 80],
+    include: ["src/gateway/ssh-broker.js", "src/gateway/ssh-access.js"],
+    tests: ["test/ssh-broker.test.js", "test/ssh-access.test.js", "test/ssh-session.test.js"],
+  },
+  // Who may change which setting, through which door. Measured 99.1/90.4/98.0.
+  {
+    name: "settings-layer", floor: [97, 87, 95],
+    include: ["src/gateway/settings/authority.ts", "src/gateway/settings/service.ts", "src/gateway/settings/registry.ts"],
+    tests: ["test/settings-layer.test.ts", "test/settings-runtime.test.ts", "test/settings-api.test.ts", "test/settings-vpn.test.ts"],
+  },
+  // The two unauthenticated chat endpoints' proof of sender: the Teams token verification and
+  // the Google Chat sender pin. Measured 98.5/82.3/83.3.
+  {
+    name: "chat-endpoints", floor: [96, 79, 80],
+    include: ["src/platforms/msteams/verify.js", "src/platforms/googlechat/sender-pin.ts"],
+    tests: ["test/platform-teams.test.js", "test/googlechat-webhook.test.js"],
+  },
+  // Antigravity's private run HOME and the work-folder configuration check: the files that decide
+  // which MCP servers and hooks agy starts, the capability kept out of its config, links never
+  // followed, and configuration nobody approved refusing the turn. Measured 98.3/81.9/84.5 when added.
+  {
+    name: "agy-run-home", floor: [97, 80, 83],
+    include: ["src/gateway/agy-run-home.ts", "src/gateway/agy-workspace-guard.ts"],
+    tests: ["test/agy-run-home.test.ts", "test/agy-workspace-guard.test.ts", "test/agy-run-home-wiring.test.ts", "test/agy-approval-hook.test.ts"],
+  },
+  // Antigravity's approval hook: the one tool posture both harnesses read, the policy that answers
+  // every agy tool call (managed paths, the home guard, network, Lean, the remember guard fed by the
+  // engine stream), the one masker of an approval card's preview both harnesses use, and the hook
+  // process that forwards a call and denies on any failure. Measured
+  // 99.0/87.6/94.8 when added (the hook's main() runs in child processes, outside the count). The
+  // memory reviewer's row set (agyReviewerDecision) is proved by its own test.
+  {
+    name: "agy-approval-hook", floor: [97, 85, 92],
+    include: ["src/gateway/tool-posture.ts", "src/gateway/agy-tool-policy.ts", "src/gateway/hooks/agy-pretool.ts", "src/gateway/permission-input-mask.ts"],
+    tests: ["test/agy-tool-policy.test.ts", "test/tool-posture-parity.test.ts", "test/agy-approval-hook.test.ts", "test/permission-prompt-masking.test.ts", "test/memory-review-agy.test.ts"],
+  },
+  // Antigravity's personal Google sign-in (src/gateway/agy-login.ts, the one reader of the
+  // license's sign-in file): a link, an oversized or non-JSON file read as missing, the copy each
+  // attempt gets, the refreshed copy written back only by rename under the license's lock, only
+  // with a later expiry, never for another account or after a sign-out, the token values handed
+  // to the redactor, and the Google endpoints held open only while such an attempt is live.
+  // Measured 96.9/85.3/96.2 when added.
+  {
+    name: "agy-login", floor: [96, 84, 95],
+    include: ["src/gateway/agy-login.ts"],
+    tests: ["test/agy-login.test.ts", "test/agy-login-script.test.ts", "test/agy-container-credentials.test.ts"],
+  },
+  // The product license state (src/ee/, owner-approved 2026-12-05): the key's verification, the
+  // sticky invalid/revoked answer, the cached licence re-verified on read, the licence clock and
+  // the platform URL the key is sent to. Measured 99.2/93.9/95.6 when added.
+  {
+    name: "license-state", floor: [99, 93, 95],
+    include: ["src/ee/license.js", "src/ee/tiers.js", "src/ee/license-diagnostics.ts", "src/ee/license-public-key.js"],
+    tests: ["test/license-state-hardening.test.ts", "test/license-verify.test.js", "test/license-state.test.js", "test/license-rejection-reason.test.ts", "test/license-admin-api.test.js",
+      "test/license-public-key.test.js", "test/license-mcp-tools.test.js", "test/composio-entitlement.test.js", "test/update-entitlement.test.js"],
+  },
 ];
 
 // A floor over a file that no longer exists passes VACUOUSLY (empty report = 100%), so a rename

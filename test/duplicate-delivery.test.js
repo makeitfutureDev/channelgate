@@ -24,8 +24,9 @@ await useFakeRuntime();
 
 const { setUser } = await import("../src/config/store.js");
 const { processMessageEvent, runQueue } = await import("../src/slack/message-pipeline.js");
-const { BUSY_THREAD_STEER_ACTION, BUSY_THREAD_QUEUE_ACTION, BUSY_THREAD_CANCEL_ACTION, busyThreadChoices } = await import("../src/slack/busy-thread-choice.js");
-const { listActiveRuns, recoverRuns } = await import("../src/gateway/active-runs.js");
+const { busyThreadChoices } = await import("../src/slack/busy-thread-choice.js");
+const { listActiveRuns } = await import("../src/gateway/active-runs.js");
+const { recoverRuns } = await import("../src/slack/run-recovery.ts");
 
 const USER = "U_DUP_DELIVERY";
 const CHANNEL = "D_DUP_DELIVERY";
@@ -102,12 +103,12 @@ test("a different message in the same busy thread queues once with optional cont
   try {
     let card;
     for (let attempt = 0; attempt < 200 && !card; attempt++) {
-      card = client.posted.find((m) => m.blocks?.some((b) => b.elements?.some((el) => el.action_id === BUSY_THREAD_STEER_ACTION)));
+      card = client.posted.find((m) => m.blocks?.some((b) => b.elements?.some((el) => String(el.action_id).startsWith("cgui:queue.steer:"))));
       if (!card) await delay(10);
     }
     assert.ok(card, `a new message must get queued controls, got ${JSON.stringify(client.posted)}`);
-    assert.deepEqual(card.blocks.flatMap((b) => b.elements || []).map((b) => b.action_id),
-      [BUSY_THREAD_QUEUE_ACTION, BUSY_THREAD_STEER_ACTION, BUSY_THREAD_CANCEL_ACTION]);
+    assert.deepEqual(card.blocks.flatMap((b) => b.elements || []).map((b) => String(b.action_id).split(":")[1]),
+      ["queue.queue", "queue.steer", "queue.cancel"]);
     assert.equal(runQueue.isQueued(runKey, runId), true);
     assert.equal(listActiveRuns().filter((r) => r.id === runId).length, 1, "the successor is durable before any click");
     const postedBeforeRedelivery = client.posted.length;
@@ -192,7 +193,7 @@ test("a completed native Slack message survives a fresh receiver without blockin
 test("terminal receipts and recovery rows change atomically and stay bounded to the Slack namespace", async () => {
   const { getDb } = await import("../src/db/index.js");
   const { finishActiveRun, recordActiveRun } = await import("../src/gateway/active-runs.js");
-  const { hasCompletedSlackMessage } = await import("../src/slack/message-receipts.js");
+  const { hasCompletedMessage } = await import("../src/gateway/message-receipts.ts");
   const db = getDb();
   const ts = "4000.201";
   const id = "receipt-rollback";
@@ -201,7 +202,7 @@ test("terminal receipts and recovery rows change atomically and stay bounded to 
     WHEN NEW.namespace = 'slack-terminal-message' BEGIN SELECT RAISE(ABORT, 'fixture'); END`);
   try {
     assert.equal(finishActiveRun(id), false);
-    assert.equal(hasCompletedSlackMessage(CHANNEL, ts), false);
+    assert.equal(hasCompletedMessage(CHANNEL, ts), false);
     assert.ok(listActiveRuns().some((row) => row.id === id));
   } finally {
     db.exec("DROP TRIGGER reject_receipt");
@@ -214,14 +215,14 @@ test("terminal receipts and recovery rows change atomically and stay bounded to 
     INSERT INTO inbound_events(namespace, event_id, conversation_id, status, created_ms, data)
     SELECT 'slack-terminal-message', 'capacity-' || i, 'another', 'done', ?, '{}' FROM series`).run(now - 1000);
   assert.equal(finishActiveRun(id), true);
-  assert.equal(hasCompletedSlackMessage(CHANNEL, ts), true);
+  assert.equal(hasCompletedMessage(CHANNEL, ts), true);
   assert.equal(listActiveRuns().some((row) => row.id === id), false);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM inbound_events WHERE namespace = 'slack-terminal-message'").get().n, 10000);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM inbound_events WHERE event_id = 'expired'").get().n, 0);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM inbound_events WHERE namespace = 'other-fixture'").get().n, 1);
   db.prepare("UPDATE inbound_events SET created_ms = 1 WHERE namespace = 'slack-terminal-message' AND event_id = ?").run(CHANNEL + ":" + ts);
-  assert.equal(hasCompletedSlackMessage(CHANNEL, ts), false);
+  assert.equal(hasCompletedMessage(CHANNEL, ts), false);
   recordActiveRun(id, { channelId: CHANNEL, slackMessageTs: ts });
   finishActiveRun(id);
-  assert.equal(hasCompletedSlackMessage(CHANNEL, ts), true, "a new completion renews an expired receipt");
+  assert.equal(hasCompletedMessage(CHANNEL, ts), true, "a new completion renews an expired receipt");
 });

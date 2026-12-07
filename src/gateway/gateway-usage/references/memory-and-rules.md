@@ -23,7 +23,7 @@ schedule; do not generalize them into a shared skill or organization rule.
 
 1. Inspect the applicable skill, schedule, memory entry, or channel section; reuse it rather than
    creating a second copy. For schedules, list them, identify the intended task, then read its
-   full prompt with `list_schedules` and `id`. Do not infer its content from the title.
+   full prompt with `schedules` action `list` and `id`. Do not infer its content from the title.
 2. Patch the relevant content while preserving unrelated instructions, account, cadence, creator,
    and delivery. Read `references/skills.md` or `references/reminders.md` before the tool call.
 3. Verify the saved content or exact pending proposal, then tell the user where it went and why:

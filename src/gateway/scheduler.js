@@ -16,17 +16,18 @@ import { createScheduleRun, getScheduleRun, updateScheduleRun, appendScheduleRun
 import { recordTaskOutcome, recordRunEvent, alertFailureStreak } from "./automation-run-recorder.js";
 import { redactLogValue } from "../util/redact.js";
 import { normalizeUsage, createUsageBank } from "./usage.js";
-import { deliverResult, postNoticeWithAutomation, postNoticeWithMenu } from "../slack/deliver.js";
+import { deliverResult, postNoticeWithAutomation, postNoticeWithMenu } from "../platforms/deliver.ts";
 import { runQueue } from "./thread-turn-owner.ts";
 import { asConnector, postNotice, postDirectMessage, automationTarget } from "../platforms/notify.js";
 import { enterConversationLane } from "../platforms/session-controls.ts";
-import { platformSupports } from "../platforms/registry.js";
+import { platformOr } from "../platforms/registry.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { nameConversationMentions } from "../platforms/automation-mentions.ts";
-import { isSlackTs } from "../slack/thread-keys.js";
-import { ackByCheckmark, newAckId, reminderAckButtons, reminderAckCard, reminderAckChatCard } from "./reminder-acks.ts";
+import { ackByCheckmark, newAckId, reminderAckButtons, reminderAckHint, reminderAckUi } from "./reminder-acks.ts";
+import { uiCard, uiLinkButton } from "../platforms/ui-intent.ts";
 import { notifyMention, noticeWithMention, plainSlackControls, slackNotifyMarkup } from "../platforms/notify-mentions.ts";
 import { rememberOwnPost } from "../platforms/own-posts.ts";
+import { storedAuthorRefused } from "./stored-author.ts";
 import { deliverAutomationFailure, publicWebhookPoster, resultPing } from "./automation-notify.ts";
 
 const MAX_CONCURRENT_SCHED = 5; // most schedules allowed to run at once (runaway fan-out backstop)
@@ -71,6 +72,44 @@ async function pauseForArchivedChannel(sched) {
   await logEvent("schedule_paused", { id: sched.id, channel: sched.channelId, slug: sched.slug, reason: "channel_archived" });
 }
 
+// A schedule (a loop tick and a reminder included) fires as its creator. When that person may no
+// longer talk in the conversation (un-approved, taken off a restricted conversation's named
+// members, excluded: stored-author.ts asks the typed door's own rule), the fire does not start and
+// the row is PAUSED: disabled, so it does not come due again every minute, with a status an
+// operator can search for. Nothing resumes it on its own, not even re-approving the creator: a
+// current user re-creates it, or it is resumed by hand once its creator is allowed again.
+// A ONE-TIME schedule has no later fire to resume for: its only run was refused, so its row is
+// retired like any one-time row whose run is over (it would otherwise stay, disabled, for ever).
+// The run ledger and the audit row keep what happened.
+export const CREATOR_PAUSED_STATUS = "paused: its creator is no longer allowed to use the agent here";
+
+async function pauseForCreatorAccess(client, sched, run, threadTs) {
+  const title = (sched.description || sched.prompt || "scheduled task").trim().slice(0, 200);
+  const loop = isLoopRow(sched);
+  const once = isOneTime(sched);
+  sched.enabled = false;
+  updateSchedule(sched.id, { enabled: false, lastStatus: CREATOR_PAUSED_STATUS, executionState: "paused", executionThread: null, activeRunId: null });
+  updateScheduleRun(run.id, { status: "skipped", outcomeSource: "gateway", errorKind: "creator_access", deliveryStatus: "suppressed", completedAt: new Date().toISOString(),
+    summary: `${once ? "Cancelled" : "Paused"}: its creator is no longer allowed to use the agent in this conversation.` });
+  appendScheduleRunEvent(run.id, { kind: "creator_not_allowed" });
+  await logEvent("schedule_paused", { id: sched.id, channel: sched.channelId, slug: sched.slug, author: sched.createdBy, reason: "creator_not_allowed", ...(once ? { retired: true } : {}) });
+  retireOneTime(sched);
+  // A schedule whose failures are silenced (`failureNotify: false`) or that only ever speaks in a
+  // direct message on a match is not announced in the conversation, as for every other failure of
+  // such a schedule; the pause, the ledger and the audit row stand either way.
+  if (sched.failureNotify === false || sched.delivery === "dm-on-match") return;
+  // One plain notice where the schedule delivers: its own thread when it has one, else the conversation.
+  const what = loop ? "This loop" : sched.kind === "reminder" ? `The reminder *${title}*` : `The scheduled task *${title}*`;
+  const then = once ? "was cancelled and did not run" : "was paused and did not run";
+  const remedy = once ? "A current user can create it again." : "A current user can create it again, or an admin can approve its creator again and resume it.";
+  try {
+    await postNotice(client, { conversationId: sched.channelId, threadKey: threadTs || "",
+      text: `⏸️ ${what} ${then}: the person who created it is no longer allowed to use the agent in this conversation. ${remedy}` });
+  } catch {
+    /* the pause and its audit rows stand; the notice is best-effort */
+  }
+}
+
 // One-time ("run at") schedules delete themselves once they've run; recurring ones never do.
 function isOneTime(sched) {
   return Boolean(sched.once || (sched.runAt && !sched.intervalDays));
@@ -94,6 +133,7 @@ function loopWasRemoved(sched) {
 
 // `ownPost` marks the posted result (and its thread) as the bot's own unattended report, carrying
 // the fire's session binding on surfaces that declare `ownPostReplies` (platforms/own-posts.ts).
+// Its reply menu leads with ⏰ Automation (`automationId`), which opens this automation's settings.
 async function deliverScheduledResult(client, sched, result, threadTs, deliver, ownPost = { kind: "schedule" }) {
   if (loopWasRemoved(sched)) {
     updateScheduleRun(sched.activeRunId, { deliveryStatus: "suppressed" });
@@ -175,6 +215,12 @@ function notifyPrefix(setting) {
   return "";
 }
 
+// The person a Slack reminder card mentions (its renderer writes Slack's own mention): the notify
+// user, whose ping the message text also carries.
+const notifyPerson = (setting) => (setting.notify === "user" && setting.notifyUserId ? String(setting.notifyUserId) : "");
+// The reaction a Slack reminder card offers beside its button: Slack takes the reminder's own emoji.
+const slackAckReaction = (emoji) => `:${emoji || "white_check_mark"}:`;
+
 // The same ping on a non-Slack surface (platforms/notify-mentions.ts): a Google Chat inline mention
 // (`users/all` for the space), a Teams mention entity, or null — Teams bots cannot mention a whole
 // channel, so a channel-wide notify posts there without a ping rather than with fake markup.
@@ -184,17 +230,17 @@ async function surfaceMention(client, conversationId, setting) {
 
 // Where a failure notice goes and whom it pings: the automation's failure settings
 // (automation-notify.ts). A webhook or DM that cannot be reached falls back to the conversation.
+// In the run's thread the notice carries the reply menu led by ⏰ Automation; posted anywhere else
+// in the conversation it carries ⏰ Automation alone.
 let webhookPoster = null;
 async function postAutomationFailure(client, sched, notice) {
   try {
     return await deliverAutomationFailure(sched, notice, {
       post: async ({ threadKey, slack, markdown, ping, runThread }) => {
-        if (slackNotifyMarkup(sched.channelId)) {
-          const text = `${notifyPrefix(ping)}${slack}`;
-          return runThread ? postNoticeWithMenu(client, { channel: sched.channelId, threadKey, text, automationId: sched.id })
-            : postNoticeWithAutomation(client, { channel: sched.channelId, threadKey, text, automationId: sched.id });
-        }
-        return postNotice(client, { conversationId: sched.channelId, threadKey, ...noticeWithMention(sched.channelId, markdown, await surfaceMention(client, sched.channelId, ping)) });
+        const notice = slackNotifyMarkup(sched.channelId) ? { text: `${notifyPrefix(ping)}${slack}` }
+          : noticeWithMention(sched.channelId, markdown, await surfaceMention(client, sched.channelId, ping));
+        const post = runThread ? postNoticeWithMenu : postNoticeWithAutomation;
+        return post(client, { channel: sched.channelId, threadKey, ...notice, automationId: sched.id });
       },
       dm: (userId, text) => postDirectMessage(client, { userId, text }),
       webhook: async (url, payload, key) => {
@@ -221,7 +267,7 @@ async function notifyNotice(client, setting, conversationId, { slack, markdown }
 const plainAckHint = (emoji) => (ackByCheckmark({ ackEmoji: emoji }) ? "✅" : `:${emoji}:`);
 
 // The text of a reminder post, without the label the renderer is about to add. People (and agents
-// writing a `create_schedule` prompt) naturally phrase a reminder as "Reminder: review the QA
+// writing a `schedules` `create` prompt) naturally phrase a reminder as "Reminder: review the QA
 // results", and the "⏰ *Reminder:*" prefix then stuttered — "⏰ *Reminder:* Reminder: review the
 // QA results" (QA ART-001). Exactly ONE leading label is removed, so a deliberate
 // "Reminder: Reminder: …" still shows one and text that merely mentions the word keeps it.
@@ -275,9 +321,9 @@ export async function taskDeliveryThread(client, sched, title, now = new Date(),
 // The session key for ONE fire of a schedule. Two properties, both deliberate:
 //
 //  1. It is SYNTHETIC — never a Slack thread_ts, so it can never collide with a human thread's
-//     session (slack/thread-keys.js resolves it to "there is no thread; post top-level").
+//     session (platforms/thread-keys.ts resolves it to "there is no thread; post top-level").
 //  2. It is unique per FIRE, because a scheduled run is contractually a fresh, context-less
-//     session every time (gateway-usage/references/reminders.md, and the `create_schedule` tool
+//     session every time (gateway-usage/references/reminders.md, and the `schedules` tool's `create`
 //     description say so in as many words).
 //
 // It used to be built from the run's delivery thread, which only LOOKED per-fire: `standard`
@@ -346,6 +392,13 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
         slack: "⏰ A scheduled task was interrupted before its result was saved. It was paused without running again because external actions may already have happened. Inspect the task before explicitly retrying." });
       return;
     }
+    // A NEW execution is about to start as the schedule's creator (a saved result above was
+    // produced while they were still allowed, so it is delivered). Ask again whether that person
+    // may talk here before anything is counted, announced, posted or run.
+    if (await storedAuthorRefused({ channelId: sched.channelId, authorId: sched.createdBy, origin: "schedule", id: sched.id })) {
+      await pauseForCreatorAccess(client, sched, run, isLoopRow(sched) && sched.resumeThread ? sched.threadTs : sched.delivery === "thread" ? sched.deliveryThread : "");
+      return;
+    }
     // Only now, with a client in hand, does this count as an execution of a one-time schedule.
     // Persisting the bumped counter first is the durable claim that keeps a schedule which crashes
     // (or fails) mid-run from re-firing every minute forever.
@@ -382,30 +435,35 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
       const body = reminderBody(raw) || raw;
       const ackTitle = reminderBody(title) || title;
       const ackHint = sched.ack ? `\n\n_React :${sched.ackEmoji || "white_check_mark"}: to acknowledge._` : "";
-      // Teams and Google Chat acknowledge with a native Acknowledge button (and ✅ where the
-      // reaction reaches the gateway); the card names the ack row, so its id is minted first.
+      // Every chat system whose cards carry buttons acknowledges with the Acknowledge button (and
+      // ✅ where the reaction reaches the gateway); the card names the ack row, so its id is minted first.
       const ackId = sched.ack && reminderAckButtons(sched.channelId) ? newAckId() : "";
+      const shown = plainSlackControls(body); // card text is not run through the formatter
       let notice;
       if (slackNotifyMarkup(sched.channelId)) {
-        notice = { text: `${notifyPrefix(sched)}⏰ *Reminder:* ${body}${ackHint}` };
+        // Slack: the message's own line, its ping and the author's live mentions, is what the card
+        // shows (keepText: Slack would hide the text behind the blocks); the card adds its button.
+        const reaction = slackAckReaction(sched.ackEmoji);
+        notice = { text: `${notifyPrefix(sched)}⏰ *Reminder:* ${body}${ackId ? `\n\n_${reminderAckHint(sched.ackEmoji, reaction)}_` : ackHint}`,
+          ...(ackId ? { keepText: true, ui: reminderAckUi({ ackId, heading: "⏰ Reminder", body: shown, ackEmoji: sched.ackEmoji,
+            reaction, person: notifyPerson(sched) }) } : {}) };
       } else {
         // Teams/Google Chat: the notify ping in the surface's own mention form. A Teams mention
-        // entity rides the Acknowledge card (msteams.entities); an inline Chat mention the text.
+        // entity rides the Acknowledge card (the card's person); an inline Chat mention the text.
         const mention = await surfaceMention(client, sched.channelId, sched);
         const cardMention = ackId && mention?.mentions.length ? mention : null;
         const plainHint = sched.ack ? `\n\n_React ${plainAckHint(sched.ackEmoji || "white_check_mark")} to acknowledge._` : "";
-        const shown = plainSlackControls(body); // card text is not run through the formatter
         notice = {
           ...noticeWithMention(sched.channelId, ackId ? `⏰ Reminder: ${body}` : `⏰ **Reminder:** ${body}${plainHint}`, cardMention ? null : mention),
           ...(ackId ? {
-            card: reminderAckCard({ ackId, heading: "⏰ Reminder", body: shown, ackEmoji: sched.ackEmoji, mention: cardMention }),
-            chatCard: reminderAckChatCard({ ackId, heading: "⏰ Reminder", body: shown, ackEmoji: sched.ackEmoji }),
+            ui: reminderAckUi({ ackId, heading: "⏰ Reminder", body: shown, ackEmoji: sched.ackEmoji, person: cardMention?.mentions[0]?.mentioned?.id || "" }),
+            ...(cardMention ? { mentions: cardMention.mentions } : {}),
           } : {}),
         };
       }
-      const posted = slackNotifyMarkup(sched.channelId)
-        ? await postNoticeWithAutomation(client, { channel: sched.channelId, text: notice.text, automationId: sched.id, ownPost: { kind: "reminder" } })
-        : await postNotice(client, { conversationId: sched.channelId, ...notice, ownPost: { kind: "reminder" } });
+      // ⏰ Automation leads the reminder's controls (alone, or first in its Acknowledge card where
+      // the chat system can put it there: deliver.ts postNoticeWithAutomation).
+      const posted = await postNoticeWithAutomation(client, { channel: sched.channelId, ...notice, automationId: sched.id, ownPost: { kind: "reminder" } });
       if (sched.ack && posted?.messageId) {
         const escalateAfterMin = sched.escalateAfterMin ?? 120;
         const ack = addAck({
@@ -461,7 +519,7 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
     // The session key is deliberately synthetic and per-FIRE (scheduleSessionKey) — it is NOT a
     // Slack thread_ts, and it is NOT derived from the delivery thread. Anything that needs to POST
     // into the run's thread (approval cards) takes the announcement's real ts from
-    // slack/approvals.js instead.
+    // gateway/approvals.ts instead.
     // The ONE exception is a loop tick, which is defined by continuing a human thread: it uses that
     // thread's real key on purpose, and therefore has to take the per-thread queue below.
     const bankUsage = createUsageBank();
@@ -510,9 +568,12 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
         admissionThreadKey: threadTs || `schedule-fire-${run.id}`,
         signal: loopHandle?.controller.signal ?? null,
         origin: "schedule",
-        ...(platformSupports(platformOfConversation(sched.channelId), "richCards") === "block-kit" &&
-          platformSupports(platformOfConversation(sched.channelId), "modals")
-          ? { questionThreadKey: isSlackTs(threadTs) ? threadTs : "" } : {}),
+        // The run's own thread in its conversation, signed into its capability on every chat
+        // system: the delivery thread when it is a real thread of the chat system (its adapter
+        // says so), otherwise "" — the conversation itself. A question form is shown there (where
+        // the chat system has scheduled forms), and the run's tables, charts, snippets and shared
+        // files are posted there (src/mcp/tools/chat-replies.ts postThreadKey).
+        questionThreadKey: threadTs && platformOr(platformOfConversation(sched.channelId)).questionFormThread?.(String(threadTs), sched.channelId) === true ? String(threadTs) : "",
         sudoScheduleId: sched.sudo === true ? sched.id : "",
       });
     } catch (err) {
@@ -645,7 +706,7 @@ async function finishScheduleDelivery(client, sched, result, threadTs) {
 
 // Escalation pass for reminder acknowledgments. An unacknowledged reminder steps stage1 → (2nd
 // notice in the channel/thread) → stage2 → (DM the creator) → close. Each step reschedules the
-// next via `nextAt`; a ✅ (handled in slack/app.js) deletes the entry, ending the chain.
+// next via `nextAt`; a ✅ (handled in slack/handlers/reactions.ts) deletes the entry, ending the chain.
 // The minute scan recovers persisted deadlines. Between scans only the nearest deadline
 // needs a timer. Its callback rereads the store so a reaction can still cancel the notice.
 let ackTimer;
@@ -691,18 +752,23 @@ async function processAcks(now) {
         if (ack.stage === "sent1") {
           const what = ack.title || ack.text;
           let notice;
+          const buttons = reminderAckButtons(ack.channelId);
+          const second = { ackId: ack.id, heading: "🔔 Reminder — 2nd notice", body: `${plainSlackControls(what)} — still not acknowledged.`, ackEmoji: ack.ackEmoji };
           if (slackNotifyMarkup(ack.channelId)) {
             const prefix = ack.notify === "channel" ? "<!channel> " : ack.notify === "user" && ack.notifyUserId ? `<@${ack.notifyUserId}> ` : "";
-            notice = { text: `${prefix}🔔 *Reminder — 2nd notice:* ${what} — still not acknowledged. React :${ack.ackEmoji}: when done.` };
+            const reaction = slackAckReaction(ack.ackEmoji);
+            notice = { text: `${prefix}🔔 *Reminder — 2nd notice:* ${what} — still not acknowledged. ${buttons ? reminderAckHint(ack.ackEmoji, reaction) : `React :${ack.ackEmoji}: when done.`}`,
+              ...(buttons ? { keepText: true, ui: reminderAckUi({ ...second, reaction, person: notifyPerson(ack) }) } : {}) };
           } else {
-            const buttons = reminderAckButtons(ack.channelId);
             const mention = await surfaceMention(client, ack.channelId, ack);
             const cardMention = buttons && mention?.mentions.length ? mention : null;
-            const second = { ackId: ack.id, heading: "🔔 Reminder — 2nd notice", body: `${plainSlackControls(what)} — still not acknowledged.`, ackEmoji: ack.ackEmoji };
             notice = {
               ...noticeWithMention(ack.channelId, buttons ? `🔔 Reminder — 2nd notice: ${what}`
                 : `🔔 **Reminder — 2nd notice:** ${what} — still not acknowledged. React ${plainAckHint(ack.ackEmoji || "white_check_mark")} when done.`, cardMention ? null : mention),
-              ...(buttons ? { card: reminderAckCard({ ...second, mention: cardMention }), chatCard: reminderAckChatCard(second) } : {}),
+              ...(buttons ? {
+                ui: reminderAckUi({ ...second, person: cardMention?.mentions[0]?.mentioned?.id || "" }),
+                ...(cardMention ? { mentions: cardMention.mentions } : {}),
+              } : {}),
             };
           }
           const repost = await postNotice(client, {
@@ -724,11 +790,13 @@ async function processAcks(now) {
             let permalink = "";
             try { const p = await client.chat.getPermalink({ channel: ack.channelId, message_ts: ack.messageTs }); permalink = p?.permalink || ""; } catch { /* optional */ }
             const body = `👋 Your reminder — *${ack.title || ack.text}* — still hasn't been acknowledged after two notices.`;
+            // With a link to the conversation the DM is a card with a button; without one, its line.
+            let link = null;
+            try { link = permalink ? uiLinkButton({ label: "View conversation", url: permalink }) : null; } catch { /* not a web address */ }
             const receipt = await postDirectMessage(client, { userId: ack.createdBy, text: body, clientMessageId,
-              blocks: [
-                { type: "section", text: { type: "mrkdwn", text: body } },
-                ...(permalink ? [{ type: "actions", elements: [{ type: "button", text: { type: "plain_text", text: "View conversation" }, url: permalink }] }] : []),
-              ],
+              ...(link ? { ui: uiCard({ title: "⏰ Reminder not acknowledged", text: body,
+                body: [{ kind: "text", md: `👋 Your reminder — **${plainSlackControls(ack.title || ack.text || "Reminder")}** — still hasn't been acknowledged after two notices.` }],
+                actions: [link] }) } : {}),
             });
             if (!receipt?.messageId) throw new Error("Reminder DM returned no message ID");
           }

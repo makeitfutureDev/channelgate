@@ -2,7 +2,7 @@
 // the primary allowlisted root that an admin may point a working folder or an additional folder
 // at — a mounted file server under /mnt, say. Validated on save, realpath'd at read time, offered
 // by the folder picker at the primary root, and honoured by every door that resolves a channel
-// path (working folder PUT, additional folders, set_channel_workdir, list_folders).
+// path (working folder PUT, additional folders, the work folder setting, list_folders).
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
@@ -24,6 +24,7 @@ const { validateExtraFolder } = await import("../src/gateway/extra-folders.js");
 const { createAdminRouter } = await import("../src/web/routes/admin.js");
 const { defaultChannelMeta, getChannelMeta, saveChannelMeta, upsertChannelEntry, setUser } = await import("../src/config/store.js");
 const { register: registerChannelAdmin } = await import("../src/mcp/tools/channel-admin.js");
+const { register: registerSettings } = await import("../src/mcp/tools/settings.ts");
 const { ctxFromClaims } = await import("../src/mcp/gateway-server.js");
 
 const ensure = (p) => { mkdirSync(p, { recursive: true }); return realpathSync(p); };
@@ -53,7 +54,7 @@ test("without extra roots, a folder outside the primary root is refused everywhe
   assert.match(validateExtraFolder(COMERCIAL, { slug: chan.slug, workDir: PROJECT }).error, /Additional allowed roots/);
   const put = await request("/channels/C_FSROOTS/meta", { method: "PUT", body: { extraFolders: [{ path: COMERCIAL }] } });
   assert.equal(put.status, 400);
-  assert.match(put.json.error, /^extraFolders refused: .*outside the allowed root/);
+  assert.match(put.json.error, /does not exist or is outside the allowed root/);
   assert.equal((await request(`/fs/list?path=${encodeURIComponent(COMERCIAL)}`)).status, 400);
   const primary = await request("/fs/list");
   assert.equal(primary.status, 200);
@@ -102,8 +103,12 @@ test("with the share as an allowed root, it can be an additional folder or a wor
   const listed = (await tools.get("list_folders")({})).content[0].text;
   assert.ok(listed.includes("Other allowed roots") && listed.includes(SHARE));
   assert.match((await tools.get("list_folders")({ path: COMERCIAL })).content[0].text, new RegExp(`📂 ${COMERCIAL.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}`));
-  assert.match((await tools.get("add_channel_folder")({ path: COMERCIAL, mode: "ro" })).content[0].text, /✅ .*read-only/);
-  await tools.get("remove_channel_folder")({ path: COMERCIAL });
+  // The additional folders are a setting since 0.7.3: the admin's click on the card applies it.
+  const settingTools = new Map();
+  registerSettings({ registerTool: (name, _def, handler) => settingTools.set(name, handler) }, ctxFromClaims({ channelId: "C_FSROOTS", slug: chan.slug, authorId: ADMIN, threadKey: "1700000000.000300", principalTrusted: true, engine: "claude", origin: "approval" }));
+  const folders = async (value) => (await settingTools.get("change_setting")({ key: "workspace.extraFolders", value })).content[0].text;
+  assert.match(await folders(`add ${COMERCIAL} ro`), /✅ .*read-only/);
+  await folders(`remove ${COMERCIAL}`);
   // Removing the root makes an already-stored entry fail closed at spawn, like any other refusal.
   await saveSettings({ fsRoots: [] });
   assert.deepEqual(allowedFsRoots(), [PRIMARY]);

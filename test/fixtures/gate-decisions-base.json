@@ -1,0 +1,7819 @@
+[
+ {
+  "tool": "add_channel_folder",
+  "context": "member in a channel",
+  "args": {
+   "path": "/srv/shared",
+   "mode": "ro"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_folder",
+  "context": "member in a channel",
+  "args": {
+   "path": "/srv/shared",
+   "mode": "rw"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_folder",
+  "context": "member in a channel",
+  "args": {
+   "path": "/srv/shared"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_mcps",
+  "context": "member in a channel",
+  "args": {
+   "names": [
+    "github"
+   ]
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "add_org_skills",
+  "context": "member in a channel",
+  "args": {
+   "slugs": [
+    "pdf",
+    "csv"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_skill_source",
+  "context": "member in a channel",
+  "args": {
+   "kind": "git",
+   "url": "https://example.com/skills.git",
+   "token": "example-token"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_skill_source",
+  "context": "member in a channel",
+  "args": {
+   "kind": "git",
+   "url": "https://example.com/skills.git"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "allow_channel_private_host",
+  "context": "member in a channel",
+  "args": {
+   "host": "db.internal",
+   "port": 5432,
+   "address": "10.0.0.5"
+  },
+  "authz": "worker",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "prepare": true,
+  "save": "saved",
+  "requesterTier": "worker"
+ },
+ {
+  "tool": "allow_channel_ssh_host",
+  "context": "member in a channel",
+  "args": {
+   "host": "git.example.com"
+  },
+  "authz": "worker",
+  "tier": "worker",
+  "card": true,
+  "precheck": "",
+  "prepare": true,
+  "save": "saved"
+ },
+ {
+  "tool": "allow_channel_ssh_host",
+  "context": "member in a channel",
+  "args": {
+   "host": "git.example.com",
+   "port": 2222
+  },
+  "authz": "worker",
+  "tier": "worker",
+  "card": true,
+  "precheck": "",
+  "prepare": true,
+  "save": "saved"
+ },
+ {
+  "tool": "allow_secret_host",
+  "context": "member in a channel",
+  "args": {
+   "scope": "personal",
+   "name": "STRIPE_KEY",
+   "host": "api.stripe.com"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "allow_secret_host",
+  "context": "member in a channel",
+  "args": {
+   "scope": "conversation",
+   "name": "STRIPE_KEY",
+   "host": "api.stripe.com"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "allow_secret_host",
+  "context": "member in a channel",
+  "args": {
+   "scope": "organization",
+   "name": "STRIPE_KEY",
+   "host": "api.stripe.com"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "archive_code_channel",
+  "context": "member in a channel",
+  "args": {
+   "summary": "Done."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "archive_code_channel",
+  "context": "member in a channel",
+  "args": {},
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "call_user",
+  "context": "member in a channel",
+  "args": {
+   "reason": "The deploy finished."
+  },
+  "authz": "worker",
+  "tier": "owner",
+  "card": true,
+  "precheck": "Incoming calls are not configured. Ask an administrator to configure iPhone calls.",
+  "save": "saved",
+  "requesterTier": "worker"
+ },
+ {
+  "tool": "call_user",
+  "context": "member in a channel",
+  "args": {
+   "reason": "The deploy finished.",
+   "in_minutes": 5
+  },
+  "authz": "worker",
+  "tier": "owner",
+  "card": true,
+  "precheck": "Incoming calls are not configured. Ask an administrator to configure iPhone calls.",
+  "save": "saved",
+  "requesterTier": "worker"
+ },
+ {
+  "tool": "change_setting",
+  "context": "member in a channel",
+  "args": {
+   "key": "runtime.model",
+   "value": "opus"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_channel_drive_folder",
+  "context": "member in a channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_channel_workdir",
+  "context": "member in a channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_license_key",
+  "context": "member in a channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_my_composio_token",
+  "context": "member in a channel",
+  "args": {},
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "member in a channel",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "share"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "inline"
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "member in a channel",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "share",
+   "minutes": 120
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "inline"
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "member in a channel",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "share",
+   "minutes": -1
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "inline"
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "member in a channel",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "upload"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "create_schedule",
+  "context": "member in a channel",
+  "args": {
+   "sudo": true,
+   "description": "Nightly",
+   "prompt": "Clean the build cache."
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "create_schedule",
+  "context": "member in a channel",
+  "args": {
+   "sudo": false,
+   "prompt": "Remind me."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "create_schedule",
+  "context": "member in a channel",
+  "args": {
+   "prompt": "Remind me."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "decide_skill_proposal",
+  "context": "member in a channel",
+  "args": {
+   "id": 999999,
+   "decision": "approve"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "decide_skill_proposal",
+  "context": "member in a channel",
+  "args": {
+   "id": 999999,
+   "decision": "reject"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "grant_channel_ssh",
+  "context": "member in a channel",
+  "args": {},
+  "authz": "any",
+  "tier": "manage",
+  "card": true,
+  "precheck": "",
+  "save": "saved",
+  "requesterTier": ""
+ },
+ {
+  "tool": "grant_channel_ssh",
+  "context": "member in a channel",
+  "args": {
+   "user": "U_GATE_OTHER"
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "open_code_channel",
+  "context": "member in a channel",
+  "args": {
+   "task": "Fix the login bug",
+   "mode": "in_place"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "open_code_channel",
+  "context": "member in a channel",
+  "args": {
+   "task": "Fix the login bug",
+   "mode": "worktree",
+   "name": "login"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "open_code_channel",
+  "context": "member in a channel",
+  "args": {
+   "task": "Fix the login bug"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "propose_thread_forks",
+  "context": "member in a channel",
+  "args": {
+   "forks": [
+    {
+     "title": "A",
+     "prompt": "Try A."
+    }
+   ]
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "prepared"
+ },
+ {
+  "tool": "publish_skill",
+  "context": "member in a channel",
+  "args": {
+   "slug": "onboarding"
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_channel_folder",
+  "context": "member in a channel",
+  "args": {
+   "path": "/srv/shared"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_channel_mcps",
+  "context": "member in a channel",
+  "args": {
+   "names": [
+    "github"
+   ]
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_org_skills",
+  "context": "member in a channel",
+  "args": {
+   "slugs": [
+    "pdf"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_secret",
+  "context": "member in a channel",
+  "args": {
+   "scope": "personal",
+   "name": "STRIPE_KEY"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_secret",
+  "context": "member in a channel",
+  "args": {
+   "scope": "conversation",
+   "name": "STRIPE_KEY"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_secret",
+  "context": "member in a channel",
+  "args": {
+   "scope": "organization",
+   "name": "STRIPE_KEY"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_skill_source",
+  "context": "member in a channel",
+  "args": {
+   "id": 1
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "reset_gateway_guide",
+  "context": "member in a channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "restart_gateway",
+  "context": "member in a channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "revoke_channel_private_host",
+  "context": "member in a channel",
+  "args": {
+   "host": "db.internal",
+   "port": 5432
+  },
+  "authz": "worker",
+  "tier": "worker",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "revoke_channel_ssh",
+  "context": "member in a channel",
+  "args": {},
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "revoke_channel_ssh",
+  "context": "member in a channel",
+  "args": {
+   "user": "U_GATE_OTHER"
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "send_agent_message",
+  "context": "member in a channel",
+  "args": {
+   "to": "#sales",
+   "message": "Did the invoice go out?"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_admin_mode",
+  "context": "member in a channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_admin_mode",
+  "context": "member in a channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_agent_profile",
+  "context": "member in a channel",
+  "args": {
+   "description": "Answers billing questions."
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_approved_harnesses",
+  "context": "member in a channel",
+  "args": {
+   "approved": [
+    "claude"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_approved_harnesses",
+  "context": "member in a channel",
+  "args": {
+   "approved": []
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_auto_mode",
+  "context": "member in a channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_auto_mode",
+  "context": "member in a channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_bash",
+  "context": "member in a channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_bash",
+  "context": "member in a channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_drive_folder",
+  "context": "member in a channel",
+  "args": {
+   "folder": "https://drive.google.com/drive/folders/abc"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_network",
+  "context": "member in a channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_network",
+  "context": "member in a channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_skill_swap",
+  "context": "member in a channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_skill_swap",
+  "context": "member in a channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_vpn",
+  "context": "member in a channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_vpn",
+  "context": "member in a channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_workdir",
+  "context": "member in a channel",
+  "args": {
+   "path": "/srv/project"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_license_key",
+  "context": "member in a channel",
+  "args": {
+   "key": "example-key"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_composio_token",
+  "context": "member in a channel",
+  "args": {
+   "token": "example-token"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_reply_mentions",
+  "context": "member in a channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_reply_mentions",
+  "context": "member in a channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_voice_auto_start",
+  "context": "member in a channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_voice_auto_start",
+  "context": "member in a channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret",
+  "context": "member in a channel",
+  "args": {
+   "scope": "personal",
+   "name": "STRIPE_KEY",
+   "value": "example-value"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret",
+  "context": "member in a channel",
+  "args": {
+   "scope": "conversation",
+   "name": "STRIPE_KEY",
+   "value": "example-value"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret",
+  "context": "member in a channel",
+  "args": {
+   "scope": "organization",
+   "name": "STRIPE_KEY",
+   "value": "example-value"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member in a channel",
+  "args": {
+   "scope": "personal",
+   "name": "DB_URL",
+   "mode": "readable"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member in a channel",
+  "args": {
+   "scope": "personal",
+   "name": "DB_URL",
+   "mode": "hidden"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member in a channel",
+  "args": {
+   "scope": "personal",
+   "name": "DB_URL",
+   "mode": "auto"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member in a channel",
+  "args": {
+   "scope": "conversation",
+   "name": "DB_URL",
+   "mode": "readable"
+  },
+  "authz": "manage",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved",
+  "requesterTier": "manage"
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member in a channel",
+  "args": {
+   "scope": "conversation",
+   "name": "DB_URL",
+   "mode": "hidden"
+  },
+  "authz": "manage",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member in a channel",
+  "args": {
+   "scope": "conversation",
+   "name": "DB_URL",
+   "mode": "auto"
+  },
+  "authz": "manage",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member in a channel",
+  "args": {
+   "scope": "organization",
+   "name": "DB_URL",
+   "mode": "readable"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member in a channel",
+  "args": {
+   "scope": "organization",
+   "name": "DB_URL",
+   "mode": "hidden"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member in a channel",
+  "args": {
+   "scope": "organization",
+   "name": "DB_URL",
+   "mode": "auto"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_excluded",
+  "context": "member in a channel",
+  "args": {
+   "slug": "pdf",
+   "excluded": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_governance",
+  "context": "member in a channel",
+  "args": {
+   "slug": "pdf",
+   "mandatory": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_scope",
+  "context": "member in a channel",
+  "args": {
+   "slug": "onboarding",
+   "scope": "organization"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_source",
+  "context": "member in a channel",
+  "args": {
+   "id": 1,
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "sync_skill_sources",
+  "context": "member in a channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_channel_instructions",
+  "context": "member in a channel",
+  "args": {
+   "mode": "append",
+   "text": "Answer in French."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "prepared"
+ },
+ {
+  "tool": "update_channel_instructions",
+  "context": "member in a channel",
+  "args": {
+   "mode": "replace",
+   "text": "Answer in French."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_gateway",
+  "context": "member in a channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_gateway_guide",
+  "context": "member in a channel",
+  "args": {
+   "file": "references/tables.md",
+   "content": "x"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_gateway_guide",
+  "context": "member in a channel",
+  "args": {
+   "content": "x"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_schedule",
+  "context": "member in a channel",
+  "args": {
+   "id": "no-such-schedule"
+  },
+  "authz": "any",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_schedule",
+  "context": "member in a channel",
+  "args": {
+   "id": "no-such-schedule",
+   "sudo": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_schedule",
+  "context": "member in a channel",
+  "args": {
+   "id": "no-such-schedule",
+   "sudo": true,
+   "prompt": "Run it as root."
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_schedule",
+  "context": "member in a channel",
+  "args": {
+   "id": "<the seeded sudo schedule>"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_schedule",
+  "context": "member in a channel",
+  "args": {
+   "id": "<the seeded sudo schedule>",
+   "sudo": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_schedule",
+  "context": "member in a channel",
+  "args": {
+   "id": "<the seeded sudo schedule>",
+   "prompt": "Changed task."
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_skill_template",
+  "context": "member in a channel",
+  "args": {
+   "template": "sales",
+   "add": [
+    "pdf"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_skill_template",
+  "context": "member in a channel",
+  "args": {
+   "template": "sales",
+   "remove": [
+    "pdf"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_skill_template",
+  "context": "member in a channel",
+  "args": {
+   "template": "sales",
+   "add": [
+    "pdf"
+   ],
+   "remove": [
+    "csv"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_folder",
+  "context": "admin in a channel",
+  "args": {
+   "path": "/srv/shared",
+   "mode": "ro"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_folder",
+  "context": "admin in a channel",
+  "args": {
+   "path": "/srv/shared",
+   "mode": "rw"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_folder",
+  "context": "admin in a channel",
+  "args": {
+   "path": "/srv/shared"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_mcps",
+  "context": "admin in a channel",
+  "args": {
+   "names": [
+    "github"
+   ]
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "add_org_skills",
+  "context": "admin in a channel",
+  "args": {
+   "slugs": [
+    "pdf",
+    "csv"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_skill_source",
+  "context": "admin in a channel",
+  "args": {
+   "kind": "git",
+   "url": "https://example.com/skills.git",
+   "token": "example-token"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_skill_source",
+  "context": "admin in a channel",
+  "args": {
+   "kind": "git",
+   "url": "https://example.com/skills.git"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "allow_channel_private_host",
+  "context": "admin in a channel",
+  "args": {
+   "host": "db.internal",
+   "port": 5432,
+   "address": "10.0.0.5"
+  },
+  "authz": "worker",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "prepare": true,
+  "save": "saved",
+  "requesterTier": "worker"
+ },
+ {
+  "tool": "allow_channel_ssh_host",
+  "context": "admin in a channel",
+  "args": {
+   "host": "git.example.com"
+  },
+  "authz": "worker",
+  "tier": "worker",
+  "card": true,
+  "precheck": "",
+  "prepare": true,
+  "save": "saved"
+ },
+ {
+  "tool": "allow_channel_ssh_host",
+  "context": "admin in a channel",
+  "args": {
+   "host": "git.example.com",
+   "port": 2222
+  },
+  "authz": "worker",
+  "tier": "worker",
+  "card": true,
+  "precheck": "",
+  "prepare": true,
+  "save": "saved"
+ },
+ {
+  "tool": "allow_secret_host",
+  "context": "admin in a channel",
+  "args": {
+   "scope": "personal",
+   "name": "STRIPE_KEY",
+   "host": "api.stripe.com"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "allow_secret_host",
+  "context": "admin in a channel",
+  "args": {
+   "scope": "conversation",
+   "name": "STRIPE_KEY",
+   "host": "api.stripe.com"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "allow_secret_host",
+  "context": "admin in a channel",
+  "args": {
+   "scope": "organization",
+   "name": "STRIPE_KEY",
+   "host": "api.stripe.com"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "archive_code_channel",
+  "context": "admin in a channel",
+  "args": {
+   "summary": "Done."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "archive_code_channel",
+  "context": "admin in a channel",
+  "args": {},
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "call_user",
+  "context": "admin in a channel",
+  "args": {
+   "reason": "The deploy finished."
+  },
+  "authz": "worker",
+  "tier": "owner",
+  "card": true,
+  "precheck": "Incoming calls are not configured. Ask an administrator to configure iPhone calls.",
+  "save": "saved",
+  "requesterTier": "worker"
+ },
+ {
+  "tool": "call_user",
+  "context": "admin in a channel",
+  "args": {
+   "reason": "The deploy finished.",
+   "in_minutes": 5
+  },
+  "authz": "worker",
+  "tier": "owner",
+  "card": true,
+  "precheck": "Incoming calls are not configured. Ask an administrator to configure iPhone calls.",
+  "save": "saved",
+  "requesterTier": "worker"
+ },
+ {
+  "tool": "change_setting",
+  "context": "admin in a channel",
+  "args": {
+   "key": "runtime.model",
+   "value": "opus"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_channel_drive_folder",
+  "context": "admin in a channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_channel_workdir",
+  "context": "admin in a channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_license_key",
+  "context": "admin in a channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_my_composio_token",
+  "context": "admin in a channel",
+  "args": {},
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "admin in a channel",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "share"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "inline"
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "admin in a channel",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "share",
+   "minutes": 120
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "inline"
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "admin in a channel",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "share",
+   "minutes": -1
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "inline"
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "admin in a channel",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "upload"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "create_schedule",
+  "context": "admin in a channel",
+  "args": {
+   "sudo": true,
+   "description": "Nightly",
+   "prompt": "Clean the build cache."
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "create_schedule",
+  "context": "admin in a channel",
+  "args": {
+   "sudo": false,
+   "prompt": "Remind me."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "create_schedule",
+  "context": "admin in a channel",
+  "args": {
+   "prompt": "Remind me."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "decide_skill_proposal",
+  "context": "admin in a channel",
+  "args": {
+   "id": 999999,
+   "decision": "approve"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "decide_skill_proposal",
+  "context": "admin in a channel",
+  "args": {
+   "id": 999999,
+   "decision": "reject"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "grant_channel_ssh",
+  "context": "admin in a channel",
+  "args": {},
+  "authz": "any",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "grant_channel_ssh",
+  "context": "admin in a channel",
+  "args": {
+   "user": "U_GATE_OTHER"
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "open_code_channel",
+  "context": "admin in a channel",
+  "args": {
+   "task": "Fix the login bug",
+   "mode": "in_place"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "open_code_channel",
+  "context": "admin in a channel",
+  "args": {
+   "task": "Fix the login bug",
+   "mode": "worktree",
+   "name": "login"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "open_code_channel",
+  "context": "admin in a channel",
+  "args": {
+   "task": "Fix the login bug"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "propose_thread_forks",
+  "context": "admin in a channel",
+  "args": {
+   "forks": [
+    {
+     "title": "A",
+     "prompt": "Try A."
+    }
+   ]
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "prepared"
+ },
+ {
+  "tool": "publish_skill",
+  "context": "admin in a channel",
+  "args": {
+   "slug": "onboarding"
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_channel_folder",
+  "context": "admin in a channel",
+  "args": {
+   "path": "/srv/shared"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_channel_mcps",
+  "context": "admin in a channel",
+  "args": {
+   "names": [
+    "github"
+   ]
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_org_skills",
+  "context": "admin in a channel",
+  "args": {
+   "slugs": [
+    "pdf"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_secret",
+  "context": "admin in a channel",
+  "args": {
+   "scope": "personal",
+   "name": "STRIPE_KEY"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_secret",
+  "context": "admin in a channel",
+  "args": {
+   "scope": "conversation",
+   "name": "STRIPE_KEY"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_secret",
+  "context": "admin in a channel",
+  "args": {
+   "scope": "organization",
+   "name": "STRIPE_KEY"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_skill_source",
+  "context": "admin in a channel",
+  "args": {
+   "id": 1
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "reset_gateway_guide",
+  "context": "admin in a channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "restart_gateway",
+  "context": "admin in a channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "revoke_channel_private_host",
+  "context": "admin in a channel",
+  "args": {
+   "host": "db.internal",
+   "port": 5432
+  },
+  "authz": "worker",
+  "tier": "worker",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "revoke_channel_ssh",
+  "context": "admin in a channel",
+  "args": {},
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "revoke_channel_ssh",
+  "context": "admin in a channel",
+  "args": {
+   "user": "U_GATE_OTHER"
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "send_agent_message",
+  "context": "admin in a channel",
+  "args": {
+   "to": "#sales",
+   "message": "Did the invoice go out?"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_admin_mode",
+  "context": "admin in a channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_admin_mode",
+  "context": "admin in a channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_agent_profile",
+  "context": "admin in a channel",
+  "args": {
+   "description": "Answers billing questions."
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_approved_harnesses",
+  "context": "admin in a channel",
+  "args": {
+   "approved": [
+    "claude"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_approved_harnesses",
+  "context": "admin in a channel",
+  "args": {
+   "approved": []
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_auto_mode",
+  "context": "admin in a channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_auto_mode",
+  "context": "admin in a channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_bash",
+  "context": "admin in a channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_bash",
+  "context": "admin in a channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_drive_folder",
+  "context": "admin in a channel",
+  "args": {
+   "folder": "https://drive.google.com/drive/folders/abc"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_network",
+  "context": "admin in a channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_network",
+  "context": "admin in a channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_skill_swap",
+  "context": "admin in a channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_skill_swap",
+  "context": "admin in a channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_vpn",
+  "context": "admin in a channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_vpn",
+  "context": "admin in a channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_workdir",
+  "context": "admin in a channel",
+  "args": {
+   "path": "/srv/project"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_license_key",
+  "context": "admin in a channel",
+  "args": {
+   "key": "example-key"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_composio_token",
+  "context": "admin in a channel",
+  "args": {
+   "token": "example-token"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_reply_mentions",
+  "context": "admin in a channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_reply_mentions",
+  "context": "admin in a channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_voice_auto_start",
+  "context": "admin in a channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_voice_auto_start",
+  "context": "admin in a channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret",
+  "context": "admin in a channel",
+  "args": {
+   "scope": "personal",
+   "name": "STRIPE_KEY",
+   "value": "example-value"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret",
+  "context": "admin in a channel",
+  "args": {
+   "scope": "conversation",
+   "name": "STRIPE_KEY",
+   "value": "example-value"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret",
+  "context": "admin in a channel",
+  "args": {
+   "scope": "organization",
+   "name": "STRIPE_KEY",
+   "value": "example-value"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "admin in a channel",
+  "args": {
+   "scope": "personal",
+   "name": "DB_URL",
+   "mode": "readable"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "admin in a channel",
+  "args": {
+   "scope": "personal",
+   "name": "DB_URL",
+   "mode": "hidden"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "admin in a channel",
+  "args": {
+   "scope": "personal",
+   "name": "DB_URL",
+   "mode": "auto"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "admin in a channel",
+  "args": {
+   "scope": "conversation",
+   "name": "DB_URL",
+   "mode": "readable"
+  },
+  "authz": "manage",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved",
+  "requesterTier": "manage"
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "admin in a channel",
+  "args": {
+   "scope": "conversation",
+   "name": "DB_URL",
+   "mode": "hidden"
+  },
+  "authz": "manage",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "admin in a channel",
+  "args": {
+   "scope": "conversation",
+   "name": "DB_URL",
+   "mode": "auto"
+  },
+  "authz": "manage",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "admin in a channel",
+  "args": {
+   "scope": "organization",
+   "name": "DB_URL",
+   "mode": "readable"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "admin in a channel",
+  "args": {
+   "scope": "organization",
+   "name": "DB_URL",
+   "mode": "hidden"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "admin in a channel",
+  "args": {
+   "scope": "organization",
+   "name": "DB_URL",
+   "mode": "auto"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_excluded",
+  "context": "admin in a channel",
+  "args": {
+   "slug": "pdf",
+   "excluded": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_governance",
+  "context": "admin in a channel",
+  "args": {
+   "slug": "pdf",
+   "mandatory": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_scope",
+  "context": "admin in a channel",
+  "args": {
+   "slug": "onboarding",
+   "scope": "organization"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_source",
+  "context": "admin in a channel",
+  "args": {
+   "id": 1,
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "sync_skill_sources",
+  "context": "admin in a channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_channel_instructions",
+  "context": "admin in a channel",
+  "args": {
+   "mode": "append",
+   "text": "Answer in French."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "prepared"
+ },
+ {
+  "tool": "update_channel_instructions",
+  "context": "admin in a channel",
+  "args": {
+   "mode": "replace",
+   "text": "Answer in French."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_gateway",
+  "context": "admin in a channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_gateway_guide",
+  "context": "admin in a channel",
+  "args": {
+   "file": "references/tables.md",
+   "content": "x"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_gateway_guide",
+  "context": "admin in a channel",
+  "args": {
+   "content": "x"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_schedule",
+  "context": "admin in a channel",
+  "args": {
+   "id": "no-such-schedule"
+  },
+  "authz": "any",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_schedule",
+  "context": "admin in a channel",
+  "args": {
+   "id": "no-such-schedule",
+   "sudo": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_schedule",
+  "context": "admin in a channel",
+  "args": {
+   "id": "no-such-schedule",
+   "sudo": true,
+   "prompt": "Run it as root."
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_schedule",
+  "context": "admin in a channel",
+  "args": {
+   "id": "<the seeded sudo schedule>"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_schedule",
+  "context": "admin in a channel",
+  "args": {
+   "id": "<the seeded sudo schedule>",
+   "sudo": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_schedule",
+  "context": "admin in a channel",
+  "args": {
+   "id": "<the seeded sudo schedule>",
+   "prompt": "Changed task."
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_skill_template",
+  "context": "admin in a channel",
+  "args": {
+   "template": "sales",
+   "add": [
+    "pdf"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_skill_template",
+  "context": "admin in a channel",
+  "args": {
+   "template": "sales",
+   "remove": [
+    "pdf"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_skill_template",
+  "context": "admin in a channel",
+  "args": {
+   "template": "sales",
+   "add": [
+    "pdf"
+   ],
+   "remove": [
+    "csv"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_folder",
+  "context": "member in their own direct message",
+  "args": {
+   "path": "/srv/shared",
+   "mode": "ro"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_folder",
+  "context": "member in their own direct message",
+  "args": {
+   "path": "/srv/shared",
+   "mode": "rw"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_folder",
+  "context": "member in their own direct message",
+  "args": {
+   "path": "/srv/shared"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_mcps",
+  "context": "member in their own direct message",
+  "args": {
+   "names": [
+    "github"
+   ]
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "add_org_skills",
+  "context": "member in their own direct message",
+  "args": {
+   "slugs": [
+    "pdf",
+    "csv"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_skill_source",
+  "context": "member in their own direct message",
+  "args": {
+   "kind": "git",
+   "url": "https://example.com/skills.git",
+   "token": "example-token"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_skill_source",
+  "context": "member in their own direct message",
+  "args": {
+   "kind": "git",
+   "url": "https://example.com/skills.git"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "allow_channel_private_host",
+  "context": "member in their own direct message",
+  "args": {
+   "host": "db.internal",
+   "port": 5432,
+   "address": "10.0.0.5"
+  },
+  "authz": "worker",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "prepare": true,
+  "save": "saved",
+  "requesterTier": "worker"
+ },
+ {
+  "tool": "allow_channel_ssh_host",
+  "context": "member in their own direct message",
+  "args": {
+   "host": "git.example.com"
+  },
+  "authz": "worker",
+  "tier": "worker",
+  "card": true,
+  "precheck": "",
+  "prepare": true,
+  "save": "saved"
+ },
+ {
+  "tool": "allow_channel_ssh_host",
+  "context": "member in their own direct message",
+  "args": {
+   "host": "git.example.com",
+   "port": 2222
+  },
+  "authz": "worker",
+  "tier": "worker",
+  "card": true,
+  "precheck": "",
+  "prepare": true,
+  "save": "saved"
+ },
+ {
+  "tool": "allow_secret_host",
+  "context": "member in their own direct message",
+  "args": {
+   "scope": "personal",
+   "name": "STRIPE_KEY",
+   "host": "api.stripe.com"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "allow_secret_host",
+  "context": "member in their own direct message",
+  "args": {
+   "scope": "conversation",
+   "name": "STRIPE_KEY",
+   "host": "api.stripe.com"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "allow_secret_host",
+  "context": "member in their own direct message",
+  "args": {
+   "scope": "organization",
+   "name": "STRIPE_KEY",
+   "host": "api.stripe.com"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "archive_code_channel",
+  "context": "member in their own direct message",
+  "args": {
+   "summary": "Done."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "archive_code_channel",
+  "context": "member in their own direct message",
+  "args": {},
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "call_user",
+  "context": "member in their own direct message",
+  "args": {
+   "reason": "The deploy finished."
+  },
+  "authz": "worker",
+  "tier": "owner",
+  "card": true,
+  "precheck": "Incoming calls are not configured. Ask an administrator to configure iPhone calls.",
+  "save": "saved",
+  "requesterTier": "worker"
+ },
+ {
+  "tool": "call_user",
+  "context": "member in their own direct message",
+  "args": {
+   "reason": "The deploy finished.",
+   "in_minutes": 5
+  },
+  "authz": "worker",
+  "tier": "owner",
+  "card": true,
+  "precheck": "Incoming calls are not configured. Ask an administrator to configure iPhone calls.",
+  "save": "saved",
+  "requesterTier": "worker"
+ },
+ {
+  "tool": "change_setting",
+  "context": "member in their own direct message",
+  "args": {
+   "key": "runtime.model",
+   "value": "opus"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_channel_drive_folder",
+  "context": "member in their own direct message",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_channel_workdir",
+  "context": "member in their own direct message",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_license_key",
+  "context": "member in their own direct message",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_my_composio_token",
+  "context": "member in their own direct message",
+  "args": {},
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "member in their own direct message",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "share"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "inline"
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "member in their own direct message",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "share",
+   "minutes": 120
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "inline"
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "member in their own direct message",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "share",
+   "minutes": -1
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "inline"
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "member in their own direct message",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "upload"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "create_schedule",
+  "context": "member in their own direct message",
+  "args": {
+   "sudo": true,
+   "description": "Nightly",
+   "prompt": "Clean the build cache."
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "create_schedule",
+  "context": "member in their own direct message",
+  "args": {
+   "sudo": false,
+   "prompt": "Remind me."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "create_schedule",
+  "context": "member in their own direct message",
+  "args": {
+   "prompt": "Remind me."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "decide_skill_proposal",
+  "context": "member in their own direct message",
+  "args": {
+   "id": 999999,
+   "decision": "approve"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "decide_skill_proposal",
+  "context": "member in their own direct message",
+  "args": {
+   "id": 999999,
+   "decision": "reject"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "grant_channel_ssh",
+  "context": "member in their own direct message",
+  "args": {},
+  "authz": "any",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "grant_channel_ssh",
+  "context": "member in their own direct message",
+  "args": {
+   "user": "U_GATE_OTHER"
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "open_code_channel",
+  "context": "member in their own direct message",
+  "args": {
+   "task": "Fix the login bug",
+   "mode": "in_place"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "open_code_channel",
+  "context": "member in their own direct message",
+  "args": {
+   "task": "Fix the login bug",
+   "mode": "worktree",
+   "name": "login"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "open_code_channel",
+  "context": "member in their own direct message",
+  "args": {
+   "task": "Fix the login bug"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "propose_thread_forks",
+  "context": "member in their own direct message",
+  "args": {
+   "forks": [
+    {
+     "title": "A",
+     "prompt": "Try A."
+    }
+   ]
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "prepared"
+ },
+ {
+  "tool": "publish_skill",
+  "context": "member in their own direct message",
+  "args": {
+   "slug": "onboarding"
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_channel_folder",
+  "context": "member in their own direct message",
+  "args": {
+   "path": "/srv/shared"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_channel_mcps",
+  "context": "member in their own direct message",
+  "args": {
+   "names": [
+    "github"
+   ]
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_org_skills",
+  "context": "member in their own direct message",
+  "args": {
+   "slugs": [
+    "pdf"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_secret",
+  "context": "member in their own direct message",
+  "args": {
+   "scope": "personal",
+   "name": "STRIPE_KEY"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_secret",
+  "context": "member in their own direct message",
+  "args": {
+   "scope": "conversation",
+   "name": "STRIPE_KEY"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_secret",
+  "context": "member in their own direct message",
+  "args": {
+   "scope": "organization",
+   "name": "STRIPE_KEY"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_skill_source",
+  "context": "member in their own direct message",
+  "args": {
+   "id": 1
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "reset_gateway_guide",
+  "context": "member in their own direct message",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "restart_gateway",
+  "context": "member in their own direct message",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "revoke_channel_private_host",
+  "context": "member in their own direct message",
+  "args": {
+   "host": "db.internal",
+   "port": 5432
+  },
+  "authz": "worker",
+  "tier": "worker",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "revoke_channel_ssh",
+  "context": "member in their own direct message",
+  "args": {},
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "revoke_channel_ssh",
+  "context": "member in their own direct message",
+  "args": {
+   "user": "U_GATE_OTHER"
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "send_agent_message",
+  "context": "member in their own direct message",
+  "args": {
+   "to": "#sales",
+   "message": "Did the invoice go out?"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_admin_mode",
+  "context": "member in their own direct message",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_admin_mode",
+  "context": "member in their own direct message",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_agent_profile",
+  "context": "member in their own direct message",
+  "args": {
+   "description": "Answers billing questions."
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_approved_harnesses",
+  "context": "member in their own direct message",
+  "args": {
+   "approved": [
+    "claude"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_approved_harnesses",
+  "context": "member in their own direct message",
+  "args": {
+   "approved": []
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_auto_mode",
+  "context": "member in their own direct message",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_auto_mode",
+  "context": "member in their own direct message",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_bash",
+  "context": "member in their own direct message",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_bash",
+  "context": "member in their own direct message",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_drive_folder",
+  "context": "member in their own direct message",
+  "args": {
+   "folder": "https://drive.google.com/drive/folders/abc"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_network",
+  "context": "member in their own direct message",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_network",
+  "context": "member in their own direct message",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_skill_swap",
+  "context": "member in their own direct message",
+  "args": {
+   "enabled": true
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_skill_swap",
+  "context": "member in their own direct message",
+  "args": {
+   "enabled": false
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_vpn",
+  "context": "member in their own direct message",
+  "args": {
+   "enabled": true
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_vpn",
+  "context": "member in their own direct message",
+  "args": {
+   "enabled": false
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_workdir",
+  "context": "member in their own direct message",
+  "args": {
+   "path": "/srv/project"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_license_key",
+  "context": "member in their own direct message",
+  "args": {
+   "key": "example-key"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_composio_token",
+  "context": "member in their own direct message",
+  "args": {
+   "token": "example-token"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_reply_mentions",
+  "context": "member in their own direct message",
+  "args": {
+   "enabled": true
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_reply_mentions",
+  "context": "member in their own direct message",
+  "args": {
+   "enabled": false
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_voice_auto_start",
+  "context": "member in their own direct message",
+  "args": {
+   "enabled": true
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_voice_auto_start",
+  "context": "member in their own direct message",
+  "args": {
+   "enabled": false
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret",
+  "context": "member in their own direct message",
+  "args": {
+   "scope": "personal",
+   "name": "STRIPE_KEY",
+   "value": "example-value"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret",
+  "context": "member in their own direct message",
+  "args": {
+   "scope": "conversation",
+   "name": "STRIPE_KEY",
+   "value": "example-value"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret",
+  "context": "member in their own direct message",
+  "args": {
+   "scope": "organization",
+   "name": "STRIPE_KEY",
+   "value": "example-value"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member in their own direct message",
+  "args": {
+   "scope": "personal",
+   "name": "DB_URL",
+   "mode": "readable"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member in their own direct message",
+  "args": {
+   "scope": "personal",
+   "name": "DB_URL",
+   "mode": "hidden"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member in their own direct message",
+  "args": {
+   "scope": "personal",
+   "name": "DB_URL",
+   "mode": "auto"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member in their own direct message",
+  "args": {
+   "scope": "conversation",
+   "name": "DB_URL",
+   "mode": "readable"
+  },
+  "authz": "manage",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved",
+  "requesterTier": "manage"
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member in their own direct message",
+  "args": {
+   "scope": "conversation",
+   "name": "DB_URL",
+   "mode": "hidden"
+  },
+  "authz": "manage",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member in their own direct message",
+  "args": {
+   "scope": "conversation",
+   "name": "DB_URL",
+   "mode": "auto"
+  },
+  "authz": "manage",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member in their own direct message",
+  "args": {
+   "scope": "organization",
+   "name": "DB_URL",
+   "mode": "readable"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member in their own direct message",
+  "args": {
+   "scope": "organization",
+   "name": "DB_URL",
+   "mode": "hidden"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member in their own direct message",
+  "args": {
+   "scope": "organization",
+   "name": "DB_URL",
+   "mode": "auto"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_excluded",
+  "context": "member in their own direct message",
+  "args": {
+   "slug": "pdf",
+   "excluded": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_governance",
+  "context": "member in their own direct message",
+  "args": {
+   "slug": "pdf",
+   "mandatory": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_scope",
+  "context": "member in their own direct message",
+  "args": {
+   "slug": "onboarding",
+   "scope": "organization"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_source",
+  "context": "member in their own direct message",
+  "args": {
+   "id": 1,
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "sync_skill_sources",
+  "context": "member in their own direct message",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_channel_instructions",
+  "context": "member in their own direct message",
+  "args": {
+   "mode": "append",
+   "text": "Answer in French."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "prepared"
+ },
+ {
+  "tool": "update_channel_instructions",
+  "context": "member in their own direct message",
+  "args": {
+   "mode": "replace",
+   "text": "Answer in French."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_gateway",
+  "context": "member in their own direct message",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_gateway_guide",
+  "context": "member in their own direct message",
+  "args": {
+   "file": "references/tables.md",
+   "content": "x"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_gateway_guide",
+  "context": "member in their own direct message",
+  "args": {
+   "content": "x"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_schedule",
+  "context": "member in their own direct message",
+  "args": {
+   "id": "no-such-schedule"
+  },
+  "authz": "any",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_schedule",
+  "context": "member in their own direct message",
+  "args": {
+   "id": "no-such-schedule",
+   "sudo": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_schedule",
+  "context": "member in their own direct message",
+  "args": {
+   "id": "no-such-schedule",
+   "sudo": true,
+   "prompt": "Run it as root."
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_schedule",
+  "context": "member in their own direct message",
+  "args": {
+   "id": "<the seeded sudo schedule>"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_schedule",
+  "context": "member in their own direct message",
+  "args": {
+   "id": "<the seeded sudo schedule>",
+   "sudo": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_schedule",
+  "context": "member in their own direct message",
+  "args": {
+   "id": "<the seeded sudo schedule>",
+   "prompt": "Changed task."
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_skill_template",
+  "context": "member in their own direct message",
+  "args": {
+   "template": "sales",
+   "add": [
+    "pdf"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_skill_template",
+  "context": "member in their own direct message",
+  "args": {
+   "template": "sales",
+   "remove": [
+    "pdf"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_skill_template",
+  "context": "member in their own direct message",
+  "args": {
+   "template": "sales",
+   "add": [
+    "pdf"
+   ],
+   "remove": [
+    "csv"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_folder",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "path": "/srv/shared",
+   "mode": "ro"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_folder",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "path": "/srv/shared",
+   "mode": "rw"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_folder",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "path": "/srv/shared"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_mcps",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "names": [
+    "github"
+   ]
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "add_org_skills",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "slugs": [
+    "pdf",
+    "csv"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_skill_source",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "kind": "git",
+   "url": "https://example.com/skills.git",
+   "token": "example-token"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_skill_source",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "kind": "git",
+   "url": "https://example.com/skills.git"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "allow_channel_private_host",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "host": "db.internal",
+   "port": 5432,
+   "address": "10.0.0.5"
+  },
+  "authz": "worker",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "prepare": true,
+  "save": "saved",
+  "requesterTier": "worker"
+ },
+ {
+  "tool": "allow_channel_ssh_host",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "host": "git.example.com"
+  },
+  "authz": "worker",
+  "tier": "worker",
+  "card": true,
+  "precheck": "",
+  "prepare": true,
+  "save": "saved"
+ },
+ {
+  "tool": "allow_channel_ssh_host",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "host": "git.example.com",
+   "port": 2222
+  },
+  "authz": "worker",
+  "tier": "worker",
+  "card": true,
+  "precheck": "",
+  "prepare": true,
+  "save": "saved"
+ },
+ {
+  "tool": "allow_secret_host",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "scope": "personal",
+   "name": "STRIPE_KEY",
+   "host": "api.stripe.com"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "allow_secret_host",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "scope": "conversation",
+   "name": "STRIPE_KEY",
+   "host": "api.stripe.com"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "allow_secret_host",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "scope": "organization",
+   "name": "STRIPE_KEY",
+   "host": "api.stripe.com"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "archive_code_channel",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "summary": "Done."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "archive_code_channel",
+  "context": "admin in an Admin-mode channel",
+  "args": {},
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "call_user",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "reason": "The deploy finished."
+  },
+  "authz": "worker",
+  "tier": "owner",
+  "card": true,
+  "precheck": "Incoming calls are not configured. Ask an administrator to configure iPhone calls.",
+  "save": "saved",
+  "requesterTier": "worker"
+ },
+ {
+  "tool": "call_user",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "reason": "The deploy finished.",
+   "in_minutes": 5
+  },
+  "authz": "worker",
+  "tier": "owner",
+  "card": true,
+  "precheck": "Incoming calls are not configured. Ask an administrator to configure iPhone calls.",
+  "save": "saved",
+  "requesterTier": "worker"
+ },
+ {
+  "tool": "change_setting",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "key": "runtime.model",
+   "value": "opus"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_channel_drive_folder",
+  "context": "admin in an Admin-mode channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_channel_workdir",
+  "context": "admin in an Admin-mode channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_license_key",
+  "context": "admin in an Admin-mode channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_my_composio_token",
+  "context": "admin in an Admin-mode channel",
+  "args": {},
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "share"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "inline"
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "share",
+   "minutes": 120
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "inline"
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "share",
+   "minutes": -1
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "inline"
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "upload"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "create_schedule",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "sudo": true,
+   "description": "Nightly",
+   "prompt": "Clean the build cache."
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "create_schedule",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "sudo": false,
+   "prompt": "Remind me."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "create_schedule",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "prompt": "Remind me."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "decide_skill_proposal",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "id": 999999,
+   "decision": "approve"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "decide_skill_proposal",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "id": 999999,
+   "decision": "reject"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "grant_channel_ssh",
+  "context": "admin in an Admin-mode channel",
+  "args": {},
+  "authz": "any",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "grant_channel_ssh",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "user": "U_GATE_OTHER"
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "open_code_channel",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "task": "Fix the login bug",
+   "mode": "in_place"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "open_code_channel",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "task": "Fix the login bug",
+   "mode": "worktree",
+   "name": "login"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "open_code_channel",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "task": "Fix the login bug"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "propose_thread_forks",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "forks": [
+    {
+     "title": "A",
+     "prompt": "Try A."
+    }
+   ]
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "prepared"
+ },
+ {
+  "tool": "publish_skill",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "slug": "onboarding"
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_channel_folder",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "path": "/srv/shared"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_channel_mcps",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "names": [
+    "github"
+   ]
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_org_skills",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "slugs": [
+    "pdf"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_secret",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "scope": "personal",
+   "name": "STRIPE_KEY"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_secret",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "scope": "conversation",
+   "name": "STRIPE_KEY"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_secret",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "scope": "organization",
+   "name": "STRIPE_KEY"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_skill_source",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "id": 1
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "reset_gateway_guide",
+  "context": "admin in an Admin-mode channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "restart_gateway",
+  "context": "admin in an Admin-mode channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "revoke_channel_private_host",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "host": "db.internal",
+   "port": 5432
+  },
+  "authz": "worker",
+  "tier": "worker",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "revoke_channel_ssh",
+  "context": "admin in an Admin-mode channel",
+  "args": {},
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "revoke_channel_ssh",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "user": "U_GATE_OTHER"
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "send_agent_message",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "to": "#sales",
+   "message": "Did the invoice go out?"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_admin_mode",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_admin_mode",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_agent_profile",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "description": "Answers billing questions."
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_approved_harnesses",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "approved": [
+    "claude"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_approved_harnesses",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "approved": []
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_auto_mode",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_auto_mode",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_bash",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_bash",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_drive_folder",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "folder": "https://drive.google.com/drive/folders/abc"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_network",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_network",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_skill_swap",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_skill_swap",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_vpn",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_vpn",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_workdir",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "path": "/srv/project"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_license_key",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "key": "example-key"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_composio_token",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "token": "example-token"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_reply_mentions",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_reply_mentions",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_voice_auto_start",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "enabled": true
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_voice_auto_start",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "enabled": false
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "scope": "personal",
+   "name": "STRIPE_KEY",
+   "value": "example-value"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "scope": "conversation",
+   "name": "STRIPE_KEY",
+   "value": "example-value"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "scope": "organization",
+   "name": "STRIPE_KEY",
+   "value": "example-value"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "scope": "personal",
+   "name": "DB_URL",
+   "mode": "readable"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "scope": "personal",
+   "name": "DB_URL",
+   "mode": "hidden"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "scope": "personal",
+   "name": "DB_URL",
+   "mode": "auto"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "scope": "conversation",
+   "name": "DB_URL",
+   "mode": "readable"
+  },
+  "authz": "manage",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved",
+  "requesterTier": "manage"
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "scope": "conversation",
+   "name": "DB_URL",
+   "mode": "hidden"
+  },
+  "authz": "manage",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "scope": "conversation",
+   "name": "DB_URL",
+   "mode": "auto"
+  },
+  "authz": "manage",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "scope": "organization",
+   "name": "DB_URL",
+   "mode": "readable"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "scope": "organization",
+   "name": "DB_URL",
+   "mode": "hidden"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "scope": "organization",
+   "name": "DB_URL",
+   "mode": "auto"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_excluded",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "slug": "pdf",
+   "excluded": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_governance",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "slug": "pdf",
+   "mandatory": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_scope",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "slug": "onboarding",
+   "scope": "organization"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_source",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "id": 1,
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "sync_skill_sources",
+  "context": "admin in an Admin-mode channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_channel_instructions",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "mode": "append",
+   "text": "Answer in French."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "prepared"
+ },
+ {
+  "tool": "update_channel_instructions",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "mode": "replace",
+   "text": "Answer in French."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_gateway",
+  "context": "admin in an Admin-mode channel",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_gateway_guide",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "file": "references/tables.md",
+   "content": "x"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_gateway_guide",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "content": "x"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_schedule",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "id": "no-such-schedule"
+  },
+  "authz": "any",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_schedule",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "id": "no-such-schedule",
+   "sudo": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_schedule",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "id": "no-such-schedule",
+   "sudo": true,
+   "prompt": "Run it as root."
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_schedule",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "id": "<the seeded sudo schedule>"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_schedule",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "id": "<the seeded sudo schedule>",
+   "sudo": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_schedule",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "id": "<the seeded sudo schedule>",
+   "prompt": "Changed task."
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_skill_template",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "template": "sales",
+   "add": [
+    "pdf"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_skill_template",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "template": "sales",
+   "remove": [
+    "pdf"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_skill_template",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "template": "sales",
+   "add": [
+    "pdf"
+   ],
+   "remove": [
+    "csv"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_folder",
+  "context": "member's scheduled run",
+  "args": {
+   "path": "/srv/shared",
+   "mode": "ro"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_folder",
+  "context": "member's scheduled run",
+  "args": {
+   "path": "/srv/shared",
+   "mode": "rw"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_folder",
+  "context": "member's scheduled run",
+  "args": {
+   "path": "/srv/shared"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_mcps",
+  "context": "member's scheduled run",
+  "args": {
+   "names": [
+    "github"
+   ]
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "add_org_skills",
+  "context": "member's scheduled run",
+  "args": {
+   "slugs": [
+    "pdf",
+    "csv"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_skill_source",
+  "context": "member's scheduled run",
+  "args": {
+   "kind": "git",
+   "url": "https://example.com/skills.git",
+   "token": "example-token"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_skill_source",
+  "context": "member's scheduled run",
+  "args": {
+   "kind": "git",
+   "url": "https://example.com/skills.git"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "allow_channel_private_host",
+  "context": "member's scheduled run",
+  "args": {
+   "host": "db.internal",
+   "port": 5432,
+   "address": "10.0.0.5"
+  },
+  "authz": "worker",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "prepare": true,
+  "save": "saved",
+  "requesterTier": "worker"
+ },
+ {
+  "tool": "allow_channel_ssh_host",
+  "context": "member's scheduled run",
+  "args": {
+   "host": "git.example.com"
+  },
+  "authz": "worker",
+  "tier": "worker",
+  "card": true,
+  "precheck": "",
+  "prepare": true,
+  "save": "saved"
+ },
+ {
+  "tool": "allow_channel_ssh_host",
+  "context": "member's scheduled run",
+  "args": {
+   "host": "git.example.com",
+   "port": 2222
+  },
+  "authz": "worker",
+  "tier": "worker",
+  "card": true,
+  "precheck": "",
+  "prepare": true,
+  "save": "saved"
+ },
+ {
+  "tool": "allow_secret_host",
+  "context": "member's scheduled run",
+  "args": {
+   "scope": "personal",
+   "name": "STRIPE_KEY",
+   "host": "api.stripe.com"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "allow_secret_host",
+  "context": "member's scheduled run",
+  "args": {
+   "scope": "conversation",
+   "name": "STRIPE_KEY",
+   "host": "api.stripe.com"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "allow_secret_host",
+  "context": "member's scheduled run",
+  "args": {
+   "scope": "organization",
+   "name": "STRIPE_KEY",
+   "host": "api.stripe.com"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "archive_code_channel",
+  "context": "member's scheduled run",
+  "args": {
+   "summary": "Done."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "archive_code_channel",
+  "context": "member's scheduled run",
+  "args": {},
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "call_user",
+  "context": "member's scheduled run",
+  "args": {
+   "reason": "The deploy finished."
+  },
+  "authz": "worker",
+  "tier": "owner",
+  "card": true,
+  "precheck": "Incoming calls are not configured. Ask an administrator to configure iPhone calls.",
+  "save": "saved",
+  "requesterTier": "worker"
+ },
+ {
+  "tool": "call_user",
+  "context": "member's scheduled run",
+  "args": {
+   "reason": "The deploy finished.",
+   "in_minutes": 5
+  },
+  "authz": "worker",
+  "tier": "owner",
+  "card": true,
+  "precheck": "Incoming calls are not configured. Ask an administrator to configure iPhone calls.",
+  "save": "saved",
+  "requesterTier": "worker"
+ },
+ {
+  "tool": "change_setting",
+  "context": "member's scheduled run",
+  "args": {
+   "key": "runtime.model",
+   "value": "opus"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_channel_drive_folder",
+  "context": "member's scheduled run",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_channel_workdir",
+  "context": "member's scheduled run",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_license_key",
+  "context": "member's scheduled run",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_my_composio_token",
+  "context": "member's scheduled run",
+  "args": {},
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "member's scheduled run",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "share"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "inline"
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "member's scheduled run",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "share",
+   "minutes": 120
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "inline"
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "member's scheduled run",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "share",
+   "minutes": -1
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "inline"
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "member's scheduled run",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "upload"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "create_schedule",
+  "context": "member's scheduled run",
+  "args": {
+   "sudo": true,
+   "description": "Nightly",
+   "prompt": "Clean the build cache."
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "create_schedule",
+  "context": "member's scheduled run",
+  "args": {
+   "sudo": false,
+   "prompt": "Remind me."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "create_schedule",
+  "context": "member's scheduled run",
+  "args": {
+   "prompt": "Remind me."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "decide_skill_proposal",
+  "context": "member's scheduled run",
+  "args": {
+   "id": 999999,
+   "decision": "approve"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "decide_skill_proposal",
+  "context": "member's scheduled run",
+  "args": {
+   "id": 999999,
+   "decision": "reject"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "grant_channel_ssh",
+  "context": "member's scheduled run",
+  "args": {},
+  "authz": "any",
+  "tier": "manage",
+  "card": true,
+  "precheck": "",
+  "save": "saved",
+  "requesterTier": ""
+ },
+ {
+  "tool": "grant_channel_ssh",
+  "context": "member's scheduled run",
+  "args": {
+   "user": "U_GATE_OTHER"
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "open_code_channel",
+  "context": "member's scheduled run",
+  "args": {
+   "task": "Fix the login bug",
+   "mode": "in_place"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "open_code_channel",
+  "context": "member's scheduled run",
+  "args": {
+   "task": "Fix the login bug",
+   "mode": "worktree",
+   "name": "login"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "open_code_channel",
+  "context": "member's scheduled run",
+  "args": {
+   "task": "Fix the login bug"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "propose_thread_forks",
+  "context": "member's scheduled run",
+  "args": {
+   "forks": [
+    {
+     "title": "A",
+     "prompt": "Try A."
+    }
+   ]
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "prepared"
+ },
+ {
+  "tool": "publish_skill",
+  "context": "member's scheduled run",
+  "args": {
+   "slug": "onboarding"
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_channel_folder",
+  "context": "member's scheduled run",
+  "args": {
+   "path": "/srv/shared"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_channel_mcps",
+  "context": "member's scheduled run",
+  "args": {
+   "names": [
+    "github"
+   ]
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_org_skills",
+  "context": "member's scheduled run",
+  "args": {
+   "slugs": [
+    "pdf"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_secret",
+  "context": "member's scheduled run",
+  "args": {
+   "scope": "personal",
+   "name": "STRIPE_KEY"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_secret",
+  "context": "member's scheduled run",
+  "args": {
+   "scope": "conversation",
+   "name": "STRIPE_KEY"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_secret",
+  "context": "member's scheduled run",
+  "args": {
+   "scope": "organization",
+   "name": "STRIPE_KEY"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_skill_source",
+  "context": "member's scheduled run",
+  "args": {
+   "id": 1
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "reset_gateway_guide",
+  "context": "member's scheduled run",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "restart_gateway",
+  "context": "member's scheduled run",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "revoke_channel_private_host",
+  "context": "member's scheduled run",
+  "args": {
+   "host": "db.internal",
+   "port": 5432
+  },
+  "authz": "worker",
+  "tier": "worker",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "revoke_channel_ssh",
+  "context": "member's scheduled run",
+  "args": {},
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "revoke_channel_ssh",
+  "context": "member's scheduled run",
+  "args": {
+   "user": "U_GATE_OTHER"
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "send_agent_message",
+  "context": "member's scheduled run",
+  "args": {
+   "to": "#sales",
+   "message": "Did the invoice go out?"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_admin_mode",
+  "context": "member's scheduled run",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work.",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_admin_mode",
+  "context": "member's scheduled run",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work.",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_agent_profile",
+  "context": "member's scheduled run",
+  "args": {
+   "description": "Answers billing questions."
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_approved_harnesses",
+  "context": "member's scheduled run",
+  "args": {
+   "approved": [
+    "claude"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work."
+ },
+ {
+  "tool": "set_channel_approved_harnesses",
+  "context": "member's scheduled run",
+  "args": {
+   "approved": []
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work."
+ },
+ {
+  "tool": "set_channel_auto_mode",
+  "context": "member's scheduled run",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work."
+ },
+ {
+  "tool": "set_channel_auto_mode",
+  "context": "member's scheduled run",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work."
+ },
+ {
+  "tool": "set_channel_bash",
+  "context": "member's scheduled run",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work."
+ },
+ {
+  "tool": "set_channel_bash",
+  "context": "member's scheduled run",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work."
+ },
+ {
+  "tool": "set_channel_drive_folder",
+  "context": "member's scheduled run",
+  "args": {
+   "folder": "https://drive.google.com/drive/folders/abc"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_network",
+  "context": "member's scheduled run",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work."
+ },
+ {
+  "tool": "set_channel_network",
+  "context": "member's scheduled run",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work."
+ },
+ {
+  "tool": "set_channel_skill_swap",
+  "context": "member's scheduled run",
+  "args": {
+   "enabled": true
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work."
+ },
+ {
+  "tool": "set_channel_skill_swap",
+  "context": "member's scheduled run",
+  "args": {
+   "enabled": false
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": "Settings can be changed only from a turn a person started and is watching, not from scheduled or background work."
+ },
+ {
+  "tool": "set_channel_vpn",
+  "context": "member's scheduled run",
+  "args": {
+   "enabled": true
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_vpn",
+  "context": "member's scheduled run",
+  "args": {
+   "enabled": false
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_workdir",
+  "context": "member's scheduled run",
+  "args": {
+   "path": "/srv/project"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_license_key",
+  "context": "member's scheduled run",
+  "args": {
+   "key": "example-key"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_composio_token",
+  "context": "member's scheduled run",
+  "args": {
+   "token": "example-token"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_reply_mentions",
+  "context": "member's scheduled run",
+  "args": {
+   "enabled": true
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_reply_mentions",
+  "context": "member's scheduled run",
+  "args": {
+   "enabled": false
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_voice_auto_start",
+  "context": "member's scheduled run",
+  "args": {
+   "enabled": true
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_voice_auto_start",
+  "context": "member's scheduled run",
+  "args": {
+   "enabled": false
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret",
+  "context": "member's scheduled run",
+  "args": {
+   "scope": "personal",
+   "name": "STRIPE_KEY",
+   "value": "example-value"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret",
+  "context": "member's scheduled run",
+  "args": {
+   "scope": "conversation",
+   "name": "STRIPE_KEY",
+   "value": "example-value"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret",
+  "context": "member's scheduled run",
+  "args": {
+   "scope": "organization",
+   "name": "STRIPE_KEY",
+   "value": "example-value"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member's scheduled run",
+  "args": {
+   "scope": "personal",
+   "name": "DB_URL",
+   "mode": "readable"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member's scheduled run",
+  "args": {
+   "scope": "personal",
+   "name": "DB_URL",
+   "mode": "hidden"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member's scheduled run",
+  "args": {
+   "scope": "personal",
+   "name": "DB_URL",
+   "mode": "auto"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member's scheduled run",
+  "args": {
+   "scope": "conversation",
+   "name": "DB_URL",
+   "mode": "readable"
+  },
+  "authz": "manage",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved",
+  "requesterTier": "manage"
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member's scheduled run",
+  "args": {
+   "scope": "conversation",
+   "name": "DB_URL",
+   "mode": "hidden"
+  },
+  "authz": "manage",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member's scheduled run",
+  "args": {
+   "scope": "conversation",
+   "name": "DB_URL",
+   "mode": "auto"
+  },
+  "authz": "manage",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member's scheduled run",
+  "args": {
+   "scope": "organization",
+   "name": "DB_URL",
+   "mode": "readable"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member's scheduled run",
+  "args": {
+   "scope": "organization",
+   "name": "DB_URL",
+   "mode": "hidden"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "member's scheduled run",
+  "args": {
+   "scope": "organization",
+   "name": "DB_URL",
+   "mode": "auto"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_excluded",
+  "context": "member's scheduled run",
+  "args": {
+   "slug": "pdf",
+   "excluded": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_governance",
+  "context": "member's scheduled run",
+  "args": {
+   "slug": "pdf",
+   "mandatory": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_scope",
+  "context": "member's scheduled run",
+  "args": {
+   "slug": "onboarding",
+   "scope": "organization"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_source",
+  "context": "member's scheduled run",
+  "args": {
+   "id": 1,
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "sync_skill_sources",
+  "context": "member's scheduled run",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_channel_instructions",
+  "context": "member's scheduled run",
+  "args": {
+   "mode": "append",
+   "text": "Answer in French."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "prepared"
+ },
+ {
+  "tool": "update_channel_instructions",
+  "context": "member's scheduled run",
+  "args": {
+   "mode": "replace",
+   "text": "Answer in French."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_gateway",
+  "context": "member's scheduled run",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_gateway_guide",
+  "context": "member's scheduled run",
+  "args": {
+   "file": "references/tables.md",
+   "content": "x"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_gateway_guide",
+  "context": "member's scheduled run",
+  "args": {
+   "content": "x"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_schedule",
+  "context": "member's scheduled run",
+  "args": {
+   "id": "no-such-schedule"
+  },
+  "authz": "any",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_schedule",
+  "context": "member's scheduled run",
+  "args": {
+   "id": "no-such-schedule",
+   "sudo": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_schedule",
+  "context": "member's scheduled run",
+  "args": {
+   "id": "no-such-schedule",
+   "sudo": true,
+   "prompt": "Run it as root."
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_schedule",
+  "context": "member's scheduled run",
+  "args": {
+   "id": "<the seeded sudo schedule>"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_schedule",
+  "context": "member's scheduled run",
+  "args": {
+   "id": "<the seeded sudo schedule>",
+   "sudo": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_schedule",
+  "context": "member's scheduled run",
+  "args": {
+   "id": "<the seeded sudo schedule>",
+   "prompt": "Changed task."
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_skill_template",
+  "context": "member's scheduled run",
+  "args": {
+   "template": "sales",
+   "add": [
+    "pdf"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_skill_template",
+  "context": "member's scheduled run",
+  "args": {
+   "template": "sales",
+   "remove": [
+    "pdf"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_skill_template",
+  "context": "member's scheduled run",
+  "args": {
+   "template": "sales",
+   "add": [
+    "pdf"
+   ],
+   "remove": [
+    "csv"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_folder",
+  "context": "unvouched run naming a member",
+  "args": {
+   "path": "/srv/shared",
+   "mode": "ro"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_folder",
+  "context": "unvouched run naming a member",
+  "args": {
+   "path": "/srv/shared",
+   "mode": "rw"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_folder",
+  "context": "unvouched run naming a member",
+  "args": {
+   "path": "/srv/shared"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_channel_mcps",
+  "context": "unvouched run naming a member",
+  "args": {
+   "names": [
+    "github"
+   ]
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "add_org_skills",
+  "context": "unvouched run naming a member",
+  "args": {
+   "slugs": [
+    "pdf",
+    "csv"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_skill_source",
+  "context": "unvouched run naming a member",
+  "args": {
+   "kind": "git",
+   "url": "https://example.com/skills.git",
+   "token": "example-token"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "add_skill_source",
+  "context": "unvouched run naming a member",
+  "args": {
+   "kind": "git",
+   "url": "https://example.com/skills.git"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "allow_channel_private_host",
+  "context": "unvouched run naming a member",
+  "args": {
+   "host": "db.internal",
+   "port": 5432,
+   "address": "10.0.0.5"
+  },
+  "authz": "worker",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "prepare": true,
+  "save": "saved",
+  "requesterTier": "worker"
+ },
+ {
+  "tool": "allow_channel_ssh_host",
+  "context": "unvouched run naming a member",
+  "args": {
+   "host": "git.example.com"
+  },
+  "authz": "worker",
+  "tier": "worker",
+  "card": true,
+  "precheck": "",
+  "prepare": true,
+  "save": "saved"
+ },
+ {
+  "tool": "allow_channel_ssh_host",
+  "context": "unvouched run naming a member",
+  "args": {
+   "host": "git.example.com",
+   "port": 2222
+  },
+  "authz": "worker",
+  "tier": "worker",
+  "card": true,
+  "precheck": "",
+  "prepare": true,
+  "save": "saved"
+ },
+ {
+  "tool": "allow_secret_host",
+  "context": "unvouched run naming a member",
+  "args": {
+   "scope": "personal",
+   "name": "STRIPE_KEY",
+   "host": "api.stripe.com"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "allow_secret_host",
+  "context": "unvouched run naming a member",
+  "args": {
+   "scope": "conversation",
+   "name": "STRIPE_KEY",
+   "host": "api.stripe.com"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "allow_secret_host",
+  "context": "unvouched run naming a member",
+  "args": {
+   "scope": "organization",
+   "name": "STRIPE_KEY",
+   "host": "api.stripe.com"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "archive_code_channel",
+  "context": "unvouched run naming a member",
+  "args": {
+   "summary": "Done."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "archive_code_channel",
+  "context": "unvouched run naming a member",
+  "args": {},
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "call_user",
+  "context": "unvouched run naming a member",
+  "args": {
+   "reason": "The deploy finished."
+  },
+  "authz": "worker",
+  "tier": "owner",
+  "card": true,
+  "precheck": "Incoming calls require an authenticated conversation member, not an API or agent principal.",
+  "save": "saved",
+  "requesterTier": "worker"
+ },
+ {
+  "tool": "call_user",
+  "context": "unvouched run naming a member",
+  "args": {
+   "reason": "The deploy finished.",
+   "in_minutes": 5
+  },
+  "authz": "worker",
+  "tier": "owner",
+  "card": true,
+  "precheck": "Incoming calls require an authenticated conversation member, not an API or agent principal.",
+  "save": "saved",
+  "requesterTier": "worker"
+ },
+ {
+  "tool": "change_setting",
+  "context": "unvouched run naming a member",
+  "args": {
+   "key": "runtime.model",
+   "value": "opus"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_channel_drive_folder",
+  "context": "unvouched run naming a member",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_channel_workdir",
+  "context": "unvouched run naming a member",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_license_key",
+  "context": "unvouched run naming a member",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "clear_my_composio_token",
+  "context": "unvouched run naming a member",
+  "args": {},
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "unvouched run naming a member",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "share"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "inline"
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "unvouched run naming a member",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "share",
+   "minutes": 120
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "inline"
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "unvouched run naming a member",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "share",
+   "minutes": -1
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "inline"
+ },
+ {
+  "tool": "create_public_file_link",
+  "context": "unvouched run naming a member",
+  "args": {
+   "path": "report.pdf",
+   "purpose": "upload"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "create_schedule",
+  "context": "unvouched run naming a member",
+  "args": {
+   "sudo": true,
+   "description": "Nightly",
+   "prompt": "Clean the build cache."
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "create_schedule",
+  "context": "unvouched run naming a member",
+  "args": {
+   "sudo": false,
+   "prompt": "Remind me."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "create_schedule",
+  "context": "unvouched run naming a member",
+  "args": {
+   "prompt": "Remind me."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "decide_skill_proposal",
+  "context": "unvouched run naming a member",
+  "args": {
+   "id": 999999,
+   "decision": "approve"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "decide_skill_proposal",
+  "context": "unvouched run naming a member",
+  "args": {
+   "id": 999999,
+   "decision": "reject"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "grant_channel_ssh",
+  "context": "unvouched run naming a member",
+  "args": {},
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "grant_channel_ssh",
+  "context": "unvouched run naming a member",
+  "args": {
+   "user": "U_GATE_OTHER"
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "open_code_channel",
+  "context": "unvouched run naming a member",
+  "args": {
+   "task": "Fix the login bug",
+   "mode": "in_place"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "open_code_channel",
+  "context": "unvouched run naming a member",
+  "args": {
+   "task": "Fix the login bug",
+   "mode": "worktree",
+   "name": "login"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "open_code_channel",
+  "context": "unvouched run naming a member",
+  "args": {
+   "task": "Fix the login bug"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "propose_thread_forks",
+  "context": "unvouched run naming a member",
+  "args": {
+   "forks": [
+    {
+     "title": "A",
+     "prompt": "Try A."
+    }
+   ]
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "prepared"
+ },
+ {
+  "tool": "publish_skill",
+  "context": "unvouched run naming a member",
+  "args": {
+   "slug": "onboarding"
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_channel_folder",
+  "context": "unvouched run naming a member",
+  "args": {
+   "path": "/srv/shared"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_channel_mcps",
+  "context": "unvouched run naming a member",
+  "args": {
+   "names": [
+    "github"
+   ]
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_org_skills",
+  "context": "unvouched run naming a member",
+  "args": {
+   "slugs": [
+    "pdf"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_secret",
+  "context": "unvouched run naming a member",
+  "args": {
+   "scope": "personal",
+   "name": "STRIPE_KEY"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_secret",
+  "context": "unvouched run naming a member",
+  "args": {
+   "scope": "conversation",
+   "name": "STRIPE_KEY"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_secret",
+  "context": "unvouched run naming a member",
+  "args": {
+   "scope": "organization",
+   "name": "STRIPE_KEY"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "remove_skill_source",
+  "context": "unvouched run naming a member",
+  "args": {
+   "id": 1
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "reset_gateway_guide",
+  "context": "unvouched run naming a member",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "restart_gateway",
+  "context": "unvouched run naming a member",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "revoke_channel_private_host",
+  "context": "unvouched run naming a member",
+  "args": {
+   "host": "db.internal",
+   "port": 5432
+  },
+  "authz": "worker",
+  "tier": "worker",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "revoke_channel_ssh",
+  "context": "unvouched run naming a member",
+  "args": {},
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "revoke_channel_ssh",
+  "context": "unvouched run naming a member",
+  "args": {
+   "user": "U_GATE_OTHER"
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "send_agent_message",
+  "context": "unvouched run naming a member",
+  "args": {
+   "to": "#sales",
+   "message": "Did the invoice go out?"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_admin_mode",
+  "context": "unvouched run naming a member",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_admin_mode",
+  "context": "unvouched run naming a member",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_channel_agent_profile",
+  "context": "unvouched run naming a member",
+  "args": {
+   "description": "Answers billing questions."
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_approved_harnesses",
+  "context": "unvouched run naming a member",
+  "args": {
+   "approved": [
+    "claude"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_approved_harnesses",
+  "context": "unvouched run naming a member",
+  "args": {
+   "approved": []
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_auto_mode",
+  "context": "unvouched run naming a member",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_auto_mode",
+  "context": "unvouched run naming a member",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_bash",
+  "context": "unvouched run naming a member",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_bash",
+  "context": "unvouched run naming a member",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_drive_folder",
+  "context": "unvouched run naming a member",
+  "args": {
+   "folder": "https://drive.google.com/drive/folders/abc"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_network",
+  "context": "unvouched run naming a member",
+  "args": {
+   "enabled": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_network",
+  "context": "unvouched run naming a member",
+  "args": {
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_skill_swap",
+  "context": "unvouched run naming a member",
+  "args": {
+   "enabled": true
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_skill_swap",
+  "context": "unvouched run naming a member",
+  "args": {
+   "enabled": false
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_vpn",
+  "context": "unvouched run naming a member",
+  "args": {
+   "enabled": true
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_vpn",
+  "context": "unvouched run naming a member",
+  "args": {
+   "enabled": false
+  },
+  "authz": "manage",
+  "tier": "manage",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_channel_workdir",
+  "context": "unvouched run naming a member",
+  "args": {
+   "path": "/srv/project"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_license_key",
+  "context": "unvouched run naming a member",
+  "args": {
+   "key": "example-key"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_composio_token",
+  "context": "unvouched run naming a member",
+  "args": {
+   "token": "example-token"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_reply_mentions",
+  "context": "unvouched run naming a member",
+  "args": {
+   "enabled": true
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_reply_mentions",
+  "context": "unvouched run naming a member",
+  "args": {
+   "enabled": false
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_voice_auto_start",
+  "context": "unvouched run naming a member",
+  "args": {
+   "enabled": true
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_my_voice_auto_start",
+  "context": "unvouched run naming a member",
+  "args": {
+   "enabled": false
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret",
+  "context": "unvouched run naming a member",
+  "args": {
+   "scope": "personal",
+   "name": "STRIPE_KEY",
+   "value": "example-value"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret",
+  "context": "unvouched run naming a member",
+  "args": {
+   "scope": "conversation",
+   "name": "STRIPE_KEY",
+   "value": "example-value"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret",
+  "context": "unvouched run naming a member",
+  "args": {
+   "scope": "organization",
+   "name": "STRIPE_KEY",
+   "value": "example-value"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "unvouched run naming a member",
+  "args": {
+   "scope": "personal",
+   "name": "DB_URL",
+   "mode": "readable"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "unvouched run naming a member",
+  "args": {
+   "scope": "personal",
+   "name": "DB_URL",
+   "mode": "hidden"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "unvouched run naming a member",
+  "args": {
+   "scope": "personal",
+   "name": "DB_URL",
+   "mode": "auto"
+  },
+  "authz": "any",
+  "tier": "owner",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "unvouched run naming a member",
+  "args": {
+   "scope": "conversation",
+   "name": "DB_URL",
+   "mode": "readable"
+  },
+  "authz": "manage",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "saved",
+  "requesterTier": "manage"
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "unvouched run naming a member",
+  "args": {
+   "scope": "conversation",
+   "name": "DB_URL",
+   "mode": "hidden"
+  },
+  "authz": "manage",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "unvouched run naming a member",
+  "args": {
+   "scope": "conversation",
+   "name": "DB_URL",
+   "mode": "auto"
+  },
+  "authz": "manage",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "unvouched run naming a member",
+  "args": {
+   "scope": "organization",
+   "name": "DB_URL",
+   "mode": "readable"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "unvouched run naming a member",
+  "args": {
+   "scope": "organization",
+   "name": "DB_URL",
+   "mode": "hidden"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_secret_mode",
+  "context": "unvouched run naming a member",
+  "args": {
+   "scope": "organization",
+   "name": "DB_URL",
+   "mode": "auto"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_excluded",
+  "context": "unvouched run naming a member",
+  "args": {
+   "slug": "pdf",
+   "excluded": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_governance",
+  "context": "unvouched run naming a member",
+  "args": {
+   "slug": "pdf",
+   "mandatory": true
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_scope",
+  "context": "unvouched run naming a member",
+  "args": {
+   "slug": "onboarding",
+   "scope": "organization"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "set_skill_source",
+  "context": "unvouched run naming a member",
+  "args": {
+   "id": 1,
+   "enabled": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "sync_skill_sources",
+  "context": "unvouched run naming a member",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_channel_instructions",
+  "context": "unvouched run naming a member",
+  "args": {
+   "mode": "append",
+   "text": "Answer in French."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": true,
+  "precheck": "",
+  "save": "prepared"
+ },
+ {
+  "tool": "update_channel_instructions",
+  "context": "unvouched run naming a member",
+  "args": {
+   "mode": "replace",
+   "text": "Answer in French."
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_gateway",
+  "context": "unvouched run naming a member",
+  "args": {},
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_gateway_guide",
+  "context": "unvouched run naming a member",
+  "args": {
+   "file": "references/tables.md",
+   "content": "x"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_gateway_guide",
+  "context": "unvouched run naming a member",
+  "args": {
+   "content": "x"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_schedule",
+  "context": "unvouched run naming a member",
+  "args": {
+   "id": "no-such-schedule"
+  },
+  "authz": "any",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_schedule",
+  "context": "unvouched run naming a member",
+  "args": {
+   "id": "no-such-schedule",
+   "sudo": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_schedule",
+  "context": "unvouched run naming a member",
+  "args": {
+   "id": "no-such-schedule",
+   "sudo": true,
+   "prompt": "Run it as root."
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_schedule",
+  "context": "unvouched run naming a member",
+  "args": {
+   "id": "<the seeded sudo schedule>"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_schedule",
+  "context": "unvouched run naming a member",
+  "args": {
+   "id": "<the seeded sudo schedule>",
+   "sudo": false
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_schedule",
+  "context": "unvouched run naming a member",
+  "args": {
+   "id": "<the seeded sudo schedule>",
+   "prompt": "Changed task."
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_skill_template",
+  "context": "unvouched run naming a member",
+  "args": {
+   "template": "sales",
+   "add": [
+    "pdf"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "update_skill_template",
+  "context": "unvouched run naming a member",
+  "args": {
+   "template": "sales",
+   "remove": [
+    "pdf"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "update_skill_template",
+  "context": "unvouched run naming a member",
+  "args": {
+   "template": "sales",
+   "add": [
+    "pdf"
+   ],
+   "remove": [
+    "csv"
+   ]
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": true,
+  "precheck": "",
+  "save": "saved"
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "member in a channel",
+  "args": {
+   "action": "compare",
+   "file": "references/tables.md"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "member in a channel",
+  "args": {
+   "action": "keep",
+   "file": "references/tables.md"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "admin in a channel",
+  "args": {
+   "action": "compare",
+   "file": "references/tables.md"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "admin in a channel",
+  "args": {
+   "action": "keep",
+   "file": "references/tables.md"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "member in their own direct message",
+  "args": {
+   "action": "compare",
+   "file": "references/tables.md"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "member in their own direct message",
+  "args": {
+   "action": "keep",
+   "file": "references/tables.md"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "action": "compare",
+   "file": "references/tables.md"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "admin in an Admin-mode channel",
+  "args": {
+   "action": "keep",
+   "file": "references/tables.md"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "member's scheduled run",
+  "args": {
+   "action": "compare",
+   "file": "references/tables.md"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "member's scheduled run",
+  "args": {
+   "action": "keep",
+   "file": "references/tables.md"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "unvouched run naming a member",
+  "args": {
+   "action": "compare",
+   "file": "references/tables.md"
+  },
+  "authz": "any",
+  "tier": "",
+  "card": false,
+  "precheck": ""
+ },
+ {
+  "tool": "gateway_guide",
+  "context": "unvouched run naming a member",
+  "args": {
+   "action": "keep",
+   "file": "references/tables.md"
+  },
+  "authz": "admin",
+  "tier": "admin",
+  "card": false,
+  "precheck": ""
+ }
+]

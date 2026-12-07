@@ -45,10 +45,12 @@ import { egressActive as hookEgressActive, egressModeOf, setEgressProvider } fro
 import { loadOrCreateEgressCa } from "./ca.js";
 import { createEgressProxy } from "./proxy.js";
 import { engineApiKeyRelayEnv, resolveEgressGrant, revokeMissing } from "./grants.js";
-import { approvalTurnIn, foreignWorkIn, isChannelLive, isOwnerLive, isThreadLive, otherSshOpen, otherThreadActive } from "./liveness.js";
+import { approvalTurnIn, foreignWorkIn, isChannelLive, isOwnerLive, isThreadLive, liveSnapshot, otherSshOpen, otherThreadActive } from "./liveness.js";
+import { engineRelayRefusal } from "../../ee/limits.js";
+import { PERPLEXITY_RELAY_SECRET_NAME } from "../perplexity-research-contract.js";
 import { activeEditorLeases } from "../../runtimes/container/editor-lease.js";
 import { containerName } from "../../runtimes/container/names.js";
-import { engineHostsFor, hostOfUrl } from "./engine-hosts.js";
+import { engineHostsFor, hostOfUrl, liveLicenseKindHosts } from "./engine-hosts.js";
 import { parseRawDestination } from "./catalog-rules.js";
 
 // sockaddr_un.sun_path is 108 bytes including the terminating NUL.
@@ -186,7 +188,29 @@ export function canUseGrant(grant, ctx) {
     return { ok: true };
   }
   if (!isChannelLive(channelId) && !editorAttached(ctx)) return { ok: false, reason: "channel-idle" };
+  // An engine login (a relay grant other than the research session token, see engineRelayGrant) in
+  // a conversation that has used its monthly AI allowance swaps only while a turn the product
+  // license admitted, or the exempt memory review, is live there: a nested `claude`/`codex` in an
+  // SSH session, a background shell job or an editor window would otherwise run engines past the
+  // cap (src/ee/limits.js engineRelayRefusal).
+  if (engineRelayGrant(grant)) {
+    const refusal = engineRelayRefusal(channelId, { meteredWorkLive: meteredWorkLive(channelId) });
+    if (refusal) return { ok: false, reason: refusal };
+  }
   return { ok: true };
+}
+
+// Relay grants carry the engines' logins and provider API keys, plus the Perplexity research
+// session token, which is not an engine and stays outside the AI-run cap. Every other relay name,
+// a new one included, counts as an engine login: the stricter side.
+const NON_ENGINE_RELAY_NAMES = new Set([PERPLEXITY_RELAY_SECRET_NAME]);
+function engineRelayGrant(grant) {
+  return grant?.scope === "relay" && !NON_ENGINE_RELAY_NAMES.has(String(grant.secretName || ""));
+}
+
+// Is a gateway turn (admitted by the product license) or a memory review live in the channel?
+function meteredWorkLive(channelId) {
+  return liveSnapshot().some((entry) => entry.channelId === channelId && (entry.kind === "turn" || entry.kind === "review"));
 }
 
 // Where a "may this hidden secret go to this server?" card for a refused request is posted
@@ -282,7 +306,9 @@ async function policyForCtx(ctx) {
   }
   return {
     mode: meta.allowNetwork === true ? "on" : "off",
-    engineHosts: [...new Set([...engineHostsFor(), ...qwenHosts(), ...runHosts])],
+    // A license kind's own endpoints only while a turn on such a license is live in this channel
+    // (engine-hosts.js), then for every process in it: the socket cannot tell the harnesses apart.
+    engineHosts: [...new Set([...engineHostsFor(), ...qwenHosts(), ...runHosts, ...liveLicenseKindHosts(ctx)])],
     rawPassthrough: rawPassthroughFor(meta),
     privateDestinations: privateDestinationsFor(meta),
     self: gatewaySelf(),

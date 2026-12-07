@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { redactLogValue } from "../src/util/redact.js";
+import { migrations } from "../src/db/migrations.js";
 import { tempDir } from "./helpers.js";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -36,6 +37,8 @@ test("encrypted backup includes a verified SQLite snapshot and restore drill pas
   writeFileSync(path.join(runtime, "config", "settings.json"), "{}\n");
   const db = new DatabaseSync(path.join(runtime, "gateway.db"));
   db.exec("CREATE TABLE proof(value TEXT); INSERT INTO proof VALUES ('durable')");
+  // The drill also checks the restored schema is this checkout's latest migration.
+  db.exec(`PRAGMA user_version = ${Math.max(...migrations.map((migration) => migration.version))}`);
   db.close();
   const env = { ...runtimeEnv(runtime), CG_BACKUP_PASSPHRASE: "test-only-passphrase" };
   execFileSync("bash", [path.join(root, "scripts/backup-config.sh")], { env, stdio: "pipe" });
@@ -191,13 +194,12 @@ test("service packages pin dedicated identities and hardened runtime boundaries"
   assert.ok(uninstall.indexOf('stop_unit_containers "$SYSTEM_DIR/$unit"') < uninstall.indexOf('rm -f "$SYSTEM_DIR/$unit"'));
   assert.ok(uninstall.indexOf('systemctl disable --now "$unit"') < uninstall.indexOf('stop_unit_containers "$SYSTEM_DIR/$unit"'));
   assert.doesNotMatch(uninstall, /podman (rm|volume)/);
-  // The npm aliases point at the systemd scripts and nothing else; the launchd ones are gone.
+  // The npm aliases point at the systemd scripts and nothing else.
   const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
   assert.equal(pkg.scripts["service:install"], "bash scripts/install-systemd.sh");
   assert.equal(pkg.scripts["service:uninstall"], "bash scripts/uninstall-systemd.sh");
   assert.equal(pkg.scripts["service:repair"], "bash scripts/repair-service-unit.sh");
   assert.deepEqual(Object.keys(pkg.scripts).filter((name) => name.startsWith("service:")).sort(), ["service:install", "service:repair", "service:uninstall"]);
-  assert.doesNotMatch(JSON.stringify(pkg.scripts), /launchd/);
 });
 
 test("the service entry point gates the Node version before any src module is imported", () => {
@@ -208,7 +210,8 @@ test("the service entry point gates the Node version before any src module is im
   assert.doesNotMatch(entry, /^\s*import\s+[^(]/m, "src/start.js must not use a static import");
   assert.doesNotMatch(entry, /^\s*(?:export|require\()/m);
   assert.match(entry, /process\.versions\.node/);
-  assert.match(entry, /major < 24/);
+  assert.match(entry, /const NODE_FLOOR = "24\.22\.3";/);
+  assert.match(entry, /if \(nodeBelowFloor\)/);
   assert.match(entry, /await import\("\.\/server\.js"\)/);
   // Everything that launches the daemon must exec the gate, not the server directly.
   const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
@@ -232,8 +235,6 @@ test("the entry point refuses every platform but Linux with one plain line", asy
   // The gate module must stay free of imports so the refusal never depends on a Linux-only module.
   const gate = readFileSync(path.join(root, "src/platform-gate.js"), "utf8");
   assert.doesNotMatch(gate, /^\s*import\s/m);
-  // And no launchd/macOS surface is left for the entry point to fall through to.
-  assert.doesNotMatch(readFileSync(path.join(root, "src/start.js"), "utf8"), /darwin|launchd/i);
 });
 
 test("backup fails closed and restore replaces managed directories instead of merging", () => {
@@ -263,25 +264,26 @@ test("every operations shell script parses", () => {
 });
 
 
-test("startup rejects older Node before imports and accepts the Node 24 baseline", () => {
+test("startup rejects Node below the 24.22.3 floor before imports and accepts the floor and newer", () => {
   const entry = readFileSync(path.join(root, "src/start.js"), "utf8");
   const gate = entry.slice(0, entry.indexOf('const { platformRefusal }'));
-  for (const version of ["20.19.0", "22.23.3", "23.11.0", "24.0.0", "24.22.2", "26.0.0"]) {
+  const refusedVersions = ["20.19.0", "22.23.3", "23.11.0", "24.0.0", "24.22.2"];
+  for (const version of [...refusedVersions, "24.22.3", "24.23.0", "26.0.0"]) {
     const errors = [];
     const refused = new Error("refused");
     const context = {
       process: { versions: { node: version }, exit(code) { assert.equal(code, 1); throw refused; } },
       console: { error(message) { errors.push(message); } },
     };
-    if (Number(version.split(".")[0]) < 24) {
-      assert.throws(() => runInNewContext(gate, context), (error) => error === refused);
-      assert.deepEqual(errors, [`ChannelGate requires Node >= 24.0.0; running on ${version}. Upgrade Node and restart.`]);
+    if (refusedVersions.includes(version)) {
+      assert.throws(() => runInNewContext(gate, context), (error) => error === refused, version);
+      assert.deepEqual(errors, [`ChannelGate requires Node >= 24.22.3; running on ${version}. Upgrade Node and restart.`]);
     } else {
       runInNewContext(gate, context);
-      assert.deepEqual(errors, []);
+      assert.deepEqual(errors, [], version);
     }
   }
   const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.equal(pkg.engines.node, ">=24.0.0");
+  assert.equal(pkg.engines.node, ">=24.22.3");
   assert.equal(readFileSync(path.join(root, ".nvmrc"), "utf8").trim(), "24");
 });

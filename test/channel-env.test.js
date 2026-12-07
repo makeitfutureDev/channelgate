@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { ensureTestEnv } from "./helpers.js";
+import { settingsPageSource, settingsReleased } from "./settings-release.js";
 
 ensureTestEnv();
 const {
@@ -73,15 +74,33 @@ test("the admin env form upper-cases the name it shows and sends", () => {
 // do not exist.
 test("the env card is exempt from the conversation card's unsaved-changes tracking", () => {
   const client = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
-  const selfSaving = client.match(/const SELF_SAVING_CONTROLS = "([^"]+)";/)?.[1].split(/,\s*/);
-  assert.ok(selfSaving?.includes(".channel-env-card"));
-  assert.ok(selfSaving?.includes(".ch-vpn-controls"));
-  // Each of the three dirty-trackers (conversation card, DM/template card, Settings page) exempts it.
-  assert.match(client, /\[data-pane="instructions"\], \[data-pane="memory"\], \.detail-savebar, \.checks-filter, \.skill-assignment-filters, \$\{SELF_SAVING_CONTROLS\}/);
-  assert.match(client, /\.detail-savebar, \.checks-filter, \$\{SELF_SAVING_CONTROLS\}`\)\) mark\(\)/);
-  assert.match(client, /\.checks-filter, \$\{SELF_SAVING_CONTROLS\}`\)\) markSettingsDirty\(\)/);
   const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
-  assert.match(html, /<div class="setcard channel-env-card">/);
+  // The conversation editors are the legacy ones in app.js and index.html, or the admin page of the
+  // checkout's dashboard release once the shell no longer carries their template
+  // (ui/admin-pages/channels/: editor.ts holds the list, channel-editor.ts the card).
+  const releaseEditors = !html.includes('<template id="channel-card">');
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const editors = releaseEditors
+    ? ["editor.ts", "channel-editor.ts", "dm-editor.ts", "template-editor.ts"].map((file) => read(`../ui/admin-pages/channels/${file}`)).join("\n")
+    : client;
+  for (const source of releaseEditors ? [client, editors] : [client]) {
+    const selfSaving = source.match(/const SELF_SAVING_CONTROLS = "([^"]+)";/)?.[1].split(/,\s*/);
+    assert.ok(selfSaving?.includes(".channel-env-card"));
+    assert.ok(selfSaving?.includes(".ch-vpn-controls"));
+  }
+  // Each of the three dirty-trackers (conversation card, DM/template card, Settings page) exempts it.
+  assert.match(editors, /\[data-pane="instructions"\], \[data-pane="memory"\], \.detail-savebar, \.checks-filter, \.skill-assignment-filters, \$\{SELF_SAVING_CONTROLS\}/);
+  if (releaseEditors) assert.match(editors, /trackEdits\(card, `\.detail-savebar, \.checks-filter, \$\{SELF_SAVING_CONTROLS\}`/);
+  else assert.match(client, /\.detail-savebar, \.checks-filter, \$\{SELF_SAVING_CONTROLS\}`\)\) mark\(\)/);
+  if (settingsReleased()) {
+    // The Settings page of the dashboard release (ui/admin-pages/settings.ts) is told the same list.
+    assert.match(settingsPageSource(), /const exempt = \[".checks-filter", host\.selfSaving \|\| ".admin-access-card"\]/);
+    assert.match(client, /selfSaving: SELF_SAVING_CONTROLS/);
+  } else {
+    assert.match(client, /\.checks-filter, \$\{SELF_SAVING_CONTROLS\}`\)\) markSettingsDirty\(\)/);
+  }
+  if (releaseEditors) assert.match(editors, /h\("div", \{ class: "setcard channel-env-card" \}/);
+  else assert.match(html, /<div class="setcard channel-env-card">/);
 });
 
 test("names that would rewrite what the child executes are reserved", () => {
@@ -95,6 +114,19 @@ test("names that would rewrite what the child executes are reserved", () => {
   ]) {
     assert.throws(() => assertValidEnvName(reserved), /reserved/, `${reserved} must be reserved`);
   }
+});
+
+test("Antigravity's own variables are reserved with the reason; Gemini and Google names stay a channel's", () => {
+  for (const reserved of ["AGY_X", "AGY_ADC_AUTH", "ANTIGRAVITY_X", "agy_x", "Antigravity_Server"]) {
+    assert.throws(() => assertValidEnvName(reserved), /is reserved — the Antigravity CLI reads AGY_ and ANTIGRAVITY_ variables to choose its sign-in and configuration\. Pick a different name\./, `${reserved} must be reserved`);
+  }
+  assert.throws(() => patchChannelEnv({}, { set: { name: "AGY_X", value: "fixture-value-0001" } }), /reserved — the Antigravity CLI/);
+  // A channel's own code may need these; the Antigravity runner strips them at its own spawn.
+  for (const name of ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_CLOUD_PROJECT", "AGYX", "MY_AGY_TOKEN"]) assert.equal(assertValidEnvName(name), name);
+  const kept = patchChannelEnv({}, { set: { name: "GEMINI_API_KEY", value: "fixture-gemini-value-0001" } });
+  assert.deepEqual(Object.keys(kept), ["GEMINI_API_KEY"]);
+  // Every other reserved name keeps the generic reason.
+  assert.throws(() => assertValidEnvName("CODEX_HOME"), /is reserved — the gateway sets it, or it can change what the agent executes\./);
 });
 
 test("values must be a single pasted token", () => {
@@ -254,11 +286,23 @@ test("resolved variables reach the child environment, and cannot displace the ga
   const codex = buildCodexEnv({ extraEnv: { ...resolved, HOME: "/tmp/hijack" }, target: createFakeRuntime().target() }, { PATH: "/usr/bin" });
   assert.equal(codex.SUPABASE_ACCESS_TOKEN, "sbp_injected_value");
   assert.equal(codex.HOME, CONTAINER_HOME, "the container's own home always wins");
+
+  // Antigravity's own names are re-filtered at the runner boundary too; a Gemini key rides in.
+  const named = { AGY_ADC_AUTH: "true", ANTIGRAVITY_X: "v", GEMINI_API_KEY: "fixture-gemini" };
+  const claudeAgy = buildClaudeEnv({ home: "/gateway/home", configDir: "/gateway/home/.claude", extraEnv: named }, { PATH: "/usr/bin" });
+  const codexAgy = buildCodexEnv({ extraEnv: named, target: createFakeRuntime().target() }, { PATH: "/usr/bin" });
+  for (const env of [claudeAgy, codexAgy]) {
+    assert.equal(env.AGY_ADC_AUTH, undefined);
+    assert.equal(env.ANTIGRAVITY_X, undefined);
+    assert.equal(env.GEMINI_API_KEY, "fixture-gemini");
+  }
 });
 
 test("safeSpawnEnv is the merge-site half of the name rule", () => {
   // Validation on write is the primary gate; this exists so a hand-edited store cannot bypass it.
   assert.deepEqual(safeSpawnEnv({ OK_ONE: "value", LD_PRELOAD: "/tmp/x.so", PATH: "/tmp", lower: "v", EMPTY: "" }), { OK_ONE: "value" });
+  // A hand-edited store holding Antigravity's own names never reaches a spawn; a Gemini key does.
+  assert.deepEqual(safeSpawnEnv({ AGY_X: "v", ANTIGRAVITY_X: "v", AGY_ADC_AUTH: "true", GEMINI_API_KEY: "fixture-gemini" }), { GEMINI_API_KEY: "fixture-gemini" });
 });
 
 test("the warm-pool fingerprint tracks the values, not just the names", async () => {

@@ -21,4 +21,24 @@ if [ -e "$DRILL_ROOT/gateway.db-wal" ] || [ -e "$DRILL_ROOT/gateway.db-shm" ]; t
   exit 1
 fi
 node "$APP_DIR/scripts/sqlite-snapshot.mjs" verify "$DRILL_ROOT/gateway.db" "$DRILL_ROOT/gateway.db"
+# The restored schema must be the one this checkout's code writes: its latest migration, read from
+# src/db/migrations.js. An older backup predates this release; a newer one would put this code on
+# a schema it does not know.
+node --input-type=module - "$APP_DIR" "$DRILL_ROOT/gateway.db" <<'NODE'
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { DatabaseSync } from "node:sqlite";
+const [app, file] = process.argv.slice(2);
+const { migrations } = await import(pathToFileURL(path.join(app, "src/db/migrations.js")).href);
+const latest = Math.max(...migrations.map((migration) => migration.version));
+const db = new DatabaseSync(file, { readOnly: true });
+let version;
+try { version = Number(Object.values(db.prepare("PRAGMA user_version").get())[0]); } finally { db.close(); }
+if (version !== latest) {
+  console.error(`❌ The restored database is at schema version ${version}, but this checkout's latest migration is ${latest}. ` +
+    (version < latest ? "Take a fresh backup with this release." : "The backup comes from a newer release than this checkout."));
+  process.exit(1);
+}
+console.log(`✅ Restored schema version ${version} matches this checkout's latest migration.`);
+NODE
 echo "✅ Restore drill passed; disposable runtime removed."

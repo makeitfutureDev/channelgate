@@ -4,7 +4,6 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 const { createChannelVpnControl } = await import("../src/gateway/channel-vpn-control.js");
 const { classifyVpnFailure, vpnUnitStatus, vpnFailureMessage, disableVpnUnit } = await import("../src/gateway/vpn-service.js");
-const { register } = await import("../src/mcp/tools/channel-admin.js");
 
 function fixture() {
   const f = { calls: [], events: [], meta: { allowNetwork:true, vpnService:{version:1} }, state:"off", names:["VPN_USERNAME","VPN_PASSWORD","MYSQL_USERNAME","MYSQL_PASSWORD"] };
@@ -121,25 +120,8 @@ test("server errors reduce to fixed diagnostics; TLS verification is preserved",
   assert.equal(vpnUnitStatus('LoadState=not-found').installed,false);
 });
 
-test("MCP VPN operations stay bound to current channel and recheck access/management",async()=>{
-  const tools=new Map(), calls=[];
-  let access=true,manager=true,valid=true;
-  register({registerTool:(name,_schema,handler)=>tools.set(name,handler)}, {
-    channelId:'C_VPN',slug:'vpn-test',createdBy:'U_MANAGER',text:t=>t,
-    verifyCapability:()=>({ok:valid}),requireChannelAccess:async()=>access,requireManage:async()=>manager,
-    vpnControl:{getStatus:async id=>{calls.push(['read',id]);return {state:'off'};},setEnabled:async(id,enabled,options)=>{
-      assert.equal(await options.authorize(),true);calls.push(['write',id,enabled]);return {state:'starting'};
-    }},
-  });
-  await tools.get('get_channel_vpn_status')({channelId:'C_OTHER'});
-  await tools.get('set_channel_vpn')({channelId:'C_OTHER',enabled:true});
-  assert.deepEqual(calls,[['read','C_VPN'],['write','C_VPN',true]]);
-  manager=false; await tools.get('set_channel_vpn')({enabled:false});
-  access=false; await tools.get('get_channel_vpn_status')({});
-  valid=false; await tools.get('set_channel_vpn')({enabled:true});
-  assert.equal(calls.length,2);
-});
-
+// The agent's VPN switch is the setting `vpn.enabled` since 0.7.3: bound to the current channel,
+// access and management re-checked by the control's authorize, in test/settings-tool.test.ts.
 
 test("OFF stops the supervisor before locked manual-pair cleanup and propagates failures",async()=>{
   const calls=[];

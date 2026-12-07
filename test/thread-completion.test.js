@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
-const { threadHasCompletionReaction } = await import("../src/gateway/thread-completion.js");
+const { inspectThreadCompletion } = await import("../src/gateway/thread-completion.js");
+// Whether the thread's messages carry a completion reaction: what the inspection answers.
+const threadHasCompletionReaction = async (client, channelId, threadTs) => (await inspectThreadCompletion(client, channelId, threadTs)).completed;
 const { noteBotReply, sweepNudges } = await import("../src/gateway/nudges.js");
 const { recordActivity, sendDigest, buildPendingReportForUser } = await import("../src/gateway/followups.js");
 const check = [{ name: "white_check_mark", count: 1 }];

@@ -3,15 +3,17 @@
 ## MCP configuration and identities
 
 Every non-clean run receives the channel-scoped `gateway` control MCP. It acts as the bot and owns
-current-conversation operations such as memory, schedules, progress, approvals, native Slack
-artifacts, file retrieval, and channel administration.
+current-conversation operations such as memory, schedules, progress, approvals, the chat system's
+native rich replies (tables, charts, snippets, Lists where it has them), file retrieval, and
+channel administration. Its tools are listed per caller: a member sees only the actions they may
+use, and a retired tool name is refused with the call to use now.
 
 External apps come from two deliberately distinct identities when configured:
 
 - `composio-user`: the active requester's personal account — “my inbox/calendar/account”.
-- `composio-agent`: the shared agent account — “your/the agent's/team account”. Its credential may
-  resolve from conversation and then organization configuration, but that plumbing never changes
-  its user-facing meaning. DMs do not receive this shared identity.
+- `composio-agent`: the shared agent account — “your/the agent's/team account”. Its credential is
+  the conversation's own token only: there is no organization-wide default, so a conversation
+  without one has no shared identity. DMs do not receive this shared identity.
 
 Personal and SDK provisioning modes preserve this semantic split. Pronouns select the identity;
 for a named account, inspect connection aliases. Unrestricted reads and searches may use either
@@ -46,7 +48,7 @@ as a channel or personal secret (hidden, approved for `backend.composio.dev`). T
 Personal-mode tokens and its SDK-mode organization key stay daemon-side and are never exposed to a
 container. A project key can act as any user id in
 its project, so it is admin-level: keep it personal or in an admin-only conversation, never in
-organization scope or in channels with members or guests, and have scripts use only the userId and
+organization scope or in channels with other members, and have scripts use only the userId and
 connected account of the identity the request selected. Both paths execute app calls on Composio;
 the container keeps code, intermediate data and results out of the remote sandbox.
 
@@ -55,7 +57,10 @@ Clean runs and reduced-tool memory reviews omit optional identities.
 
 The daemon builds a fresh explicit MCP config for each spawn and uses strict MCP mode. A channel's
 selected MCPs plus daemon-injected servers are the whole set; locally configured host MCPs are not
-mounted into containers. Remote Claude servers must be admitted by URL, not merely server name.
+mounted into containers. A conversation keeps ONE list of selected catalog connections, whichever
+harness answers it (`channel_connections` for the agent); a harness that cannot open a selected
+connection runs without it and the thread is told once. Custom MCP connections people add by URL
+and Bearer token are relayed with a per-dial public-address check. Remote Claude servers must be admitted by URL, not merely server name.
 See [folder and headless configuration](folder-headless.md) for the low-level policy recipe.
 
 ## Local governed skill catalog
@@ -80,7 +85,9 @@ description context.
 
 ## Where agents must save skills
 
-Create and grant skills through the ChannelGate catalog using `create_skill` and the gateway grant tools. Do not install active skills by writing directly into `.claude/skills`, `.agents/skills`, or engine HOME skill folders: gateway reconciliation replaces managed copies and archives unmanaged workspace entries. An on-disk export is only an export, not a durable active channel skill. This rule overrides a generic skill creator's local-folder default.
+Create and grant skills through the ChannelGate catalog using `skill` (action `create`) and `skill_grants` (`add` with a `scope`: `channel`, `personal` or, for admins, `organization`); search and read the catalog with `skill_catalog`. Do not install active skills by writing directly into `.claude/skills`, `.agents/skills`, or engine HOME skill folders: gateway reconciliation replaces managed copies and archives unmanaged workspace entries, and a HOME skill folder (`~/.claude/skills`, `~/.codex/skills`, `~/.agents/skills`) is not a catalog skill at all (it is neither granted, governed nor announced). An on-disk export is only an export, not a durable active channel skill. This rule overrides a generic skill creator's local-folder default.
+
+If a skill was written into the workspace skill folder anyway, the next turn says it was moved aside and leads with a gateway note naming it. Writing to disk is still wrong; this is the recovery: when the person wants it, save it with `skill` action `create` and `from_displaced: "<name>"` instead of `files` (exactly one of the two). The gateway reads the moved copy itself without following any link (symbolic links in it are skipped and named, as is a nested folder that is a skill of its own), and the create then takes the ordinary path (the default scope and the personal and organization rules, promotion requests, and the ROI question first). The moved copy stays, so a refused create can be retried. An unknown name is refused with up to 10 names moved out of this conversation's skill folder, newest first.
 
 Repository-synced skills can be used read-only without a write token. To create or modify a skill in an external source repository, first verify that an available token or authenticated connection has write access to that exact repository and tracked branch. A token name or successful read does not prove write access. Only then edit, commit, push and sync the source; verify the effective revision. Without write access, treat the source as read-only and create any additions as a catalog companion skill. Do not add an external repository as the writable home for a new skill unless write access is established. Never request or paste a token in chat; use the gateway secret/connection flow. Do not bypass this by editing materialized files or pinning a catalog override.
 
@@ -89,7 +96,8 @@ Repository-synced skills can be used read-only without a write token. To create 
 The gateway mirrors organization, channel and template grants as exact files in the real project
 `.claude/skills/<slug>/`. Personal grants remain isolated to the author’s run. Selected copies
 replace local versions; unselected local entries and conflicting Codex discovery paths are
-archived under the daemon root `skill-backups/` before removal. The relative
+archived under the daemon root `skill-backups/` before removal (a skill-shaped one is announced on
+the next turn, as described above). The relative
 `.agents/skills -> ../.claude/skills` link exposes the same complete tree to local Codex.
 Admin saves refresh it immediately; daemon reconciliation checks MCP/catalog changes every
 five seconds and reports write failures. Every run verifies actual files and repairs drift even if a revision marker matches.
@@ -97,8 +105,11 @@ Clean runs use a separate bare folder while the normal project stays current. Cl
 inferred when it reads a skill entrypoint and is labelled accordingly.
 
 Use the injected `gateway-usage` skills reference for exact tools to list, inspect, grant, revoke,
-template, author, propose, review, synchronize, publish, exclude, or report usage. Authoring must
-follow the active `skill-authoring`/skill-creator guidance: precise trigger descriptions,
-progressive disclosure, preserved user scope, reviewed sources, and validation of every referenced
-resource. The former Skills Manager runtime injection and favorites stubs are retired; the local
+template, author, propose, review, synchronize, publish, exclude, or report usage: `skill_catalog`
+(list, info, file, usage), `skill_grants` (show, add, remove), `skill` (create, update, delete;
+publish for admins and channel managers; set_scope and set_governance for admins),
+`skill_proposals` (propose, list, decide), `skill_templates` and, for admins, `skill_sources`.
+Authoring must follow the active `skill-authoring`/skill-creator guidance: precise trigger
+descriptions, progressive disclosure, preserved user scope, reviewed sources, and validation of
+every referenced resource. The former Skills Manager runtime injection and favorites stubs are retired; the local
 catalog is authoritative.

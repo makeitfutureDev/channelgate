@@ -3,9 +3,9 @@ title: Engine licenses
 description: Give Claude Code and Codex several credentials — sign-ins, API keys, custom servers, Amazon Bedrock, Google Vertex AI, Microsoft Azure — select them per conversation, and move to the next one when a license cannot answer.
 ---
 
-ChannelGate runs two harnesses: **Claude Code** and **Codex**. A harness is the CLI that executes a turn. A **license** is one credential together with the server that credential talks to. Each harness has at least one license, and an administrator can add more.
+ChannelGate runs three harnesses: **Claude Code**, **Codex** and, in Beta, **Antigravity** (Google's Antigravity CLI). A harness is the CLI that executes a turn. A **license** is one credential together with the server that credential talks to. Each harness has at least one license, and an administrator can add more.
 
-A runtime selection therefore has four parts, in this order: harness → license → model → effort. Codex EU, Qwen, Claude Extra, and a conversation's own Codex login are licenses of one of the two harnesses. They are not separate harnesses.
+A runtime selection therefore has four parts, in this order: harness → license → model → effort. Codex EU, Qwen, Claude Extra, and a conversation's own Codex login are licenses of one of the harnesses. They are not separate harnesses.
 
 An engine license is not the ChannelGate product license. The product license key under **Settings → License** sets the tier and usage limits of the installation; see [license keys and limits](/docs/features/licensing). The licenses on this page are provider credentials for Claude Code and Codex.
 
@@ -74,6 +74,12 @@ A ChatGPT sign-in license signs in from the browser with a device code, the same
 A Claude sign-in license is signed in with a command on the gateway host. The license shows the exact command with a copy control. Run it in a terminal as the gateway service user, sign in to the intended Claude plan, and exit. The browser cannot complete this sign-in.
 
 Each sign-in license keeps its login in its own directory under the gateway's runtime root. That directory is never mounted into a conversation's container.
+
+### Add an Antigravity license (Beta)
+
+Antigravity runs only on a license you add; it has no default sign-in. In this release the one kind is **Google sign-in (personal)**: Settings → Licenses → **Add an Antigravity license** asks only for a name and shows Google's terms for individual accounts (sharing an individual entitlement across users is not permitted, and Google recommends a Gemini API key for third-party software). Sign it in on the gateway host, as the gateway service user, with the command the license shows: `npm run agy-login -- <license id>` (add `--status` to check, `--logout` to remove it). The Antigravity CLI ships in the channel image, so nothing is installed on the host.
+
+Every conversation that selects the license uses that one sign-in. Unlike the other sign-ins, each turn receives a private copy of the sign-in file inside its container; the agent is told never to show it, and its values are removed from replies. An Antigravity license is never the gateway default, and no failover moves a turn to or from Antigravity: a failure ends with Antigravity's own error and the manual-switch hint. Gemini API key and Google Cloud project licenses come in a later release.
 
 ### Verify
 

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, beta]
+    branches: [main, beta, "release/**"]
   pull_request:
 
 permissions:
@@ -16,11 +16,11 @@ jobs:
         # Linux only: ChannelGate runs under systemd with rootless Podman, so there is no macOS leg.
         os: [ubuntu-latest]
         # Exercise the exact supported floor and the current Node 24 LTS patch.
-        node: ["24.0.0", "24"]
+        node: ["24.22.3", "24"]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -32,6 +32,28 @@ jobs:
       # Runs the full suite with coverage floors enforced (see test:coverage in package.json).
       - run: npm run test:coverage
 
+  browser:
+    # The page tests that drive a real Chromium (admin pages, Activity, sign-in). They are gated on
+    # CG_BROWSER_MODULE and skip in the `test` job above, so this job is the one place they execute.
+    # Playwright is not a dependency of the daemon: the version is the channel image's own pin.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - name: Read the image's pinned Playwright version
+        run: node -e 'console.log("PLAYWRIGHT_TARGET=" + require("./containers/versions.json").npm.playwright)' >> "$GITHUB_ENV"
+      - name: Install the pinned Playwright and its Chromium
+        run: |
+          npm install --no-save --no-package-lock "playwright@$PLAYWRIGHT_TARGET"
+          npx playwright install --with-deps chromium
+      # Fails, never skips, when no Playwright or no Chromium is found (scripts/run-browser-tests.ts).
+      - name: Browser tests
+        run: npm run test:browser
+
   dco:
     # Every commit must carry the `Signed-off-by` trailer that accepts CLA.md (Section 7).
     # Pull-request only: the check needs the PR's base commit, and the full history is required to
@@ -39,10 +61,10 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - name: Sign-off (DCO) trailer on every commit in the pull request
@@ -51,8 +73,8 @@ jobs:
   hygiene:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm

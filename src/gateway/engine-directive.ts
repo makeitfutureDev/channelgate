@@ -1,8 +1,9 @@
-import { adapterFor, ENGINE_IDS, harnessOf, modelBelongsToEngine, effortBelongsToEngine } from "../engines/registry.js";
+import { adapterFor, ENGINE_IDS, harnessOf } from "../engines/registry.js";
 import { HARNESS_IDS, isLicenseShapedId } from "../engines/license-state.js";
 import { isEngineEnabled } from "../config/settings.js";
 import { harnessSelection, selectableLicenses } from "./license-pool.js";
-import { getThreadEngine, getThreadLicensePool, getThreadModel, getThreadEffort, setThreadEngine, setThreadModel, setThreadEffort } from "./thread-engine.js";
+import { changeSessionPin, resolvedChanges } from "./runtime-pick.ts";
+import { getThreadEngine, getThreadLicensePool } from "./thread-engine.js";
 
 // Longest first: a license such as codex-eu must win over the codex harness word.
 export function engineIdAlternation(ids: string[] = ENGINE_IDS, { spoken = (_id: string): boolean => false } = {}) {
@@ -25,16 +26,26 @@ export function parseEngineDirective(text: string) {
   return { word: engineIdOfWord(match[1]), task };
 }
 
+// The directive is a door of the settings layer (src/gateway/settings/): the pin applies from the
+// session's next turn, the model and effort the session held stay while they still fit (the
+// layer's rule), and the check that the license can run is the surface's own (`validate`), made
+// before the selection is handed over as resolved.
+
 type Options = {
   text: string;
   slug: string;
   threadKey: string;
   meta: Record<string, unknown>;
+  /** The person who typed the message, admitted by the intake that is handling it. */
+  actor: string;
+  /** The conversation the message was typed in. */
+  channelId: string;
   // Surfaces keep their own refusal delivery and interactive retry choice.
   validate: (engine: string) => Promise<boolean>;
   skipSelection?: boolean;
 };
-export async function applyEngineDirective({ text, slug, threadKey, meta, validate, skipSelection = false }: Options) {
+/** Throws the layer's refusal, in its own words, when the pin cannot be stored. */
+export async function applyEngineDirective({ text, slug, threadKey, meta, actor, channelId, validate, skipSelection = false }: Options) {
   const directive = parseEngineDirective(text);
   if (!directive) return null;
   const { word, task } = directive;
@@ -47,9 +58,9 @@ export async function applyEngineDirective({ text, slug, threadKey, meta, valida
   if (!skipSelection) {
     if (!await validate(picked.engine)) return { refused: true as const };
     switched = (await getThreadEngine(slug, threadKey)) !== picked.engine;
-    await setThreadEngine(slug, threadKey, picked.engine, { licensePool: picked.licensePool });
-    if (!modelBelongsToEngine(await getThreadModel(slug, threadKey), picked.engine)) await setThreadModel(slug, threadKey, "");
-    if (!effortBelongsToEngine(await getThreadEffort(slug, threadKey), picked.engine)) await setThreadEffort(slug, threadKey, "");
+    // `picked` is what is stored, so the pin is the selection this call answers with; the layer
+    // keeps the model and effort that still fit, stores the pin and writes its audit row.
+    await changeSessionPin({ channelId, slug, threadKey, meta, actor }, resolvedChanges({ selection: picked }), { door: "command", source: "directive" });
   }
   return { refused: false as const, ...picked, text: task, switched };
 }

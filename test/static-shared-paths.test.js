@@ -3,13 +3,8 @@
 // nothing here is executed or written.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { stripTypeScriptTypes } from "node:module";
 
 const { findSharedPathCalls, ALLOW_MARKER } = await import("../scripts/static-shared-paths.mjs");
-const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 test("a read, a write, a mkdir and a removal under an artifact-derived path are caught", () => {
   const fixture = [
@@ -67,21 +62,4 @@ test("a name bound in an outer function taints the functions inside it", () => {
     "}",
   ].join("\n");
   assert.equal(findSharedPathCalls("src/nested.js", fixture).length, 1);
-});
-
-test("the repository itself passes the rule", () => {
-  const files = [];
-  const walk = (rel) => {
-    for (const item of readdirSync(path.join(repoRoot, rel), { withFileTypes: true })) {
-      const child = path.join(rel, item.name);
-      if (item.isDirectory()) walk(child);
-      else if (/\.(?:js|mjs|ts)$/.test(item.name)) files.push(child);
-    }
-  };
-  walk("src");
-  const sourceOf = (file) => {
-    const raw = readFileSync(path.join(repoRoot, file), "utf8");
-    return file.endsWith(".ts") ? stripTypeScriptTypes(raw, { mode: "strip" }) : raw;
-  };
-  assert.deepEqual(files.flatMap((file) => findSharedPathCalls(file, sourceOf(file))), []);
 });

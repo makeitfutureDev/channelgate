@@ -3,7 +3,6 @@
 // Extracted from slack/app.js (the 2026-08 restructure notes (internal repo) Phase 2.4) so
 // unattended delivery (slack/deliver.js) and the Bolt wiring share one implementation without
 // importing the whole app module.
-import { adapterFor, engineDisplayName, resumeCommandFor, requireAdapter } from "../engines/registry.js";
 import { footerText } from "../gateway/reply-stats.js";
 import { referencedWorkspaceFiles } from "../gateway/reply-files.js";
 export { referencedWorkspaceFiles } from "../gateway/reply-files.js";
@@ -15,38 +14,11 @@ import { REPLY_AUTOMATION_ACTION_ID, REPLY_DASHBOARD_ACTION_ID } from "./reply-d
 import { REPLY_CALL_ACTION_ID } from "./call-button.js";
 import { slackThreadSudoOn, sudoOffButton } from "./sudo-button.js";
 import { voiceCallsAvailable } from "../config/settings.js";
+import { AUTOMATION_ID, MENU_LABELS, menuFileLabel, replyMenuKinds } from "../gateway/reply-menu.ts";
 
-// The terminal command that reopens a thread's session locally. It `cd`s into the channel's
-// working folder first, because Claude/Codex locate a session by the directory you run them in
-// (running it elsewhere gives "No conversation found"). Returns "" without a session/cwd.
-// `target` (a RuntimeTarget) is optional and only matters for a runtime whose sessions cannot be
-// reopened from a bare shell: resumeCommandFor wraps the engine's own command in the backend's form
-// (an exec into the channel's container), and the `cd` that a host resume needs is then already
-// carried by that command. A host target — or none — returns the engine command verbatim, so this
-// stays today's `cd "<folder>" && <cmd>` line, byte for byte.
-export function buildResumeCommand(cwd, sessionId, engine, target = null) {
-  if (!sessionId || !cwd) return "";
-  // A license deleted since this session ran has no command to offer; a footer never throws for it.
-  if (!adapterFor(engine)) return "";
-  if (requireAdapter(engine).channelScoped && !target?.meta?.channelId) return "";
-  const base = requireAdapter(engine).resumeCommand(sessionId, { target });
-  const wrapped = target ? resumeCommandFor(engine, sessionId, { target }) : base;
-  if (wrapped && wrapped !== base) return wrapped;
-  return `cd ${JSON.stringify(cwd)} && ${base}`;
-}
-
-// What `/resume` with no argument answers. A license whose credential stays with the gateway has no
-// terminal form: its command only prints why, and names no session. The thread's id is then given
-// by itself, because `/resume <id>` in another thread of the channel is the one way left to carry
-// that conversation somewhere else.
-export function resumeCommandReply(cmd, sessionId, engine) {
-  if (!cmd) return "No session in this thread yet — send a message first. To continue an existing session here, use `/resume <command or session id>`.";
-  if (!String(cmd).includes(String(sessionId))) {
-    return `🔒 This thread's session runs on ${engineDisplayName(engine)}, whose credential stays with the gateway, so it cannot be opened in a terminal. ` +
-      `Its id is \`${sessionId}\` — to continue it in another thread of this channel, send \`/clear\` here and \`/resume ${sessionId}\` there.`;
-  }
-  return `💻 Open this thread's session in a terminal on the gateway machine:\n\`\`\`${cmd}\`\`\`\n_Paste that line back as \`/resume <command>\` in this channel to continue the session from a thread._`;
-}
+// The resume command and the bare `/resume` answer are the core's (src/gateway/resume-command.ts);
+// re-exported for this folder's callers.
+export { buildResumeCommand, resumeCommandReply } from "../gateway/resume-command.ts";
 
 // The reply MENU — 📂 Files · 🔑 Variables · ⚙️ Settings · 📊 Dashboard — rides the end of EVERY answer the AI
 // posts into Slack: a streamed or classic reply, an error, a stop, a scheduled/background/API/
@@ -63,7 +35,7 @@ export function resumeCommandReply(cmd, sessionId, engine) {
 // no Slack requester, so its menu is UNBOUND (`u: ""`) and opens for whoever clicks. That grants
 // nothing: every open re-applies the clicker's own live channel authorization, and the modal it
 // opens is bound to that clicker.
-export function filesButton(channelId, threadTs, authorId = "", label = "📂 Files") {
+export function filesButton(channelId, threadTs, authorId = "", label = MENU_LABELS.files) {
   if (!channelId) return null;
   return {
     type: "button",
@@ -76,7 +48,7 @@ export function filesButton(channelId, threadTs, authorId = "", label = "📂 Fi
 
 // Opens this channel's environment variables (config/channel-env.js), including when the channel
 // has none yet, so the first one can be added without knowing `/secrets`.
-export function secretsButton(channelId, threadTs, authorId = "", label = "🔑 Variables") {
+export function secretsButton(channelId, threadTs, authorId = "", label = MENU_LABELS.secrets) {
   if (!channelId) return null;
   return {
     type: "button",
@@ -89,7 +61,7 @@ export function secretsButton(channelId, threadTs, authorId = "", label = "🔑 
 
 // Opens the current channel setup. The action handler applies the live authorization check, so a
 // stale button never preserves old privileges and there is nothing to gate at render time.
-export function settingsButton(channelId, threadTs, authorId = "", label = "⚙️ Settings") {
+export function settingsButton(channelId, threadTs, authorId = "", label = MENU_LABELS.settings) {
   if (!channelId) return null;
   return {
     type: "button",
@@ -106,7 +78,7 @@ export function dashboardButton(channelId, threadTs, authorId = "") {
   return {
     type: "button",
     action_id: REPLY_DASHBOARD_ACTION_ID,
-    text: { type: "plain_text", text: "📊 Dashboard", emoji: true },
+    text: { type: "plain_text", text: MENU_LABELS.dashboard, emoji: true },
     accessibility_label: "Open your personal Activity page",
     value: JSON.stringify({ o: "open", c: channelId, t: threadTs || "", u: authorId || "" }),
   };
@@ -114,25 +86,17 @@ export function dashboardButton(channelId, threadTs, authorId = "") {
 
 // Opens THIS automation's settings in the clicker's Activity dashboard. It rides first on every post
 // an automation makes (its result, its failure notice, a reminder). Like Dashboard the value carries
-// no credential: the click mints the clicker's own private link (slack/reply-dashboard.js).
+// no credential: the click mints the clicker's own private link (slack/reply-dashboard.js) under the
+// rule every chat system's Automation button shares (gateway/dashboard-launch.ts).
 export function automationButton(channelId, threadTs, automationId) {
-  if (!channelId || !automationId) return null;
+  if (!channelId || !AUTOMATION_ID.test(String(automationId || ""))) return null;
   return {
     type: "button",
     action_id: REPLY_AUTOMATION_ACTION_ID,
-    text: { type: "plain_text", text: "⏰ Automation", emoji: true },
+    text: { type: "plain_text", text: MENU_LABELS.automation, emoji: true },
     accessibility_label: "Open this automation's settings in your dashboard",
     value: JSON.stringify({ o: "automation", c: channelId, t: threadTs || "", s: String(automationId) }),
   };
-}
-
-// The automation button alone under a notice (a reminder, a failure notice posted outside the run
-// thread), as one message's blocks; null when the text cannot ride a section block.
-export function noticeWithAutomationBlocks(text, { channel = "", threadTs = "", automationId = "" } = {}) {
-  const body = String(text || "").trim();
-  const button = automationButton(channel, threadTs, automationId);
-  if (!body || !button || body.length > MAX_SECTION_CHARS) return null;
-  return [{ type: "section", text: { type: "mrkdwn", text: body } }, { type: "actions", elements: [button] }];
 }
 
 // Opens a voice call with this channel's agent, bound to this thread (slack/call-button.js). Like
@@ -143,29 +107,34 @@ export function callButton(channelId, threadTs, authorId = "") {
   return {
     type: "button",
     action_id: REPLY_CALL_ACTION_ID,
-    text: { type: "plain_text", text: "📞 Call", emoji: true },
+    text: { type: "plain_text", text: MENU_LABELS.call, emoji: true },
     accessibility_label: "Start a voice call with the agent in this thread",
     value: JSON.stringify({ o: "open", c: channelId, t: threadTs || "", u: authorId || "" }),
   };
 }
 
-// The fixed menu, in this order, or nothing (no channel to bind to). A thread in `/sudo` posture
-// LEADS with 🔓 Sudo off (slack/sudo-button.js), read live at render time, so every answer there
-// shows the host posture and a one-click way back to the container. `sudo` overrides the live read
-// (tests, or a caller that already knows the state).
-// An automation's post (`automationId`) leads with ⏰ Automation, ahead of everything else.
+// Slack's button for each reply-menu kind (the kinds, their order and labels are the core's,
+// src/gateway/reply-menu.ts). Slack keeps its own action ids and values.
+const MENU_BUTTONS = { files: filesButton, secrets: secretsButton, settings: settingsButton, dashboard: dashboardButton, call: callButton };
+
+// The menu's kinds, as Slack draws them: ⏰ Automation (an automation's post) leads, ahead of 🔓 Sudo
+// off; then the core's fixed order.
+function slackMenu(kinds, { channel, threadTs, authorId, automationId, sudoOn }) {
+  const lead = kinds.includes("automation") ? [automationButton(channel, threadTs, automationId)] : [];
+  return [...lead, ...(sudoOn ? [sudoOffButton(channel, threadTs, authorId)] : []),
+    ...kinds.filter(kind => kind !== "automation").map(kind => MENU_BUTTONS[kind](channel, threadTs, authorId))];
+}
+
+// The fixed menu, in the core's order, or nothing (no channel to bind to). Dashboard always, Call
+// while the gateway offers voice calls. A thread in `/sudo` posture LEADS with 🔓 Sudo off
+// (slack/sudo-button.js), read live at render time, so every answer there shows the host posture
+// and a one-click way back to the container. `sudo` overrides the live read (tests, or a caller
+// that already knows the state). An automation's post (`automationId`) leads with ⏰ Automation,
+// ahead of everything else.
 export function menuButtons({ channel = "", threadTs = "", authorId = "", sudo, automationId = "" } = {}) {
   if (!channel) return [];
   const sudoOn = typeof sudo === "boolean" ? sudo : slackThreadSudoOn(channel, threadTs);
-  return [
-    ...(automationId ? [automationButton(channel, threadTs, automationId)] : []),
-    ...(sudoOn ? [sudoOffButton(channel, threadTs, authorId)] : []),
-    filesButton(channel, threadTs, authorId),
-    secretsButton(channel, threadTs, authorId),
-    settingsButton(channel, threadTs, authorId),
-    dashboardButton(channel, threadTs, authorId),
-    ...(voiceCallsAvailable() ? [callButton(channel, threadTs, authorId)] : []),
-  ];
+  return slackMenu(replyMenuKinds({ dashboard: true, call: voiceCallsAvailable(), automationId }), { channel, threadTs, authorId, automationId, sudoOn });
 }
 
 // The menu as a standalone actions row, for a message that carries no run stats (an error, a stop).
@@ -187,6 +156,25 @@ export function noticeWithMenuBlocks(text, context = {}) {
   return [{ type: "section", text: { type: "mrkdwn", text: body } }, ...menu];
 }
 
+// The automation button alone under a notice (a reminder, a failure notice posted outside the run
+// thread), as one message's blocks; null when the text cannot ride a section block.
+export function noticeWithAutomationBlocks(text, { channel = "", threadTs = "", automationId = "" } = {}) {
+  const body = String(text || "").trim();
+  const button = automationButton(channel, threadTs, automationId);
+  if (!body || !button || body.length > MAX_SECTION_CHARS) return null;
+  return [{ type: "section", text: { type: "mrkdwn", text: body } }, { type: "actions", elements: [button] }];
+}
+
+// ⏰ Automation leading a card's own controls (a reminder's Acknowledge card): put first in the card's
+// first actions row, or in a row of its own when the card has none. The card is not changed.
+export function withAutomationButton(blocks, { channel = "", threadTs = "", automationId = "" } = {}) {
+  const button = automationButton(channel, threadTs, automationId);
+  if (!button || !Array.isArray(blocks)) return blocks;
+  const row = blocks.findIndex(block => block?.type === "actions");
+  if (row === -1) return [...blocks, { type: "actions", elements: [button] }];
+  return blocks.map((block, index) => (index === row ? { ...block, elements: [button, ...(block.elements || [])] } : block));
+}
+
 export function reviewFileButtons(result, { channel = "", threadTs = "", authorId = "" } = {}) {
   if (!channel) return [];
   return referencedWorkspaceFiles(result?.content, result?.cwd).map((file, index) => ({
@@ -194,7 +182,7 @@ export function reviewFileButtons(result, { channel = "", threadTs = "", authorI
     // Slack rejects duplicate action_ids inside one actions block. Keep the stable prefix so the
     // shared FILES_ACTION_PATTERN handler still owns every direct-preview control.
     action_id: `${FILES_ACTION_ID}_review_${index}`,
-    text: { type: "plain_text", text: `📄 ${file.name}`.slice(0, 75), emoji: true },
+    text: { type: "plain_text", text: menuFileLabel(file.name).slice(0, 75), emoji: true },
     accessibility_label: `Open ${file.name} in channel files`.slice(0, 75),
     value: fileActionValue("open_file", { c: channel, t: threadTs || "", u: authorId || "", p: file.relative }),
   }));

@@ -19,31 +19,39 @@ export function reconcileChannelMeta(current = {}, saved = {}) {
   return next;
 }
 
-// The conversation's live roster on its own chat system (GET /api/channels/:id/members). A row the
-// chat system cannot turn into a grant (a Google Group, a member the gateway cannot match yet) is
-// shown disabled with its reason; `notes` say when the list is partial. Never the org user list.
-export async function loadChannelGuestRoster(request, channelId) {
-  const result = await request(`/api/channels/${encodeURIComponent(channelId)}/members`);
-  const label = typeof result?.platformLabel === "string" && result.platformLabel ? result.platformLabel : "The chat system";
-  if (!Array.isArray(result?.members)) throw new Error(`${label} did not return a valid member roster.`);
-  const items = result.members.map((member) => {
+// One checklist row per roster member. A row the chat system cannot turn into a named member (a
+// Google Group, a member the gateway cannot match yet) is shown disabled with its reason. A person
+// who is not an approved user cannot be newly ticked: no channel list admits one. One who is
+// ALREADY on the saved list (`listedIds`; named before the rule, admitted nowhere) stays editable
+// so the list can be cleared of them, and once unticked and saved cannot be ticked again.
+export function channelGuestItems(members, listedIds = []) {
+  const listed = new Set((listedIds || []).map(String));
+  return members.map((member) => {
     const selectable = member.selectable !== false;
+    const user = Boolean(member.admin || member.approved);
+    const isListed = listed.has(String(member.id));
     const flags = !selectable
-      ? ` · ${member.note || "cannot be granted guest access"}`
-      : `${member.admin ? " · admin" : member.approved ? " · approved" : ""}${member.isExternal ? " · external" : ""}`;
+      ? ` · ${member.note || "cannot be named here"}`
+      : `${member.admin ? " · admin" : member.approved ? " · approved"
+        : isListed ? " · listed, not admitted until an admin approves them as a user (untick to remove)"
+          : " · not an approved user (an admin approves users first)"}${member.isExternal ? " · external" : ""}`;
     return {
       value: String(member.id),
       label: `${member.name || member.id} (${member.id})${flags}`,
-      inherited: selectable && Boolean(member.approved),
-      locked: !selectable || Boolean(member.admin),
+      locked: !selectable || (!user && !isListed),
     };
   });
-  const notes = Array.isArray(result.notes) ? result.notes.map(String).filter(Boolean) : [];
-  return { items, notes, complete: result.complete !== false, platformLabel: label };
 }
 
-export async function loadChannelGuestOptions(request, channelId) {
-  return (await loadChannelGuestRoster(request, channelId)).items;
+// The conversation's live roster on its own chat system (GET /api/channels/:id/members), as
+// checklist rows against the conversation's saved named members. `members` is the roster itself,
+// for repainting the rows after a save; `notes` say when the list is partial. Never the org user list.
+export async function loadChannelGuestRoster(request, channelId, listedIds = []) {
+  const result = await request(`/api/channels/${encodeURIComponent(channelId)}/members`);
+  const label = typeof result?.platformLabel === "string" && result.platformLabel ? result.platformLabel : "The chat system";
+  if (!Array.isArray(result?.members)) throw new Error(`${label} did not return a valid member roster.`);
+  const notes = Array.isArray(result.notes) ? result.notes.map(String).filter(Boolean) : [];
+  return { items: channelGuestItems(result.members, listedIds), members: result.members, notes, complete: result.complete !== false, platformLabel: label };
 }
 
 // What the page says while the roster loads, and under the list: named for the conversation's
@@ -53,7 +61,7 @@ export function channelGuestLoadingText(platformLabel) {
 }
 
 export function channelGuestSavePatch(ready, selectedIds, changed = false) {
-  // A successful roster may omit a saved grant. Only an explicit guest edit authorizes
+  // A successful roster may omit a saved member. Only an explicit edit of the list authorizes
   // replacing the list; an unrelated save must not turn a partial display into revocation.
   if (!ready || !changed) return {};
   return {
@@ -66,17 +74,28 @@ export function channelGuestAcceptedIds(ready, allowedUsers) {
   return [...new Set((allowedUsers || []).map(String))];
 }
 
-// MCP discovery is asynchronous. While an engine's catalog is loading the checklist DOM is
+// The key of one entry of the ONE list of selected connections, the same rule as the gateway's
+// connectionKey (src/config/connection-list.ts): an app family by its id, a server by its name,
+// whichever harness catalog it was chosen from. A catalog row carries its key already.
+export function connectionEntryKey(entry) {
+  if (!entry || typeof entry !== "object") return typeof entry === "string" && entry ? `string:${entry}` : "";
+  if (typeof entry.key === "string" && entry.key) return entry.key;
+  const text = (value) => (typeof value === "string" ? value : "");
+  if (entry.kind === "tool-group" && text(entry.id) && text(entry.serverName) && text(entry.toolPrefix)) return `app:${entry.id}`;
+  const runtimeServer = entry.kind === "server" && text(entry.id) && text(entry.serverName) ? entry.serverName : "";
+  const name = runtimeServer || text(entry.name) || text(entry.serverName) || text(entry.id);
+  return name ? `server:${name}` : "";
+}
+
+// MCP discovery is asynchronous. While a list's catalog is loading the checklist DOM is
 // intentionally replaced by a loading message, so reading checked inputs at that moment would
 // produce [] and erase a saved selection on an unrelated Save. Keep the authoritative state until
 // real checkboxes are ready; once ready, adopt the visible selection (including an intentional []).
-export function captureGrantMcpSelection(current = {}, engine = "", visible = [], loading = false) {
-  const state = {
-    claude: Array.isArray(current.claude) ? [...new Set(current.claude.map(String))] : [],
-    codex: Array.isArray(current.codex) ? [...new Set(current.codex.map(String))] : [],
-  };
-  if (loading || !["claude", "codex"].includes(engine)) return state;
-  state[engine] = [...new Set((visible || []).map(String))];
+export const MCP_LIST_IDS = ["connections", "codex-channel"];
+export function captureGrantMcpSelection(current = {}, list = "", visible = [], loading = false) {
+  const state = Object.fromEntries(MCP_LIST_IDS.map((id) => [id, Array.isArray(current[id]) ? [...new Set(current[id].map(String))] : []]));
+  if (loading || !MCP_LIST_IDS.includes(list)) return state;
+  state[list] = [...new Set((visible || []).map(String))];
   return state;
 }
 

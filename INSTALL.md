@@ -11,8 +11,8 @@ for production and pilot configurations, concurrency, storage, and backups.
 ## 1. Prerequisites
 
 - **Linux with systemd** (Ubuntu 24.04 tested). The daemon refuses to start anywhere else.
-- **Node.js ≥ 24.0.0** — install the current Node 24 LTS release and verify with `node -v`.
-  The daemon and default runtime image use Node 24. Install from <https://nodejs.org> or your distribution's packages.
+- **Node.js ≥ 24.22.3** — install the current Node 24 LTS release and verify with `node -v`; the
+  daemon refuses to start on anything older. The daemon and default runtime image use Node 24. Install from <https://nodejs.org> or your distribution's packages.
 - **Claude Code CLI**, installed and signed in on the host as the daemon user. Turns run inside
   the channel containers (the runtime image ships the engine CLIs), and the gateway relays that
   host login's short-lived access token into each container — the credentials file itself is
@@ -23,6 +23,10 @@ for production and pilot configurations, concurrency, storage, and backups.
   claude login          # or set ANTHROPIC_API_KEY
   claude --version      # must work
   ```
+- **Antigravity (Beta) needs nothing on the host:** Google's Antigravity CLI ships pinned in the
+  channel image. To use it, add a "Google sign-in (personal)" license under Settings → Licenses and
+  sign it in as the service user with `npm run agy-login -- <license id>`
+  ([docs/OPERATIONS.md](./docs/OPERATIONS.md#antigravity-beta-licenses)).
 - **(Optional) OpenAI Codex CLI** — only if you'll use the Codex engine. Its host sign-in is
   relayed into the channel containers through the egress proxy — each container gets an access-only
   stand-in, never the host's login file (sessions stay per channel):
@@ -50,11 +54,16 @@ cd channelgate
 npm run setup
 ```
 
-This checks the Linux/Node/CLI/Podman prerequisites, installs dependencies, asks whether to
-provision pinned `whisper.cpp` plus the multilingual `large-v3-turbo` model, **builds the channel
-container image**, and creates `.env`. Choosing Whisper downloads about 1.5 GiB; the installer uses
-the available package manager for a missing `ffmpeg` when permitted, or explains which prerequisite
-is missing.
+This checks the Linux/Node/CLI/Podman prerequisites, installs dependencies, asks whether to use
+local voice transcription (pinned `whisper.cpp` plus the multilingual `large-v3-turbo` model) and
+records that choice, and creates `.env`. The daemon normally runs as its own service account, so
+the service installer (`sudo bash scripts/install-systemd.sh`, next section) is what **builds the
+channel container image** and provisions Whisper (and `ffmpeg`, and `rclone` for Google Drive
+sync), as that account and in its runtime root. With `npm run setup -- --no-service` — you run the
+daemon yourself, as your own user — setup does both itself, in your own home: it builds the image,
+provisions Whisper and installs `rclone`. Choosing Whisper downloads about 1.5 GiB; the installer
+uses the available package manager for a missing `ffmpeg` when permitted, or explains which
+prerequisite is missing.
 
 The channel image is where every conversation's shared toolchain lives — the pinned engine CLIs,
 `ffmpeg`/`ffprobe`, OpenCV, `faster-whisper` and its pre-cached `small` speech model for the
@@ -131,8 +140,10 @@ To let developers SSH straight into channel containers (one key per person, gran
 from chat, nothing listening on a port), run the one-time `sudo CG_SSH_HOST=<host> bash
 scripts/install-ssh-access.sh` after the image is built — see `docs/SSH-ACCESS.md`.
 
-`npm run setup -- --no-service` only skips the reminder; `npm start` runs the daemon in the
-foreground without a service. The service identities, the engine credentials of the login-less
+`npm run setup -- --no-service` is for running the daemon as your own user without the system
+service: setup then builds the channel image, provisions Whisper and installs `rclone` in your own
+home (without it, the service installer does those as the service account), and `npm start` runs
+the daemon in the foreground. The service identities, the engine credentials of the login-less
 account and the user-scope alternative (`~/.config/systemd/user/channelgate.service`) are in
 [`docs/OPERATIONS.md`](./docs/OPERATIONS.md#service-identities).
 
@@ -153,14 +164,18 @@ The updater requires an active `channelgate.service` under systemd (system or us
 can prove both candidate and rollback restarts.
 
 Before changing Git it checks upstream access, a clean fast-forward-only checkout, Node/npm,
-settings, service state, free space, current gateway health, and an isolated Claude turn. Base
+settings, service state, free space, and the current gateway health (the serving daemon must be
+healthy and on the checkout's revision, with its container runtime available); it records which
+chat transports (Slack, Microsoft Teams, Google Chat) are connected. No engine turn is run. Base
 staging requires 1 GiB free. If local Whisper is enabled but its 1.5 GiB model is missing, the
 calculated requirement becomes 3 GiB; disabling local Whisper makes the large optional download
 explicit and skips it.
 
 The candidate runs `npm ci --include=dev` (static checks need development tools even on production hosts), the production advisory gate, the full test suite, and provisioning
-before restart. It is accepted only after the replacement reports the expected revision, Claude is
-available, Slack reconnects when previously connected, and a second isolated Claude turn succeeds.
+before restart. It is accepted only after a NEW daemon instance reports the expected revision, the
+container runtime command is available, and every chat transport that was connected before the
+update has reconnected (within ten minutes). Engine sign-ins and provider responses do not gate
+the update; channel image binaries get local version-only checks.
 A post-change failure automatically restores the prior revision and dependencies and verifies that
 restored build. See `~/.channelgate/logs/update.log` and
 `~/.channelgate/update-state.json`; operator recovery snapshots are saved under
@@ -168,16 +183,49 @@ restored build. See `~/.channelgate/logs/update.log` and
 asks for login if the restart cleared the admin session, retains the last result across refreshes, and reports a dead updater as interrupted with completion
 and rollback unverified. Check the log and service before retrying an interrupted update.
 
+A release that changes only the dashboards takes a shorter path: the updater verifies the new
+commit's dashboard files, runs the checks, and switches the served dashboards without restarting
+the daemon or touching running turns (a failure restores the previous dashboards). The dashboards
+are always served from verified commits, never from the checkout's working tree, so a landed or
+uncommitted dashboard change shows only after a dashboard-only update or a restart. When the
+updater takes the full path instead, `update-state.json` says why (`dashboardSkipReason`). See
+[the operations runbook](./docs/OPERATIONS.md#upgrade-and-rollback-canary).
+
+**Updating from 0.7.0:** upgrade the host's Node to 24.22.3 or newer and point the service at it
+BEFORE running the update. The 0.7.0 updater does not check the new version's Node floor, so the
+update would restart into the refusal and roll back. The runbook's *Updating a 0.7.0 gateway to
+0.7.3* covers the order, keeping the previous Node for a rollback, and what a rollback to 0.7.0
+changes for Microsoft Teams and Google Chat people's Activity sign-ins.
+
 ## 4. Create the Slack app (from the manifest)
 
 For an existing app, add `/menu` from the updated `slack-app-manifest.json` to its App Manifest
 (or Slash Commands configuration) to enable the native command. After restarting the gateway,
 `@agent /menu` also works as a normal channel message without an app configuration update.
 
+**Upgrade note: `/license` and `/effort` (once per Slack app).** The manifest lists them beside
+`/model` since 0.7.1. An app created from an earlier manifest does not have them: Slack itself
+answers "not a valid command" and nothing reaches the gateway. Do one of these once:
+
+- **Re-import the manifest:** <https://api.slack.com/apps> → your app → **App Manifest** → paste
+  the current `slack-app-manifest.json` → **Save**. The whole file replaces the app's settings,
+  so put your own app name, description and bot name back into it first; to change nothing
+  else, copy only the two entries into the app's own `features.slash_commands`. The two
+  commands need no new scope (Slack asks for a reinstall only when the pasted file adds scopes
+  the app does not hold yet).
+- **Or add the two by hand:** **Slash Commands** → **Create New Command**, once for `/license`
+  and once for `/effort`, with the description and usage hint of the manifest's entry. In Socket
+  Mode the request URL is not used.
+
+Until then both keep working as typed messages after a mention (`@agent /license …`,
+`@agent /effort …`), with no Slack app change, and `/help` says so. Microsoft Teams and Google
+Chat take the typed commands and need nothing.
+
 1. Go to <https://api.slack.com/apps> → **Create New App** → **From a manifest**.
 2. Pick your workspace, paste the contents of [`slack-app-manifest.json`](./slack-app-manifest.json),
-   and create. It preconfigures Socket Mode, all scopes, events, the Assistant feature, and the
-   `/stop` and `/files` commands plus the *Browse channel files* message shortcut.
+   and create. It preconfigures Socket Mode, all scopes, events, the Assistant feature, the
+   slash commands (`/menu`, `/stop`, `/status-cg`, `/secrets`, `/model`, `/license`, `/effort`,
+   `/home`) and the *Browse channel files* and *Channel secrets* message shortcuts.
 3. **Basic Information → App-Level Tokens** → generate a token with `connections:write`
    → this is `SLACK_APP_TOKEN` (`xapp-…`).
 4. **Install App** → install to the workspace → copy the **Bot User OAuth Token**
@@ -209,10 +257,17 @@ required for the daemon to run, and an unlicensed or unreachable state never kil
 
 In the admin UI:
 - **Users** — approve the people who may use the bot (set their Composio token if they have one).
-  Bot users only respond to *approved* users; unknown users are denied even in DMs.
+  There is one kind of user: the bot answers only admins and *approved* users, in channels and DMs
+  alike. When someone who is not approved writes to it in a channel, the organization's admins get
+  a card there to approve them as a user (or decide it on the Approvals page).
 - **Channels** — once the bot is invited to a channel and has seen a message there, it appears
-  here. operator-approved members in a channel are auto-added to its allow-list on join. Set MCPs,
-  skills, working folder, admin mode, or a channel-wide Composio token as needed.
+  here. Choose who it admits: *Approved members*, *Admins only* or *Locked — named members only*
+  (named members are admins and approved users the channel admits whatever the setting; on Slack,
+  approved people in a channel open to approved members are added to them when they join). Set
+  MCPs, skills, working folder, mode, or a channel-wide Composio token as needed. A shared
+  channel's mode, Auto, Lean and network switch are an organization admin's; anyone who may talk
+  there can change its harness, license, model and effort. The full rules are in
+  [the operations runbook](./docs/OPERATIONS.md#who-may-change-a-conversations-settings).
 
 ## 7. Use it
 
@@ -226,7 +281,11 @@ In the admin UI:
   shortcut or mention the bot with `/files`.
 - Stop a run: `/stop`, react 🛑 on a message, or send `stop` in the thread — in a channel that
   message must @mention the bot (a DM needs no mention).
-- Switch engine (Claude ↔ Codex) any time in **Settings**.
+- Switch harness (Claude Code ↔ Codex), license, model or effort for a thread or the conversation
+  with `/model`, `/license` or `/effort`, or in the conversation's **Settings**, on Slack,
+  Microsoft Teams and Google Chat alike; `/help` lists the other typed commands.
+- Open your own Activity dashboard with `/dashboard` (or a reply's **Dashboard** button), once the
+  **Public URL** is set.
 
 ### Set up a first team workflow
 
@@ -264,12 +323,13 @@ client — without it, all remote logins share one backoff bucket. See
 
 ## Backup & restore config (encrypted)
 
-Your config (`~/.channelgate/config` + each channel's `meta.json`) holds the Slack and
-Composio tokens, user approvals, and channel settings. Back it up **encrypted, outside the
+The gateway's state (the database `~/.channelgate/gateway.db`, `~/.channelgate/config` and the
+channel metadata under `~/.channelgate/channels`) holds the chat and Composio tokens, user
+approvals, channel settings and admin-saved manual pages. Back it up **encrypted, outside the
 repo** — credential blobs never belong in git history, even encrypted:
 
 ```bash
-npm run backup     # AES-256 encrypts config → ~/.channelgate/backups/config.tar.gz.enc
+npm run backup     # AES-256 encrypts a database snapshot + config → ~/.channelgate/backups/config.tar.gz.enc
 ```
 
 - The key is never stored with the blob:
@@ -278,18 +338,42 @@ npm run backup     # AES-256 encrypts config → ~/.channelgate/backups/config.t
 - Re-run `npm run backup` anytime to snapshot the latest config, then copy the blob **and**
   the key somewhere safe off the machine (external drive, password manager, private storage).
 
-**Restore on another machine:**
+**Restore on another machine** (the daemon running as your own user):
 ```bash
 git clone https://github.com/makeitfutureDev/channelgate.git && cd channelgate
-npm run setup
+npm run setup -- --no-service    # dependencies, the channel image and Whisper, in your own home
 # copy your backup blob over — default location, or point CG_BACKUP_FILE at it:
 #   mkdir -p ~/.channelgate/backups && cp /path/to/config.tar.gz.enc ~/.channelgate/backups/
 # provide the SAME key you backed up with — either:
 #   cp /path/to/.backup-key ~/.channelgate/.backup-key      (the generated key), or
 #   export CG_BACKUP_PASSPHRASE='…'                            (your passphrase)
 npm run restore    # decrypts into ~/.channelgate
-sudo systemctl restart channelgate   # restart (or npm start)
+npm start          # or: systemctl --user restart channelgate (the user-scope unit)
 ```
+
+With the system service (`scripts/install-systemd.sh`) the daemon runs as the `channelgate`
+account (or the one `CG_SERVICE_USER` named at install; an older install keeps `claude-gateway`),
+and its runtime root is that account's home, `/var/lib/channelgate` (`CG_SERVICE_HOME`; older
+installs `/var/lib/claude-gateway`). Restore into that root, as that account, with the service
+stopped:
+
+```bash
+sudo systemctl stop channelgate
+# put the blob and the key where the service account can read them, then:
+sudo -u channelgate env HOME=/var/lib/channelgate CHANNELGATE_DIR=/var/lib/channelgate \
+  CG_BACKUP_FILE=/var/lib/channelgate/backups/config.tar.gz.enc \
+  CG_BACKUP_KEY_FILE=/var/lib/channelgate/.backup-key \
+  bash scripts/restore-config.sh          # run from the checkout; it asks you to type RESTORE
+sudo systemctl start channelgate
+```
+
+The backup holds the gateway database, `config/` and the channel metadata. It does **not** hold the
+engine sign-ins (the Claude Code and Codex logins of the operator or service account, and the
+gateway's own sign-in directories under `engine-state/`): sign the engines in again on the new
+machine before the first message. `docs/OPERATIONS.md` → *Backup and restore* lists every entry
+of the runtime root as backed up, deliberately excluded or regenerable. After an update, take a
+fresh backup before `npm run restore:drill`: the drill requires the restored schema to match the
+installed release.
 
 > ⚠️ Without the key the backup cannot be decrypted. If you used the generated
 > `~/.channelgate/.backup-key`, copy that file somewhere safe — it's the only way to restore.

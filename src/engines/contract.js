@@ -1,47 +1,13 @@
 import { spawn } from "node:child_process";
 import { processFailureMessage } from "../util/process-outcome.js";
+import { RUN_ORIGINS, PRINCIPAL_KIND_BY_ORIGIN } from "../gateway/origins.ts";
 
-export const RUN_ORIGINS = Object.freeze(["slack_foreground", "googlechat_foreground", "msteams_foreground", "msteams_meeting_transcript", "api_foreground", "voice_call", "dm_request", "ssh_session", "schedule", "background_agent", "agent_message", "continuation", "recovery", "diagnosis", "memory_review"]);
-export const PRINCIPAL_KINDS = Object.freeze(["user", "daemon"]);
-
-// Which principal kind each origin implies for a TRUSTED author. Explicit per-origin — the old
+// The run origins and the principal kind each implies for a TRUSTED author are views of the one
+// origin table (gateway/origins.ts), which declares every per-origin fact explicitly — the old
 // `origin.endsWith("foreground")` convention would silently classify any future `*_foreground`
-// origin as a live user. Audit labeling only; escalation never reads this.
-export const PRINCIPAL_KIND_BY_ORIGIN = Object.freeze({
-  slack_foreground: "user",
-  // A Google Chat / Teams turn is authored by a human the platform authenticated for us, exactly
-  // like a Slack one. It is a separate origin rather than a shared "chat_foreground" so the audit
-  // trail says which surface a run came from, and so escalation stays a per-surface decision
-  // instead of one a new platform inherits by naming itself.
-  googlechat_foreground: "user",
-  msteams_foreground: "user",
-  api_foreground: "user",
-  // A task the caller dispatched by voice (gateway/voice/calls.js): the person was authenticated
-  // by their Activity session and authorized like a poster in the bound thread. It is a live user
-  // turn for progress and queueing, but deliberately NOT escalatable (run.js ESCALATABLE_ORIGINS):
-  // an admin's spoken request runs as Worker and answers tool prompts through the thread's cards.
-  voice_call: "user",
-  // A request the person sent from their own direct message into one of their threads
-  // (gateway/dm-conversations.ts): the same standing as a spoken one, and not escalatable either.
-  dm_request: "user",
-  // An interactive SSH / VS Code Remote-SSH session inside a channel container. The developer was
-  // authenticated by their registered key and authorized like a poster (gateway/ssh-broker.js);
-  // the gateway prepares the session the way it prepares a turn, so its tool calls are theirs.
-  ssh_session: "user",
-  schedule: "daemon",
-  background_agent: "daemon",
-  // A message another channel's agent sent here (gateway/agent-mail.js), delivered by the daemon
-  // and answered as that agent's own fixed principal — no person, no rank.
-  agent_message: "daemon",
-  // A Teams meeting transcript summary (platforms/msteams/meeting-transcripts.ts): attributed to the
-  // meeting organizer, but started by Graph delivering a transcript nobody typed, so it always runs
-  // as an untrusted principal — no admin tier, no personal scope, never escalatable.
-  msteams_meeting_transcript: "daemon",
-  continuation: "daemon",
-  recovery: "daemon",
-  memory_review: "daemon",
-  diagnosis: "daemon",
-});
+// origin as a live user. The principal kind is audit labeling only; escalation never reads it.
+export { RUN_ORIGINS, PRINCIPAL_KIND_BY_ORIGIN };
+export const PRINCIPAL_KINDS = Object.freeze(["user", "daemon"]);
 
 export function validateRunContext(context) {
   if (!context || typeof context !== "object") throw new TypeError("RunContext is required");
@@ -65,13 +31,33 @@ export function validateRunContext(context) {
 
 const REQUIRED_METHODS = ["compileConfinement", "run", "interrupt", "discoverMcps", "health"];
 const REQUIRED_MANIFEST = ["id", "label", "cli", "defaultModelKey", "defaultEffortKey", "mcpMetaKey", "instructionFile", "skillsDir", "mcpTransport", "contextWindow"];
+const REQUIRED_BOOLEAN_FACTS = ["nativeFileRead"];
+export const MCP_SELECTION_SHAPES = Object.freeze(["pattern", "inventory"]);
+// How a harness is handed the run's MCP servers (`mcpTransport`):
+//   file       a 0600 config file the CLI is pointed at (Claude Code's --mcp-config)
+//   argv       command-line overrides built from the runtime bag (Codex's -c mcp_servers.*)
+//   home-file  a config file inside a PRIVATE per-run HOME, the only place the CLI reads one
+//              from (Antigravity: gateway/agy-run-home.ts writes the home, containers/bin/cg-agy
+//              starts the CLI in it)
+export const MCP_TRANSPORTS = Object.freeze(["file", "argv", "home-file"]);
 
 export function validateEngineAdapter(adapter) {
   if (!adapter || typeof adapter !== "object") throw new TypeError("EngineAdapter must be an object");
   for (const field of REQUIRED_MANIFEST) if (!adapter[field]) throw new TypeError(`EngineAdapter missing ${field}`);
+  // A transport no caller knows would spawn the harness with no MCP servers at all.
+  if (!MCP_TRANSPORTS.includes(adapter.mcpTransport)) throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares an unknown mcpTransport "${adapter.mcpTransport}"`);
   for (const method of REQUIRED_METHODS) if (typeof adapter[method] !== "function") throw new TypeError(`EngineAdapter ${adapter.id || "?"} missing ${method}()`);
   if (!adapter.supports || !Array.isArray(adapter.efforts) || typeof adapter.modelBelongs !== "function") {
     throw new TypeError(`EngineAdapter ${adapter.id || "?"} has an incomplete capability manifest`);
+  }
+  // REQUIRED facts that are booleans, where `false` is a real answer (REQUIRED_MANIFEST above reads
+  // a missing and a false value alike). `nativeFileRead`: the harness lists, reads and searches the
+  // folders it was given with tools of its own in every mode, Read-only included — Claude Code's
+  // Read/Glob/Grep, Codex's read commands in its read-only sandbox. The gateway offers its confined
+  // workspace_* read tools only to a harness that declares false (src/mcp/gateway-server.js).
+  // Required, so a new harness answers the question instead of inheriting a guess.
+  for (const fact of REQUIRED_BOOLEAN_FACTS) {
+    if (typeof adapter[fact] !== "boolean") throw new TypeError(`EngineAdapter ${adapter.id || "?"} must declare ${fact} as true or false`);
   }
   if (adapter.discoverModels !== undefined && typeof adapter.discoverModels !== "function") {
     throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares an invalid discoverModels hook`);
@@ -106,6 +92,35 @@ export function validateEngineAdapter(adapter) {
   if (adapter.transientKinds !== undefined && (!Array.isArray(adapter.transientKinds) || adapter.transientKinds.some((k) => typeof k !== "string" || !k))) {
     throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed transientKinds fact`);
   }
+  // OPTIONAL: `capacityContinuation` says a "selected model is at capacity" refusal AFTER tools ran
+  // may continue in a NEW turn of the same session, because the CLI saved those tool results there
+  // (gateway/run.js). Declared → a boolean; a license built by spreading a base adapter inherits
+  // it, so a license whose session is not that harness's own must set it false.
+  if (adapter.capacityContinuation !== undefined && typeof adapter.capacityContinuation !== "boolean") {
+    throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed capacityContinuation fact`);
+  }
+  // OPTIONAL: `mcpSelection` names the shape a selected catalog connection is stored in for this
+  // license (gateway/mcp-discovery.js persistedSelectionForEngine): "pattern" ({name, match,
+  // namespace}, the default) or "inventory" ({id, name, kind, serverName, toolPrefix?}, a runtime
+  // inventory's entry). A license built by spreading a base adapter inherits it, so one whose
+  // inventory is not that harness's own must set it back.
+  if (adapter.mcpSelection !== undefined && !MCP_SELECTION_SHAPES.includes(adapter.mcpSelection)) {
+    throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed mcpSelection fact`);
+  }
+  // OPTIONAL: `licenseOnly` says this built-in is a TEMPLATE: the harness's id stays registered (so
+  // a directive, a run-API harness and an approved-harness entry can name it), but it never runs
+  // itself — only an administrator-added license of its harness does (registry isLicenseTemplate).
+  // A license built by spreading it inherits the flag; the registry reads it only on an adapter
+  // that is not a license. Declared → a boolean; a malformed one must not load, or the template
+  // would be offered and spawned like an ordinary harness.
+  if (adapter.licenseOnly !== undefined && typeof adapter.licenseOnly !== "boolean") {
+    throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed licenseOnly fact`);
+  }
+  // OPTIONAL: `supports.hostRuntime` false says the harness cannot run on the daemon's own host (a
+  // `/sudo` thread); omitted reads as true, which is what every harness before it could do.
+  if (adapter.supports?.hostRuntime !== undefined && typeof adapter.supports.hostRuntime !== "boolean") {
+    throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed hostRuntime fact`);
+  }
   // OPTIONAL: `ownCredential` names what this license stores for ITSELF — settings keys, or a
   // sign-in directory on the gateway host — so removing a shipped license (config/engine-licenses.js)
   // deletes its credential without a per-engine branch. Declared → a kind plus at least one of the
@@ -117,6 +132,22 @@ export function validateEngineAdapter(adapter) {
     const dirOk = own?.directory === undefined || typeof own.directory === "function";
     if (!own || !["api-key", "sign-in"].includes(own.kind) || !keysOk || !dirOk || (keys === undefined && own.directory === undefined)) {
       throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed ownCredential fact`);
+    }
+  }
+  // OPTIONAL: `utilityTurn` says this LICENSE can run a RESTRICTED UTILITY TURN — a short, fresh,
+  // read-only run the gateway starts for itself, with the gateway control server narrowed to one
+  // toolset and nothing else (today: the memory reviewer, engines/utility-turn.ts). It names the
+  // adapter that declares it (`engine`), the gateway setting holding the turn's ONE fixed model
+  // (`modelKey`) and the small model that setting defaults to (`model`), and carries the two
+  // operations: `access` (sign this license in on a target) and `run`. A declaration naming
+  // another adapter is NOT this adapter's — a license built by spreading a base adapter inherits
+  // the base's object, and the registry reader (utilityTurnOf) ignores it — so a license runs a
+  // utility turn only when it declared one itself. A malformed declaration must not load.
+  if (adapter.utilityTurn !== undefined) {
+    const turn = adapter.utilityTurn;
+    const text = (value) => typeof value === "string" && Boolean(value);
+    if (!turn || !text(turn.engine) || !text(turn.modelKey) || !text(turn.model) || typeof turn.access !== "function" || typeof turn.run !== "function") {
+      throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed utilityTurn fact`);
     }
   }
   const probe = adapter.compileConfinement({ allowNetwork: false, dangerouslySkip: false, writable: false });
@@ -174,7 +205,8 @@ export function createAdapterRegistry(adapters) {
     // nor for where a license keeps its credential (`ownCredential`).
     // Any other method an adapter carries is behaviour too, and is dropped rather than thrown on:
     // one license with a method this list did not know took the whole settings page down.
-    manifests: () => all().map(({ run, interrupt, discoverMcps, discoverModels, resolveOptionalMcpConfig, modelCatalogSource, health, credentialState, selectionReadiness, updateSmoke, compileConfinement, modelBelongs, resumeCommand, sessionState, licenseStatus, ownCredential, claudeRunAccess, terminalAccess, terminalRouting, ...manifest }) => structuredClone(withoutMethods(manifest))),
+    // `utilityTurn` is an object that holds functions, so it is named here like `sessionState`.
+    manifests: () => all().map(({ run, interrupt, discoverMcps, discoverModels, resolveOptionalMcpConfig, modelCatalogSource, health, credentialState, selectionReadiness, updateSmoke, compileConfinement, modelBelongs, resumeCommand, sessionState, licenseStatus, ownCredential, claudeRunAccess, terminalAccess, terminalRouting, utilityTurn, ...manifest }) => structuredClone(withoutMethods(manifest))),
   });
 }
 

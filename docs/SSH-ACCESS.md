@@ -93,7 +93,7 @@ gateway's web URL: a hostname behind an HTTP proxy such as Cloudflare never carr
 connection block would simply hang. The installer probes the address and compares the answering
 host key with this machine's own; a different key aborts, no answer is a warning (NAT hairpin
 often refuses a self-connection). The recorded values live in `endpoint.json` and go straight
-into every `show_channel_ssh` block, so fix them by rerunning the installer.
+into every `channel_ssh` (action `show`) block, so fix them by rerunning the installer.
 
 The installer is idempotent and creates:
 
@@ -113,31 +113,34 @@ does not run as `channelgate`/`claude-gateway` (it defaults to the checkout's ow
 
 The daemon needs no restart: it checks the directory every minute, closes any session records a
 previous daemon left open, exports the registered keys and binds the socket. Its boot log says
-`[ssh] attach socket …`. Until then every `add_my_ssh_key` answers that the host is not set up
-yet, and `show_channel_ssh` names the installer.
+`[ssh] attach socket …`. Until then every key registration (`add_credential` with type
+`ssh_key`) answers that the host is not set up
+yet, and `channel_ssh` (action `show`) names the installer.
 
 ## Developer flow
 
 1. **Register your key once**, in any channel or DM with the assistant:
    "add my SSH key `ssh-ed25519 AAAA… me@laptop`" (the `.pub` line, never the private key). The
-   assistant answers with the SHA256 fingerprint. Keys are per person, up to five, and a key can
-   belong to one account only.
+   assistant answers with the SHA256 fingerprint (`add_credential` with type `ssh_key`;
+   `list_credentials` and `remove_credential` with the same type list and remove your keys). Keys
+   are per person, up to five, and a key can belong to one account only.
 2. **Ask for your own access**: say "enable SSH access for me" in that channel
-   (`grant_channel_ssh` with no `user` argument, or your own id/mention). Anyone already allowed
-   there may ask, a named guest included. What happens next depends on who you are there
-   (since 2026-12-05):
+   (`channel_ssh` with action `grant` and no `user` argument, or your own id/mention). Anyone who
+   may talk there may ask — an admin or an approved user the channel's access policy admits; there
+   are no guests, so nobody outside those two gets this far. What happens next depends on who you
+   are there (since 2026-12-05), on every chat system:
    - an **admin**, one of the channel's **managers** (Settings → Access → who may manage: an
      approved member where the channel is managed by its members, a listed person where it is
      managed by a list) and the **owner of a direct message** get it at once;
-   - **anyone else** — a member of a channel only admins or a list manage, and every named
-     guest — is told the request is *awaiting approval*. The exact call is saved with no
+   - **anyone else** — an approved user in a channel that only admins or listed managers manage —
+     is told the request is *awaiting approval*. The exact call is saved with no
      deadline and survives a restart; an approval card is posted in the thread, and the gateway
      applies the grant when one of the channel's managers (or an admin) approves it. The
      requester's own click does not count, Auto mode never answers it, and the grant is refused
      at the click if the requester has lost access to the channel meanwhile. A manager can also
      skip the card and grant directly ("grant SSH access to @person"). On a chat connection that
-     cannot deliver clickable cards, that direct grant, or the admin UI's pending approvals list, is how
-     it is approved.
+     cannot deliver clickable cards (Google Chat over Pub/Sub), that direct grant, or the admin UI's
+     pending approvals list, is how it is approved.
    The rule is asked on every request by someone who holds no grant, not only the first: after
    your access is removed, getting it back is a new request. Personal key registration and
    removal need no approval (a key alone opens nothing). Grants are per channel, audited as
@@ -145,7 +148,7 @@ yet, and `show_channel_ssh` names the installer.
    when a card was approved, and never admit someone the channel's access policy would refuse.
    Managers grant or revoke access for other people; that is automatic for a manager (since
    2026-10-07) and refused for anyone else.
-   To remove your own access, say "remove my SSH access" (`revoke_channel_ssh`, no `user`);
+   To remove your own access, say "remove my SSH access" (`channel_ssh` with action `revoke`, no `user`);
    that is always immediate.
 3. **Connect**: "show SSH access" in the channel prints the block to paste into `~/.ssh/config`:
 
@@ -170,7 +173,7 @@ Inside, you are user `agent` in the channel's work folder (an interactive login 
 image spec 1.5.1), with the same environment an engine turn gets and the channel's persistent
 `/home/agent` for their runtime scope (installed tools, `gh`/`vercel`/`supabase` logins, Claude and
 Codex history). Current organization admins use the admin container and legacy HOME (`cg-…`);
-members and guests use the separate project container and HOME (`cgp2-…`). The work folder is
+members use the separate project container and HOME (`cgp2-…`). The work folder is
 shared, and Claude/Codex conversation files are shared across both roles. CLI logins, settings,
 MCP payloads and native background-job databases stay separate. "Show SSH access" names the
 requester's scope. SSH rechecks roles while connected; a scope change disconnects the session
@@ -224,6 +227,27 @@ applies. Like Claude's claude.ai connectors, the ChatGPT connectors of the share
 (`codex_apps`) are off in a session except apps the channel selected — they belong to the
 operator's account. For any other command, `with-secrets <command>`
 runs it with your channel secrets (bare `with-secrets` prints how to load them into the shell).
+
+`agy` (Antigravity, Beta) in a session is the channel's **Antigravity personal Google sign-in
+license** when the conversation is set to Antigravity: its engine or license pool (its own, or the
+gateway default's when it has none) names such a license, or its Approved harnesses explicitly
+name one or the Antigravity harness — an unset list is not enough. It is the license the
+conversation is set to, else the first such one that is signed in. It starts the image's
+pinned CLI in a private session home under
+the channel's artifact folder (`agy/home-…`) holding the session's MCP servers (the gateway tools
+for you on the `ssh` toolset, `composio-user`, the channel's selected servers) and a copy of the
+license's sign-in. No approval hook is installed: Antigravity asks you in the terminal, in its own
+review mode. The Google identity names of your secrets (`GEMINI_API_KEY`, `GOOGLE_*` project and
+endpoint names, `AGY_*`) are dropped for it, as for a turn. A sign-in the CLI refreshed goes back
+to the license (later expiry, same sign-in only) when your last session in the channel ends, and
+the session home is removed then. A license that is not signed in makes `agy` refuse with the
+terminal command (`npm run agy-login -- <id>`). In any other conversation `agy` only says
+that this conversation does not use Antigravity and that an admin can select an Antigravity
+license for it: no sign-in copy is made and Google's endpoints stay closed. A daemon restart
+ends the session; at boot the gateway removes every Antigravity session or turn home left
+behind (the copy in it is not written back). The VS Code editor attach gets no `agy` session (a
+known limit).
+
 Everyone in a container is that one `agent` user: set your
 git identity per session, and expect to see other sessions' processes. A daemon restart drops
 brokered sessions — reconnect.
@@ -235,14 +259,15 @@ channel, refreshes it every 20 minutes while any session is open, and re-prepare
 second of a change that concerns it (a secret or MCP selection added to the channel, an
 organization secret, your own secrets or Composio token). A `claude` that is already running
 keeps the environment and servers it started with, like any process. For a NEW secret the
-running `claude` needs no restart: `list_secrets` is live, `CG_SESSION_ENV` names the session's
+running `claude` needs no restart: `list_credentials` (type `secret`) is live, `CG_SESSION_ENV` names the session's
 current env file, and the assistant sources it in the same command (`. "$CG_SESSION_ENV"; gh …`).
 A new MCP server does need a new `claude`; the SSH connection itself needs no reconnect. What a
 session gets:
 
 - **The channel's tool policy and MCP allowlist** — the same lockdown file every turn runs with.
 - **The same MCP servers a turn gets:** the gateway's control tools (memory, schedules, skills,
-  channel settings, the bot's Slack tools; not the background-job, progress and approval-card
+  channel settings, the conversation's own chat tools (history, files, and on Slack its native
+  tables, charts and Lists); not the background-job, progress and approval-card
   tools, which speak into a thread a session does not have), `composio-user` for YOUR connected
   accounts, `composio-agent` for the channel's, the Make connection and the channel's selected catalog
   servers — and nothing else (`--strict-mcp-config`): the operator's own claude.ai connectors
@@ -325,7 +350,7 @@ egress proxy (image spec 1.6.0). An SSH session is inside that container, so the
   container, which has no route: `ssh -L 5432:db.example.com:5432 acme-app` fails. Forwards to
   container-local ports (`ssh -L 3000:localhost:3000 acme-app`) and every `-R` forward are
   unchanged. Reach an external database through the channel's VPN/database helper, or ask an admin
-  to approve its exact host and SSH port using `allow_channel_ssh_host` and connect from inside
+  to approve its exact host and SSH port using `channel_hosts` (action `allow_ssh`) and connect from inside
   using `cg-egress-connect` as the SSH ProxyCommand (and `-p` for a custom port).
 - **Outbound SSH goes through a helper.** `git clone git@github.com:org/repo.git` works in a
   session as is: `GIT_SSH_COMMAND` runs `ssh -o ProxyCommand='/opt/channelgate/bin/cg-egress-connect
@@ -353,8 +378,9 @@ none of this applies: values are real, and the network is the container's own.
 ## What the daemon checks on every connection
 
 - the presented key is registered (unknown keys are refused before anything else is looked up);
-- the channel exists and admits that user (`isAuthorized()`: the channel's access policy, guest
-  grants, DM peer);
+- the channel exists and admits that user (`isAuthorized()`: an admin or an approved user — there
+  are no guests — within the channel's access policy, its named members and its exclusions; a
+  direct message has no policy);
 - the user is on the channel's `sshUsers` grant list;
 - the channel would **not** mount the operator's home: while a channel is in Admin mode and the
   gateway's `containerFullAccessHome` switch is on, SSH is refused with that reason. That mount
@@ -363,7 +389,7 @@ none of this applies: values are real, and the network is the container's own.
 Every refusal is one line in the developer's terminal naming the remedy, and an
 `ssh_attach_refused` event. Every accepted session is an `ssh_session_start` / `ssh_session_end`
 pair in `events` and a row in `ssh_sessions` (who, which channel, from where, how long, why it
-ended); `show_channel_ssh` lists the live ones.
+ended); `channel_ssh` (action `show`) lists the live ones.
 
 ## Security model, plainly
 
@@ -435,7 +461,7 @@ ended); `show_channel_ssh` lists the live ones.
     ProxyCommand ssh -p 2222 -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 channelgate-ssh@gw.example.com acme-app
   ```
 
-  Point both paths at the key whose fingerprint `list_my_ssh_keys` shows. If that key lives only in
+  Point both paths at the key whose fingerprint `list_credentials` (type `ssh_key`) shows. If that key lives only in
   an agent (Secretive, 1Password, a hardware key), point them at its **public** key file instead:
   `IdentitiesOnly` then selects that agent key rather than refusing the agent. The generated block
   leaves this out on purpose — a guessed path would lock out exactly those agent-only setups.
@@ -468,7 +494,7 @@ ended); `show_channel_ssh` lists the live ones.
   helper sees the proxy's `X-ChannelGate-Tunnel: inspect` answer and refuses a non-TLS client (SSH,
   SQL Server, PostgreSQL) before a byte leaves the container. A client that waits for the server to
   speak first (MySQL, SMTP) gets the same line as a hint after five seconds. Ask for the exact host
-  and port with `allow_channel_ssh_host({host, port})`.
+  and port with `channel_hosts` (action `allow_ssh`, `{host, port}`).
 - *Connection drops on daemon restart* — expected; reconnect.
 - *History differs from another person's Slack session* — ordinary Claude/Codex channel histories
   share the same transcript mounts across roles. Compare the channel/install identity and check

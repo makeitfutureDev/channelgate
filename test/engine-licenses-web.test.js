@@ -15,6 +15,9 @@ import { fileURLToPath } from "node:url";
 import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
+// The admin shell as the web app serves it, naming the dashboard release: a view that is one of
+// its pages (the Conversations list) is mounted as in production.
+const { serveAdminShell } = await import("./fixtures/ui/admin-shell.ts");
 
 const { saveSettings, settingsForApi } = await import("../src/config/settings.js");
 const { engineUiManifest } = await import("../src/engines/registry.js");
@@ -114,6 +117,25 @@ test("a second license shows the License control, and the picks map to engine + 
   await licenses.deleteLicense(seat.id);
 });
 
+test("a license-only template is listed nowhere a license is picked, locked or counted until a license of it exists", () => {
+  const manifests = engineUiManifest();
+  assert.ok(manifests.some((m) => m.id === "agy" && m.licenseOnly === true), "the template rides the manifest");
+  assert.ok(!ui.harnessList(manifests).some((h) => h.id === "agy"));
+  assert.ok(!ui.lockOptionGroups(manifests).some((g) => g.harness === "agy"));
+  assert.deepEqual(ui.usableLicenses({ manifests, enabled: { agy: true } }, "agy"), [], "switched on or not, the template is no license");
+  // The licenses page still has a group for it: the way to add its first license, with no row.
+  assert.deepEqual(ui.licenseGroups(manifests).map((g) => [g.id, g.template, g.addLabel]), [
+    ["claude", false, "Add license"], ["codex", false, "Add license"], ["agy", true, "Add an Antigravity license"],
+  ]);
+  // An added license brings the harness in, and it alone is its license.
+  const license = { ...manifests.find((m) => m.id === "agy"), id: "agy-api-0123abcd", licenseOnly: false, builtin: false, label: "Gemini key", licenseLabel: "Gemini key" };
+  const withLicense = [...manifests, license];
+  assert.deepEqual(ui.licenseGroups(withLicense).find((g) => g.id === "agy"), { id: "agy", label: "Antigravity", template: false, addLabel: "Add license" });
+  assert.deepEqual(ui.harnessList(withLicense).find((h) => h.id === "agy"), { id: "agy", label: "Antigravity" });
+  assert.deepEqual(ui.lockOptionGroups(withLicense).find((g) => g.harness === "agy").licenses.map((l) => l.id), ["agy-api-0123abcd"]);
+  assert.equal(ui.engineDisplayName(withLicense, "agy-api-0123abcd"), "Antigravity");
+});
+
 test("the lock offers each harness as a whole and each license, and stores a harness-wide entry once", async () => {
   const work = licenses.createLicense({ kind: "codex-login", label: "Lock ChatGPT", type: "business" });
   const manifests = engineUiManifest();
@@ -173,7 +195,7 @@ test("the admin UI: licenses manager, harness → license picker and the lock", 
   app.use("/api", createAdminRouter({ slack: { getClient: () => null, snapshot: () => ({ status: "disconnected", connected: false }) } }));
   const publicDir = fileURLToPath(new URL("../public", import.meta.url));
   app.use(express.static(publicDir, { dotfiles: "allow" }));
-  for (const route of ["/conversations/channel/:id", "/settings", "/settings/:section"]) app.get(route, (_req, res) => res.sendFile(path.join(publicDir, "index.html"), { dotfiles: "allow" }));
+  serveAdminShell(app, ["/conversations/channel/:id", "/settings", "/settings/:section"]);
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
   const browser = await chromium.launch({ headless: true });
@@ -220,7 +242,14 @@ test("the admin UI: licenses manager, harness → license picker and the lock", 
   await openSetting(page, licenseJump);
   await licenseJump.click();
   await page.waitForURL(/#set-engine-licenses$/);
-  assert.deepEqual(await manager.locator(".lic-group-title").allTextContents(), ["Claude Code licenses", "Codex licenses"]);
+  assert.deepEqual(await manager.locator(".lic-group-title").allTextContents(), ["Claude Code licenses", "Codex licenses", "Antigravity licenses"]);
+  // A license-only harness: the way to add its first license (enabled now that the personal
+  // Google sign-in kind can be added), and no row with an on/off switch.
+  const agyGroup = manager.locator('.lic-group[data-harness="agy"]');
+  assert.equal(await agyGroup.locator(".lic-add").textContent(), "Add an Antigravity license");
+  assert.equal(await agyGroup.locator(".lic-add").isDisabled(), false);
+  assert.equal(await agyGroup.locator(".lic-row").count(), 0);
+  assert.equal(await agyGroup.locator('input[type="checkbox"]').count(), 0);
   const apiRow = manager.locator(`.lic-row[data-license="${apiLicense.id}"]`);
   await apiRow.waitFor();
   assert.match(await apiRow.textContent(), /Team API/);
@@ -311,9 +340,10 @@ test("the admin UI: licenses manager, harness → license picker and the lock", 
 
   // An API license: the key is typed into a write-only box and travels in the request body only.
   const typedKey = "sk-typed-in-the-form-7781";
-  let apiPost = null;
+  let apiPost = null, refusingCreate = true;
+  // Switched off below, never removed while the page runs (see steadyRoutes in ui-browser-fixture.ts).
   await page.route("**/api/engine-licenses", async (route) => {
-    if (route.request().method() !== "POST") return route.fallback();
+    if (!refusingCreate || route.request().method() !== "POST") return route.fallback();
     apiPost = route.request().postDataJSON();
     // The endpoint check is the server's business (test/engine-licenses.test.js): refuse here so
     // nothing is stored and the form stays open.
@@ -372,7 +402,7 @@ test("the admin UI: licenses manager, harness → license picker and the lock", 
   await form.locator(".lic-form-state").filter({ hasText: "Enter the API key again." }).waitFor();
   assert.deepEqual(apiPost, { label: "Typed Codex API", type: "api", kind: "codex-api", baseUrl: "https://llm.example/v1", models: ["m-codex"], apiKey: typedKey });
   await form.locator(".lic-cancel").click();
-  await page.unroute("**/api/engine-licenses");
+  refusingCreate = false;
 
   // The gateway default picker now has a License control for Codex and none for Claude Code.
   const gatewayLicense = page.locator("#set-engine").locator("xpath=ancestor::label[1]/following-sibling::label[contains(@class,'lic-field')][1]");
@@ -391,6 +421,10 @@ test("the admin UI: licenses manager, harness → license picker and the lock", 
   await gatewayLicense.locator("select").selectOption("any");
   const settingsSaved = page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
   await page.locator("#save-settings").click();
+  // A dashboard that asks before a new default license moves the threads that follow the default
+  // is answered with Change default; one that does not ask saves at once.
+  const defaultQuestion = page.locator("#confirm-title").filter({ hasText: "Change the default license?" });
+  await Promise.race([settingsSaved, defaultQuestion.waitFor().then(() => page.locator("#confirm-ok").click())]);
   const settingsResponse = await settingsSaved;
   assert.equal(settingsResponse.status(), 200, await settingsResponse.text());
   const settingsBody = settingsResponse.request().postDataJSON();

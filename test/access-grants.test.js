@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import {
   foreignPersonalSkillError,
   isForeignPersonalSkill,
@@ -196,8 +196,10 @@ test("access grants union organization, channel, and active-user tiers", () => {
   });
 
   assert.deepEqual(effective.skills, ["org-skill", "shared", "channel-skill", "user-skill"]);
-  assert.deepEqual(effective.allowedMcps.map((m) => m.name), ["org", "user"]);
-  assert.deepEqual(effective.allowedCodexMcps.map((m) => m.id), ["app:channel"]);
+  // One list of selected connections: a tier still stored in the retired per-harness shape is
+  // read as part of it, in tier order (config/connection-list.ts).
+  assert.deepEqual(effective.allowedMcps.map((m) => m.name), ["org", "channel", "user"]);
+  assert.equal(Object.hasOwn(effective, "allowedCodexMcps"), false);
 });
 
 test("more-specific grant tiers replace a duplicate connector shape", () => {
@@ -210,7 +212,7 @@ test("more-specific grant tiers replace a duplicate connector shape", () => {
   );
 });
 
-test("admin grant payloads are shape-cleaned and a retired harness's selection is dropped", () => {
+test("admin grant payloads are shape-cleaned, fold the retired per-harness list into the one list and drop a retired harness's selection", () => {
   assert.deepEqual(cleanAccessGrants({
     skills: [" one ", "one", 2, "visualize:visualize", "../../escape", "nested/skill", "nested\\skill", "..", "bad\u0000name"],
     allowedMcps: [
@@ -221,8 +223,10 @@ test("admin grant payloads are shape-cleaned and a retired harness's selection i
     allowedOpenCodeMcps: [{ name: "must-not-pass" }],
   }), {
     skills: ["one", "visualize:visualize"],
-    allowedMcps: [{ name: "ok", namespace: "mcp__ok", match: { serverName: "ok" } }],
-    allowedCodexMcps: [{ id: "local-test", name: "test", kind: "server", serverName: "local-test" }],
+    allowedMcps: [
+      { name: "ok", namespace: "mcp__ok", match: { serverName: "ok" } },
+      { id: "local-test", name: "test", kind: "server", serverName: "local-test" },
+    ],
   });
 });
 
@@ -250,21 +254,23 @@ test("the former standalone video skill is retired at every grant boundary", () 
 });
 
 test("frontend grant state preserves MCP selections while discovery is loading", () => {
-  const saved = { claude: ["server-a"], codex: ["app-b"] };
+  // The lists an MCP box edits: the one list, and a channel account's own list.
+  const saved = { connections: ["server:server-a"], "codex-channel": ["tool-group:app-b"] };
   assert.deepEqual(
-    captureGrantMcpSelection(saved, "claude", [], true),
+    captureGrantMcpSelection(saved, "connections", [], true),
     saved,
     "a loading placeholder is not an authoritative empty selection",
   );
   assert.deepEqual(
-    captureGrantMcpSelection(saved, "claude", [], false),
-    { claude: [], codex: ["app-b"] },
+    captureGrantMcpSelection(saved, "connections", [], false),
+    { connections: [], "codex-channel": ["tool-group:app-b"] },
     "once checkboxes are ready an intentional clear is authoritative",
   );
   assert.deepEqual(
-    captureGrantMcpSelection(saved, "codex", ["app-b", "app-b", "app-c"], false),
-    { claude: ["server-a"], codex: ["app-b", "app-c"] },
+    captureGrantMcpSelection(saved, "codex-channel", ["tool-group:app-b", "tool-group:app-b", "tool-group:app-c"], false),
+    { connections: ["server:server-a"], "codex-channel": ["tool-group:app-b", "tool-group:app-c"] },
   );
+  assert.deepEqual(captureGrantMcpSelection(saved, "claude", ["x"], false), saved, "a retired per-harness list id changes nothing");
 });
 
 test("frontend skill options preserve saved names missing from discovery", () => {
@@ -296,24 +302,44 @@ test("frontend skill options offer a person only their own personal skills", () 
 test("conversation tool categories are first-class channel pages", () => {
   const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   const client = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
-  assert.match(html, /id="org-grant-tier"[\s\S]*Organization[\s\S]*Channel[\s\S]*Individual user/);
+  // Once the dashboard release provides the Skills page, the organization grant tier selector is
+  // built by the page's module instead of the static section in index.html.
+  const releaseTier = new URL("../ui/admin-pages/skills/organization.ts", import.meta.url);
+  const tierSource = existsSync(releaseTier) ? readFileSync(releaseTier, "utf8") : html;
+  assert.match(tierSource, /id[=:] ?"org-grant-tier"[\s\S]*Organization[\s\S]*Channel[\s\S]*Individual user/);
   assert.doesNotMatch(html, /class="ch-grant-tier"/);
-  assert.match(html, /data-pane="access">Access<[\s\S]*data-pane="connections">MCP Connections<[\s\S]*data-pane="mcps">Cloud MCP<[\s\S]*data-pane="environment">Environment tokens<[\s\S]*data-pane="skills">Skills<[\s\S]*data-pane="runtime">Runtime<[\s\S]*data-pane="instructions">Instructions<[\s\S]*data-pane="memory">Memory</);
+  // The conversation editors are the legacy #channel-card template and app.js, or the admin page of
+  // the checkout's dashboard release once the shell no longer carries that template
+  // (ui/admin-pages/channels/channel-editor.ts and config-editor.ts).
+  const releaseEditors = !html.includes('<template id="channel-card">');
+  const channelEditor = releaseEditors ? readFileSync(new URL("../ui/admin-pages/channels/channel-editor.ts", import.meta.url), "utf8") : html;
+  assert.match(channelEditor, releaseEditors
+    ? /\["access", "Access"\][\s\S]*\["connections", "MCP Connections"\][\s\S]*\["mcps", "Cloud MCP"\][\s\S]*\["environment", "Environment tokens"\][\s\S]*\["skills", "Skills"\][\s\S]*\["runtime", "Runtime"\][\s\S]*\["instructions", "Instructions"\][\s\S]*\["memory", "Memory"\]/
+    : /data-pane="access">Access<[\s\S]*data-pane="connections">MCP Connections<[\s\S]*data-pane="mcps">Cloud MCP<[\s\S]*data-pane="environment">Environment tokens<[\s\S]*data-pane="skills">Skills<[\s\S]*data-pane="runtime">Runtime<[\s\S]*data-pane="instructions">Instructions<[\s\S]*data-pane="memory">Memory</);
   assert.doesNotMatch(html, /data-pane="tools"|tool-subtab|data-tool-pane/);
+  if (releaseEditors) assert.doesNotMatch(channelEditor, /"tools"|tool-subtab|toolPane/);
   assert.doesNotMatch(client, /toolSections|tool-subtab|dataToolPane/);
-  assert.match(html, /class="ud-row ud-grants"/);
+  // The user editor is the legacy drawer in index.html and app.js, or the admin page of the
+  // checkout's dashboard release once that release provides the Users view (its drawer,
+  // ui/admin-pages/users/drawer.ts, on the shell's editor handed in by app.js usersHost).
+  const release = JSON.parse(readFileSync(new URL("../public/ui/release.json", import.meta.url), "utf8"));
+  const releaseUsers = release.admin?.pages?.some((page) => page.view === "users");
+  const drawer = releaseUsers ? readFileSync(new URL("../ui/admin-pages/users/drawer.ts", import.meta.url), "utf8") : "";
+  assert.match(releaseUsers ? drawer : html, releaseUsers ? /class: "ud-row ud-grants"/ : /class="ud-row ud-grants"/);
   assert.match(client, /function buildAccessGrantsEditor/);
   assert.match(client, /captureGrantMcpSelection\(/, "the executable loading-state helper must drive the editor");
-  assert.match(client, /box\.dataset\.mcpLoading === engine/, "loading discovery must be explicit at the DOM boundary");
+  assert.match(client, /Boolean\(box\.dataset\.mcpLoading\)/, "loading discovery must be explicit at the DOM boundary");
   assert.match(client, /accessGrantSkillOptions\(SKILLS,/, "all grant editors must preserve saved-only skills");
-  assert.match(client, /buildAccessGrantsEditor\(u, \{ tier: "user", ownerId: id \}\)/, "the user editor knows whose personal skills it may offer");
-  for (const name of ["buildAccessGrantsEditor", "buildConfigEditor"]) {
-    const editor = client.split(`function ${name}(`)[1].split(/\n(?:async )?function /)[0];
+  assert.match(client, releaseUsers ? /buildAccessGrantsEditor\(grants, \{ tier: "user", ownerId \}\)/ : /buildAccessGrantsEditor\(u, \{ tier: "user", ownerId: id \}\)/, "the user editor knows whose personal skills it may offer");
+  const configEditor = releaseEditors ? readFileSync(new URL("../ui/admin-pages/channels/config-editor.ts", import.meta.url), "utf8") : client;
+  for (const [name, source] of [["buildAccessGrantsEditor", client], ["buildConfigEditor", configEditor]]) {
+    const editor = source.split(`function ${name}(`)[1].split(/\n(?:export )?(?:async )?function /)[0];
     assert.match(editor, /checkboxList\(skillsBox, skillOptions, accessGrantSkillSelection\(skillOptions,/, name + " leaves foreign personal grants unchecked");
   }
   const organization = readFileSync(new URL("../public/admin-organization-grants.js", import.meta.url), "utf8");
   assert.match(organization, /accessGrants:\s*editor\.getValues\(\)/);
-  assert.match(client, /accessGrants:\s*userGrantsEditor\.getValues\(\)/);
+  if (releaseUsers) assert.match(drawer, /accessGrants:\s*grantsEditor\.getValues\(\)/);
+  else assert.match(client, /accessGrants:\s*userGrantsEditor\.getValues\(\)/);
 });
 
 test("userOnlySkillGrants keeps only the skills the shared channel grant does not already carry", () => {

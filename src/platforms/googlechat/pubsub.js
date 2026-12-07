@@ -9,28 +9,9 @@
 // auth.js. A REST `pull` with returnImmediately unset is a bounded long-poll, so the loop is not a
 // busy poll: it blocks server-side until a message arrives or the request times out.
 import { setTimeout as delay } from "node:timers/promises";
+import { isSubscriptionName } from "../../config/chat-config/googlechat-names.ts";
 
 const BASE = "https://pubsub.googleapis.com/v1";
-const SUBSCRIPTION_RE = /^projects\/[a-z0-9-]+\/subscriptions\/[A-Za-z0-9_.~+%-]+$/;
-
-export const isSubscriptionName = (v) => SUBSCRIPTION_RE.test(String(v || ""));
-
-// Pub/Sub delivers at-least-once, so the same Chat message can arrive twice (a redelivery after a
-// slow ack, a retried publish). Running the same turn twice is the worst possible failure here —
-// the user sees two answers and pays twice — so ids are remembered for a bounded window.
-export function createDedupe(limit = 500) {
-  const seen = new Set();
-  return {
-    isDuplicate(id) {
-      if (!id) return false;
-      if (seen.has(id)) return true;
-      seen.add(id);
-      if (seen.size > limit) seen.delete(seen.values().next().value);
-      return false;
-    },
-    get size() { return seen.size; },
-  };
-}
 
 const MAX_BACKOFF_MS = 60_000;
 const BASE_BACKOFF_MS = 1_000;

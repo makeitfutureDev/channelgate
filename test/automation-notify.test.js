@@ -1,6 +1,6 @@
 // Automation notifications: who a result pings, where a failure goes and whom it pings, and who
 // owns the automation. One module (gateway/automation-notify.ts) behind the Automations page, the
-// admin console, the create/update_schedule tools and the scheduler.
+// admin console, the `schedules` tool (create, update) and the scheduler.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
@@ -206,6 +206,7 @@ test("every automation post leads its controls with ⏰ Automation: result, fail
   await scheduler.tick(base, boom);
   const failure = posts.find((p) => /Scheduled run failed/.test(p.text));
   assert.equal(JSON.parse(automationButtonOf(failure).value).s, failed.id);
+  assert.ok(failure.blocks.find((b) => b.type === "actions").elements.some((b) => b.action_id === "cg_reply_dashboard"), "in the run thread the menu follows");
 
   posts.length = 0; getDb().exec("DELETE FROM schedules"); scheduler.resetSchedulerState();
   const reminder = store.addSchedule({ channelId: "C_FAILNOTIFY", slug: "failnotify", kind: "reminder", cron: cronAt(base), prompt: "Stand-up", createdBy: "U_FAIL_OWNER", notify: "none" });

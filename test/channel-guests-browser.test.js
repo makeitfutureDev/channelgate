@@ -7,8 +7,11 @@ import { fileURLToPath } from "node:url";
 import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
+// The admin shell as the web app serves it, naming the dashboard release: a view that is one of
+// its pages (the Conversations list) is mounted as in production.
+const { serveAdminShell } = await import("./fixtures/ui/admin-shell.ts");
 
-test("unrelated channel saves preserve undisplayed guests while explicit edits remain validated", { skip: !process.env.CG_BROWSER_MODULE }, async (t) => {
+test("unrelated channel saves preserve undisplayed named members while explicit edits remain validated", { skip: !process.env.CG_BROWSER_MODULE }, async (t) => {
   const { chromium } = await import(process.env.CG_BROWSER_MODULE);
   const { createAdminRouter } = await import("../src/web/routes/admin.js");
   const { upsertChannelEntry, defaultChannelMeta, saveChannelMeta, getChannelMeta, setUser } = await import("../src/config/store.js");
@@ -16,11 +19,15 @@ test("unrelated channel saves preserve undisplayed guests while explicit edits r
   const channel = await upsertChannelEntry(channelId, { name: "guest-browser", type: "channel", isDM: false });
   const saved = ["U_VISIBLE", "U_SAVED_ONLY", "U_APPROVED"];
   await saveChannelMeta(channel.slug, { ...defaultChannelMeta({ channelId, name: channel.name, type: "channel", isDM: false }), allowedUsers: saved, allowNetwork: false, cleanMode: false });
+  // U_VISIBLE and U_SAVED_ONLY were named by an earlier release and are not approved users;
+  // U_APPROVED and U_ADD are approved users; U_STRANGER is a member who is neither named nor a user.
   await setUser("U_APPROVED", { approved: true });
+  await setUser("U_ADD", { approved: true });
   let rosterFails = false;
   let saveFails = false;
-  const members = ["U_VISIBLE", "U_ADD", "U_APPROVED"];
+  const members = ["U_VISIBLE", "U_ADD", "U_APPROVED", "U_STRANGER"];
   const client = {
+    chat: { postMessage: async () => ({}) },
     conversations: { members: async () => {
       if (rosterFails) throw new Error("controlled unavailable roster");
       return { members, response_metadata: { next_cursor: "" } };
@@ -39,10 +46,17 @@ test("unrelated channel saves preserve undisplayed guests while explicit edits r
   });
   app.get("/api/mcp/available", (_req, res) => res.json({ servers: [] }));
   app.get("/api/health", (_req, res) => res.json({ slack: { connected: true }, engines: {} }));
-  app.use("/api", createAdminRouter({ slack: { getClient: () => client, snapshot: () => ({ connected: true, teamId: "T_FIXTURE" }) } }));
+  const slack = { getClient: () => client, snapshot: () => ({ connected: true, teamId: "T_FIXTURE" }) };
+  // The production seam (src/platforms/boot.js): the roster is read through the live Slack connector.
+  const { registerTransport, unregisterTransport } = await import("../src/platforms/live.js");
+  const { requirePlatform } = await import("../src/platforms/registry.js");
+  const adapter = requirePlatform("slack");
+  registerTransport("slack", { snapshot: () => slack.snapshot(), getConnector: () => adapter.createConnector(client, { capabilities: adapter.capabilities, teamId: "T_FIXTURE" }) });
+  t.after(() => unregisterTransport("slack"));
+  app.use("/api", createAdminRouter({ slack }));
   const publicDir = fileURLToPath(new URL("../public", import.meta.url));
   app.use(express.static(publicDir, { dotfiles: "allow" }));
-  app.get(`/conversations/channel/${channelId}`, (_req, res) => res.sendFile(path.join(publicDir, "index.html"), { dotfiles: "allow" }));
+  serveAdminShell(app, `/conversations/channel/${channelId}`);
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
   const browser = await chromium.launch({ headless: true });
@@ -66,11 +80,18 @@ test("unrelated channel saves preserve undisplayed guests while explicit edits r
   await open();
   assert.equal(await page.locator('.ch-users input[value="U_SAVED_ONLY"]').count(), 0);
   assert.equal(await page.locator('.ch-users input[value="U_APPROVED"]').isChecked(), true);
+  // A listed person who is not an approved user is ticked and can be unticked; one who is not
+  // listed cannot be named at all.
+  assert.equal(await page.locator('.ch-users input[value="U_VISIBLE"]').isChecked(), true);
+  assert.equal(await page.locator('.ch-users input[value="U_VISIBLE"]').isDisabled(), false);
+  assert.match(await page.locator('.ch-users label').filter({ has: page.locator('input[value="U_VISIBLE"]') }).innerText(), /listed, not admitted until an admin approves them as a user \(untick to remove\)/);
+  assert.equal(await page.locator('.ch-users input[value="U_STRANGER"]').isChecked(), false);
+  assert.equal(await page.locator('.ch-users input[value="U_STRANGER"]').isDisabled(), true);
   await toggle(".ch-network");
   await save();
-  assert.equal(Object.hasOwn(payloads.at(-1), "allowedUsers"), false, "unrelated Network save omits even a successfully loaded partial guest roster");
+  assert.equal(Object.hasOwn(payloads.at(-1), "allowedUsers"), false, "unrelated Network save omits even a successfully loaded partial member roster");
   assert.deepEqual((await getChannelMeta(channel.slug)).allowedUsers, saved);
-  assert.equal(await page.locator('.ch-users input[value="U_APPROVED"]').isChecked(), true, "inherited access stays visibly checked after save");
+  assert.equal(await page.locator('.ch-users input[value="U_APPROVED"]').isChecked(), true, "a named member stays visibly checked after save");
   await toggle(".ch-clean");
   await save();
   assert.equal(Object.hasOwn(payloads.at(-1), "allowedUsers"), false);
@@ -81,21 +102,25 @@ test("unrelated channel saves preserve undisplayed guests while explicit edits r
   await toggle('.ch-users input[value="U_ADD"]');
   saveFails = true;
   await save(503);
-  assert.deepEqual(payloads.at(-1).allowedUsers, ["U_ADD"]);
-  assert.deepEqual((await getChannelMeta(channel.slug)).allowedUsers, saved, "failed edit keeps saved grants");
+  assert.deepEqual(payloads.at(-1).allowedUsers, ["U_ADD", "U_APPROVED"]);
+  assert.deepEqual((await getChannelMeta(channel.slug)).allowedUsers, saved, "failed edit keeps the saved list");
   saveFails = false;
   await save();
-  assert.deepEqual(payloads.at(-1).allowedUsers, ["U_ADD"], "retry retains pending guest edit");
-  assert.deepEqual((await getChannelMeta(channel.slug)).allowedUsers, ["U_ADD"], "explicit replacement retains current-member validation");
+  assert.deepEqual(payloads.at(-1).allowedUsers, ["U_ADD", "U_APPROVED"], "retry retains the pending edit");
+  assert.deepEqual((await getChannelMeta(channel.slug)).allowedUsers, ["U_ADD", "U_APPROVED"], "explicit replacement retains current-member validation");
+  // Once removed, the person who is not an approved user cannot be ticked again.
+  assert.equal(await page.locator('.ch-users input[value="U_VISIBLE"]').isChecked(), false);
+  assert.equal(await page.locator('.ch-users input[value="U_VISIBLE"]').isDisabled(), true);
+  assert.equal(await page.locator('.ch-users input[value="U_ADD"]').isChecked(), true);
   await toggle(".ch-network");
   await save();
-  assert.equal(Object.hasOwn(payloads.at(-1), "allowedUsers"), false, "successful save resets guest dirty state");
+  assert.equal(Object.hasOwn(payloads.at(-1), "allowedUsers"), false, "successful save resets the list's dirty state");
   rosterFails = true;
   await page.reload();
-  await page.locator(".ch-users").filter({ hasText: /Guest list unavailable/ }).waitFor();
+  await page.locator(".ch-users").filter({ hasText: /Member list unavailable/ }).waitFor();
   await toggle(".ch-network");
   await save();
   assert.equal(Object.hasOwn(payloads.at(-1), "allowedUsers"), false);
-  assert.deepEqual((await getChannelMeta(channel.slug)).allowedUsers, ["U_ADD"]);
+  assert.deepEqual((await getChannelMeta(channel.slug)).allowedUsers, ["U_ADD", "U_APPROVED"]);
   assert.deepEqual(errors, []);
 });

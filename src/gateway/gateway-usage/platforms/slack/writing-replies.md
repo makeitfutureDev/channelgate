@@ -76,11 +76,11 @@ Practical rules:
 
 Naming the path gives the reader a 📄 button to open. When they ask for the **file**, not a pointer
 to it — "send it here", "share the file", "attach the PDF", "trimite fișierul" — send it with
-`slack_share_file` (gateway control tool, bot token, always available). It is the same upload as
+`share_file` (gateway control tool, bot token, always available). It is the same upload as
 the file explorer's Share button:
 
 ```
-slack_share_file
+share_file
   path:    "artifacts/Contract_completat.pdf"   # relative to the working folder
   comment: "Completed and signed."              # optional
 ```
@@ -96,9 +96,12 @@ slack_share_file
 - **`.html` arrives as a download; Slack previews the source**, not the rendered page. Say that in
   one line.
 - **Images in an answer are already handled** — `![alt](reports/chart.png)` (above) uploads them
-  with an inline thumbnail. Use `slack_share_file` for an image only when they asked for the file.
-- **Text you generate that isn't on disk** — a table, an export — goes through `slack_upload_snippet`
+  with an inline thumbnail. Use `share_file` for an image only when they asked for the file.
+- **Text you generate that isn't on disk** — a table, an export — goes through `upload_snippet`
   instead (CSV/TSV renders as a spreadsheet grid; see `references/tables.md`).
+- **JSON, YAML and manifests the person will paste are not such text.** They stay in a fenced
+  code block in the reply (rule 1 of the skill), not a snippet or a file, unless they asked for a
+  file.
 - **Send what was asked for** — the file they named, or the few they named, not the whole folder.
 - **Don't do both.** After the share succeeds, reply with a one-line summary; never paste the
   content or also send it another way.
@@ -109,7 +112,7 @@ slack_share_file
   image syntax only with a public HTTP(S) asset that Slack can fetch.
 - Markdown links whose target is a local filesystem path; use the inline-code form above.
 - Wide pipe tables or hand-aligned fenced-code tables; both wrap badly on narrow Slack clients.
-  Use `slack_post_table` for a sortable/filterable dataset and `slack_upload_snippet` for a large
+  Use `post_table` for a sortable/filterable dataset and `upload_snippet` for a large
   or wide export.
 
 ## Bold the label, not the whole sentence

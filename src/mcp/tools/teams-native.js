@@ -1,31 +1,67 @@
-// File delivery uses the native controls in the current Teams conversation.
+// share_file: send a workspace file into THIS conversation, on every chat system that can. Two
+// shapes, each declared by the chat system, never by its name: where the adapter offers the file
+// explorer's native card controls (Adaptive Cards or Cards v2 — Teams, Google Chat), private file
+// controls the requester opens; where it uploads files (`fileUpload`, and a
+// connector with `shareFile` — Slack), the file itself, uploaded into the thread by the app.
 import { z } from "zod";
 import { platformOfConversation } from "../../platforms/ids.js";
-import { liveConnector } from "../../platforms/live.js";
 import { platformOr } from '../../platforms/registry.js';
+import { MAX_FILE_UPLOAD_BYTES } from "../../gateway/channel-files.ts";
+import { audience } from "../tool-audience.ts";
+import { conversationConnector } from "./conversation-history.js";
+import { postThreadKey } from "./chat-replies.ts";
 
 export function register(server, ctx) {
   const { channelId, slug, createdBy, text } = ctx;
   const platform = platformOfConversation(channelId);
   const adapter = platformOr(platform);
-  if (!adapter.workspaceAccess || !['adaptive-cards', 'cards-v2'].includes(adapter.capabilities.richCards)) return;
+  const controls = ['adaptive-cards', 'cards-v2'].includes(adapter.capabilities.richCards);
+  const uploads = !controls && adapter.capabilities.fileUpload === true && typeof conversationConnector(platform)?.shareFile === "function";
+  if (!controls && !uploads) return;
+  const limit = `${Math.round(MAX_FILE_UPLOAD_BYTES / 1024 / 1024)} MB`;
+  const description = controls
+    ? `Send a workspace file into THIS ${adapter.label} conversation as native private file controls. ` +
+      "The requester can preview text and download the complete file from these controls. " +
+      "Use when asked to send or attach a file here. No Composio account or public file link is needed. " +
+      "Requires the gateway Public URL for authenticated browser downloads. Does not upload to OneDrive."
+    : `Share a FILE from this conversation's working folder into THIS ${adapter.label} thread as a real ${adapter.label} file, posted ` +
+      "by the app with its bot token. Use it whenever the user asks for a file here — 'send it', 'share the file', 'attach the " +
+      "PDF', 'trimite fișierul' — for ANY type: PDF, DOCX, XLSX, PPTX, ZIP, images, HTML, Markdown. The bytes are sent " +
+      "unchanged, so nothing passes through your context. `path` is relative to the working folder (the same path you would " +
+      `name in inline code); \`comment\` is an optional message posted with it. Limit ${limit}. Only files inside this ` +
+      "conversation's folder qualify: not the operator home, not through a symlink. Prefer this over a Composio upload for this " +
+      "thread — no account choice is needed. After it succeeds, reply with one line; do not paste the content.";
   server.registerTool(
     "share_file",
-    {
-      description: `Send a workspace file into THIS ${adapter.label} conversation as native private file controls. ` +
-        "The requester can preview text and download the complete file from these controls. " +
-        "Use when asked to send or attach a file here. No Composio account or public file link is needed. " +
-        "Requires the gateway Public URL for authenticated browser downloads. Does not upload to OneDrive.",
-      inputSchema: { path: z.string().describe("File path relative to this conversation's working folder.") },
-    },
-    async ({ path: relative }) => {
+    audience("everyone", {
+      description,
+      inputSchema: controls
+        ? { path: z.string().describe("File path relative to this conversation's working folder.") }
+        : {
+          path: z.string().min(1).describe("File path relative to this conversation's working folder."),
+          comment: z.string().max(3000).optional().describe("Optional message posted with the file."),
+        },
+    }),
+    async ({ path: relative, comment = "" }) => {
       try {
-        if (!await ctx.requireChannelAccess()) return text("You are no longer allowed to use this workspace.");
-        const connector = liveConnector(platform);
+        if (ctx.requireChannelAccess && !await ctx.requireChannelAccess()) return text("You are no longer allowed to use this workspace.");
+        const connector = conversationConnector(platform);
+        // The run's thread (a scheduled run's signed delivery thread), never an argument.
+        const threadKey = postThreadKey(ctx, adapter);
         if (!connector?.shareFile || connector.ready?.() === false) return text(`${adapter.label} file delivery is unavailable; reconnect it and try again.`);
-        await connector.shareFile({ channelId, slug, authorId: createdBy, threadKey: ctx.threadKey, relative });
-        return text(`Posted Open file controls in this ${adapter.label} conversation. Use them to preview and download the complete file. No public link was created.`);
-      } catch (error) { return text(`Couldn't share the file: ${String(error?.message || "failed").replace(/\s+/g, " ").trim()}`); }
+        if (controls) {
+          await connector.shareFile({ channelId, slug, authorId: createdBy, threadKey, relative });
+          return text(`Posted Open file controls in this ${adapter.label} conversation. Use them to preview and download the complete file. No public link was created.`);
+        }
+        const shared = await connector.shareFile({ channelId, slug, authorId: createdBy, threadKey, relative, comment });
+        return text(
+          `✅ Shared \`${shared.name}\` ${shared.inThread ? "in this thread" : "in the conversation"}${shared.permalink ? ` (${shared.permalink})` : ""}. ` +
+          `It's a ${adapter.label} file — don't also paste its content or re-send it through Composio.`,
+        );
+      } catch (error) {
+        const reason = String(error?.message || "failed").replace(/\s+/g, " ").trim();
+        return text(error?.refused ? `Sharing refused: ${reason}` : `Couldn't share the file: ${reason}`);
+      }
     },
   );
 }

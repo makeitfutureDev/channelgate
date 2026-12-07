@@ -9,6 +9,9 @@
 //   - make-toolbox: injected for a complete per-channel Make URL/key pair.
 // Selected optional definitions are added by run-engine-mcp.js through the engine adapter.
 // Claude receives explicit safe definitions; ambient user/project settings remain disabled.
+// WHICH of these a run gets, and over which transport, is decided once in mcp-plan.ts
+// (planMcpServers) — the same plan Codex's argv serializer consumes (src/engines/codex.js); this
+// file mints the capability, registers the relayed remotes and encodes the plan as JSON.
 //
 // RUNTIME TARGETS (v0.8): an `isolated` target (the container backend) gets the SAME servers with
 // two differences — the two STDIO entries are the image's socket bridge instead of a script in this
@@ -31,36 +34,30 @@
 // still retire a process when a token rotates (src/gateway/run-engine-mcp.js).
 import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { composioUrl } from "./mcp-catalog.js";
 import { gatewayRoot, runtimeSocketFile } from "../config/paths.js";
 import { requireAdapter } from "../engines/registry.js";
 import { runtimeSupports } from "../runtimes/contract.js";
 import { requireComposioSdkEntitlement } from "../ee/composio-entitlement.js";
 import { mintGatewayCapability, mintedCapabilityClaims } from "./mcp-capability.js";
-import { registerRemoteMcps, remoteMcpServerProblem } from "../mcp/remote-mcp-registry.js";
-import { customMcpRemotes } from "./custom-mcps.js";
+import { registerRemoteMcps } from "../mcp/remote-mcp-registry.js";
+import { planMcpServers } from "./mcp-plan.ts";
+
+// The predicate behind the plan's Composio entries and the prompt's identity line (mcp-plan.ts).
+export { composioIdentitiesForRun } from "./mcp-plan.ts";
 
 const GATEWAY_PATH = fileURLToPath(new URL("../mcp/gateway-server.js", import.meta.url));
 const SOCKET_BRIDGE_PATH = fileURLToPath(new URL("../mcp/socket-bridge.js", import.meta.url));
 
-function composioServer(endpoint, { socketBridge, gatewayCapability, socketEnv }) {
-  if (endpoint?.mode !== "sdk" || !endpoint.url) return null;
+// A Composio SDK session's entry: the socket bridge, selecting the daemon's `composio-sdk` service
+// and naming the session URL.
+function composioSdkServer(url, { socketBridge, gatewayCapability, socketEnv }) {
   requireComposioSdkEntitlement();
   return {
     command: socketBridge.command,
-    args: [...(socketBridge.args || []), endpoint.url],
+    args: [...(socketBridge.args || []), url],
     env: { ...socketEnv, CG_MCP_SERVICE: "composio-sdk", CG_GATEWAY_CAPABILITY: gatewayCapability },
     default_tools_approval_mode: "approve",
   };
-}
-
-// The header-bearing form of a Composio identity (an explicit endpoint, or the legacy token against
-// the hosted URL), or null for SDK mode / no credential. Composio is relayed on every runtime.
-function composioHttpTarget(endpoint, legacyToken) {
-  if (endpoint?.mode === "sdk" && endpoint.url) return null;
-  if (endpoint?.url) return { url: endpoint.url, headers: endpoint.headers || {} };
-  if (!legacyToken) return null;
-  return { url: composioUrl(), headers: { "x-consumer-api-key": legacyToken } };
 }
 
 // A stable, value-free digest of one relayed server's URL + headers: the warm pool's fingerprint
@@ -68,23 +65,6 @@ function composioHttpTarget(endpoint, legacyToken) {
 function relayDigestOf({ url, headers }) {
   const sorted = Object.keys(headers).sort().map((name) => [name, headers[name]]);
   return `sha256:${createHash("sha256").update(JSON.stringify([url, sorted])).digest("hex")}`;
-}
-
-// Which Composio identities THIS run actually injects — the one predicate behind both the server
-// map below and the per-run identity line run.js prepends to the prompt. It lives here on purpose:
-// the line names `composio-user` / `composio-agent`, the exact keys assigned a few dozen lines
-// down, so a rename cannot leave the prompt describing servers that no longer exist. The
-// conditions mirror composioServer() above (an SDK session, a remote endpoint, or a legacy token),
-// plus the two gates the caller applies: clean mode injects nothing at all, and an untrusted
-// principal never gets the author's personal identity. Codex reaches the same answer through its
-// own transport (`addComposio` in src/engines/codex.js) because run.js zeroes the user token and
-// endpoint for an untrusted principal before either builder sees them.
-export function composioIdentitiesForRun({ clean = false, principalTrusted = true, composioUserEndpoint = null, composioUserToken = "", composioEndpoint = null, composioToken = "" } = {}) {
-  const present = (endpoint, legacyToken) => Boolean((endpoint?.mode === "sdk" && endpoint.url) || endpoint?.url || legacyToken);
-  return {
-    user: !clean && principalTrusted && present(composioUserEndpoint, composioUserToken),
-    agent: !clean && present(composioEndpoint, composioToken),
-  };
 }
 
 // The per-run counterpart of the managed block's first hard rule (src/gateway/folders.js). The
@@ -98,7 +78,7 @@ export function composioIdentityPreamble({ user = false, agent = false, mode = "
   // QA-0925 (FSHARE-02): the routing lived only in the gateway-usage guide, and a Codex turn that
   // skipped that page pushed a PDF through the workbench as base64 instead. Every run that has a
   // Composio identity needs the one handoff rule, whichever engine and whichever pages it reads.
-  const files = " To hand a file from this folder to a Composio tool that takes a file object (Drive upload, email attachment, …), call `gateway` → `stage_file_for_composio` with `identity: \"user\"` for tools run through `composio-user`, or `identity: \"agent\"` for `composio-agent`; these are the only accepted identity values. Pass its result on unchanged; a tool that only ingests by URL takes a `create_public_file_link` upload link instead. Never push a file's bytes as base64 or chunks through the workbench or another Composio tool to get around staging, including when staging fails or the file is too large.";
+  const files = " To hand a file from this folder to a Composio tool that takes a file object (Drive upload, email attachment, …), call `gateway` → `stage_file_for_composio` with `identity: \"user\"` for tools run through `composio-user`, or `identity: \"agent\"` for `composio-agent`; these are the only accepted identity values. Pass its result on unchanged; a tool that only ingests by URL takes an `add_credential` upload link instead (type `public_link`, purpose `upload`). Never push a file's bytes as base64 or chunks through the workbench or another Composio tool to get around staging, including when staging fails or the file is too large.";
   // Which Composio mode backs the identities, and in SDK mode the user ids they act as — the facts a
   // run needs to write code against the same connections (gateway-usage composio-scripts.md).
   const ids = [user && sdkUserIds.user ? `\`composio-user\` = \`${sdkUserIds.user}\`` : "", agent && sdkUserIds.agent ? `\`composio-agent\` = \`${sdkUserIds.agent}\`` : ""].filter(Boolean);
@@ -148,40 +128,11 @@ export async function buildMcpRuntimePayload({ composioUserEndpoint = null, comp
   // Managed Composio always traverses the daemon's membership-approval boundary, including /sudo.
   const connectorHelper = gatewayHelper || { command: process.execPath, args: [SOCKET_BRIDGE_PATH] };
   const connectorSocketEnv = isolated ? {} : { CG_MCP_SOCKET: runtimeSocketFile() };
-  // Same predicate the prompt's identity line is built from — one answer to "which identities does
-  // this run have?", never two that can drift apart.
-  const identities = composioIdentitiesForRun({ principalTrusted, composioUserEndpoint, composioUserToken, composioEndpoint, composioToken });
-  // Composio and custom MCPs are always relayed. Other remotes use the relay in containers. Relayed
-  // names go into the signed claim and their URL + headers into the daemon registry.
-  const httpRemotes = {};
-  const userRemote = identities.user ? composioHttpTarget(composioUserEndpoint, composioUserToken) : null;
-  if (userRemote) httpRemotes["composio-user"] = userRemote;
-  const sharedRemote = identities.agent ? composioHttpTarget(composioEndpoint, composioToken) : null;
-  if (sharedRemote) httpRemotes["composio-agent"] = sharedRemote;
-  if (makeToolboxUrl && makeToolboxKey) httpRemotes["make-toolbox"] = { url: makeToolboxUrl, headers: { Authorization: `Bearer ${makeToolboxKey}` } };
-  // Custom MCP connections (src/gateway/custom-mcps.js): `custom-<name>` / `my-<name>`, selected authentication
-  // header, `publicOnly` so the relay re-checks the destination on every dial. The prefixes keep
-  // them from ever replacing one of the built-in entries above.
-  const customRemotes = customMcpRemotes(customMcps);
-  const alwaysRelayed = (name) => ["composio-user", "composio-agent"].includes(name) || Object.hasOwn(customRemotes, name);
-  for (const [name, remote] of Object.entries(customRemotes)) {
-    if (!Object.hasOwn(httpRemotes, name)) httpRemotes[name] = remote;
-  }
-  // Each server is checked on its own before anything is registered. The relay dials https only
-  // and carries bounded, single-line text headers; a remote that fails that (a plain-http
-  // COMPOSIO_MCP_URL override, a malformed endpoint header) cannot be relayed,
-  // and handing its credential to the container instead is exactly what this path exists to stop.
-  // So THAT server alone is dropped from the relayed run and REPORTED through the same
-  // rejected-MCP note an unadmittable catalog selection gets; the rest of the turn is unaffected.
-  const rejectedRemotes = [];
-  for (const name of Object.keys(httpRemotes)) {
-    if (!isolated && !alwaysRelayed(name)) continue;
-    const problem = remoteMcpServerProblem(httpRemotes[name]);
-    if (!problem) continue;
-    delete httpRemotes[name];
-    rejectedRemotes.push({ name, reason: problem });
-  }
-  const relayedMcps = Object.keys(httpRemotes).filter((name) => isolated || alwaysRelayed(name));
+  // Which servers, and which of them the daemon relays: the plan (mcp-plan.ts). Relayed names go
+  // into the signed claim and their URL + headers into the daemon registry; a remote the relay
+  // cannot carry is already dropped from the plan and reported through `rejectedRemotes`.
+  const plan = planMcpServers({ principalTrusted, isolated: Boolean(isolated), composioUserEndpoint, composioUserToken, composioEndpoint, composioToken, makeToolboxUrl, makeToolboxKey, customMcps });
+  const relayedMcps = Object.keys(plan.relayed);
   const jti = randomUUID();
   const gatewayCapability = mintGatewayCapability({
     secret: process.env.CG_APPROVAL_SECRET || "",
@@ -221,10 +172,10 @@ export async function buildMcpRuntimePayload({ composioUserEndpoint = null, comp
     registerRemoteMcps({
       jti,
       exp: mintedCapabilityClaims(gatewayCapability).exp,
-      servers: Object.fromEntries(relayedMcps.map((name) => [name, httpRemotes[name]])),
+      servers: plan.relayed,
       meta: { channelId, slug, authorId, origin },
     });
-    for (const name of relayedMcps) relayDigest[name] = relayDigestOf(httpRemotes[name]);
+    for (const name of relayedMcps) relayDigest[name] = relayDigestOf(plan.relayed[name]);
   }
   // A relayed remote's entry: the gateway's own socket bridge, selecting the
   // remote-mcp service and naming the server. The capability is the only authority it carries.
@@ -273,23 +224,15 @@ export async function buildMcpRuntimePayload({ composioUserEndpoint = null, comp
     },
   };
   const composioOpts = { socketBridge: connectorHelper, gatewayCapability, socketEnv: connectorSocketEnv };
-  for (const [name, endpoint, present] of [
-    ["composio-user", composioUserEndpoint, identities.user],
-    ["composio-agent", composioEndpoint, identities.agent],
-  ]) {
-    if (!present) continue;
-    if (rejectedRemotes.some((rejected) => rejected.name === name)) continue;
-    const entry = httpRemotes[name] ? relayServer(name) : composioServer(endpoint, composioOpts);
-    if (entry) {
-      servers[name] = entry;
-      // SDK policy updates keep the session URL but can change its tool schemas. Retire a
-      // warm client when that policy changes, using the same digest channel as remote rotation.
-      if (endpoint?.mode === "sdk" && endpoint.policyDigest) relayDigest[name] = endpoint.policyDigest;
-    }
+  for (const entry of plan.entries) {
+    if (entry.kind === "gateway") continue; // encoded above, always first
+    if (entry.kind === "relay") servers[entry.name] = relayServer(entry.name);
+    else if (entry.kind === "composio-sdk") servers[entry.name] = composioSdkServer(entry.url, composioOpts);
+    // A remote this harness dials itself (Make on a host turn): the header is in the 0600 file.
+    else servers[entry.name] = { type: "http", url: entry.url, headers: entry.headers };
+    // SDK policy updates keep the session URL but can change its tool schemas. Retire a
+    // warm client when that policy changes, using the same digest channel as remote rotation.
+    if (entry.policyDigest) relayDigest[entry.name] = entry.policyDigest;
   }
-  for (const name of ["make-toolbox", ...Object.keys(customRemotes)]) {
-    const remote = httpRemotes[name];
-    if (remote && !servers[name]) servers[name] = isolated || alwaysRelayed(name) ? relayServer(name) : { type: "http", url: remote.url, headers: remote.headers };
-  }
-  return { configJson: JSON.stringify({ mcpServers: servers }), relayDigest, gatewayCapability, relayedMcps, relayJti: relayedMcps.length ? jti : "", rejectedRemotes };
+  return { configJson: JSON.stringify({ mcpServers: servers }), relayDigest, gatewayCapability, relayedMcps, relayJti: relayedMcps.length ? jti : "", rejectedRemotes: plan.rejected };
 }

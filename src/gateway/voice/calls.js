@@ -1,7 +1,7 @@
 // Live voice calls with a channel's agent.
 //
 // A call is a browser session (web/activity.js serves the overlay and relays audio) bound to ONE
-// Slack conversation and ONE thread at a time. The daemon holds the Gemini Live session, so the
+// conversation (on any chat system) and ONE thread at a time. The daemon holds the Gemini Live session, so the
 // API key never reaches a browser and every tool the voice model calls runs here with the
 // caller's own identity. The voice model only converses, navigates and dispatches: a `run_task`
 // call becomes an ordinary engine turn in the bound thread, authored by the caller (origin
@@ -32,10 +32,13 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { getVoiceCallConfig, voiceProviderState } from "../../config/settings.js";
+import { harnessListText, offeredHarnesses } from "../settings/runtime.ts";
 import { getChannelEntry, getChannelMeta, getUser, listChannels } from "../../config/store.js";
 import { userVoicePreferences } from "../../config/user-preferences.js";
 import { asConnector, postDirectMessage, postNotice } from "../../platforms/notify.js";
 import { conversationSurface } from "../../platforms/conversation-surface.ts";
+import { platformOfConversation } from "../../platforms/ids.js";
+import { DEFAULT_PLATFORM, platformLabel } from "../../platforms/registry.js";
 import { runMessage } from "../run.js";
 import { runQueue } from "../thread-turn-owner.ts";
 import { recordUsage } from "../usage.js";
@@ -48,7 +51,8 @@ import { startChatgptLiveCall } from "./chatgpt-live.ts";
 import { CHATGPT_VOICE_ENGINE, GEMINI_VOICE_ENGINE, VOICE_PROVIDER_LABELS, chooseVoiceProvider } from "./providers.ts";
 import { channelNameFrom, routeDelegation } from "./delegation-router.ts";
 import { checkSpokenRequest, isConfirmation } from "./request-check.ts";
-import { VOICE_TASK_EFFORT, buildVoiceTaskText, describeActivity } from "./voice-task.ts";
+import { createVoiceSettings, voiceSettingsRule, voiceSettingsTools } from "./settings-tools.ts";
+import { VOICE_SETTINGS_CONFIRMED_PHRASE, VOICE_TASK_EFFORT, buildVoiceTaskText, describeActivity } from "./voice-task.ts";
 import { callUsedMs, chatgptVoiceMeter, describeVoiceMeter, recordChatgptCallUsage, recordChatgptLimit, setLiveChatgptUsageSource } from "./voice-minutes.ts";
 import { saveCallHistory } from "./history.js";
 import { matchesPhrase, voicePhrases } from "./mute-words.ts";
@@ -104,6 +108,16 @@ export const CHATGPT_EXACT_REQUEST_RULE = `${EXACT_REQUEST_BASE} When the gatewa
 // "the last messages in this thread" was read (QA CONV-SERVICE-VOICE-01, Codex leg).
 export const NO_REFUSAL_RULE = "Never answer that you cannot help, that you are only a language model, or that you cannot see the caller's conversations: listing, searching and reading their conversations, switching the call, sending requests and marking Done are what your tools do. To read a conversation the caller names, call read_thread with its title (or its id from a list); you need not switch to it first. If a tool returns an error, say in a few words what the error says.";
 export const CHATGPT_NO_REFUSAL_RULE = "Never answer that you cannot help, that you are only a language model, or that you cannot see the caller's conversations: delegate the request instead — the gateway lists, reads and switches conversations and sends requests for you (\"read me the last messages of the Otter thread\" is a delegation).";
+
+// What a thread or a conversation runs on, on GPT-Live. This voice has no tools, so it has no
+// change_setting whose first call the gateway could hold until the caller's yes
+// (./settings-tools.ts, the Gemini voice): a spoken settings request is a delegation, and the
+// channel agent's own tool makes the change. The read-back and the yes are therefore asked of
+// the voice in words, and the request it then sends says so in a phrase the agent's voice note
+// names too (VOICE_TASK_SETTINGS_RULE in ./voice-task.ts). An instruction, not a check: the
+// gateway holds no plan and reads no yes here.
+// The harnesses are named as the gateway offers them when the call starts (settings/runtime.ts).
+export const chatgptSettingsConfirmRule = () => `Settings by voice. You have no tool that changes settings: a change of what the current thread or the whole conversation runs on (the harness, meaning ${harnessListText(offeredHarnesses())}, the license, the model or the effort) is made by the agent, and only after the caller confirmed it. When the caller asks for such a change, do not delegate it yet: first say the change back in one sentence ("Change the effort of this thread to high?") and wait for their answer. Only after they said yes, delegate it as one request that names the setting and the new value and ends with the words "${VOICE_SETTINGS_CONFIRMED_PHRASE}" This is the one request you word yourself, and the one yes you never delegate on its own. If they answer anything other than a plain yes, delegate nothing and change nothing: ask again, or drop it if they changed their mind. Never add those words to a request the caller did not confirm. When the gateway's answer arrives, tell the caller in one sentence what was changed, or that nothing was changed and why; never say a setting changed before that answer. A question about what the thread or the conversation runs on changes nothing: delegate it as a question, without asking for a yes.`;
 
 // Rows of a list are separate conversations: a live voice merged rows that share a title ("Voice
 // call with Apps") under one row's channel and called a page of eight "eight open conversations"
@@ -162,11 +176,13 @@ export const TOOL_DECLARATIONS = Object.freeze([
   },
   {
     name: "mark_thread_done",
-    description: "Mark the current thread Done only when the caller explicitly asks to close/complete it. Only its starter may do this; participants can Hide it in Activity instead. Use the exact conversation id from the current binding or list; switch to a different requested thread first. This saves shared completion and mirrors the Slack checkmark, does not cancel running tasks, delete messages, or end the call. Report only the returned outcome.",
+    description: "Mark the current thread Done only when the caller explicitly asks to close/complete it. Only its starter may do this; participants can Hide it in Activity instead. Use the exact conversation id from the current binding or list; switch to a different requested thread first. This saves shared completion and mirrors the chat system's done marker where it has one, does not cancel running tasks, delete messages, or end the call. Report only the returned outcome.",
     parameters: { type: "object", properties: {
       id: { type: "string", description: "Exact current conversation id, channel:thread timestamp. Must match the thread the call is in." },
     }, required: ["id"] },
   },
+  // What the thread the call is in runs on, through the settings layer (./settings-tools.ts).
+  ...voiceSettingsTools(),
   {
     name: "end_call",
     description: "Hang up. Call this only after the caller said goodbye or asked to end the call, after you said a short goodbye.",
@@ -212,13 +228,16 @@ export function briefingCount(shown, total) {
 // Where the call is, as the voice is told it: the conversation AND the thread's title, so "the
 // Otter thread" can be recognised as the current one. In the caller's DM the label "your direct
 // messages" names only one of its threads.
-function whereSentence({ channelName, title = "", topLevel = false, isDM = false }, firstAction) {
-  if (topLevel) return `The call is currently in the Slack conversation ${channelName}, at the ${isDM ? "top level of the caller's direct messages" : "channel's top level"}: the first ${firstAction} is posted as a new message there and the call then follows that thread.`;
+// The conversation is named with its own chat system (`channelId` is the stored, namespaced id,
+// src/platforms/ids.js); without an id the sentence names none.
+function whereSentence({ channelName, channelId = "", title = "", topLevel = false, isDM = false }, firstAction) {
+  const where = `${channelId ? `the ${platformLabel(platformOfConversation(channelId))} conversation` : "the conversation"} ${channelName}`;
+  if (topLevel) return `The call is currently in ${where}, at the ${isDM ? "top level of the caller's direct messages" : "channel's top level"}: the first ${firstAction} is posted as a new message there and the call then follows that thread.`;
   const thread = title ? `, in the thread "${clean(title, 160)}"` : "";
-  return `The call is currently in the Slack conversation ${channelName}${thread}${isDM ? " — one thread of the caller's direct messages, which hold several" : ""}.`;
+  return `The call is currently in ${where}${thread}${isDM ? " — one thread of the caller's direct messages, which hold several" : ""}.`;
 }
 
-export function buildSystemInstruction({ callerName, channelName = "", title = "", isDM = false, conversationId = "", topLevel = false, agentName = "the channel agent", isAdmin = false, threadContext = "", conversations = [], conversationsTotal = null, preferences = null, history = [] }) {
+export function buildSystemInstruction({ callerName, channelName = "", channelId = "", title = "", isDM = false, conversationId = "", topLevel = false, agentName = "the channel agent", isAdmin = false, threadContext = "", conversations = [], conversationsTotal = null, preferences = null, history = [] }) {
   const prefs = preferences || {};
   const style = Object.hasOwn(STYLE_RULES, prefs.style) ? STYLE_RULES[prefs.style] : STYLE_RULES.brief;
   const language = prefs.language ? `Speak ${prefs.language} by default; if the caller switches language, follow them.` : "Speak the language the caller uses.";
@@ -231,7 +250,7 @@ export function buildSystemInstruction({ callerName, channelName = "", title = "
     ? `${count.heading} (ids for switch_conversation):\n${conversations.map((c, i) => `${i + 1}. [${c.id}] ${c.channel} — ${c.title || "Untitled"} (${c.status}${c.lastActivity ? `, ${c.lastActivity}` : ""})`).join("\n")}\n${count.rest ? `${count.rest} ` : ""}Use list_conversations or search_conversations for more or for older ones.`
     : "The caller has no tracked conversations yet; list_conversations will say so.";
   return [
-    `You are the voice connection between ${callerName}${isAdmin ? " (an organization admin)" : ""} and ${agentName}, the ChannelGate agent working in their Slack conversations. You are NOT that agent and you do not have its knowledge, files, tools or memory: you are the phone line between the caller and the agent running in the current conversation. ${bound ? whereSentence({ channelName, title, topLevel, isDM }, "task you dispatch") : "The call is not in any conversation yet: ask which one to open, or offer the list below."} Everything you dispatch runs in the current conversation as a visible message there, under the caller's name. What is said and sent is collected in this call's hub thread in each channel and in the call's record in the caller's direct message.`,
+    `You are the voice connection between ${callerName}${isAdmin ? " (an organization admin)" : ""} and ${agentName}, the ChannelGate agent working in their chat conversations. You are NOT that agent and you do not have its knowledge, files, tools or memory: you are the phone line between the caller and the agent running in the current conversation. ${bound ? whereSentence({ channelName, channelId, title, topLevel, isDM }, "task you dispatch") : "The call is not in any conversation yet: ask which one to open, or offer the list below."} Everything you dispatch runs in the current conversation as a visible message there, under the caller's name. What is said and sent is collected in this call's hub thread in each channel and in the call's record in the caller's direct message.`,
     "Assume nothing. You know exactly three things: this briefing, the messages you have read with read_thread (or that are quoted below), and what tools return. Never infer, extend, complete or guess beyond them, and never present a plausible answer as fact. When you report what a conversation contains, say only what its messages literally say and attribute it (\"the agent wrote…\", \"you asked…\"). If the caller asks for any detail, status, reason, file, number or decision that is not in a message you have read, do not answer from your own knowledge: dispatch the question to the channel agent with run_task, say that you asked it, and relay its reply when the [gateway] message arrives. If the caller refers to something earlier than the messages you have, call read_thread with a larger limit first, then run_task if it is still not there.",
     "Every action and every question for the agent goes through run_task, except the explicit thread-completion action described below, in the caller's own words with every detail they gave. The request is posted in the conversation so the caller can see it, and the agent's work and answer appear in that thread like any typed message. Say in a few words that you sent it, then keep talking; never pretend a result you do not have and never announce an outcome before the [gateway] message brings it.",
     DISPATCH_REQUESTS_ONLY_RULE,
@@ -244,8 +263,9 @@ export function buildSystemInstruction({ callerName, channelName = "", title = "
     DIRECT_MESSAGE_RULE,
     bound && isDM ? DM_BOUND_NOTE : "",
     LIST_ROWS_RULE,
-    "When the caller explicitly asks to close this thread or mark a conversation Done, use mark_thread_done directly, not run_task. Resolve an ambiguous reference first; for another thread switch to it first. Use the exact current conversation id and mention its readable title/channel in your spoken acknowledgement. Only say it is Done if the tool returns done:true; if markerPending:true, explain that completion was saved and the Slack checkmark will retry. A denial is not completion: explain that only the starter can close it and participants can use Hide in Activity. Never infer completion from an agent saying its task finished. Marking Done does not cancel running work or hang up; continue the call unless asked to end it.",
+    "When the caller explicitly asks to close this thread or mark a conversation Done, use mark_thread_done directly, not run_task. Resolve an ambiguous reference first; for another thread switch to it first. Use the exact current conversation id and mention its readable title/channel in your spoken acknowledgement. Only say it is Done if the tool returns done:true; if markerPending:true, explain that completion was saved and the chat system's done marker will retry. A denial is not completion: explain that only the starter can close it and participants can use Hide in Activity. Never infer completion from an agent saying its task finished. Marking Done does not cancel running work or hang up; continue the call unless asked to end it.",
     conversationId ? `Current conversation id for mark_thread_done: ${conversationId} (routing key only, never read aloud).` : "",
+    voiceSettingsRule(),
     "When the caller says goodbye or asks to hang up, say a short goodbye and call end_call.",
     prefs.voiceCommands === false ? "" : VOICE_MUTE_RULE,
     own,
@@ -260,7 +280,7 @@ export function buildSystemInstruction({ callerName, channelName = "", title = "
 // the same actions Gemini calls as tools (delegation-router.ts). So the briefing describes what a
 // delegation can do in plain words and numbers the conversations, which a caller can then name or
 // pick by number ("open the second one").
-export function buildChatgptInstruction({ callerName, channelName = "", title = "", isDM = false, topLevel = false, agentName = "the channel agent", isAdmin = false, threadContext = "", conversations = [], conversationsTotal = null, preferences = null, history = [] }) {
+export function buildChatgptInstruction({ callerName, channelName = "", channelId = "", title = "", isDM = false, topLevel = false, agentName = "the channel agent", isAdmin = false, threadContext = "", conversations = [], conversationsTotal = null, preferences = null, history = [] }) {
   const prefs = preferences || {};
   const style = Object.hasOwn(STYLE_RULES, prefs.style) ? STYLE_RULES[prefs.style] : STYLE_RULES.brief;
   const language = prefs.language ? `Speak ${prefs.language} by default; if the caller switches language, follow them.` : "Speak the language the caller uses.";
@@ -273,12 +293,13 @@ export function buildChatgptInstruction({ callerName, channelName = "", title = 
     ? `${count.heading}, numbered:\n${conversations.map((c, i) => `${i + 1}. ${c.channel} — ${c.title || "Untitled"} (${c.status}${c.lastActivity ? `, ${c.lastActivity}` : ""})`).join("\n")}${count.rest ? `\n${count.rest}` : ""}`
     : "The caller has no tracked conversations yet.";
   return [
-    `You are the voice connection between ${callerName}${isAdmin ? " (an organization admin)" : ""} and ${agentName}, the ChannelGate agent working in their Slack conversations. You are NOT that agent and you do not have its knowledge, files, tools or memory: you are the phone line between the caller and the agent. ${bound ? whereSentence({ channelName, title, topLevel, isDM }, "request you delegate") : "The call is not in any conversation yet."}`,
+    `You are the voice connection between ${callerName}${isAdmin ? " (an organization admin)" : ""} and ${agentName}, the ChannelGate agent working in their chat conversations. You are NOT that agent and you do not have its knowledge, files, tools or memory: you are the phone line between the caller and the agent. ${bound ? whereSentence({ channelName, channelId, title, topLevel, isDM }, "request you delegate") : "The call is not in any conversation yet."}`,
     "Delegation policy. Your backend is the ChannelGate gateway. Delegate to it when the caller: asks for any work or any fact, detail, status or decision that is not literally in this briefing; asks to move the call (\"switch to the sales channel\", \"open the pipeline review\", \"open the second one\"); asks what they are working on or what is pending; asks whether a task is done or how it is going; asks what was said in the conversation; asks to mark this thread done; or says goodbye or asks to hang up. Delegate one request at a time, in the caller's own words with every detail they gave. Do not delegate greetings, small talk, a request to repeat something you already said, or a short clarification you need yourself.",
     DISPATCH_REQUESTS_ONLY_RULE,
     CHATGPT_EXACT_REQUEST_RULE,
     CHATGPT_NO_REFUSAL_RULE,
-    "Assume nothing. Never answer from your own knowledge, never guess a result while waiting, and never announce an outcome before the gateway's answer arrives: say in a few words that you are on it, then wait. Every work request is posted in the Slack conversation and run there by the agent; it may take minutes. Results arrive as messages starting with [gateway]: relay them in one or two spoken sentences without adding anything, mentioning anything the caller must decide. When a [gateway] message says an answer is waiting in a conversation the call has left, say so in one sentence and offer to switch back. Quiet context such as \"the agent is running tests\" is for answering \"how is it going\" — do not announce it unprompted.",
+    chatgptSettingsConfirmRule(),
+    "Assume nothing. Never answer from your own knowledge, never guess a result while waiting, and never announce an outcome before the gateway's answer arrives: say in a few words that you are on it, then wait. Every work request is posted in the conversation and run there by the agent; it may take minutes. Results arrive as messages starting with [gateway]: relay them in one or two spoken sentences without adding anything, mentioning anything the caller must decide. When a [gateway] message says an answer is waiting in a conversation the call has left, say so in one sentence and offer to switch back. Quiet context such as \"the agent is running tests\" is for answering \"how is it going\" — do not announce it unprompted.",
     "Never read conversation IDs, URLs or code aloud.",
     prefs.voiceCommands === false ? "" : VOICE_MUTE_RULE,
     "The caller's direct message with the agent (their DM, private or personal messages) is a conversation like any other: delegate \"switch to my direct messages\" and the gateway opens it, and delegate \"what is in my direct messages\" for the list of its threads.",
@@ -333,6 +354,8 @@ export function createCallManager({
   startChatgpt = startChatgptLiveCall, providerState = null, offerTimeoutMs = OFFER_TIMEOUT_MS,
   meter = chatgptVoiceMeter, recordMinutes = recordChatgptCallUsage, recordLimit = recordChatgptLimit,
   listenerAvailable = unmuteListenerAvailable, createListener = createUnmuteListener, muteUtteranceMs = MUTE_UTTERANCE_MS,
+  // The settings service read_settings and change_setting are served by (a test hands over its own), and how long a spoken yes is waited for.
+  settings = /** @type {any} */ (undefined), settingsWaitMs = /** @type {number | undefined} */ (undefined),
 } = {}) {
   const calls = new Map();
   // Everything a call does with the caller's conversations — list, read, admit, post a request,
@@ -343,6 +366,10 @@ export function createCallManager({
   // The caller. A conversation on another chat system is worked with through the account the
   // caller holds there (`bound.actor`, chosen by the service when the conversation is admitted).
   const person = (call) => ({ client: call.client, userId: call.ownerId, name: call.callerName, workspaceId: call.teamId || "", botUserId: call.botUserId });
+  // The thread's settings by voice. The door's admission is the call's own: the caller admitted
+  // again, from nothing, to the conversation the call is in (./settings-tools.ts).
+  const voiceSettings = createVoiceSettings({ settings, now, waitMs: settingsWaitMs,
+    admit: (call, bound) => service.admit(person(call), bound.channelId, bound.threadTs, "You are no longer in that conversation.", { channelWide: true }) });
   const config = () => {
     const c = getConfig() || {};
     const chatgpt = c.chatgpt && typeof c.chatgpt === "object" ? c.chatgpt : {};
@@ -506,7 +533,7 @@ export function createCallManager({
   // Markdown in the caller's own chat system's markup, for the record's first post (its
   // conversation id is known only once it is posted).
   const formatFor = (client, markdown) => {
-    try { return conversationSurface(asConnector(client)?.platform || "slack").format(markdown); } catch { return markdown; }
+    try { return conversationSurface(asConnector(client)?.platform || DEFAULT_PLATFORM).format(markdown); } catch { return markdown; }
   };
 
   // The call's RECORD in the caller's own direct message with the agent: opened when the call
@@ -619,7 +646,7 @@ export function createCallManager({
     call.voiceCommands = preferences.voiceCommands !== false;
     call.phrases = voicePhrases(preferences);
     call.lastListed = recent;
-    const briefing = { callerName, conversationId: call.bound?.threadTs ? `${call.bound.channelId}:${call.bound.threadTs}` : "", channelName: call.bound?.channelName || "", title: call.bound?.title || "", isDM: Boolean(call.bound?.isDM), topLevel: Boolean(call.bound) && !call.bound.threadTs, isAdmin: call.isAdmin, threadContext: context.text, conversations: recent, conversationsTotal: recentTotal, preferences, history };
+    const briefing = { callerName, conversationId: call.bound?.threadTs ? `${call.bound.channelId}:${call.bound.threadTs}` : "", channelName: call.bound?.channelName || "", channelId: call.bound?.channelId || "", title: call.bound?.title || "", isDM: Boolean(call.bound?.isDM), topLevel: Boolean(call.bound) && !call.bound.threadTs, isAdmin: call.isAdmin, threadContext: context.text, conversations: recent, conversationsTotal: recentTotal, preferences, history };
     if (provider === "chatgpt") {
       // The session starts when the browser's WebRTC offer arrives (offer()); until then the call
       // exists only to receive it, and is dropped if it never comes.
@@ -740,6 +767,10 @@ export function createCallManager({
   async function handleTool(call, { id, name, args }) {
     const respond = (response, scheduling = "") => { try { call.session.sendToolResponse({ id, name, response, scheduling }); } catch { /* session gone */ } };
     try {
+      // A settings change waits for the caller's yes only until the voice does anything else.
+      if (name !== "change_setting") voiceSettings.forget(call);
+      if (name === "read_settings") return respond(await voiceSettings.read(call, args));
+      if (name === "change_setting") return respond(await voiceSettings.change(call, id, args));
       if (name === "run_task") {
         if (typeof id !== "string" || !id) return respond({ error: "A task needs its tool call id." });
         const muting = muteCommand(call, args?.request);

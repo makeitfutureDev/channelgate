@@ -158,7 +158,7 @@ test('channel login permits engine switching and expired/revoked access cannot s
   assert.equal(await getThreadEngine(revoked.args.entry.slug, revoked.args.sessionKey), '');
 });
 
-test('busy session refuses Apply without writing model or effort', async () => {
+test('a busy session takes Apply: the model and effort are stored and the answer says when they apply', async () => {
   const f = fixture(); await f.native.onCommand(f.args);
   let start, finish;
   const started = new Promise(resolve => { start = resolve; });
@@ -167,9 +167,11 @@ test('busy session refuses Apply without writing model or effort', async () => {
   await started;
   try {
     await f.apply('codex', { model: 'gpt-6-sol', effort: 'high' });
-    assert.match(JSON.stringify(f.sent[2].card), /Wait for this session/);
-    assert.equal(await getThreadModel(f.args.entry.slug, f.args.sessionKey), '');
-    assert.equal(await getThreadEffort(f.args.entry.slug, f.args.sessionKey), '');
+    // A change is accepted while the session works, on every door: the request that is running
+    // finishes on what it started with.
+    assert.match(JSON.stringify(f.sent[2].card), /Session harness: Codex; model: gpt-6-sol\. This session is working: the request that is running finishes on what it started with\./);
+    assert.equal(await getThreadModel(f.args.entry.slug, f.args.sessionKey), 'gpt-6-sol');
+    assert.equal(await getThreadEffort(f.args.entry.slug, f.args.sessionKey), 'high');
   } finally { finish(); await running; }
 });
 

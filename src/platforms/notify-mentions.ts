@@ -32,12 +32,12 @@ interface DirectoryConnector { directory?: (conversationId: string) => Promise<D
 type UserLoader = (id: string) => Promise<{ name?: string } | null | undefined>;
 
 // The whole-conversation ping per mention syntax, only where the surface declares `broadcast`.
-const BROADCAST: Record<string, string> = { slack: "<!channel>", gchat: chatUserMention("all") };
+const BROADCAST: Record<string, string> = { "inline-id": "<!channel>", gchat: chatUserMention("all") };
 const USER_ID = /^[^\s<>]{1,256}$/;
 
 /** Whether this conversation's notices are Slack mrkdwn carrying inline control sequences. */
 export function slackNotifyMarkup(conversationId: string): boolean {
-  return capabilitiesFor(parseConversationId(conversationId).platform).mentionSyntax === "slack";
+  return capabilitiesFor(parseConversationId(conversationId).platform).mentionSyntax === "inline-id";
 }
 
 async function rosterOf(connector: DirectoryConnector | null | undefined, rawId: string): Promise<Directory | null> {
@@ -56,7 +56,7 @@ export async function notifyMention(conversationId: string, setting: NotifySetti
   }
   const userId = String(setting?.notifyUserId || "").trim();
   if (setting?.notify !== "user" || !USER_ID.test(userId)) return null;
-  if (syntax === "slack") return { tag: `<@${userId}>`, mentions: [] };
+  if (syntax === "inline-id") return { tag: `<@${userId}>`, mentions: [] };
   if (syntax !== "gchat" && syntax !== "teams") return null;
   const live = connector === undefined ? liveConnector(platform) : connector;
   let directory: Directory | null = null;

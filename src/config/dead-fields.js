@@ -12,6 +12,8 @@
 // upgrade, or imported from a pre-SQLite JSON tree, cannot put one back.
 //
 // Removing an integration means adding its secret field here in the same change.
+import { withOneConnectionList } from "./connection-list.ts";
+
 export const DEAD_RECORD_FIELDS = Object.freeze([
   // Skills Manager MCP token (channel meta and user records). Retired with that integration.
   "skillsToken",
@@ -26,10 +28,27 @@ export const DEAD_RECORD_FIELDS = Object.freeze([
   "noDefaultTokens",
 ]);
 
+// A retired field that still holds something a record must KEEP is folded, not dropped. The
+// per-harness connection list `allowedCodexMcps` (channel meta, user records, a thread's additions)
+// is the one such field: a record now holds ONE list of selected catalog connections under
+// `allowedMcps` (./connection-list.ts), so the retired list's entries join that list — the union,
+// in a stable order — and only then does the key go. Dropping it like a dead field would take
+// every connection chosen for Codex away from the conversation.
+//
+// Applied on every read (config/store.js, gateway/thread-settings.js) and on every write
+// (stripDeadFields below), so no migration rewrites the JSON blobs: a stored record keeps its two
+// lists until its next write, reads as one list in the meantime, and a caller that still sends the
+// retired key has it mapped onto the one list.
+export function foldRetiredConnectionLists(record) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) return record;
+  return withOneConnectionList(record);
+}
+
 // Returns the record without any dead field. The same object is returned untouched when there is
 // nothing to strip, so this is free on the hot write path.
-export function stripDeadFields(record) {
-  if (!record || typeof record !== "object" || Array.isArray(record)) return record;
+export function stripDeadFields(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+  const record = foldRetiredConnectionLists(input);
   if (!DEAD_RECORD_FIELDS.some((field) => Object.hasOwn(record, field))) return record;
   const out = { ...record };
   for (const field of DEAD_RECORD_FIELDS) delete out[field];

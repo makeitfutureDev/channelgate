@@ -6,6 +6,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
+// Delivered answers queue the background memory review; this fixture is not about it.
+(await import("../src/config/settings.js")).saveSettings({ memoryReviewEvery: 0 });
 
 const { hydrateFreshThread, threadContextFetcher, resetHydrationLog, HYDRATION_MAX_MESSAGES } = await import("../src/platforms/thread-hydration.js");
 const { teamsHydrationScope, createTeamsSenderNames } = await import("../src/platforms/msteams/thread-hydration.ts");

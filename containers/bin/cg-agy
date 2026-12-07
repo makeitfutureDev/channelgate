@@ -1,0 +1,108 @@
+#!/bin/sh
+# cg-agy <run-home> -- <agy argv…> — start Google's Antigravity CLI in a PRIVATE per-run HOME.
+#
+# agy reads its MCP servers, hooks, skills and rules only from the work folder and $HOME/.gemini,
+# and has no flag for any of them: HOME is the only lever. The daemon writes the run's own
+# configuration into <run-home>/.gemini/config (src/gateway/agy-run-home.ts) under the channel's
+# artifact dir, which is mounted at the identical path, and this launcher makes the rest of that
+# home look like the channel's own:
+#   - every top-level entry of the channel HOME ($HOME, /home/agent) except .gemini is linked in,
+#     so logins, ~/.config, the npm prefix and installed tools work as in any other run;
+#   - <run-home>/.gemini/antigravity-cli is a REAL directory whose conversation store links back
+#     to the channel HOME, so `--conversation <id>` resumes a conversation another run started.
+#     Only directories are linked: agy rewrites files such as jetski_state.pbtxt by temporary file
+#     and rename, which would replace a file link, so those are copied in and copied back instead.
+# Nothing the CLI loads as CONFIGURATION is ever linked from the channel HOME (.gemini/config,
+# antigravity-cli/{settings.json,hooks.json,keybindings.json,secplugins,skills,rules,plugins,…},
+# ~/.gemini/{hooks.json,AGENTS.md,GEMINI.md,skills}): a file a turn wrote there must not become
+# the next turn's hook or MCP server. config/.migrated is created so agy never runs its legacy
+# migration, which would move an antigravity-cli/hooks.json over config/hooks.json.
+#
+# agy runs as a CHILD so its links can be checked when it exits: a persistent link it replaced
+# with a real directory is merged back into the channel HOME, re-linked, and said on stderr; a
+# copied-in file it changed is copied back. Signals are forwarded and the exit status is agy's.
+#
+# The argv after `--` may name the program first, as the runner and the SSH session's `agy`
+# wrapper do (`-- /opt/channelgate/bin/agy -p= …`): that word is dropped, and the pinned binary is
+# what runs, never another program. In a terminal (an SSH session's interactive `agy`: stdin is a
+# tty) agy runs in the FOREGROUND instead, so it keeps the terminal's interrupt and quit keys an
+# asynchronous child of a non-interactive shell would have ignored; the launcher only waits, and
+# its own traps just keep it alive for the copy-back.
+set -u
+home="${1:-}"
+[ -n "$home" ] && [ "${2:-}" = "--" ] || { echo "usage: cg-agy <run-home> -- <agy argv>" >&2; exit 64; }
+shift 2
+case "$home" in /*) ;; *) echo "cg-agy: the run home must be an absolute path" >&2; exit 64 ;; esac
+if [ -L "$home" ] || [ ! -d "$home" ]; then echo "cg-agy: $home is not a directory" >&2; exit 64; fi
+src="${HOME:-/home/agent}"
+# The binary the image pins; overridable only so a test can run this script against a stub.
+pinned="/opt/channelgate/bin/agy"
+agy="${CG_AGY_BIN:-$pinned}"
+[ "${1:-}" = "$pinned" ] && shift
+store="$src/.gemini/antigravity-cli"
+cli="$home/.gemini/antigravity-cli"
+persist_dirs="conversations brain implicit cache"
+seed_files="installation_id jetski_state.pbtxt"
+
+for entry in "$src"/* "$src"/.[!.]* "$src"/..?*; do
+  [ -e "$entry" ] || [ -L "$entry" ] || continue
+  name="${entry##*/}"
+  [ "$name" = ".gemini" ] && continue
+  [ -e "$home/$name" ] || [ -L "$home/$name" ] || ln -s "$entry" "$home/$name"
+done
+
+mkdir -p "$store" "$cli" "$home/.gemini/config" || exit 70
+chmod 0700 "$home/.gemini" "$cli" "$home/.gemini/config" 2>/dev/null || true
+[ -e "$home/.gemini/config/.migrated" ] || : > "$home/.gemini/config/.migrated"
+for name in $persist_dirs; do
+  mkdir -p "$store/$name" || exit 70
+  [ -e "$cli/$name" ] || [ -L "$cli/$name" ] || ln -s "$store/$name" "$cli/$name"
+done
+for name in $seed_files; do
+  if [ -f "$store/$name" ] && [ ! -e "$cli/$name" ] && [ ! -L "$cli/$name" ]; then cp -p "$store/$name" "$cli/$name"; fi
+done
+
+unset DBUS_SESSION_BUS_ADDRESS
+if [ -t 0 ]; then
+  # A caught signal is reset to its default in agy (an ignored one would stay ignored).
+  trap ':' INT QUIT HUP TERM
+  HOME="$home" "$agy" "$@"
+  rc=$?
+else
+  # An asynchronous command's stdin would be /dev/null without job control, and the prompt may
+  # come on stdin: hand the real one over on fd 3.
+  exec 3<&0
+  HOME="$home" "$agy" "$@" 0<&3 3<&- &
+  child=$!
+  exec 3<&-
+  trap 'kill -TERM "$child" 2>/dev/null' TERM
+  trap 'kill -INT "$child" 2>/dev/null' INT
+  trap 'kill -HUP "$child" 2>/dev/null' HUP
+  while :; do
+    wait "$child"
+    rc=$?
+    # A trapped signal interrupts `wait` while agy is still running (or not yet reaped): wait again.
+    kill -0 "$child" 2>/dev/null || break
+  done
+fi
+
+for name in $persist_dirs; do
+  [ -L "$cli/$name" ] && continue
+  if [ -d "$cli/$name" ]; then
+    cp -Rp "$cli/$name/." "$store/$name/" 2>/dev/null || echo "cg-agy: could not keep everything agy wrote to $name" >&2
+    echo "cg-agy: agy replaced the link to the channel's $name with a directory; its content was kept and the link restored" >&2
+  elif [ -e "$cli/$name" ]; then
+    echo "cg-agy: agy replaced the link to the channel's $name with a file; the file was dropped and the link restored" >&2
+  else
+    echo "cg-agy: agy removed the link to the channel's $name; the link was restored" >&2
+  fi
+  rm -rf "$cli/$name"
+  ln -s "$store/$name" "$cli/$name"
+done
+for name in $seed_files; do
+  [ -f "$cli/$name" ] && [ ! -L "$cli/$name" ] || continue
+  if [ ! -e "$store/$name" ] || [ "$cli/$name" -nt "$store/$name" ]; then
+    cp -p "$cli/$name" "$store/.$name.$$" && mv -f "$store/.$name.$$" "$store/$name"
+  fi
+done
+exit "$rc"

@@ -42,7 +42,7 @@ export function notRawLine(authority, host, port, state) {
     ? "and this client is not speaking TLS, so nothing was sent"
     : "and no TLS handshake has arrived yet — a client that waits for the server to speak first will hang";
   const target = String(host || "").replace(/^\[|\]$/g, "").replace(/\.$/, "");
-  return `cg-egress-connect: ${authority} is not a declared raw destination for this channel; the gateway's egress proxy carries only HTTPS (TLS) to it, ${what}. Ask for the exact host and port with allow_channel_ssh_host({host: "${target}", port: ${Number(port)}}) — an authorized channel member approves it — then retry.`;
+  return `cg-egress-connect: ${authority} is not a declared raw destination for this channel; the gateway's egress proxy carries only HTTPS (TLS) to it, ${what}. Ask for the exact host and port with channel_hosts({action: "allow_ssh", host: "${target}", port: ${Number(port)}}) — an authorized channel member approves it — then retry.`;
 }
 const HOSTNAME_RE = /^(?=.{1,253}$)[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,62})(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,62}))*\.?$/;
 

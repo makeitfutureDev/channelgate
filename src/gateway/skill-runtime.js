@@ -1,4 +1,5 @@
 import { enterpriseFeatureEnabled, requireEnterpriseFeature } from "../ee/feature-entitlements.js";
+import { passEntitlement } from "./skills/pass-scope.ts";
 // Per-skill preferred model ("model-specific skills").
 //
 // A skill may name, in its SKILL.md frontmatter, the model it works best with:
@@ -22,7 +23,7 @@ import { enterpriseFeatureEnabled, requireEnterpriseFeature } from "../ee/featur
 //
 //   - the channel switch `skillRuntimeSwap` off, no preference, or a USER pin → nothing changes;
 //   - same engine, different model → INLINE: the turn ends and the SAME session is resumed with
-//     the preferred model (see run.js); the model sticks on the thread as a skill preference
+//     the preferred model (see run-attempts/skill-swap.ts resumeAfterSkillSwap); the model sticks on the thread as a skill preference
 //     (thread override kind "skill_model") below the user's pin and above the channel default;
 //   - a second skill with another model in the same turn → the model is advised to use a subagent;
 //   - a different engine → the model is told to delegate through run_agent_in_background with the
@@ -57,7 +58,7 @@ export function engineForModel(model) {
 }
 
 // ── Authoring: set or clear `model:` in a SKILL.md's frontmatter ─────────────────────────────
-// Used by create_skill / update_skill's optional `model` argument so an author never has to hand-
+// Used by the `skill` tool's create and update `model` argument so an author never has to hand-
 // edit YAML. Rewrites only the one key: an existing `model:` line is replaced in place, a missing
 // one is appended just before the closing `---`, an empty model removes the line, and a file with
 // no frontmatter gets a minimal header. Throws on a model no engine recognizes.
@@ -127,8 +128,9 @@ function withoutSkillModelRouting(bundle) {
   return changed ? { ...bundle, files } : bundle;
 }
 
+// Asked once per workspace skill pass (skills/pass-scope.ts), not once per materialized skill.
 export function withSkillRuntimeHeader(skill, bundle) {
-  if (!enterpriseFeatureEnabled("skillModelRouting")) return withoutSkillModelRouting(bundle);
+  if (!passEntitlement("skillModelRouting")) return withoutSkillModelRouting(bundle);
   const preference = skillModelPreference(skill);
   if (!preference || !bundle || !Array.isArray(bundle.files)) return bundle;
   const index = bundle.files.findIndex((file) => file?.path === SKILL_FILE);
@@ -199,7 +201,7 @@ export function skillSwapReply(decision, { engineLabel = (id) => id, currentMode
 }
 
 // ── Live-turn registry ───────────────────────────────────────────────────────────────────────
-// run.js registers one handler per running turn under `${slug}::${threadKey}` — the very key the
+// run-attempts/skill-swap.ts (registerTurnSkillSwap) registers one handler per running turn under `${slug}::${threadKey}` — the very key the
 // run capability carries, so a background agent (`…::agent-<id>`) and a schedule tick each find
 // their OWN turn and never another's. In-memory on purpose: a swap request for a turn this daemon
 // is not running (a restart in between) must answer "nothing to swap", not act on a stale row.

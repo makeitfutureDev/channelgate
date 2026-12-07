@@ -13,7 +13,8 @@
 // (org grants, governance, sources, proposal decisions) keep their control-plane card.
 import { z } from "zod";
 import { readFileSync } from "node:fs";
-import { getUser, isAdminPrincipal, isApproved, getChannelMeta, getChannelEntry } from "../../config/store.js";
+import { getUser, isApproved, getChannelMeta, getChannelEntry } from "../../config/store.js";
+import { isAdminAuthorNow } from "../../gateway/principal.ts";
 import { getOrgAccessGrants, getSkillsContextWarnTokens, getSkillsPublish, getEngine, getPublicUrl } from "../../config/settings.js";
 import { createUserAccessToken, listUserAccessTokens, revokeUserAccessToken } from "../../gateway/skills/tokens.js";
 import { announceCredential, credentialOriginRefusal, CREDENTIAL_NOTICE_MISSING } from "../../gateway/credential-tools.ts";
@@ -23,6 +24,8 @@ import { resolveSkillProfile, checkCompatibility, skillGrantContextChange } from
 import { listTemplateSummaries, previewTemplate, assignTemplateToChannel, withTemplateSkills, templateOfMeta, channelScopedSkills } from "../../gateway/skills/templates.js";
 import { skillUsageReport, formatSkillUsageReport } from "../../gateway/skills/usage.js";
 import { fileToApi } from "../../gateway/skills/files.js";
+import { listDisplacedSkills, readDisplacedSkill } from "../../gateway/skills/displaced.ts";
+import { conversationSkillBackupDirs } from "../../gateway/folders.js";
 import {
   createLocalSkill,
   updateLocalSkill,
@@ -53,6 +56,9 @@ import { syncOneSource, runScheduledSkillSync } from "../../gateway/skills/index
 // chat path wrote nothing at all until now.
 import { logEvent } from "../../util/logger.js";
 import { patchSkillRoi, getSkillRoi, getDefaultRoiRate, roiMinutes, roiRate, ROI_MAX_MINUTES, ROI_MAX_RATE } from "../../gateway/roi.js";
+import { audience } from "../tool-audience.ts";
+import { actionTool } from "../tool-actions.ts";
+import { retiredMentionsWarning, retiredToolMentions } from "../tool-names.ts";
 
 const MAX_TEXT = 12000;
 const FILE_INPUT = z.object({
@@ -61,7 +67,18 @@ const FILE_INPUT = z.object({
   encoding: z.enum(["utf8", "base64"]).optional(),
 });
 
-// The optional `model` argument of create_skill / update_skill: write (or clear, with "") the
+// A skill whose files still name a retired gateway tool (../tool-names.ts) is saved as given, and
+// the answer says so in one line: an agent following it would be refused. "" when it names none.
+function retiredNamesLine(files = []) {
+  const body = files.map((file) => {
+    const content = String(file?.content ?? "");
+    return file?.encoding === "base64" ? Buffer.from(content, "base64").toString("utf8") : content;
+  }).join("\n");
+  const warning = retiredMentionsWarning(retiredToolMentions(body), "This skill");
+  return warning ? `\n${warning}` : "";
+}
+
+// The optional `model` argument of skill `create` / `update`: write (or clear, with "") the
 // `model:` frontmatter key of the skill's SKILL.md so the author never hand-edits YAML. The file
 // comes from the call when it carries one, otherwise from the skill's current revision (an update
 // that changes only the model). Returns the files to store; throws when there is no SKILL.md to
@@ -85,7 +102,7 @@ function withModelFrontmatter(files, model, skill = null) {
   return index >= 0 ? files.map((f, i) => (i === index ? next : f)) : [...files, next];
 }
 
-// The optional ROI inputs of create_skill / update_skill (src/gateway/roi.js): minutes one
+// The optional ROI inputs of skill `create` / `update` (src/gateway/roi.js): minutes one
 // successful use saves and the hourly rate of that work, the same organization-wide record the
 // ROI board edits. Omitted keeps the stored value, 0 clears it.
 const ROI_INPUT = {
@@ -93,7 +110,7 @@ const ROI_INPUT = {
   roi_hourly_rate: z.number().min(0).max(ROI_MAX_RATE).optional().describe("ROI: hourly rate in US dollars of the work the skill saves. 0 (or omitted on create) uses the gateway's default rate; omit on update to keep the stored value."),
 };
 const roiGiven = (a) => a.roi_minutes_saved !== undefined || a.roi_hourly_rate !== undefined;
-// Validate before anything is written (create_skill must not create a skill and then refuse).
+// Validate before anything is written (`create` must not create a skill and then refuse).
 const roiCheck = (a) => { if (a.roi_minutes_saved !== undefined) roiMinutes(a.roi_minutes_saved); if (a.roi_hourly_rate !== undefined) roiRate(a.roi_hourly_rate); };
 
 function roiDescription({ minutes, rate }) {
@@ -135,7 +152,7 @@ function skillLine(skill, { detail = true } = {}) {
 }
 
 // Dependencies a grant pulls in are NOT grants of that tier: name them as what they are so this
-// reads the same way `show_channel_skills` will ("required by …").
+// reads the same way skill_grants `show` will ("required by …").
 function dependencyLine(deps) {
   if (!deps?.length) return "";
   return `\nLoading with them as dependencies (not grants of their own, so they leave with the skill that needs them): ${deps.map((d) => `\`${d.slug}\`${d.requiredBy?.length ? ` (required by ${d.requiredBy.join(", ")})` : ""}`).join(", ")}`;
@@ -155,6 +172,19 @@ function publishLine(p) {
   return "";
 }
 
+// The HTTP run API principal ranks as an admin (its key is an admin credential), but it is not a
+// person: it has no personal grants and cannot own a personal skill (or a personal skill token).
+// A run the gateway did not vouch for (ctxFromClaims `unvouchedPrincipal`) names a person who
+// did not write the turn: that person's rank and approval are not its own. The control server
+// does not register these tools for it; this is the second refusal behind that.
+function authorChecks(ctx) {
+  const { createdBy } = ctx;
+  const isAdminUser = async () => Boolean(createdBy) && !ctx.unvouchedPrincipal && (await isAdminAuthorNow(createdBy));
+  const approvedAuthor = async () => Boolean(createdBy) && !ctx.unvouchedPrincipal && ((await isAdminUser()) || (await isApproved(createdBy)));
+  const personalAuthor = async () => !ctx.apiPrincipal && (await approvedAuthor());
+  return { isAdminUser, approvedAuthor, personalAuthor };
+}
+
 export function register(server, ctx) {
   const { channelId, slug, createdBy, text, requireAdmin, requireManage, loadMeta, threadKey, daemon } = ctx;
 
@@ -164,7 +194,7 @@ export function register(server, ctx) {
   // capability's thread key) decides, so reading a skill never switches anything.
   server.registerTool(
     "use_skill", // USE_SKILL_TOOL — spelled out so the registered-vs-catalog tripwire can read it
-    {
+    audience("everyone", {
       description:
         "Call this when you START FOLLOWING a skill whose SKILL.md asks for it (skills that declare a preferred " +
         "model). Not for reading or comparing skills. The gateway decides how to honor the skill's preferred " +
@@ -172,7 +202,7 @@ export function register(server, ctx) {
         "same session is resumed on the preferred model, or delegate to a background agent on the other engine. " +
         "Follow the reply literally.",
       inputSchema: { name: z.string().describe("The skill's name/slug exactly as its SKILL.md states it") },
-    },
+    }),
     async ({ name }) => {
       if (!slug || !threadKey) return text("No live conversation context — continue with the current model.");
       if (!daemon?.available?.("skill-swap")) return text("Skill model swapping is unavailable right now — continue with the current model.");
@@ -190,21 +220,15 @@ export function register(server, ctx) {
   const memberHere = async () => (ctx.requireChannelAccess ? ctx.requireChannelAccess() : requireManage());
   const ANNOUNCE = "Mention this skill change in your reply so the conversation sees it.";
   // Is this conversation the channel that owns a proposal's skill, and may the author act for it?
-  // The same test update_skill applies to a channel skill.
+  // The same test skill `update` applies to a channel skill.
   const decidesHere = async (proposal) => {
     const decider = proposalDecider(proposal);
     if (decider.tier !== "channel") return false;
     return decider.channelId === ((await loadMeta())?.channelId || channelId) && (await approvedAuthor()) && (await memberHere());
   };
 
-  // The HTTP run API principal ranks as an admin (its key is an admin credential), but it is not a
-  // person: it has no personal grants and cannot own a personal skill.
-  // A run the gateway did not vouch for (ctxFromClaims `unvouchedPrincipal`) names a person who
-  // did not write the turn: that person's rank and approval are not its own. The control server
-  // does not register these tools for it; this is the second refusal behind that.
-  const isAdminUser = async () => Boolean(createdBy) && !ctx.unvouchedPrincipal && (await isAdminPrincipal(createdBy));
-  const approvedAuthor = async () => Boolean(createdBy) && !ctx.unvouchedPrincipal && ((await isAdminUser()) || (await isApproved(createdBy)));
-  const personalAuthor = async () => !ctx.apiPrincipal && (await approvedAuthor());
+  // Who the author is here: a person, an approved one, one with a personal scope (authorChecks).
+  const { isAdminUser, approvedAuthor, personalAuthor } = authorChecks(ctx);
   const activeSkillSlugs = async () => {
     const stored = (await loadMeta()) || {};
     const user = createdBy ? (await getUser(createdBy)) || {} : {};
@@ -242,790 +266,897 @@ export function register(server, ctx) {
     };
   };
 
-  // ── Reading ───────────────────────────────────────────────────────────────────────────────
+  // ── The catalog and grants: skill_catalog and skill_grants (src/mcp/tool-actions.ts) ──────
+  // Each action's handler is the body of the tool it replaced (the old names are retired:
+  // src/mcp/tool-names.ts), and still checks who the author is itself.
 
-  server.registerTool(
-    "list_skills",
-    {
-      description: "Search the governed skills catalog by slug, name, description, tags, category, or source. Ordinary members see discoverable skills plus skills already active here; admins see all. Use show_channel_skills for what is active HERE.",
-      inputSchema: { query: z.string().optional(), category: z.string().optional(), source: z.string().optional().describe("Source id or label"), limit: z.number().int().min(1).max(200).optional() },
-    },
-    async ({ query = "", category = "", source = "", limit = 60 }) => {
-      const admin = await isAdminUser();
-      const active = admin ? new Set() : await activeSkillSlugs();
-      const sourceRow = source ? listSources().find((s) => String(s.id) === source || s.label.toLowerCase() === source.toLowerCase()) : null;
-      if (source && !sourceRow) return text(`No skill source named "${source}".`);
-      const usage = usageCountsBySlug({ since: new Date(Date.now() - 30 * 86400000).toISOString() });
-      const skills = listSkills({ query, category, sourceId: sourceRow?.id ?? null, viewer: admin ? "*" : createdBy || "" })
-        .filter((s) => admin || s.discoverable || active.has(s.slug.toLowerCase()))
-        .sort((a, b) => (usage.get(b.slug.toLowerCase())?.total || 0) - (usage.get(a.slug.toLowerCase())?.total || 0) || a.slug.localeCompare(b.slug))
-        .slice(0, limit);
-      if (!skills.length) return text(query || category ? "No catalog skill matches that." : "The catalog is empty — an admin adds sources or skills in the admin UI under Skills, or create one here with create_skill.");
-      const cats = listCategories().slice(0, 12).map((c) => `${c.category} (${c.count})`).join(", ");
-      return text(clipText(`${skills.length} skill(s)${query ? ` matching "${query}"` : ""}${category ? ` in ${category}` : ""}:\n${skills.map((s) => skillLine(s)).join("\n")}${cats ? `\n\nCategories: ${cats}` : ""}\nRead one with get_skill_file; grant here with add_channel_skills (managers) or for yourself with add_my_skills.`));
-    },
-  );
+  const listSkillsAction = async ({ query = "", category = "", source = "", limit = 60 }) => {
+    const admin = await isAdminUser();
+    const active = admin ? new Set() : await activeSkillSlugs();
+    const sourceRow = source ? listSources().find((s) => String(s.id) === source || s.label.toLowerCase() === source.toLowerCase()) : null;
+    if (source && !sourceRow) return text(`No skill source named "${source}".`);
+    const usage = usageCountsBySlug({ since: new Date(Date.now() - 30 * 86400000).toISOString() });
+    const skills = listSkills({ query, category, sourceId: sourceRow?.id ?? null, viewer: admin ? "*" : createdBy || "" })
+      .filter((s) => admin || s.discoverable || active.has(s.slug.toLowerCase()))
+      .sort((a, b) => (usage.get(b.slug.toLowerCase())?.total || 0) - (usage.get(a.slug.toLowerCase())?.total || 0) || a.slug.localeCompare(b.slug))
+      .slice(0, limit);
+    if (!skills.length) return text(query || category ? "No catalog skill matches that." : "The catalog is empty — an admin adds sources or skills in the admin UI under Skills, or create one here with skill action `create`.");
+    const cats = listCategories().slice(0, 12).map((c) => `${c.category} (${c.count})`).join(", ");
+    return text(clipText(`${skills.length} skill(s)${query ? ` matching "${query}"` : ""}${category ? ` in ${category}` : ""}:\n${skills.map((s) => skillLine(s)).join("\n")}${cats ? `\n\nCategories: ${cats}` : ""}\nRead one with skill_catalog action \`file\`; activate it here with skill_grants action \`add\` (scope \`channel\`) or for yourself (scope \`personal\`).`));
+  };
 
-  server.registerTool(
-    "get_skill_info",
-    { description: "Metadata of one catalog skill: description, owner, version, revisions, files, dependencies, publication state — without the body.", inputSchema: { skill: z.string() } },
-    async ({ skill: key }) => {
-      const skill = await visibleSkill(key);
-      if (!skill) return text(`No catalog skill named "${key}". See list_skills.`);
-      const rev = effectiveRevisionFor(skill);
-      const revs = listRevisions(skill.id);
-      const currentRev = revs.find((r) => r.id === skill.currentRevisionId);
-      const files = rev ? skillBundle(skill).files.map((f) => f.path) : [];
-      return text(clipText([
-        `\`${skill.slug}\` — ${skill.name}${skill.deleted ? " (removed)" : ""}`,
-        skill.description,
-        `Owner: ${describeOwner(skill)} · visibility: ${skill.visibility} · category: ${skill.category || "—"} · version: ${skill.version || "—"} · tags: ${skill.tags.join(", ") || "—"} · preferred model: ${skillModelPreference(skill)?.model || "—"}`,
-        `Requires: ${skill.requires.join(", ") || "—"}`,
-        `ROI: ${roiDescription(getSkillRoi(skill.slug))}`,
-        `Current revision: ${currentRev ? `#${currentRev.revisionNo}` : "none"}`,
-        `Pin: ${skill.pinnedRevisionId == null ? "none (following current)" : skill.pinReason === "publication" ? "publication recovery — clears after successful publication" : skill.pinReason === "proposal" ? "approved source override — cleared only by an admin" : "manual or legacy — cleared only by an admin"}`,
-        rev ? `Effective revision: #${rev.revisionNo}${skill.pinnedRevisionId ? " (pinned)" : ""} · ${files.length} file(s): ${files.join(", ")}${rev.publishedRef ? ` · published ${rev.publishedRef.slice(0, 7)}` : ""}` : `No approved revision yet${skill.stagedCount ? ` (${skill.stagedCount} staged for review)` : ""}.`,
-        `Revisions: ${revs.map((r) => `#${r.revisionNo} ${r.status}${r.version ? ` v${r.version}` : ""}`).join(", ")}`,
-      ].join("\n")));
-    },
-  );
+  const skillInfoAction = async ({ skill: key }) => {
+    const skill = await visibleSkill(key);
+    if (!skill) return text(`No catalog skill named "${key}". See skill_catalog action \`list\`.`);
+    const rev = effectiveRevisionFor(skill);
+    const revs = listRevisions(skill.id);
+    const currentRev = revs.find((r) => r.id === skill.currentRevisionId);
+    const files = rev ? skillBundle(skill).files.map((f) => f.path) : [];
+    return text(clipText([
+      `\`${skill.slug}\` — ${skill.name}${skill.deleted ? " (removed)" : ""}`,
+      skill.description,
+      `Owner: ${describeOwner(skill)} · visibility: ${skill.visibility} · category: ${skill.category || "—"} · version: ${skill.version || "—"} · tags: ${skill.tags.join(", ") || "—"} · preferred model: ${skillModelPreference(skill)?.model || "—"}`,
+      `Requires: ${skill.requires.join(", ") || "—"}`,
+      `ROI: ${roiDescription(getSkillRoi(skill.slug))}`,
+      `Current revision: ${currentRev ? `#${currentRev.revisionNo}` : "none"}`,
+      `Pin: ${skill.pinnedRevisionId == null ? "none (following current)" : skill.pinReason === "publication" ? "publication recovery — clears after successful publication" : skill.pinReason === "proposal" ? "approved source override — cleared only by an admin" : "manual or legacy — cleared only by an admin"}`,
+      rev ? `Effective revision: #${rev.revisionNo}${skill.pinnedRevisionId ? " (pinned)" : ""} · ${files.length} file(s): ${files.join(", ")}${rev.publishedRef ? ` · published ${rev.publishedRef.slice(0, 7)}` : ""}` : `No approved revision yet${skill.stagedCount ? ` (${skill.stagedCount} staged for review)` : ""}.`,
+      `Revisions: ${revs.map((r) => `#${r.revisionNo} ${r.status}${r.version ? ` v${r.version}` : ""}`).join(", ")}`,
+    ].join("\n")));
+  };
 
-  server.registerTool(
-    "show_channel_skills",
-    { description: "Show the skills active in this conversation: grants by tier (organization / this channel / your personal), dependencies pulled in automatically, anything missing or awaiting review, compatibility notes, and the estimated always-on context cost.", inputSchema: {} },
-    async () => {
-      const { meta, template, profile, orgSkills, channelSkills, templateSkills, sectionSkills, effective, skippedSkills } = await channelProfile();
-      if (!effective.skills.length) return text("No skills are granted here yet. A manager can assign a template (list_skill_templates → set_channel_skill_template) or add skills by slug (add_channel_skills); you can add skills for your own runs with add_my_skills.");
-      const tier = (e) => {
-        const k = e.slug.toLowerCase();
-        if (e.via === "dependency") return `required by ${e.requiredBy.join(", ")}`;
-        if (orgSkills.has(k)) return "organization";
-        if (channelSkills.has(k)) return "added to this channel";
-        if (sectionSkills.has(k)) return "this channel's section of the skills repository";
-        if (templateSkills.has(k)) return `template ${template?.name || meta.skillTemplate}`;
-        return "your personal grant";
-      };
-      const lines = profile.active.map((e) => `• \`${e.slug}\` — ${tier(e)}${e.revision?.version ? `, v${e.revision.version}` : ""}${skillModelPreference(e.skill) ? `, prefers ${skillModelPreference(e.skill).model}` : ""} (~${e.tokens} tokens)`);
-      const extra = [];
-      if (skippedSkills.length) extra.push(`Not loaded — a personal skill loads only for its author: ${skippedSkills.map((s) => `\`${s.name}\` (${s.tier === "user" ? "your personal grant" : s.tier}${s.dependency ? `, requires ${s.dependency}` : ""})`).join(", ")}. Remove it from that tier, or have the author make it an organization skill.`);
-      if (profile.unknown.length) extra.push(`Not in the catalog (materialized from a host folder if one exists): ${profile.unknown.map((s) => `\`${s}\``).join(", ")}`);
-      if (profile.staged.length) extra.push(`Awaiting admin review, not active yet: ${profile.staged.map((s) => `\`${s.slug}\``).join(", ")}`);
-      if (profile.removed.length) extra.push(`Removed from their source (tombstoned): ${profile.removed.map((s) => `\`${s.slug}\``).join(", ")}`);
-      if (profile.missingDependencies.length) extra.push(`Missing dependencies: ${profile.missingDependencies.map((m) => `\`${m.slug}\` (for ${m.requiredBy})`).join(", ")}`);
-      const engine = meta.engine || getEngine();
-      const compat = profile.active.flatMap((e) => checkCompatibility(e.skill, { engine, platform: meta.platform || "", gatewayVersion: packageVersion(), mcpServers: (meta.allowedMcps || []).map((m) => m?.name).filter(Boolean) }));
-      if (compat.length) extra.push(`Compatibility: ${compat.join("; ")}`);
-      const cost = `Always-on context: ~${profile.contextTokens} tokens across ${profile.active.length} skill(s)${profile.contextTokens > profile.warnTokens ? ` — above the ${profile.warnTokens}-token soft cap; consider removing skills that never fire (skill_usage_report)` : ""}.`;
-      const overlaps = profile.overlaps.length ? `\nOverlapping triggers: ${profile.overlaps.map((o) => `\`${o.a}\` ↔ \`${o.b}\``).join(", ")}` : "";
-      const head = template ? `This channel follows the **${template.name}** template (${templateSkills.size} skill(s) from it; add_channel_skills adds on top).\n` : "This channel follows no template (set_channel_skill_template assigns one).\n";
-      return text(clipText(`${head}${lines.join("\n")}\n\n${cost}${overlaps}${extra.length ? `\n\n${extra.join("\n")}` : ""}`));
-    },
-  );
+  const skillFileAction = async ({ skill: key, file = "SKILL.md" }) => {
+    const skill = await visibleSkill(key);
+    if (!skill) return text(`No catalog skill named "${key}". See skill_catalog action \`list\`.`);
+    const bundle = skillBundle(skill);
+    if (!bundle) return text(`\`${skill.slug}\` has no approved revision yet${skill.stagedCount ? ` (${skill.stagedCount} staged for admin review)` : ""}.`);
+    const f = revisionFile(bundle.revision.id, file);
+    if (!f) return text(`\`${skill.slug}\` has no file "${file}". Files: ${bundle.files.map((x) => x.path).join(", ")}`);
+    const api = fileToApi(f, { includeContent: true });
+    if (api.encoding === "base64") return text(`${skill.slug}/${api.path} is binary (${api.contentType}, ${api.size} bytes).`);
+    return text(clipText(`${skill.slug}/${api.path} (revision ${bundle.revision.revisionNo}${skill.pinnedRevisionId ? ", pinned" : ""}, ${describeOwner(skill)}):\n\n${api.content}`));
+  };
 
-  server.registerTool(
-    "get_skill_file",
-    {
-      description: "Read a file of a catalog skill (default SKILL.md) — its effective revision — without granting it. Binary files are described, not dumped.",
-      inputSchema: { skill: z.string(), file: z.string().optional() },
-    },
-    async ({ skill: key, file = "SKILL.md" }) => {
-      const skill = await visibleSkill(key);
-      if (!skill) return text(`No catalog skill named "${key}". See list_skills.`);
-      const bundle = skillBundle(skill);
-      if (!bundle) return text(`\`${skill.slug}\` has no approved revision yet${skill.stagedCount ? ` (${skill.stagedCount} staged for admin review)` : ""}.`);
-      const f = revisionFile(bundle.revision.id, file);
-      if (!f) return text(`\`${skill.slug}\` has no file "${file}". Files: ${bundle.files.map((x) => x.path).join(", ")}`);
-      const api = fileToApi(f, { includeContent: true });
-      if (api.encoding === "base64") return text(`${skill.slug}/${api.path} is binary (${api.contentType}, ${api.size} bytes).`);
-      return text(clipText(`${skill.slug}/${api.path} (revision ${bundle.revision.revisionNo}${skill.pinnedRevisionId ? ", pinned" : ""}, ${describeOwner(skill)}):\n\n${api.content}`));
-    },
-  );
+  const skillUsageAction = async ({ days = 30 }) => {
+    const { shared } = await channelProfile();
+    const r = skillUsageReport({ channelSlug: slug, days, grants: shared.skills, includeAttribution: true });
+    const entry = await getChannelEntry(channelId);
+    const ids = [...new Set(r.attribution.rows.map((row) => row.userId).filter(Boolean))];
+    const userNames = new Map(await Promise.all(ids.map(async (id) => [id, (await getUser(id))?.name || ""])));
+    return text(clipText(formatSkillUsageReport(r, { conversationId: channelId, conversationName: entry?.name || "", userNames })));
+  };
 
-  // ── Channel grants (managers) ─────────────────────────────────────────────────────────────
-
-  server.registerTool(
-    "add_channel_skills",
-    {
-      description: "Any member of this conversation. Activate one or more catalog skills here (by slug from list_skills) — also turns a deactivated template or channel skill back on. Whatever they require loads with them (as a dependency, not as a separate grant). No approval needed; takes effect on the next message.",
-      inputSchema: { slugs: z.array(z.string()).min(1) },
-    },
-    async ({ slugs }) => {
-      if (!(await memberHere())) return text("Only people allowed in this conversation can change its skills.");
-      const known = [];
-      const unknown = [];
-      for (const s of slugs) {
-        const skill = await visibleSkill(s);
-        if (skill && !skill.deleted && skill.visibility !== "personal") known.push(skill.slug);
-        else unknown.push(s);
-      }
-      if (!known.length) return text(`None of those are grantable catalog skills: ${unknown.join(", ")}. See list_skills (personal skills are granted with add_my_skills).`);
-      const { sharedProfile: beforeProfile } = await channelProfile();
-      const r = await grantSkillsToChannel(slug, known);
-      if (!r) return text("Channel isn't set up yet — send a normal message first.");
-      // Same audit row the admin UI's grant route writes — the chat path used to change what every
-      // future run here loads and leave nothing behind. Slugs only; a skill name is not a secret.
-      if (r.added.length) await logEvent("skill_granted", { channel: channelId, slug, skills: r.added, author: createdBy });
-      // Cost and warnings over the conversation's whole DURABLE tier (organization + template +
-      // its own grants), not just the names this call stored: that is what every future run here
-      // loads. The soft-cap warning was computed and thrown away, so the person who pushed the
-      // channel over the cap was the one person who never heard about it.
-      const { sharedProfile: profile } = await channelProfile();
-      const { warnings } = skillGrantContextChange(beforeProfile, profile);
-      const changed = [...r.added, ...(r.reactivated || []).filter((x) => !r.added.some((a) => a.toLowerCase() === x.toLowerCase()))];
-      return text(`✅ Active here: ${changed.map((s) => `\`${s}\``).join(", ") || "(nothing new)"}${r.reactivated?.length ? ` (turned back on: ${r.reactivated.join(", ")})` : ""}${dependencyLine(r.dependencies)}${unknown.length ? `\nUnknown or personal (ignored): ${unknown.join(", ")}` : ""}${profile.staged.length ? `\nAwaiting admin review before they activate: ${profile.staged.map((s) => s.slug).join(", ")}` : ""}\nActive on the next message. Always-on context now ~${profile.contextTokens} tokens.${warnings.length ? `\n⚠️ ${warnings.join("\n⚠️ ")}` : ""}${changed.length ? `\n${ANNOUNCE}` : ""}`);
-    },
-  );
-
-  server.registerTool(
-    "remove_channel_skills",
-    {
-      description: "Any member of this conversation. Deactivate one or more skills HERE (by slug): an explicit grant is removed, and a skill this channel's template or its own channel section brings in is turned off for this conversation only — the skill stays in the catalog. This is what \"delete this skill\" means for a channel member. Organization-wide grants — and skills that load only because another granted skill requires them — cannot be removed here. No approval needed; takes effect on the next message.",
-      inputSchema: { slugs: z.array(z.string()).min(1) },
-    },
-    async ({ slugs }) => {
-      if (!(await memberHere())) return text("Only people allowed in this conversation can change its skills.");
-      const r = await revokeSkillsFromChannel(slug, slugs, { deactivate: true });
-      if (!r) return text("Channel isn't set up yet.");
-      if (r.removed.length) await logEvent("skill_revoked", { channel: channelId, slug, skills: r.removed, deactivated: r.deactivated, author: createdBy });
-      const org = new Set((getOrgAccessGrants().skills || []).map((s) => String(s).toLowerCase()));
-      const stillOrg = slugs.filter((s) => org.has(String(s).toLowerCase()));
-      return text(`🗑️ Deactivated here: ${r.removed.map((s) => `\`${s}\``).join(", ") || "(nothing)"}.${r.deactivated?.length ? ` (${r.deactivated.join(", ")} stay in the catalog and in other conversations; add_channel_skills turns them back on here.)` : ""}${stillOrg.length ? `\nStill active from the organization tier (an admin changes that with remove_org_skills): ${stillOrg.join(", ")}` : ""}${stillRequiredLine(r.stillRequired)}\nNow granted here: ${r.names.join(", ") || "(none)"}. Active on the next message.${r.removed.length ? `\n${ANNOUNCE}` : ""}`);
-    },
-  );
-
-  // ── Your own tier (any approved member; only your own runs change) ────────────────────────
-
-  server.registerTool(
-    "add_my_skills",
-    { description: "Add catalog skills to YOUR OWN grants — they load in your runs in every conversation (like starring in a skill library). Whatever they require loads with them (as a dependency, not as a separate grant). No approval needed; only your own context changes.", inputSchema: { slugs: z.array(z.string()).min(1) } },
-    async ({ slugs }) => {
-      if (!(await personalAuthor())) return text("Only approved members have personal skill grants.");
-      const known = [];
-      const unknown = [];
-      for (const s of slugs) {
-        const skill = await visibleSkill(s);
-        // An admin can SEE everyone's personal skills, but may only hold their own.
-        if (skill && !skill.deleted && !isForeignPersonalSkill(skill, createdBy)) known.push(skill.slug);
-        else unknown.push(s);
-      }
-      if (!known.length) return text(`None of those are catalog skills you can add: ${unknown.join(", ")}. Another person's personal skill must be made an organization skill first.`);
-      const r = await grantSkillsToUser(createdBy, known);
-      // Match the personal picker audit: verified owner and actual grant delta only, never
-      // skill contents or caller-supplied identity. Retries that change nothing add no receipt.
-      if (r.added.length) await logEvent("user_skills_updated", { user: createdBy, author: createdBy, channel: channelId, slug, source: "gateway-mcp", added: r.added, removed: [] });
-      return text(`✅ Added to your skills: ${r.added.map((s) => `\`${s}\``).join(", ") || "(nothing new)"}${dependencyLine(r.dependencies)}${unknown.length ? `\nUnknown (ignored): ${unknown.join(", ")}` : ""}\nYours now (${r.names.length}): ${r.names.join(", ")}. Active on your next message.`);
-    },
-  );
-
-  server.registerTool(
-    "remove_my_skills",
-    { description: "Remove skills from YOUR OWN grants. Organization and channel grants are unaffected.", inputSchema: { slugs: z.array(z.string()).min(1) } },
-    async ({ slugs }) => {
-      if (!createdBy || ctx.apiPrincipal || ctx.unvouchedPrincipal) return text("No verified user context — personal skill grants can only be changed from your own Slack message.");
-      const r = await revokeSkillsFromUser(createdBy, slugs);
-      if (r.removed.length) await logEvent("user_skills_updated", { user: createdBy, author: createdBy, channel: channelId, slug, source: "gateway-mcp", added: [], removed: r.removed });
-      return text(`🗑️ Removed ${r.removed.length} of your grant(s)${r.removed.length ? `: ${r.removed.join(", ")}` : ""}. Yours now: ${r.names.join(", ") || "(none)"}.${stillRequiredLine(r.stillRequired)}`);
-    },
-  );
-
-  // ── Templates ─────────────────────────────────────────────────────────────────────────────
-
-  server.registerTool(
-    "list_skill_templates",
-    { description: "List the channel skill templates (Development, Sales, Marketing, Management, and any custom ones) with the skills each currently resolves to.", inputSchema: {} },
-    async () => {
-      const templates = listTemplateSummaries();
-      if (!templates.length) return text("No templates are defined yet (an admin creates them in the admin UI under Skills).");
-      return text(clipText(templates.map((t) => `• **${t.name}** (\`${t.slug}\`)${t.description ? ` — ${t.description}` : ""}\n  ${t.resolved.length ? `${t.resolved.length} skill(s): ${t.resolved.join(", ")}` : "resolves to no skills yet"}${t.categories.length ? `\n  categories: ${t.categories.join(", ")}` : ""}${t.missing.length ? `\n  missing: ${t.missing.join(", ")}` : ""}`).join("\n")));
-    },
-  );
-
-  server.registerTool(
-    "preview_skill_template",
-    {
-      description: "Show what this conversation's skills would be if it followed a template (its own added skills kept): skills gained/kept/dropped, dependencies, context cost. Nothing changes.",
-      inputSchema: { template: z.string() },
-    },
-    async ({ template }) => {
-      const meta = (await loadMeta()) || {};
-      const p = previewTemplate(template, meta);
-      if (!p) return text(`No template named "${template}". See list_skill_templates.`);
-      // Two numbers, both labelled: this tier alone, and what the conversation actually pays once
-      // the organization tier (always on, whatever the template says) is counted with it.
-      return text(`Following **${p.template.name}** here would give:\n• gain: ${p.add.join(", ") || "(nothing)"}\n• keep: ${p.keep.join(", ") || "(nothing)"}\n• drop: ${p.remove.join(", ") || "(nothing)"}${p.missing.length ? `\n• template names skills not in the catalog: ${p.missing.join(", ")}` : ""}\nChannel tier (${p.names.length}): ${p.names.join(", ") || "(none)"}\nAlways-on context: this tier adds ~${p.context.tier} tokens; effective total ~${p.context.effective} tokens per turn (organization tier ~${p.context.organization}, loaded in every conversation)${p.context.warnings.length ? `\nWarnings: ${p.context.warnings.join("; ")}` : ""}`);
-    },
-  );
-
-  server.registerTool(
-    "update_skill_template",
-    {
-      description: "ADMINS. Add skills to, or remove skills from, a skill template (Development, Sales, …). Every conversation following the template gets the change on its next message. Anyone else asks with propose_skill_change kind template.",
-      inputSchema: {
-        template: z.string().describe("Template slug or name (list_skill_templates)"),
-        add: z.array(z.string()).optional(),
-        remove: z.array(z.string()).optional(),
+  actionTool(server, ctx, {
+    name: "skill_catalog",
+    header: "The governed skills catalog: search it, read a skill's metadata or files without granting it, and see this conversation's skill usage. Ordinary members see discoverable skills plus skills already active here; admins see all. What is active HERE: skill_grants action `show`.",
+    actions: {
+      list: {
+        audience: "everyone",
+        fields: { query: z.string().optional(), category: z.string().optional(), source: z.string().optional().describe("Source id or label"), limit: z.number().int().min(1).max(200).optional() },
+        line: "search the catalog by slug, name, description, tags, category or source (`query`, `category`, `source`, `limit`)",
+        handler: listSkillsAction,
+      },
+      info: {
+        audience: "everyone",
+        fields: { skill: z.string() },
+        line: "one skill's metadata (`skill`): description, owner, version, revisions, files, dependencies, publication state — without the body",
+        handler: skillInfoAction,
+      },
+      file: {
+        audience: "everyone",
+        fields: { skill: z.string(), file: z.string().optional() },
+        line: "read a file of a skill (`skill`, `file`, default SKILL.md) — its effective revision — without granting it; binary files are described, not dumped",
+        handler: skillFileAction,
+      },
+      usage: {
+        audience: "everyone",
+        fields: { days: z.number().int().min(1).max(365).optional() },
+        line: "this conversation's skill usage over `days` (default 30): one total per skill, recorded user/channel attribution, exact time window, inferred-read provenance and granted skills never used; missing historical identities stay unknown",
+        handler: skillUsageAction,
       },
     },
-    async ({ template, add = [], remove = [] }) => {
-      if (!(await requireAdmin())) return text("Only admins edit skill templates. Ask for it with propose_skill_change (kind template).");
-      if (!add.length && !remove.length) return text("Name skills to add or remove.");
-      try {
-        const out = [];
-        if (add.length) {
-          const r = addSkillsToTemplate(template, add, { actor: createdBy });
-          out.push(`Added: ${r.added.map((s) => `\`${s}\``).join(", ") || "(nothing new)"}${r.refused.length ? ` · not added (unknown, deleted or personal): ${r.refused.join(", ")}` : ""}`);
-        }
-        if (remove.length) {
-          const r = removeSkillsFromTemplate(template, remove, { actor: createdBy });
-          out.push(`Removed: ${r.removed.map((s) => `\`${s}\``).join(", ") || "(none of those were in it)"}`);
-        }
-        const tpl = listTemplateSummaries().find((t) => t.slug === (getTemplate(template)?.slug || template));
-        return text(`✅ **${tpl?.name || template}** template updated. ${out.join("\n")}\nNow ${tpl?.resolved.length ?? 0} skill(s): ${tpl?.resolved.join(", ") || "(none)"}. Conversations following it get the change on their next message.\n${ANNOUNCE}`);
-      } catch (err) {
-        return text(`🚫 ${err?.message || err}`);
-      }
-    },
-  );
+  });
 
-  server.registerTool(
-    "set_channel_skill_template",
-    {
-      description: "Any member of this conversation. Make this conversation follow a skill template (Development, Sales, …): it gets the template's CURRENT skills, live, plus whatever add_channel_skills adds on top. `template: \"none\"` stops following. No approval needed; active on the next message.",
-      inputSchema: { template: z.string() },
-    },
-    async ({ template }) => {
-      if (!(await memberHere())) return text("Only people allowed in this conversation can change its skills.");
-      const r = await assignTemplateToChannel(slug, template);
-      if (!r) return text(`Could not assign "${template}": unknown template, or this channel isn't set up yet.`);
-      // Same event kind the admin UI's template route writes, so both surfaces read alike.
-      await logEvent("skill_template_assigned", { channel: channelId, slug, template: r.template?.slug || "none", author: createdBy });
-      if (!r.template) return text(`✅ This channel follows no template now. Its own added skills stay (${r.names.length}): ${r.names.join(", ") || "(none)"}.`);
-      return text(`✅ This channel now follows **${r.template.name}**: +${r.add.length} skill(s)${r.remove.length ? `, −${r.remove.length}` : ""}. Channel tier (${r.names.length}): ${r.names.join(", ") || "(none)"}\nAlways-on context ~${r.context.effective} tokens per turn (this tier ~${r.context.tier} + the organization tier ~${r.context.organization}).${r.profile.staged.length ? `\nAwaiting admin review: ${r.profile.staged.map((s) => s.slug).join(", ")}` : ""} Template edits follow automatically; add_channel_skills adds on top. Active on the next message.`);
-    },
-  );
+  const showGrants = async () => {
+    const { meta, template, profile, orgSkills, channelSkills, templateSkills, sectionSkills, effective, skippedSkills } = await channelProfile();
+    if (!effective.skills.length) return text("No skills are granted here yet. Any member can make it follow a template (skill_templates action `list`, then `apply`) or add skills by slug (skill_grants action `add`, scope `channel`); you can add skills for your own runs with scope `personal`.");
+    const tier = (e) => {
+      const k = e.slug.toLowerCase();
+      if (e.via === "dependency") return `required by ${e.requiredBy.join(", ")}`;
+      if (orgSkills.has(k)) return "organization";
+      if (channelSkills.has(k)) return "added to this channel";
+      if (sectionSkills.has(k)) return "this channel's section of the skills repository";
+      if (templateSkills.has(k)) return `template ${template?.name || meta.skillTemplate}`;
+      return "your personal grant";
+    };
+    const lines = profile.active.map((e) => `• \`${e.slug}\` — ${tier(e)}${e.revision?.version ? `, v${e.revision.version}` : ""}${skillModelPreference(e.skill) ? `, prefers ${skillModelPreference(e.skill).model}` : ""} (~${e.tokens} tokens)`);
+    const extra = [];
+    if (skippedSkills.length) extra.push(`Not loaded — a personal skill loads only for its author: ${skippedSkills.map((s) => `\`${s.name}\` (${s.tier === "user" ? "your personal grant" : s.tier}${s.dependency ? `, requires ${s.dependency}` : ""})`).join(", ")}. Remove it from that tier, or have the author make it an organization skill.`);
+    if (profile.unknown.length) extra.push(`Not in the catalog (materialized from a host folder if one exists): ${profile.unknown.map((s) => `\`${s}\``).join(", ")}`);
+    if (profile.staged.length) extra.push(`Awaiting admin review, not active yet: ${profile.staged.map((s) => `\`${s.slug}\``).join(", ")}`);
+    if (profile.removed.length) extra.push(`Removed from their source (tombstoned): ${profile.removed.map((s) => `\`${s.slug}\``).join(", ")}`);
+    if (profile.missingDependencies.length) extra.push(`Missing dependencies: ${profile.missingDependencies.map((m) => `\`${m.slug}\` (for ${m.requiredBy})`).join(", ")}`);
+    const engine = meta.engine || getEngine();
+    const compat = profile.active.flatMap((e) => checkCompatibility(e.skill, { engine, platform: meta.platform || "", gatewayVersion: packageVersion(), mcpServers: (meta.allowedMcps || []).map((m) => m?.name).filter(Boolean) }));
+    if (compat.length) extra.push(`Compatibility: ${compat.join("; ")}`);
+    const cost = `Always-on context: ~${profile.contextTokens} tokens across ${profile.active.length} skill(s)${profile.contextTokens > profile.warnTokens ? ` — above the ${profile.warnTokens}-token soft cap; consider removing skills that never fire (skill_catalog action \`usage\`)` : ""}.`;
+    const overlaps = profile.overlaps.length ? `\nOverlapping triggers: ${profile.overlaps.map((o) => `\`${o.a}\` ↔ \`${o.b}\``).join(", ")}` : "";
+    const head = template ? `This channel follows the **${template.name}** template (${templateSkills.size} skill(s) from it; skill_grants \`add\` adds on top).\n` : "This channel follows no template (skill_templates action `apply` assigns one).\n";
+    return text(clipText(`${head}${lines.join("\n")}\n\n${cost}${overlaps}${extra.length ? `\n\n${extra.join("\n")}` : ""}`));
+  };
 
-  // ── Authoring ─────────────────────────────────────────────────────────────────────────────
+  // Channel scope: any member of this conversation.
+  const addChannelGrants = async ({ slugs }) => {
+    if (!(await memberHere())) return text("Only people allowed in this conversation can change its skills.");
+    const known = [];
+    const unknown = [];
+    for (const s of slugs) {
+      const skill = await visibleSkill(s);
+      if (skill && !skill.deleted && skill.visibility !== "personal") known.push(skill.slug);
+      else unknown.push(s);
+    }
+    if (!known.length) return text(`None of those are grantable catalog skills: ${unknown.join(", ")}. See skill_catalog action \`list\` (personal skills are granted with scope \`personal\`).`);
+    const { sharedProfile: beforeProfile } = await channelProfile();
+    const r = await grantSkillsToChannel(slug, known);
+    if (!r) return text("Channel isn't set up yet — send a normal message first.");
+    // Same audit row the admin UI's grant route writes — the chat path used to change what every
+    // future run here loads and leave nothing behind. Slugs only; a skill name is not a secret.
+    if (r.added.length) await logEvent("skill_granted", { channel: channelId, slug, skills: r.added, author: createdBy });
+    // Cost and warnings over the conversation's whole DURABLE tier (organization + template +
+    // its own grants), not just the names this call stored: that is what every future run here
+    // loads. The soft-cap warning was computed and thrown away, so the person who pushed the
+    // channel over the cap was the one person who never heard about it.
+    const { sharedProfile: profile } = await channelProfile();
+    const { warnings } = skillGrantContextChange(beforeProfile, profile);
+    const changed = [...r.added, ...(r.reactivated || []).filter((x) => !r.added.some((a) => a.toLowerCase() === x.toLowerCase()))];
+    return text(`✅ Active here: ${changed.map((s) => `\`${s}\``).join(", ") || "(nothing new)"}${r.reactivated?.length ? ` (turned back on: ${r.reactivated.join(", ")})` : ""}${dependencyLine(r.dependencies)}${unknown.length ? `\nUnknown or personal (ignored): ${unknown.join(", ")}` : ""}${profile.staged.length ? `\nAwaiting admin review before they activate: ${profile.staged.map((s) => s.slug).join(", ")}` : ""}\nActive on the next message. Always-on context now ~${profile.contextTokens} tokens.${warnings.length ? `\n⚠️ ${warnings.join("\n⚠️ ")}` : ""}${changed.length ? `\n${ANNOUNCE}` : ""}`);
+  };
 
-  server.registerTool(
-    "create_skill",
-    {
-      description: "Create a NEW skill from files (SKILL.md with name + description frontmatter is required; add references/*, scripts/* as needed). Where it lives: by default a CHANNEL skill of this conversation (active here automatically, editable by its members; in a DM, a personal skill). Only when the user explicitly asks for an organization-wide skill pass scope \"organization\": an admin's goes straight into the shared library; anyone else's is created here as a channel skill and an admin is asked to promote it. personal:true keeps it private to you. No approval card for channel or personal skills. Optional `model`: the model (and so the engine) this skill works best with, written into the SKILL.md `model:` frontmatter — honored when a conversation allows skill engine/model swapping. Optional ROI inputs `roi_minutes_saved` / `roi_hourly_rate` (minutes one use saves, USD hourly rate) feed the ROI board — ask the user for them BEFORE calling create_skill and wait for the answer, unless the request already gave them or declined. Read the skill-authoring skill first.",
-      inputSchema: {
-        slug: z.string().optional().describe("Folder name; defaults to the frontmatter name, slugified"),
-        files: z.array(FILE_INPUT).min(1),
-        model: z.string().optional().describe("Preferred model for this skill (e.g. \"sonnet\", \"claude-opus-5-5\", \"gpt-6.1-sol\"); the engine is derived. Written as `model:` in the SKILL.md frontmatter. Omit when the user did not ask for one."),
-        note: z.string().optional(),
-        grant_here: z.boolean().optional().describe("For an organization skill an admin creates, also activate it in this conversation (default true). Channel and personal skills are active automatically."),
-        personal: z.boolean().optional().describe("Private to you and active in your own runs everywhere (default false). Cannot be combined with scope channel."),
-        scope: z.enum(["channel", "organization", "library"]).optional().describe("Omit unless the user said where it belongs. channel (the default in a channel): this conversation's own skill. organization (alias library): the shared library for every conversation — only when the user explicitly asked for an organization-level skill."),
-        ...ROI_INPUT,
+  const removeChannelGrants = async ({ slugs }) => {
+    if (!(await memberHere())) return text("Only people allowed in this conversation can change its skills.");
+    const r = await revokeSkillsFromChannel(slug, slugs, { deactivate: true });
+    if (!r) return text("Channel isn't set up yet.");
+    if (r.removed.length) await logEvent("skill_revoked", { channel: channelId, slug, skills: r.removed, deactivated: r.deactivated, author: createdBy });
+    const org = new Set((getOrgAccessGrants().skills || []).map((s) => String(s).toLowerCase()));
+    const stillOrg = slugs.filter((s) => org.has(String(s).toLowerCase()));
+    return text(`🗑️ Deactivated here: ${r.removed.map((s) => `\`${s}\``).join(", ") || "(nothing)"}.${r.deactivated?.length ? ` (${r.deactivated.join(", ")} stay in the catalog and in other conversations; skill_grants \`add\` turns them back on here.)` : ""}${stillOrg.length ? `\nStill active from the organization tier (an admin changes that with skill_grants \`remove\`, scope \`organization\`): ${stillOrg.join(", ")}` : ""}${stillRequiredLine(r.stillRequired)}\nNow granted here: ${r.names.join(", ") || "(none)"}. Active on the next message.${r.removed.length ? `\n${ANNOUNCE}` : ""}`);
+  };
+
+  // Personal scope: the verified author's own tier (any approved member; only their own runs
+  // change). Never the HTTP API principal or a run the gateway did not vouch for.
+  const addPersonalGrants = async ({ slugs }) => {
+    if (!(await personalAuthor())) return text("Only approved members have personal skill grants.");
+    const known = [];
+    const unknown = [];
+    for (const s of slugs) {
+      const skill = await visibleSkill(s);
+      // An admin can SEE everyone's personal skills, but may only hold their own.
+      if (skill && !skill.deleted && !isForeignPersonalSkill(skill, createdBy)) known.push(skill.slug);
+      else unknown.push(s);
+    }
+    if (!known.length) return text(`None of those are catalog skills you can add: ${unknown.join(", ")}. Another person's personal skill must be made an organization skill first.`);
+    const r = await grantSkillsToUser(createdBy, known);
+    // Match the personal picker audit: verified owner and actual grant delta only, never
+    // skill contents or caller-supplied identity. Retries that change nothing add no receipt.
+    if (r.added.length) await logEvent("user_skills_updated", { user: createdBy, author: createdBy, channel: channelId, slug, source: "gateway-mcp", added: r.added, removed: [] });
+    return text(`✅ Added to your skills: ${r.added.map((s) => `\`${s}\``).join(", ") || "(nothing new)"}${dependencyLine(r.dependencies)}${unknown.length ? `\nUnknown (ignored): ${unknown.join(", ")}` : ""}\nYours now (${r.names.length}): ${r.names.join(", ")}. Active on your next message.`);
+  };
+
+  const removePersonalGrants = async ({ slugs }) => {
+    if (!createdBy || ctx.apiPrincipal || ctx.unvouchedPrincipal) return text("No verified user context — personal skill grants can only be changed from your own message.");
+    const r = await revokeSkillsFromUser(createdBy, slugs);
+    if (r.removed.length) await logEvent("user_skills_updated", { user: createdBy, author: createdBy, channel: channelId, slug, source: "gateway-mcp", added: [], removed: r.removed });
+    return text(`🗑️ Removed ${r.removed.length} of your grant(s)${r.removed.length ? `: ${r.removed.join(", ")}` : ""}. Yours now: ${r.names.join(", ") || "(none)"}.${stillRequiredLine(r.stillRequired)}`);
+  };
+
+  // Organization scope: admins (the gate refuses anyone else first, and keeps the card on adding).
+  const addOrganizationGrants = async ({ slugs }) => {
+    if (!(await requireAdmin())) return text("Only admins change the organization tier.");
+    const known = slugs.map((s) => getSkill(s)).filter((s) => s && !s.deleted && s.visibility !== "personal").map((s) => s.slug);
+    if (!known.length) return text("None of those are grantable catalog skills.");
+    const r = grantSkillsToOrg(known);
+    return text(`✅ Organization-wide now: +${r.added.length} (${r.added.join(", ") || "nothing new"}). Total ${r.names.length}: ${r.names.join(", ")}. Every conversation gets them on its next message.${dependencyLine(r.dependencies)}`);
+  };
+
+  const removeOrganizationGrants = async ({ slugs }) => {
+    if (!(await requireAdmin())) return text("Only admins change the organization tier.");
+    const r = revokeSkillsFromOrg(slugs);
+    if (r.removed.length) await logEvent("skill_revoked", { scope: "organization", author: createdBy, channel: channelId, slug, source: "gateway-mcp", skills: r.removed });
+    return text(`🗑️ Removed ${r.removed.length} organization grant(s)${r.removed.length ? `: ${r.removed.join(", ")}` : ""}. Organization-wide now: ${r.names.join(", ") || "(none)"}.${stillRequiredLine(r.stillRequired)}`);
+  };
+
+  const ADD_GRANTS = { channel: addChannelGrants, personal: addPersonalGrants, organization: addOrganizationGrants };
+  const REMOVE_GRANTS = { channel: removeChannelGrants, personal: removePersonalGrants, organization: removeOrganizationGrants };
+  const GRANT_SLUGS = z.array(z.string()).min(1).describe("Skill slugs (skill_catalog action `list`)");
+  const GRANT_SCOPE = z.enum(["channel", "personal", "organization"]).describe("channel: this conversation (any member). personal: your own runs in every conversation. organization: every conversation (organization admins).");
+  // An organization grant is an admin's: offered (listed) to admins only. The gate decides it.
+  const ORGANIZATION_ADMINS = { scope: { organization: "admin" } };
+
+  actionTool(server, ctx, {
+    name: "skill_grants",
+    header: "Which catalog skills load: in this conversation (scope `channel`, any member), in your own runs everywhere (scope `personal`), or in every conversation (scope `organization`, admins; adding one asks an admin to approve). Whatever a granted skill requires loads with it as a dependency, not as a grant of its own. Changes take effect on the next message; nothing else needs an approval.",
+    actions: {
+      show: {
+        audience: "everyone",
+        fields: {},
+        line: "the skills active here: grants by tier (organization / this channel / your personal), dependencies pulled in automatically, anything missing or awaiting review, compatibility notes and the estimated always-on context cost",
+        handler: showGrants,
+      },
+      add: {
+        audience: "everyone",
+        fields: { scope: GRANT_SCOPE, slugs: GRANT_SLUGS },
+        values: ORGANIZATION_ADMINS,
+        line: "grant skills (`slugs`) in a `scope`; at channel scope it also turns a deactivated template or channel skill back on",
+        handler: ({ scope, slugs }) => ADD_GRANTS[scope]({ slugs }),
+      },
+      remove: {
+        audience: "everyone",
+        fields: { scope: GRANT_SCOPE, slugs: GRANT_SLUGS },
+        values: ORGANIZATION_ADMINS,
+        line: "remove skills (`slugs`) from a `scope`. At channel scope an explicit grant is removed, and a skill this channel's template or its own section brings in is turned off for this conversation only — it stays in the catalog (what \"delete this skill\" means for a channel member); organization grants, and skills that load only because another one requires them, are not removed there",
+        handler: ({ scope, slugs }) => REMOVE_GRANTS[scope]({ slugs }),
       },
     },
-    async (args) => {
-      const { slug: wanted = "", files: inputFiles, model, note = "", grant_here = true, personal = false, scope } = args;
-      if (!(await approvedAuthor())) return text("Only approved members can add skills.");
-      let files;
-      try {
-        roiCheck(args);
-        files = withModelFrontmatter(inputFiles, model);
-      } catch (err) {
-        return text(`🚫 Could not create the skill: ${err?.message || err}`);
-      }
-      if (personal && ctx.apiPrincipal) return text("An HTTP API run has no personal catalog — create a shared skill instead (personal: false).");
-      const { channelId, meta: scopeMeta } = await channelProfile();
-      const inChannel = Boolean(channelId) && !scopeMeta.isDM;
-      const admin = await isAdminUser();
-      const wantsOrg = scope === "organization" || scope === "library";
-      // A personal skill with scope channel is still refused by createLocalSkill, with its reason.
-      let tier = personal ? "personal" : wantsOrg ? "organization" : scope === "channel" ? "channel" : inChannel ? "channel" : ctx.apiPrincipal ? "organization" : "personal";
-      if (tier === "channel" && !personal && !inChannel) return text("A channel skill needs a channel: create it from that channel, make it personal, or ask for an organization skill.");
-      // Admins moderate the organization tier: anyone else's organization skill starts life where
-      // they are (a channel skill here, or personal in a DM) with a promotion request for an admin.
-      let promoteRequest = false;
-      if (tier === "organization" && !admin) {
-        promoteRequest = true;
-        tier = inChannel ? "channel" : "personal";
-        if (tier === "personal" && !(await personalAuthor())) return text("Only admins can add organization skills from here.");
-      }
-      try {
-        const r = await createLocalSkill({
-          slug: wanted,
-          files,
-          note,
-          createdBy,
-          grantTo: tier === "organization" && grant_here ? slug : "",
-          personal: tier === "personal",
-          channelId: tier === "channel" || (personal && scope === "channel") ? channelId : "",
-        });
-        let proposalLine = "";
-        if (promoteRequest) {
-          try {
-            const { proposal } = proposeSkillChange({ skill: r.skill.slug, kind: "promote", note: note || `Requested as an organization skill by ${createdBy}.`, proposedBy: createdBy, channelSlug: slug });
-            proposalLine = `\n📝 Organization-wide use needs an admin: promotion request #${proposal.id} is filed (list_skill_proposals / decide_skill_proposal, or the admin UI under Skills → Review). Until then it works ${tier === "channel" ? "in this conversation" : "in your own runs"}.`;
-          } catch (err) {
-            proposalLine = `\n⚠️ Could not file the promotion request: ${err?.message || err}`;
-          }
-        }
-        // The author may always set the inputs of a skill they just created.
-        let roiLine = "";
-        if (roiGiven(args)) {
-          try { roiLine = await applySkillRoi(r.skill.slug, args, createdBy); } catch (err) { roiLine = `\n⚠️ ROI not saved: ${err?.message || err}`; }
-        } else {
-          roiLine = "\nROI: not set — ask how many minutes one use saves (and the hourly rate) and save it with update_skill roi_minutes_saved / roi_hourly_rate.";
-        }
-        const label = tier === "personal" ? "personal skill" : tier === "channel" ? "channel skill" : "organization skill";
-        const where = tier === "personal" ? "active in your own runs" : tier === "channel" ? "active in this conversation automatically; any member here can edit or deactivate it" : r.granted ? `in the shared library and active here${r.granted.dependencies?.length ? ` (it requires ${r.granted.dependencies.map((d) => d.slug).join(", ")}, which load with it)` : ""}` : "in the shared library, not active anywhere yet";
-        return text(`✅ Created ${label} \`${r.skill.slug}\` (revision ${r.revision.revisionNo}, ${r.revision.fileCount} file(s)) — ${where}. Takes effect on the next message.${publishLine(r.published)}${roiLine}${proposalLine}\n${ANNOUNCE}`);
-      } catch (err) {
-        return text(`🚫 Could not create the skill: ${err?.message || err}`);
-      }
-    },
-  );
+  });
 
-  server.registerTool(
-    "update_skill",
-    {
-      description: "Publish a new revision of a skill (pass only the files that change; the rest is kept). Personal skills: their author. Channel skills: any member of that channel. Organization skills: admins directly — anyone else's edit is filed as a change proposal for an admin. No approval card otherwise. A skill whose source this gateway cannot write to (bundled, another repository, a host folder, a peer gateway) is never edited in place: create a companion skill instead. Optional `model` sets (or, with \"\", clears) the skill's preferred model in its SKILL.md frontmatter — it may be the only change (files may then be empty). Optional ROI inputs `roi_minutes_saved` / `roi_hourly_rate` (minutes one use saves, USD hourly rate) update the skill's ROI record for the ROI board — they may also be the only change, and work on synced skills too.",
-      inputSchema: {
-        skill: z.string(),
-        files: z.array(FILE_INPUT).optional().describe("Files that change (required unless only `model` or the ROI inputs change)"),
-        model: z.string().optional().describe("Preferred model for this skill (\"sonnet\", \"gpt-6.1-sol\", …), written as `model:` in SKILL.md; pass \"\" to remove the preference."),
-        remove: z.array(z.string()).optional(),
-        note: z.string().optional(),
-        ...ROI_INPUT,
+  // ── Templates: skill_templates (src/mcp/tool-actions.ts) ─────────────────────────────────
+  // Each action's handler is the body of the tool it replaced (list_skill_templates,
+  // preview_skill_template, set_channel_skill_template, update_skill_template; the old names are
+  // retired: src/mcp/tool-names.ts).
+
+  const listTemplatesAction = async () => {
+    const templates = listTemplateSummaries();
+    if (!templates.length) return text("No templates are defined yet (an admin creates them in the admin UI under Skills).");
+    return text(clipText(templates.map((t) => `• **${t.name}** (\`${t.slug}\`)${t.description ? ` — ${t.description}` : ""}\n  ${t.resolved.length ? `${t.resolved.length} skill(s): ${t.resolved.join(", ")}` : "resolves to no skills yet"}${t.categories.length ? `\n  categories: ${t.categories.join(", ")}` : ""}${t.missing.length ? `\n  missing: ${t.missing.join(", ")}` : ""}`).join("\n")));
+  };
+
+  const previewTemplateAction = async ({ template }) => {
+    const meta = (await loadMeta()) || {};
+    const p = previewTemplate(template, meta);
+    if (!p) return text(`No template named "${template}". See skill_templates action \`list\`.`);
+    // Two numbers, both labelled: this tier alone, and what the conversation actually pays once
+    // the organization tier (always on, whatever the template says) is counted with it.
+    return text(`Following **${p.template.name}** here would give:\n• gain: ${p.add.join(", ") || "(nothing)"}\n• keep: ${p.keep.join(", ") || "(nothing)"}\n• drop: ${p.remove.join(", ") || "(nothing)"}${p.missing.length ? `\n• template names skills not in the catalog: ${p.missing.join(", ")}` : ""}\nChannel tier (${p.names.length}): ${p.names.join(", ") || "(none)"}\nAlways-on context: this tier adds ~${p.context.tier} tokens; effective total ~${p.context.effective} tokens per turn (organization tier ~${p.context.organization}, loaded in every conversation)${p.context.warnings.length ? `\nWarnings: ${p.context.warnings.join("; ")}` : ""}`);
+  };
+
+  const updateTemplateAction = async ({ template, add = [], remove = [] }) => {
+    if (!(await requireAdmin())) return text("Only admins edit skill templates. Ask for it with skill_proposals action `propose` (kind template).");
+    if (!add.length && !remove.length) return text("Name skills to add or remove.");
+    try {
+      const out = [];
+      if (add.length) {
+        const r = addSkillsToTemplate(template, add, { actor: createdBy });
+        out.push(`Added: ${r.added.map((s) => `\`${s}\``).join(", ") || "(nothing new)"}${r.refused.length ? ` · not added (unknown, deleted or personal): ${r.refused.join(", ")}` : ""}`);
+      }
+      if (remove.length) {
+        const r = removeSkillsFromTemplate(template, remove, { actor: createdBy });
+        out.push(`Removed: ${r.removed.map((s) => `\`${s}\``).join(", ") || "(none of those were in it)"}`);
+      }
+      const tpl = listTemplateSummaries().find((t) => t.slug === (getTemplate(template)?.slug || template));
+      return text(`✅ **${tpl?.name || template}** template updated. ${out.join("\n")}\nNow ${tpl?.resolved.length ?? 0} skill(s): ${tpl?.resolved.join(", ") || "(none)"}. Conversations following it get the change on their next message.\n${ANNOUNCE}`);
+    } catch (err) {
+      return text(`🚫 ${err?.message || err}`);
+    }
+  };
+
+  const applyTemplateAction = async ({ template }) => {
+    if (!(await memberHere())) return text("Only people allowed in this conversation can change its skills.");
+    const r = await assignTemplateToChannel(slug, template);
+    if (!r) return text(`Could not assign "${template}": unknown template, or this channel isn't set up yet.`);
+    // Same event kind the admin UI's template route writes, so both surfaces read alike.
+    await logEvent("skill_template_assigned", { channel: channelId, slug, template: r.template?.slug || "none", author: createdBy });
+    if (!r.template) return text(`✅ This channel follows no template now. Its own added skills stay (${r.names.length}): ${r.names.join(", ") || "(none)"}.`);
+    return text(`✅ This channel now follows **${r.template.name}**: +${r.add.length} skill(s)${r.remove.length ? `, −${r.remove.length}` : ""}. Channel tier (${r.names.length}): ${r.names.join(", ") || "(none)"}\nAlways-on context ~${r.context.effective} tokens per turn (this tier ~${r.context.tier} + the organization tier ~${r.context.organization}).${r.profile.staged.length ? `\nAwaiting admin review: ${r.profile.staged.map((s) => s.slug).join(", ")}` : ""} Template edits follow automatically; skill_grants \`add\` adds on top. Active on the next message.`);
+  };
+
+  const TEMPLATE = z.string().describe("Template slug or name (skill_templates action `list`)");
+  const TEMPLATE_SKILLS = z.array(z.string()).optional();
+
+  actionTool(server, ctx, {
+    name: "skill_templates",
+    header: "Channel skill templates (Development, Sales, Marketing, Management, and any custom ones): a conversation that follows one gets the template's CURRENT skills, live, plus whatever skill_grants `add` (scope `channel`) adds on top.",
+    actions: {
+      list: {
+        audience: "everyone",
+        fields: {},
+        line: "the templates with the skills each currently resolves to",
+        handler: listTemplatesAction,
+      },
+      preview: {
+        audience: "everyone",
+        fields: { template: TEMPLATE },
+        line: "what this conversation's skills would be if it followed `template` (its own added skills kept): skills gained/kept/dropped, dependencies, context cost. Nothing changes",
+        handler: previewTemplateAction,
+      },
+      apply: {
+        audience: "everyone",
+        fields: { template: TEMPLATE },
+        line: "any member of this conversation: make it follow `template`; `template: \"none\"` stops following. No approval needed; active on the next message",
+        handler: applyTemplateAction,
+      },
+      update: {
+        audience: "admin",
+        fields: { template: TEMPLATE, add: TEMPLATE_SKILLS, remove: TEMPLATE_SKILLS },
+        line: "admins: add skills to (`add`) or remove skills from (`remove`) a template; every conversation following it gets the change on its next message, and adding asks an admin to approve. Anyone else asks with skill_proposals action `propose` (kind template)",
+        handler: updateTemplateAction,
       },
     },
-    async (args) => {
-      const { skill: key, files: inputFiles = [], model, remove = [], note = "" } = args;
-      const skill = await visibleSkill(key);
-      if (!skill || skill.deleted) return text(`No catalog skill named "${key}".`);
-      const fileChange = inputFiles.length > 0 || model !== undefined || remove.length > 0;
-      if (!fileChange && !roiGiven(args)) return text("Nothing to change: pass the files that change, a `model`, files to remove, or ROI inputs.");
-      let files;
-      try {
-        roiCheck(args);
-        files = withModelFrontmatter(inputFiles, model, skill);
-      } catch (err) {
-        return text(`🚫 Could not update the skill: ${err?.message || err}`);
+  });
+
+  // ── Authoring: skill (src/mcp/tool-actions.ts) ────────────────────────────────────────────
+  // Each action's handler is the body of the tool it replaced (create_skill, update_skill,
+  // delete_skill, publish_skill, set_skill_scope, set_skill_governance), and still checks who the
+  // author is itself.
+
+  // `from_displaced`: the files of a skill written straight into this conversation's skill folder,
+  // or into a skill folder of its container's HOME, and moved aside by the turn's reconciliation
+  // (gateway/skills/displaced.ts). Read by the daemon from its own archive of THIS conversation's
+  // workspaces and container HOMEs; the archive stays, so a refused create can be retried.
+  // Returns { files, skippedLine } or { refusal }.
+  const displacedFiles = async (name) => {
+    // An admin's turns run in the admin lane, whose container HOME a member never reads.
+    const dirs = slug ? await conversationSkillBackupDirs(slug, await loadMeta(), { adminLane: await isAdminUser() }) : [];
+    let found;
+    try {
+      found = dirs.length ? await readDisplacedSkill(dirs, name) : null;
+    } catch (err) {
+      return { refusal: `🚫 Could not read the moved copy of \`${name}\`: ${err?.message || err}. Nothing was changed.` };
+    }
+    if (!found) {
+      const available = dirs.length ? await listDisplacedSkills(dirs) : [];
+      return { refusal: `🚫 No skill named \`${name}\` was moved out of this conversation's skill folder. ${available.length ? `Moved skills here, newest first: ${available.map((n) => `\`${n}\``).join(", ")}.` : "No skill has been moved out of it."} Nothing was changed.` };
+    }
+    const skippedLine = found.skipped.length ? `\nSkipped ${found.skipped.length === 1 ? "a symbolic link" : "symbolic links"} in the moved copy (not part of the skill): ${found.skipped.map((p) => `\`${p}\``).join(", ")}.` : "";
+    const nestedLine = found.nested.length ? `\nLeft out ${found.nested.length === 1 ? "a folder that is a skill of its own" : "folders that are skills of their own"} in the moved copy: ${found.nested.map((p) => `\`${p}/\``).join(", ")}.` : "";
+    return { files: found.files, skippedLine: `${skippedLine}${nestedLine}` };
+  };
+
+  const createSkillAction = async (args) => {
+    const { slug: requested = "", files: givenFiles, from_displaced: displacedName, model, note = "", grant_here = true, personal = false, scope } = args;
+    if ((givenFiles === undefined) === (displacedName === undefined)) return text("🚫 Could not create the skill: pass exactly one of `files` (the new skill's files) or `from_displaced` (the name of a skill moved out of this conversation's skill folder). Nothing was changed.");
+    if (!(await approvedAuthor())) return text("Only approved members can add skills.");
+    let inputFiles = givenFiles;
+    let wanted = requested;
+    let skippedLine = "";
+    if (displacedName !== undefined) {
+      const loaded = await displacedFiles(displacedName);
+      if (loaded.refusal) return text(loaded.refusal);
+      inputFiles = loaded.files;
+      skippedLine = loaded.skippedLine;
+      wanted = requested || displacedName;
+    }
+    let files;
+    try {
+      if (!inputFiles?.length) throw new Error("files must include at least SKILL.md");
+      roiCheck(args);
+      files = withModelFrontmatter(inputFiles, model);
+    } catch (err) {
+      return text(`🚫 Could not create the skill: ${err?.message || err}`);
+    }
+    if (personal && ctx.apiPrincipal) return text("An HTTP API run has no personal catalog — create a shared skill instead (personal: false).");
+    const { channelId, meta: scopeMeta } = await channelProfile();
+    const inChannel = Boolean(channelId) && !scopeMeta.isDM;
+    const admin = await isAdminUser();
+    const wantsOrg = scope === "organization" || scope === "library";
+    // A personal skill with scope channel is still refused by createLocalSkill, with its reason.
+    let tier = personal ? "personal" : wantsOrg ? "organization" : scope === "channel" ? "channel" : inChannel ? "channel" : ctx.apiPrincipal ? "organization" : "personal";
+    if (tier === "channel" && !personal && !inChannel) return text("A channel skill needs a channel: create it from that channel, make it personal, or ask for an organization skill.");
+    // Admins moderate the organization tier: anyone else's organization skill starts life where
+    // they are (a channel skill here, or personal in a DM) with a promotion request for an admin.
+    let promoteRequest = false;
+    if (tier === "organization" && !admin) {
+      promoteRequest = true;
+      tier = inChannel ? "channel" : "personal";
+      if (tier === "personal" && !(await personalAuthor())) return text("Only admins can add organization skills from here.");
+    }
+    try {
+      const r = await createLocalSkill({
+        slug: wanted,
+        files,
+        note,
+        createdBy,
+        grantTo: tier === "organization" && grant_here ? slug : "",
+        personal: tier === "personal",
+        channelId: tier === "channel" || (personal && scope === "channel") ? channelId : "",
+      });
+      let proposalLine = "";
+      if (promoteRequest) {
+        try {
+          const { proposal } = proposeSkillChange({ skill: r.skill.slug, kind: "promote", note: note || `Requested as an organization skill by ${createdBy}.`, proposedBy: createdBy, channelSlug: slug });
+          proposalLine = `\n📝 Organization-wide use needs an admin: promotion request #${proposal.id} is filed (skill_proposals action \`list\` / \`decide\`, or the admin UI under Skills → Review). Until then it works ${tier === "channel" ? "in this conversation" : "in your own runs"}.`;
+        } catch (err) {
+          proposalLine = `\n⚠️ Could not file the promotion request: ${err?.message || err}`;
+        }
       }
-      const tier = skillTier(skill);
-      const admin = await isAdminUser();
-      let allowed = admin;
-      if (!allowed && tier === "personal") allowed = Boolean(createdBy) && skill.createdBy === createdBy;
-      if (!allowed && tier === "channel") allowed = skill.channelScope === ((await loadMeta())?.channelId || channelId) && (await memberHere());
-      // ROI inputs are gateway metadata, not files: whoever may edit the skill sets them, even on a
-      // skill whose source this gateway cannot write to. They never ride a change proposal.
+      // The author may always set the inputs of a skill they just created.
       let roiLine = "";
       if (roiGiven(args)) {
-        if (!allowed) roiLine = `\n⚠️ ROI not changed: only ${tier === "channel" ? "that channel's members or an admin" : tier === "personal" ? "its author or an admin" : "an admin"} set \`${skill.slug}\`'s ROI inputs (admins also on the ROI board).`;
-        else {
-          try { roiLine = await applySkillRoi(skill.slug, args, createdBy); } catch (err) { return text(`🚫 Could not update the skill: ${err?.message || err}`); }
-        }
-        if (!fileChange) return text(allowed ? `✅ \`${skill.slug}\` ROI inputs saved.${roiLine}` : roiLine.trim());
+        try { roiLine = await applySkillRoi(r.skill.slug, args, createdBy); } catch (err) { roiLine = `\n⚠️ ROI not saved: ${err?.message || err}`; }
+      } else {
+        roiLine = "\nROI: not set — ask how many minutes one use saves (and the hourly rate) and save it with skill action `update` and roi_minutes_saved / roi_hourly_rate.";
       }
-      const reply = (s) => text(`${s}${roiLine}`);
-      const edit = skillEditability(skill);
-      if (!edit.editable) {
-        return reply(`\`${skill.slug}\` is ${describeOwner(skill)} — this gateway cannot write to that source, so it is not edited in place (a sync would bring the old files back). Extend it instead: create_skill a companion skill (e.g. \`${skill.slug}-extras\`, a channel skill by default) whose SKILL.md says when to use it together with \`${skill.slug}\`, lists \`requires: [${skill.slug}]\` in its frontmatter so the original loads with it, and carries the additional references/scripts.`);
-      }
-      if (!allowed) {
-        if (tier === "organization" && (await approvedAuthor())) {
-          try {
-            const { proposal } = proposeSkillChange({ skill: skill.slug, kind: "change", files, note: note || `Edit requested by ${createdBy}.`, proposedBy: createdBy, channelSlug: slug });
-            return reply(`📝 \`${skill.slug}\` is an organization skill, so an admin approves edits to it: change proposal #${proposal.id} is filed with your files${remove.length ? " (file removals cannot ride a proposal — mention them to the admin)" : ""}. Nothing changes until an admin approves it.`);
-          } catch (err) {
-            return reply(`🚫 Could not file the change proposal: ${err?.message || err}`);
-          }
-        }
-        if (tier === "channel") return reply(`\`${skill.slug}\` belongs to another channel; its members (or an admin) change it. File your edit with propose_skill_change — that channel's members (or an admin) approve it there with decide_skill_proposal.`);
-        return reply(`\`${skill.slug}\` is someone else's; propose a change (propose_skill_change).`);
-      }
-      try {
-        const r = await updateLocalSkill({ skill, files, remove, note, createdBy });
-        if (!r.changed && !r.published?.published) return reply(`\`${skill.slug}\` is unchanged — those files match the current revision.${r.skill.pinReason === "publication" ? `${publishLine(r.published)} Publication recovery is still pending; retry update_skill or publish_skill.` : ""}`);
-        const pinNote = r.skill.pinReason === "publication" ? " A publication recovery pin protects this edit from source sync; it clears after successful publication." : r.pinned ? " The existing intentional pin is retained on this revision." : r.published?.publicationPinCleared ? " Publication recovery pin cleared; following current again." : "";
-        return reply(`✅ \`${skill.slug}\` is now revision ${r.revision.revisionNo} (${r.revision.fileCount} file(s)). Conversations that use it get the new files on their next message.${publishLine(r.published)}${pinNote}\n${ANNOUNCE}`);
-      } catch (err) {
-        return reply(`🚫 Could not update the skill: ${err?.message || err}`);
-      }
-    },
-  );
+      const label = tier === "personal" ? "personal skill" : tier === "channel" ? "channel skill" : "organization skill";
+      const where = tier === "personal" ? "active in your own runs" : tier === "channel" ? "active in this conversation automatically; any member here can edit or deactivate it" : r.granted ? `in the shared library and active here${r.granted.dependencies?.length ? ` (it requires ${r.granted.dependencies.map((d) => d.slug).join(", ")}, which load with it)` : ""}` : "in the shared library, not active anywhere yet";
+      return text(`✅ Created ${label} \`${r.skill.slug}\` (revision ${r.revision.revisionNo}, ${r.revision.fileCount} file(s)) — ${where}. Takes effect on the next message.${publishLine(r.published)}${skippedLine}${roiLine}${proposalLine}${retiredNamesLine(files)}\n${ANNOUNCE}`);
+    } catch (err) {
+      return text(`🚫 Could not create the skill: ${err?.message || err}`);
+    }
+  };
 
-  server.registerTool(
-    "delete_skill",
-    {
-      description: "Delete a skill from the WHOLE catalog (tombstone; an admin can restore it). Admins: any gateway-owned skill; anyone: their own personal skill. For anyone else it deactivates the skill in this conversation and files a delete request for an admin. When a member says \"delete this skill\" about a channel skill they usually mean remove_channel_skills (deactivate it here).",
-      inputSchema: { skill: z.string() },
-    },
-    async ({ skill: key }) => {
-      const skill = await visibleSkill(key);
-      if (!skill || skill.deleted) return text(`No catalog skill named "${key}".`);
-      const admin = await isAdminUser();
-      const ownPersonal = skill.visibility === "personal" && Boolean(createdBy) && skill.createdBy === createdBy;
-      if (admin || ownPersonal) {
+  const updateSkillAction = async (args) => {
+    const { skill: key, files: inputFiles = [], model, remove = [], note = "" } = args;
+    const skill = await visibleSkill(key);
+    if (!skill || skill.deleted) return text(`No catalog skill named "${key}".`);
+    const fileChange = inputFiles.length > 0 || model !== undefined || remove.length > 0;
+    if (!fileChange && !roiGiven(args)) return text("Nothing to change: pass the files that change, a `model`, files to remove, or ROI inputs.");
+    let files;
+    try {
+      roiCheck(args);
+      files = withModelFrontmatter(inputFiles, model, skill);
+    } catch (err) {
+      return text(`🚫 Could not update the skill: ${err?.message || err}`);
+    }
+    const tier = skillTier(skill);
+    const admin = await isAdminUser();
+    let allowed = admin;
+    if (!allowed && tier === "personal") allowed = Boolean(createdBy) && skill.createdBy === createdBy;
+    if (!allowed && tier === "channel") allowed = skill.channelScope === ((await loadMeta())?.channelId || channelId) && (await memberHere());
+    // ROI inputs are gateway metadata, not files: whoever may edit the skill sets them, even on a
+    // skill whose source this gateway cannot write to. They never ride a change proposal.
+    let roiLine = "";
+    if (roiGiven(args)) {
+      if (!allowed) roiLine = `\n⚠️ ROI not changed: only ${tier === "channel" ? "that channel's members or an admin" : tier === "personal" ? "its author or an admin" : "an admin"} set \`${skill.slug}\`'s ROI inputs (admins also on the ROI board).`;
+      else {
+        try { roiLine = await applySkillRoi(skill.slug, args, createdBy); } catch (err) { return text(`🚫 Could not update the skill: ${err?.message || err}`); }
+      }
+      if (!fileChange) return text(allowed ? `✅ \`${skill.slug}\` ROI inputs saved.${roiLine}` : roiLine.trim());
+    }
+    const reply = (s) => text(`${s}${roiLine}`);
+    const edit = skillEditability(skill);
+    if (!edit.editable) {
+      return reply(`\`${skill.slug}\` is ${describeOwner(skill)} — this gateway cannot write to that source, so it is not edited in place (a sync would bring the old files back). Extend it instead: create a companion skill (skill action \`create\`, e.g. \`${skill.slug}-extras\`, a channel skill by default) whose SKILL.md says when to use it together with \`${skill.slug}\`, lists \`requires: [${skill.slug}]\` in its frontmatter so the original loads with it, and carries the additional references/scripts.`);
+    }
+    if (!allowed) {
+      if (tier === "organization" && (await approvedAuthor())) {
         try {
-          deleteOwnSkill({ skill, userId: createdBy, isAdmin: admin });
-          return text(`🗑️ Removed \`${skill.slug}\` from the catalog. Conversations that used it drop it on their next message; an admin can restore it in the admin UI.\n${ANNOUNCE}`);
+          const { proposal } = proposeSkillChange({ skill: skill.slug, kind: "change", files, note: note || `Edit requested by ${createdBy}.`, proposedBy: createdBy, channelSlug: slug });
+          return reply(`📝 \`${skill.slug}\` is an organization skill, so an admin approves edits to it: change proposal #${proposal.id} is filed with your files${remove.length ? " (file removals cannot ride a proposal — mention them to the admin)" : ""}. Nothing changes until an admin approves it.${retiredNamesLine(files)}`);
         } catch (err) {
-          return text(`🚫 ${err?.message || err}`);
+          return reply(`🚫 Could not file the change proposal: ${err?.message || err}`);
         }
       }
-      if (!(await approvedAuthor())) return text("Only approved members can ask for a skill to be deleted.");
-      let here = "";
-      if (await memberHere()) {
-        const r = await revokeSkillsFromChannel(slug, [skill.slug], { deactivate: true });
-        if (r?.removed?.length) {
-          await logEvent("skill_revoked", { channel: channelId, slug, skills: r.removed, deactivated: r.deactivated, author: createdBy });
-          here = `Deactivated \`${skill.slug}\` in this conversation. `;
-        }
-      }
-      try {
-        const { proposal } = proposeSkillChange({ skill: skill.slug, kind: "delete", note: `Delete requested by ${createdBy}.`, proposedBy: createdBy, channelSlug: slug });
-        return text(`🗑️ ${here}Deleting it from the whole catalog is an admin's decision: delete request #${proposal.id} is filed.${here ? `\n${ANNOUNCE}` : ""}`);
-      } catch (err) {
-        return text(`🚫 ${here}Could not file the delete request: ${err?.message || err}`);
-      }
-    },
-  );
+      if (tier === "channel") return reply(`\`${skill.slug}\` belongs to another channel; its members (or an admin) change it. File your edit with skill_proposals action \`propose\` — that channel's members (or an admin) approve it there with skill_proposals action \`decide\`.`);
+      return reply(`\`${skill.slug}\` is someone else's; propose a change (skill_proposals action \`propose\`).`);
+    }
+    try {
+      const r = await updateLocalSkill({ skill, files, remove, note, createdBy });
+      if (!r.changed && !r.published?.published) return reply(`\`${skill.slug}\` is unchanged — those files match the current revision.${r.skill.pinReason === "publication" ? `${publishLine(r.published)} Publication recovery is still pending; retry skill action \`update\` or \`publish\`.` : ""}`);
+      const pinNote = r.skill.pinReason === "publication" ? " A publication recovery pin protects this edit from source sync; it clears after successful publication." : r.pinned ? " The existing intentional pin is retained on this revision." : r.published?.publicationPinCleared ? " Publication recovery pin cleared; following current again." : "";
+      return reply(`✅ \`${skill.slug}\` is now revision ${r.revision.revisionNo} (${r.revision.fileCount} file(s)). Conversations that use it get the new files on their next message.${publishLine(r.published)}${pinNote}${retiredNamesLine(files)}\n${ANNOUNCE}`);
+    } catch (err) {
+      return reply(`🚫 Could not update the skill: ${err?.message || err}`);
+    }
+  };
 
-  server.registerTool(
-    "propose_skill_change",
-    {
-      description: "Ask for a change you cannot make yourself: kind change (the changed files + a note) for an organization skill or another channel's skill, feedback (note only), promote (a personal or channel skill becomes an organization skill; an organization skill gets granted everywhere), delete (remove a shared skill from the whole catalog), or template (add the skill to the skill template named in `template` — templates are admin-edited skill sets such as Development or Sales). A change or feedback for another channel's skill is decided by that channel's members (or an admin); everything else by an admin, with decide_skill_proposal or in the admin UI.",
-      inputSchema: {
-        skill: z.string(),
-        note: z.string(),
-        files: z.array(FILE_INPUT).optional(),
-        kind: z.enum(["change", "feedback", "promote", "delete", "template"]).optional(),
-        template: z.string().optional().describe("For kind template: the template slug or name (list_skill_templates)"),
+  const deleteSkillAction = async ({ skill: key }) => {
+    const skill = await visibleSkill(key);
+    if (!skill || skill.deleted) return text(`No catalog skill named "${key}".`);
+    const admin = await isAdminUser();
+    const ownPersonal = skill.visibility === "personal" && Boolean(createdBy) && skill.createdBy === createdBy;
+    if (admin || ownPersonal) {
+      try {
+        deleteOwnSkill({ skill, userId: createdBy, isAdmin: admin });
+        return text(`🗑️ Removed \`${skill.slug}\` from the catalog. Conversations that used it drop it on their next message; an admin can restore it in the admin UI.\n${ANNOUNCE}`);
+      } catch (err) {
+        return text(`🚫 ${err?.message || err}`);
+      }
+    }
+    if (!(await approvedAuthor())) return text("Only approved members can ask for a skill to be deleted.");
+    let here = "";
+    if (await memberHere()) {
+      const r = await revokeSkillsFromChannel(slug, [skill.slug], { deactivate: true });
+      if (r?.removed?.length) {
+        await logEvent("skill_revoked", { channel: channelId, slug, skills: r.removed, deactivated: r.deactivated, author: createdBy });
+        here = `Deactivated \`${skill.slug}\` in this conversation. `;
+      }
+    }
+    try {
+      const { proposal } = proposeSkillChange({ skill: skill.slug, kind: "delete", note: `Delete requested by ${createdBy}.`, proposedBy: createdBy, channelSlug: slug });
+      return text(`🗑️ ${here}Deleting it from the whole catalog is an admin's decision: delete request #${proposal.id} is filed.${here ? `\n${ANNOUNCE}` : ""}`);
+    } catch (err) {
+      return text(`🚫 ${here}Could not file the delete request: ${err?.message || err}`);
+    }
+  };
+
+  const setScopeAction = async ({ skill: key, scope, channel = "" }) => {
+    const skill = await visibleSkill(key);
+    if (!skill) return text(`No catalog skill named "${key}".`);
+    let channelId = "";
+    if (scope === "channel") {
+      const stored = channel ? await getChannelMeta(channel) : await loadMeta();
+      channelId = stored?.channelId || "";
+      if (!channelId || stored?.isDM) return text(channel ? `No channel "${channel}".` : "A channel section needs a channel: run this from the customer's channel or name it with channel.");
+    }
+    // Either direction changes the organization tier (a skill joins or leaves the shared library),
+    // which admins moderate; a member asks for it with skill_proposals action `propose`, kind promote.
+    if (!(await requireAdmin())) return text("Only admins move skills between the shared library and a channel (a member can ask with skill_proposals action `propose`, kind promote).");
+    try {
+      const r = await moveSkillScope({ slug: skill.slug, channelId, actor: createdBy });
+      if (!r.moved) return text(`\`${skill.slug}\` is already ${scope === "channel" ? "in that channel's section" : "in the shared library"}.`);
+      const repo = r.repo?.moved ? ` Repository: ${r.repo.from} → ${r.repo.path}.` : r.repo === null ? " (not published yet — it moves in the repository when it is)" : "";
+      const kept = r.kept?.added?.length ? ` The channel keeps it as an explicit grant.` : "";
+      return text(`✅ \`${skill.slug}\` is now ${scope === "channel" ? "channel-specific (granted there automatically)" : "in the shared library"}.${repo}${kept} Active on the next message.`);
+    } catch (err) {
+      return text(`🚫 Could not move the skill: ${err?.message || err}`);
+    }
+  };
+
+  const publishSkillAction = async ({ skill: key }) => {
+    if (!(await requireManage())) return text("Only this channel's managers (or an admin) can publish skills.");
+    const target = publishTarget();
+    if (!target) return text("Git publishing is not configured (Admin → Skills → Sources → Publishing).");
+    const skill = await visibleSkill(key);
+    if (!skill || skill.deleted) return text(`No catalog skill named "${key}".`);
+    try {
+      const r = await publishRevision({ slug: skill.slug, actor: createdBy });
+      return text(r.published ? `✅ Published \`${skill.slug}\` to ${r.repo}@${r.branch} under ${r.path} (${r.files.length} file(s)${r.deleted.length ? `, ${r.deleted.length} removed` : ""}).${r.adopted ? " It is now owned by that source." : ""}${r.publicationPinCleared ? " Publication recovery pin cleared; following current again." : ""}` : `Not published: ${r.reason}`);
+    } catch (err) {
+      return text(`🚫 Publishing failed: ${err?.message || err}`);
+    }
+  };
+
+  const setGovernanceAction = async ({ skill: key, enabled, discoverable, mandatory }) => {
+    if (!(await requireAdmin())) return text("Only admins change catalog governance.");
+    const skill = getSkill(key);
+    if (!skill) return text(`No catalog skill named "${key}".`);
+    validateSkillGovernanceChange(skill, { enabled, mandatory });
+    if (enabled === false) {
+      revokeSkillsFromOrg([skill.slug]);
+      excludeSkill(skill.slug);
+    } else if (enabled === true) restoreSkill(skill.slug);
+    const mandatoryNow = (getOrgAccessGrants().skills || []).some((s) => String(s).toLowerCase() === skill.slug.toLowerCase());
+    if (typeof discoverable === "boolean" && !(mandatoryNow && discoverable === false && mandatory !== false)) setSkillDiscoverable(skill.slug, discoverable);
+    if (typeof mandatory === "boolean") {
+      if (mandatory) {
+        restoreSkill(skill.slug);
+        setSkillDiscoverable(skill.slug, true);
+        grantSkillsToOrg([skill.slug]);
+      } else revokeSkillsFromOrg([skill.slug]);
+    }
+    const next = getSkill(skill.slug);
+    const isMandatory = (getOrgAccessGrants().skills || []).some((s) => String(s).toLowerCase() === next.slug.toLowerCase());
+    return text(`✅ \`${next.slug}\`: ${next.deleted ? "disabled" : "enabled"}, ${next.discoverable ? "discoverable" : "admin/current-channel only"}, ${isMandatory ? "mandatory in every conversation" : "optional"}. Active on the next message.`);
+  };
+
+  const SKILL = z.string().describe("The skill's slug (skill_catalog action `list`)");
+  const FILES = z.array(FILE_INPUT).describe("Skill files. create: every file of the new skill, SKILL.md (name + description frontmatter) included. update: only the files that change (optional when only `model`, removals or the ROI inputs change)");
+  const MODEL = z.string().optional().describe("Preferred model for this skill (e.g. \"sonnet\", \"claude-opus-5-5\", \"gpt-6.1-sol\"); the engine is derived. Written as `model:` in the SKILL.md frontmatter. Omit when the user did not ask for one; on update, \"\" removes the preference.");
+  const NOTE = z.string().optional();
+
+  actionTool(server, ctx, {
+    name: "skill",
+    header: "Author skills in the governed catalog. Where a skill lives: a CHANNEL skill of a conversation (its members edit it; the default in a channel), a PERSONAL skill (its author's own runs), or an ORGANIZATION skill in the shared library (admins edit it directly; anyone else's edit or new organization skill is filed as a proposal for an admin). Personal and channel changes need no approval card. A skill whose source this gateway cannot write to (bundled, another repository, a host folder, a peer gateway) is never edited in place: create a companion skill instead. Read the skill-authoring skill first.",
+    actions: {
+      create: {
+        audience: "everyone",
+        fields: {
+          slug: z.string().optional().describe("Folder name; defaults to the frontmatter name, slugified (with from_displaced, the moved folder's name)"),
+          files: FILES.optional(),
+          from_displaced: z.string().optional().describe("Instead of `files`: the name of a skill folder that was written straight into this conversation's skill folder and moved aside (a gateway note names it); the gateway reads the moved copy. Exactly one of `files` / `from_displaced`"),
+          model: MODEL,
+          note: NOTE,
+          grant_here: z.boolean().optional().describe("For an organization skill an admin creates, also activate it in this conversation (default true). Channel and personal skills are active automatically."),
+          personal: z.boolean().optional().describe("Private to you and active in your own runs everywhere (default false). Cannot be combined with scope channel."),
+          scope: z.enum(["channel", "organization", "library"]).optional().describe("Omit unless the user said where it belongs. channel (the default in a channel): this conversation's own skill. organization (alias library): the shared library for every conversation — only when the user explicitly asked for an organization-level skill."),
+          ...ROI_INPUT,
+        },
+        line: "create a NEW skill from `files` (SKILL.md with name + description frontmatter is required; add references/*, scripts/* as needed), or from `from_displaced`: a skill written straight into this conversation's skill folder and moved aside, which the gateway reads from the moved copy. By default a channel skill of this conversation (in a direct message, a personal skill); `personal: true` keeps it private to you; `scope: \"organization\"` only when the user explicitly asked for an organization-wide skill (an admin's goes straight into the shared library, anyone else's is created here and an admin is asked to promote it). Optional `model` writes the preferred model into the SKILL.md frontmatter. Optional `roi_minutes_saved` / `roi_hourly_rate` feed the ROI board — ask the user for them BEFORE creating and wait for the answer, unless the request already gave them or declined",
+        handler: createSkillAction,
+      },
+      update: {
+        audience: "everyone",
+        fields: {
+          skill: SKILL,
+          files: FILES.optional(),
+          model: MODEL,
+          remove: z.array(z.string()).optional().describe("Paths of files to delete from the skill"),
+          note: NOTE,
+          ...ROI_INPUT,
+        },
+        line: "publish a new revision of `skill` (pass only the `files` that change; the rest is kept; `remove` deletes files). Personal skills: their author; channel skills: any member of that channel; organization skills: admins directly, anyone else's edit is filed as a change proposal. `model` sets (or, with \"\", clears) the preferred model; the ROI inputs update the skill's ROI record — either may be the only change, and the ROI inputs work on synced skills too",
+        handler: updateSkillAction,
+      },
+      delete: {
+        audience: "everyone",
+        fields: { skill: SKILL },
+        line: "delete `skill` from the WHOLE catalog (tombstone; an admin can restore it). Admins: any gateway-owned skill; anyone: their own personal skill. For anyone else it deactivates the skill in this conversation and files a delete request for an admin. When a member says \"delete this skill\" about a channel skill they usually mean skill_grants `remove` at scope `channel` (deactivate it here)",
+        handler: deleteSkillAction,
+      },
+      publish: {
+        audience: "manager",
+        fields: { skill: SKILL },
+        line: "admins and this channel's managers: push a gateway-owned or writable publishing-repository skill's current revision to the configured Git repository now (normally automatic on create, update and approval)",
+        handler: publishSkillAction,
+      },
+      set_scope: {
+        audience: "admin",
+        fields: {
+          skill: SKILL,
+          scope: z.enum(["library", "channel"]).describe("library: available to every conversation (the channel it leaves keeps it as an explicit grant). channel: one customer/project only."),
+          channel: z.string().optional().describe("Channel slug for scope channel (default: this conversation)"),
+        },
+        line: "admins: move `skill` between the shared library and a channel's section of the skills repository (`scope` library or channel, `channel`); moves the files in the repository too",
+        handler: setScopeAction,
+      },
+      set_governance: {
+        audience: "admin",
+        fields: { skill: SKILL, enabled: z.boolean().optional(), discoverable: z.boolean().optional(), mandatory: z.boolean().optional() },
+        line: "admins: enable/disable `skill`, approve/revoke its organization-wide discoverability, or make/unmake it mandatory in every conversation (`enabled`, `discoverable`, `mandatory`; mandatory implies enabled and discoverable)",
+        handler: setGovernanceAction,
       },
     },
-    async ({ skill: key, note, files = [], kind = "change", template = "" }) => {
-      if (!(await approvedAuthor())) return text("Only approved members can file proposals.");
-      try {
-        const { proposal, skill } = proposeSkillChange({ skill: key, kind, files, note, proposedBy: createdBy, channelSlug: slug, template });
-        const decider = proposalDecider(proposal);
-        const owner = decider.tier === "channel" ? (await getChannelEntry(decider.channelId).catch(() => null)) : null;
-        const reviewer = decider.tier === "channel"
-          ? `A member of ${owner?.name || owner?.slug ? `#${String(owner.name || owner.slug).replace(/^#+/, "")}` : "the channel that owns it"} (or an admin) reviews it there with list_skill_proposals / decide_skill_proposal.`
-          : "An admin reviews it (list_skill_proposals / decide_skill_proposal, or the admin UI under Skills → Review).";
-        return text(`📝 Proposal #${proposal.id} filed for \`${proposal.slug}\` (${kind}${proposal.target ? ` → template ${proposal.target}` : ""}${skill ? `, ${describeOwner(skill)}` : ", new skill"}). ${reviewer}`);
-      } catch (err) {
-        return text(`🚫 Could not file the proposal: ${err?.message || err}`);
-      }
-    },
-  );
+  });
 
-  server.registerTool(
-    "list_skill_proposals",
-    { description: "List skill proposals (default: pending). Admins see all of them; a channel's members see the edits proposed for that channel's own skills, which they decide.", inputSchema: { status: z.enum(["pending", "approved", "rejected", "all"]).optional() } },
-    async ({ status = "pending" }) => {
-      const admin = await requireAdmin();
-      let rows = listProposals({ status: status === "all" ? "" : status });
-      if (!admin) {
-        if (!(await approvedAuthor()) || !(await memberHere())) return text("Only admins, or members of the channel that owns a skill, can review skill proposals.");
-        const here = (await loadMeta())?.channelId || channelId;
-        rows = rows.filter((p) => proposalDecider(p).channelId === here);
-        if (!rows.length) return text(`No ${status === "all" ? "" : `${status} `}proposals for this channel's skills. Proposals for organization skills are decided by an admin.`);
-      }
-      if (!rows.length) return text(`No ${status === "all" ? "" : `${status} `}proposals.`);
-      return text(clipText(rows.map((p) => `• #${p.id} ${p.kind} \`${p.slug}\` by ${p.proposedBy || "?"}${p.channelSlug ? ` in ${p.channelSlug}` : ""} — ${p.status}${p.files.length ? `, ${p.files.length} file(s): ${p.files.map((f) => f.path).join(", ")}` : ""}${p.note ? `\n  ${p.note.slice(0, 300)}` : ""}`).join("\n")));
-    },
-  );
+  // ── Proposals: skill_proposals (src/mcp/tool-actions.ts) ──────────────────────────────────
+  // From propose_skill_change, list_skill_proposals and decide_skill_proposal: a change someone
+  // cannot make themself, decided by the owning channel's members (an edit of a channel skill) or
+  // by an admin (everything else, behind the gate's card when it approves).
 
-  server.registerTool(
-    "decide_skill_proposal",
-    {
-      description: "Approve or reject a skill proposal. Admins decide any; a member of the channel that owns a channel skill decides the edits and feedback filed for it (run it from that channel). Approving a change publishes a new revision (pinned as a gateway override when the skill comes from a source); approving a promotion makes a personal skill an organization skill or grants an organization skill everywhere; approving feedback closes it.",
-      inputSchema: { id: z.number().int(), decision: z.enum(["approve", "reject"]), note: z.string().optional() },
-    },
-    async ({ id, decision, note = "" }) => {
-      const admin = await requireAdmin();
-      const proposal = getProposal(id);
-      const asChannelMember = !admin && Boolean(proposal) && (await decidesHere(proposal));
-      if (!admin && !asChannelMember) {
-        const decider = proposal ? proposalDecider(proposal) : null;
-        return text(decider?.tier === "channel"
-          ? `Proposal #${id} edits a skill of another channel; its members (or an admin) decide it there.`
-          : "Only admins can decide this skill proposal: it changes an organization skill, a template or the whole catalog.");
-      }
-      try {
-        const r = await decideSkillProposal(id, { decision, decidedBy: createdBy, note, asChannelMember });
-        if (r.unchanged) return text(`✅ Proposal #${id} approved — \`${r.proposal.slug}\` already had those files, so nothing changed.`);
-        if (decision === "reject") return text(`Proposal #${id} rejected.`);
-        return text(`✅ Proposal #${id} approved${r.revision ? ` — \`${r.proposal.slug}\` is now revision ${r.revision.revisionNo}${r.pinned ? " (pinned as a gateway override of its source; unpin in the admin UI to follow the source again)" : ""}` : ""}${r.promoted ? ` — \`${r.proposal.slug}\` promoted` : ""}${r.deleted ? ` — \`${r.proposal.slug}\` removed from the catalog (restorable in the admin UI)` : ""}${r.templated ? ` — \`${r.proposal.slug}\` added to the ${r.proposal.target} template (every conversation following it gets it on its next message)` : ""}.${publishLine(r.published)}${asChannelMember && r.revision ? `\n${ANNOUNCE}` : ""}`);
-      } catch (err) {
-        return text(`🚫 ${err?.message || err}`);
-      }
-    },
-  );
+  const proposeAction = async ({ skill: key, note, files = [], kind = "change", template = "" }) => {
+    if (!(await approvedAuthor())) return text("Only approved members can file proposals.");
+    try {
+      const { proposal, skill } = proposeSkillChange({ skill: key, kind, files, note, proposedBy: createdBy, channelSlug: slug, template });
+      const decider = proposalDecider(proposal);
+      const owner = decider.tier === "channel" ? (await getChannelEntry(decider.channelId).catch(() => null)) : null;
+      const reviewer = decider.tier === "channel"
+        ? `A member of ${owner?.name || owner?.slug ? `#${String(owner.name || owner.slug).replace(/^#+/, "")}` : "the channel that owns it"} (or an admin) reviews it there with skill_proposals action \`list\` / \`decide\`.`
+        : "An admin reviews it (skill_proposals action `list` / `decide`, or the admin UI under Skills → Review).";
+      return text(`📝 Proposal #${proposal.id} filed for \`${proposal.slug}\` (${kind}${proposal.target ? ` → template ${proposal.target}` : ""}${skill ? `, ${describeOwner(skill)}` : ", new skill"}). ${reviewer}`);
+    } catch (err) {
+      return text(`🚫 Could not file the proposal: ${err?.message || err}`);
+    }
+  };
 
-  server.registerTool(
-    "set_skill_scope",
-    {
-      description: "ADMINS. Move a skill between the shared library and a channel's section of the skills repository: scope library makes it available to every conversation (the channel it leaves keeps it as an explicit grant); scope channel keeps it for one customer/project only. Moves the files in the repository too.",
-      inputSchema: {
-        skill: z.string(),
-        scope: z.enum(["library", "channel"]),
-        channel: z.string().optional().describe("Channel slug for scope channel (default: this conversation)"),
+  const listProposalsAction = async ({ status = "pending" }) => {
+    const admin = await requireAdmin();
+    let rows = listProposals({ status: status === "all" ? "" : status });
+    if (!admin) {
+      if (!(await approvedAuthor()) || !(await memberHere())) return text("Only admins, or members of the channel that owns a skill, can review skill proposals.");
+      const here = (await loadMeta())?.channelId || channelId;
+      rows = rows.filter((p) => proposalDecider(p).channelId === here);
+      if (!rows.length) return text(`No ${status === "all" ? "" : `${status} `}proposals for this channel's skills. Proposals for organization skills are decided by an admin.`);
+    }
+    if (!rows.length) return text(`No ${status === "all" ? "" : `${status} `}proposals.`);
+    return text(clipText(rows.map((p) => `• #${p.id} ${p.kind} \`${p.slug}\` by ${p.proposedBy || "?"}${p.channelSlug ? ` in ${p.channelSlug}` : ""} — ${p.status}${p.files.length ? `, ${p.files.length} file(s): ${p.files.map((f) => f.path).join(", ")}` : ""}${p.note ? `\n  ${p.note.slice(0, 300)}` : ""}`).join("\n")));
+  };
+
+  const decideAction = async ({ id, decision, note = "" }) => {
+    const admin = await requireAdmin();
+    const proposal = getProposal(id);
+    const asChannelMember = !admin && Boolean(proposal) && (await decidesHere(proposal));
+    if (!admin && !asChannelMember) {
+      const decider = proposal ? proposalDecider(proposal) : null;
+      return text(decider?.tier === "channel"
+        ? `Proposal #${id} edits a skill of another channel; its members (or an admin) decide it there.`
+        : "Only admins can decide this skill proposal: it changes an organization skill, a template or the whole catalog.");
+    }
+    try {
+      const r = await decideSkillProposal(id, { decision, decidedBy: createdBy, note, asChannelMember });
+      if (r.unchanged) return text(`✅ Proposal #${id} approved — \`${r.proposal.slug}\` already had those files, so nothing changed.`);
+      if (decision === "reject") return text(`Proposal #${id} rejected.`);
+      return text(`✅ Proposal #${id} approved${r.revision ? ` — \`${r.proposal.slug}\` is now revision ${r.revision.revisionNo}${r.pinned ? " (pinned as a gateway override of its source; unpin in the admin UI to follow the source again)" : ""}` : ""}${r.promoted ? ` — \`${r.proposal.slug}\` promoted` : ""}${r.deleted ? ` — \`${r.proposal.slug}\` removed from the catalog (restorable in the admin UI)` : ""}${r.templated ? ` — \`${r.proposal.slug}\` added to the ${r.proposal.target} template (every conversation following it gets it on its next message)` : ""}.${publishLine(r.published)}${asChannelMember && r.revision ? `\n${ANNOUNCE}` : ""}`);
+    } catch (err) {
+      return text(`🚫 ${err?.message || err}`);
+    }
+  };
+
+  actionTool(server, ctx, {
+    name: "skill_proposals",
+    header: "Skill proposals: a change someone cannot make themself. A change or feedback for another channel's skill is decided by that channel's members (or an admin); everything else by an admin, here or in the admin UI under Skills → Review.",
+    actions: {
+      propose: {
+        audience: "everyone",
+        fields: {
+          skill: SKILL,
+          note: z.string(),
+          files: FILES.optional(),
+          kind: z.enum(["change", "feedback", "promote", "delete", "template"]).optional(),
+          template: z.string().optional().describe("For kind template: the template slug or name (skill_templates action `list`)"),
+        },
+        line: "ask for a change to `skill` you cannot make yourself, with a `note`: `kind` change (the changed `files`) for an organization skill or another channel's skill, feedback (note only), promote (a personal or channel skill becomes an organization skill; an organization skill gets granted everywhere), delete (remove a shared skill from the whole catalog), or template (add the skill to the skill template named in `template`)",
+        handler: proposeAction,
+      },
+      list: {
+        audience: "everyone",
+        fields: { status: z.enum(["pending", "approved", "rejected", "all"]).optional() },
+        line: "the proposals (`status`, default pending). Admins see all of them; a channel's members see the edits proposed for that channel's own skills, which they decide",
+        handler: listProposalsAction,
+      },
+      decide: {
+        audience: "everyone",
+        fields: { id: z.number().int(), decision: z.enum(["approve", "reject"]), note: NOTE },
+        line: "approve or reject proposal `id` (`decision`). Admins decide any; a member of the channel that owns a channel skill decides the edits and feedback filed for it (from that channel). Approving a change publishes a new revision (pinned as a gateway override when the skill comes from a source); approving a promotion makes a personal skill an organization skill or grants an organization skill everywhere; approving feedback closes it",
+        handler: decideAction,
       },
     },
-    async ({ skill: key, scope, channel = "" }) => {
-      const skill = await visibleSkill(key);
-      if (!skill) return text(`No catalog skill named "${key}".`);
-      let channelId = "";
-      if (scope === "channel") {
-        const stored = channel ? await getChannelMeta(channel) : await loadMeta();
-        channelId = stored?.channelId || "";
-        if (!channelId || stored?.isDM) return text(channel ? `No channel "${channel}".` : "A channel section needs a channel: run this from the customer's channel or name it with channel.");
-      }
-      // Either direction changes the organization tier (a skill joins or leaves the shared library),
-      // which admins moderate; a member asks for it with propose_skill_change kind promote.
-      if (!(await requireAdmin())) return text("Only admins move skills between the shared library and a channel (a member can ask with propose_skill_change, kind promote).");
-      try {
-        const r = await moveSkillScope({ slug: skill.slug, channelId, actor: createdBy });
-        if (!r.moved) return text(`\`${skill.slug}\` is already ${scope === "channel" ? "in that channel's section" : "in the shared library"}.`);
-        const repo = r.repo?.moved ? ` Repository: ${r.repo.from} → ${r.repo.path}.` : r.repo === null ? " (not published yet — it moves in the repository when it is)" : "";
-        const kept = r.kept?.added?.length ? ` The channel keeps it as an explicit grant.` : "";
-        return text(`✅ \`${skill.slug}\` is now ${scope === "channel" ? "channel-specific (granted there automatically)" : "in the shared library"}.${repo}${kept} Active on the next message.`);
-      } catch (err) {
-        return text(`🚫 Could not move the skill: ${err?.message || err}`);
-      }
-    },
-  );
+  });
 
-  server.registerTool(
-    "publish_skill",
-    { description: "ADMINS / CHANNEL MANAGERS. Push a gateway-owned or writable publishing-repository skill's current revision to the configured Git repository now (normally automatic on create/update/approve).", inputSchema: { skill: z.string() } },
-    async ({ skill: key }) => {
-      if (!(await requireManage())) return text("Only this channel's managers (or an admin) can publish skills.");
-      const target = publishTarget();
-      if (!target) return text("Git publishing is not configured (Admin → Skills → Sources → Publishing).");
-      const skill = await visibleSkill(key);
-      if (!skill || skill.deleted) return text(`No catalog skill named "${key}".`);
-      try {
-        const r = await publishRevision({ slug: skill.slug, actor: createdBy });
-        return text(r.published ? `✅ Published \`${skill.slug}\` to ${r.repo}@${r.branch} under ${r.path} (${r.files.length} file(s)${r.deleted.length ? `, ${r.deleted.length} removed` : ""}).${r.adopted ? " It is now owned by that source." : ""}${r.publicationPinCleared ? " Publication recovery pin cleared; following current again." : ""}` : `Not published: ${r.reason}`);
-      } catch (err) {
-        return text(`🚫 Publishing failed: ${err?.message || err}`);
-      }
-    },
-  );
+  // ── Sources and exclusions: skill_sources (admins, src/mcp/tool-actions.ts) ───────────────
+  // From list_skill_sources, add_skill_source, set_skill_source, remove_skill_source,
+  // sync_skill_sources and set_skill_excluded. Adding a source keeps its admin card, and the
+  // token of a peer gateway is never saved with that card (SECRET_ARGS,
+  // src/gateway/control-plane-approvals.js).
 
-  // ── Usage ─────────────────────────────────────────────────────────────────────────────────
+  const listSourcesAction = async () => {
+    if (!(await requireAdmin())) return text("Only admins see skill sources.");
+    const sources = listSources();
+    if (!sources.length) return text("No sources yet. Add one with skill_sources action `add` (or the admin UI → Skills → Sources).");
+    return text(clipText(sources.map((s) => `• #${s.id} ${s.kind} ${s.label ? `**${s.label}** ` : ""}${s.url}${s.ref ? ` @${s.ref}` : ""}${s.subpath ? ` /${s.subpath}` : ""} — mode ${s.mode}${s.enabled ? "" : ", disabled"}${s.pinnedRef ? `, pinned ${s.pinnedRef.slice(0, 7)}` : ""}${s.lastSyncAt ? `, last sync ${s.lastSyncAt.slice(0, 16).replace("T", " ")} (${s.lastSyncStats?.discovered ?? "?"} skills)` : ", never synced"}${s.lastSyncError ? `\n  ⚠️ ${s.lastSyncError}` : ""}`).join("\n")));
+  };
 
-  server.registerTool(
-    "skill_usage_report",
-    { description: "This conversation's skill usage: one total per skill, recorded user/channel attribution, exact time window, inferred-read provenance and granted skills never used. Missing historical identities stay unknown.", inputSchema: { days: z.number().int().min(1).max(365).optional() } },
-    async ({ days = 30 }) => {
-      const { shared } = await channelProfile();
-      const r = skillUsageReport({ channelSlug: slug, days, grants: shared.skills, includeAttribution: true });
-      const entry = await getChannelEntry(channelId);
-      const ids = [...new Set(r.attribution.rows.map((row) => row.userId).filter(Boolean))];
-      const userNames = new Map(await Promise.all(ids.map(async (id) => [id, (await getUser(id))?.name || ""])));
-      return text(clipText(formatSkillUsageReport(r, { conversationId: channelId, conversationName: entry?.name || "", userNames })));
-    },
-  );
+  const addSourceAction = async ({ kind, url, label = "", ref = "", subpath = "", mode = "review", token = "" }) => {
+    if (!(await requireAdmin())) return text("Only admins add skill sources.");
+    try {
+      const source = addSource({ kind, url, label, ref, subpath, mode, secret: token, createdBy });
+      const r = await syncOneSource(source.id, { log: () => {} });
+      return text(r.ok ? `✅ Source #${source.id} added and synced: ${r.discovered} skill(s) — ${r.created} new, ${r.updated} updated, ${r.staged} staged for review${r.conflicts?.length ? `, conflicts: ${r.conflicts.map((c) => c.slug).join(", ")}` : ""}.` : `Source #${source.id} added, but the first sync failed: ${r.error}`);
+    } catch (err) {
+      return text(`🚫 ${err?.message || err}`);
+    }
+  };
 
-  // ── Organization tier and sources (admins) ────────────────────────────────────────────────
+  const setSourceAction = async ({ id, mode, enabled, pinned_ref, label }) => {
+    if (!(await requireAdmin())) return text("Only admins change skill sources.");
+    try {
+      const s = updateSource(id, { ...(mode ? { mode } : {}), ...(typeof enabled === "boolean" ? { enabled } : {}), ...(pinned_ref !== undefined ? { pinnedRef: pinned_ref } : {}), ...(label !== undefined ? { label } : {}) });
+      return text(`✅ Source #${s.id}: mode ${s.mode}${s.enabled ? "" : ", disabled"}${s.pinnedRef ? `, pinned ${s.pinnedRef.slice(0, 7)}` : ""}.`);
+    } catch (err) {
+      return text(`🚫 ${err?.message || err}`);
+    }
+  };
 
-  server.registerTool(
-    "add_org_skills",
-    { description: "ADMINS. Grant skills organization-wide (every conversation). Whatever they require loads with them (as a dependency, not as a separate grant).", inputSchema: { slugs: z.array(z.string()).min(1) } },
-    async ({ slugs }) => {
-      if (!(await requireAdmin())) return text("Only admins change the organization tier.");
-      const known = slugs.map((s) => getSkill(s)).filter((s) => s && !s.deleted && s.visibility !== "personal").map((s) => s.slug);
-      if (!known.length) return text("None of those are grantable catalog skills.");
-      const r = grantSkillsToOrg(known);
-      return text(`✅ Organization-wide now: +${r.added.length} (${r.added.join(", ") || "nothing new"}). Total ${r.names.length}: ${r.names.join(", ")}. Every conversation gets them on its next message.${dependencyLine(r.dependencies)}`);
-    },
-  );
+  const removeSourceAction = async ({ id }) => {
+    if (!(await requireAdmin())) return text("Only admins remove skill sources.");
+    try {
+      const r = removeSource(id);
+      return text(`🗑️ Source #${id} removed; ${r.tombstoned} skill(s) tombstoned.`);
+    } catch (err) {
+      return text(`🚫 ${err?.message || err}`);
+    }
+  };
 
-  server.registerTool(
-    "remove_org_skills",
-    { description: "ADMINS. Stop granting skills organization-wide.", inputSchema: { slugs: z.array(z.string()).min(1) } },
-    async ({ slugs }) => {
-      if (!(await requireAdmin())) return text("Only admins change the organization tier.");
-      const r = revokeSkillsFromOrg(slugs);
-      if (r.removed.length) await logEvent("skill_revoked", { scope: "organization", author: createdBy, channel: channelId, slug, source: "gateway-mcp", skills: r.removed });
-      return text(`🗑️ Removed ${r.removed.length} organization grant(s)${r.removed.length ? `: ${r.removed.join(", ")}` : ""}. Organization-wide now: ${r.names.join(", ") || "(none)"}.${stillRequiredLine(r.stillRequired)}`);
-    },
-  );
+  const syncSourcesAction = async ({ id } = {}) => {
+    if (!(await requireAdmin())) return text("Only admins can sync skill sources.");
+    let results;
+    try {
+      results = id ? [await syncOneSource(id, { log: () => {} })] : await runScheduledSkillSync({ log: () => {} });
+    } catch (err) {
+      return text(`🚫 ${err?.message || err}`);
+    }
+    if (!results.length) return text("No sources are configured (skill_sources action `add`, or admin UI → Skills → Sources).");
+    return text(results.map((r) => (r.ok ? `✅ ${r.url}: ${r.discovered} skill(s) — ${r.created} new, ${r.updated} updated, ${r.staged} staged for review, ${r.unchanged} unchanged${r.tombstoned ? `, ${r.tombstoned} removed` : ""}${r.conflicts?.length ? `, conflicts: ${r.conflicts.map((c) => c.slug).join(", ")}` : ""}` : `🚫 ${r.url}: ${r.error}`)).join("\n"));
+  };
 
-  server.registerTool(
-    "set_skill_governance",
-    {
-      description: "ADMINS. Enable/disable a catalog skill, approve/revoke organization-wide discoverability, or make/unmake it mandatory in every conversation. Mandatory implies enabled and discoverable.",
-      inputSchema: { skill: z.string(), enabled: z.boolean().optional(), discoverable: z.boolean().optional(), mandatory: z.boolean().optional() },
-    },
-    async ({ skill: key, enabled, discoverable, mandatory }) => {
-      if (!(await requireAdmin())) return text("Only admins change catalog governance.");
-      const skill = getSkill(key);
-      if (!skill) return text(`No catalog skill named "${key}".`);
-      validateSkillGovernanceChange(skill, { enabled, mandatory });
-      if (enabled === false) {
-        revokeSkillsFromOrg([skill.slug]);
-        excludeSkill(skill.slug);
-      } else if (enabled === true) restoreSkill(skill.slug);
-      const mandatoryNow = (getOrgAccessGrants().skills || []).some((s) => String(s).toLowerCase() === skill.slug.toLowerCase());
-      if (typeof discoverable === "boolean" && !(mandatoryNow && discoverable === false && mandatory !== false)) setSkillDiscoverable(skill.slug, discoverable);
-      if (typeof mandatory === "boolean") {
-        if (mandatory) {
-          restoreSkill(skill.slug);
-          setSkillDiscoverable(skill.slug, true);
-          grantSkillsToOrg([skill.slug]);
-        } else revokeSkillsFromOrg([skill.slug]);
-      }
-      const next = getSkill(skill.slug);
-      const isMandatory = (getOrgAccessGrants().skills || []).some((s) => String(s).toLowerCase() === next.slug.toLowerCase());
-      return text(`✅ \`${next.slug}\`: ${next.deleted ? "disabled" : "enabled"}, ${next.discoverable ? "discoverable" : "admin/current-channel only"}, ${isMandatory ? "mandatory in every conversation" : "optional"}. Active on the next message.`);
-    },
-  );
+  const excludeAction = async ({ skill: key, excluded }) => {
+    if (!(await requireAdmin())) return text("Only admins exclude skills.");
+    const skill = getSkill(key);
+    if (!skill) return text(`No catalog skill named "${key}".`);
+    if (excluded) excludeSkill(skill.slug);
+    else restoreSkill(skill.slug);
+    return text(excluded ? `🚫 \`${skill.slug}\` excluded — it stays out of the catalog across syncs. Include it again with excluded: false.` : `✅ \`${skill.slug}\` included again.`);
+  };
 
-  server.registerTool(
-    "list_skill_sources",
-    { description: "ADMINS. The configured skill sources (GitHub repositories, host folders, peer gateways) with their mode and last sync.", inputSchema: {} },
-    async () => {
-      if (!(await requireAdmin())) return text("Only admins see skill sources.");
-      const sources = listSources();
-      if (!sources.length) return text("No sources yet. Add one with add_skill_source (or the admin UI → Skills → Sources).");
-      return text(clipText(sources.map((s) => `• #${s.id} ${s.kind} ${s.label ? `**${s.label}** ` : ""}${s.url}${s.ref ? ` @${s.ref}` : ""}${s.subpath ? ` /${s.subpath}` : ""} — mode ${s.mode}${s.enabled ? "" : ", disabled"}${s.pinnedRef ? `, pinned ${s.pinnedRef.slice(0, 7)}` : ""}${s.lastSyncAt ? `, last sync ${s.lastSyncAt.slice(0, 16).replace("T", " ")} (${s.lastSyncStats?.discovered ?? "?"} skills)` : ", never synced"}${s.lastSyncError ? `\n  ⚠️ ${s.lastSyncError}` : ""}`).join("\n")));
-    },
-  );
+  const SOURCE_ID = z.number().int().describe("Source id (action `list`)");
+  const SOURCE_MODE = z.enum(SOURCE_MODES).optional();
+  const SOURCE_LABEL = z.string().optional();
 
-  server.registerTool(
-    "add_skill_source",
-    {
-      description: "ADMINS. Add a skill source: a GitHub repository (URL, optionally a /tree/<branch>/<folder> link), a folder on the gateway host, or a peer gateway (its URL + an access token minted there with the sync scope). Syncs immediately; review mode stages new skills for approval.",
-      inputSchema: { kind: z.enum(SOURCE_KINDS), url: z.string(), label: z.string().optional(), ref: z.string().optional(), subpath: z.string().optional(), mode: z.enum(SOURCE_MODES).optional(), token: z.string().optional().describe("gateway kind: the peer's access token (never echoed)") },
+  actionTool(server, ctx, {
+    name: "skill_sources",
+    header: "ADMINS. The skill sources the catalog syncs from (GitHub repositories, folders on the gateway host, peer gateways), and the synced or bundled skills kept out of it.",
+    actions: {
+      list: {
+        audience: "admin",
+        fields: {},
+        line: "the configured sources with their mode and last sync",
+        handler: listSourcesAction,
+      },
+      add: {
+        audience: "admin",
+        fields: {
+          kind: z.enum(SOURCE_KINDS),
+          url: z.string(),
+          label: SOURCE_LABEL,
+          ref: z.string().optional(),
+          subpath: z.string().optional(),
+          mode: SOURCE_MODE,
+          token: z.string().optional().describe("gateway kind: the peer's access token (never echoed, never saved with the approval card)"),
+        },
+        line: "add a source of `kind`: a GitHub repository (`url`, optionally a /tree/<branch>/<folder> link), a folder on the gateway host, or a peer gateway (its `url` + a `token` minted there with the sync scope). Asks an admin to approve; syncs once approved, and review `mode` stages new skills for approval",
+        handler: addSourceAction,
+      },
+      set: {
+        audience: "admin",
+        fields: { id: SOURCE_ID, mode: SOURCE_MODE, enabled: z.boolean().optional(), pinned_ref: z.string().optional(), label: SOURCE_LABEL },
+        line: "change source `id`: `mode` (review/auto), `enabled`, pinned commit (`pinned_ref`), `label`",
+        handler: setSourceAction,
+      },
+      remove: {
+        audience: "admin",
+        fields: { id: SOURCE_ID },
+        line: "remove source `id`; its skills are tombstoned (restorable) and no longer granted",
+        handler: removeSourceAction,
+      },
+      sync: {
+        audience: "admin",
+        fields: { id: SOURCE_ID.optional() },
+        line: "pull the sources now (all, or one by `id`); review-mode sources stage new revisions for approval",
+        handler: syncSourcesAction,
+      },
+      exclude: {
+        audience: "admin",
+        fields: { skill: SKILL, excluded: z.boolean() },
+        line: "exclude a synced or bundled `skill` from the catalog (`excluded: true`: it stays out across syncs and imports; conversations drop it) or include it again (`excluded: false`)",
+        handler: excludeAction,
+      },
     },
-    async ({ kind, url, label = "", ref = "", subpath = "", mode = "review", token = "" }) => {
-      if (!(await requireAdmin())) return text("Only admins add skill sources.");
-      try {
-        const source = addSource({ kind, url, label, ref, subpath, mode, secret: token, createdBy });
-        const r = await syncOneSource(source.id, { log: () => {} });
-        return text(r.ok ? `✅ Source #${source.id} added and synced: ${r.discovered} skill(s) — ${r.created} new, ${r.updated} updated, ${r.staged} staged for review${r.conflicts?.length ? `, conflicts: ${r.conflicts.map((c) => c.slug).join(", ")}` : ""}.` : `Source #${source.id} added, but the first sync failed: ${r.error}`);
-      } catch (err) {
-        return text(`🚫 ${err?.message || err}`);
-      }
-    },
-  );
+  });
 
-  server.registerTool(
-    "set_skill_source",
-    { description: "ADMINS. Change a source: mode (review/auto), enabled, pinned commit, label.", inputSchema: { id: z.number().int(), mode: z.enum(SOURCE_MODES).optional(), enabled: z.boolean().optional(), pinned_ref: z.string().optional(), label: z.string().optional() } },
-    async ({ id, mode, enabled, pinned_ref, label }) => {
-      if (!(await requireAdmin())) return text("Only admins change skill sources.");
-      try {
-        const s = updateSource(id, { ...(mode ? { mode } : {}), ...(typeof enabled === "boolean" ? { enabled } : {}), ...(pinned_ref !== undefined ? { pinnedRef: pinned_ref } : {}), ...(label !== undefined ? { label } : {}) });
-        return text(`✅ Source #${s.id}: mode ${s.mode}${s.enabled ? "" : ", disabled"}${s.pinnedRef ? `, pinned ${s.pinnedRef.slice(0, 7)}` : ""}.`);
-      } catch (err) {
-        return text(`🚫 ${err?.message || err}`);
-      }
-    },
-  );
+  // Publishing status is useful context for authors without being a tool of its own.
+  void getSkillsPublish;
+}
 
-  server.registerTool(
-    "remove_skill_source",
-    { description: "ADMINS. Remove a source; its skills are tombstoned (restorable) and no longer granted.", inputSchema: { id: z.number().int() } },
-    async ({ id }) => {
-      if (!(await requireAdmin())) return text("Only admins remove skill sources.");
-      try {
-        const r = removeSource(id);
-        return text(`🗑️ Source #${id} removed; ${r.tombstoned} skill(s) tombstoned.`);
-      } catch (err) {
-        return text(`🚫 ${err?.message || err}`);
-      }
-    },
-  );
+// ── Personal access tokens for the catalog's MCP endpoint ─────────────────────────────────────
+// A person's own bearer for `POST <public URL>/mcp/skills` from a laptop (Claude Code, Codex, any
+// MCP client). It is THEM: what it reaches is resolved live from their rank, their channels and
+// their personal skills (skills/token-scope.js), never a fixed grant — so a revoked approval kills
+// it. Only a verified person mints one (never the HTTP API principal); only the owner lists or
+// revokes theirs; admins see every token in the admin UI. The tools are `add_credential`,
+// `list_credentials` and `remove_credential` with type `skill_token` (./credentials.ts).
 
-  server.registerTool(
-    "set_skill_excluded",
-    { description: "ADMINS. Exclude a synced/bundled skill from the catalog (it stays out across syncs and imports; conversations drop it) or include it again.", inputSchema: { skill: z.string(), excluded: z.boolean() } },
-    async ({ skill: key, excluded }) => {
-      if (!(await requireAdmin())) return text("Only admins exclude skills.");
-      const skill = getSkill(key);
-      if (!skill) return text(`No catalog skill named "${key}".`);
-      if (excluded) excludeSkill(skill.slug);
-      else restoreSkill(skill.slug);
-      return text(excluded ? `🚫 \`${skill.slug}\` excluded — it stays out of the catalog across syncs. Include it again with excluded: false.` : `✅ \`${skill.slug}\` included again.`);
-    },
-  );
-
-  server.registerTool(
-    "sync_skill_sources",
-    { description: "ADMINS. Pull the configured skill sources now (all, or one by id). Review-mode sources stage new revisions for approval.", inputSchema: { id: z.number().int().optional() } },
-    async ({ id } = {}) => {
-      if (!(await requireAdmin())) return text("Only admins can sync skill sources.");
-      let results;
-      try {
-        results = id ? [await syncOneSource(id, { log: () => {} })] : await runScheduledSkillSync({ log: () => {} });
-      } catch (err) {
-        return text(`🚫 ${err?.message || err}`);
-      }
-      if (!results.length) return text("No sources are configured (add_skill_source, or admin UI → Skills → Sources).");
-      return text(results.map((r) => (r.ok ? `✅ ${r.url}: ${r.discovered} skill(s) — ${r.created} new, ${r.updated} updated, ${r.staged} staged for review, ${r.unchanged} unchanged${r.tombstoned ? `, ${r.tombstoned} removed` : ""}${r.conflicts?.length ? `, conflicts: ${r.conflicts.map((c) => c.slug).join(", ")}` : ""}` : `🚫 ${r.url}: ${r.error}`)).join("\n"));
-    },
-  );
-
-  // ── Personal access tokens for the catalog's MCP endpoint ─────────────────────────────────
-  // A person's own bearer for `POST <public URL>/mcp/skills` from a laptop (Claude Code, Codex,
-  // any MCP client). It is THEM: what it reaches is resolved live from their rank, their channels
-  // and their personal skills (skills/token-scope.js), never a fixed grant — so a revoked approval
-  // kills it. Only a verified person mints one (never the HTTP API principal); only the owner
-  // lists or revokes theirs; admins see every token in the admin UI.
+/** The handlers of type `skill_token` (./credentials.ts): add, list and remove. */
+export function skillTokenHandlers(ctx) {
+  const { createdBy, text } = ctx;
+  const { personalAuthor } = authorChecks(ctx);
   const tokenEndpoint = () => (getPublicUrl() ? `${getPublicUrl()}/mcp/skills` : "<the gateway's public URL>/mcp/skills");
-  server.registerTool(
-    "create_my_skill_token",
-    { description: "Create YOUR personal access token for the skill catalog's MCP endpoint (laptop Claude Code, Codex, any MCP client). It reaches exactly what you reach: organization skills, the skills of channels that admit you, and your own personal skills; it can read, propose and edit within those rules, never export the library. Shown once; up to 5 active per person. Works only in a turn the person started by writing here (never from a schedule, a background agent, a loop or an API run), and the gateway announces every new token in the thread.", inputSchema: { name: z.string().describe("A label, e.g. 'work laptop'") } },
-    async ({ name }) => {
-      if (!(await personalAuthor())) return text("Only an approved person can mint a personal skill token from their own message (not an HTTP API run).");
-      // A person's own foreground turn only, announced in the thread (gateway/credential-tools.ts).
-      const unattended = credentialOriginRefusal(ctx);
-      if (unattended) return text(unattended);
-      try {
-        const { token, record } = createUserAccessToken({ ownerId: createdBy, name });
-        await logEvent("skill_token_created", { token: record.id, kind: "user", scopes: record.scopes, author: createdBy });
-        const announced = await announceCredential(ctx, { kind: "skill_token", name: record.name, id: record.id });
-        return text(`🔑 Personal skill token **${record.name}** (id ${record.id}) — copy it now, it is not shown again:
+
+  const add = async ({ name }) => {
+    if (!(await personalAuthor())) return text("Only an approved person can mint a personal skill token from their own message (not an HTTP API run).");
+    // A person's own foreground turn only, announced in the thread (gateway/credential-tools.ts).
+    const unattended = credentialOriginRefusal(ctx);
+    if (unattended) return text(unattended);
+    try {
+      const { token, record } = createUserAccessToken({ ownerId: createdBy, name });
+      await logEvent("skill_token_created", { token: record.id, kind: "user", scopes: record.scopes, author: createdBy });
+      const announced = await announceCredential(ctx, { kind: "skill_token", name: record.name, id: record.id });
+      return text(`🔑 Personal skill token **${record.name}** (id ${record.id}) — copy it now, it is not shown again:
 \`${token}\`
 
 Use it with any MCP client, e.g. Claude Code:
 \`claude mcp add --transport http channelgate-skills ${tokenEndpoint()} --header "Authorization: Bearer ${token}"\`
 
-It acts as you: organization skills, the skills of channels that admit you, your personal skills; edits follow the same rules as here. Revoke it any time with revoke_my_skill_token.${announced ? "" : CREDENTIAL_NOTICE_MISSING}`);
-      } catch (err) {
-        return text(`🚫 ${err?.message || err}`);
-      }
-    },
-  );
+It acts as you: organization skills, the skills of channels that admit you, your personal skills; edits follow the same rules as here. Revoke it any time with remove_credential (type skill_token).${announced ? "" : CREDENTIAL_NOTICE_MISSING}`);
+    } catch (err) {
+      return text(`🚫 ${err?.message || err}`);
+    }
+  };
 
-  server.registerTool(
-    "list_my_skill_tokens",
-    { description: "List YOUR personal skill catalog tokens (name, prefix, created, last used, revoked). Values are never shown again.", inputSchema: {} },
-    async () => {
-      if (!(await personalAuthor())) return text("Only an approved person has personal skill tokens.");
-      const rows = listUserAccessTokens(createdBy);
-      if (!rows.length) return text("You have no personal skill tokens. Create one with create_my_skill_token.");
-      return text(rows.map((t) => `• #${t.id} **${t.name}** (${t.prefix}…) — created ${t.createdAt.slice(0, 10)}${t.lastUsedAt ? `, last used ${t.lastUsedAt.slice(0, 10)}` : ", never used"}${t.revoked ? ", revoked" : ""}`).join("\n"));
-    },
-  );
+  const list = async () => {
+    if (!(await personalAuthor())) return text("Only an approved person has personal skill tokens.");
+    const rows = listUserAccessTokens(createdBy);
+    if (!rows.length) return text("You have no personal skill tokens. Create one with add_credential (type skill_token).");
+    return text(rows.map((t) => `• #${t.id} **${t.name}** (${t.prefix}…) — created ${t.createdAt.slice(0, 10)}${t.lastUsedAt ? `, last used ${t.lastUsedAt.slice(0, 10)}` : ", never used"}${t.revoked ? ", revoked" : ""}`).join("\n"));
+  };
 
-  server.registerTool(
-    "revoke_my_skill_token",
-    { description: "Revoke one of YOUR personal skill catalog tokens by id (list_my_skill_tokens). Takes effect on its next request.", inputSchema: { id: z.number().int() } },
-    async ({ id }) => {
-      if (!(await personalAuthor())) return text("Only an approved person has personal skill tokens.");
-      try {
-        const record = revokeUserAccessToken(id, createdBy);
-        await logEvent("skill_token_revoked", { token: record.id, kind: "user", author: createdBy });
-        return text(`✅ Token #${record.id} **${record.name}** is revoked.`);
-      } catch (err) {
-        return text(`🚫 ${err?.message || err}`);
-      }
-    },
-  );
+  const remove = async ({ id }) => {
+    if (!(await personalAuthor())) return text("Only an approved person has personal skill tokens.");
+    try {
+      const record = revokeUserAccessToken(id, createdBy);
+      await logEvent("skill_token_revoked", { token: record.id, kind: "user", author: createdBy });
+      return text(`✅ Token #${record.id} **${record.name}** is revoked.`);
+    } catch (err) {
+      return text(`🚫 ${err?.message || err}`);
+    }
+  };
 
-  // Publishing status is useful context for authors without being a tool of its own.
-  void getSkillsPublish;
+  return { add, list, remove };
 }

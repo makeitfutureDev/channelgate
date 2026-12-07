@@ -5,7 +5,8 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 const { setUser, upsertChannelEntry, saveChannelMeta, getChannelMeta } = await import("../src/config/store.js");
-const { requestApproval, setApprovalClient, lookupApproval, applyApprovalDecision } = await import("../src/slack/approvals.js");
+const { requestApproval, lookupApproval, applyApprovalDecision } = await import("../src/gateway/approvals.ts");
+const { setApprovalClient } = await import("../src/slack/approvals.js");
 const { approvalPostureFor } = await import("../src/gateway/approval-posture.ts");
 const { applyRunOverrides } = await import("../src/gateway/run.js");
 const { buildSettings } = await import("../src/gateway/folders.js");
@@ -21,6 +22,12 @@ async function fixture(meta) {
   return { slug, channelId, authorId: AUTHOR, threadKey: `1900.${String(sequence).padStart(6, "0")}` };
 }
 
+// The request a card's first button names (the card model's value carries it as `r`).
+const cardId = (posted) => {
+  const value = posted[0]?.blocks.find((block) => block.type === "actions")?.elements[0]?.value;
+  return value ? JSON.parse(value).r : undefined;
+};
+
 async function prompt(request) {
   const posted = [];
   const client = { chat: {
@@ -32,11 +39,11 @@ async function prompt(request) {
   const pending = requestApproval(null, { toolName: "Write", toolInput: { file_path: "example.txt", content: "example" }, ...request })
     .then((decision) => { settled = decision; return decision; });
   for (let i = 0; i < 50; i++) {
-    const id = posted[0]?.blocks.find((block) => block.type === "actions")?.elements[0]?.value;
+    const id = cardId(posted);
     if (settled || (id && lookupApproval(id).entry)) break;
     await new Promise((resolve) => setImmediate(resolve));
   }
-  const id = posted[0]?.blocks.find((block) => block.type === "actions")?.elements[0]?.value;
+  const id = cardId(posted);
   return { settled, posted, async decide(decision = "deny", scope = "once") {
     if (id) await applyApprovalDecision({ id, entry: lookupApproval(id).entry, decision, scope, actorId: AUTHOR, client });
     return pending;

@@ -7,9 +7,11 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
 
 import { ensureTestEnv } from "./helpers.js";
-import { parseServiceAccount, createGoogleAuth, CHAT_REACTION_EVENT_SCOPES } from "../src/platforms/googlechat/auth.js";
+import { createGoogleAuth, CHAT_REACTION_EVENT_SCOPES } from "../src/platforms/googlechat/auth.js";
+import { parseServiceAccount, isSubscriptionName } from "../src/config/chat-config/googlechat-names.ts";
 import { createChatApi, isSpaceName, isMessageName } from "../src/platforms/googlechat/api.js";
-import { createPubSubPuller, createDedupe, isSubscriptionName } from "../src/platforms/googlechat/pubsub.js";
+import { createPubSubPuller } from "../src/platforms/googlechat/pubsub.js";
+import { createDedupe } from "../src/platforms/dedupe.ts";
 import { parseChatEvent, normalizeMessage, normalizeCardEvent, mentionsBot, resolveThreadKey, createSeenThreads } from "../src/platforms/googlechat/events.js";
 import { createGoogleChatConnector, toSpaceName } from "../src/platforms/googlechat/connector.js";
 import { googleChatAdapter } from "../src/platforms/googlechat.js";

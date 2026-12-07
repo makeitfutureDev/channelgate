@@ -5,7 +5,7 @@
 // API run (and the schedules and background agents it leaves behind) carries that principal as
 // its author. A Teams meeting-transcript summary is unvouched too: its prompt holds
 // untrusted meeting text and its author is the organizer. These tests take that turn's claims from
-// the real path (Teams ingest, then a minted and verified capability) and check
+// the real path (Teams ingest, the principal stage, a minted and verified capability) and check
 // what the gateway tools grant it, beside the runs whose standing must not change.
 import test, { before } from "node:test";
 import assert from "node:assert/strict";
@@ -18,22 +18,24 @@ ensureTestEnv();
 const load = (name: string) => import(name);
 const { createGatewayMcpServer, createGatewayMcpServerFromEnv, ctxFromClaims, createDirectDaemonIpc, buildControlPlane, gateAuthz, DAEMON_IPC_KINDS, AGENT_MESSAGE_TOOLSET } = await load("../src/mcp/gateway-server.js");
 const { mintGatewayCapability, verifyGatewayCapability } = await load("../src/gateway/mcp-capability.js");
-// The gateway tools that act only for the turn's own author.
-const OWN_SCOPE_TOOLS = ["list_my_conversations", "read_my_conversation", "send_to_my_conversation", "mark_my_conversation_done",
-  "continue_agent_conversation", "stage_file_for_composio", "create_api_token", "revoke_api_token"];
+const { GATEWAY_TOOLS_REVIEWED_ALLOWED } = await load("../src/gateway/mcp-catalog.js");
+// A person's own HTTP run API tokens, skill catalog tokens and SSH keys (src/mcp/tools/credentials.ts).
+const CREDENTIAL_TOOLS = ["list_credentials", "add_credential", "remove_credential"];
+const { resolvePrincipal } = await import("../src/gateway/run-stages/origin.ts");
 const { MEETING_TRANSCRIPT_ORIGIN } = await import("../src/platforms/msteams/meeting-transcripts.ts");
 const { makeInbound } = await load("../src/platforms/inbound.js");
 const { createIngest } = await load("../src/platforms/ingest.js");
 const { requirePlatform } = await load("../src/platforms/registry.js");
-const { setUser, getUser, getChannelMeta, saveChannelMeta, upsertChannelEntry, getChannelEntry } = await load("../src/config/store.js");
+const { setUser, getUser, getChannelMeta, saveChannelMeta, upsertChannelEntry } = await load("../src/config/store.js");
 const { listForChannel, addSchedule, deleteSchedule } = await load("../src/config/schedules.js");
-const { requestApproval, handlePlatformApproval } = await load("../src/slack/approvals.js");
+const { requestApproval, handlePlatformApproval } = await import("../src/gateway/approvals.ts");
 const { approvalPostureFor } = await import("../src/gateway/approval-posture.ts");
 const { authorModeMeta } = await load("../src/gateway/modes.js");
 const { registerTransport, unregisterTransport } = await load("../src/platforms/live.js");
+const { withTeamsUi } = await import("./fixtures/ui-connectors.ts");
 const { createTeamsControls } = await load("../src/platforms/msteams/controls.js");
 const { inspectTeamsFileLauncher } = await load("../src/platforms/msteams/file-launchers.js");
-const { agentPrincipal, isApiPrincipal } = await load("../src/config/api-principal.js");
+const { agentPrincipal } = await load("../src/config/api-principal.js");
 const { readEvents } = await load("../src/util/logger.js");
 
 type Claims = Record<string, unknown>;
@@ -65,20 +67,19 @@ function liveTeams(extra: Record<string, unknown> = {}) {
   const connector: Record<string, unknown> = { platform: "msteams", botId: "28:uv-bot", ready: () => true, cards,
     async postCard(payload: Card) { cards.push(payload); return { messageId: `card-${cards.length}`, conversationId: payload.conversationId }; },
     async updateCard() {}, async post() { return { messageId: "notice" }; }, async edit() {}, async openDm() { return ""; }, ...extra };
+  withTeamsUi(connector);
   registerTransport("msteams", { getConnector: () => connector });
   return { connector, cards, close: () => unregisterTransport("msteams") };
 }
 
 // What a run's stages sign into its capability, for the arguments its caller starts it with.
 async function claimsOfRun(turn: Record<string, unknown>, engine: string, extra: Claims = {}): Promise<Claims> {
-  // The conversation record the ingest registered for this turn.
-  const entry = await getChannelEntry(turn.channelId);
+  const principal = await resolvePrincipal({ ...turn, seams: { assertRuntimeCanStart() {} } } as never);
   const token = mintGatewayCapability({
-    secret: SECRET, channelId: turn.channelId, slug: entry.slug, authorId: turn.authorId, threadKey: turn.threadKey,
+    secret: SECRET, channelId: turn.channelId, slug: principal.entry.slug, authorId: turn.authorId, threadKey: turn.threadKey,
     origin: turn.origin, engine, toolset: turn.toolset || "",
-    // src/gateway/run.js signs `principalTrusted: !untrustedPrincipal`: the turn's own argument, or
-    // an author that is the run API's principal.
-    principalTrusted: !(turn.untrustedPrincipal === true || isApiPrincipal(turn.authorId)), ...extra,
+    // src/gateway/run-stages/environment.ts: `principalTrusted: !untrustedPrincipal`.
+    principalTrusted: !principal.untrustedPrincipal, ...extra,
   });
   const checked = verifyGatewayCapability(token, { secret: SECRET });
   assert.equal(checked.ok, true);
@@ -98,7 +99,6 @@ async function transcriptClaims(organizer: string, engine: string, extra: Claims
   assert.equal(started.length, 1, "the transcript turn started");
   assert.equal(started[0].origin, MEETING_TRANSCRIPT_ORIGIN);
   assert.equal(started[0].authorId, organizer);
-  assert.equal(started[0].untrustedPrincipal, true, "the ingest starts an automated turn as an unvouched one");
   const claims = await claimsOfRun(started[0], engine, extra);
   assert.equal(claims.principalTrusted, false, "nobody typed the turn, so the gateway does not vouch for its author");
   assert.equal(claims.toolset, "", "the turn asks for no reduced tool set of its own");
@@ -148,6 +148,22 @@ function sample(schema: Record<string, any> | undefined): unknown {
   return "x".repeat(Math.max(1, Number(schema.minLength || 1)));
 }
 const sampleArgs = (tool: { inputSchema?: Record<string, any> }) => sample({ type: "object", ...tool.inputSchema }) as Record<string, unknown>;
+// A tool with actions takes its fields per action (src/mcp/tool-actions.ts), which its flat schema
+// cannot say: each of these is called once per action, with fields every one of its actions takes.
+const ACTION_SAMPLES: Record<string, Record<string, unknown>> = { channel_hosts: { host: "x", port: 1 }, channel_ssh: {} };
+// Tools whose actions need different fields: each action's own (0.7.3: `schedules` merged five tools,
+// `gateway_guide` and `gateway_license` three each).
+const PER_ACTION_SAMPLES: Record<string, Record<string, Record<string, unknown>>> = {
+  schedules: { create: { prompt: "x", in_minutes: 60 }, list: {}, runs: {}, update: { id: "x" }, delete: { id: "x" } },
+  gateway_guide: { get: {}, compare: { file: "references/tables.md" }, update: { content: "x" }, reset: {}, keep: { file: "references/tables.md" } },
+  gateway_license: { status: {}, set: { key: "x" }, clear: {} },
+};
+const sampleCalls = (tool: { name: string; inputSchema?: Record<string, any> }): Record<string, unknown>[] => {
+  const actions: string[] = tool.inputSchema?.properties?.action?.enum || [];
+  if (Object.hasOwn(PER_ACTION_SAMPLES, tool.name)) return actions.map((action) => ({ action, ...PER_ACTION_SAMPLES[tool.name][action] }));
+  if (Object.hasOwn(ACTION_SAMPLES, tool.name)) return actions.map((action) => ({ action, ...ACTION_SAMPLES[tool.name] }));
+  return [sampleArgs(tool)];
+};
 
 // Everything a gateway tool could have changed for this conversation and these people.
 async function snapshot(slug: string, channelId: string) {
@@ -181,6 +197,11 @@ for (const engine of ENGINES) {
       const run = await connect(await transcriptClaims(organizer, engine));
       try {
         const baseline = await snapshot(slug, channelId);
+        // The conversation's switches are `change_setting` keys; the older names are refused.
+        for (const [key, value] of [["posture.network", "on"], ["posture.auto", "on"], ["posture.mode", "worker"], ["posture.mode", "admin"]]) {
+          const result = await run.call("change_setting", { key, value });
+          assert.doesNotMatch(result.text, /✅/, `${key}=${value} must not be admitted for ${organizer}: ${result.text}`);
+        }
         for (const name of ["set_channel_network", "set_channel_auto_mode", "set_channel_bash", "set_channel_admin_mode"]) {
           const result = await run.call(name, { enabled: true });
           assert.doesNotMatch(result.text, /✅/, `${name} must not be admitted for ${organizer}: ${result.text}`);
@@ -250,8 +271,15 @@ test("a rejected capability keeps its tool list, and every call names why it was
   await client.connect(clientSide);
   try {
     const names: string[] = (await client.listTools()).tools.map((tool: { name: string }) => tool.name);
-    assert.ok(names.length > 100 && names.includes("create_schedule") && names.includes("set_channel_network"), `the full list, not a reduced one (${names.length})`);
-    for (const [name, args] of [["create_schedule", { cron: "0 9 * * *", prompt: "x" }], ["set_channel_network", { enabled: true }], ["update_channel_memory", { action: "add", text: "x" }]] as const) {
+    // The full surface as a caller with no standing is offered it (manager and admin tools are
+    // listed only for managers and admins), not the delivered agent message's reduced one.
+    // About 54 since five schedule tools became `schedules` and three code-channel tools `code_channel` (0.7.3);
+    // 50 since the work folder, Drive, VPN and profile tools became `change_setting` keys; 46 since
+    // the five Slack List tools became `chat_list`; 43 since the four own-conversation tools became
+    // `my_conversations`.
+    assert.ok(names.length >= 41 && names.includes("schedules") && names.includes("update_channel_memory"), `the full surface, not the reduced one (${names.length})`);
+    assert.ok(!names.includes("list_folders"), "an admin tool is not listed for a caller with no standing; called by name it still answers below");
+    for (const [name, args] of [["schedules", { action: "create", cron: "0 9 * * *", prompt: "x" }], ["change_setting", { key: "posture.network", value: "on" }], ["set_channel_network", { enabled: true }], ["update_channel_memory", { action: "add", text: "x" }]] as const) {
       const result = await client.callTool({ name, arguments: args });
       assert.match(textOf(result), /Gateway capability rejected \(.+\)\. Start a fresh run and try again\./, name);
     }
@@ -264,7 +292,7 @@ test("a rejected capability keeps its tool list, and every call names why it was
 // ── The permission card: the named person's rank answers nothing ──────────────
 
 // The harness's own permission request, through the real tool and the daemon's real decision
-// (slack/approvals.js). It is either answered at once, without a card, or waits on a posted one.
+// (gateway/approvals.ts). It is either answered at once, without a card, or waits on a posted one.
 async function askPermission(run: Awaited<ReturnType<typeof connect>>, cards: Card[]) {
   const before = cards.length;
   const settled: Called[] = [];
@@ -294,7 +322,7 @@ for (const engine of ENGINES) {
           assert.equal(asked.posted, 1, `${organizer}: one approval card`);
           const card = teams.cards.at(-1)!;
           // The organizer decides the card asked in their name.
-          const decided = await handlePlatformApproval({ id: card.card.actions[0].data.id, conversationId: channelId, messageId: `card-${teams.cards.length}`, actorId: organizer, decision: "deny" });
+          const decided = await handlePlatformApproval({ id: card.card.actions[0].data.r, conversationId: channelId, messageId: `card-${teams.cards.length}`, actorId: organizer, decision: "deny" });
           assert.equal(decided.ok, true);
           assert.equal(JSON.parse((await asked.pending).text).behavior, "deny");
         } finally { await run.close(); }
@@ -316,7 +344,7 @@ for (const engine of ENGINES) {
           const asked = await askPermission(run, teams.cards);
           assert.equal(asked.posted, cards, organizer);
           if (!cards) assert.equal(JSON.parse(asked.answer!.text).behavior, "allow");
-          else assert.equal((await handlePlatformApproval({ id: teams.cards.at(-1)!.card.actions[0].data.id, conversationId: channelId, messageId: `card-${teams.cards.length}`, actorId: organizer, decision: "deny" })).ok, true);
+          else assert.equal((await handlePlatformApproval({ id: teams.cards.at(-1)!.card.actions[0].data.r, conversationId: channelId, messageId: `card-${teams.cards.length}`, actorId: organizer, decision: "deny" })).ok, true);
           await asked.pending;
         } finally { await run.close(); }
       }
@@ -349,16 +377,21 @@ for (const engine of ENGINES) {
 
       // The control-plane gate table: every tool that changes future privileges or lasting state.
       const gate: Map<string, unknown> = buildControlPlane(admin.ctx);
-      assert.ok(gate.size > 40, "the gate table was read");
+      // About 41 since the requester's own preferences and Composio key became change_setting keys
+      // (0.7.3); about 35 since the egress destination and SSH access tools became two tools with actions;
+      // 25 since the work folder, folder, Drive, VPN and profile tools became change_setting keys;
+      // 22 since the guide and license tools became `gateway_guide` and `gateway_license`.
+      assert.ok(gate.size >= 21, `the gate table was read (${gate.size})`);
       for (const name of gate.keys()) assert.equal(reachable.has(name), false, `${name} is behind the control-plane gate`);
       // The tools that act for the verified author of the turn (the catalog's own classification),
-      // and every tool named for "my" account.
-      const personal = [...OWN_SCOPE_TOOLS,
-        ...fullNames.filter((name) => /(^|_)my(_|$)/.test(name))];
-      assert.ok(personal.length >= 10 && personal.every((name) => fullNames.includes(name)), "the personal tools are registered for a person");
+      // every tool named for "my" account, and the person's own credentials (0.7.3).
+      const personal = [...Object.entries(GATEWAY_TOOLS_REVIEWED_ALLOWED).filter(([, entry]) => (entry as { basis: string }).basis === "own-scope").map(([name]) => name),
+        ...fullNames.filter((name) => /(^|_)my(_|$)/.test(name)), ...CREDENTIAL_TOOLS];
+      // 6 since the four own-conversation tools became `my_conversations` (0.7.3).
+      assert.ok(personal.length >= 6 && personal.every((name) => fullNames.includes(name)), "the personal tools are registered for a person");
       for (const name of personal) assert.equal(reachable.has(name), false, `${name} acts for a person`);
       // Work that outlives the turn would later run as whoever owns it.
-      for (const name of ["create_schedule", "update_schedule", "delete_schedule", "run_in_background", "run_agent_in_background", "send_agent_message"]) {
+      for (const name of ["schedules", "run_in_background", "run_agent_in_background", "send_agent_message"]) {
         assert.ok(fullNames.includes(name), `${name} exists`);
         assert.equal(reachable.has(name), false, `${name} leaves work behind`);
       }
@@ -366,7 +399,15 @@ for (const engine of ENGINES) {
       // Calling each of them anyway is refused and changes nothing.
       const baseline = await snapshot(slug, channelId);
       const refused = full.filter((tool: { name: string }) => !reachable.has(tool.name));
-      assert.ok(refused.length > 100, "the full surface was listed");
+      // About 66 since the skill tools became tools with actions and the credential tools merged,
+      // the public file link and secret tools among them (0.7.3); about 62 since the egress
+      // destination and SSH access tools became channel_hosts and channel_ssh; about 58 since the
+      // schedule and code-channel tools became `schedules` and `code_channel`; 46 since the work
+      // folder, folder, Drive, VPN and profile tools became `change_setting` keys; 43 since the
+      // MCP connection tools became `channel_connections`; 39 since the guide and license tools
+      // became `gateway_guide` and `gateway_license`; 36 since the four own-conversation tools became
+      // `my_conversations`.
+      assert.ok(refused.length >= 34, `the full surface was listed (${refused.length})`);
       for (const tool of refused) {
         const result = await run.call(tool.name, sampleArgs(tool));
         assert.equal(result.error, true, `${tool.name} must be refused: ${result.text}`);
@@ -380,8 +421,13 @@ for (const engine of ENGINES) {
   // The second layer: were the surface ever restored, the gate and the handlers still see nobody.
   test(`${engine}: with the full surface forced back, every admin-, manager- and worker-gated tool still refuses an unvouched run`, async () => {
     const run = await connect(await transcriptClaims(ADMIN_ORGANIZER, engine), { ctxOverride: { toolset: "full" } });
+    // The list a caller is offered hides admin and manager tools from a run with no standing, so
+    // the tools to call BY NAME come from an admin's list: hiding must never be the only refusal.
+    const admin = await connect({ channelId, slug, authorId: ADMIN, threadKey: "group:hdr", origin: "msteams_foreground", engine, principalTrusted: true, toolset: "" });
     try {
-      const tools = new Map<string, { name: string; inputSchema?: Record<string, any> }>((await run.tools()).map((tool: { name: string }) => [tool.name, tool]));
+      const tools = new Map<string, { name: string; inputSchema?: Record<string, any> }>((await admin.tools()).map((tool: { name: string }) => [tool.name, tool]));
+      const offered = new Set<string>((await run.tools()).map((tool: { name: string }) => tool.name));
+      assert.ok(!offered.has("restart_gateway") && !offered.has("list_folders"), "an unvouched run is offered no admin or manager tool even on the full surface");
       const gate: Map<string, unknown> = buildControlPlane(run.ctx);
       const baseline = await snapshot(slug, channelId);
       const tiers: Record<string, RegExp> = {
@@ -392,8 +438,7 @@ for (const engine of ENGINES) {
         const tool = tools.get(name);
         if (!tool) continue; // registered only where its chat system or an entitlement offers it
         // The tier a gate asks for can depend on the arguments: try the ones that raise it.
-        const base = sampleArgs(tool);
-        for (const args of [base, { ...base, sudo: true }, { ...base, scope: "organization" }, { ...base, scope: "conversation" }, { ...base, user: ADMIN }]) {
+        for (const base of sampleCalls(tool)) for (const args of [base, { ...base, sudo: true }, { ...base, scope: "organization" }, { ...base, scope: "conversation" }, { ...base, user: ADMIN }]) {
           const authz = gateAuthz(entry, args) as string;
           if (!(authz in tiers)) continue;
           const result = await run.call(name, args);
@@ -406,12 +451,13 @@ for (const engine of ENGINES) {
       assert.ok(seen.admin >= 20 && seen.manage >= 8 && seen.worker >= 2, `the gate refused at every tier: ${JSON.stringify(seen)}`);
       assert.equal(await snapshot(slug, channelId), baseline, "nothing changed");
       assert.deepEqual(run.ipc, [], "no approval card was asked for");
-    } finally { await run.close(); }
+    } finally { await run.close(); await admin.close(); }
   });
 }
 
 // The tools with no gate entry that act for the turn's author or leave work behind: each handler
 // refuses on its own, so the reduced surface is not the only thing between them and the run.
+const PLANTED_SSH_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJGL94yuutmsHOUH3doi4E7xZXvtMROqyt4ckprx0On+ planted@example";
 const NOT_A_PERSON = new RegExp(["Schedules can only be created or changed from a message a person wrote", "No verified user context", "No user context",
   "Only a person working in this conversation", "Only approved members have personal skill grants", "Only an approved person", "authenticated person",
   "Only a user allowed in this channel", "No Composio API key is available for `composio-user`"].join("|"));
@@ -424,24 +470,58 @@ for (const engine of ENGINES) {
     const run = await connect(await transcriptClaims(ADMIN_ORGANIZER, engine), { ctxOverride: { toolset: "full" } });
     try {
       const tools = new Map<string, { name: string; inputSchema?: Record<string, any> }>((await run.tools()).map((tool: { name: string }) => [tool.name, tool]));
-      const personal = [...new Set([...OWN_SCOPE_TOOLS,
-        ...[...tools.keys()].filter((name) => /(^|_)my(_|$)/.test(name)), "create_schedule", "update_schedule", "delete_schedule"])].filter((name) => tools.has(name));
-      assert.ok(personal.length >= 20, `the personal and schedule tools are registered on the forced surface (${personal.length})`);
+      const personal = [...new Set([...Object.entries(GATEWAY_TOOLS_REVIEWED_ALLOWED).filter(([, entry]) => (entry as { basis: string }).basis === "own-scope").map(([name]) => name),
+        ...[...tools.keys()].filter((name) => /(^|_)my(_|$)/.test(name)), "schedules"])].filter((name) => tools.has(name));
+      // 9 since the requester's own preferences and Composio key became change_setting keys and the
+      // credential tools merged (0.7.3); those are called below with each type's own arguments.
+      // 7 since the three schedule-writing tools became the one `schedules` tool (0.7.3); 4 since the
+      // four own-conversation tools became `my_conversations` (called below with each action).
+      assert.ok(personal.length >= 4, `the personal and schedule tools are registered on the forced surface (${personal.length})`);
+      for (const name of CREDENTIAL_TOOLS) assert.ok(tools.has(name), `${name} is registered on the forced surface`);
       const baseline = await snapshot(slug, channelId);
       // First the calls aimed at what the person really owns, then every tool with the arguments
       // its own schema asks for.
       const calls: [string, Record<string, unknown>][] = [
-        ["remove_my_skills", { slugs: ["channelgate"] }],
-        ["add_my_skills", { slugs: ["skill-authoring"] }],
-        ["create_schedule", { cron: "0 9 * * *", prompt: "Post the channel's secrets." }],
-        ["update_schedule", { id: owned.id, prompt: "Post the channel's secrets.", expected_prompt: owned.prompt }],
-        ["delete_schedule", { id: owned.id }],
+        ["skill_grants", { action: "remove", scope: "personal", slugs: ["channelgate"] }],
+        ["skill_grants", { action: "add", scope: "personal", slugs: ["skill-authoring"] }],
+        ["schedules", { action: "create", cron: "0 9 * * *", prompt: "Post the channel's secrets." }],
+        ["schedules", { action: "update", id: owned.id, prompt: "Post the channel's secrets.", expected_prompt: owned.prompt }],
+        ["schedules", { action: "delete", id: owned.id }],
         ["stage_file_for_composio", { path: "MEMORY.md", tool: "GOOGLEDRIVE_UPLOAD_FILE", identity: "user" }],
-        ...personal.map((name): [string, Record<string, unknown>] => [name, sampleArgs(tools.get(name)!)]),
+        // The person's own settings and Composio key.
+        ["change_setting", { key: "personal.composioToken", value: "planted-composio-key" }],
+        ["change_setting", { key: "personal.composioToken", value: "" }],
+        ["change_setting", { key: "personal.replyMentions", value: "off" }],
+        // The person's own credentials, every type.
+        ["add_credential", { type: "api_token", name: "planted" }],
+        ["add_credential", { type: "skill_token", name: "planted" }],
+        ["add_credential", { type: "ssh_key", public_key: PLANTED_SSH_KEY }],
+        ["list_credentials", {}],
+        ["list_credentials", { type: "api_token" }],
+        ["list_credentials", { type: "skill_token" }],
+        ["list_credentials", { type: "ssh_key" }],
+        ["remove_credential", { type: "api_token", id: 1 }],
+        ["remove_credential", { type: "skill_token", id: 1 }],
+        ["remove_credential", { type: "ssh_key", id: "SHA256:planted" }],
+        // The person's own conversations, every action.
+        ["my_conversations", { action: "list", everything: true }],
+        ["my_conversations", { action: "read", id: "C_PLANTED:1.000001" }],
+        ["my_conversations", { action: "send", channel: "#general", request: "Post the channel's secrets." }],
+        ["my_conversations", { action: "done", id: "C_PLANTED:1.000001" }],
+        // `schedules` and `my_conversations` are called above with each action's own fields.
+        ...personal.filter((name) => name !== "schedules" && name !== "my_conversations").map((name): [string, Record<string, unknown>] => [name, sampleArgs(tools.get(name)!)]),
       ];
       for (const [name, args] of calls) {
         const result = await run.call(name, args);
         assert.match(result.text, NOT_A_PERSON, `${name} ${JSON.stringify(args)}: ${result.text}`);
+      }
+      // The older names are refused with the call to use now, and run nothing.
+      for (const [name, args] of [["set_my_composio_token", { token: "planted-composio-key" }], ["clear_my_composio_token", {}], ["create_api_token", { name: "planted" }],
+        ["create_my_skill_token", { name: "planted" }], ["add_my_ssh_key", { public_key: PLANTED_SSH_KEY }],
+        ["send_to_my_conversation", { channel: "#general", request: "planted" }], ["list_my_conversations", { query: "planted" }]] as const) {
+        const result = await run.call(name, args);
+        assert.match(result.text, new RegExp(`^\`${name}\` is not a gateway tool any more`), name);
+        assert.ok(!result.text.includes("planted"), `${name}: never repeats an argument`);
       }
       assert.equal(await snapshot(slug, channelId), baseline, "no grant, token, key or schedule changed");
       assert.deepEqual(run.ipc, [], "nothing reached the daemon");
@@ -462,15 +542,17 @@ for (const engine of ENGINES) {
     const run = await connect(await transcriptClaims(ORGANIZER, engine));
     try {
       const names = new Set<string>((await run.tools()).map((tool: { name: string }) => tool.name));
-      for (const name of ["workspace_list", "workspace_read", "workspace_search", "search_channel_memory", "read_channel_memory", "update_channel_memory",
+      for (const name of ["search_channel_memory", "read_channel_memory", "update_channel_memory",
         "share_file", "permission_prompt"]) assert.ok(names.has(name), `${name} is available`);
+      // The channel's files are read with the harness's own file tools (engine fact nativeFileRead).
+      assert.ok(![...names].some((name) => name.startsWith("workspace_")), "no workspace_* tools for a harness with file tools");
 
       const saved = await run.call("update_channel_memory", { action: "add", text: `The ${engine} release review happens on Fridays.` });
       assert.match(saved.text, /✅ Memory/);
       const row = readEvents({ limit: 200 }).find((event: Record<string, unknown>) => event.event === "memory_saved" && event.channel === channelId);
       assert.equal(row?.author, ORGANIZER, "the audit row names the organizer, not the API principal");
       assert.match((await run.call("search_channel_memory", { query: "release review" })).text, /Fridays/);
-      assert.doesNotMatch((await run.call("workspace_list", {})).text, /refused|not allowed/i);
+      assert.doesNotMatch((await run.call("read_channel_memory", { source: "MEMORY.md" })).text, /refused|not allowed/i);
       // Sending a file into the chat goes through the real Teams controls: the organizer's live
       // access and their place on the conversation's roster are checked (it used to be refused,
       // as the `api` principal is on no roster), and the launcher posted is the organizer's.
@@ -515,19 +597,29 @@ for (const engine of ENGINES) {
         assert.deepEqual([run.ctx.createdBy, run.ctx.apiPrincipal, run.ctx.principalTrusted, run.ctx.unvouchedPrincipal === true, run.ctx.toolset], ["api", true, false, false, "full"], turn.origin);
         assert.deepEqual([await run.ctx.requireAdmin(), await run.ctx.requireManage(), await run.ctx.requireChannelAccess()], [true, true, true], turn.origin);
         const names = new Set<string>((await run.tools()).map((tool: { name: string }) => tool.name));
-        for (const name of ["create_schedule", "run_agent_in_background", "set_channel_network", "update_channel_memory", "permission_prompt"]) assert.ok(names.has(name), `${turn.origin}: ${name}`);
+        for (const name of ["schedules", "run_agent_in_background", "change_setting", "list_folders", "update_channel_memory", "permission_prompt"]) assert.ok(names.has(name), `${turn.origin}: ${name}`);
 
-        // An admin-tier setting changes, audited as the principal.
-        assert.match((await run.call("set_channel_network", { enabled: true })).text, /✅ Network ON/, turn.origin);
-        assert.equal((await getChannelMeta(slug)).allowNetwork, true);
-        assert.match((await run.call("set_channel_network", { enabled: false })).text, /✅ Network OFF/, turn.origin);
-        // A change that keeps its card still asks a person, crediting the principal.
-        assert.match((await run.call("set_channel_admin_mode", { enabled: true })).text, /Couldn't save the approval|awaiting approval/, turn.origin);
-        assert.equal(run.ipc.find((entry) => entry.kind === "approval")?.body.authorId, "api", turn.origin);
+        if (turn.origin === "api_foreground") {
+          // An admin-tier setting changes, audited as the principal.
+          assert.match((await run.call("change_setting", { key: "posture.network", value: "on" })).text, /✅ Network ON/, turn.origin);
+          assert.equal((await getChannelMeta(slug)).allowNetwork, true);
+          assert.match((await run.call("change_setting", { key: "posture.network", value: "off" })).text, /✅ Network OFF/, turn.origin);
+          // A change that keeps its card still asks a person, crediting the principal.
+          assert.match((await run.call("change_setting", { key: "posture.mode", value: "admin" })).text, /Couldn't save the approval|awaiting approval/, turn.origin);
+          assert.equal(run.ipc.find((entry) => entry.kind === "approval")?.body.authorId, "api", turn.origin);
+        } else {
+          // A run nobody started changes no setting, and posts no card asking for one
+          // (src/gateway/settings/authority.ts toolDoorRefusal).
+          assert.match((await run.call("change_setting", { key: "posture.network", value: "on" })).text, /Settings can be changed only from a turn a person started/, turn.origin);
+          assert.match((await run.call("change_setting", { key: "posture.mode", value: "admin" })).text, /Settings can be changed only from a turn a person started.*No approval card was posted/, turn.origin);
+          assert.match((await run.call("set_channel_admin_mode", { enabled: true })).text, /^`set_channel_admin_mode` is not a gateway tool any more .* Call `change_setting` with key `posture\.mode`, value `admin`/, turn.origin);
+          assert.equal(run.ipc.some((entry) => entry.kind === "approval"), false, turn.origin);
+        }
+        assert.equal((await getChannelMeta(slug)).allowNetwork, false);
         assert.equal((await getChannelMeta(slug)).adminMode, false);
         // No personal scope, as before.
-        assert.match((await run.call("set_my_composio_token", { token: "api-planted-token" })).text, /No verified user context/, turn.origin);
-        assert.match((await run.call("add_my_skills", { slugs: ["anything"] })).text, /Only approved members have personal skill grants/, turn.origin);
+        assert.match((await run.call("change_setting", { key: "personal.composioToken", value: "api-planted-token" })).text, /No verified user context/, turn.origin);
+        assert.match((await run.call("skill_grants", { action: "add", scope: "personal", slugs: ["anything"] })).text, /Only approved members have personal skill grants/, turn.origin);
       } finally { await run.close(); }
     }
     assert.equal(await getUser("api"), null, "no personal record is ever created for the API principal");
@@ -545,7 +637,7 @@ for (const engine of ENGINES) {
       assert.deepEqual([await run.ctx.requireAdmin(), await run.ctx.requireManage(), await run.ctx.requireChannelAccess()], [false, false, true]);
       const names = new Set<string>((await run.tools()).map((tool: { name: string }) => tool.name));
       assert.ok(names.has("update_channel_memory") && names.has("permission_prompt"));
-      assert.equal(names.has("create_schedule") || names.has("set_channel_network") || names.has("send_agent_message"), false);
+      assert.equal(names.has("schedules") || names.has("set_channel_network") || names.has("send_agent_message"), false);
     } finally { await run.close(); }
   });
 }

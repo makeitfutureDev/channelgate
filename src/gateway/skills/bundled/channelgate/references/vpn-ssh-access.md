@@ -15,8 +15,9 @@ for the installed deployment's exact interface.
 The supported service uses an isolated OpenVPN container and a separate MySQL
 extractor, restricted to one database IPv4 address and TCP port. Provisioning is a
 host-operator action. Once provisioned, admitted members can inspect status with
-`get_channel_vpn_status`; channel managers/admins can switch it with
-`set_channel_vpn`; admitted members can make bounded reads through
+`list_settings` (the setting `vpn.enabled` and its status); channel managers/admins can switch it
+with `change_setting` (`vpn.enabled` on or off, from a turn a person started) or `/vpn on`/`off`;
+admitted members can make bounded reads through
 `query_channel_database` when Network is on and the service is connected.
 Discover the tools actually exposed in the current run before using them.
 
@@ -37,7 +38,7 @@ local SSH keys and known_hosts remain channel-specific. Host `/sudo` runs use th
 stated in their resolved runtime preamble.
 
 For an exact public SSH hostname or IPv4/IPv6 address not yet in this channel's `egressRawHosts`, use
-`allow_channel_ssh_host` with the actual SSH `port` (22 when unspecified). The gateway posts a durable card that any currently authorized
+`channel_hosts` with action `allow_ssh` and the actual SSH `port` (22 when unspecified). The gateway posts a durable card that any currently authorized
 channel member with write access may approve; neither admin rights nor `/sudo` are needed.
 The card persists across restarts and is never auto-approved. End the turn while it is pending.
 Once approved, retry with `-i ~/.ssh/channelgate/id_ed25519 -o IdentitiesOnly=yes` and
@@ -48,14 +49,18 @@ Omitting `port` preserves the legacy TCP ports 22, 5432 and 6543 and cannot open
 Network must remain on and private/loopback/metadata addresses remain blocked. Approval
 adds no SSH key, secret host grant, private route, or open network.
 
+This is outbound SSH. A person's own key for SSH INTO this channel's container is a different
+thing: they register their own public key with `add_credential` (type `ssh_key`) and ask for
+access with `channel_ssh` (action `grant`). Never register the gateway's shared key there.
+
 For one exact PRIVATE or LOOPBACK `host:port` (LAN SSH/SFTP or FTP server, NAS, internal API,
-an MCP server on the gateway host), use `allow_channel_private_host({host, port})`. The gateway
+an MCP server on the gateway host), use `channel_hosts` with action `allow_private` and `{host, port}`. The gateway
 pins the single address the host resolves to now; the durable card shows it and only an
 organization admin can approve. The proxy then tunnels to that address only and refuses as soon
 as DNS points anywhere else. Reach the gateway host's own loopback as
 `host.channelgate.internal:<port>`, never 127.0.0.1. Metadata, link-local and the gateway's
 admin port are never approvable; passive FTP needs each data port approved (prefer SFTP).
-`revoke_channel_private_host` removes an entry. Use the isolated VPN when a whole private
+Action `revoke_private` removes an entry. Use the isolated VPN when a whole private
 network, rather than a few exact ports, is needed.
 
 ## Option 2: Agent procedure — VPN or SSH tunnel access
@@ -201,7 +206,7 @@ environments and remain with the protected service. Do not try to extract them.
 
 Enabling the service also configures supervised automatic startup. When a
 task-specific service is no longer needed, a manager/admin can turn it off with
-`set_channel_vpn({enabled:false})`, or the operator can run:
+`change_setting` (`vpn.enabled` off) or `/vpn off`, or the operator can run:
 
 ```sh
 npm run vpn -- disable --channel C_EXAMPLE

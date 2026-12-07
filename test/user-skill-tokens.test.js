@@ -25,7 +25,7 @@ const { resolveTokenScope } = await import("../src/gateway/skills/token-scope.js
 const { mountSkillsPublicRoutes, skillsMcpAuthGate } = await import("../src/web/skills-mcp.js");
 const { saveSettings } = await import("../src/config/settings.js");
 const { setUser, upsertChannelEntry, saveChannelMeta, defaultChannelMeta, patchChannelMeta } = await import("../src/config/store.js");
-const { register: registerSkillTools } = await import("../src/mcp/tools/skills.js");
+const { register: registerCredentialTools } = await import("../src/mcp/tools/credentials.ts");
 const { ctxFromClaims } = await import("../src/mcp/gateway-server.js");
 
 const md = (name, description) => ({ path: "SKILL.md", content: `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n` });
@@ -66,18 +66,18 @@ function toolsFor(authorId, { channelId = "C_TOK_MINE", slug = mine.slug, truste
   // A person's own foreground turn: the only run that may create a token (credential-tools.ts).
   const ctx = ctxFromClaims({ channelId, slug, authorId, threadKey: "1700000000.000001", principalTrusted: trusted, engine: "claude", origin: "slack_foreground" });
   const map = new Map();
-  registerSkillTools({ registerTool: (name, _def, handler) => map.set(name, handler) }, ctx);
+  registerCredentialTools({ registerTool: (name, _def, handler) => map.set(name, handler) }, ctx);
   return map;
 }
 
 test("a person mints, lists and revokes their own token; the API principal and strangers cannot", async () => {
   saveSettings({ publicUrl: "https://gw.example.test" });
   const owner = toolsFor("U_TOK_OWNER");
-  const created = textOf(await owner.get("create_my_skill_token")({ name: "laptop" }));
+  const created = textOf(await owner.get("add_credential")({ type: "skill_token", name: "laptop" }));
   const value = /`(cgs_[A-Za-z0-9_-]+)`/.exec(created)?.[1];
   assert.ok(value, "the value is shown once");
   assert.match(created, /https:\/\/gw\.example\.test\/mcp\/skills/);
-  const listed = textOf(await owner.get("list_my_skill_tokens")({}));
+  const listed = textOf(await owner.get("list_credentials")({ type: "skill_token" }));
   assert.match(listed, /\*\*laptop\*\*/);
   const id = Number(/#(\d+) \*\*laptop\*\*/.exec(listed)[1]);
   const record = tokens.getAccessToken(id);
@@ -85,17 +85,17 @@ test("a person mints, lists and revokes their own token; the API principal and s
   assert.equal(record.ownerId, "U_TOK_OWNER");
   assert.deepEqual(record.scopes, ["read", "propose", "manage"], "never sync");
   // Someone else cannot revoke it; the owner can.
-  assert.match(textOf(await toolsFor("U_TOK_OTHER").get("revoke_my_skill_token")({ id })), /not found/);
+  assert.match(textOf(await toolsFor("U_TOK_OTHER").get("remove_credential")({ type: "skill_token", id })), /not found/);
   assert.equal(tokens.getAccessToken(id).revoked, false);
-  assert.match(textOf(await owner.get("revoke_my_skill_token")({ id })), /revoked/);
+  assert.match(textOf(await owner.get("remove_credential")({ type: "skill_token", id })), /revoked/);
   assert.equal(tokens.getAccessToken(id).revoked, true);
   // The HTTP API principal, a run that names the owner without the gateway vouching for it, and
   // an unapproved user mint nothing.
-  assert.match(textOf(await toolsFor("api", { trusted: false }).get("create_my_skill_token")({ name: "api" })), /Only an approved person/);
-  assert.match(textOf(await toolsFor("U_TOK_OWNER", { trusted: false }).get("create_my_skill_token")({ name: "unvouched" })), /Only an approved person/);
-  assert.doesNotMatch(textOf(await owner.get("list_my_skill_tokens")({})), /unvouched/);
+  assert.match(textOf(await toolsFor("api", { trusted: false }).get("add_credential")({ type: "skill_token", name: "api" })), /Only an approved person/);
+  assert.match(textOf(await toolsFor("U_TOK_OWNER", { trusted: false }).get("add_credential")({ type: "skill_token", name: "unvouched" })), /Only an approved person/);
+  assert.doesNotMatch(textOf(await owner.get("list_credentials")({ type: "skill_token" })), /unvouched/);
   await setUser("U_TOK_NOBODY", { name: "Nobody", approved: false });
-  assert.match(textOf(await toolsFor("U_TOK_NOBODY").get("create_my_skill_token")({ name: "x" })), /Only an approved person/);
+  assert.match(textOf(await toolsFor("U_TOK_NOBODY").get("add_credential")({ type: "skill_token", name: "x" })), /Only an approved person/);
   // Capped per person.
   for (let i = 0; i < tokens.MAX_USER_TOKENS; i++) tokens.createUserAccessToken({ ownerId: "U_TOK_CAP", name: `t${i}` });
   assert.throws(() => tokens.createUserAccessToken({ ownerId: "U_TOK_CAP", name: "one more" }), /limit/);

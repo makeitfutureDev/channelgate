@@ -1,4 +1,4 @@
-// The on-demand Slack attachment download (`slack_download_file`) and the thread-root retry: a
+// The on-demand Slack attachment download (`conversation_download_file` on Slack) and the thread-root retry: a
 // file the person posted earlier is fetched by id with the bot token into the thread's uploads/
 // folder — only when Slack says it is shared in THIS channel, under the shared cap, reused when its
 // bytes are already there — and a root attachment carried into a reply is downloaded only while it
@@ -205,7 +205,7 @@ test("retry prompts distinguish receipt-suppressed missing roots from other atta
         if (["missing receipt", "unsafe name"].includes(scenario)) {
           assert.match(prompt, /previously delivered; its local copy is now absent/);
           assert.match(prompt, /file_id: F0BV4TU6T5L; name:/);
-          assert.match(prompt, /call slack_download_file/);
+          assert.match(prompt, /call conversation_download_file/);
           assert.match(prompt, /Do not ask the user to re-upload/);
           assert.doesNotMatch(prompt, /saved locally/);
           const note = prompt.slice(prompt.indexOf("[Earlier thread attachment"));

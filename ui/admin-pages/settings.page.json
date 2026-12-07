@@ -1,0 +1,7 @@
+{
+  "view": "settings",
+  "label": "Settings",
+  "order": 110,
+  "paths": ["settings"],
+  "requires": ["admin"]
+}

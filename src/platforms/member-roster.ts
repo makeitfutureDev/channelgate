@@ -1,5 +1,6 @@
-// The live people of ONE conversation, for the admin dashboard's guest picker and for the server
-// check that keeps a guest grant (`meta.allowedUsers`) constrained to current members. Every chat
+// The live people of ONE conversation, for the admin dashboard's named-members picker and for the
+// server check that keeps a channel's named members (`meta.allowedUsers`) constrained to current
+// members. (The provider method is still called `guests` from when that list could admit them.) Every chat
 // system answers through its connector's `memberRoster` provider (declared by the `memberRoster`
 // capability); nothing here names a chat system, and nothing ever falls back to an organization-wide
 // user directory — a roster that cannot be read is an error, never a guess.
@@ -56,11 +57,11 @@ function rosterError(message: string, statusCode: number): Error & { statusCode:
 function providerFor(platform: string, connector: Connector): MemberRosterProvider {
   const label = platformLabel(platform);
   if (!platformSupports(platform, "memberRoster")) {
-    throw rosterError(`${label} conversations cannot list their members here, so guest access cannot be edited from the dashboard.`, 501);
+    throw rosterError(`${label} conversations cannot list their members here, so its named members cannot be edited from the dashboard.`, 501);
   }
   const provider = connector?.memberRoster;
   if (!provider || typeof provider.list !== "function") {
-    throw rosterError(`${label} is disconnected; reconnect it to edit channel guest access.`, 503);
+    throw rosterError(`${label} is disconnected; reconnect it to edit a channel's named members.`, 503);
   }
   return provider;
 }

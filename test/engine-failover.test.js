@@ -154,7 +154,7 @@ test("engines are enabled by default and the map round-trips through settings", 
   saveSettings({ engineEnabled: { claude: true, codex: false } });
   assert.equal(isEngineEnabled("codex"), false);
   assert.deepEqual(getEnabledEngines(), ["claude"]);
-  assert.deepEqual(getEngineEnabledMap(), { claude: true, codex: false, "codex-channel": false, "codex-eu": false, "claude-bedrock": false, qwen: false, "qwen-eu": false });
+  assert.deepEqual(getEngineEnabledMap(), { claude: true, codex: false, "codex-channel": false, "codex-eu": false, "claude-bedrock": false, qwen: false, "qwen-eu": false, agy: false });
   assert.equal(settingsForApi().engineEnabled.codex, false);
 });
 

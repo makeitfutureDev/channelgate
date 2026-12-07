@@ -8,7 +8,8 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 const load = (name: string) => import(name);
 const { setUser, getChannelEntry, upsertChannelEntry, saveChannelMeta } = await load("../src/config/store.js");
-const { recoverRuns, takeStaleRuns } = await load("../src/gateway/active-runs.js");
+const { takeStaleRuns } = await load("../src/gateway/active-runs.js");
+const { recoverRuns } = await load("../src/slack/run-recovery.ts");
 const { saveDelegatedRequest, beginDelegatedExecution, DM_REQUEST_ORIGIN } = await import("../src/gateway/delegated-turn.ts");
 
 type Post = { channel: string; thread_ts?: string; text: string };

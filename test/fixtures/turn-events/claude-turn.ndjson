@@ -1,0 +1,65 @@
+{"gateway_event":{"kind":"run_queued","scope":"gateway","position":3,"queuedForMs":0}}
+{"gateway_event":{"kind":"run_queued","scope":"gateway","position":1,"queuedForMs":15000}}
+{"type":"system","subtype":"init","session_id":"session-fixture","model":"claude-opus-4-8"}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"message_start","message":{"id":"msg-1","role":"assistant","model":"claude-opus-4-8","content":[]}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"The suite fails in the parser module, so start by running it.\n"}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":0}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_start","index":1,"content_block":{"type":"redacted_thinking"}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":1}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"toolu_bash","name":"Bash","input":{}}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"command\":\"npm test\",\"des"}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"cription\":\"Run the suite\"}"}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":2}}
+{"type":"user","session_id":"session-fixture","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bash","is_error":false,"content":"redacted in fixture"}]}}
+{"gateway_event":{"kind":"quiet","silentMs":600000,"livenessMs":600000,"source":"cold"}}
+{"gateway_event":{"kind":"quiet","silentMs":1200000,"livenessMs":4000,"source":"cold"}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_start","index":3,"content_block":{"type":"tool_use","id":"toolu_read","name":"Read","input":{}}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":3,"delta":{"type":"input_json_delta","partial_json":"{\"file_path\":\"/work/pr"}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":3,"delta":{"type":"input_json_delta","partial_json":"oject/src/parser.ts\"}"}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":3}}
+{"type":"user","session_id":"session-fixture","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_read","is_error":true,"content":"redacted in fixture"}]}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_start","index":4,"content_block":{"type":"tool_use","id":"toolu_mcp","name":"mcp__gateway__search_channel_memory","input":{}}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":4,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"de"}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":4,"delta":{"type":"input_json_delta","partial_json":"ploy steps\"}"}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":4}}
+{"type":"user","session_id":"session-fixture","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_mcp","is_error":false,"content":"redacted in fixture"}]}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_start","index":5,"content_block":{"type":"tool_use","id":"toolu_todo","name":"TodoWrite","input":{}}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":5,"delta":{"type":"input_json_delta","partial_json":"{\"todos\":[{\"content\":\"Fix the parser\",\"status\":\"in_progress\",\"activeForm\":\"Fixing the parser\"}"}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":5,"delta":{"type":"input_json_delta","partial_json":",{\"content\":\"Run the suite again\",\"status\":\"pending\",\"activeForm\":\"Running the suite again\"}]}"}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":5}}
+{"type":"user","session_id":"session-fixture","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_todo","is_error":false,"content":"redacted in fixture"}]}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_start","index":6,"content_block":{"type":"tool_use","id":"toolu_report","name":"mcp__gateway__report_progress","input":{}}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":6,"delta":{"type":"input_json_delta","partial_json":"{\"title\":\"Parser fix\",\"steps\":[{\"id\":\"find\",\"title\":\"Find the failing case\",\"status\":\"comp"}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":6,"delta":{"type":"input_json_delta","partial_json":"lete\",\"output\":\"parser.ts line 40\"},{\"id\":\"fix\",\"title\":\"Fix it\",\"status\":\"in_progress\"}]}"}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":6}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_start","index":7,"content_block":{"type":"tool_use","id":"toolu_agent_a","name":"Agent","input":{}}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":7,"delta":{"type":"input_json_delta","partial_json":"{\"description\":\"audit tests\",\"prompt\":\"Audit the "}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":7,"delta":{"type":"input_json_delta","partial_json":"parser tests.\",\"subagent_type\":\"general-purpose\"}"}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":7}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_start","index":8,"content_block":{"type":"tool_use","id":"toolu_agent_b","name":"Task","input":{}}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":8,"delta":{"type":"input_json_delta","partial_json":"{\"description\":\"check docs\",\"prompt\":\"Check "}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":8,"delta":{"type":"input_json_delta","partial_json":"the parser docs.\",\"subagent_type\":\"Explore\"}"}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":8}}
+{"type":"system","subtype":"task_started","session_id":"session-fixture","task_id":"task-a","tool_use_id":"toolu_agent_a","task_type":"local_agent","description":"audit tests"}
+{"type":"system","subtype":"task_started","session_id":"session-fixture","task_id":"task-b","tool_use_id":"toolu_agent_b","task_type":"local_agent","description":"check docs"}
+{"type":"tool_progress","session_id":"session-fixture","parent_tool_use_id":"toolu_agent_a","tool_use_id":"toolu_inner","tool_name":"Grep","elapsed_time_seconds":12}
+{"type":"system","subtype":"task_progress","session_id":"session-fixture","task_id":"task-a","tool_use_id":"toolu_agent_a","description":"reading parser.test.ts","last_tool_name":"Read","usage":{"duration_ms":20000,"total_tokens":4200,"tool_uses":3}}
+{"type":"system","subtype":"task_notification","session_id":"session-fixture","task_id":"task-a","tool_use_id":"toolu_agent_a","status":"completed","summary":"Two tests cover the failing case.","usage":{"duration_ms":31000,"total_tokens":6100,"tool_uses":5}}
+{"type":"system","subtype":"task_updated","session_id":"session-fixture","task_id":"task-b","patch":{"status":"failed","error":"The docs folder is missing."}}
+{"gateway_event":{"kind":"engine_note","text":"waiting to resume after gateway restart"}}
+{"type":"system","subtype":"stop_hook","session_id":"session-fixture","systemMessage":"Background subagent work was abandoned after the wait limit."}
+{"type":"system","subtype":"compact_boundary","session_id":"session-fixture","compact_metadata":{"trigger":"auto"}}
+{"gateway_event":{"kind":"notice","scope":"gateway","text":"Claude hit a temporary provider error — retrying in 5s (1/3)"}}
+{"gateway_event":{"kind":"answer_note","scope":"gateway","text":"_Switched to Claude for this turn._\n\n"}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_start","index":9,"content_block":{"type":"tool_use","id":"toolu_compose","name":"mcp__gateway__compose_reply","input":{}}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":9,"delta":{"type":"input_json_delta","partial_json":"{\"sections\":[{\"type\":\"text\",\"markdown\":\""}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":9,"delta":{"type":"input_json_delta","partial_json":"**Parser** fixed.\"},{\"type\":\"divider\"}]}"}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":9}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"message_start","message":{"id":"msg-2","role":"assistant","model":"claude-opus-4-8","content":[]}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_start","index":10,"content_block":{"type":"text","text":""}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":10,"delta":{"type":"text_delta","text":"The parser is fixed: "}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":10,"delta":{"type":"text_delta","text":"all tests pass."}}}
+{"type":"stream_event","session_id":"session-fixture","parent_tool_use_id":null,"event":{"type":"content_block_stop","index":10}}
+{"gateway_event":{"kind":"answer_note","scope":"gateway","text":"Saved one fact to memory."}}
+{"type":"result","subtype":"success","session_id":"session-fixture","is_error":false,"result":"The parser is fixed: all tests pass."}

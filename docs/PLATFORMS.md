@@ -20,7 +20,8 @@ for a reaction, so the selection acts only once **reaction events** are enabled 
 Setup step 8): Google Workspace Events subscriptions then deliver each space's reactions.
 
 ChannelGate speaks to three chat surfaces. Slack is GA; Google Chat and Microsoft Teams are in
-**Beta** — their in-chat feature set is deliberately smaller (see *What works where* below).
+**Beta**. Features are built once in the core for all three; the differences that remain, each
+with its reason, are in *What works where* below and in the parity pages.
 Google Chat has been exercised against a live tenant; Teams still needs live tenant acceptance.
 
 Slack, Teams and Google Chat send foreground chat messages through the TypeScript dispatcher in
@@ -33,6 +34,39 @@ execution and final delivery. Slack prepares files before queueing so its durabl
 can recover the same inputs. Teams and Google Chat prepare files after acquiring the queue
 so Stop can cancel preparation. Each adapter supplies the provider's file operations,
 progress updates and reply formatting. Queue ownership lasts through the final reply.
+
+## The same turn on every chat system
+
+Around the run, one turn lifecycle (`src/gateway/turn-lifecycle.ts`) does the same for Slack,
+Teams and Google Chat; a chat system supplies ports (its progress surface, its durable record of
+the message, how it posts), never the sequence. Since 0.7.3 that gives every chat system:
+
+- the run audit events of the Audit feed (start, done, error, automatic resume, harness-switch
+  ask), the background memory review after a delivered answer, and the 🩺
+  self-diagnosis thread when a run fails and a diagnosis channel is set;
+- one automatic resume after the harness process dies, the stopped request carried once into
+  your next message, an empty result reported as an error naming the harness that ran, and one
+  re-run of a request a gateway restart interrupted (Teams also offers **Run again** after that);
+- the *ask before switching harness* card when Settings → *How a failover happens* is Ask;
+- question forms (`ask_questions`), the approval card (one **Approve** button per scope the
+  decider may give, the requester named, the decider named once decided) and the user-approval
+  card for a person who is not a ChannelGate user yet, all drawn from one neutral card model
+  (`src/platforms/ui-intent.ts`) and decided through one card action router
+  (`src/gateway/card-actions.ts`);
+- **📊 Dashboard** and **📞 Call** under a reply, `/dashboard`, `/home` and `/call`: a private
+  link for whoever asks, when they may talk in the conversation; **⏰ Automation** on an
+  automation's post and its typed twin `/automation` (in the post's thread, or `/automation <id>`),
+  a private link to that automation's settings under the same rule;
+- the typed settings commands (`/mode`, `/auto`, `/lean channel`, `/network`, `/vpn`, `/workdir`,
+  `/folders`, `/drive`, `/agent-description`, `/agent-examples`, `/agent-hidden`, `/my`, `/model`,
+  `/license`, `/effort`, `/harnesses`), one rule and one audit through the settings layer;
+- admin standing (below, *What works where*) and the Composio membership card for each chat
+  system's own toolkit.
+
+Where a connection cannot deliver a click (Google Chat over Pub/Sub), a card takes its link rung
+(`src/platforms/ui-plan.ts`): the one person who may decide gets signed, single-use browser links
+privately. What still differs, and why, is in `docs/TEAMS-PARITY.md` and
+`docs/GOOGLE-CHAT-PARITY.md`.
 
 ---
 
@@ -52,8 +86,9 @@ Chat app has exactly **one** connection setting, and ChannelGate's Settings → 
   the same posture as Slack's Socket Mode. Google delivers **no card clicks** and documents **no
   dialogs** on this connection, so ChannelGate shows no action buttons there: answers list the typed
   commands (`/files`, `/secrets`, `/settings <option> <value>`, `/sendfile <path>`, `/stop`,
-  `/jobs`), settings and variables open in private browser pages, and approvals arrive as private
-  signed links.
+  `/jobs`), settings and variables open in private browser pages, and approvals, question forms
+  and the *ask before switching harness* choice arrive as private signed links (none of the three
+  is offered there while Settings → *Approval links* is off).
 - **HTTP endpoint URL** (step 9). Google POSTs every interaction event — messages, membership,
   commands and clicks — to `<Public URL>/api/googlechat/events`, each request signed with a Google
   ID token that the endpoint verifies before anything else happens, and waits for a synchronous
@@ -63,7 +98,7 @@ Chat app has exactly **one** connection setting, and ChannelGate's Settings → 
   (Workspace Events, step 8).
 
 `buttons` and `modals` are therefore live capabilities: only a transport running on the HTTP
-endpoint connection confirms them (`src/platforms/googlechat/connection.ts`).
+endpoint connection confirms them (`src/config/chat-config/googlechat-connection.ts`).
 
 ### Setup
 
@@ -176,6 +211,11 @@ short-circuit that.
    acts only within an hour, on a message under six days old that the app has not already
    handled, and only once the app's own `users/…` id is known (above).
 
+   The same `message.v1.created` events let a person who turned on *Start on voice clips in agent
+   threads* start the app with a voice clip replied into a space thread where it answered last,
+   without a mention (`src/platforms/voice-auto-start.ts`); other apps' posts in that thread,
+   seen through the same events, keep it out.
+
 9. **HTTP endpoint connection — buttons and dialogs.** Card and button clicks reach a
    Chat app only through an HTTP endpoint connection
    ([Google's connection settings](https://developers.google.com/workspace/chat/configure-chat-api);
@@ -245,7 +285,7 @@ short-circuit that.
    (`pushCard` / `endNavigation: CLOSE_DIALOG`) for a Workspace add-on. They never enter the
    durable inbox, so a dialog's form (which may hold a credential) is never stored.
 
-10. **Optional — code spaces (`open_code_channel`).** Google Chat has no code-channel product, so
+10. **Optional — code spaces (`code_channel`, action `open`).** Google Chat has no code-channel product, so
     a code space is a NEW named space the app creates for one task with **app authentication**
     ([`spaces.create`](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces/create),
     [`spaces.members.create`](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces.members/create)).
@@ -268,7 +308,7 @@ short-circuit that.
 ### Notes and limits
 
 - **Code spaces** (with Setup step 10): in a thread of a named space, a requester's explicit ask
-  makes the agent call `open_code_channel`; the requester (or an admin) approves the card. The
+  makes the agent call `code_channel` (action `open`); the requester (or an admin) approves the card. The
   gateway then creates the space (named after the task unless a name was given; a name already used
   in the organization gets a numeric suffix), adds the requester — as a space manager when Google
   accepts the role, else as a member; the app itself is never a manager of a space it creates —
@@ -278,8 +318,8 @@ short-circuit that.
   the origin thread's earlier messages when the history scope of step 8 is approved). The whole
   space is one engine session; replies go into the thread of the message answered, and people must
   @-mention the app there like in any space. There are no artifact tabs or context bar:
-  `update_code_channel` renames the space, posts the pull-request link or a per-file summary of the
-  branch's changes. `archive_code_channel` (a card anyone working there approves) posts the wrap-up
+  `code_channel` action `update` renames the space, posts the pull-request link or a per-file summary of the
+  branch's changes. Action `archive` (a card anyone working there approves) posts the wrap-up
   in the space and in the origin thread, renames the space `Archived: …` and makes the gateway
   refuse further work there; the space is never deleted (that would need `chat.app.delete` and
   destroys history) and the task branch stays. The app cannot add people outside the organization;
@@ -332,9 +372,15 @@ short-circuit that.
   runtime tab and the typed `/model` and `/license` commands select harness, engine license, model
   and effort as described for `/model` under Microsoft Teams below. In spaces
   mention the bot before a typed command; configured registered slash-command events also work.
-  `/home` (the conversations you can talk in, your open conversations, an Activity sign-in link)
-  and `/pending` (the follow-up digest on demand) answer in a private message only the asker sees,
+  `/home` (the conversations you can talk in, your open conversations, an Activity sign-in link),
+  `/dashboard` (your own Activity sign-in link), `/call` (a private link to a voice call about
+  this conversation), `/automation` (a private link to the settings of the automation whose post's
+  thread it is typed in, or `/automation <id>`; over Pub/Sub an automation's post lists this line
+  instead of its ⏰ Automation button) and `/pending` (the follow-up digest on demand) answer in a private message
+  only the asker sees,
   in the same thread; register them as Chat slash commands too if you want them in the menu.
+  The typed settings commands (`/mode`, `/auto`, `/network`, `/vpn`, `/workdir`, `/my` and the
+  rest listed under *The same turn on every chat system*) answer as on Slack and Teams.
   Over the HTTP endpoint, `/settings` and `/secrets` post a private **Open settings** / **Open
   variables** launcher and the reply menu's **Variables** / **Settings** open the dialog directly;
   over Pub/Sub they answer with the typed commands and private browser links. No credential value is
@@ -357,7 +403,8 @@ short-circuit that.
   heartbeat, since Chat has no typing indicator) becomes the final answer. In group chats and
   unthreaded spaces, quote the request or a bot reply with a top-level `/stop`, `/status` or
   `/clear` to reach that turn; in threaded spaces send them in its thread. Space/group answers mention
-  the requester and have Files/Variables/Settings plus referenced-file buttons below compact stats.
+  the requester and have Files/Variables/Settings, Dashboard, Call (while voice calls are on) and
+  referenced-file buttons below compact stats; over Pub/Sub the menu lists the typed commands.
 - **Composio SDK mode (Enterprise):** a Google Chat author is the Composio user
   `googlechat:<project>:user:users/<id>` and a space `googlechat:<project>:channel:spaces/<id>`,
   where `<project>` is the `project_id` of the saved service-account key. The author is named by
@@ -502,12 +549,13 @@ how to get approved). Membership never approves anyone or changes a conversation
 
 ### Optional all-message edit and reaction events (experimental)
 
-The `teams-ms` branch adds an opt-in **Observe edits and robot reactions on all messages**
-setting under Settings → Chat connections → Microsoft Teams (`teamsAllMessageEvents`, default `false`).
-It requests Graph subscriptions for known installed conversations, not a tenant-wide message feed.
+An opt-in **Observe edits and robot reactions on all messages** setting under Settings → Chat
+connections → Microsoft Teams (`teamsAllMessageEvents`, default `false`) requests Graph subscriptions for known installed conversations, not a tenant-wide message feed.
 Normal group/channel messages still need a real bot mention, except a reply in a thread started by
 the bot's own unattended post (a schedule result, a reminder) or a group-chat reply quoting one,
-which Teams delivers to the bot under these grants (see `docs/TEAMS-PARITY.md`). A robot reaction is an explicit
+which Teams delivers to the bot under these grants (see `docs/TEAMS-PARITY.md`), and a voice clip
+replied into a channel thread where the agent answered last by a person who turned on *Start on
+voice clips in agent threads* (`src/platforms/voice-auto-start.ts`). A robot reaction is an explicit
 activation by the reacting user and is checked against that user's current ChannelGate access.
 
 For a test installation, extend the CLI setup above:
@@ -579,8 +627,8 @@ The chat Graph route uses **Microsoft Graph beta**, so this feature remains expe
 read permission does not guarantee every client emits the same reaction shape or that every
 federated conversation supports the subscription. The switch does not grant file/SharePoint access,
 allow unapproved users, or enable agent responses to every observed ordinary message. Bot Framework
-edit/reaction handling and optional Graph observation have distinct delivery coverage. Real tenant
-acceptance has not been performed as part of this branch's local implementation.
+edit/reaction handling and optional Graph observation have distinct delivery coverage. Live tenant
+acceptance is a pending case in `TEST-PLAN.md`.
 
 See [the full Slack-to-Teams parity audit](TEAMS-PARITY.md) for remaining UI and integration gaps.
 
@@ -670,11 +718,11 @@ reads; after it started, the thread gets an interruption notice instead of a sec
 
 Recording download and speech-to-text for meetings without a transcript are not implemented.
 
-### Native cards, workspace files and voice (teams-ms branch)
+### Native cards, workspace files and voice
 
-These additions are available on beta; live acceptance remains required before stable release.
-Update the installed app's reviewed manifest so the bot entry has `supportsFiles: true` for native
-personal-chat file consent, then upload/install that app revision with the Teams CLI as described
+Live tenant acceptance of these remains a pending case in `TEST-PLAN.md`. Update the installed
+app's reviewed manifest so the bot entry has `supportsFiles: true` for native personal-chat file
+consent, then upload/install that app revision with the Teams CLI as described
 above. Adaptive Cards and their inline forms do not require additional Graph RSC permissions.
 Native settings dialogs are available; broadcast mentions remain unavailable.
 
@@ -687,7 +735,7 @@ Native settings dialogs are available; broadcast mentions remain unavailable.
   connections, skills, memory, reminders, schedules and background work. In channels and group
   chats, mention the bot with the command; quote the original message or bot reply in a group
   chat to address that session. Help is returned by the gateway before invoking an engine.
-- `/home` and `/pending` answer in the asker's personal chat with the app (Teams has no private
+- `/home`, `/dashboard`, `/call`, `/automation` and `/pending` answer in the asker's personal chat with the app (Teams has no private
   message inside a channel): the conversations they can talk in, their open conversations and an
   Activity sign-in link; or the threads waiting on their decision. The room only gets a pointer;
   a person who has not opened a personal chat with the app (or installed it for themselves) is
@@ -727,7 +775,12 @@ Native settings dialogs are available; broadcast mentions remain unavailable.
   `/license` shows the session's license selection and the licenses it may choose between;
   `/license any`, `/license <name, id or number>[, <more to move to when it fails>…]` and
   `/license default` change it for the session. It answers that there is nothing to choose when
-  the harness has a single license there. An engine license is a provider credential, not the
+  the harness has a single license there. With `channel` as the first word the three commands
+  are about the conversation's default instead of the session: `/model channel <harness>
+  <model|default>`, `/license channel any` and `/effort channel high` change it (anyone who may
+  talk in the conversation may; a session's own pins are not reset, and the answer names a pin
+  that still applies), and `/model channel`, `/license channel` or `/effort channel` alone show
+  it. The same grammar is typed on Slack and Google Chat. An engine license is a provider credential, not the
   ChannelGate license key; see [engine capabilities](ENGINE-CAPABILITIES.md#harnesses-and-licenses).
   Typed `/harnesses` shows which harnesses and licenses the conversation may run on (its
   Approved harnesses list, Enterprise); an organization admin sets it with `/harnesses
@@ -787,17 +840,21 @@ Native settings dialogs are available; broadcast mentions remain unavailable.
   The sender name is the installed Teams app/bot identity. If another bot name appears, verify
   that the installed manifest bot ID, the configured Teams App ID and the Azure bot messaging
   endpoint all belong to the intended installation; changing card text cannot rename that app.
-  Native approvals provide Approve/Deny/Request changes and supported scope choices. An optional
-  changes comment refuses the current action, including when Approve was clicked. Card submissions
-  take identity from the verified Microsoft envelope and repeat membership/role checks. Verified
+  The approval card is the one card every chat system draws (`src/gateway/approval-card.ts`): the
+  requester named, who may approve, one **Approve** button per scope the decider may give (once,
+  for this thread, forever), **Deny**, and on a plan or action sign-off a **Comment** button with
+  its box (a comment refuses the request and passes the feedback on; Approve and Deny ignore the
+  box); the decided card names who decided. Card submissions take identity from the verified Microsoft envelope and repeat membership/role checks. Verified
   Execute errors use the Teams invoke response envelope; invalid request authentication remains
   an HTTP rejection. Legacy Submit replacements use only the card's server-stored message target.
 - Every answer, error and stop carries a reply menu under its stats line — **📂 Files**,
-  **🔑 Variables**, **⚙️ Settings** and up to three **📄 <file>** buttons for workspace files the
-  answer named — opening the same private windows as the commands below. The buttons are
-  HMAC-sealed (conversation, session, requester, path) and hold no server state, so they work on
-  old replies and after restarts; only the requester can use them, in their own conversation,
-  with live access checks on every click.
+  **🔑 Variables**, **⚙️ Settings**, **📊 Dashboard**, **📞 Call** (while voice calls are on) and up
+  to three **📄 <file>** buttons for workspace files the answer named — opening the same private
+  windows as the commands below. The buttons are sealed under the gateway's one card key
+  (conversation, session, requester, path) and hold no server state, so they work on old replies
+  and after restarts. Files, Variables, Settings and the file buttons answer only the requester,
+  in their own conversation, with live access checks on every click; Dashboard and Call answer
+  whoever clicks with a private link for their own account when they may talk there.
 - `/files [folder]` posts **Open files** in the source conversation/thread; its Teams dialog
   browses that workspace. Open a file for a literal text/Markdown preview (first 2,600 bytes),
   a complete download, or eligible browser text editing (up to 250,000 characters); a `.docx`
@@ -815,8 +872,8 @@ Native settings dialogs are available; broadcast mentions remain unavailable.
 - Agents use `share_file` to deliver **Open file** in the current Teams conversation. No
   Composio connection or public link is needed; the gateway Public URL is required for its
   authenticated browser downloads. Slack-only tools are not exposed to Teams or Google Chat.
-- **No code channels on Teams.** `open_code_channel`, `update_code_channel` and
-  `archive_code_channel` register where the `codeChannels` capability is declared: `native` on
+- **No code channels on Teams.** `code_channel` (actions `open`, `update` and
+  `archive`) registers where the `codeChannels` capability is declared: `native` on
   Slack (the Slack app needs `features.code_channels.enabled` and the `code_channels:manage` scope
   from `slack-app-manifest.json`; Slack decides eligibility per workspace and account at creation
   time) and `space` on Google Chat (Setup step 10). Teams declares `none`: creating a channel or a
@@ -913,7 +970,7 @@ works unchanged and the actions are simply absent.
 
 ### Session controls and loops (Teams and Google Chat)
 
-Teams and Google Chat share these typed session controls (mention the bot outside a personal chat;
+Teams and Google Chat share these typed session controls, which Slack answers too (mention the bot outside a personal chat;
 in a Teams group chat quote a message of the session, in a Google Chat space send them in the
 request's thread or quote it):
 
@@ -1007,22 +1064,51 @@ request's thread or quote it):
 | Channel folder confinement, authorization, MCP allowlist | ✅ | ✅ | ✅ |
 | Attachments in | ✅ | partial | partial |
 | Threads | ✅ | spaces only | channels only |
-| Live progress rendering | ✅ | working placeholder → answer | working placeholder → answer (branch) |
-| Interactive approval buttons | ✅ | native Cards v2 (HTTP endpoint connection) | native cards (branch) |
+| Live progress rendering | ✅ progress card, native streaming | working placeholder → answer | typing indicator, working placeholder → answer |
+| Run audit events, memory review, self-diagnosis | ✅ | ✅ (diagnosis card without the failed-thread link) | ✅ (diagnosis card without the failed-thread link) |
+| Auto-resume, stopped-turn replay, empty-result error, restart re-run | ✅ | ✅ | ✅ (plus **Run again** after a second interruption) |
+| Ask before switching harness | ✅ card | card (HTTP endpoint); private links (Pub/Sub) | ✅ card |
+| Question forms (`ask_questions`) | ✅ | card (HTTP endpoint); private browser form link (Pub/Sub) | ✅ card |
+| Interactive approval buttons (one Approve per scope) | ✅ | native Cards v2 (HTTP endpoint connection) | native Adaptive Cards |
 | Approvals by signed link | ✅ (in addition to the buttons) | Pub/Sub connection: private links instead of buttons | native thread cards; no supplemental links |
+| Busy-thread message | queued automatically; card offers Added to queue / Steer / Cancel | queued automatically; card offers Steer / Cancel (HTTP endpoint; a text notice over Pub/Sub) | queued automatically; card offers Steer / Cancel |
+| Reminder **Acknowledge** button | ✅ | ✅ (HTTP endpoint; over Pub/Sub only the ✅ reaction, with Workspace Events) | ✅ |
+| **📊 Dashboard** / **📞 Call** under a reply, `/dashboard`, `/call` | ✅ | ✅ (buttons on the HTTP endpoint; typed commands on both) | ✅ |
+| **⏰ Automation** on an automation's post, `/automation [id]` | ✅ | ✅ (button on the HTTP endpoint; the typed `/automation <id>` line over Pub/Sub) | ✅ |
 | Settings / variables in a dialog | ✅ modal | ✅ native dialog (HTTP endpoint connection) | ✅ task module |
-| Session commands | full Slack controls | native help/settings/files + text controls, `/tasks`, `/context`, `/compact`, `/loop` | text subset + `/tasks`, `/context`, `/compact`, `/loop` + native settings/files (branch) |
+| Typed settings commands (`/mode`, `/auto`, `/network`, `/vpn`, `/workdir`, `/my`, …) | ✅ | ✅ | ✅ |
+| Session commands | full Slack controls, `/tasks`, `/context`, `/compact`, `/loop` | native help/settings/files + text controls, `/tasks`, `/context`, `/compact`, `/loop` | text controls + `/tasks`, `/context`, `/compact`, `/loop` + native settings/files |
 | Personal overview and pending list | App Home, `/home` (ephemeral), `/pending` | `/home`, `/pending` (private message in place) | `/home`, `/pending` (in the personal chat) |
+| Typed `/model`, `/license`, `/effort` (a session, or with `channel` the conversation's default) | typed after a mention; also registered slash commands once the Slack app lists them (`INSTALL.md`, section 4: an app older than 0.7.1 is updated once for `/license` and `/effort`) | ✅ typed | ✅ typed |
 | Message actions (a message's own menu) | message shortcuts | ❌ (no message menu for Chat apps) | message extension: Ask, Browse files, Variables (manifest block) |
 | Reaction controls (start / stop / acknowledge) | ✅ | with Workspace Events (setup step 8) | with event delivery |
 | Composio SDK identities (Enterprise) | ✅ | ✅ | ✅ |
 | Native tables / charts / Lists / canvases | ✅ | ❌ | ❌ |
-| Code channels (`open_code_channel`) | ✅ Slack Code (tabs, context bar) | a new space per task, after admin scope approval (setup step 10) | ❌ |
-| Escalation to full-access in an admin-mode channel | ✅ | ❌ | ❌ |
+| Code channels (`code_channel`) | ✅ Slack Code (tabs, context bar) | a new space per task, after admin scope approval (setup step 10) | ❌ |
+| An admin's own turn in an admin-mode channel without tool-permission cards | ✅ | ✅ | ✅ |
+| Escalation to full-access (permission bypass) in an admin-mode channel | ✅ | ✅ (recorded limit below) | ✅ (recorded limit below) |
 
-The last row is not an oversight. Escalation requires an interactive permission prompt the author
-can answer; until a surface has one, a run there uses the channel folder's permission allowlist like
-every other run — which fails closed.
+Admins are the same on every chat system: who is an admin is decided only by the gateway's own
+user records (Settings → Users, role admin), and an admin's own turn in an admin-mode channel
+runs with the permission bypass on Slack, Teams and Google Chat alike (Claude
+`--dangerously-skip-permissions`, Codex full access). Everyone else gets the approval cards, and
+schedules, background agents, restart replays (the one re-run of a turn a restart interrupted runs
+as the daemon's `recovery` on every chat system), delegated and voice-dispatched turns never get the
+bypass on any chat system. The decision is the origin's `escalatable` fact
+(`src/gateway/origins.ts`, read by `mayEscalate` in `src/gateway/run-stages/escalation.ts`), bound to a conversation of the
+origin's own chat system.
+
+The last row carries a recorded limit, accepted by the owner: on Teams and Google Chat the sender an
+inbound message names is taken as delivered. On Slack every event arrives over the Socket Mode
+connection the daemon dialled. A Teams activity's author is a field of a body the Bot Framework
+token (verified against Microsoft's keys) does not bind, and the token is reused for about an hour,
+so someone who captured one request could replay the token with an activity naming an admin. A
+Google Chat event's sender is a field of a payload anyone allowed to publish to the operator's
+Pub/Sub topic (or holding a valid HTTP endpoint token) can write. Such a party receives admin
+standing. Restrict publish rights on the Pub/Sub topic to Google's own service accounts
+(`chat-api-push@system.gserviceaccount.com`, and for a Workspace add-on its
+`gcp-sa-gsuiteaddons` service account, as in the setup steps above): no person or other workload
+needs them. Keep the Teams endpoint's TLS termination under your control.
 
 **Approvals use native controls or private links.** Slack's Block Kit buttons are the primary control and
 are unchanged. Alongside them, each approval card and each busy-thread card is also minted as
@@ -1031,18 +1117,23 @@ short-lived, single-use, HMAC-signed URLs — one per action the recipient may t
 (Slack). Teams, and Google Chat on the HTTP endpoint connection, use their original conversation's
 native approval card and do not mint supplemental links; failed card delivery refuses the action
 with retry guidance there. Google Chat on the Pub/Sub connection cannot receive a click, so its
-approvals are decided only through these private links (delivered as a direct message). Opening a link shows a confirmation
+approvals, question forms and harness-switch choices are decided only through these private links
+(delivered as a direct message; a question form's link opens the form in a browser, each link
+expires after at most 30 minutes). Opening a link shows a confirmation
 page and decides nothing; the page's Confirm button performs the decision through exactly the code
 a button click runs. The gateway needs a **Public URL** for a link to be reachable from outside the
 host, and the behaviour is Settings → Chat connections → **Approval links** (`auto` / `always` / `off`).
 See `FEATURES.md` → Modes & approvals for the security properties.
 
-On `teams-ms`, native Teams approval cards call the shared actor-checked decision path. Inline
-cards do not automatically widen the engine permission policy: escalation remains separately
-gated, and its live acceptance must pass before release. Google Chat opens native settings dialogs
-on the HTTP endpoint connection and requester-only cards or browser forms otherwise; Teams native
-settings dialogs are implemented. Slack's full busy-thread
-interaction flow remains unavailable in Teams.
+Every chat system's card click reaches the same actor-checked decision through the card action
+router (`src/gateway/card-actions.ts`; `src/slack/ui-actions.ts`,
+`src/platforms/msteams/ui-actions.ts`, `src/platforms/googlechat/ui-actions.ts`). A card does not
+widen the engine permission policy: escalation remains separately gated. Google Chat opens native
+settings dialogs on the HTTP endpoint connection and requester-only cards or browser forms
+otherwise; Teams opens native task-module dialogs. Every chat system queues a message sent to a
+busy thread automatically; the card still differs: Slack's offers *Added to queue* (closes the
+card), Steer and Cancel, while Teams and Google Chat offer Steer / Cancel only. The owner decided
+that every chat system will follow Slack's card.
 
 ---
 

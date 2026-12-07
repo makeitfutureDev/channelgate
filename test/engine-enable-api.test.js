@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { settingsPageSource, settingsShellSections } from "./settings-release.js";
 import { createServer } from "node:http";
 import express from "express";
 import { ensureTestEnv } from "./helpers.js";
@@ -80,6 +81,26 @@ test("the failover MODE defaults to automatic, accepts \"ask\", and ignores anyt
 test("the admin UI renders the harness switches and saves both engine settings", () => {
   const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   const client = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  // The Agent defaults and Engine licenses sections are the admin shell's, or the dashboard
+  // release's Settings page's once it renders every section (ui/admin-pages/settings/).
+  if (!settingsShellSections()) {
+    const page = settingsPageSource();
+    assert.match(page, /id: "engine-enabled-box"/);
+    assert.match(page, /id: "set-engine-fallback"/);
+    assert.doesNotMatch(page + html, /set-codex-fallback/, "the Codex-only wording is gone");
+    assert.match(page, /\$\("set-engine-fallback"\)\.checked = s\.engineFallback !== false/);
+    assert.match(page, /engineFallback: \$\("set-engine-fallback"\)\.checked/);
+    assert.match(page, /id: "set-engine-fallback-mode"/);
+    assert.match(page, /\$<HTMLSelectElement>\("set-engine-fallback-mode"\)\.value = s\.engineFallbackMode \|\| "auto"/);
+    assert.match(page, /engineFallbackMode: \$<HTMLSelectElement>\("set-engine-fallback-mode"\)\.value/);
+    // The switches are the shell's live map, saved with the page's Save.
+    assert.match(page, /engineEnabled: \{ \.\.\.\(engines\?\.enabled\(\) \?\? \{\}\) \}/);
+    assert.match(client, /enabled: \(\) => ENGINE_ENABLED/);
+    assert.match(client, /function licenseEnv\([^)]*\) \{\s*return \{ manifests: ENGINE_MANIFESTS, enabled: ENGINE_ENABLED,/);
+    assert.match(client, /mountLicensePicker\(\{[^}]*env: \(\) => licenseEnv\(/);
+    assert.doesNotMatch(client, /ENGINE_MANIFESTS\.map\(\(m\) => `<option/, "no picker lists the whole manifest");
+    return;
+  }
 
   assert.match(html, /id="engine-enabled-box"/);
   assert.match(html, /id="set-engine-fallback"/);

@@ -9,7 +9,8 @@ const { upsertChannelEntry, saveChannelMeta, getChannelMeta, defaultChannelMeta 
 const { saveSettings } = await import("../src/config/settings.js");
 const { readEvents } = await import("../src/util/logger.js");
 const { buildChannelSettingsView, readHarnessSelection, SETTINGS_DEFAULT_VALUE, CHANNEL_SETTINGS_HARNESSES_ACTION_ID } = await import("../src/slack/channel-settings.js");
-const { channelSettingsEditOptions, runtimeScopes, applyThreadRuntimeSelection } = await import("../src/slack/app.js");
+const { channelSettingsEditOptions, runtimeScopes, applyThreadRuntimeSelection, settingsModalViews } = await import("../src/slack/app.js");
+const { setUser } = await import("../src/config/store.js");
 saveSettings({ engine: "claude", engineEnabled: { claude: true, codex: true } });
 const app = express();
 app.use(express.json());
@@ -72,11 +73,16 @@ test("Slack settings expose approvals only to Enterprise admins and filter ordin
   await saveChannelMeta(entry.slug, meta);
   const runtime = { approvedEngines: ["claude"], harnessOptions: [{ value: "claude", label: "Claude" }, { value: "codex", label: "Codex" }], effectiveEngineId: "claude", configuredEngineId: "claude" };
   const state = { ownerId: "U_HARNESS", channelId: meta.channelId, slug: entry.slug, tab: "agent", threadTs: "thread" };
-  const control = (admin) => JSON.stringify(buildChannelSettingsView({ runtime }, state, channelSettingsEditOptions(meta, admin))).includes(CHANNEL_SETTINGS_HARNESSES_ACTION_ID);
-  assert.equal(control(true), true);
-  assert.equal(control(false), false);
+  await setUser("U_HARNESS_ADMIN", { approved: true, isAdmin: true });
+  await setUser("U_HARNESS", { approved: true, isAdmin: false });
+  // The control follows the settings layer's answer for the viewer (settingsModalViews).
+  const control = async (admin) => JSON.stringify(buildChannelSettingsView({ runtime }, state, {
+    ...channelSettingsEditOptions(meta, admin), settings: await settingsModalViews(entry, meta, admin ? "U_HARNESS_ADMIN" : "U_HARNESS"),
+  })).includes(CHANNEL_SETTINGS_HARNESSES_ACTION_ID);
+  assert.equal(await control(true), true);
+  assert.equal(await control(false), false);
   testLicenseEnv({ tier: "free" });
-  assert.equal(control(true), false);
+  assert.equal(await control(true), false);
   const scopes = await runtimeScopes(entry.slug, meta, { runtime }, "");
   assert.deepEqual(scopes.channel.options.engines.map(e => e.value), ["claude"]);
   await assert.rejects(applyThreadRuntimeSelection({ entry, meta, state, actorId: state.ownerId, field: "engine", value: "codex" }), /not approved for this conversation/);

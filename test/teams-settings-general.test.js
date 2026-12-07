@@ -2,15 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ensureTestEnv, testLicenseEnv } from './helpers.js';
 ensureTestEnv();
-const { renderGeneral, handleGeneral, generalRuntimeScopes } = await import('../src/platforms/msteams/settings-general.js');
-const { nextRuntimeTriple, runtimeSettingsPatch } = await import('../src/gateway/runtime-settings.js');
+// The settings doors refresh a model list before offering it: keep this machine's own CLIs out of it.
+await import("./fixtures/shipped-model-lists.ts");
+const { renderGeneral, handleGeneral, generalRuntimeScopes } = await import('../src/platforms/conversation-settings/general.ts');
+const { nextRuntimeTriple, runtimeSettingsPatch } = await import('../src/gateway/settings/runtime.ts');
 const { saveSettings } = await import('../src/config/settings.js');
-const { modelsForEngine, modelBelongsToEngine } = await import('../src/engines/registry.js');
+const { modelsForEngine, modelBelongsToEngine, effortsForModel } = await import('../src/engines/registry.js');
 const { getThreadEngine, getThreadModel, getThreadEffort, setThreadEngine, setThreadModel, setThreadEffort, setThreadRuntimeOverrides, setThreadClean, getThreadClean, setThreadSudo, getThreadSudo } = await import('../src/gateway/thread-engine.js');
 const { getDb } = await import('../src/db/index.js');
 const { saveSession } = await import('../src/gateway/sessions.js');
-const { teamsSettingsUi } = await import('../src/platforms/msteams/settings.js');
+const { teamsSettingsUi, createTeamsSettingsContext } = await import('../src/platforms/msteams/settings.js');
+const { upsertChannelEntry, saveChannelMeta, getChannelMeta, setUser } = await import('../src/config/store.js');
 const { adaptiveCardAttachment } = await import('../src/platforms/msteams/cards.js');
+
+// The settings layer reads each person's standing from the user store, as every door does.
+await setUser('29:owner', { approved: true, isAdmin: false });
 
 const ui = {
   text: text => ({ type: 'TextBlock', text }), heading: text => ({ type: 'TextBlock', text, weight: 'Bolder' }),
@@ -26,6 +32,8 @@ function context(meta = {}, options = {}) {
     ...options,
   };
   ctx.authorize = options.authorize || (async () => ctx);
+  // The engine reads the roster the way a Teams context lists it (msteams/settings.js).
+  ctx.listMembers ||= () => ctx.connector.api.listMembers();
   ctx.patch = async updater => { const fresh = await ctx.authorize(); const patch = updater(ctx.meta, fresh); ctx.meta = { ...ctx.meta, ...patch }; return ctx.meta; };
   return ctx;
 }
@@ -138,6 +146,21 @@ test('stale model drafts are discarded and compatible full model IDs remain visi
   const full = context({ engine: 'claude', model: 'claude-sonnet-5-20990101' });
   const rendered = await renderGeneral(full, ui);
   assert.ok(rendered.body.find(row => row.id === 'channel_model').choices.some(item => item.value === full.meta.model));
+});
+
+test('efforts follow the model shown, and a stored effort that model does not list stays visible', async () => {
+  saveSettings({ engine: 'claude', engineEnabled: {} });
+  // A Codex model that takes fewer efforts than the harness lists.
+  const narrow = modelsForEngine('codex').map(item => item.value).find(value => effortsForModel('codex', value).length < effortsForModel('codex').length);
+  assert.ok(narrow, 'the catalog holds a model taking fewer efforts');
+  const missing = effortsForModel('codex').find(value => !effortsForModel('codex', narrow).includes(value));
+  const ctx = context({ engine: 'codex', model: narrow, effort: missing });
+  const { body } = await renderGeneral(ctx, ui);
+  const effort = body.find(row => row.id === 'channel_effort');
+  assert.deepEqual(effort.choices.slice(1, -1).map(item => item.value), [...effortsForModel('codex', narrow)]);
+  // Never cleared by an Apply of what the card showed: the stored value is the control's value.
+  assert.equal(effort.value, missing);
+  assert.deepEqual(effort.choices.at(-1), { title: `Current: ${missing}`, value: missing });
 });
 
 test('one channel Apply saves the full valid triple and ignores other-scope inputs', async () => {
@@ -288,40 +311,76 @@ test('channel login retains both engine selectors and permits harness changes', 
 });
 
 test('manager authority is rechecked against latest metadata and fresh roles at mutation', async () => {
-  const ctx = context({ manageAccess: 'custom', managers: ['29:owner'] });
+  // Stored: the settings layer judges the conversation's stored record (a channel, managed by its owner).
+  const ctx = await recorded(context({ manageAccess: 'custom', managers: ['29:owner'] }));
   ctx.patch = async updater => updater({ ...ctx.meta, managers: [] }, ctx);
-  await assert.rejects(handleGeneral('settings.access', { field: 'autoMode', access_autoMode: 'on' }, ctx, ui), /current channel managers/);
+  await assert.rejects(handleGeneral('settings.access', { field: 'skillRuntimeSwap', access_skillRuntimeSwap: 'on' }, ctx, ui), /current channel managers/);
   const demoted = context({ manageAccess: 'admins' }, { userIsAdmin: true });
   demoted.authorize = async () => ({ ...demoted, userIsAdmin: false });
-  await assert.rejects(handleGeneral('settings.access', { field: 'mode', access_mode: 'admin' }, demoted, ui), /current channel managers/);
+  // Entering Admin mode is an organization admin's alone (the settings layer reads the store's roles).
+  await assert.rejects(handleGeneral('settings.access', { field: 'mode', access_mode: 'admin' }, demoted, ui), /current channel managers|Only administrators can enable Admin mode/);
 });
 
-test('named guest/managers use fresh native roster ids and reject outsiders and forgery', async () => {
-  const ctx = context({ manageAccess: 'members' });
-  await handleGeneral('settings.access', { field: 'allowedUsers', access_allowedUsers: '29:guest' }, ctx, ui);
-  assert.deepEqual(ctx.meta.allowedUsers, ['29:guest']);
+// Through the real write (createTeamsSettingsContext → config/channel-settings-service.ts): the
+// mocked `ctx.patch` of this file's other cases would save a person the shared write refuses.
+test('named members and managers take fresh native roster ids: an approved member is saved, an unapproved one, an outsider and a forged target are refused', async () => {
+  const channelId = 'teams:19:named-members@thread.v2', owner = '29:named-owner', member = '29:named-member', unapproved = '29:named-unapproved';
+  const entry = await upsertChannelEntry(channelId, { name: 'Named members', platform: 'msteams', type: 'mpim' });
+  const meta = { channelId, isDM: false, platform: 'msteams', engine: 'claude', access: 'approved', manageAccess: 'members' };
+  await saveChannelMeta(entry.slug, meta);
+  await setUser(owner, { approved: true, isAdmin: false }); await setUser(member, { approved: true, isAdmin: false });
+  let members = [{ id: owner, name: 'Owner' }, { id: member, name: 'Member' }, { id: unapproved, name: 'Not a user' }];
+  const connector = { botId: '28:bot', api: { listMembers: async () => members } };
+  const state = { message: { userId: owner, conversationId: channelId }, sessionKey: '1234', entry, meta };
+  const ctx = createTeamsSettingsContext(state, { connector, authorize: async () => ({ entry, meta: await getChannelMeta(entry.slug), members }) });
+  const stored = async () => (await getChannelMeta(entry.slug));
+
+  await handleGeneral('settings.access', { field: 'allowedUsers', access_allowedUsers: member }, ctx, ui);
+  assert.deepEqual((await stored()).allowedUsers, [member]);
+  // A current member of the conversation who is not an approved user cannot be named: the list
+  // admits admins and approved users only, so the shared write refuses and nothing is stored.
+  await assert.rejects(handleGeneral('settings.access', { field: 'allowedUsers', access_allowedUsers: `${member},${unapproved}` }, ctx, ui),
+    /^Error: 29:named-unapproved is not an approved ChannelGate user, so a conversation's named members cannot include them/);
+  assert.deepEqual((await stored()).allowedUsers, [member]);
   await assert.rejects(handleGeneral('settings.access', { field: 'managers', access_managers: '29:outsider', channelId: 'OTHER' }, ctx, ui), /current conversation members/);
-  assert.equal(ctx.meta.managers, undefined);
-  ctx.connector.api.listMembers = async () => [];
-  await assert.rejects(handleGeneral('settings.access', { field: 'allowedUsers', access_allowedUsers: '29:guest' }, ctx, ui), /current conversation members/);
-  assert.deepEqual(ctx.meta.allowedUsers, ['29:guest']);
+  assert.equal((await stored()).managers, undefined);
+  members = [];
+  await assert.rejects(handleGeneral('settings.access', { field: 'allowedUsers', access_allowedUsers: member }, ctx, ui), /current conversation members/);
+  assert.deepEqual((await stored()).allowedUsers, [member]);
 });
+
+// The settings layer judges who may change a setting on the conversation's stored record.
+const recorded = async ctx => { await saveChannelMeta(ctx.entry.slug, ctx.meta); return ctx; };
 
 test('mode flags preserve independent values and cannot forge privileged DM controls', async () => {
-  const ctx = context({ manageAccess: 'members', cleanMode: true, allowBash: false });
+  // A channel's mode and its options are an organization admin's (src/gateway/settings/posture.ts).
+  await setUser('29:org-admin', { approved: true, isAdmin: true });
+  const ctx = await recorded(context({ manageAccess: 'members', cleanMode: true, allowBash: false }, { ownerId: '29:org-admin', userIsAdmin: true }));
   await handleGeneral('settings.access', { field: 'autoMode', access_autoMode: 'on', access_cleanMode: 'off' }, ctx, ui);
   assert.equal(ctx.meta.allowBash, true); assert.equal(ctx.meta.cleanMode, true);
   await handleGeneral('settings.access', { field: 'mode', access_mode: 'read' }, ctx, ui);
   assert.equal(ctx.meta.autoMode, false); assert.equal(ctx.meta.cleanMode, true);
-  const dm = context({ isDM: true, template: 'custom' });
+  const dm = await recorded(context({ isDM: true, template: 'custom', dmUserId: '29:owner' }));
   await assert.rejects(handleGeneral('settings.access', { field: 'mode', access_mode: 'admin' }, dm, ui), /Only administrators/);
-  await assert.rejects(handleGeneral('settings.access', { field: 'allowNetwork', access_allowNetwork: 'on' }, dm, ui), /DM template/);
+  // A direct message's network is an organization admin's (src/gateway/settings/posture.ts), not its owner's.
+  await assert.rejects(handleGeneral('settings.access', { field: 'allowNetwork', access_allowNetwork: 'on' }, dm, ui), /Only organization admins can change that/);
+  await assert.rejects(handleGeneral('settings.access', { field: 'access', access_access: 'admins' }, dm, ui), /DM template/);
   // Skill model swap is an independent switch: channels and DMs, never part of the mode preset.
   await handleGeneral('settings.access', { field: 'skillRuntimeSwap', access_skillRuntimeSwap: 'on' }, ctx, ui);
   assert.equal(ctx.meta.skillRuntimeSwap, true); assert.equal(ctx.meta.cleanMode, true);
-  await handleGeneral('settings.access', { field: 'skillRuntimeSwap', access_skillRuntimeSwap: 'on' }, dm, ui);
-  assert.equal(dm.meta.skillRuntimeSwap, true);
+  // In a direct message skill model swap follows the VPN's rule (owner-or-manager-strict): an older
+  // one, stored without a manager rule, is an organization admin's; one naming its rule is its owner's.
+  await assert.rejects(handleGeneral('settings.access', { field: 'skillRuntimeSwap', access_skillRuntimeSwap: 'on' }, dm, ui), /Only an organization admin can change that in this older direct message\./);
+  const ownDm = await recorded(context({ isDM: true, template: 'custom', dmUserId: '29:owner', manageAccess: 'members' }));
+  await handleGeneral('settings.access', { field: 'skillRuntimeSwap', access_skillRuntimeSwap: 'on' }, ownDm, ui);
+  assert.equal(ownDm.meta.skillRuntimeSwap, true);
   await assert.rejects(handleGeneral('settings.access', { field: 'skillRuntimeSwap', access_skillRuntimeSwap: 'yes' }, ctx, ui), /Invalid access option/);
+  // A channel manager who is no organization admin changes none of them, and sees them read-only.
+  const managed = await recorded(context({ manageAccess: 'members' }));
+  await assert.rejects(handleGeneral('settings.access', { field: 'autoMode', access_autoMode: 'on' }, managed, ui), /organization admin/);
+  const { body } = await renderGeneral(managed, ui);
+  assert.equal(body.some(row => ['access_mode', 'access_autoMode', 'access_cleanMode', 'access_allowNetwork'].includes(row.id)), false);
+  assert.ok(body.some(row => row.id === 'access_skillRuntimeSwap'), 'skill model swap stays a manager control');
 });
 
 test('render never includes secrets and nonmanagers see policy readouts', async () => {

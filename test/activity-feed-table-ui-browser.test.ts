@@ -1,0 +1,489 @@
+// The Activity feed's table from the versioned dashboard release (ui/activity/feed/*), mounted on an
+// in-memory harness page (there is no page entry yet), in a real Chromium under the release's exact
+// policy, for a Slack person with a linked Microsoft Teams account, a Teams-only and a Google-Chat-
+// only person, each signed in through the real link exchange, with rows on all three chat systems:
+//   - filters and search show exactly the rows the server's statuses say;
+//   - Group by and the group order are saved to the person's account (the server's validators
+//     accept them) and come back on a reload;
+//   - the Columns dialog moves and hides columns, a header drag moves one and an edge drag resizes
+//     one, each saved; a touch screen keeps its own layout;
+//   - a conversation with a link (Slack, Google Chat, a Teams channel whose team is known) links its
+//     cell and its card heading to this session's /open-channel redirect, a Ctrl/⌘-click asks for
+//     the browser where the chat system has an app (?browser=1), and one without a link is plain
+//     text;
+//   - no element says "Slack" except through the row's declared facts, and nothing violates the
+//     page's policy.
+// Needs a browser: CG_BROWSER_MODULE=<playwright index.mjs>.
+import assert from "node:assert/strict";
+import test, { beforeEach } from "node:test";
+import { ensureTestEnv } from "./helpers.js";
+
+ensureTestEnv();
+const load = (name: string): Promise<Record<string, any>> => import(name);
+const { getDb } = await load("../src/db/index.js");
+const { getUser, saveChannelMeta, getChannelEntry, upsertChannelEntry } = await load("../src/config/store.js");
+const { recordPlatformThreadMessage, recordPlatformThreadOutcome, recordPlatformThreadRequest, setPlatformThreadLater } = await load("../src/gateway/platform-threads.js");
+const { activityApp, cspCollector, launchBrowser, OWNERS, overlaySource } = await import("./ui-browser-fixture.ts");
+
+type Owner = "slack" | "teams" | "gchat";
+const OWNER_IDS: Record<Owner, string> = { slack: OWNERS.slack, teams: OWNERS.teams, gchat: OWNERS.gchat };
+
+const SLACK = "CFEED1";
+const TEAMS_RAW = "19:feed-known@thread.tacv2", TEAMS_KNOWN = `teams:${TEAMS_RAW}`, TEAMS_PLAIN = "teams:19:feed-plain@thread.tacv2";
+const SPACE = "gchat:spaces/FEEDA";
+const TENANT = "tenant-feed", GROUP = "8f3c2a1e-4b5d-4c6e-9f70-1a2b3c4d5e70";
+
+// The harness page: the Activity chrome and the feed table, on this session's API. Test-only: it is
+// part of the in-memory release the test serves, never of the shipped one.
+const HARNESS = `import { activitySurface } from "../../kit/page.js";
+import { mountChrome } from "../chrome.js";
+import { mountFeedTable } from "../feed/table.js";
+const surface = activitySurface();
+const chrome = mountChrome(document.getElementById("cg-app"), surface, { connection: false });
+const root = document.createElement("div");
+root.id = "activity-view";
+chrome.main.append(root);
+const feed = mountFeedTable(root, { api: surface.api, feed: surface.boot.feed, onEnded: () => chrome.end() });
+chrome.onEnd(() => feed.end());
+globalThis.__feed = feed;
+`;
+const harnessSource = () => overlaySource({
+  files: { "activity/pages/feed-harness.js": HARNESS },
+  activity: [{ view: "feed-harness", label: "Feed harness", order: 90, paths: ["feed-harness"], entry: "activity/pages/feed-harness.js",
+    styles: ["kit/kit.css", "activity/chrome.css", "activity/feed/table.css"] }],
+});
+
+beforeEach(() => {
+  for (const table of ["channels", "channel_meta", "users", "platform_thread_messages", "platform_thread_participants", "platform_threads", "slack_threads", "activity_sessions"]) getDb().exec(`DELETE FROM ${table}`);
+});
+
+const now = Date.now();
+// The Slack person's own threads, one per status (the Slack index is the router's snapshot reader).
+const SLACK_ROWS = [
+  { thread_ts: "100.000001", title: "Deploy waits for approval", status: "waiting" },
+  { thread_ts: "100.000002", title: "Migration running", status: "working", working_since_ms: now - 75_000 },
+  { thread_ts: "100.000003", title: "Build broke", status: "error" },
+  { thread_ts: "100.000004", title: "Quiet idea", status: "idle" },
+  { thread_ts: "100.000005", title: "Someday cleanup", status: "later" },
+  { thread_ts: "100.000006", title: "Shipped release", status: "done", dismissed_ms: now - 1000, done_ms: now - 1000 },
+  { thread_ts: "100.000007", title: "Noise thread", status: "idle", hidden_ms: now - 1000 },
+];
+const slackSnapshot = async () => ({
+  rows: SLACK_ROWS.map((row, index) => ({ channel_id: SLACK, channelName: "#feed", starter_id: OWNERS.slack, last_message_ms: now - index * 60_000, ...row })),
+  total: SLACK_ROWS.length,
+});
+
+// Teams: a channel whose team and tenant a person's message named (it has a link), and one only the
+// gateway posted in (no link). Google Chat: a space (always linked). Each person gets an idle, an
+// error and a later thread.
+async function fixtures() {
+  await upsertChannelEntry(SLACK, { name: "feed", type: "channel" });
+  await upsertChannelEntry(TEAMS_KNOWN, { name: "Finance desk", type: "channel" });
+  await upsertChannelEntry(TEAMS_PLAIN, { name: "Ops room", type: "channel" });
+  await upsertChannelEntry(SPACE, { name: "launch", type: "channel" });
+  for (const id of [SLACK, TEAMS_KNOWN, TEAMS_PLAIN, SPACE]) await saveChannelMeta((await getChannelEntry(id)).slug, { access: "approved" });
+  const slug = async (id: string) => (await getChannelEntry(id)).slug;
+  const thread = async (channelId: string, key: string, userId: string, title: string, at: number) =>
+    assert.ok(recordPlatformThreadRequest({ channelId, slug: await slug(channelId), threadKey: key, messageId: key, userId, title, opened: true, threaded: true, at }));
+  for (const [index, owner] of [OWNERS.teams, OWNERS.linked].entries()) {
+    const base = 1_700_000_000_000 + index * 10_000;
+    await thread(TEAMS_KNOWN, `${base}`, owner, `Budget review ${index}`, now - 5_000);
+    await thread(TEAMS_PLAIN, `${base + 1}`, owner, `Incident notes ${index}`, now - 6_000);
+    await thread(TEAMS_PLAIN, `${base + 2}`, owner, `Old plan ${index}`, now - 7_000);
+    assert.ok(recordPlatformThreadOutcome(TEAMS_PLAIN, `${base + 1}`, { status: "error" }));
+    assert.ok(setPlatformThreadLater(TEAMS_PLAIN, `${base + 2}`, owner, true));
+  }
+  assert.ok(recordPlatformThreadMessage({ slug: await slug(TEAMS_KNOWN), threadKey: "1700000000500", message: {
+    platform: "msteams", conversationId: TEAMS_KNOWN, rawConversationId: TEAMS_RAW, userId: OWNERS.teams, messageId: "1700000000500",
+    threadKey: "1700000000500", kind: "channel", trigger: "message", text: "Forecast", raw: { tenantId: TENANT, teamId: GROUP, activity: { timestamp: new Date().toISOString() } } } }));
+  await thread(SPACE, "spaces/FEEDA/threads/T1", OWNERS.gchat, "Launch plan", now - 5_000);
+  await thread(SPACE, "spaces/FEEDA/threads/T2", OWNERS.gchat, "Copy review", now - 6_000);
+  await thread(SPACE, "spaces/FEEDA/threads/T3", OWNERS.gchat, "Retro", now - 7_000);
+  assert.ok(recordPlatformThreadOutcome(SPACE, "spaces/FEEDA/threads/T2", { status: "error" }));
+  assert.ok(setPlatformThreadLater(SPACE, "spaces/FEEDA/threads/T3", OWNERS.gchat, true));
+}
+
+async function signedIn(browser: any, f: Awaited<ReturnType<typeof activityApp>>, owner: Owner, context: Record<string, unknown> = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...context });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(10_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error: Error) => errors.push(error.message));
+  // Only what the harness page itself does (the legacy home page the link lands on has its own).
+  let harness = false;
+  // (The harness app serves no fonts.)
+  page.on("response", (answer: any) => { if (harness && answer.status() >= 400 && !new URL(answer.url()).pathname.startsWith("/fonts/")) errors.push(`${answer.status()} ${new URL(answer.url()).pathname}`); });
+  const csp = await cspCollector(page);
+  await page.goto(await f.link(owner));
+  await page.waitForURL(/\/activity\/[A-Za-z0-9_-]{16}$/);
+  const home = page.url();
+  harness = true;
+  const response = await page.goto(`${home}/feed-harness`);
+  assert.equal(response.status(), 200);
+  assert.match(response.headers()["content-security-policy"], /script-src [^;]*\/ui\/[0-9a-f]{64}\/;/, `${owner}: the release's policy`);
+  await page.waitForFunction(() => /conversation/.test(globalThis.document.getElementById("result-count")?.textContent ?? "") && globalThis.document.getElementById("summary")?.textContent !== "Loading activity…");
+  return { ctx, page, errors, csp, home, path: new URL(home).pathname };
+}
+
+// The server's own rows for the person (the truth the page must show).
+async function serverRows(f: any, owner: Owner) {
+  const session = await f.signIn(owner);
+  const response = await f.get(session, "/api/threads");
+  assert.equal(response.status, 200);
+  return (await response.json()).rows as any[];
+}
+const shownBy: Record<string, (row: any) => boolean> = {
+  active: row => !row.hidden && row.status !== "later" && !(row.status === "done" && row.dismissed),
+  error: row => !row.hidden && row.status === "error",
+  later: row => !row.hidden && row.status === "later",
+  done: row => !row.hidden && row.status === "done",
+  open: row => !row.hidden && row.status !== "done",
+  hidden: row => Boolean(row.hidden),
+};
+const titles = (page: any) => page.$$eval("#threads .thread-title, #pinned-threads .thread-title", (nodes: Element[]) => nodes.map(node => node.textContent).sort());
+const headings = (page: any) => page.$$eval("#threads tr[data-group]", (rows: HTMLElement[]) => rows.map(row => row.dataset.group));
+const headers = (page: any) => page.$$eval("#table thead th:not([hidden])", (cells: HTMLElement[]) => cells.map(cell => cell.dataset.col));
+const rowFor = (page: any, title: string) => page.locator("#threads tr", { has: page.locator(".thread-title", { hasText: title }) });
+
+test("filters, search, Group by and the group order work and are saved for every owner, on rows from all three chat systems", { skip: !process.env.CG_BROWSER_MODULE, timeout: 180_000 }, async (t) => {
+  await fixtures();
+  const f = await activityApp(t, { source: harnessSource(), options: { snapshot: slackSnapshot } });
+  const browser = await launchBrowser(t);
+  for (const owner of ["slack", "teams", "gchat"] as Owner[]) {
+    const rows = await serverRows(f, owner);
+    const platforms = new Set(rows.map(row => row.platform));
+    assert.deepEqual([...platforms].sort(), { slack: ["msteams", "slack"], teams: ["msteams"], gchat: ["googlechat"] }[owner], `${owner}: the fixture's chat systems`);
+    const { ctx, page, errors, csp } = await signedIn(browser, f, owner);
+
+    // Filters: each tab shows exactly the rows the server's statuses put there, and counts them.
+    for (const filter of ["active", "error", "later", "done", "open", "hidden"]) {
+      await page.locator(`#filters button[data-filter="${filter}"]`).click();
+      const expected = rows.filter(shownBy[filter]).map(row => row.title).sort();
+      await page.waitForFunction((count: number) => globalThis.document.getElementById("result-count")!.textContent === `${count} ${count === 1 ? "conversation" : "conversations"}`, expected.length);
+      assert.deepEqual(await titles(page), expected, `${owner}: the ${filter} filter`);
+      assert.equal(await page.locator(`#filters button[data-filter="${filter}"]`).getAttribute("aria-pressed"), "true");
+      assert.equal(await page.locator(`#filters button[data-filter="${filter}"] span:not(.filter-dot)`).textContent(), String(expected.length), `${owner}: the ${filter} count`);
+      if (!expected.length) assert.equal(await page.locator("#empty").isVisible(), true);
+    }
+    // A narrow screen picks the filter from a menu, with the same counts.
+    await page.setViewportSize({ width: 640, height: 900 });
+    await page.locator("#filter-select").selectOption("error");
+    assert.equal(await page.locator('#filters button[data-filter="error"]').getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator('#filter-select option[value="error"]').textContent(), `Error · ${rows.filter(shownBy.error).length}`);
+    assert.deepEqual(await titles(page), rows.filter(shownBy.error).map(row => row.title).sort());
+    await page.locator("#filter-select").selectOption("active");
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // Search: by title, by conversation name (case aside), and nothing.
+    const active = rows.filter(shownBy.active);
+    const searched = (query: string) => active.filter(row => `${row.title} ${row.channelName} ${row.comment}`.toLowerCase().includes(query.toLowerCase())).map(row => row.title).sort();
+    assert.ok(searched(active[0].title).length < active.length, `${owner}: a title narrows the list`);
+    for (const query of [active[0].title, active[0].channelName.split(" ")[0].toUpperCase()]) {
+      await page.locator("#search").fill(query);
+      await page.waitForFunction((count: number) => globalThis.document.querySelectorAll("#threads .thread-title").length === count, searched(query).length);
+      assert.deepEqual(await titles(page), searched(query), `${owner}: searching ${query}`);
+    }
+    await page.locator("#search").fill("zz no such conversation");
+    await page.locator("#empty-title", { hasText: "No matching conversations" }).waitFor();
+    assert.equal(await page.locator("#table").isHidden(), true);
+    await page.locator("#search").fill("");
+    await page.waitForFunction((count: number) => globalThis.document.querySelectorAll("#threads .thread-title").length === count, active.length);
+
+    // Group by: conversation cards by default; Status is saved to the person's account.
+    assert.equal(await page.locator("#group-by").inputValue(), "channel");
+    assert.equal(await page.locator("#threads").getAttribute("data-cards"), "");
+    const [grouped] = await Promise.all([
+      page.waitForResponse((r: any) => r.url().endsWith("/api/group-by") && r.request().method() === "POST"),
+      page.locator("#group-by").selectOption("status"),
+    ]);
+    assert.equal(grouped.status(), 200, `${owner}: the server accepts the grouping`);
+    assert.equal((await getUser(OWNER_IDS[owner])).activityGroupBy, "status");
+    const statusLabel: Record<string, string> = { error: "Error", waiting: "Waiting", working: "Working", idle: "Idle", later: "Later", done: "Done" };
+    const groupsIn = (order: string[]) => order.filter(status => active.some(row => row.status === status))
+      .map(status => `${statusLabel[status]} · ${active.filter(row => row.status === status).length}`);
+    await page.waitForFunction(() => globalThis.document.getElementById("threads")!.dataset.groupBy === "status");
+    assert.deepEqual(await headings(page), groupsIn(["error", "waiting", "working", "idle"]), `${owner}: the default group order`);
+
+    // The group order dialog: Error moves below Waiting and Working, and is saved.
+    await page.locator("#group-order").click();
+    await page.locator("#order-dialog[open]").waitFor();
+    assert.deepEqual(await page.locator("#order-list .order-label").allTextContents(), ["Error", "Waiting", "Working", "Idle"]);
+    await page.getByRole("button", { name: "Move Error down" }).click();
+    await page.getByRole("button", { name: "Move Error down" }).click();
+    assert.deepEqual(await page.locator("#order-list .order-label").allTextContents(), ["Waiting", "Working", "Error", "Idle"]);
+    assert.equal(await page.evaluate(() => (globalThis.document.activeElement as HTMLElement)?.getAttribute("aria-label")), "Move Error down", "the focus follows the moved group");
+    const [ordered] = await Promise.all([
+      page.waitForResponse((r: any) => r.url().endsWith("/api/group-order")),
+      page.locator("#order-save").click(),
+    ]);
+    assert.equal(ordered.status(), 200, `${owner}: the server accepts the order`);
+    await page.locator("#order-dialog").waitFor({ state: "hidden" });
+    assert.deepEqual((await getUser(OWNER_IDS[owner])).activityGroupOrder, ["waiting", "working", "error", "idle"]);
+    assert.deepEqual(await headings(page), groupsIn(["waiting", "working", "error", "idle"]));
+
+    // Both come back from the server on a reload.
+    await page.reload();
+    await page.waitForFunction(() => globalThis.document.getElementById("threads")?.dataset.groupBy === "status" && globalThis.document.querySelectorAll("#threads tr").length > 0);
+    assert.deepEqual(await headings(page), groupsIn(["waiting", "working", "error", "idle"]), `${owner}: kept`);
+    // Completed can show no groups, kept in the page only.
+    await page.locator('#filters button[data-filter="done"]').click();
+    if (rows.some(shownBy.done)) {
+      await page.locator("#group-by").selectOption("none");
+      await page.waitForFunction(() => globalThis.document.getElementById("threads")!.dataset.groupBy === "none");
+      assert.deepEqual(await headings(page), []);
+      assert.equal((await getUser(OWNER_IDS[owner])).activityGroupBy, "status", "None is never saved");
+    }
+
+    assert.deepEqual(await csp.violations(), [], `${owner}: no violation`);
+    assert.deepEqual(csp.console, [], owner);
+    assert.deepEqual(errors, [], owner);
+    await ctx.close();
+  }
+});
+
+test("columns move, hide and resize and are saved per device, for every owner", { skip: !process.env.CG_BROWSER_MODULE, timeout: 180_000 }, async (t) => {
+  await fixtures();
+  const f = await activityApp(t, { source: harnessSource(), options: { snapshot: slackSnapshot } });
+  const browser = await launchBrowser(t);
+  for (const owner of ["slack", "teams", "gchat"] as Owner[]) {
+    const { ctx, page, errors, csp } = await signedIn(browser, f, owner);
+    const ids = ["conversation", "comment", "channel", "status", "last", "actions"];
+    assert.deepEqual(await headers(page), ids);
+    const aligned = () => page.evaluate(() => {
+      const ths = [...globalThis.document.querySelectorAll("#table thead th:not([hidden])")];
+      const tds = [...globalThis.document.querySelectorAll("#threads tr:first-child td:not([hidden])")];
+      return ths.length === tds.length && ths.every((th, index) => Math.abs(th.getBoundingClientRect().left - tds[index].getBoundingClientRect().left) < 1.5);
+    });
+    assert.equal(await aligned(), true, `${owner}: every header over its column`);
+
+    // The Columns dialog: Status moves left of Channel, Comment is hidden, saved for computers.
+    await page.locator("#columns-quick").click();
+    await page.locator("#columns-dialog[open]").waitFor();
+    assert.equal(await page.locator("#columns-device").textContent(), "This layout is for computers. Phones and tablets keep their own.");
+    await page.getByRole("button", { name: "Move Status left" }).click();
+    await page.getByRole("button", { name: "Hide the Comment column" }).click();
+    assert.equal(await page.getByRole("button", { name: "Show the Comment column" }).textContent(), "Hidden");
+    const [saved] = await Promise.all([page.waitForResponse((r: any) => r.url().endsWith("/api/columns")), page.locator("#columns-save").click()]);
+    assert.equal(saved.status(), 200, `${owner}: the server accepts the layout`);
+    assert.equal(saved.request().postDataJSON().device, "desktop");
+    await page.locator("#columns-dialog").waitFor({ state: "hidden" });
+    const order = ["conversation", "comment", "status", "channel", "last", "actions"];
+    assert.deepEqual((await getUser(OWNER_IDS[owner])).activityColumns, { order, widths: {}, hidden: ["comment"] });
+    assert.deepEqual(await headers(page), order.filter(id => id !== "comment"));
+    assert.equal(await page.locator("#threads tr:first-child td.comment-cell").isHidden(), true);
+    assert.equal(await aligned(), true);
+
+    // An edge drag resizes the Conversation column.
+    const before = (await page.locator('#table th[data-col="conversation"]').boundingBox()).width;
+    const handle = await page.locator('#table th[data-col="conversation"] .col-resize').boundingBox();
+    const [resized] = await Promise.all([
+      page.waitForResponse((r: any) => r.url().endsWith("/api/columns")),
+      (async () => {
+        await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(handle.x + handle.width / 2 - 60, handle.y + handle.height / 2, { steps: 6 });
+        await page.mouse.move(handle.x + handle.width / 2 - 120, handle.y + handle.height / 2, { steps: 6 });
+        await page.mouse.up();
+      })(),
+    ]);
+    assert.equal(resized.status(), 200);
+    const after = (await page.locator('#table th[data-col="conversation"]').boundingBox()).width;
+    assert.ok(Math.abs(before - 120 - after) < 3, `${owner}: resized from ${before} to ${after}`);
+    assert.equal((await getUser(OWNER_IDS[owner])).activityColumns.widths.conversation, Math.round(after));
+    assert.equal(await aligned(), true, "rows follow a resized header");
+
+    // A header drag moves Last before Conversation.
+    const target = await page.locator('#table th[data-col="conversation"]').boundingBox();
+    const [moved] = await Promise.all([
+      page.waitForResponse((r: any) => r.url().endsWith("/api/columns")),
+      page.locator('#table th[data-col="last"] .col-label').dragTo(page.locator('#table th[data-col="conversation"]'), { targetPosition: { x: 4, y: target.height / 2 } }),
+    ]);
+    assert.equal(moved.status(), 200);
+    const dragged = ["last", "conversation", "comment", "status", "channel", "actions"];
+    assert.deepEqual((await getUser(OWNER_IDS[owner])).activityColumns.order, dragged);
+    assert.deepEqual(await headers(page), dragged.filter(id => id !== "comment"));
+    assert.deepEqual(await page.$$eval("#threads tr:first-child td:not([hidden])", (cells: HTMLElement[]) => cells.map(cell => cell.className)),
+      ["time-cell", "thread-cell", "status-cell", "channel-cell", "actions"]);
+
+    // The keyboard: → widens the focused edge, saved once the keys stop.
+    await page.locator('#table th[data-col="conversation"] .col-resize').focus();
+    const [keyed] = await Promise.all([
+      page.waitForResponse((r: any) => r.url().endsWith("/api/columns")),
+      (async () => { await page.keyboard.press("ArrowRight"); await page.keyboard.press("Shift+ArrowRight"); })(),
+    ]);
+    assert.equal(keyed.status(), 200);
+    assert.equal((await getUser(OWNER_IDS[owner])).activityColumns.widths.conversation, Math.round(after) + 16 + 64);
+
+    // A reload restores the layout from the server.
+    await page.reload();
+    await page.waitForFunction(() => globalThis.document.querySelector("#table thead th")?.getAttribute("data-col") === "last");
+    assert.deepEqual(await headers(page), dragged.filter(id => id !== "comment"));
+    assert.ok(Math.abs((await page.locator('#table th[data-col="conversation"]').boundingBox()).width - (Math.round(after) + 80)) < 2);
+
+    assert.deepEqual(await csp.violations(), [], `${owner}: no violation`);
+    assert.deepEqual(errors, [], owner);
+    await ctx.close();
+  }
+
+  // A touch screen: no header drag, its own layout, saved apart from the computer's.
+  const desktop = (await getUser(OWNERS.teams)).activityColumns;
+  const { ctx, page, errors, csp } = await signedIn(browser, f, "teams", { viewport: { width: 1024, height: 768 }, isMobile: true, hasTouch: true });
+  assert.equal(await page.locator('#table th[data-col="status"]').getAttribute("draggable"), "false");
+  assert.equal(await page.locator('#table th[data-col="status"]').getAttribute("title"), "Use Columns to move or hide columns");
+  // It starts from the computer's order and hidden columns, at the default widths.
+  assert.deepEqual(await headers(page), desktop.order.filter((id: string) => !desktop.hidden.includes(id)));
+  await page.locator("#columns-button").tap();
+  await page.locator("#columns-dialog[open]").waitFor();
+  assert.equal(await page.locator("#columns-device").textContent(), "This layout is for phones and tablets. Your computer keeps its own.");
+  await page.getByRole("button", { name: "Reset order and widths" }).tap();
+  await page.getByRole("button", { name: "Hide the Last column" }).tap();
+  const [saved] = await Promise.all([page.waitForResponse((r: any) => r.url().endsWith("/api/columns")), page.locator("#columns-save").tap()]);
+  assert.equal(saved.status(), 200);
+  assert.equal(saved.request().postDataJSON().device, "touch");
+  const user = await getUser(OWNERS.teams);
+  assert.deepEqual(user.activityColumnsTouch, { order: ["conversation", "comment", "channel", "status", "last", "actions"], widths: {}, hidden: ["last"] });
+  assert.deepEqual(user.activityColumns, desktop, "the computer's layout is untouched");
+  assert.deepEqual(await csp.violations(), []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("conversation links: the cell and the card heading open this session's redirect, Ctrl/⌘-click asks for the browser where there is an app, plain text without a link; the chat system is named only by its facts", { skip: !process.env.CG_BROWSER_MODULE, timeout: 120_000 }, async (t) => {
+  await fixtures();
+  const f = await activityApp(t, { source: harnessSource(), options: { snapshot: slackSnapshot } });
+  const browser = await launchBrowser(t);
+  // A name that already ends with its chat system's name does not repeat it in the link's label.
+  const linked: Record<Owner, { name: string; label: string; channelId: string; title: string; app: boolean }[]> = {
+    slack: [{ name: "#feed", label: "Open #feed in Slack", channelId: SLACK, title: "Deploy waits for approval", app: true },
+      { name: "Finance desk · Microsoft Teams", label: "Open Finance desk · Microsoft Teams", channelId: TEAMS_KNOWN, title: "Budget review 1", app: false }],
+    teams: [{ name: "Finance desk · Microsoft Teams", label: "Open Finance desk · Microsoft Teams", channelId: TEAMS_KNOWN, title: "Budget review 0", app: false }],
+    gchat: [{ name: "launch · Google Chat", label: "Open launch · Google Chat", channelId: SPACE, title: "Launch plan", app: false }],
+  };
+  for (const owner of ["slack", "teams", "gchat"] as Owner[]) {
+    const rows = await serverRows(f, owner);
+    const { ctx, page, errors, csp, path } = await signedIn(browser, f, owner);
+    await page.evaluate(() => { (globalThis as any).__opened = []; globalThis.open = ((url: string) => { (globalThis as any).__opened.push(url); return null; }) as typeof open; });
+
+    for (const { name, label, channelId, title, app } of linked[owner]) {
+      const href = `${path}/open-channel/${encodeURIComponent(channelId)}`;
+      const row = rowFor(page, title);
+      const cell = row.locator(".channel-cell a.channel-link");
+      assert.equal(await cell.getAttribute("href"), href, `${owner}: ${name}'s cell`);
+      assert.equal(await cell.textContent(), name);
+      const server = rows.find(item => item.title === title)!;
+      assert.equal(await cell.getAttribute("aria-label"), label);
+      // The card heading of that conversation links to the same redirect.
+      const heading = page.locator(`#threads a.group-open[href="${href}"]`);
+      assert.equal(await heading.count(), 1, `${owner}: ${name}'s heading`);
+      // The row's own open link: the declared words, and this session's thread redirect.
+      const open = row.locator("a.open-link");
+      assert.equal(await open.textContent(), server.openLabel);
+      assert.equal(await open.getAttribute("title"), server.openTitle);
+      const own = (url: string) => url.replace(/^\/activity\/[^/]+/, path);
+      assert.equal(await open.getAttribute("href"), own(server.url));
+      if (app) {
+        // In place (the app), and Ctrl/⌘-click asks the same redirect for the web client.
+        for (const link of [cell, heading, open]) assert.equal(await link.getAttribute("target"), "_self");
+        await cell.click({ modifiers: ["ControlOrMeta"] });
+        await open.click({ modifiers: ["ControlOrMeta"] });
+        assert.deepEqual(await page.evaluate(() => (globalThis as any).__opened), [`${href}?browser=1`, `${own(server.url)}?browser=1`]);
+        const web = await f.get(await f.signIn(owner), `/open-channel/${encodeURIComponent(channelId)}?browser=1`);
+        assert.equal(web.status, 303);
+        assert.equal(web.headers.get("location"), `https://app.slack.com/client/T_WORK/${channelId}`);
+        await page.evaluate(() => { (globalThis as any).__opened = []; });
+      } else {
+        // A web-only chat system: a new tab, and no browser alternative.
+        for (const link of [cell, heading, open]) {
+          assert.equal(await link.getAttribute("target"), "_blank");
+          assert.equal(await link.getAttribute("data-action"), null);
+          assert.match(await link.getAttribute("rel"), /noopener/);
+        }
+        assert.ok(!(await cell.getAttribute("title"))!.includes("Ctrl"), `${owner}: no browser alternative is offered`);
+      }
+    }
+
+    // A Teams conversation whose team the gateway does not know has no link: its name is text.
+    if (owner !== "gchat") {
+      const index = owner === "slack" ? 1 : 0;
+      const row = rowFor(page, `Incident notes ${index}`);
+      await page.locator('#filters button[data-filter="error"]').click();
+      assert.equal(await row.locator(".channel-cell a").count(), 0, `${owner}: no link`);
+      assert.equal(await row.locator(".channel-cell .channel-name").textContent(), "Ops room · Microsoft Teams");
+      assert.equal(await page.locator("#threads a.group-open").filter({ hasText: "Ops room" }).count(), 0, "no heading link either");
+      assert.match(await row.getAttribute("data-group") ?? "", /^Ops room · Microsoft Teams · 1$/);
+      await page.locator('#filters button[data-filter="active"]').click();
+    }
+
+    // "Slack" appears only where a row's declared facts put it: its open link's words and the
+    // conversation link that names its chat system.
+    const mentions: { tag: string; className: string; where: string; value: string }[] = await page.evaluate(() => {
+      const out: { tag: string; className: string; where: string; value: string }[] = [];
+      for (const element of [globalThis.document.documentElement, ...globalThis.document.querySelectorAll("*")]) {
+        if (element.localName === "script") continue;
+        for (const attribute of [...element.attributes]) if (attribute.value.includes("Slack")) out.push({ tag: element.localName, className: element.getAttribute("class") ?? "", where: attribute.name, value: attribute.value });
+        for (const node of [...element.childNodes]) if (node.nodeType === 3 && node.nodeValue!.includes("Slack")) out.push({ tag: element.localName, className: element.getAttribute("class") ?? "", where: "text", value: node.nodeValue! });
+      }
+      return out;
+    });
+    if (owner === "slack") {
+      assert.ok(mentions.length > 0);
+      for (const mention of mentions) {
+        assert.ok(mention.tag === "a" && /\b(open-link|channel-link)\b/.test(mention.className), `${owner}: ${JSON.stringify(mention)}`);
+        assert.match(mention.value, /^(Open in Slack(: .+| · Ctrl\/⌘-click opens it in the browser)?|Open #feed in Slack( · Ctrl\/⌘-click opens it in the browser)?)$/, JSON.stringify(mention));
+      }
+    } else {
+      assert.deepEqual(mentions, [], `${owner}: no chat system the person does not use is named`);
+    }
+
+    assert.deepEqual(await csp.violations(), [], `${owner}: no violation`);
+    assert.deepEqual(errors, [], owner);
+    await ctx.close();
+  }
+});
+
+test("an ended session empties the feed and stops it, in words for every chat system", { skip: !process.env.CG_BROWSER_MODULE, timeout: 60_000 }, async (t) => {
+  await fixtures();
+  const f = await activityApp(t, { source: harnessSource(), options: { snapshot: slackSnapshot } });
+  const browser = await launchBrowser(t);
+  const { setUser } = await load("../src/config/store.js");
+  const { ctx, page, errors, csp } = await signedIn(browser, f, "gchat");
+  await setUser(OWNERS.gchat, { approved: false });
+  await page.evaluate(() => (globalThis as any).__feed.refresh());
+  await page.locator("#notice", { hasText: "Your session has ended" }).waitFor();
+  assert.equal(await page.locator("#notice").textContent(), "Your session has ended. Sign in with a passkey or open the Dashboard again from your chat with the agent.");
+  assert.equal(await page.locator("#threads tr").count(), 0, "nothing of the ended session stays on screen");
+  assert.equal(await page.locator("#search").isDisabled(), true);
+  assert.equal(await page.locator("#group-order").isDisabled(), true);
+  assert.deepEqual(await csp.violations(), []);
+  assert.deepEqual(errors.filter(error => !/^40[13] /.test(error)), []);
+  await ctx.close();
+});
+
+test("a pinned conversation leads in the Pinned section, whatever the status filter, as a card of its own conversation", { skip: !process.env.CG_BROWSER_MODULE, timeout: 60_000 }, async (t) => {
+  await fixtures();
+  const { setUser } = await load("../src/config/store.js");
+  await setUser(OWNERS.slack, { activityPinnedThreads: [JSON.stringify([SLACK, "100.000004"])] });
+  const f = await activityApp(t, { source: harnessSource(), options: { snapshot: slackSnapshot } });
+  const browser = await launchBrowser(t);
+  const { ctx, page, errors, csp, path } = await signedIn(browser, f, "slack");
+  const pinned = () => page.$$eval("#pinned-threads .thread-title", (nodes: Element[]) => nodes.map(node => node.textContent));
+  assert.equal(await page.locator("#pinned-section").isVisible(), true);
+  assert.deepEqual(await pinned(), ["Quiet idea"]);
+  assert.equal(await page.locator("#pinned-count").textContent(), "1");
+  assert.equal(await page.locator("#pinned-threads tr").first().getAttribute("data-group"), "#feed · 1");
+  assert.equal(await page.locator("#pinned-threads a.group-open").getAttribute("href"), `${path}/open-channel/${SLACK}`);
+  assert.equal(await page.locator('#threads .thread-title', { hasText: "Quiet idea" }).count(), 0, "listed once");
+  // Another status's filter still shows it; Completed and Hidden do not.
+  await page.locator('#filters button[data-filter="error"]').click();
+  assert.deepEqual(await pinned(), ["Quiet idea"]);
+  await page.locator('#filters button[data-filter="done"]').click();
+  await page.locator("#pinned-section").waitFor({ state: "hidden" });
+  // By status the pinned rows are one list, without headings.
+  await page.locator('#filters button[data-filter="active"]').click();
+  await page.locator("#group-by").selectOption("status");
+  await page.waitForFunction(() => globalThis.document.getElementById("pinned-threads")!.dataset.groupBy === "status");
+  assert.equal(await page.locator("#pinned-threads tr[data-group]").count(), 0);
+  assert.deepEqual(await csp.violations(), []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

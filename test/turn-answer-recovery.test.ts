@@ -5,7 +5,7 @@ ensureTestEnv();
 const { getDb } = await import("../src/db/index.js");
 const { slackDeliveryIdentity, slackAnswer, deliverTurnAnswer, recoverTurnAnswers, withInboundAnswerScope } = await import("../src/gateway/turn-answer.ts");
 const { recordActiveRun, takeStaleRuns } = await import("../src/gateway/active-runs.js");
-const { hasCompletedSlackMessage } = await import("../src/slack/message-receipts.js");
+const { hasCompletedMessage } = await import("../src/gateway/message-receipts.ts");
 const db = getDb();
 const state = (id: string) => db.prepare("SELECT state,attempts,payload FROM turn_answers WHERE id=?").get(id);
 const answer = slackAnswer({ channelId: "C123", threadKey: "123456.123456", authorId: "U123", slug: "test",
@@ -20,7 +20,7 @@ test("checkpoint retires paid execution even before the first delivery attempt",
   }, async () => assert.fail("forced shutdown cannot initiate a post"));
   assert.equal(outcome, "pending");
   assert.deepEqual(takeStaleRuns(), []);
-  assert.equal(hasCompletedSlackMessage(answer.channelId, "12345.678901"), true);
+  assert.equal(hasCompletedMessage(answer.channelId, "12345.678901"), true);
   let sends = 0;
   const recover = () => recoverTurnAnswers(async (saved, ambiguous) => {
     assert.equal(saved.text, answer.text);
@@ -160,6 +160,49 @@ for (const platform of ["msteams", "googlechat"]) {
     } finally { unregisterTransport(platform); }
   });
 }
+
+test("one recovery path for Slack, Teams and Google Chat: the saved account's own surface delivers, any other account waits", async () => {
+  const { ensureConversation } = await import("../src/platforms/ingest.js");
+  const { makeInbound } = await import("../src/platforms/inbound.js");
+  const { registerTransport, unregisterTransport } = await import("../src/platforms/live.js");
+  const { setUser } = await import("../src/config/store.js");
+  const { recoverConnectedTurnAnswers } = await import("../src/gateway/turn-answer-recovery.ts");
+  const cases = [
+    { platform: "slack", conversationId: "C_ONE_PATH", threadKey: "1700000000.000031" },
+    { platform: "msteams", conversationId: "19:onepath@thread.v2", threadKey: "1700000000031" },
+    { platform: "googlechat", conversationId: "spaces/onepath", threadKey: "spaces/onepath/threads/T31" },
+  ];
+  for (const { platform, conversationId, threadKey } of cases) {
+    const input = { platform, conversationId, kind: "channel", conversationName: "one path", userId: `author-${platform}`, threadKey };
+    const incoming = makeInbound(input);
+    const { entry } = await ensureConversation(incoming);
+    await setUser(incoming.userId, { approved: true });
+    const sent: { text: string; thread: string }[] = [];
+    let account = "other-account";
+    // Slack's live connection is the manager boot hands the loop; the others' are their transports.
+    const slackClient = { chat: { postMessage: async (p: { text: string; thread_ts: string }) => { sent.push({ text: p.text, thread: p.thread_ts }); return { ok: true, ts: "9.1" }; } } };
+    const slack = { snapshot: () => ({ connected: platform === "slack", teamId: account, botUserId: "U_BOT" }), getClient: () => slackClient };
+    const connector = { platform, get deliveryIdentity() { return account; },
+      post: async (p: { text: string; threadKey: string }) => { sent.push({ text: p.text, thread: p.threadKey }); return { messageId: "m-1" }; } };
+    if (platform !== "slack") registerTransport(platform, { getConnector: () => connector });
+    try {
+      const saved = platform === "slack"
+        ? slackAnswer({ channelId: incoming.conversationId, threadKey, sessionKey: threadKey, authorId: incoming.userId, slug: entry.slug,
+          identity: slackDeliveryIdentity("saved-account", "U_BOT"), text: "finished report" })
+        : { ...answer, platform, channelId: incoming.conversationId, rawChannelId: incoming.rawConversationId, threadKey, sessionKey: threadKey,
+          slug: entry.slug, identity: "saved-account", authorId: incoming.userId };
+      const id = `one-path-${platform}`;
+      await deliverTurnAnswer(saved, id, async () => "defer", async () => assert.fail("deferred"));
+      await recoverConnectedTurnAnswers(slack);
+      assert.equal(sent.length, 0, `${platform}: another account never delivers the answer`);
+      assert.equal(state(id)?.attempts, 0, `${platform}: waiting for the account costs no attempt`);
+      account = "saved-account";
+      await recoverConnectedTurnAnswers(slack, Date.now() + 90_000);
+      assert.equal(state(id)?.state, "delivered", platform);
+      assert.ok(sent.some((post) => /finished report/.test(post.text) && post.thread === threadKey), `${platform}: the answer lands in its thread`);
+    } finally { if (platform !== "slack") unregisterTransport(platform); }
+  }
+});
 
 test("process death between provider acceptance and SQLite acknowledgement recovers without engine replay", async () => {
   const { spawnSync } = await import("node:child_process");

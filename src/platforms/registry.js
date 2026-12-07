@@ -2,7 +2,7 @@
 // — mirroring src/engines/registry.js. Add a chat platform by adding an adapter plus a connector,
 // never by adding another `platform === "slack"` branch somewhere in the daemon.
 import { BUILTIN_PLATFORM_ADAPTERS } from "./adapters.js";
-import { createPlatformRegistry, effectiveCapabilities, CAPABILITY_SPEC } from "./contract.js";
+import { createPlatformRegistry, effectiveCapabilities, ADAPTER_SERVICES, CAPABILITY_SPEC } from "./contract.js";
 
 export const platformRegistry = createPlatformRegistry(BUILTIN_PLATFORM_ADAPTERS);
 export const PLATFORM_IDS = platformRegistry.ids;
@@ -34,6 +34,19 @@ export function capabilitiesFor(id) { return effectiveCapabilities(platformOr(id
 export function platformSupports(id, capability) {
   if (!Object.hasOwn(CAPABILITY_SPEC, capability)) throw new TypeError(`Unknown platform capability "${capability}"`);
   return capabilitiesFor(id)[capability];
+}
+// One optional per-chat-system function (contract.js ADAPTER_SERVICES), bound to its adapter.
+// A chat system without it gets a plain refusal with status 501, never another chat system's
+// service: a missing id is a stored Slack row (the rule above), but a named chat system this
+// build does not know is refused rather than read as Slack. An unknown service name is a
+// programming error.
+export function platformService(id, name) {
+  if (!Object.hasOwn(ADAPTER_SERVICES, name)) throw new TypeError(`Unknown platform service "${name}"`);
+  const adapter = id ? platformFor(id) : platformOr(id);
+  const service = adapter?.[name];
+  if (typeof service === "function") return service.bind(adapter);
+  const label = adapter?.label || String(id);
+  throw Object.assign(new Error(`${label} conversations cannot ${ADAPTER_SERVICES[name].purpose}.`), { status: 501 });
 }
 export function formatOutboundFor(id, markdown, options = {}) {
   const adapter = platformOr(id);

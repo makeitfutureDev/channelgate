@@ -7,7 +7,8 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 
 const { createSessionPool } = await import("../src/engines/session-pool.js");
-const { clearActiveRun, clearActiveRunHandles, listActiveRuns, recordActiveRun, recoverRuns, shouldClearActiveRun } = await import("../src/gateway/active-runs.js");
+const { clearActiveRun, clearActiveRunHandles, listActiveRuns, recordActiveRun, shouldClearActiveRun } = await import("../src/gateway/active-runs.js");
+const { recoverRuns } = await import("../src/slack/run-recovery.ts");
 const { performShutdown, waitForRuntimeDrain, detectServiceManager, restartExitCode } = await import("../src/gateway/shutdown.js");
 const { runQueue } = await import("../src/slack/message-lifecycle.js");
 

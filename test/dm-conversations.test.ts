@@ -123,7 +123,7 @@ test("the direct message's chat system does not matter: a linked account works w
     service: { connection: (platform: string) => ({ client: { live: platform }, workspaceId: "T_WORK", botUserId: "U_BOT" }) },
   });
   const from = (action: string, more: Record<string, unknown> = {}) =>
-    f.body(action, { channelId: "teams:19:dm-thread", slug: home.slug, createdBy: "29:teams-me", threadKey: "teams:19:dm-thread", origin: "msteams_foreground", ...more });
+    f.body(action, { channelId: "teams:19:dm-thread", slug: home.slug, createdBy: "29:teams-me", threadKey: "teams:19:dm-thread", ...more });
 
   const listed: any = await f.dm.handle(from("list"));
   assert.equal(listed.ok, true);
@@ -172,7 +172,7 @@ test("list and read are the person's own conversations, admitted by the Activity
   assert.equal(unknown.status, 404);
   const bad: any = await f.dm.handle(f.body("read", { id: "not an id" }));
   assert.equal(bad.status, 400);
-  assert.match(bad.error, /list_my_conversations/);
+  assert.match(bad.error, /Use an id from my_conversations with action `list`\./);
 });
 
 test("a request into an existing thread is posted under the person's name, run as them, and reported back", async () => {
@@ -434,14 +434,17 @@ test("a request from a direct message is a delegated, interactive user turn that
   assert.equal(delegatedKind("slack_foreground"), null);
   assert.equal(delegatedKind("__proto__"), null);
   const source = (file: string) => fs.readFileSync(path.resolve(import.meta.dirname, "..", file), "utf8");
-  const run = source("src/gateway/run.js");
-  assert.match(run, /INTERACTIVE_RUN_ORIGINS = new Set\(\[[^\]]*"dm_request"/);
-  assert.doesNotMatch(run.match(/ESCALATABLE_ORIGINS = new Set\(\[[^\]]*\]/)![0], /dm_request/, "a delegated request never reaches the host");
-  assert.match(source("src/gateway/active-runs.js"), /delegated \? rec\.origin : "recovery"/, "a recovered request keeps its origin");
+  // The run slots and escalation read these facts from the one origin table (gateway/origins.ts).
+  const { isInteractiveOrigin, isEscalatableOrigin } = await import("../src/gateway/origins.ts");
+  assert.equal(isInteractiveOrigin(DM_REQUEST_ORIGIN), true);
+  assert.equal(isEscalatableOrigin(DM_REQUEST_ORIGIN), false, "a delegated request never reaches the host");
+  assert.match(source("src/slack/run-recovery.ts"), /delegated \? rec\.origin : "recovery"/, "a recovered request keeps its origin");
   // The tool's status list is the service's; the tool module itself stays free of gateway code.
   assert.deepEqual([...CONVERSATION_STATUSES], [...CONVERSATION_STATUS_FILTERS]);
   const imports = (file: string) => [...source(file).matchAll(/^import[^;]*?from "([^"]+)";/gms)].map((match) => match[1]);
-  assert.deepEqual(imports("src/mcp/tools/my-conversations.ts"), ["zod", "@modelcontextprotocol/sdk/server/mcp.js"]);
+  // Its one local import is the audience declaration every tool carries, which itself imports nothing.
+  assert.deepEqual(imports("src/mcp/tools/my-conversations.ts"), ["zod", "../tool-actions.ts"]);
+  assert.deepEqual(imports("src/mcp/tool-audience.ts"), []);
   for (const file of ["src/gateway/dm-conversations.ts", "src/gateway/delegated-turn.ts", "src/gateway/conversations.ts"]) {
     assert.ok(!imports(file).some((name) => /(^|\/)slack\//.test(name)), `${file} reaches chat systems only through the conversation surface`);
   }

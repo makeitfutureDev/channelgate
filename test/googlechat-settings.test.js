@@ -88,7 +88,8 @@ test('Chat Access is its own page, keeps its place after a change and is absent 
   await f.apply('settings.page', { page: 'agent' });
   const mode = await f.apply('settings.access', { field: 'autoMode', access_autoMode: 'on' });
   assert.equal(input(mode, 'settingsPage').items.find(item => item.selected).value, 'agent');
-  await patchChannelMeta(f.entry.slug, { isDM: true });
+  // The direct message is the person's own: its owner changes its mode (the settings layer's rule).
+  await patchChannelMeta(f.entry.slug, { isDM: true, dmUserId: f.owner });
   f.state.meta = await getChannelMeta(f.entry.slug);
   const dm = await f.build();
   assert.deepEqual(input(dm, 'settingsPage').items.map(item => item.value), ['agent', 'mcp', 'variables', 'skills', 'schedules', 'diagnostics', 'you']);
@@ -152,8 +153,18 @@ test('Chat rejects stale runtime snapshots and validates a whole scope before wr
 test('Chat named access uses authorized roster identities and rechecks roles after roster requests', async () => {
   const f = await fixture();
   await f.build();
-  const card = await f.apply('settings.page', { page: 'access' });
+  let card = await f.apply('settings.page', { page: 'access' });
   assert.ok(input(card, 'access_allowedUsers').items.some(member => member.value === f.owner));
+  // A member who is not an approved ChannelGate user is not offered as a named member (they can
+  // still be a named manager's choice), and a submission naming one is refused by the shared write.
+  assert.equal(input(card, 'access_allowedUsers').items.some(member => member.value === 'member@example.com'), false);
+  assert.equal(input(card, 'access_managers').items.some(member => member.value === 'member@example.com'), true);
+  assert.match(JSON.stringify(card), /1 member\(s\) who are not approved ChannelGate users are not offered as named members/);
+  await assert.rejects(f.apply('settings.access', { field: 'allowedUsers', access_allowedUsers: f.owner + ',member@example.com' }), /member@example\.com is not an approved ChannelGate user/);
+  assert.deepEqual((await getChannelMeta(f.entry.slug)).allowedUsers || [], []);
+  await setUser('member@example.com', { name: 'Member', approved: true });
+  card = await f.apply('settings.page', { page: 'access' });
+  assert.equal(input(card, 'access_allowedUsers').items.some(member => member.value === 'member@example.com'), true);
   await f.apply('settings.access', { field: 'allowedUsers', access_allowedUsers: f.owner + ',member@example.com' });
   assert.deepEqual((await getChannelMeta(f.entry.slug)).allowedUsers, [f.owner, 'member@example.com']);
   await assert.rejects(f.apply('settings.access', { field: 'allowedUsers', access_allowedUsers: 'users/bot' }), /current conversation members/);
@@ -161,7 +172,8 @@ test('Chat named access uses authorized roster identities and rechecks roles aft
     await setUser(f.owner, { approved: true, isAdmin: false });
     return [{ id: f.resource, name: 'Owner' }];
   };
-  await assert.rejects(f.apply('settings.access', { field: 'allowNetwork', access_allowNetwork: 'on' }), /managers/);
+  // Allow network is an organization admin's (src/gateway/settings/posture.ts): the demoted owner is refused.
+  await assert.rejects(f.apply('settings.access', { field: 'allowNetwork', access_allowNetwork: 'on' }), /Only organization admins/);
   assert.equal((await getChannelMeta(f.entry.slug)).allowNetwork, false);
   await patchChannelMeta(f.entry.slug, { allowedUsers: [] });
   await setUser(f.owner, { approved: false, isAdmin: false });

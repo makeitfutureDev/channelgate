@@ -114,10 +114,15 @@ const OPEN_PATHS = new Set([
   // Keep these exact: other static assets and every privileged route retain their session gate.
   "/login.js", "/passkeys.js", "/favicon.svg",
   "/fonts/poppins-400-latin.woff2", "/fonts/poppins-600-latin.woff2", "/fonts/poppins-700-latin.woff2",
-  // The Activity pages (public/activity/dashboard.css) are viewed by members with an Activity
+  // The Activity pages (public/ui/activity/layout.css) are viewed by members with an Activity
   // session, never an admin session, so their two typefaces must load without one too.
   "/fonts/geist-latin.woff2", "/fonts/geistmono-latin.woff2",
 ]);
+
+// Whether `p` is one of the paths above, reachable without a session.
+export function isOpenPath(p) {
+  return OPEN_PATHS.has(p);
+}
 
 // The HTTP run API accepts a bearer API key as an alternative to the admin session cookie, so an
 // automation can fire runs without logging in. It is an admin credential for the RUNS it starts —
@@ -136,7 +141,7 @@ function warnLegacyKeyUse() {
   const now = Date.now();
   if (now - legacyKeyWarnedAt < 3_600_000) return;
   legacyKeyWarnedAt = now;
-  console.warn("[web] the organization-wide run API key is DEPRECATED: create a channel token instead (ask the agent in the channel for `create_api_token`, or see the Admin UI → API page). The key keeps working until it is cleared.");
+  console.warn("[web] the organization-wide run API key is DEPRECATED: create a channel token instead (ask the agent in the channel for `add_credential` with type `api_token`, or see the Admin UI → API page). The key keeps working until it is cleared.");
 }
 
 /**

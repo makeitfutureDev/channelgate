@@ -81,14 +81,15 @@ test("a shell job in an isolated runtime spawns through the backend, holds a lea
   assert.equal(spawn.args[1].includes(canary), false, "the wrapper receives names, never resolved values in argv");
   assert.equal(spawn.env.QA_BG_CANARY, canary, "the existing job environment supplies the secret");
   assert.ok(!spawn.args[1].includes('"MAKE_BASE_URL"'), "readable config is excluded from wrapper redaction names");
-  for (let i = 0; i < 100; i++) {
+  // About 0.2 s alone; a host running several suites at once has taken more than the 1 s this used to allow.
+  for (let i = 0; i < 1500; i++) {
     let log = "";
     try { log = readFileSync(persistedRow(started.id).logFile, "utf8"); } catch {}
     if (parseContainerJobExit(log) !== null) {
       assert.match(log, /https:\/\/public\.example\.test \[REDACTED\]/);
       break;
     }
-    assert.ok(i < 99, "job completed");
+    assert.ok(i < 1499, "job completed");
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 

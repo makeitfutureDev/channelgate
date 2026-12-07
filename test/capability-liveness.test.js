@@ -152,28 +152,21 @@ test("the remote-mcp registry is untouched: a jti registration still authorizes 
   release();
 });
 
-test("every spawn path registers its channel as live before its first tool call", () => {
-  // Foreground, API, scheduled, loop/followup/nudge, diagnosis and host turns all run through
-  // src/gateway/run.js, which marks the turn live right after taking the runtime lease and
-  // releases it in the finally; background jobs/agents, memory reviews and the update smoke have
-  // their own registration; SSH sessions are read from the broker. This pins each of them.
-  const run = read("src/gateway/run.js");
-  assert.match(run, /releaseEgressLive = markLive\(\{ channelId, ownerId: untrustedPrincipal \? "" : authorId, kind: "turn", id: threadKey, threadKey: settingsKey \}\);\n\s+await bringRuntimeUp\(\);/);
-  assert.match(run, /finally \{[\s\S]*releaseEgressLive\?\.\(\);/);
+// A turn's registration (run-attempts/prepare.ts: live before the runtime comes up, released in the finally, for
+// both harnesses and for a turn that fails) and the socket's per-call check are proved by
+// behaviour in test/turn-liveness-window.test.ts. What is left here is the text of the spawn paths
+// that test does not drive: a background job, a recovered job, a memory review, the update smoke,
+// and that every daemon-originated turn enters through run.js.
+test("the spawn paths outside a turn register their channel as live, and every turn enters through run.js", () => {
   const background = read("src/gateway/background.js");
   assert.match(background, /rec\.releaseLive = markLive\(\{ channelId, ownerId: authorId, kind: "job", id: runId, threadKey: settingsKey \}\)/);
   assert.match(background, /rec\.releaseLive = markLive\(\{ channelId: rec\.channelId, ownerId: rec\.authorId, kind: "job"/, "a recovered job re-marks itself");
   assert.match(read("src/gateway/memory-review.js"), /markLive\(\{ channelId, ownerId: "", onBehalfOf: authorId, kind: "review", id: reviewRunId \}\)/);
   assert.match(read("src/gateway/update-smoke.js"), /markLive\(\{ channelId: target\.meta\?\.channelId, kind: "turn", id: target\.slug \}\)/);
   assert.match(read("src/gateway/egress/liveness.js"), /import \{ liveSshSessions \} from "\.\.\/ssh-broker\.js"/);
-  // Every daemon-originated turn enters through run.js.
   for (const file of ["src/gateway/api-runs.js", "src/gateway/scheduler.js", "src/platforms/ingest.js", "src/slack/message-pipeline.js", "src/gateway/background.js", "src/gateway/diagnosis.js"]) {
     assert.match(read(file), /from "(\.\.\/gateway\/run\.js|\.\/run\.js)"/, file);
   }
-  // The socket verifies liveness on the hello and hands the same verifier to every tool call.
-  const socket = read("src/mcp/socket-server.js");
-  assert.match(socket, /const verify = withCapabilityLiveness\(\(\) => verifyGatewayCapability\(cap, \{ secret: secret\(\) \}\)\);/);
-  assert.match(read("src/mcp/gateway-server.js"), /ctx\.verifyCapability\(\{ tool: name \}\)/);
 });
 
 // Security audit batch 5: a host `/sudo` turn reaches the control plane through the STDIO child
@@ -194,8 +187,8 @@ test("the host stdio control server applies the same liveness rule through the d
   const cap = mint();
 
   // The daemon route: idle → the fixed sentence; live → ok; a wrong IPC secret → forbidden.
-  assert.deepEqual(await daemon.call("capability", { capability: cap, tool: "list_schedules" }), { ok: false, reason: CAPABILITY_IDLE_REASON });
-  const audit = readEvents({ limit: 20 }).find((e) => e.event === "capability_refused_idle" && e.tool === "list_schedules");
+  assert.deepEqual(await daemon.call("capability", { capability: cap, tool: "schedules" }), { ok: false, reason: CAPABILITY_IDLE_REASON });
+  const audit = readEvents({ limit: 20 }).find((e) => e.event === "capability_refused_idle" && e.tool === "schedules");
   assert.ok(audit, "the refusal is audited by the daemon");
   assert.equal(JSON.stringify(audit).includes(cap), false, "never the token");
   const stranger = createHttpDaemonIpc({ port, secret: () => "not-the-secret" });
@@ -209,7 +202,7 @@ test("the host stdio control server applies the same liveness rule through the d
   await server.connect(serverTransport);
   await client.connect(clientTransport);
   t.after(async () => { await client.close(); await server.close(); });
-  const call = async () => (await client.callTool({ name: "list_schedules", arguments: {} })).content.map((c) => c.text || "").join("\n");
+  const call = async () => (await client.callTool({ name: "schedules", arguments: { action: "list" } })).content.map((c) => c.text || "").join("\n");
 
   assert.match(await call(), new RegExp(CAPABILITY_IDLE_REASON.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "idle channel: refused with the same sentence");
   const releaseTurn = markLive({ channelId: CHANNEL, ownerId: AUTHOR, kind: "turn", id: "sudo-turn" });

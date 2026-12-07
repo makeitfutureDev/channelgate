@@ -14,7 +14,10 @@ import detectGlobals from "acorn-globals";
 import { stripTypeScriptTypes } from "node:module";
 import { findSecretArtifactWrites } from "./static-secret-writes.mjs";
 import { findSharedPathCalls } from "./static-shared-paths.mjs";
-import { BASELINE_FILE, compareWithBaseline, findLayerCrossings, readBaseline } from "./static-layer-imports.mjs";
+import { crossingErrors, findLayerCrossings } from "./static-layer-imports.mjs";
+import * as guardRails from "./static-guard-rails.mjs";
+import { scanUiBoundary } from "./static-ui-boundary.mjs";
+import { checkUiRelease } from "./check-ui-release.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const roots = ["src", "scripts", "test", "public", "ui"];
@@ -46,7 +49,7 @@ function undeclaredIdentifiers(file, source) {
   const out = [];
   for (const found of detectGlobals(ast)) {
     if (RUNTIME_GLOBALS.has(found.name)) continue;
-    if ((file.startsWith("public/") || file.startsWith("ui/admin/")) && BROWSER_GLOBALS.has(found.name)) continue;
+    if ((file.startsWith("public/") || file.startsWith("ui/")) && BROWSER_GLOBALS.has(found.name)) continue;
     for (const node of found.nodes) {
       // typeof probes are a legitimate feature-detection idiom, never a crash.
       if (node.parents?.some?.((p) => p.type === "UnaryExpression" && p.operator === "typeof")) continue;
@@ -60,6 +63,7 @@ function undeclaredIdentifiers(file, source) {
 for (const dir of roots) walk(dir);
 const errors = [];
 const crossings = [];
+const guardRailScan = guardRails.emptyScan();
 for (const file of files.sort()) {
   const syntax = spawnSync(process.execPath, ["--check", file], { cwd: root, encoding: "utf8" });
   if (syntax.status !== 0) errors.push(`${file}: ${String(syntax.stderr || syntax.stdout).trim()}`);
@@ -87,29 +91,55 @@ for (const file of files.sort()) {
         errors.push(`${file}: shared-path parse failed: ${e.message}`);
       }
     }
-    // Layering: no new import of a chat system from outside it (scripts/static-layer-imports.mjs
-    // explains the rule). Collected here, compared with the recorded baseline after the loop.
+    // Layering: no import of a chat system from outside it, zero-tolerance
+    // (scripts/static-layer-imports.mjs explains the rule). Collected here, reported after the loop.
     try {
       crossings.push(...findLayerCrossings(file, source));
     } catch (e) {
       errors.push(`${file}: layer-import parse failed: ${e.message}`);
     }
+    // Guard rails: no comparison with a chat system's or a harness's name outside its layer, no SQL
+    // statement in a chat folder or front door and no chat system's card markup in the core
+    // (zero-tolerance); no new JavaScript file under src/ (scripts/static-guard-rails.mjs explains
+    // the rules). Compared with the baseline after the loop.
+    try {
+      guardRails.addFile(guardRailScan, file.split(path.sep).join("/"), source);
+    } catch (e) {
+      errors.push(`${file}: guard-rail parse failed: ${e.message}`);
+    }
   }
   const lines = rawSource.split("\n");
+  // Browser tests never remove a route while their page runs: in the full Chromium a request the
+  // interception has paused when the last route goes can stay unsent for good. Every file under
+  // test/ is checked, since a browser test is known by its gate, not by its name.
+  const isTest = file.split(path.sep)[0] === "test";
   lines.forEach((line, index) => {
     if (/[ \t]+$/.test(line)) errors.push(`${file}:${index + 1}: trailing whitespace`);
     if (line.includes("\t")) errors.push(`${file}:${index + 1}: tab character`);
+    if (isTest && /\.unroute(?:All)?\s*\(/.test(line)) {
+      errors.push(`${file}:${index + 1}: page.unroute in a browser test; keep the route and switch its answer (steadyRoutes in test/ui-browser-fixture.ts)`);
+    }
   });
 }
 
+errors.push(...crossingErrors(crossings));
+
 try {
-  errors.push(...compareWithBaseline(crossings, readBaseline(readFileSync(path.join(root, BASELINE_FILE), "utf8"))));
+  errors.push(...guardRails.compareWithBaseline(guardRailScan, guardRails.readBaseline(readFileSync(path.join(root, guardRails.BASELINE_FILE), "utf8"))));
 } catch (e) {
-  errors.push(`${BASELINE_FILE}: ${e.message}`);
+  errors.push(`${guardRails.BASELINE_FILE}: ${e.message}`);
 }
+
+// The versioned dashboard: its boundary rules (scripts/static-ui-boundary.mjs explains them) and
+// the committed release, validated as the store and the updater validate it.
+errors.push(...scanUiBoundary(root));
+const uiRelease = checkUiRelease(root);
+errors.push(...uiRelease.err);
 
 if (errors.length) {
   console.error(errors.join("\n"));
   process.exit(1);
 }
-console.log(`Static check passed: ${files.length} JavaScript/TypeScript files parse, no undeclared identifiers, no secret written under an artifact dir, no plain file call on a path under one, no new import of a chat system from outside it; whitespace is clean.`);
+console.log(`Static check passed: ${files.length} JavaScript/TypeScript files parse, no undeclared identifiers, no secret written under an artifact dir, no plain file call on a path under one, no import of a chat system from outside it (zero-tolerance), no route removed in a browser test; whitespace is clean.`);
+console.log(guardRails.summaryLines(guardRailScan).join("\n"));
+console.log(["UI boundary check passed.", ...uiRelease.out].join("\n"));

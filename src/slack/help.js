@@ -1,8 +1,13 @@
 // Practical, user-facing operating guide returned by the typed `/help` command. Keep this separate
 // from app.js so its important workflows can be regression-tested without wiring a Slack app.
-export const HELP_TEXT =
+import { COMMANDS } from "../gateway/commands.ts";
+import { slackSlashCommandsGuide } from "./slash-commands.ts";
+
+const GUIDE =
   "*How to use me*\n" +
-  "In a DM, just send your request. In a channel, write `@agent your request`; keep follow-ups in the thread and @mention me again there. For typed commands in a channel, use forms such as `@agent /help`. The registered `/menu`, `/secrets`, `/model`, `/status`, and `/stop` Slack commands run at conversation top level without a mention.\n\n" +
+  "In a DM, just send your request. In a channel, write `@agent your request`; keep follow-ups in the thread and @mention me again there. For typed commands in a channel, use forms such as `@agent /help`. " +
+  // Which commands the Slack app itself registers: one list (./slash-commands.ts), also held to the manifest.
+  `${slackSlashCommandsGuide()}\n\n` +
   "• *Ask another channel's agent:* `@agent ask #sales what is the Q4 pipeline?` sends your exact text to that channel's agent; it answers in a thread there and the reply comes back here. You must be a member of both channels.\n" +
   "• *Act on a message:* react with a configured activation emoji (default 🤖) to a new top-level message or a message in one of my threads. Administrators choose Slack’s own list in Settings → Agent defaults → Message activation reactions. In another bot's thread, @mention me instead.\n" +
   "• *Voice prompts:* attach a voice clip. In channels, @mention me or react 🤖 to start; DMs keep their normal behavior. When enabled and installed, audio is transcribed locally with Whisper large-v3-turbo; otherwise I use a completed Slack transcript. If none exists, click *Generate transcript* and trigger me again. Typed text stays as instructions, and raw audio is never sent to Claude or Codex.\n" +
@@ -18,24 +23,54 @@ export const HELP_TEXT =
   "• *Long-running work:* ask me to run it in the background. When this channel’s mode permits it, the gateway keeps the job alive after the current turn and reports back in this thread when it finishes. Container shell jobs start directly in Auto mode; host shell jobs require an admin’s exact-command approval.\n" +
   "• *SSH access:* when the host is configured for SSH, give me your `.pub` key, then say `enable SSH access for me` and `show my SSH connection instructions`. A manager or admin gets their own access at once; a request from anyone else waits for an approval card that a manager approves, and everyone can remove their own. Granting another person access needs a manager; containers with the operator home mounted cannot be opened through SSH.\n" +
   "• *Direct host work:* an organization admin can enable `/sudo` for one thread. Its admin messages run directly as the gateway daemon OS user, outside the channel container; non-admin messages to that thread are rejected. Use `/sudo off` to restore the normal container.\n" +
-  "• *Useful checks:* `/status` shows active runs, background jobs, and schedules; `/pending` shows threads waiting on your decision; `/home` privately lists your conversations, open work and an Activity link; `/model` chooses an enabled engine (including opt-in Qwen providers), model, and effort; `@agent :shortcut [:effort] task` picks a configured model for this thread, and `@agent :low|:mid|:high task` changes only the effort (the selectors may follow the mention anywhere in your message); `/mode` shows the channel's tool-access mode.\n\n" +
-  "*Commands* (this thread/channel)\n" +
-  "• `/menu` — show only the Files, Variables, and Settings buttons; use `@agent /menu` inside a channel thread\n" +
-  "• `/help` — show this guide\n" +
-  "• `/clear` — start a fresh session in this thread\n" +
-  "• `/fork [:model-shortcut] <new message>` — branch from a completed Claude or Codex container session into a linked new Slack thread; same-engine shortcuts fork the session, other-engine shortcuts start a new session with Slack history (busy threads queue the fork automatically)\n" +
-  "• `/delete` — delete this thread's messages (admin; irreversible—everyone's if an admin user token is set in Settings, otherwise mine only)\n" +
-  "• `/secrets` — open Variables for this channel, your personal scope, and (admins) the organization. Listings show names and masked values; add/replace follows your permissions. Channel values override personal values, then organization values. Hidden secrets work only on approved servers; a new server can require an admin approval. Passwords and connection strings stay usable by programs. Stored values are never shown in this console\n" +
-  "• `/context` — token usage of the last turn\n" +
-  "• `/resume` — terminal command to open this thread's session locally; `/resume <command or session id>` continues an existing session from this channel's folder in this thread\n" +
-  "• `/pending` — threads where I'm waiting on your decision (alias `/followups`; bare `pending` / `my followups` work too)\n" +
-  "• `/home` — your overview, shown only to you: the conversations you can talk in, your open conversations, and a personal Activity sign-in link that expires in 10 minutes (in a channel thread use `@agent /home`; the App Home tab is unchanged)\n" +
-  "• `/model` — choose channel/thread scope, an enabled engine, model, and effort (access policy is set in Settings)\n" +
-  "• `/harnesses` — which harnesses and licenses this channel may run on; an admin sets it with `/harnesses all` or `/harnesses harness:claude, <license name>` (Enterprise)\n" +
-  "• `/compact` — compact this thread's history on engines that support it (Claude Code, including Qwen; Codex → use `/clear`)\n" +
-  "• `/mode [read|worker|admin]` — show or set this channel's base mode; `bash` is an alias for Worker. Managers may change Read-only/Worker; Admin requires an organization admin. Set Auto and Lean separately in Settings\n" +
-  "• `/sudo [on|off|status]` or `/sudo <message>` — organization-admin-only direct host execution; `@agent /sudo <message>` enables the thread and runs the request immediately; `/sudo` means on\n" +
-  "• `/next <message>` — queue after the current run; waiting requests have Steer and Cancel controls\n" +
-  "• `/status` (or `/status-cg` where an app registers it under that name) — show active work and schedules in this conversation (top-level Slack command)\n" +
-  "• `/stop` — stop every active run in this conversation (top-level; for one thread use `@agent stop`, `stop` in a DM, or 🛑)\n" +
-  "• `/update` — update the gateway to the latest version and restart (admin)";
+  "• *Useful checks:* `/status` shows active runs, background jobs, and schedules; `/pending` shows threads waiting on your decision; `/home` privately lists your conversations, open work and an Activity link; `/model` chooses an enabled engine (including opt-in Qwen providers), model, and effort; `@agent :shortcut [:effort] task` picks a configured model for this thread, and `@agent :low|:mid|:high task` changes only the effort (the selectors may follow the mention anywhere in your message); `/mode`, `/auto`, `/lean` and `/network` show the conversation's mode and options (an organization admin changes them; a direct message's owner changes their own mode and Auto).\n\n";
+
+// The command list, in the order the guide shows it. A `{ command }` slot is a command of the
+// registry (gateway/commands.ts): its line is the one its declaration gives Slack, it is left out
+// when Slack does not serve that command, and a served command with no slot is listed at the end,
+// so the list can neither name a registry command this chat system lacks nor omit one it has. The
+// plain lines are the commands Slack still executes itself (its registered slash commands and the
+// rest of src/slack/message-pipeline.js) and the personal commands of gateway/chat-home.ts.
+const COMMAND_LIST = [
+  "• `/menu` — show only the Files, Variables, and Settings buttons; use `@agent /menu` inside a channel thread",
+  { command: "help" },
+  { command: "clear" },
+  "• `/fork [:model-shortcut] <new message>` — branch from a completed Claude or Codex container session into a linked new Slack thread; same-engine shortcuts fork the session, other-engine shortcuts start a new session with Slack history (busy threads queue the fork automatically)",
+  "• `/delete` — delete this thread's messages (admin; irreversible—everyone's if an admin user token is set in Settings, otherwise mine only)",
+  "• `/secrets` — open Variables for this channel, your personal scope, and (admins) the organization. Listings show names and masked values; add/replace follows your permissions. Channel values override personal values, then organization values. Hidden secrets work only on approved servers; a new server can require an admin approval. Passwords and connection strings stay usable by programs. Stored values are never shown in this console",
+  { command: "context" },
+  "• `/resume` — terminal command to open this thread's session locally; `/resume <command or session id>` continues an existing session from this channel's folder in this thread",
+  "• `/pending` — threads where I'm waiting on your decision (alias `/followups`; bare `pending` / `my followups` work too)",
+  "• `/home` — your overview, shown only to you: the conversations you can talk in, your open conversations, and a personal Activity sign-in link that expires in 10 minutes (in a channel thread use `@agent /home`; the App Home tab is unchanged)",
+  "• `/my` — your own settings, shown only to you: reminders, summaries, reply mentions, voice clips and your voice preferences; `/my reminders off` changes one. Type it after a mention, `@agent /my`, in the direct message too: it is not one of the app's Slack slash commands, so Slack refuses it bare",
+  { command: "model" },
+  { command: "license" },
+  { command: "effort" },
+  { command: "harnesses" },
+  { command: "compact" },
+  { command: "tasks" },
+  { command: "loop" },
+  { command: "mode" },
+  { command: "auto" },
+  { command: "lean" },
+  { command: "network" },
+  "• `/sudo [on|off|status]` or `/sudo <message>` — organization-admin-only direct host execution; `@agent /sudo <message>` enables the thread and runs the request immediately; `/sudo` means on",
+  "• `/next <message>` — queue after the current run; waiting requests have Steer and Cancel controls",
+  "• `/status` (or `/status-cg` where an app registers it under that name) — show active work and schedules in this conversation (top-level Slack command)",
+  "• `/stop` — stop every active run in this conversation (top-level; for one thread use `@agent stop`, `stop` in a DM, or 🛑)",
+  "• `/update` — update the gateway to the latest version and restart (admin)",
+];
+
+/** The guide with its command list built from the commands the registry serves on Slack. */
+export function slackHelpText(commands = COMMANDS.help("slack-pipeline")) {
+  const line = (command) => command.line || `• \`/${command.name}\` — ${command.summary}`;
+  const placed = new Set(COMMAND_LIST.map((slot) => slot.command).filter(Boolean));
+  const listed = COMMAND_LIST.flatMap((slot) => {
+    if (typeof slot === "string") return [slot];
+    const command = commands.find((item) => item.name === slot.command);
+    return command ? [line(command)] : [];
+  });
+  return `${GUIDE}*Commands* (this thread/channel)\n${[...listed, ...commands.filter((command) => !placed.has(command.name)).map(line)].join("\n")}`;
+}
+
+export const HELP_TEXT = slackHelpText();

@@ -1,5 +1,9 @@
-// Canonical admin-page routes shared by the browser router and the Express shell fallback.
-// Keep view ids aligned with the data-view attributes and #view-* section ids in index.html.
+// Canonical admin-page routes of the browser router. Keep view ids aligned with the data-view
+// attributes and #view-* section ids in index.html. The server does not import this module: it
+// serves the admin shell for any view-shaped path (src/web/app.js), and the router shows its
+// not-found state for a path no view claims. Pages the served dashboard release adds (the shell's
+// #cg-ui-release adminPages) take part through the `pages` argument; a release page claims its
+// view id and its paths ahead of the legacy view of the same id.
 export const ADMIN_VIEWS = Object.freeze({
   dashboard: Object.freeze({ path: "/overview", title: "Overview" }),
   channels: Object.freeze({ path: "/conversations", title: "Conversations" }),
@@ -25,19 +29,31 @@ function normalizePath(pathname) {
   return path || "/";
 }
 
-export function viewForPath(pathname) {
+// A release page's own paths as admin URLs ("ops/runs" → "/ops/runs"). The dashboard's home ("")
+// stays Overview's.
+function pagePaths(page) {
+  return (Array.isArray(page?.paths) ? page.paths : []).filter((path) => typeof path === "string" && path).map((path) => `/${path}`);
+}
+
+export function releasePageFor(view, pages = []) {
+  return pages.find((page) => page?.view === view && pagePaths(page).length) || null;
+}
+
+export function viewForPath(pathname, pages = []) {
   const path = normalizePath(pathname);
-  if (path === "/") return "dashboard";
+  if (path === "/" || path === "/index.html") return "dashboard";
+  const page = pages.find((candidate) => pagePaths(candidate).includes(path));
+  if (page) return page.view;
   if (conversationRouteForPath(path)) return "channels";
   return VIEW_BY_PATH.get(path) || null;
 }
 
-export function pathForView(view) {
-  return ADMIN_VIEWS[view]?.path || ADMIN_VIEWS.dashboard.path;
+export function pathForView(view, pages = []) {
+  return pagePaths(releasePageFor(view, pages))[0] || ADMIN_VIEWS[view]?.path || ADMIN_VIEWS.dashboard.path;
 }
 
-export function titleForView(view) {
-  return ADMIN_VIEWS[view]?.title || ADMIN_VIEWS.dashboard.title;
+export function titleForView(view, pages = []) {
+  return releasePageFor(view, pages)?.label || ADMIN_VIEWS[view]?.title || ADMIN_VIEWS.dashboard.title;
 }
 
 export function pathForConversation(kind, channelId) {

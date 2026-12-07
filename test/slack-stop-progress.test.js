@@ -9,7 +9,8 @@ const { createFakeRuntimeBackend, useFakeRuntime } = await import("./runtime-fak
 const { setUser } = await import("../src/config/store.js");
 const { saveSettings } = await import("../src/config/settings.js");
 const { processMessageEvent, runQueue, stopRunsInChannel } = await import("../src/slack/message-pipeline.js");
-const { steerActiveRun } = await import("../src/slack/busy-thread-choice.js");
+const { busyThreadChoices, steerActiveRun } = await import("../src/slack/busy-thread-choice.js");
+const { applyThreadChoice } = await import("../src/platforms/queue-choice.ts");
 
 function deferred() {
   let resolve;
@@ -217,7 +218,19 @@ for (const engine of ["claude", "codex"]) {
       await ready.promise;
       assert.equal(held, true);
       second = processMessageEvent({ type: "message", channel, channel_type: "im", user,
-        text: "steered cleanup successor", thread_ts: thread, ts: "9100.402" }, client, { ...options, busyChoice: "steer" });
+        text: "steered cleanup successor", thread_ts: thread, ts: "9100.402" }, client, options);
+      // The follow-up is queued with its card; its sender steers it from there.
+      let record;
+      for (let attempt = 0; attempt < 200 && !record?.choiceMessageTs; attempt++) {
+        record = busyThreadChoices.list().find((row) => row.event?.ts === "9100.402" && row.queuedRunId);
+        if (!record?.choiceMessageTs) await delay(10);
+      }
+      assert.ok(record?.choiceMessageTs, "the queued card is posted");
+      const claimed = busyThreadChoices.takeAsAdmin(record.id);
+      assert.equal(claimed.ok, true);
+      const steered = await applyThreadChoice({ choiceId: record.id, record: claimed.record, choice: "steer", client, channel,
+        messageTs: record.choiceMessageTs, decidedBy: user });
+      assert.equal(steered.accepted, true);
       await exited.promise;
       // The child has already exited; only the old Slack write remains. This delay is shorter
       // than the existing one-second stop grace, so it must not promote the queued successor.

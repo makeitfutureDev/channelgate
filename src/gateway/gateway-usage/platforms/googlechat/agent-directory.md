@@ -43,10 +43,11 @@ to it: a space hidden here may still be messaged when the user names it.
 
 ## Describe this space's agent
 
-Managers/admins can call `set_channel_agent_profile` with `description` (up to 600 characters),
-`examples` (up to six task examples, 160 characters each), and/or `hidden` (boolean). Only THIS
-conversation changes. Omitted fields stay unchanged; an empty description/examples clears that
-field. Announce the saved change. Hiding an agent removes it from discovery without removing the
+Managers/admins change the profile with `change_setting`, one field per call: `directory.description`
+(up to 600 characters), `directory.examples` (up to six task examples, 160 characters each, one per
+line) or `directory.hidden` (`on` or `off`); `list_settings` shows the current profile. Only THIS
+conversation changes, only from a turn a person started. The other fields stay unchanged; `none` clears the description or the
+examples. Announce the saved change. Hiding an agent removes it from discovery without removing the
 space. The profile never widens access. Without a curated description, the space's own
 description (and guidelines) supplies it.
 

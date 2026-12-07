@@ -23,6 +23,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { agyPinProblem, imageBuildArgs } from "./image-build-args.mjs";
 
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const containersDir = path.join(repoRoot, "containers");
@@ -118,7 +119,8 @@ function main() {
   }
   const versions = JSON.parse(readFileSync(path.join(containersDir, "versions.json"), "utf8"));
   const specVersion = String(versions.imageSpecVersion || "0.0.0");
-  const npmPins = versions.npm || {};
+  const agyProblem = agyPinProblem(versions);
+  if (agyProblem) throw new Error(`cannot build the channel image: ${agyProblem}`);
   const uid = typeof process.getuid === "function" ? process.getuid() : 1000;
   const gid = typeof process.getgid === "function" ? process.getgid() : 1000;
   if (uid === 0) {
@@ -132,33 +134,17 @@ function main() {
   const desired = expectedImageBuild(repoRoot);
   const bin = resolveCliBin(options.cli);
 
-  const args = [
-    "build",
-    "-f", path.join(staged.dir, "Containerfile"),
-    "-t", `${options.tag}:${specVersion}`,
-    "-t", `${options.tag}:latest`,
-    "--build-arg", `UID=${uid}`,
-    "--build-arg", `GID=${gid}`,
-    "--build-arg", `CLAUDE_VERSION=${npmPins["@anthropic-ai/claude-code"]}`,
-    "--build-arg", `CODEX_VERSION=${npmPins["@openai/codex"]}`,
-    "--build-arg", `MCP_REMOTE_VERSION=${npmPins["mcp-remote"]}`,
-    "--build-arg", `MAKE_CLI_VERSION=${npmPins["@makehq/cli"]}`,
-    "--build-arg", `VERCEL_VERSION=${npmPins.vercel}`,
-    "--build-arg", `SUPABASE_VERSION=${npmPins.supabase}`,
-    "--build-arg", `PLAYWRIGHT_VERSION=${npmPins.playwright}`,
-    "--build-arg", `AGENT_BROWSER_VERSION=${npmPins["agent-browser"]}`,
-    // commit:serverSha256:cliSha256 per shared VS Code server; the Containerfile verifies each download.
-    "--build-arg", `VSCODE_SERVERS=${(versions.vscodeServers || []).map((v) => `${v.commit}:${v.serverSha256}:${v.cliSha256}`).join(" ")}`,
-    "--build-arg", `OPENCV_VERSION=${versions.python?.["opencv-python-headless"]}`,
-    "--build-arg", `FASTER_WHISPER_VERSION=${versions.python?.["faster-whisper"]}`,
-    "--build-arg", `PERPLEXITY_VERSION=${versions.python?.["perplexity-web-mcp-cli"]}`,
-    "--build-arg", `WHISPER_MODEL=${versions.whisperModel}`,
-    "--build-arg", `IMAGE_SPEC_VERSION=${specVersion}`,
-    "--build-arg", `IMAGE_BUILD_DIGEST=${desired.digest}`,
-    "--build-arg", `IMAGE_BUNDLE_DIGEST=${desired.bundleDigest}`,
-    "--build-arg", `IMAGE_TOOLCHAIN=${JSON.stringify(npmPins)}`,
-  ];
-  if (options.noCache) args.push("--no-cache");
+  const args = imageBuildArgs({
+    bin,
+    containerfile: path.join(staged.dir, "Containerfile"),
+    tag: options.tag,
+    specVersion,
+    uid,
+    gid,
+    versions,
+    desired,
+    noCache: options.noCache,
+  });
   args.push(staged.dir);
 
   console.log(`[build:image] ${bin} building ${options.tag}:${specVersion} (uid ${uid}:${gid})`);

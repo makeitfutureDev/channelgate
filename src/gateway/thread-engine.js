@@ -168,6 +168,97 @@ export function setThreadRuntimeOverrides(slug, threadKey, { engine = "", model 
   }
 }
 
+// The four runtime rows of one session exactly as stored ("" where there is no row): a pin naming
+// a license that was since removed is still read here, where getThreadEngine reads "no pin".
+/** @returns {{engine: string, licensePool: string, model: string, effort: string}} */
+export function threadRuntimeRows(slug, threadKey) {
+  return { engine: getOverride(slug, threadKey, "engine"), licensePool: getOverride(slug, threadKey, "license_pool"), model: getOverride(slug, threadKey, "model"), effort: getOverride(slug, threadKey, "effort") };
+}
+
+// What a writer that compared the rows it was shown finds when they are no longer the stored ones.
+export class StaleThreadSettings extends Error {
+  constructor() {
+    super("Thread settings changed. Reopen General before applying your changes.");
+    this.name = "StaleThreadSettings";
+  }
+}
+
+/**
+ * @typedef {{engine: string, licensePool: string, model: string, effort: string}} ThreadRuntimeRows the stored values, "" when there is no row
+ * @typedef {{engine?: string, licensePool?: string | string[], model?: string, effort?: string}} ThreadRuntimeWrite the kinds to write; a kind left out is not touched
+ */
+
+// The rows a write leaves behind, without writing anything: what changeThreadRuntime stores for
+// it. The pool sits beside the license it was chosen with, so a written engine rewrites it too:
+// with the write's pool, else none. Pure, so a caller can judge a change inside the transaction
+// on what it will really do before a row is touched.
+/**
+ * @param {ThreadRuntimeRows} before
+ * @param {ThreadRuntimeWrite | null | undefined} write
+ * @returns {ThreadRuntimeRows}
+ */
+export function threadRuntimeRowsAfter(before, write) {
+  const writes = kind => write?.[kind] !== undefined;
+  const after = { ...before };
+  if (writes("engine") || writes("licensePool")) {
+    after.engine = writes("engine") ? String(write.engine || "") : before.engine;
+    after.licensePool = after.engine ? storeLicensePool(readLicensePool(writes("licensePool") ? write.licensePool : writes("engine") ? "" : before.licensePool)) : "";
+  }
+  for (const kind of ["model", "effort"]) {
+    if (writes(kind)) after[kind] = String(write[kind] || "").trim();
+  }
+  return after;
+}
+
+// One change to what a session runs on (the settings layer's thread write,
+// src/gateway/settings/). In one immediate transaction: read the four raw rows, compare them with
+// what the caller planned on or was shown (`expected`: engine, model and effort always, the
+// license pool only when it names one), hand them to the synchronous `plan`, and write exactly the
+// kinds it returns — a plan that returns only `effort` touches no other row. `plan` runs before
+// any row is written: throwing from it refuses the change. An engine row is written through
+// setOverride above, so a license the conversation's approved harnesses leave out is refused
+// here too, on the conversation's record as stored at that instant, and the whole transaction is
+// rolled back (the settings layer and its doors make the same check earlier, in their own words).
+// Returns the rows before and after.
+/**
+ * @param {string} slug
+ * @param {string} threadKey
+ * @param {(rows: ThreadRuntimeRows) => (ThreadRuntimeWrite | null | undefined)} plan
+ * @param {{expected?: {engine?: string, model?: string, effort?: string, licensePool?: string | string[]}}} [options]
+ * @returns {{before: ThreadRuntimeRows, after: ThreadRuntimeRows}}
+ */
+export function changeThreadRuntime(slug, threadKey, plan, { expected } = {}) {
+  const db = getDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const before = threadRuntimeRows(slug, threadKey);
+    if (expected) {
+      if (["engine", "model", "effort"].some(kind => before[kind] !== expected[kind])) throw new StaleThreadSettings();
+      // The pool as it reads, whichever way either side spells it (a list, or its stored text).
+      if (Object.hasOwn(expected, "licensePool") && storeLicensePool(readLicensePool(before.licensePool)) !== storeLicensePool(readLicensePool(expected.licensePool))) throw new StaleThreadSettings();
+    }
+    const write = plan({ ...before }) || {};
+    const writes = kind => write[kind] !== undefined;
+    const after = threadRuntimeRowsAfter(before, write);
+    if (writes("engine") || writes("licensePool")) {
+      if (writes("engine") && after.engine && !VALID.has(after.engine)) throw new Error("Unknown thread engine.");
+      // A license move recorded under the previous pin (selection-session.ts) ends with that pin; a
+      // model or effort change that keeps the pin keeps it.
+      if (before.engine !== after.engine || before.licensePool !== after.licensePool) setOverride(slug, threadKey, "selection_move", "");
+      if (writes("engine")) setOverride(slug, threadKey, "engine", after.engine);
+      setOverride(slug, threadKey, "license_pool", after.licensePool);
+    }
+    for (const kind of ["model", "effort"]) {
+      if (writes(kind)) setOverride(slug, threadKey, kind, after[kind]);
+    }
+    db.exec("COMMIT");
+    return { before, after };
+  } catch (error) {
+    try { db.exec("ROLLBACK"); } catch { /* transaction already gone */ }
+    throw error;
+  }
+}
+
 // ── Per-thread CLEAN override ("/clean" directive) ────────────────────────────────────────────
 // A thread flagged clean runs bare (channel cleanMode semantics, scoped to this thread): empty
 // strict MCP config, bare gateway folder, no skills, no provenance/replay. Sticky by design — the
@@ -193,6 +284,15 @@ export async function setThreadClean(slug, threadKey, on) {
 
 export async function getThreadSudo(slug, threadKey) {
   return Boolean(getOverride(slug, threadKey, "sudo"));
+}
+
+// The stored sudo row itself (or nothing), for the synchronous reply-menu render path. It is a
+// display hint like the flag above: turning sudo off, and every run, still go through
+// getThreadSudo() and the admin re-check.
+export function threadSudoRow(slug, threadKey) {
+  return getDb()
+    .prepare("SELECT value FROM thread_overrides WHERE slug = ? AND thread_key = ? AND kind = 'sudo'")
+    .get(slug, threadKey);
 }
 
 export async function setThreadSudo(slug, threadKey, on) {

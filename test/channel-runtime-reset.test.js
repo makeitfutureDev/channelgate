@@ -2,6 +2,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { ensureTestEnv, testLicenseEnv } from "./helpers.js";
+import { settingsPageSource, settingsReleased } from "./settings-release.js";
 
 ensureTestEnv();
 process.env.CG_BIND_HOST = "127.0.0.1";
@@ -145,6 +146,19 @@ test("the wider scope also clears per-thread engine/model/effort pins", async ()
 });
 
 test("Settings UI confirms and calls the channel runtime reset route", () => {
+  if (settingsReleased()) {
+    // The Settings page of the dashboard release (ui/admin-pages/settings/system.ts).
+    const page = settingsPageSource();
+    assert.match(page, /id: "reset-channel-runtime"/);
+    assert.match(page, /Clears every channel's engine, model and effort overrides/);
+    assert.match(page, /per-thread ",\s*h\("code", null, "\/model"\),\s*" pins/);
+    assert.match(page, /Reset every channel to gateway defaults\?/);
+    assert.match(page, /alternativeLabel: "Channels \+ threads"/);
+    assert.match(page, /api\.post<Settings>\("\/api\/channels\/reset-runtime", \{ includeThreads \}\)/);
+    assert.match(page, /await ctx\.host\.conversationsChanged\?\.\(\)/);
+    assert.match(readFileSync(new URL("../public/app.js", import.meta.url), "utf8"), /conversationsChanged: loadConversations/);
+    return;
+  }
   const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   const client = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
 

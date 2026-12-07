@@ -5,7 +5,8 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 
-const { requestApproval } = await import("../src/slack/app.js");
+const { requestApproval } = await import("../src/gateway/approvals.ts");
+await import("../src/slack/approvals.js"); // registers the Slack card renderer
 
 // A fake Slack client that records the approval message it posts. requestApproval() returns a
 // promise that only resolves on a button click / timeout, so we never await it — we inspect the
@@ -71,8 +72,11 @@ test("agent approval card wires Approve / Deny / Comment buttons", async () => {
   await new Promise((r) => setTimeout(r, 10));
 
   const posted = get();
+  // The card model's buttons (src/slack/ui-render.ts): one action, each button's own answer.
   const ids = actionIds(posted.blocks);
-  assert.deepEqual(ids, ["cg_approve", "cg_deny", "cg_approval_comment"]);
+  assert.deepEqual(ids, ["cgui:approval.respond:0", "cgui:approval.respond:1", "cgui:approval.respond:2"]);
+  const answers = posted.blocks.find((b) => b.type === "actions").elements.map((e) => { const { r: _r, ...rest } = JSON.parse(e.value); return rest; });
+  assert.deepEqual(answers, [{ scope: "once" }, { decision: "deny" }, { decision: "comment" }]);
   const text = allBlockText(posted.blocks);
   assert.ok(text.includes("Ship it"), "custom approve label is used");
   assert.ok(text.includes("Hold"), "custom deny label is used");

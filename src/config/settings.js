@@ -8,7 +8,10 @@ import { settingsFile } from "./paths.js";
 import { writeSecretFile } from "./harden.js";
 import { getDb } from "../db/index.js";
 import { stripDeadSettings } from "./dead-fields.js";
-import { ENGINE_IDS, adapterOr, harnessOf, isGatewayWideLicense, isRemovedLicense, modelsForEngine, syncLicenseAdapters } from "../engines/registry.js";
+import { withOneConnectionList } from "./connection-list.ts";
+import { ENGINE_IDS, adapterOr, gatewayDefaultHarnessRefusal, harnessOf, isGatewayWideLicense, isLicenseTemplate, isRemovedLicense, modelsForEngine, syncLicenseAdapters, utilityTurnOf } from "../engines/registry.js";
+// Value-only (read at call time); the registry above has already loaded it.
+import { AGY_UTILITY_TURN } from "../engines/utility-turn.ts";
 import { builtinLicenseName, licenseChannelOf, licenseRecords, setBuiltinLicenseState } from "../engines/license-state.js";
 // Value-only import (the default endpoint constant). qwen.js reads settings LAZILY, so this
 // direction carries no cycle.
@@ -24,24 +27,86 @@ import { CHATGPT_VOICE_MODELS, DEFAULT_CHATGPT_VOICE_LOGIN, isChatgptVoiceLogin,
 import { MAX_ALLOWANCE_MINUTES, chatgptVoiceMeter, describeVoiceMeter } from "../gateway/voice/voice-minutes.ts";
 import { readPrivateMcpHosts } from "./private-mcp-hosts.js";
 import { modelShortcutsFromSettings } from "./model-shortcuts.js";
+import { CHANNEL_ACCESS_MODES } from "./channel-settings.ts";
 import { normalizeComposioSdkPolicy } from "./composio-sdk-policy.js";
 import { enterpriseFeatureEnabled, requireEnterpriseFeature } from "../ee/feature-entitlements.js";
-// Dependency-free reaction normalization keeps reserved Teams controls out of activation lists.
-import { teamsReactionKey, teamsActivationFingerprint, DEFAULT_TEAMS_ACTIVATION_REACTIONS } from "../platforms/msteams/reactions.js";
-import { googleChatConnection, googleChatConfigured, googleChatConfigProblem, googleChatInteractive, googleChatConnectionSummary } from "../platforms/googlechat/connection.ts";
-import { readMeetingTranscriptSettings } from "../platforms/msteams/meeting-transcript-settings.ts";
+// The chat systems' configuration shapes (dependency-free): the Teams activation fingerprint, the
+// Google Chat connection, Teams meeting transcripts and each chat system's activation-reaction rule.
+import { teamsActivationFingerprint } from "./chat-config/teams-reactions.ts";
+import { googleChatConnection, googleChatConfigured, googleChatConfigProblem, googleChatInteractive, googleChatConnectionSummary } from "./chat-config/googlechat-connection.ts";
+import { readMeetingTranscriptSettings } from "./chat-config/teams-meeting-transcripts.ts";
+import { mentionReactionsFromSettings } from "./mention-reactions.ts";
+// The settings table (dependency-free): the environment map and the pure validation patterns.
+import { AI_TESTING_USER_ID_RE, GATEWAY_SETTINGS_FIELDS, GATEWAY_SETTINGS_LISTING_ORDER, gatewaySettingListing, gatewaySettingsEnvMap } from "./gateway-settings.ts";
+export { AI_TESTING_USER_ID_RE, CONTAINER_CPUS_RE, CONTAINER_IMAGE_RE, CONTAINER_MEMORY_RE } from "./gateway-settings.ts";
 
-// settings.json key → environment variable it feeds.
-const ENV_MAP = {
-  slackBotToken: "SLACK_BOT_TOKEN",
-  slackAppToken: "SLACK_APP_TOKEN",
-  slackSigningSecret: "SLACK_SIGNING_SECRET",
-  sessionKeepalive: "SESSION_KEEPALIVE",
-  composioMcpUrl: "COMPOSIO_MCP_URL",
-  publicUrl: "GATEWAY_PUBLIC_URL",
-  platformUrl: "CHANNELGATE_PLATFORM_URL",
-  appleAppIds: "GATEWAY_APPLE_APP_IDS",
-};
+// settings.json key → environment variable it feeds (each key's `env` in the settings table).
+const ENV_MAP = gatewaySettingsEnvMap();
+
+// ── Values the settings table declares ──
+// A simple getter (the stored value, else the environment variable the table names, else the
+// table's `default`, kept only inside the table's bounds or choices) reads all three from its
+// declaration in ./gateway-settings.ts instead of carrying a copy. The bounds and choices are the
+// key's `write` rule, the ones PUT /api/settings applies; `read` names where this reader keeps a
+// hand-edited value the form would refuse or reshape, so no getter answers differently than before:
+//   boolean — unset reads as the default, anything else as Boolean(value) (`strict`: only `true`);
+//   choice  — one of `values`, else the default;
+//   string  — text (trimmed, empty → the default, when the rule trims), else the default;
+//   number  — read with Number(); finite and inside min / above / max, then capped and floored as
+//             declared, else the default;
+//   integer — a JSON integer from min to max, else the `envFallback` variable read with parseInt
+//             and held to the minimum only, else the default.
+// Not table-driven, each because its reading is more than that shape:
+//   - the Slack, Google Chat and Teams connection settings (resolveSlackConfig,
+//     resolveGoogleChatConfig, resolveTeamsConfig): several keys and variables resolved together;
+//   - the container runtime block (getContainerRuntime): parseInt clamping and boot-time pins;
+//   - the voice and iPhone call settings (getVoiceCallConfig, getIosCallConfig): providers, models
+//     and keys checked together;
+//   - the engines and licenses (getEngine, getEnginePool, isEngineEnabled, getDefaultModel,
+//     getDefaultEffort, getModelShortcuts, getEngineFallback with its legacy key);
+//   - the templates (getChannelTemplate, getDmTemplates) and the organization grants;
+//   - the keys whose form rule is custom, so the table declares no rule to share: the reaction
+//     lists, getFollowupDigestHours, getFollowupTimeZone, getFollowupDoneReactions,
+//     getEngineFallbackMode, getTrustProxy, the rate tables (getCodexModelRates,
+//     getClaudeModelRates, getAssumedModels), getLogoColor, getPrivateMcpHosts, getComposioSdkPolicy;
+//   - getPublicUrl, getAppleAppIds and getErrorDiagnosisChannel: any falsy stored value falls back
+//     to the environment, then is normalised; getAiTestingUsers and getTrustedBotApps: lists;
+//   - the credentials (getAdminPassword, getApiKey, getLicenseKey, the tokens, the Perplexity
+//     session): their precedence stays with each credential's rule.
+function declaredField(name) {
+  const field = GATEWAY_SETTINGS_FIELDS.find((entry) => !entry.family && entry.name === name);
+  if (!field) throw new Error(`settings: ${name} is not declared in the settings table`);
+  return field;
+}
+function declaredValue(name, settings, read = {}) {
+  const field = declaredField(name);
+  const rule = { ...field.write, ...read };
+  const raw = settings[name];
+  if (field.envFallback && rule.kind !== "integer") throw new Error(`settings: ${name} has an environment fallback declaredValue does not read`);
+  switch (rule.kind) {
+    case "boolean":
+      return raw === undefined ? field.default : rule.strict ? raw === true : Boolean(raw);
+    case "choice":
+      return rule.values.includes(raw) ? raw : field.default;
+    case "string":
+      if (typeof raw !== "string") return field.default;
+      return rule.trim ? raw.trim() || field.default : raw;
+    case "number": {
+      const n = Number(raw);
+      if (!Number.isFinite(n) || (rule.min !== undefined && n < rule.min) || (rule.above !== undefined && n <= rule.above)
+        || (rule.max !== undefined && n > rule.max)) return field.default;
+      const kept = rule.cap === undefined ? n : Math.min(n, rule.cap);
+      return rule.floor ? Math.floor(kept) : kept;
+    }
+    case "integer": {
+      if (Number.isInteger(raw) && raw >= rule.min && raw <= rule.max) return raw;
+      const env = field.envFallback ? Number.parseInt(process.env[field.envFallback] ?? "", 10) : Number.NaN;
+      return Number.isFinite(env) && env >= rule.min ? env : field.default;
+    }
+    default:
+      throw new Error(`settings: ${name} has no ${rule.kind} rule declaredValue reads`);
+  }
+}
 
 export function getSettings() {
   let settings;
@@ -166,7 +231,12 @@ export function saveSettings(patch, { expectVersion = "" } = {}) {
     for (const [k, v] of Object.entries(patch)) {
       if (v === undefined) continue;
       next[k] = k === "publicUrl" ? normalizePublicUrl(v)
-        : k === "composioSdkPolicy" ? normalizeComposioSdkPolicy(v) : v;
+        : k === "composioSdkPolicy" ? normalizeComposioSdkPolicy(v)
+        // One list of selected catalog connections per tier: a caller that still sends the
+        // retired per-harness twin has it folded into that list (./connection-list.ts).
+        : k === "accessGrants" || k === "channelTemplate" ? withOneConnectionList(v)
+        : k === "dmTemplates" && v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([name, template]) => [name, withOneConnectionList(template)]))
+        : v;
     }
     // A disable/re-enable or password rotation must never resurrect alternate-login proofs.
     if (next.adminPasswordSlackEnabled !== current.adminPasswordSlackEnabled || next.adminPassword !== current.adminPassword) {
@@ -245,7 +315,7 @@ export function hasSlackConfig() {
 // through a subscription — no inbound endpoint, no buttons, no dialogs) or the HTTP endpoint URL
 // (Google POSTs every event, clicks included, to `<publicUrl>/api/googlechat/events`; buttons and
 // dialogs work, and a subscription stays optional for reaction and edit events). The operator
-// states which (`googleChatConnection`; src/platforms/googlechat/connection.ts). Always needed: the
+// states which (`googleChatConnection`; src/config/chat-config/googlechat-connection.ts). Always needed: the
 // service-account key (the Chat REST calls, and the pull when there is one). Optional: the app's
 // own users/NNN id, which the transport learns by itself.
 export function resolveGoogleChatConfig() {
@@ -268,7 +338,7 @@ export function resolveGoogleChatConfig() {
     appServiceAccount: String(s.googleChatAppServiceAccount || process.env.GOOGLE_CHAT_APP_SERVICE_ACCOUNT || "").trim().toLowerCase(),
     projectNumber: String(s.googleChatProjectNumber || process.env.GOOGLE_CHAT_PROJECT_NUMBER || "").trim(),
     endpointUrl: googleChatEventsEndpoint(),
-    // Code spaces (`open_code_channel` on Google Chat) create spaces with app authentication, which
+    // Code spaces (`code_channel` `open` on Google Chat) create spaces with app authentication, which
     // needs a Workspace administrator's approval of extra scopes. Off until the operator says that
     // approval exists; off refuses the request with the remedy (platforms/googlechat/code-spaces.ts).
     codeSpaces: typeof s.googleChatCodeSpaces === "boolean" ? s.googleChatCodeSpaces : /^(1|true|yes|on)$/i.test(String(process.env.GOOGLE_CHAT_CODE_SPACES || "").trim()),
@@ -394,8 +464,7 @@ export function getAppleAppIds() {
 //   "off"              — native controls only
 export const APPROVAL_LINK_MODES = ["auto", "always", "off"];
 export function getApprovalLinks() {
-  const v = getSettings().approvalLinks;
-  return APPROVAL_LINK_MODES.includes(v) ? v : "auto";
+  return declaredValue("approvalLinks", getSettings());
 }
 
 // Which forwarded-client header the login and approval-link backoff may believe. "" trusts
@@ -417,8 +486,8 @@ export function getTrustProxy() {
   return normalizeTrustProxy(process.env.CG_TRUST_PROXY) ?? "";
 }
 
-// Opt-in recipients of supplemental Slack button links. Missing/invalid legacy values fail closed.
-export const AI_TESTING_USER_ID_RE = /^[UW][A-Z0-9]+$/;
+// Opt-in recipients of supplemental Slack button links. Missing/invalid legacy values fail closed
+// (AI_TESTING_USER_ID_RE lives in ./gateway-settings.ts).
 export function getAiTestingUsers() {
   const ids = getSettings().aiTestingUsers;
   return Array.isArray(ids)
@@ -449,16 +518,18 @@ export const ENGINES = ENGINE_IDS;
 // default, so inheriting "missing key means enabled" would put a harness in every picker whose
 // every turn fails, and would make `git pull` change which provider a deployment can reach.
 // A shipped license an administrator REMOVED (engine-licenses.js) is off whatever the map says,
-// and no fallback below can switch it back on.
+// and no fallback below can switch it back on. So is a license-only TEMPLATE (registry
+// isLicenseTemplate, Antigravity's own id): it has no credential, and only a license an
+// administrator added of its harness runs — it is never "something the gateway can run".
 const engineIsOptIn = (id) => Boolean(adapterOr(id).optIn);
 export function isEngineEnabled(engine) {
   const id = String(engine || "");
   if (!ENGINES.includes(id)) return false;
-  if (isRemovedLicense(id)) return false;
+  if (isRemovedLicense(id) || isLicenseTemplate(id)) return false;
   const map = getSettings().engineEnabled;
   if (!map || typeof map !== "object") return !engineIsOptIn(id);
   const on = (e) => {
-    if (isRemovedLicense(e)) return false;
+    if (isRemovedLicense(e) || isLicenseTemplate(e)) return false;
     if (engineIsOptIn(e)) return map[e] === true;
     const inherited = adapterOr(e).enabledWith;
     return map[e] === undefined && inherited ? map[inherited] !== false : map[e] !== false;
@@ -481,11 +552,12 @@ export function getEngineEnabledMap() {
 
 export function getEngine() {
   const v = getSettings().engine;
-  // A license limited to one conversation is never the gateway default, whatever is stored.
-  const configured = ENGINES.includes(v) && isGatewayWideLicense(v) ? v : "claude";
+  // A license limited to one conversation is never the gateway default, whatever is stored; nor is
+  // a license-only template or a license of a Beta harness (registry gatewayDefaultHarnessRefusal).
+  const configured = ENGINES.includes(v) && isGatewayWideLicense(v) && !gatewayDefaultHarnessRefusal(v) ? v : "claude";
   // A disabled harness must not stay the gateway default just because it's the stored value —
   // resolve to the first enabled one instead of spawning a CLI the admin turned off.
-  return isEngineEnabled(configured) ? configured : getEnabledEngines().find(isGatewayWideLicense) || configured;
+  return isEngineEnabled(configured) ? configured : getEnabledEngines().find((id) => isGatewayWideLicense(id) && !gatewayDefaultHarnessRefusal(id)) || configured;
 }
 
 // The licenses the gateway default may move to when the default license fails: "" (none), "any",
@@ -542,8 +614,10 @@ export function getEngineFallback() {
 export const getCodexFallback = getEngineFallback;
 // HOW a replay-safe failure switches harness: "auto" — the turn is answered by the other harness
 // without asking (today's behaviour); "ask" — the thread gets a message with buttons (switch / try
-// again) and nothing runs until someone clicks. Only a live Slack turn can be asked; every other
-// origin (schedules, background agents, continuations, the API) behaves as "auto".
+// again) and nothing runs until someone clicks. Only a turn a person is watching can be asked: a
+// live Slack turn, and a Teams or Google Chat message where the connection delivers button clicks
+// (src/platforms/harness-switch-choice.ts). Every other origin (schedules, background agents,
+// continuations, the API, Google Chat over Pub/Sub) behaves as "auto".
 export const ENGINE_FALLBACK_MODES = ["auto", "ask"];
 export function getEngineFallbackMode() {
   const v = getSettings().engineFallbackMode;
@@ -553,26 +627,20 @@ export function getEngineFallbackMode() {
 // Dollar cost is still recorded in the usage ledger and exposed through reporting APIs when this
 // display preference is off. Missing stays enabled so existing installations keep today's footer.
 export function getShowMessageCost() {
-  const v = getSettings().showMessageCost;
-  return v === undefined ? true : Boolean(v);
+  return declaredValue("showMessageCost", getSettings());
 }
 
 // Local voice transcription is optional for lightweight/server installs. Missing stays enabled so
 // every existing gateway keeps its pre-setting behavior until an admin explicitly turns it off.
 export function getWhisperEnabled() {
-  const v = getSettings().whisperEnabled;
-  return v === undefined ? true : Boolean(v);
+  return declaredValue("whisperEnabled", getSettings());
 }
 
 // Global agent-run admission is independent of the number of running containers.
 export function getRunConcurrency() {
   const s = getSettings();
-  const envTotal = Number.parseInt(process.env.MAX_CONCURRENT_RUNS ?? "", 10);
-  const envReserved = Number.parseInt(process.env.RESERVED_INTERACTIVE_RUNS ?? "", 10);
-  const maxConcurrentRuns = Number.isInteger(s.maxConcurrentRuns) && s.maxConcurrentRuns >= 1 && s.maxConcurrentRuns <= 500
-    ? s.maxConcurrentRuns : (Number.isFinite(envTotal) && envTotal > 0 ? envTotal : 8);
-  const configuredReserve = Number.isInteger(s.reservedInteractiveRuns) && s.reservedInteractiveRuns >= 0 && s.reservedInteractiveRuns <= 499
-    ? s.reservedInteractiveRuns : (Number.isFinite(envReserved) && envReserved >= 0 ? envReserved : 2);
+  const maxConcurrentRuns = declaredValue("maxConcurrentRuns", s);
+  const configuredReserve = declaredValue("reservedInteractiveRuns", s);
   // Always leave a background slot, including when the total is lowered on its own.
   const reservedInteractiveRuns = Math.min(configuredReserve, maxConcurrentRuns - 1);
   return { maxConcurrentRuns, reservedInteractiveRuns };
@@ -785,22 +853,17 @@ export function getContainerClaudeOauthToken() {
   return String(getSettings().containerClaudeOauthToken || "");
 }
 // `--memory 2g` / `--cpus 1.5` ride the container CLI's argv as single tokens, and `image` names a
-// program to run. Validated at the ADMIN BOUNDARY (src/web/routes/settings.js) against these, so a
-// pasted value can never carry a flag, a space, or a shell metacharacter into the run command.
-export const CONTAINER_IMAGE_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,200}$/;
-export const CONTAINER_MEMORY_RE = /^[0-9]+(\.[0-9]+)?[bkmgBKMG]?$/;
-export const CONTAINER_CPUS_RE = /^[0-9]+(\.[0-9]+)?$/;
+// program to run: CONTAINER_IMAGE_RE, CONTAINER_MEMORY_RE and CONTAINER_CPUS_RE (re-exported above
+// from ./gateway-settings.ts) validate them at the ADMIN BOUNDARY (src/web/routes/settings.js).
 
 // Agent instruction files: when on, each channel folder gets a CLAUDE.md (the editable
 // instructions, read by Claude) + an AGENTS.md symlink → CLAUDE.md (read by Codex), so the same
 // instructions reach both engines and you can edit CLAUDE.md directly.
 export function getAgentsFile() {
-  const v = getSettings().agentsFile;
-  return v === undefined ? true : Boolean(v);
+  return declaredValue("agentsFile", getSettings());
 }
 export function getAgentsInstructions() {
-  const v = getSettings().agentsInstructions;
-  return typeof v === "string" ? v : "";
+  return declaredValue("agentsInstructions", getSettings());
 }
 
 // Folder-scoped agent memory: when on, each channel folder gets a MEMORY.md the agent reads at
@@ -808,31 +871,50 @@ export function getAgentsInstructions() {
 // the channel folder (no cross-channel bleed) and is the confinement-safe substitute for Claude's
 // global autoMemory (which stays off). Default on. Per-channel meta.memory can override.
 export function getAgentMemory() {
-  const v = getSettings().agentMemory;
-  return v === undefined ? true : Boolean(v);
+  return declaredValue("agentMemory", getSettings());
 }
 
 // Background memory review (gateway/memory-review.js): after a delivered foreground turn, a small
 // reviewer run reads the thread and saves what the model itself did not. `memoryReviewEvery` is
 // the per-channel turn interval between reviews (0 = off; a turn that looks like a correction or
 // decision reviews regardless); `memoryReviewModel` is the Claude model/alias the reviewer runs
-// on (a cheap one — it only extracts facts); `memoryReviewNotify` posts "🧠 Memory updated" in
-// the thread when the review saved something, so a wrong save is visible and correctable.
-export const DEFAULT_MEMORY_REVIEW_EVERY = 5;
-export const DEFAULT_MEMORY_REVIEW_MODEL = "haiku";
+// on (a cheap one — it only extracts facts) and `memoryReviewCodexModel` the Codex model it runs
+// on in a conversation that approves Codex and not Claude Code; `memoryReviewNotify` posts
+// "🧠 Memory updated" in the thread when the review saved something, so a wrong save is visible
+// and correctable.
+export const DEFAULT_MEMORY_REVIEW_EVERY = declaredField("memoryReviewEvery").default;
 export function getMemoryReviewEvery() {
-  const v = getSettings().memoryReviewEvery;
+  const s = getSettings();
+  // An empty value reads as unset here, not as 0 (off).
+  const v = s.memoryReviewEvery;
   if (v === undefined || v === null || v === "") return DEFAULT_MEMORY_REVIEW_EVERY;
-  const n = Number(v);
-  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : DEFAULT_MEMORY_REVIEW_EVERY;
+  return declaredValue("memoryReviewEvery", s);
 }
+// Claude Code's review model. Its default is the one the Claude Code adapter declares for its
+// utility turn (getUtilityTurnModel below): one source, so Settings shows the model that runs.
 export function getMemoryReviewModel() {
-  const v = getSettings().memoryReviewModel;
-  return typeof v === "string" && v.trim() ? v.trim() : DEFAULT_MEMORY_REVIEW_MODEL;
+  return getUtilityTurnModel("claude");
+}
+// The ONE fixed model a license's restricted utility turn (the memory reviewer) runs on: the
+// operator's value under the setting the harness names, else the small model the harness's own
+// manifest declares (engines/adapters.js `utilityTurn`). Never a thread's or a channel's model.
+// "" for a license that declares no such turn. For Claude Code this is getMemoryReviewModel().
+// Both review models are shown in Settings through this one reader.
+export function getUtilityTurnModel(engine) {
+  const turn = utilityTurnOf(engine);
+  if (!turn) return "";
+  const v = getSettings()[turn.modelKey];
+  return typeof v === "string" && v.trim() ? v.trim() : turn.model;
+}
+// Antigravity's review model: no adapter of the harness itself declares the turn (the template is
+// license-only), so the setting is read here, its default from the one declaration every
+// Antigravity sign-in license's turn uses (engines/utility-turn.ts AGY_UTILITY_TURN).
+export function getMemoryReviewAgyModel() {
+  const v = getSettings()[AGY_UTILITY_TURN.modelKey];
+  return typeof v === "string" && v.trim() ? v.trim() : AGY_UTILITY_TURN.model;
 }
 export function getMemoryReviewNotify() {
-  const v = getSettings().memoryReviewNotify;
-  return v === undefined ? true : Boolean(v);
+  return declaredValue("memoryReviewNotify", getSettings());
 }
 
 // Temporary public download links for one channel file (see gateway/public-file-links.js). OFF by
@@ -841,14 +923,14 @@ export function getMemoryReviewNotify() {
 // switching it off kills every outstanding link at once rather than at its next expiry. Needs
 // `publicUrl` as well — without an address there is nothing to hand out.
 export function getPublicFileLinksEnabled() {
-  return Boolean(getSettings().publicFileLinksEnabled);
+  return declaredValue("publicFileLinksEnabled", getSettings());
 }
 
 // IMAP/SMTP email accounts (gateway/email-accounts.js). OFF by default: an admin turns it on in
 // Settings before anyone sees the Email accounts sections, can connect a mailbox, or a run gets the
 // email tools. Stored accounts are kept while it is off and come back when it is switched on.
 export function getEmailAccountsEnabled() {
-  return getSettings().emailAccountsEnabled === true;
+  return declaredValue("emailAccountsEnabled", getSettings(), { strict: true });
 }
 
 // Scheduled two-way Google Drive sync (see gateway/drivesync.js). Dormant unless enabled AND a
@@ -856,11 +938,10 @@ export function getEmailAccountsEnabled() {
 // key file is a PATH (not a secret) and the subject is an email — neither is masked.
 export const DRIVE_SYNC_CONFLICTS = ["newer", "older", "larger", "path1", "path2"];
 export function getDriveSyncEnabled() {
-  return Boolean(getSettings().driveSyncEnabled);
+  return declaredValue("driveSyncEnabled", getSettings());
 }
 export function getDriveSyncKeyFile() {
-  const v = getSettings().driveSyncKeyFile;
-  return typeof v === "string" ? v.trim() : "";
+  return declaredValue("driveSyncKeyFile", getSettings());
 }
 // The service-account key pasted into the UI (raw JSON). A write-only secret: stored here but never
 // returned to the client (see settingsForApi, which exposes only hasKey + the client_email). The
@@ -881,28 +962,24 @@ export function getDriveSyncKeyEmail() {
   }
 }
 export function getDriveSyncSubject() {
-  const v = getSettings().driveSyncSubject; // optional domain-wide-delegation impersonation subject
-  return typeof v === "string" ? v.trim() : "";
+  return declaredValue("driveSyncSubject", getSettings()); // optional domain-wide-delegation impersonation subject
 }
 export function getDriveSyncIntervalMinutes() {
-  const v = Number(getSettings().driveSyncIntervalMinutes);
-  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 15;
+  return declaredValue("driveSyncIntervalMinutes", getSettings());
 }
 export function getDriveSyncConflict() {
-  const v = getSettings().driveSyncConflict;
-  return DRIVE_SYNC_CONFLICTS.includes(v) ? v : "newer";
+  return declaredValue("driveSyncConflict", getSettings());
 }
 export function getDriveSyncRclonePath() {
-  const v = getSettings().driveSyncRclonePath; // absolute path sidesteps the service unit's minimal PATH
-  return typeof v === "string" && v.trim() ? v.trim() : "rclone";
+  return declaredValue("driveSyncRclonePath", getSettings()); // absolute path sidesteps the service unit's minimal PATH
 }
 
 // Codex blended $/1M-token rate used to ESTIMATE Codex run cost in the usage ledger (Codex reports
 // no dollar cost). 0/unset → no estimate (cost left null, tokens still recorded). LEGACY fallback —
 // the per-model rates below take precedence when a model matches.
 export function getCodexRatePer1MTokens() {
-  const v = Number(getSettings().codexRatePer1MTokens);
-  return Number.isFinite(v) && v > 0 ? v : 0;
+  // Only a positive rate estimates anything: a stored 0 (or -0) reads as the default.
+  return declaredValue("codexRatePer1MTokens", getSettings(), { above: 0 });
 }
 
 // Per-model Codex $/1M-token rates for the cost ESTIMATE (input / cached-input / output).
@@ -1024,6 +1101,7 @@ export function getClaudeModelRates() {
 export const DEFAULT_ASSUMED_MODELS = Object.freeze({
   claude: "claude-opus-5",
   codex: "gpt-5.6-sol",
+  agy: "gemini-3.1-pro-low",
 });
 
 export function getAssumedModels() {
@@ -1037,70 +1115,9 @@ export function getAssumedModels() {
   return out;
 }
 
-// Activation reactions are independent for each chat surface. Keep the existing Slack key
-// so older installations and callers retain their own configuration.
-const MENTION_REACTION_FIELDS = Object.freeze({
-  slack: "mentionReactions", msteams: "teamsMentionReactions", googlechat: "googleChatMentionReactions",
-});
-const DEFAULT_MENTION_REACTIONS = Object.freeze({
-  slack: ["robot_face"], msteams: DEFAULT_TEAMS_ACTIVATION_REACTIONS, googlechat: ["🤖"],
-});
-const CONTROL_REACTIONS = new Set([
-  "🛑", "✅", "stopsign", "stop_sign", "octagonal_sign", "2705_whiteheavycheckmark", "white_check_mark",
-]);
-const SLACK_STOP_REACTIONS = new Set(["x", "no_entry", "no_entry_sign", "raised_hand", "hand", "raised_back_of_hand", "palm_up_hand", "no_good"]);
-const REACTION_GRAPHEMES = new Intl.Segmenter("en", { granularity: "grapheme" });
-const UNICODE_REACTION_RE = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[\u200D\uFE0F\uFE0E\u20E3]|[0-9#*]\uFE0F?\u20E3)+$/u;
-
-function isUnicodeReaction(value) {
-  return UNICODE_REACTION_RE.test(value) && [...REACTION_GRAPHEMES.segment(value)].length === 1
-    && !value.endsWith("\u200D")
-    && (/\p{Extended_Pictographic}/u.test(value) || /^(?:\p{Regional_Indicator}){2}$/u.test(value) || /^[0-9#*]\uFE0F?\u20E3$/u.test(value));
-}
-
-export function validateMentionReactions(value, platform = "slack") {
-  if (!Object.hasOwn(MENTION_REACTION_FIELDS, platform)) throw new Error("Unknown reaction platform");
-  const field = MENTION_REACTION_FIELDS[platform];
-  if (!(Array.isArray(value) || typeof value === "string")) throw new Error(`${field} must be an array of strings or a comma-separated string`);
-  // Bound before splitting so a single oversized input cannot inflate the validation work.
-  if (typeof value === "string" && (value.length > 2020 || /\p{Cc}/u.test(value))) throw new Error(`${field} is too long or contains a control character`);
-  const entries = Array.isArray(value) ? value : value.split(platform === "slack" ? /[\s,]+/ : /,/);
-  if (entries.length > 20 || entries.some((entry) => typeof entry !== "string")) throw new Error(`${field} must contain at most 20 strings`);
-  const clean = [];
-  for (const entry of entries) {
-    if (entry.length > 100 || /[\p{Cc}<>\x26\x60"'\u200B\u200C\u202A-\u202E\u2060-\u206F]/u.test(entry)) throw new Error(`${field} contains an invalid emoji`);
-    let name = entry.trim();
-    if (!name) continue;
-    if (platform !== "googlechat") name = name.toLowerCase().replace(/^:([a-z0-9_+-]+):$/, "$1");
-    const unicode = name.replace(/[\uFE0F\uFE0E]/g, "");
-    if (CONTROL_REACTIONS.has(unicode) || (platform === "slack" && SLACK_STOP_REACTIONS.has(name))
-      || (platform === "msteams" && (teamsReactionKey(name).startsWith("control:") || ["stop", "ack"].includes(name) || /^(?:1f6d1|2705)_[a-z0-9_]+$/.test(name)))) throw new Error(`${field} cannot use a stop or acknowledgement reaction`);
-    const code = /^[a-z0-9_+-]+$/.test(name);
-    if ((platform === "slack" && !code) || (platform === "googlechat" && !isUnicodeReaction(name))
-      || (platform === "msteams" && !code && !isUnicodeReaction(name))) throw new Error(`${field} contains an invalid emoji`);
-    clean.push(name);
-  }
-  return [...new Set(clean)];
-}
-
-function mentionReactionsFromSettings(storedSettings, platform = "slack") {
-  const resolved = Object.hasOwn(MENTION_REACTION_FIELDS, platform) ? platform : "slack";
-  // Preserve existing Slack selections verbatim through an upgrade. New API writes are
-  // validated above; its established handler still gives stop/ack controls precedence.
-  if (resolved === "slack") {
-    const stored = storedSettings.mentionReactions;
-    if (Array.isArray(stored)) {
-      const clean = stored.map((entry) => String(entry).trim().replace(/^:|:$/g, "").toLowerCase()).filter(Boolean);
-      if (clean.length) return clean;
-    }
-    return [...DEFAULT_MENTION_REACTIONS.slack];
-  }
-  try {
-    const clean = validateMentionReactions(storedSettings[MENTION_REACTION_FIELDS[resolved]] ?? [], resolved);
-    if (clean.length) return clean;
-  } catch { /* Invalid hand-edited configuration falls back to the safe platform default. */ }
-  return [...DEFAULT_MENTION_REACTIONS[resolved]];
-}
+// Activation reactions, one list per chat system: each chat system's rule (field, default, syntax,
+// controls) is declared in ./mention-reactions.ts.
+export { validateMentionReactions, mentionReactionsFromSettings } from "./mention-reactions.ts";
 
 export function getMentionReactions(platform = "slack") {
   return mentionReactionsFromSettings(getSettings(), platform);
@@ -1121,13 +1138,12 @@ export function getTeamsMentionReactionsUpdatedAt() {
 // joined afterward; existing channels keep their stored value, missing = "approved"):
 //   - "approved" → admins + all org-approved members (today's behavior)
 //   - "admins"   → gateway admins only
-//   - "none"     → nobody auto-granted; the channel is dormant until a user is explicitly added
-//                  to that channel's allowedUsers (the manual override).
-//   - "everyone" → every human member of the channel, approved or not, internal or external.
-export const CHANNEL_ACCESS_MODES = ["approved", "admins", "none", "everyone"];
+//   - "none"     → locked: nobody until an admin or approved user is named on that channel's
+//                  members list (the one way into a restricted channel).
+// A stored "everyone" (retired: every member, approved or not) reads as "approved".
+export { CHANNEL_ACCESS_MODES };
 export function getDefaultChannelAccess() {
-  const v = getSettings().defaultChannelAccess;
-  return CHANNEL_ACCESS_MODES.includes(v) ? v : "approved";
+  return declaredValue("defaultChannelAccess", getSettings());
 }
 
 // Composio can operate in the existing independently supplied personal/shared-token mode, or in
@@ -1135,8 +1151,7 @@ export function getDefaultChannelAccess() {
 // credential resolution. Switching this enum NEVER mutates either mode's stored credentials.
 export const COMPOSIO_MODES = ["personal", "sdk"];
 export function getComposioMode() {
-  const v = getSettings().composioMode;
-  return COMPOSIO_MODES.includes(v) ? v : "personal";
+  return declaredValue("composioMode", getSettings());
 }
 export function getComposioSdkApiKey() {
   const v = getSettings().composioSdkApiKey;
@@ -1163,23 +1178,22 @@ export function getSkillsPublishGithubToken() {
   return typeof v === "string" ? v.trim() : "";
 }
 export function getSkillsSyncIntervalMinutes() {
-  const v = Number(getSettings().skillsSyncIntervalMinutes);
-  return Number.isFinite(v) && v >= 0 ? Math.min(v, 24 * 60) : 60;
+  // A hand-edited fraction of a minute is kept as it is (the form rounds it down).
+  return declaredValue("skillsSyncIntervalMinutes", getSettings(), { floor: false });
 }
 export function getSkillsContextWarnTokens() {
-  const v = Number(getSettings().skillsContextWarnTokens);
-  return Number.isFinite(v) && v > 0 ? Math.floor(v) : 6000;
+  return declaredValue("skillsContextWarnTokens", getSettings());
 }
 // Git publishing of authored/approved skills (src/gateway/skills/publish.js): the repository,
 // branch and folder, and whether publishing is on. Empty repo = off.
 export function getSkillsPublish() {
   const s = getSettings();
-  const mode = s.skillsPublishMode === "off" ? "off" : "commit";
   return {
-    repo: typeof s.skillsPublishRepo === "string" ? s.skillsPublishRepo.trim() : "",
-    branch: typeof s.skillsPublishBranch === "string" && s.skillsPublishBranch.trim() ? s.skillsPublishBranch.trim() : "main",
-    subpath: typeof s.skillsPublishSubpath === "string" ? s.skillsPublishSubpath.trim().replace(/^\/+|\/+$/g, "") : "skills",
-    mode,
+    repo: declaredValue("skillsPublishRepo", s),
+    branch: declaredValue("skillsPublishBranch", s),
+    // Its own rule (the form's is custom): leading and trailing slashes go, and "" stays "".
+    subpath: typeof s.skillsPublishSubpath === "string" ? s.skillsPublishSubpath.trim().replace(/^\/+|\/+$/g, "") : declaredField("skillsPublishSubpath").default,
+    mode: declaredValue("skillsPublishMode", s),
   };
 }
 // The shared secret GitHub signs push webhooks with (X-Hub-Signature-256). Write-only.
@@ -1190,9 +1204,12 @@ export function getSkillsWebhookSecret() {
 
 // Organization-wide skill/connector grants. Unlike tokens these are not a fallback: they are the
 // first tier of a live org + channel + user union resolved on every run (access-grants.js).
+// `allowedMcps` is the organization's ONE list of selected catalog connections: a settings file
+// that still stores the retired per-harness twin reads as the union of both (./connection-list.ts)
+// and is written as one list by the next save of these grants.
 export function getOrgAccessGrants() {
   const value = getSettings().accessGrants;
-  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  return value && typeof value === "object" && !Array.isArray(value) ? withOneConnectionList(value) : {};
 }
 
 // Optional Slack ADMIN USER token (xoxp-…) for /delete. A bot token can only delete the bot's own
@@ -1227,25 +1244,22 @@ export function getErrorDiagnosisChannel() {
 // that would fire more often are rejected (default 60, i.e. at most hourly). Plus a ceiling on how
 // many enabled schedules one channel may have. Both adjustable from Settings.
 export function getScheduleMinIntervalMinutes() {
-  const v = Number(getSettings().scheduleMinIntervalMinutes);
-  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 60;
+  return declaredValue("scheduleMinIntervalMinutes", getSettings());
 }
 export function getScheduleMaxPerChannel() {
-  const v = Number(getSettings().scheduleMaxPerChannel);
-  return Number.isFinite(v) && v >= 1 ? Math.floor(v) : 20;
+  return declaredValue("scheduleMaxPerChannel", getSettings());
 }
 
 // Hours of silence before an opted-in user's thread gets a single "no-response" nudge. Default 24.
 export function getNoResponseReminderHours() {
-  const v = Number(getSettings().noResponseReminderHours);
-  return Number.isFinite(v) && v >= 1 ? v : 24;
+  return declaredValue("noResponseReminderHours", getSettings());
 }
 
 // Org-level default for the no-response nudge, captured onto a user's record when the bot first
 // sees them (so changing this later only affects new users; the "apply to all" button pushes it
 // onto existing ones). Default off — nudges stay opt-in unless an admin turns this on.
 export function getDefaultNudges() {
-  return Boolean(getSettings().defaultNudges);
+  return declaredValue("defaultNudges", getSettings());
 }
 
 // Old user rows predate the personal preference. Until first sight/backfill, interpret an absent
@@ -1259,8 +1273,7 @@ export function userNudgesEnabled(user) {
 // at the configured hours listing the threads (in channels the bot is in) that are awaiting their
 // reply — a thread they took part in where someone else spoke last and they haven't ✅'d it.
 export function getFollowupRemindersEnabled() {
-  const v = getSettings().followupRemindersEnabled;
-  return v === undefined ? true : Boolean(v);
+  return declaredValue("followupRemindersEnabled", getSettings());
 }
 // Local hours (in the configured timezone) at which the digest fires. Default 08:00 and 14:00.
 export function getFollowupDigestHours() {
@@ -1288,17 +1301,18 @@ export function getFollowupDoneReactions() {
 
 // Model context window (tokens) used to show "ctx N%" in replies. Default 200k.
 export function getContextWindow() {
-  const v = Number(getSettings().contextWindow);
-  return Number.isFinite(v) && v > 0 ? v : 200_000;
+  return declaredValue("contextWindow", getSettings());
 }
 
 // Org-level conversation templates. The channel template is copied once when a non-DM is first
 // registered; DM templates remain live selections that DMs resolve on every run.
-const DM_TEMPLATE_DEFAULT = { skills: [], skillTemplate: "", allowedMcps: [], allowedCodexMcps: [], model: "", effort: "", adminMode: false, allowBash: false, allowNetwork: false, autoMode: false, cleanMode: false, engine: "" };
+// A template holds ONE list of selected catalog connections (`allowedMcps`); a stored template
+// that still carries the retired per-harness twin reads as the union of both.
+const DM_TEMPLATE_DEFAULT = { skills: [], skillTemplate: "", allowedMcps: [], model: "", effort: "", adminMode: false, allowBash: false, allowNetwork: false, autoMode: false, cleanMode: false, engine: "" };
 const CHANNEL_TEMPLATE_DEFAULT = { ...DM_TEMPLATE_DEFAULT, allowBash: true, allowNetwork: true, autoMode: true };
 export function getChannelTemplate() {
   const t = getSettings().channelTemplate;
-  return { ...CHANNEL_TEMPLATE_DEFAULT, ...(t && typeof t === "object" && !Array.isArray(t) ? t : {}) };
+  return withOneConnectionList({ ...CHANNEL_TEMPLATE_DEFAULT, ...(t && typeof t === "object" && !Array.isArray(t) ? t : {}) });
 }
 export function applyChannelTemplate(meta) {
   if (meta?.isDM) return meta;
@@ -1313,8 +1327,8 @@ export function applyChannelTemplate(meta) {
 export function getDmTemplates() {
   const t = getSettings().dmTemplates || {};
   return {
-    user: { ...DM_TEMPLATE_DEFAULT, ...(t.user || {}) },
-    admin: { ...DM_TEMPLATE_DEFAULT, ...(t.admin || {}) },
+    user: withOneConnectionList({ ...DM_TEMPLATE_DEFAULT, ...(t.user || {}) }),
+    admin: withOneConnectionList({ ...DM_TEMPLATE_DEFAULT, ...(t.admin || {}) }),
   };
 }
 export function getDmTemplate(name) {
@@ -1354,188 +1368,235 @@ function last4(v) {
   return v ? String(v).slice(-4) : "";
 }
 
-// Admin view for the UI. Deliberately carries NO secret values — only has*/last4 for display.
-// Returning every token here made the blast radius of any admin-surface weakness the whole
-// workspace's credentials at once. The UI fetches one value at a time from POST
-// /api/secrets/reveal, which re-prompts for the admin password (see src/web/secrets.js).
-export function settingsForApi() {
-  const c = resolveSlackConfig();
-  const s = getSettings();
-  const perplexity = getPerplexityResearchConfig();
+// The getter whose value GET /api/settings lists for each declared key (./gateway-settings.ts
+// `listing`), so the listing applies the same environment fallback and normalisation as every
+// other reader. A secret's getter feeds only its has/last4. A declared key without a reader lists
+// its stored value (a secret: presence and last four of the stored value).
+// Which checks an update runs: "auto" (quick checks for a candidate whose CI passed) or "full".
+// The update runner reads the same key straight from settings.json, because it imports only Node
+// built-ins; this getter is the daemon-side reading of it. The key is omitted from the listing.
+export function getUpdateChecks() {
+  return getSettings().updateChecks ?? declaredField("updateChecks").default;
+}
+
+export const GATEWAY_SETTING_READERS = Object.freeze({
+  slackBotToken: () => resolveSlackConfig().botToken,
+  slackAppToken: () => resolveSlackConfig().appToken,
+  slackSigningSecret: () => resolveSlackConfig().signingSecret,
+  slackAdminUserToken: () => getSlackAdminUserToken(),
+  sessionKeepalive: () => getSettings().sessionKeepalive ?? process.env.SESSION_KEEPALIVE ?? declaredField("sessionKeepalive").default,
+  contextWindow: () => getContextWindow(),
+  engine: () => getEngine(),
+  enginePool: () => getEnginePool(),
+  engineEnabled: () => getEngineEnabledMap(),
+  modelShortcuts: () => getModelShortcuts(),
+  engineFallback: () => getEngineFallback(),
+  engineFallbackMode: () => getEngineFallbackMode(),
+  maxConcurrentRuns: () => getRunConcurrency().maxConcurrentRuns,
+  reservedInteractiveRuns: () => getRunConcurrency().reservedInteractiveRuns,
+  agentsFile: () => getAgentsFile(),
+  agentsInstructions: () => getAgentsInstructions(),
+  agentMemory: () => getAgentMemory(),
+  memoryReviewEvery: () => getMemoryReviewEvery(),
+  memoryReviewModel: () => getMemoryReviewModel(),
+  memoryReviewCodexModel: () => getUtilityTurnModel("codex"),
+  memoryReviewAgyModel: () => getMemoryReviewAgyModel(),
+  memoryReviewNotify: () => getMemoryReviewNotify(),
+  composioMcpUrl: () => getSettings().composioMcpUrl ?? process.env.COMPOSIO_MCP_URL ?? declaredField("composioMcpUrl").default,
+  composioMode: () => getComposioMode(),
+  composioSdkApiKey: () => getComposioSdkApiKey(),
+  composioSdkPolicy: () => normalizeComposioSdkPolicy(getSettings().composioSdkPolicy),
+  perplexityResearchEnabled: () => getPerplexityResearchConfig().enabled,
+  perplexitySessionToken: () => getPerplexityResearchConfig().sessionToken,
+  emailAccountsEnabled: () => getEmailAccountsEnabled(),
+  publicFileLinksEnabled: () => getPublicFileLinksEnabled(),
+  driveSyncEnabled: () => getDriveSyncEnabled(),
+  driveSyncKeyFile: () => getDriveSyncKeyFile(),
+  driveSyncKeyJson: () => getDriveSyncKeyJson(),
+  driveSyncSubject: () => getDriveSyncSubject(),
+  driveSyncRclonePath: () => getDriveSyncRclonePath(),
+  driveSyncIntervalMinutes: () => getDriveSyncIntervalMinutes(),
+  driveSyncConflict: () => getDriveSyncConflict(),
+  publicUrl: () => getPublicUrl(),
+  platformUrl: () => getSettings().platformUrl ?? process.env.CHANNELGATE_PLATFORM_URL ?? "",
+  appleAppIds: () => getAppleAppIds().join(", "),
+  trustProxy: () => getTrustProxy(),
+  mentionReactions: () => getMentionReactions(),
+  teamsMentionReactions: () => getMentionReactions("msteams"),
+  googleChatMentionReactions: () => getMentionReactions("googlechat"),
+  approvalLinks: () => getApprovalLinks(),
+  aiTestingUsers: () => getAiTestingUsers(),
+  showMessageCost: () => getShowMessageCost(),
+  whisperEnabled: () => getWhisperEnabled(),
+  progressView: () => getProgressView(),
+  googleChatServiceAccountJson: () => resolveGoogleChatConfig().serviceAccountJson,
+  googleChatConnection: () => resolveGoogleChatConfig().connection,
+  googleChatSubscription: () => resolveGoogleChatConfig().subscription,
+  googleChatReactionTopic: () => resolveGoogleChatConfig().reactionTopic,
+  googleChatTextTriggers: () => resolveGoogleChatConfig().textTriggers,
+  googleChatAppServiceAccount: () => resolveGoogleChatConfig().appServiceAccount,
+  googleChatCodeSpaces: () => resolveGoogleChatConfig().codeSpaces,
+  googleChatProjectNumber: () => resolveGoogleChatConfig().projectNumber,
+  googleChatBotUserId: () => resolveGoogleChatConfig().botUserId,
+  teamsAppId: () => resolveTeamsConfig().appId,
+  teamsAppPassword: () => resolveTeamsConfig().appPassword,
+  teamsTenantId: () => resolveTeamsConfig().tenantId,
+  teamsAllMessageEvents: () => resolveTeamsConfig().allMessageEvents,
+  teamsMeetingTranscripts: () => resolveTeamsConfig().meetingTranscripts,
+  teamsFilesEnabled: () => resolveTeamsConfig().filesEnabled,
+  teamsFileDriveIds: () => resolveTeamsConfig().fileDriveIds,
+  voiceCallsEnabled: () => getVoiceCallConfig().enabled,
+  geminiApiKey: () => getVoiceCallConfig().apiKey,
+  voiceCallModel: () => getVoiceCallConfig().model,
+  voiceCallVoice: () => getVoiceCallConfig().voice,
+  voiceDefaultProvider: () => getVoiceCallConfig().defaultProvider,
+  voiceChatgptEnabled: () => getVoiceCallConfig().chatgpt.enabled,
+  voiceChatgptLogin: () => getVoiceCallConfig().chatgpt.login,
+  voiceChatgptModel: () => getVoiceCallConfig().chatgpt.model,
+  voiceChatgptAllowanceMinutes: () => getVoiceCallConfig().chatgpt.allowanceMinutes,
+  iosCallsEnabled: () => getIosCallConfig().enabled,
+  apnsTeamId: () => getIosCallConfig().teamId,
+  apnsKeyId: () => getIosCallConfig().keyId,
+  apnsBundleId: () => getIosCallConfig().bundleId,
+  apnsPrivateKey: () => getIosCallConfig().privateKey,
+  logoColor: () => getLogoColor(),
+  scheduleMinIntervalMinutes: () => getScheduleMinIntervalMinutes(),
+  scheduleMaxPerChannel: () => getScheduleMaxPerChannel(),
+  noResponseReminderHours: () => getNoResponseReminderHours(),
+  defaultNudges: () => getDefaultNudges(),
+  followupRemindersEnabled: () => getFollowupRemindersEnabled(),
+  followupDigestHours: () => getFollowupDigestHours(),
+  followupTimeZone: () => getFollowupTimeZone(),
+  followupDoneReactions: () => getFollowupDoneReactions(),
+  trustedBotApps: () => getTrustedBotApps(),
+  defaultChannelAccess: () => getDefaultChannelAccess(),
+  adminPassword: () => getAdminPassword(),
+  licenseKey: () => getLicenseKey(),
+  codexRatePer1MTokens: () => getCodexRatePer1MTokens(),
+  codexModelRates: () => getCodexModelRates(),
+  claudeModelRates: () => getClaudeModelRates(),
+  assumedModels: () => getAssumedModels(),
+  containerCli: () => getContainerRuntime().cli,
+  containerImage: () => getContainerRuntime().image,
+  containerIdleMinutes: () => getContainerRuntime().idleMinutes,
+  containerMaxRunning: () => getContainerRuntime().maxRunning,
+  containerPidsLimit: () => getContainerRuntime().pidsLimit,
+  containerMemory: () => getContainerRuntime().memory,
+  containerCpus: () => getContainerRuntime().cpus,
+  containerFullAccessHome: () => getContainerRuntime().fullAccessHome,
+  fsRoots: () => getContainerRuntime().fsRoots,
+  privateMcpHosts: () => getPrivateMcpHosts(),
+  containerEgressMode: () => getContainerRuntime().egressMode,
+  containerEgressSecretsStrict: () => getContainerRuntime().egressSecretsStrict,
+  containerClaudeOauthToken: () => getContainerClaudeOauthToken(),
+  apiKey: () => getApiKey(),
+  skillsGithubToken: () => getSkillsGithubToken(),
+  skillsSyncIntervalMinutes: () => getSkillsSyncIntervalMinutes(),
+  skillsContextWarnTokens: () => getSkillsContextWarnTokens(),
+  skillsPublishRepo: () => getSkillsPublish().repo,
+  skillsPublishBranch: () => getSkillsPublish().branch,
+  skillsPublishSubpath: () => getSkillsPublish().subpath,
+  skillsPublishMode: () => getSkillsPublish().mode,
+  skillsPublishGithubToken: () => getSkillsPublishGithubToken(),
+  skillsWebhookSecret: () => getSkillsWebhookSecret(),
+  accessGrants: () => getOrgAccessGrants(),
+  dmTemplates: () => getDmTemplates(),
+  channelTemplate: () => getChannelTemplate(),
+});
+
+// Listing path → value for every declared key the listing carries: a plain key's value at its
+// path, a secret's presence (and last four) at its has/last4 paths and NEVER its value.
+// `fields` is the table; a test passes its own to prove a new secret is masked by default.
+export function listedGatewaySettings(fields = GATEWAY_SETTINGS_FIELDS) {
+  const stored = getSettings();
+  /** @type {Record<string, unknown>} */
+  const values = {};
+  for (const field of fields) {
+    const listing = gatewaySettingListing(field);
+    if (listing === "omitted") continue;
+    const read = Object.hasOwn(GATEWAY_SETTING_READERS, field.name) ? GATEWAY_SETTING_READERS[field.name]
+      : () => (Object.hasOwn(stored, field.name) ? stored[field.name] : undefined);
+    const value = read();
+    if ("path" in listing) values[listing.path] = value;
+    else {
+      values[listing.has] = Boolean(value);
+      if (listing.last4) values[listing.last4] = last4(value);
+    }
+  }
+  return values;
+}
+
+// The listed values no single declared key holds: computed from several keys, option lists the
+// gateway ships, live state, the version stamp and the legacy alias. A `...name` entry is spliced
+// into its level (GATEWAY_SETTINGS_LISTING_ORDER).
+function derivedListing() {
+  const chat = resolveGoogleChatConfig();
   return {
     // Echo this back on a PUT to get compare-and-swap semantics: the save is refused (409) if
     // anything wrote settings in between, instead of silently reverting the other writer.
     settingsVersion: getSettingsVersion(),
-    tokens: {
-      hasBotToken: Boolean(c.botToken),
-      botTokenLast4: last4(c.botToken),
-      hasAppToken: Boolean(c.appToken),
-      appTokenLast4: last4(c.appToken),
-      hasSigningSecret: Boolean(c.signingSecret),
-      hasAdminUserToken: Boolean(getSlackAdminUserToken()),
-      adminUserTokenLast4: last4(getSlackAdminUserToken()),
-    },
-    sessionKeepalive: s.sessionKeepalive ?? process.env.SESSION_KEEPALIVE ?? "10m",
-    composioMode: getComposioMode(),
-    composioSdkPolicy: normalizeComposioSdkPolicy(s.composioSdkPolicy),
-    hasComposioSdkApiKey: Boolean(getComposioSdkApiKey()),
-    composioSdkApiKeyLast4: last4(getComposioSdkApiKey()),
-    composioMcpUrl: s.composioMcpUrl ?? process.env.COMPOSIO_MCP_URL ?? "https://connect.composio.dev/mcp",
-    publicUrl: getPublicUrl(),
-    appleAppIds: getAppleAppIds().join(", "),
-    logoColor: getLogoColor(),
-    trustProxy: getTrustProxy(),
-    approvalLinks: getApprovalLinks(),
-    aiTestingUsers: getAiTestingUsers(),
-    progressView: getProgressView(),
-    mentionReactions: getMentionReactions(),
-    teamsMentionReactions: getMentionReactions("msteams"),
-    googleChatMentionReactions: getMentionReactions("googlechat"),
-    trustedBotApps: getTrustedBotApps(),
-    defaultChannelAccess: getDefaultChannelAccess(),
-    hasSkillsGithubToken: Boolean(getSkillsGithubToken()),
-    skillsGithubTokenLast4: last4(getSkillsGithubToken()),
-    hasSkillsPublishGithubToken: Boolean(getSkillsPublishGithubToken()),
-    skillsPublishGithubTokenLast4: last4(getSkillsPublishGithubToken()),
-    skillsSyncIntervalMinutes: getSkillsSyncIntervalMinutes(),
-    skillsContextWarnTokens: getSkillsContextWarnTokens(),
-    skillsPublishRepo: getSkillsPublish().repo,
-    skillsPublishBranch: getSkillsPublish().branch,
-    skillsPublishSubpath: getSkillsPublish().subpath,
-    skillsPublishMode: getSkillsPublish().mode,
-    hasSkillsWebhookSecret: Boolean(getSkillsWebhookSecret()),
-    skillsWebhookSecretLast4: last4(getSkillsWebhookSecret()),
-    // Google Chat + Teams credentials follow the same write-only rule as the Slack tokens: the
-    // listing says whether a value EXISTS and its last four characters, never the value. A
-    // service-account key is a private key — only its client_email is echoed, because that is the
+    // A service-account key is a private key: only its client_email is echoed, because that is the
     // identity an operator has to share with their Workspace admin.
-    googleChat: {
-      hasServiceAccount: Boolean(resolveGoogleChatConfig().serviceAccountJson),
-      serviceAccountEmail: googleChatServiceAccountEmail(),
-      subscription: resolveGoogleChatConfig().subscription,
-      botUserId: resolveGoogleChatConfig().botUserId,
-      reactionTopic: resolveGoogleChatConfig().reactionTopic,
-      textTriggers: resolveGoogleChatConfig().textTriggers,
-      appServiceAccount: resolveGoogleChatConfig().appServiceAccount,
-      projectNumber: resolveGoogleChatConfig().projectNumber,
-      codeSpaces: resolveGoogleChatConfig().codeSpaces,
-      eventsEndpoint: googleChatEventsEndpoint(),
-      connection: resolveGoogleChatConfig().connection,
-      interactive: googleChatInteractive(resolveGoogleChatConfig()),
-      connectionSummary: googleChatConnectionSummary(resolveGoogleChatConfig()),
-      configured: hasGoogleChatConfig(),
-      missing: googleChatConfigMissing(),
-    },
-    teams: {
-      appId: resolveTeamsConfig().appId,
-      hasAppPassword: Boolean(resolveTeamsConfig().appPassword),
-      appPasswordLast4: last4(resolveTeamsConfig().appPassword),
-      tenantId: resolveTeamsConfig().tenantId,
-      allMessageEvents: resolveTeamsConfig().allMessageEvents,
-      meetingTranscripts: resolveTeamsConfig().meetingTranscripts,
-      filesEnabled: resolveTeamsConfig().filesEnabled,
-      fileDriveIds: resolveTeamsConfig().fileDriveIds,
-      configured: hasTeamsConfig(),
-      // What the operator must paste into the Azure bot registration. Empty when no public URL is
-      // set, which is exactly when Teams cannot receive anything.
-      messagingEndpoint: teamsMessagingEndpoint(),
-    },
-    accessGrants: getOrgAccessGrants(),
-    engine: getEngine(),
-    ...Object.fromEntries(ENGINES.map((id) => [adapterOr(id).defaultModelKey, getDefaultModel(id)])),
-    ...Object.fromEntries(ENGINES.map((id) => [adapterOr(id).defaultEffortKey, getDefaultEffort(id)])),
+    "googleChat.serviceAccountEmail": googleChatServiceAccountEmail(),
+    "googleChat.eventsEndpoint": googleChatEventsEndpoint(),
+    "googleChat.interactive": googleChatInteractive(chat),
+    "googleChat.connectionSummary": googleChatConnectionSummary(chat),
+    "googleChat.configured": hasGoogleChatConfig(),
+    "googleChat.missing": googleChatConfigMissing(),
+    "teams.configured": hasTeamsConfig(),
+    // What the operator must paste into the Azure bot registration. Empty when no public URL is
+    // set, which is exactly when Teams cannot receive anything.
+    "teams.messagingEndpoint": teamsMessagingEndpoint(),
+    "...engineDefaultModels": Object.fromEntries(ENGINES.map((id) => [adapterOr(id).defaultModelKey, getDefaultModel(id)])),
+    "...engineDefaultEfforts": Object.fromEntries(ENGINES.map((id) => [adapterOr(id).defaultEffortKey, getDefaultEffort(id)])),
     // One entry per Anthropic-compatible provider, so the admin UI renders a card per harness
     // instead of carrying a hard-coded copy of the table.
     qwenProviders: qwenProviderSettings(),
     terminalHarnesses: terminalHarnessSetup().filter((card) => !isRemovedLicense(card.id)),
-    perplexityResearch: {
-      enabled: perplexity.enabled,
-      hasSessionToken: Boolean(perplexity.sessionToken),
-    },
-    iosCalls: { enabled: getIosCallConfig().enabled, teamId: getIosCallConfig().teamId, keyId: getIosCallConfig().keyId,
-      bundleId: getIosCallConfig().bundleId, hasPrivateKey: Boolean(getIosCallConfig().privateKey) },
-    voiceCalls: {
-      enabled: getVoiceCallConfig().enabled,
-      hasApiKey: Boolean(getVoiceCallConfig().apiKey),
-      apiKeyLast4: last4(getVoiceCallConfig().apiKey),
-      model: getVoiceCallConfig().model,
-      voice: getVoiceCallConfig().voice,
-      models: [...VOICE_CALL_MODELS],
-      voices: [...VOICE_CALL_VOICES],
-      defaultProvider: getVoiceCallConfig().defaultProvider,
-      chatgpt: { ...getVoiceCallConfig().chatgpt, models: [...CHATGPT_VOICE_MODELS], logins: voiceChatgptLoginOptions(), meter: voiceMinutesView() },
-    },
-    modelShortcuts: getModelShortcuts(),
-    engineEnabled: getEngineEnabledMap(),
-    enginePool: getEnginePool(),
-    engineFallback: getEngineFallback(),
-    engineFallbackMode: getEngineFallbackMode(),
+    "voiceCalls.models": [...VOICE_CALL_MODELS],
+    "voiceCalls.voices": [...VOICE_CALL_VOICES],
+    "voiceCalls.chatgpt.models": [...CHATGPT_VOICE_MODELS],
+    "voiceCalls.chatgpt.logins": voiceChatgptLoginOptions(),
+    "voiceCalls.chatgpt.meter": voiceMinutesView(),
     codexFallback: getEngineFallback(), // legacy key — same value, kept for older API clients
-
-    showMessageCost: getShowMessageCost(),
-    whisperEnabled: getWhisperEnabled(),
-    ...getRunConcurrency(),
-    // Container runtime (v0.8). Non-secret values verbatim; the Claude token follows the same
-    // write-only rule as every other credential here — has*/last4 only, fetched one at a time from
-    // POST /api/secrets/reveal.
-    ...(() => {
-      const c = getContainerRuntime();
-      return {
-        containerCli: c.cli,
-        containerImage: c.image,
-        containerIdleMinutes: c.idleMinutes,
-        containerMaxRunning: c.maxRunning,
-        containerPidsLimit: c.pidsLimit,
-        containerMemory: c.memory,
-        containerCpus: c.cpus,
-        containerFullAccessHome: c.fullAccessHome,
-        fsRoots: c.fsRoots,
-        privateMcpHosts: getPrivateMcpHosts(),
-        containerEgressMode: c.egressMode,
-        containerEgressSecretsStrict: c.egressSecretsStrict,
-        hasContainerClaudeOauthToken: c.hasClaudeOauthToken,
-        containerClaudeOauthTokenLast4: last4(getContainerClaudeOauthToken()),
-      };
-    })(),
-    agentsFile: getAgentsFile(),
-    agentsInstructions: getAgentsInstructions(),
-    agentMemory: getAgentMemory(),
-    memoryReviewEvery: getMemoryReviewEvery(),
-    memoryReviewModel: getMemoryReviewModel(),
-    memoryReviewNotify: getMemoryReviewNotify(),
-    publicFileLinksEnabled: getPublicFileLinksEnabled(),
-    emailAccountsEnabled: getEmailAccountsEnabled(),
-    driveSyncEnabled: getDriveSyncEnabled(),
-    driveSyncKeyFile: getDriveSyncKeyFile(),
-    hasDriveSyncKeyJson: Boolean(getDriveSyncKeyJson()), // the raw key is NEVER returned to the client
     driveSyncKeyEmail: getDriveSyncKeyEmail(),
-    driveSyncSubject: getDriveSyncSubject(),
-    driveSyncIntervalMinutes: getDriveSyncIntervalMinutes(),
-    driveSyncConflict: getDriveSyncConflict(),
-    driveSyncRclonePath: getDriveSyncRclonePath(),
-    codexRatePer1MTokens: getCodexRatePer1MTokens(),
-    codexModelRates: getCodexModelRates(),
-    claudeModelRates: getClaudeModelRates(),
-    assumedModels: getAssumedModels(),
-    scheduleMinIntervalMinutes: getScheduleMinIntervalMinutes(),
-    scheduleMaxPerChannel: getScheduleMaxPerChannel(),
-    noResponseReminderHours: getNoResponseReminderHours(),
-    defaultNudges: getDefaultNudges(),
-    followupRemindersEnabled: getFollowupRemindersEnabled(),
-    followupDigestHours: getFollowupDigestHours(),
-    followupTimeZone: getFollowupTimeZone(),
-    followupDoneReactions: getFollowupDoneReactions(),
-    contextWindow: getContextWindow(),
-    channelTemplate: getChannelTemplate(),
-    dmTemplates: getDmTemplates(),
-    hasAdminPassword: Boolean(getAdminPassword()),
-    hasApiKey: Boolean(getApiKey()),
-    hasStoredApiKey: Boolean(s.apiKey),
-    apiKeyLast4: last4(getApiKey()),
-    // License: the KEY itself never rides this response (src/web/secrets.js reveals it one at a
-    // time, behind a fresh password). The card's live status comes from GET /api/license.
-    hasLicenseKey: Boolean(getLicenseKey()),
-    licenseKeyLast4: last4(getLicenseKey()),
-    platformUrl: s.platformUrl ?? process.env.CHANNELGATE_PLATFORM_URL ?? "",
+    hasStoredApiKey: Boolean(getSettings().apiKey),
   };
+}
+
+// Path → value pairs as one nested object, in GATEWAY_SETTINGS_LISTING_ORDER at every level.
+/** @returns {Record<string, any>} */
+function assembleListing(values) {
+  /** @type {Record<string, any>} */
+  const out = {};
+  const place = (at, value) => {
+    const spread = /^(?:(.+)\.)?\.\.\.[A-Za-z]\w*$/.exec(at);
+    const parts = spread ? (spread[1] ? spread[1].split(".") : []) : at.split(".");
+    const last = spread ? "" : parts.pop();
+    let target = out;
+    for (const part of parts) target = Object.hasOwn(target, part) ? target[part] : (target[part] = {});
+    if (spread) Object.assign(target, value);
+    else target[last] = value;
+  };
+  for (const at of GATEWAY_SETTINGS_LISTING_ORDER) {
+    if (!Object.hasOwn(values, at)) throw new Error(`the settings listing order names ${at}, which nothing lists`);
+    place(at, values[at]);
+  }
+  const ordered = new Set(GATEWAY_SETTINGS_LISTING_ORDER);
+  for (const [at, value] of Object.entries(values)) if (!ordered.has(at)) place(at, value);
+  return out;
+}
+
+// Admin view for the UI. Deliberately carries NO secret values — only has*/last4 for display.
+// Returning every token here made the blast radius of any admin-surface weakness the whole
+// workspace's credentials at once. The UI fetches one value at a time from POST
+// /api/secrets/reveal, which re-prompts for the admin password (see src/web/secrets.js).
+// Generated from the table (./gateway-settings.ts `listing`): a secret can only be listed as
+// presence and last four, and a new secret with no listing declared is masked the same way.
+export function settingsForApi() {
+  const listed = listedGatewaySettings();
+  const derived = derivedListing();
+  // A derived value never replaces a declared one (a secret's presence above all).
+  for (const at of Object.keys(derived)) if (Object.hasOwn(listed, at)) throw new Error(`the settings listing derives ${at}, which a declared key lists`);
+  return assembleListing({ ...listed, ...derived });
 }

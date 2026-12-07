@@ -8,6 +8,10 @@ const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await 
 const { getDb } = await import("../src/db/index.js");
 const { indexSlackThread } = await import("../src/gateway/slack-threads.js");
 const { createActivityRouter, createActivityGrantUrl, resetActivityStateForTests } = await import("../src/web/activity.js");
+// The server-rendered Activity page: it answers a release that lacks the release's own Activity
+// page (ui/activity/pages/activity.ts, whose parity suite is activity-feed-parity-browser.test.ts).
+const { releaseStore } = await import("./ui-browser-fixture.ts");
+const legacyUi = releaseStore({ omit: ["activity"] });
 for (const width of [1440, 390]) test(`historical own check leaves Active while another actor's Done stays green at ${width}px`, { skip: !process.env.CG_BROWSER_MODULE, timeout: 30_000 }, async (t) => {
   resetActivityStateForTests();
   const userId = `UHISTORICAL${width}`, other = `UOTHERHISTORY${width}`, channelId = `C_HISTORY_${width}`;
@@ -24,7 +28,7 @@ for (const width of [1440, 390]) test(`historical own check leaves Active while 
   getDb().prepare("UPDATE slack_thread_participants SET historical_completion_checked=0 WHERE channel_id=?").run(channelId);
   const client = { conversations: { replies: async ({ ts }) => ({ messages: [roots.find(root => root.ts === ts)] }) }, auth: { test: async () => ({ user_id: "UGATEWAYHISTORY" }) } };
   const app = express(); let base;
-  app.use("/activity", createActivityRouter({ getClient: () => client, getTeamId: () => "THISTORY", getBaseUrl: () => base }));
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => client, getTeamId: () => "THISTORY", getBaseUrl: () => base }));
   const server = await new Promise(resolve => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => new Promise(resolve => { resetActivityStateForTests(); server.closeAllConnections(); server.close(resolve); }));

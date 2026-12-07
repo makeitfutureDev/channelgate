@@ -66,8 +66,11 @@ test("the dashboard renders an Automations tab and page", () => {
   assert.match(page.html, /id="ab-root"/);
   assert.match(page.html, /automationBoardBrowser|function automationBoardBrowser/);
   assert.match(page.html, /\/automations" aria-current="page">Automations</);
+  // The Automations item carries the red attention badge (hidden until a count arrives), and the
+  // page asks its own session for the count.
   assert.match(activityPage({ sessionId: "s", csrf: "c" }).html, />Automations<span class="nav-attention" data-automation-attention hidden><\/span><\/a>/);
   assert.match(page.html, /attentionUrl":"\/activity\/[^"]*\/api\/automations\/attention"/);
+  assert.match(page.html, /function automationAttentionBrowser|automationAttentionBrowser\(/);
 });
 
 test("dashboard layout: wide pages, Skills under Settings, automations health board, subscriptions by harness", async () => {

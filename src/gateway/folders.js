@@ -115,17 +115,18 @@ function warnWorkDirOnce(slug, workDir, message) {
 }
 import { allowMatchesFor, gatewayToolRefs, namespacesFor } from "./mcp-catalog.js";
 import { applyGatewayGuide } from "./guide.js";
-import { DEFAULT_PLATFORM } from "../platforms/registry.js";
+import { DEFAULT_PLATFORM, PLATFORM_IDS, platformOr } from "../platforms/registry.js";
 import { channelMode, networkState } from "./modes.js";
 import { NETWORK_ADVISORY_NOTE, networkEnforcedFor } from "../engines/network-policy.js";
 import { getAgentsFile, getAgentsInstructions, getComposioMode, getOrgAccessGrants } from "../config/settings.js";
 import { memoryEnabled, MEM_FILE, applyChannelMemory } from "./channel-memory.js";
 import { isLibraryStub, splitFavorites, ensureCodexSkillsLink, pruneLegacyLibraryStubs } from "./library-skills.js";
 import { MANAGED_SKILL_MARKER, materializeSkill, pruneManagedSkills } from "./skills/materialize.js";
+import { displaceHomeSkills, displacedSkillsOf, settleDisplacedSkills } from "./skills/displaced.ts";
 import { getSkill as getCatalogSkill, listSkills as listCatalogSkills } from "./skills/catalog.js";
 import { withDependencies } from "./skills/resolve.js";
 import { channelSkillGrants } from "./skills/templates.js";
-import { archiveWorkspaceEntry } from "./skills/workspace-backup.js";
+import { archiveWorkspaceEntry, directoryPath, openWorkspaceDirectory } from "./skills/workspace-backup.js";
 import { readSkillDirectory } from "./skills/import-folder.js";
 import { normalizeSkillFiles, hashSkillFiles } from "./skills/files.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
@@ -135,6 +136,7 @@ import { readNoFollow, writeNoFollow, ensureRealDir, copyTreeContained } from ".
 // effectiveWorkDir, so the dependency has to stay one-way). contract.js imports nothing but
 // node:crypto, which is what makes that safe.
 import { IMAGE_HELPERS } from "../runtimes/container/image-paths.js";
+import { toolPosture } from "./tool-posture.ts";
 import { channelSeed, refreshUntouchedSeed } from "./channel-seed.ts";
 
 // Legacy markers — the old standalone memory block in CLAUDE.md; only stripped on migration now.
@@ -285,12 +287,12 @@ const HARD_RULES = `**Hard rules (not optional)** — they apply wherever the na
   for a toolkit already known connected, or when the user explicitly asked to connect one.
 - **Only the gateway can report back after this turn.** Harness background shell/subagents,
   \`nohup\`/\`setsid\`, and sleep loops die with this turn: never promise "I'll report back" from them.
-  Use \`run_in_background\` (shell; auto/admin), \`run_agent_in_background\` or \`create_schedule\`;
+  Use \`run_in_background\` (shell; auto/admin), \`run_agent_in_background\` or \`schedules\`;
   If absent, say so. When asked to start a background agent, call the gateway's \`run_agent_in_background\`.
   For a nested background agent, instruct the outer agent to call that same gateway tool.
   Agent/Task: in-turn.
   Unasked, "check every <1h, K times" is a loop (\`ScheduleWakeup\`; else say so, only offer
-  \`create_schedule\`): never one-time schedule chains, in-turn polls, \`Monitor\`.
+  \`schedules\` \`create\`): never one-time schedule chains, in-turn polls, \`Monitor\`.
 - **Never run or recommend \`podman system prune\`/\`reset\`, \`podman image prune -a\`, \`podman volume prune\`
   or \`docker system prune\`**: they can delete channel homes or the runtime image. Cleanup:
   \`npm run runtime:storage\` (\`-- --apply\` only if an admin asks).`;
@@ -369,8 +371,27 @@ function instructionsBody(meta) {
   // Slack operating guidance is NOT baked in here anymore — it rides in the `gateway-usage` skill.
   const perChannel = typeof meta.instructions === "string" ? meta.instructions.trim() : "";
   const g = perChannel || getAgentsInstructions().trim();
-  const base = g || `# ${meta.name || meta._slug || "Channel"}\n\nYou are a helpful assistant operating in this Slack channel.`;
+  const base = g || `# ${meta.name || meta._slug || "Channel"}\n\n${stubLine(meta)}`;
   return `${base.replace(/\s+$/, "")}\n`;
+}
+
+// The stub's one line names the conversation's OWN chat system (an unknown or missing platform is
+// Slack's, as everywhere) and what kind of conversation it is.
+function stubLine(meta) {
+  const kind = meta.isDM === true || meta.type === "im" ? "direct message" : "conversation";
+  return `You are a helpful assistant operating in this ${platformOr(meta.platform).label} ${kind}.`;
+}
+
+// Both generated stubs: the old one every chat system got ("this Slack channel") and the current
+// one (stubLine). Either, alone under its heading, is gateway boilerplate rather than channel content.
+// Only what stubLine can write matches: the adapters' own labels, never free text a person wrote.
+let generatedStub = null;
+function isGeneratedStub(text) {
+  if (!generatedStub) {
+    const labels = PLATFORM_IDS.map((id) => platformOr(id).label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    generatedStub = new RegExp(`^# .+\\n+You are a helpful assistant operating in this (?:Slack channel|(?:${labels.join("|")}) (?:conversation|direct message))\\.$`);
+  }
+  return generatedStub.test(text);
 }
 
 // Reduce a legacy generated CLAUDE.md to just the channel-owned remainder. Old files were fully
@@ -384,7 +405,7 @@ function legacyChannelContent(content, meta) {
   const t = rest.trim();
   if (!t) return "";
   if (t === getAgentsInstructions().trim()) return ""; // was the baked-in global default
-  if (/^# .+\n+You are a helpful assistant operating in this Slack channel\.$/.test(t)) return ""; // old stub
+  if (isGeneratedStub(t)) return ""; // the old or the current stub
   return t;
 }
 
@@ -518,6 +539,23 @@ async function ensureProjectInstructions(cwd) {
   await excludeProjectInstructionFiles(cwd);
   if (cur !== want) await writeNoFollow(claude, want); // rename replaces the old mirror link node
   await ensureMirrorSymlink(override, "CLAUDE.md", claude);
+}
+
+// The parts of a project folder's assembled CLAUDE.md that a harness reading only AGENTS.md never
+// sees: the private deployment rules (AGENTS.local.md) and the channel's own section below the
+// project block. Antigravity reads neither CLAUDE.md nor AGENTS.override.md, so its run home carries
+// these as a rules file (gateway/agy-run-home.ts). null when the folder is not an assembled project
+// folder (a gateway-owned folder's AGENTS.md is a link to its CLAUDE.md and already says it all).
+// Read without following a link: the folder is agent-writable.
+export async function projectChannelRules(cwd) {
+  const agents = path.join(cwd, "AGENTS.md");
+  if ((await pathKind(agents)) !== "file" || (await pathKind(path.join(cwd, "CLAUDE.md"))) !== "file") return null;
+  const assembled = (await readNoFollow(path.join(cwd, "CLAUDE.md"))) ?? "";
+  const split = splitProjectBlock(assembled);
+  if (!split.found) return null;
+  const local = (await pathKind(path.join(cwd, PROJECT_LOCAL))) === "file" ? ((await readNoFollow(path.join(cwd, PROJECT_LOCAL))) ?? "") : "";
+  const guide = (await readNoFollow(agents)) ?? "";
+  return { agentsPath: agents, agentsBytes: Buffer.byteLength(guide), local: local.trim(), own: split.rest.trim() };
 }
 
 // Ensure CLAUDE.md (read by Claude) exists with AGENTS.md symlinked to it (read by Codex), so the
@@ -766,6 +804,43 @@ export function operatorHomeDirectories(target) {
     .map((m) => m.target);
 }
 
+// The MCP half of the lockdown: the servers Claude Code may reach (`allowedMcpServers`) and the
+// tool refs it runs without a card (whole namespaces, then the gateway's own tools one by one).
+// Antigravity's approval hook admits a `call_mcp_tool` against exactly these refs
+// (lockdownMcpToolRefs), so the two harnesses admit the same tools.
+async function mcpLockdown(meta, target) {
+  // Clean mode: run bare — no MCP servers reachable at all (the per-run --mcp-config is empty +
+  // strict, and the allowlist is empty too), and no MCP tool namespaces pre-approved.
+  const clean = Boolean(meta.cleanMode);
+  const namespaces = clean ? [] : await namespacesFor(meta.allowedMcps);
+  const gatewayTools = clean ? [] : gatewayToolRefs();
+  // The injected remote servers need their URLs in the allowlist as well as their names — a picked
+  // global server (a serverUrl entry) otherwise makes Claude Code drop them (mcp-catalog.js).
+  const allowMatches = clean ? [] : await allowMatchesFor(meta.allowedMcps, {
+    makeToolboxUrl: meta.makeToolboxUrl,
+    composioSdk: getComposioMode() === "sdk",
+  });
+  // The managed research process has a fixed, research-only surface. It must be admitted here
+  // as well as in the strict per-run payload, including channels whose shell is read-only.
+  if (!clean) {
+    const { perplexityResearchMcp } = await import("./perplexity-research.js");
+    for (const name of Object.keys(perplexityResearchMcp(target))) {
+      allowMatches.push({ serverName: name });
+      namespaces.push(`mcp__${name}`);
+    }
+  }
+  return { namespaces, gatewayTools, allowMatches };
+}
+
+/**
+ * The MCP tool refs a channel's lockdown admits without a card (`mcp__<server>` admits the whole server).
+ * @param {any} meta @param {{ target?: any }} [options]
+ */
+export async function lockdownMcpToolRefs(meta, { target = null } = {}) {
+  const { namespaces, gatewayTools } = await mcpLockdown(meta, target);
+  return [...namespaces, ...gatewayTools];
+}
+
 // Build the settings object for a channel from its meta. `allowBypass` is set ONLY for the
 // admin-run settings variant (see ensureChannelFolder): the shared channel settings file always
 // hard-disables the --dangerously-skip-permissions bypass. It is one switch with three linked
@@ -790,26 +865,7 @@ export function operatorHomeDirectories(target) {
 // the read tools stay, the shell and every file-writing tool are denied outright.
 export async function buildSettings(meta, { allowBypass = false, homeGuard = false, target = null } = {}) {
   if (allowBypass && homeGuard) throw new Error("buildSettings: allowBypass and homeGuard are mutually exclusive");
-  // Clean mode: run bare — no MCP servers reachable at all (the per-run --mcp-config is empty +
-  // strict, and the allowlist is empty too), and no MCP tool namespaces pre-approved.
-  const clean = Boolean(meta.cleanMode);
-  const namespaces = clean ? [] : await namespacesFor(meta.allowedMcps);
-  const gatewayTools = clean ? [] : gatewayToolRefs();
-  // The injected remote servers need their URLs in the allowlist as well as their names — a picked
-  // global server (a serverUrl entry) otherwise makes Claude Code drop them (mcp-catalog.js).
-  const allowMatches = clean ? [] : await allowMatchesFor(meta.allowedMcps, {
-    makeToolboxUrl: meta.makeToolboxUrl,
-    composioSdk: getComposioMode() === "sdk",
-  });
-  // The managed research process has a fixed, research-only surface. It must be admitted here
-  // as well as in the strict per-run payload, including channels whose shell is read-only.
-  if (!clean) {
-    const { perplexityResearchMcp } = await import("./perplexity-research.js");
-    for (const name of Object.keys(perplexityResearchMcp(target))) {
-      allowMatches.push({ serverName: name });
-      namespaces.push(`mcp__${name}`);
-    }
-  }
+  const { namespaces, gatewayTools, allowMatches } = await mcpLockdown(meta, target);
 
   // Auto mode (autonomous: permission prompts auto-approved — see requestApproval) gets the same
   // file-writing tools as Allow Bash, so the agent can actually do file work without prompts.
@@ -821,12 +877,15 @@ export async function buildSettings(meta, { allowBypass = false, homeGuard = fal
   // sets adminMode alone (never allowBash/autoMode), the variant inherited read mode's
   // `ask: ["Bash"]`, and Claude Code kept evaluating that rule for the bypassed run — a bare `pwd`
   // came back denied and the admin turn fell back to read-only (QA, 2026-09-07).
-  const bashy = !homeGuard && Boolean(meta.allowBash || meta.autoMode || meta.adminMode || allowBypass);
+  //
+  // The posture itself is decided once for every harness (gateway/tool-posture.ts).
+  const posture = toolPosture({ allowBash: meta.allowBash, autoMode: meta.autoMode, adminMode: meta.adminMode, allowBypass: Boolean(allowBypass), homeGuard: Boolean(homeGuard), memoryEnabled: Boolean(memoryEnabled(meta)) });
+  const bashy = posture.bashy;
 
   // Folder-scoped memory: when on (and the channel isn't already bash-enabled, which grants Write/
   // Edit broadly), grant a NARROW Write/Edit limited to MEMORY.md so the agent can persist memory
   // without unlocking general file writes.
-  const memTools = memoryEnabled(meta) && !bashy && !homeGuard ? [`Write(${MEM_FILE})`, `Edit(${MEM_FILE})`] : [];
+  const memTools = posture.memoryWrite ? [`Write(${MEM_FILE})`, `Edit(${MEM_FILE})`] : [];
 
   return {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -865,10 +924,10 @@ export async function buildSettings(meta, { allowBypass = false, homeGuard = fal
       // granted: `ask` outranks `allow`, so listing Bash here for a bash/auto channel — or for the
       // admin-run variant, which is bashy by definition — would put an approval card in front of
       // every command it is meant to run unattended, and headless there is nobody to answer it.
-      ...(bashy || homeGuard ? {} : { ask: [...ASK_WITHOUT_SHELL] }),
+      ...(posture.askShell ? { ask: [...ASK_WITHOUT_SHELL] } : {}),
       // Never Write/Edit: `deny` outranks `allow`, and it would void the narrow
       // Write(MEMORY.md)/Edit(MEMORY.md) grant above that folder-scoped memory depends on.
-      deny: ["mcp__claude-in-chrome", "mcp__computer-use", ...(homeGuard ? HOME_GUARD_DENY : [])],
+      deny: ["mcp__claude-in-chrome", "mcp__computer-use", ...(posture.homeGuardDeny ? HOME_GUARD_DENY : [])],
     },
 
     // Refuse to end a turn while background subagents are still running (all modes, clean
@@ -900,6 +959,44 @@ export function workspaceSkillBackupDir(cwd) {
   return path.join(gatewayRoot(), "skill-backups", createHash("sha256").update(path.resolve(cwd)).digest("hex").slice(0, 24));
 }
 
+// The archive of what a turn moved out of a conversation's container HOME skill folders
+// (skills/displaced.ts displaceHomeSkills), one per HOME volume: per conversation AND lane, because
+// the admin lane and the project lane each have a HOME of their own and a member must never read
+// what was moved out of an admin's. Keyed like the runtime target that swept it.
+export function homeSkillBackupDir({ slug, platform, runtimeScope }) {
+  const lane = runtimeScope === "admin" ? "admin" : "project";
+  const key = `home\0${platformOr(platform).id}\0${slug}\0${lane}`;
+  return path.join(gatewayRoot(), "skill-backups", `home-${createHash("sha256").update(key).digest("hex").slice(0, 24)}`);
+}
+
+// The backup folders of the workspaces this conversation's turns reconcile, resolved as
+// ensureChannelFolder resolves them: its durable work folder (a linked workspace's owner respected)
+// and its clean-mode workspace; then the archive of its project lane's container HOME, and of its
+// admin lane's only for `adminLane` (an organization admin now). `skill` create `from_displaced`
+// reads moved skills from these only, so another conversation's archives are out of reach.
+export async function conversationSkillBackupDirs(slug, meta, { adminLane = false } = {}) {
+  const { getChannelMeta } = await import("../config/store.js");
+  const { workspaceSetup } = await import("../config/workspace-links.js");
+  const storedMeta = await getChannelMeta(slug);
+  let current = meta || storedMeta || {};
+  if (storedMeta?.workspaceLink) current = { ...current, ...storedMeta };
+  current = workspaceSetup(current);
+  const dirs = [effectiveWorkDir(slug, { ...current, cleanMode: false }), effectiveWorkDir(slug, { ...current, cleanMode: true })];
+  const platform = (meta || storedMeta || {}).platform;
+  const homes = [homeSkillBackupDir({ slug, platform, runtimeScope: "project" }), ...(adminLane ? [homeSkillBackupDir({ slug, platform, runtimeScope: "admin" })] : [])];
+  return [...new Set([...dirs.map(workspaceSkillBackupDir), ...homes])];
+}
+
+// The engines a turn of this conversation may run: the turn's own, and every enabled license the
+// conversation's approved-harness policy admits.
+async function conversationEngines(meta, own) {
+  const { ENGINE_IDS } = await import("../engines/registry.js");
+  const { isEngineEnabled } = await import("../config/settings.js");
+  const { isChannelEngineApproved } = await import("./channel-engines.js");
+  const allowed = ENGINE_IDS.filter((id) => isEngineEnabled(id) && isChannelEngineApproved(meta, id));
+  return [...new Set([...(own ? [String(own)] : []), ...allowed])];
+}
+
 async function entryInfo(file) {
   try { return await lstat(file); } catch (error) {
     if (error?.code === "ENOENT") return null;
@@ -928,13 +1025,61 @@ async function prepareWorkspaceSkills(cwd, backupDir) {
   return skillsDir;
 }
 
+// Codex also loads the skills in a workspace's own `.codex/skills` (verified with the pinned
+// 0.174.0). The gateway delivers skills into `.claude/skills` only (`.agents/skills` links there),
+// so whatever is in `.codex/skills` was put there by hand or by an agent and is unmanaged: every
+// entry Codex would load (a dot-named one it does not) is archived into `backupDir` like an
+// unmanaged `.claude/skills` entry, and comes back labelled with its folder. A `.codex` or
+// `.codex/skills` that is a symbolic link is archived as the link (Codex would follow it; its
+// target is never touched). The rest of `.codex` is left as it is. One entry that cannot be
+// archived is logged and stays; it never fails the reconciliation.
+export const WORKSPACE_CODEX_SKILLS = ".codex/skills";
+async function archiveWorkspaceCodexSkills(cwd, backupDir) {
+  const archived = [];
+  const archive = async (entry, name) => {
+    try {
+      archived.push({ name, archivePath: await archiveWorkspaceEntry(entry, backupDir), folder: WORKSPACE_CODEX_SKILLS });
+    } catch (error) {
+      console.warn(`[skills] could not move ${entry} aside: ${error?.message || error}`);
+    }
+  };
+  const codexDir = path.join(cwd, ".codex");
+  const top = await entryInfo(codexDir);
+  if (top?.isSymbolicLink()) { await archive(codexDir, ".codex"); return archived; }
+  if (!top?.isDirectory()) return archived;
+  const skillsDir = path.join(codexDir, "skills");
+  const info = await entryInfo(skillsDir);
+  if (info?.isSymbolicLink()) { await archive(skillsDir, "skills"); return archived; }
+  if (!info?.isDirectory()) return archived;
+  let names;
+  try {
+    // Listed through a descriptor opened without following a link, as the archiver opens it.
+    const handle = await openWorkspaceDirectory(skillsDir);
+    try { names = await readdir(directoryPath(handle)); } finally { await handle.close(); }
+  } catch (error) {
+    console.warn(`[skills] could not read ${skillsDir}: ${error?.message || error}`);
+    return archived;
+  }
+  for (const name of names.sort()) {
+    if (!name.startsWith(".")) await archive(path.join(skillsDir, name), name);
+  }
+  return archived;
+}
+
 // `workspaceConflictsChecked` is set ONLY by the daemon's own sync pass, which has already checked
 // every destination against every channel once; the per-channel assertion below scans the whole
 // channel list, so running it again per channel makes a full pass quadratic in the deployment.
 // `renamedFrom`: the stored name this message replaced (adoptConversationName in
 // conversation-name.ts), so the channel's own untouched seed can follow the rename. Applies only to
 // the channel's OWN default folder, never a linked owner's workspace.
-export async function ensureChannelFolder(slug, meta, { runMeta = meta, target = null, workspaceConflictsChecked = false, renamedFrom = /** @type {string | undefined} */ (undefined) } = {}) {
+// `takeDisplaced`: set by the turn's own provisioning (run-stages/runtime.ts) only. The returned
+// `displaced` then lists every skill moved out of these workspaces that no turn has announced yet
+// (an earlier call — intake, a settings save, the sync pass — may have moved it), and clears that
+// list; any other caller gets the skills it moved itself, kept pending for the next turn. With a
+// `target` whose runtime has a persistent HOME, that turn also moves aside what was written into
+// the HOME skill folders an engine loads on its own (skills/displaced.ts displaceHomeSkills),
+// announcing a slow container start through `announce` and stopping on `signal`.
+export async function ensureChannelFolder(slug, meta, { runMeta = meta, target = null, workspaceConflictsChecked = false, renamedFrom = /** @type {string | undefined} */ (undefined), takeDisplaced = false, announce = null, signal = null } = {}) {
   const { assertWorkspaceSkillsCompatible } = await import("./skills/workspace-sync.js");
   const { getChannelMeta } = await import("../config/store.js");
   const { workspaceSetup } = await import("../config/workspace-links.js");
@@ -1002,7 +1147,9 @@ export async function ensureChannelFolder(slug, meta, { runMeta = meta, target =
       await ensureInstructionFiles(cwd, workspaceSlug, workspaceMeta, seedRenamedFrom);
       await applyChannelMemory(cwd, { ...workspaceMeta, _slug: slug });
       if (skillSync.missing.length) console.warn(`[skills] ${slug}: unavailable selected skills: ${skillSync.missing.join(", ")}`);
-      return skillSync;
+      const codexArchived = await archiveWorkspaceCodexSkills(cwd, backupDir);
+      const moved = [...skillSync.displaced, ...(codexArchived.length ? await displacedSkillsOf(codexArchived) : [])];
+      return { ...skillSync, displaced: await settleDisplacedSkills(backupDir, moved, { take: takeDisplaced }) };
     } finally { release(); }
   };
 
@@ -1020,13 +1167,24 @@ export async function ensureChannelFolder(slug, meta, { runMeta = meta, target =
   const skillSync = await configureWorkspace(durableCwd, durableMeta, channelSkills, meta.workspaceLink?.slug || slug, meta.workspaceLink ? undefined : renamedFrom);
 
   const cwd = effectiveWorkDir(slug, runMeta);
+  let displaced = skillSync.displaced;
   if (cwd !== durableCwd) {
-    await configureWorkspace(cwd, runMeta, runMeta.cleanMode ? [] : channelSkills);
+    const runSync = await configureWorkspace(cwd, runMeta, runMeta.cleanMode ? [] : channelSkills);
+    displaced = [...displaced, ...runSync.displaced];
+  }
+  // The turn's own lane only: its HOME volume is the one this target names. Only when an engine
+  // this conversation may run (the turn's own, or any enabled and approved here, which a failover
+  // or a pick may reach) loads a HOME skill folder: otherwise nothing there is ever loaded, and
+  // the backend skips the sweep without touching the container.
+  if (takeDisplaced && target) {
+    const engines = await conversationEngines(runMeta, target.meta?.engine);
+    displaced = [...displaced, ...await displaceHomeSkills(target, homeSkillBackupDir(target), { announce, signal, engines })];
   }
 
   return {
     cwd,
     skillSync,
+    displaced,
     settingsFile: channelSettingsFile(slug, platform),
     // Present only for adminMode channels; run.js swaps it in for admin-author runs.
     adminSettingsFile: meta.adminMode ? adminSettingsFile : "",
@@ -1192,6 +1350,10 @@ export async function enableSkills(skillsDir, skillNames, { authoritative = fals
   // remove only copies bearing our marker. Reserved injected protocols are managed separately.
   // Runs AFTER materialization so a skill whose catalog slug differs from its grant name (a name
   // grant resolving to a slug) is kept under the slug it was written to.
-  await pruneManagedSkills(skillsDir, authoritative ? [...enabled, ...reserved] : enabled, { authoritative, backupDir });
-  return { enabled, missing, states };
+  // The archived entries that were skills come back as `displaced` (skills/displaced.ts), so the
+  // turn can say they were moved instead of letting them vanish silently.
+  const archived = [];
+  await pruneManagedSkills(skillsDir, authoritative ? [...enabled, ...reserved] : enabled, { authoritative, backupDir, onArchived: (entry) => archived.push(entry) });
+  const displaced = archived.length ? await displacedSkillsOf(archived) : [];
+  return { enabled, missing, states, displaced };
 }

@@ -26,7 +26,7 @@ test("every font the Activity stylesheet loads is served without an admin sessio
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
   const css = activityLayout(null).css;
-  assert.equal(css, readFileSync(new URL("../public/activity/dashboard.css", import.meta.url), "utf8"));
+  assert.equal(css, readFileSync(new URL("../public/ui/activity/layout.css", import.meta.url), "utf8"));
   const fonts = [...css.matchAll(/url\("([^"?]+\.woff2)"\)/g)].map((match) => match[1]);
   assert.deepEqual(fonts.sort(), ["/fonts/geist-latin.woff2", "/fonts/geistmono-latin.woff2"],
     "exercise the Activity page's actual Geist and Geist Mono dependencies");

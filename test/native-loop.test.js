@@ -264,7 +264,7 @@ test("the gateway guide routes looping work to the native tools and states the r
   assert.match(loops, /budget/i, "must state that a loop is finite");
   assert.match(loops, /stop/i, "must say how the loop ends");
   // And it must not be confused with the two neighbouring mechanisms.
-  assert.match(loops, /create_schedule/);
+  assert.match(loops, /`schedules` \(`create`\)/);
   assert.match(loops, /run_in_background/);
 
   const skill = readFileSync(new URL("../src/gateway/gateway-usage/SKILL.md", import.meta.url), "utf8");

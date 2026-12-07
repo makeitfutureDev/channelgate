@@ -74,11 +74,11 @@ test("Free MCP governance and org grants reject without partial catalog changes"
     text: text => ({ content: [{ type: "text", text }] }), requireAdmin: async () => true,
   });
   testLicenseEnv({ tier: "free" });
-  await assert.rejects(handlers.get("set_skill_governance")({ skill: "atomic-policy", mandatory: true, enabled: true, discoverable: true }), denied);
+  await assert.rejects(handlers.get("skill")({ action: "set_governance", skill: "atomic-policy", mandatory: true, enabled: true, discoverable: true }), denied);
   assert.equal(getSkill("atomic-policy").deleted, true);
   assert.equal(getSkill("atomic-policy").discoverable, false);
-  await assert.rejects(handlers.get("add_org_skills")({ slugs: ["new-policy"] }), denied);
-  await assert.rejects(handlers.get("set_skill_governance")({ skill: "required-policy", enabled: false, mandatory: true }), { status: 400 });
+  await assert.rejects(handlers.get("skill_grants")({ action: "add", scope: "organization", slugs: ["new-policy"] }), denied);
+  await assert.rejects(handlers.get("skill")({ action: "set_governance", skill: "required-policy", enabled: false, mandatory: true }), { status: 400 });
   assert.ok(getOrgAccessGrants().skills.includes("required-policy"));
   assert.equal(getSkill("required-policy").deleted, false);
   testLicenseEnv({ tier: "enterprise" });

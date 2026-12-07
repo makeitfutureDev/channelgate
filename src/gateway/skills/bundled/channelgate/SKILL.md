@@ -3,37 +3,40 @@ name: "channelgate"
 description: >-
   Configure, secure, explain, or troubleshoot ChannelGate conversations and deployments. Use for
   channel containers, direct-host `/sudo` threads and work folders, permissions/network access,
-  VPN/OpenVPN profiles, SSH tunnels, private databases, Claude or Codex runtime and login recovery,
+  VPN/OpenVPN profiles, SSH tunnels, private databases, Claude, Codex or Antigravity runtime and
+  login recovery,
   per-channel CLI credentials and device-login links, MCP identities, skill
   grants/templates/sources, channel memory, background work, schedules, attachments, strict
   headless MCP configuration, or server sizing and hosting-provider choice for a deployment. Do not
   use for ordinary work merely performed through ChannelGate.
 metadata:
-  version: 3.6.2
+  version: 3.7.0
   category: claude-code
   complexity: advanced
   tags: channelgate, containers, claude-code, codex, mcp, skills, memory, security
   created: 2026-06-16
-  updated: 2026-11-16
+  updated: 2026-12-07
 ---
 
 # ChannelGate
 
 ChannelGate is a self-hosted Linux daemon that turns supported chat conversations into durable,
-gated Claude Code or Codex workspaces. Treat the container, workspace policy, credentials, and
+gated Claude Code or Codex workspaces (Antigravity in Beta, on admin-added licenses). Treat the container, workspace policy, credentials, and
 chat identity as separate layers; confusing them is the usual source of unsafe advice.
 
 ## Route the request
 
 Read only the references needed for the request:
 
-- Container boundary, mounts, modes, network truth, authorization, engine selection, or recovery:
+- Container boundary, mounts, modes, network truth, authorization, admin standing on each chat
+  system, dashboard sign-in, engine selection, or recovery:
   [architecture and security](references/architecture-security.md).
 - VPN/OpenVPN profiles, private networks or databases, SSH bastions/local port forwards,
   connection verification, cleanup, or operator handoff:
   [VPN and SSH access](references/vpn-ssh-access.md).
-- `/secrets`, provider tokens, saved CLI sessions, device-login links, Claude/Codex sign-in, or
-  VS Code attachment: [credentials and CLI connections](references/credentials-connections.md).
+- `/secrets`, provider tokens, saved CLI sessions, device-login links, Claude/Codex/Antigravity
+  sign-in and engine licenses, or VS Code attachment:
+  [credentials and CLI connections](references/credentials-connections.md).
 - MCP identities and allowlists, Composio, the skill catalog, grants, templates, sources,
   authoring, or Claude/Codex discovery: [MCP and skills](references/mcp-skills.md).
 - Finding an existing specialist channel agent: use the injected `gateway-usage` guide's
@@ -42,15 +45,16 @@ Read only the references needed for the request:
 - Asking another channel's agent a question (agent mail): the guide's `references/agent-mail.md`
   and `send_agent_message`, or the typed `@agent ask #channel <text>` directive (no card: the
   person wrote the exact text). In the person's own direct message, "ask the <channel> channel …"
-  is their own request instead: `send_to_my_conversation` (guide `references/my-conversations.md`). A message may only go where the requesting person is authorized
+  is their own request instead: `my_conversations` action `send` (guide `references/my-conversations.md`). A message may only go where the requesting person is authorized
   and a current member of both channels; nothing else gates it. The delivered turn runs as
   `agent:<source>` with no rank and a reduced toolset; replies return to the asking thread as new
   turns, each side's words shown under its channel persona, and the origin agent keeps the
   conversation going with `continue_agent_conversation` until the result is in (10 messages max).
 - Persistent facts, standing rules, compact catalog recall, search/read, writes, or the background
   reviewer: [channel memory](references/channel-memory.md).
-- Background agents/jobs, schedules, attachments, chat-platform behavior, progress, or operational
-  status: [conversation operations](references/conversation-operations.md).
+- Conversation settings and who may change them (mode, Auto, Lean, network, folders, VPN,
+  connections), background agents/jobs, schedules, attachments, chat-platform behavior, progress,
+  or operational status: [conversation operations](references/conversation-operations.md).
 - Creating a gated folder manually or composing `claude -p` with strict MCP configuration:
   [folder and headless configuration](references/folder-headless.md).
 - Recommended server configuration, sizing tiers, or which hosting provider to use and what it
@@ -83,9 +87,11 @@ the product contracts and decision points; it does not replace either source.
   chat, place one in the work folder, reveal it, log it, or substitute another identity silently.
 - Claude and Codex use the same resolved workspace and skill tree, but their sessions,
   authentication, MCP transport details, and usage signals differ. Read engine facts from the
-  registry/diagnostics instead of inventing engine-name branches.
-- Authorization and capability checks fail closed. An approved/admin member or explicit channel
-  guest grant decides who may speak; only an admin author in admin mode gets bypass permissions.
+  registry/diagnostics instead of inventing engine-name branches. Antigravity (Beta) runs only in
+  the channel container, asks through the same approval cards via its hook, is never the gateway
+  default and is never switched to another harness automatically.
+- Authorization and capability checks fail closed. Only an admin or an approved user may speak,
+  within the conversation's access setting; only an admin author in admin mode gets bypass permissions.
 - Platform differences are capabilities, not assumptions. Use the active adapter or injected
   platform guide before promising tables, charts, modals, streaming, threads, or attachment reach.
 

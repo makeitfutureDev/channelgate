@@ -4,7 +4,7 @@
 // license — the dedicated logins and the provider table (Qwen, Qwen EU, Codex EU, Claude Extra, the
 // channel-account Codex) — can be removed and restored. Removed means: off whatever the enable map
 // says, listed nowhere, its own credential deleted, the id still registered.
-import { openSetting } from "./settings-navigation-helper.js";
+import { adminShell, openSetting } from "./settings-navigation-helper.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -364,7 +364,8 @@ test("the admin UI: Rename on a sign-in, Remove on every other shipped license, 
   site.use("/api", createAdminRouter({ slack: { getClient: () => null, snapshot: () => ({ status: "disconnected", connected: false }) } }));
   const publicDir = fileURLToPath(new URL("../public", import.meta.url));
   site.use(express.static(publicDir, { dotfiles: "allow" }));
-  for (const route of ["/settings", "/settings/:section"]) site.get(route, (_req, res) => res.sendFile(path.join(publicDir, "index.html"), { dotfiles: "allow" }));
+  const shell = adminShell(site, publicDir);
+  for (const route of ["/settings", "/settings/:section"]) site.get(route, shell);
   const listener = await new Promise((resolve) => { const s = site.listen(0, "127.0.0.1", () => resolve(s)); });
   t.after(() => new Promise((resolve) => { listener.closeAllConnections(); listener.close(resolve); }));
   const browser = await chromium.launch({ headless: true, ...(process.env.CG_BROWSER_EXECUTABLE ? { executablePath: process.env.CG_BROWSER_EXECUTABLE } : {}) });

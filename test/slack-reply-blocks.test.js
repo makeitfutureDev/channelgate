@@ -1,4 +1,4 @@
-// Composed replies (slack_compose_reply): the block builder, the daemon-side normalizer, the
+// Composed replies (compose_reply): the block builder, the daemon-side normalizer, the
 // engine-stream hooks for Claude and Codex, and the Slack finalize path that appends the blocks
 // under the answer text with the tiered invalid_blocks recovery.
 import { test } from "node:test";
@@ -7,7 +7,8 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 
-const { buildReplyBlocks, normalizeReplyBlocks, isReplyBlocksTool, describeReplyBlocks, MAX_REPLY_BLOCKS } = await import("../src/slack/reply-blocks.js");
+const { buildReplyBlocks, normalizeReplyBlocks } = await import("../src/slack/reply-blocks.js");
+const { isReplyBlocksTool, describeReplyBlocks, MAX_REPLY_BLOCKS } = await import("../src/platforms/reply-blocks.ts");
 const { progressFromCodexEvent } = await import("../src/engines/codex.js");
 const { startProgress } = await import("../src/slack/progress.js");
 
@@ -68,7 +69,7 @@ test("card copy is defanged like any reply text, and two tables never share a ro
 });
 
 test("composed blocks are only offered to, and only rendered for, runs with a live progress writer", async () => {
-  const { register } = await import("../src/mcp/tools/slack-native.js");
+  const { register } = await import("../src/mcp/tools/chat-replies.ts");
   const { ctxFromClaims } = await import("../src/mcp/gateway-server.js");
   const { createScopedRunEventHandler } = await import("../src/gateway/run.js");
   const registered = (progressReport) => {
@@ -76,8 +77,8 @@ test("composed blocks are only offered to, and only rendered for, runs with a li
     register({ registerTool: (name) => names.push(name) }, ctxFromClaims({ channelId: "C1", slug: "s", authorId: "U1", threadKey: "1.1", principalTrusted: true, progressReport }));
     return names;
   };
-  assert.ok(registered(true).includes("slack_compose_reply"));
-  assert.ok(!registered(false).includes("slack_compose_reply"), "a scheduled/background/clean run has nothing to render the blocks");
+  assert.ok(registered(true).includes("compose_reply"));
+  assert.ok(!registered(false).includes("compose_reply"), "a scheduled/background/clean run has nothing to render the blocks");
   const seen = [];
   createScopedRunEventHandler((event) => seen.push(event.kind), { progressReport: true, clean: true })({ kind: "reply_blocks", blocks: [] });
   createScopedRunEventHandler((event) => seen.push(event.kind), { progressReport: true, clean: false })({ kind: "reply_blocks", blocks: [] });
@@ -92,39 +93,52 @@ test("normalizeReplyBlocks accepts JSON strings and objects and drops invalid sn
   assert.equal(normalizeReplyBlocks("{not json"), null);
   assert.equal(normalizeReplyBlocks({ sections: [{ type: "chart", chart_type: "pie", title: "x" }] }), null);
   assert.equal(normalizeReplyBlocks({}), null);
-  assert.ok(isReplyBlocksTool("slack_compose_reply"));
-  assert.ok(isReplyBlocksTool("mcp__gateway__slack_compose_reply"));
-  assert.ok(!isReplyBlocksTool("slack_post_table"));
+  // Claude Code's name, Codex's (the bare tool, or gateway.<tool>); never the retired name, which
+  // can no longer be called, and never a same-named tool of another server.
+  for (const name of ["compose_reply", "mcp__gateway__compose_reply", "gateway.compose_reply"]) assert.ok(isReplyBlocksTool(name), name);
+  for (const name of ["slack_compose_reply", "mcp__gateway__slack_compose_reply", "post_table", "mcp__other__compose_reply", "", undefined]) assert.ok(!isReplyBlocksTool(name), String(name));
 });
 
-test("a Codex mcp tool call to slack_compose_reply becomes the reply_blocks event and no tool row", () => {
+test("a Codex mcp tool call to compose_reply becomes the reply_blocks event and no tool row; the retired name does not", () => {
   const started = progressFromCodexEvent({
     type: "item.started",
-    item: { type: "mcp_tool_call", id: "call-1", server: "gateway", tool: "slack_compose_reply", arguments: { sections: [{ type: "divider" }] } },
+    item: { type: "mcp_tool_call", id: "call-1", server: "gateway", tool: "compose_reply", arguments: { sections: [{ type: "divider" }] } },
   });
   assert.equal(started?.event?.kind, "reply_blocks");
   assert.deepEqual(started.event.blocks, [{ type: "divider" }]);
   const completed = progressFromCodexEvent({
     type: "item.completed",
-    item: { type: "mcp_tool_call", id: "call-1", server: "gateway", tool: "slack_compose_reply", status: "completed" },
+    item: { type: "mcp_tool_call", id: "call-1", server: "gateway", tool: "compose_reply", status: "completed" },
   });
   assert.equal(completed, null);
+  // The retired name runs nothing (the gateway refuses it), so it stages nothing: an ordinary tool row.
+  const retired = progressFromCodexEvent({
+    type: "item.started",
+    item: { type: "mcp_tool_call", id: "call-2", server: "gateway", tool: "slack_compose_reply", arguments: { sections: [{ type: "divider" }] } },
+  });
+  assert.equal(retired?.event?.kind, "tool_use");
 });
 
-test("a Claude stream-json tool_use of slack_compose_reply becomes the reply_blocks event", async () => {
+test("a Claude stream-json tool_use of compose_reply becomes the reply_blocks event; the retired name does not", async () => {
   const { createStreamConsumer } = await import("../src/engines/stream.js");
-  const events = [];
-  const consumer = createStreamConsumer({ onEvent: (event) => events.push(event) });
   const input = JSON.stringify({ sections: [{ type: "divider" }] });
-  for (const line of [
-    { type: "stream_event", event: { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "t1", name: "mcp__gateway__slack_compose_reply" } } },
-    { type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: input } } },
-    { type: "stream_event", event: { type: "content_block_stop", index: 0 } },
-  ]) consumer.consume(line);
+  const run = (name) => {
+    const events = [];
+    const consumer = createStreamConsumer({ onEvent: (event) => events.push(event) });
+    for (const line of [
+      { type: "stream_event", event: { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "t1", name } } },
+      { type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: input } } },
+      { type: "stream_event", event: { type: "content_block_stop", index: 0 } },
+    ]) consumer.consume(line);
+    return events;
+  };
+  const events = run("mcp__gateway__compose_reply");
   const event = events.find((candidate) => candidate.kind === "reply_blocks");
   assert.ok(event, `expected a reply_blocks event, got ${JSON.stringify(events)}`);
   assert.deepEqual(event.blocks, [{ type: "divider" }]);
   assert.ok(!events.some((candidate) => candidate.kind === "tool_use"), "the staging call is not a tool row");
+  const retired = run("mcp__gateway__slack_compose_reply");
+  assert.ok(!retired.some((candidate) => candidate.kind === "reply_blocks"), "a retired name stages nothing");
 });
 
 test("finalize appends the composed blocks under the answer and above the footer", async () => {

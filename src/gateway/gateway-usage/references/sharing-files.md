@@ -10,13 +10,14 @@ Pick the route by **where the file is going**, in this order.
 ## 1. Into the conversation → just name the path
 
 If the person only wants to see it here, write the folder-relative path in inline code
-(`` `work/acme/PROPOSAL.pdf` ``) and the reply gets a `📄 PROPOSAL.pdf` button that opens it in the
-file explorer. No tool call. See `references/writing-replies.md`. A file inside one of the
+(`` `work/acme/PROPOSAL.pdf` ``) and the reply gets a `📄 PROPOSAL.pdf` button that opens it (in the
+file explorer on Slack, in a private file window on Microsoft Teams and Google Chat). No tool call. See `references/writing-replies.md`. A file inside one of the
 channel's additional mounted folders is addressed as `` `@mounts/<name>/path/to/file` ``.
 
 If they want the **file itself** in this conversation ("send it", "attach the PDF") and the
-`slack_share_file` tool is available, use it: it posts the file into this thread as the bot, any
-type, up to 25 MB. It needs no Composio account, so it never raises a "which account?" question —
+`share_file` tool is available, use it: on Slack it posts the file into this thread as the bot, any
+type, up to 25 MB; on Microsoft Teams and Google Chat it posts private file controls the requester
+opens. It needs no Composio account, so it never raises a "which account?" question —
 do not route a file for THIS thread through Composio.
 
 ## 2. Anywhere reachable through Composio → `stage_file_for_composio`
@@ -66,11 +67,12 @@ Two answers are final, and they mean different things:
 Size: up to 25 MB on a Composio consumer key (the kind this gateway normally stores), 100 MB on a
 project API key. Past that, say the file is too large to stage rather than splitting it.
 
-## 3. A URL is the only way in → `create_public_file_link`
+## 3. A URL is the only way in → `add_credential` with type `public_link`
 
 Some APIs ingest by URL rather than by body (`GOOGLEDRIVE_UPLOAD_FROM_URL` and friends), and
 sometimes a person simply wants a link. This mints a **temporary public download URL**: anyone
-holding it can fetch the file, with no login, until it expires.
+holding it can fetch the file, with no login, until it expires. A public link is a type of the
+credential tools: `add_credential` mints it, `list_credentials` lists, `remove_credential` revokes.
 
 Treat it as the fallback, not the habit. It requires an admin to have enabled public file links
 and set the gateway's Public URL; when it is off, say so rather than working around it.
@@ -78,7 +80,7 @@ and set the gateway's Public URL; when it is off, say so rather than working aro
 ### `purpose: "upload"` — a machine is fetching it
 
 ```
-create_public_file_link(path: "work/acme/PROPOSAL.pdf", purpose: "upload")
+add_credential(type: "public_link", path: "work/acme/PROPOSAL.pdf", purpose: "upload")
 ```
 
 Lives **5 minutes** by default (15 maximum), allows 5 fetches, then dies. Hand it to the API that
@@ -94,8 +96,8 @@ minutes); a longer request is refused with the ceiling named, so tell them it ca
 most rather than silently shortening it.
 
 ```
-create_public_file_link(path: "work/acme/PROPOSAL.pdf", purpose: "share")
-create_public_file_link(path: "work/acme/PROPOSAL.pdf", purpose: "share", minutes: 120)
+add_credential(type: "public_link", path: "work/acme/PROPOSAL.pdf", purpose: "share")
+add_credential(type: "public_link", path: "work/acme/PROPOSAL.pdf", purpose: "share", minutes: 120)
 ```
 
 A share link also needs a **human Approve click** — the card names the file and the duration.
@@ -108,9 +110,9 @@ make one with a different duration (up to 48 hours). Do not describe it as priva
 
 ### Managing them
 
-- `list_public_file_links` — this channel's live links, with file, purpose, expiry and fetch
-  count. The URLs themselves are not recoverable, only revocable.
-- `revoke_public_file_link(id)` — kills one immediately. Use it the moment a link has served its
+- `list_credentials(type: "public_link")` — this channel's live links, with file, purpose, expiry
+  and fetch count. The URLs themselves are not recoverable, only revocable.
+- `remove_credential(type: "public_link", id)` — kills one immediately. Use it the moment a link has served its
   purpose, and offer it when someone says the file should not have gone out.
 
 ## What you cannot do

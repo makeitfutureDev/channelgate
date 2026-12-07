@@ -245,10 +245,10 @@ test("every generated channel settings variant installs the Stop hook", async ()
   }
 });
 
-test("the injected instruction rule is gone — enforcement is the hook + daemon jobs", () => {
-  const source = readFileSync(new URL("../src/gateway/run.js", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /SUBAGENT_COMPLETION_RULE|withSubagentCompletionRule/);
-  assert.match(source, /const turnText = String\(text \?\? ""\)/);
+test("no instruction is injected into the turn's text: enforcement is the hook and the daemon's jobs", () => {
+  // The turn's text is taken as is by the stage that resolves who and where the turn is.
+  const stage = readFileSync(new URL("../src/gateway/run-stages/origin.ts", import.meta.url), "utf8");
+  assert.match(stage, /const turnText = String\(text \?\? ""\)/);
 });
 
 test("gateway-usage guide routes outliving work to the daemon tools", () => {
@@ -287,7 +287,7 @@ test("the guide names the harness's own backgrounding as a dead end and forbids 
   assert.match(loops, /burns the turn's silence budget/i);
 
   // The only three things that actually survive the turn.
-  for (const durable of [/run_shell_in_background|run_in_background/, /run_agent_in_background/, /create_schedule/]) {
+  for (const durable of [/run_shell_in_background|run_in_background/, /run_agent_in_background/, /`schedules` `create`/]) {
     assert.match(jobs, durable);
   }
   // And the honest fallback when the channel's mode allows none of them.

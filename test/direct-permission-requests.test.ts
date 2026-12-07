@@ -20,8 +20,11 @@ const { setUser, upsertChannelEntry, saveChannelMeta, getChannelMeta } = await i
 // infers those defaults as the whole type, so the functions are given their real shapes here.
 interface Decision { ok: boolean; code?: number; error?: string; decision?: string; scope?: string }
 interface ApprovalRow { id: string; approvalType: string; modelRequested?: boolean }
-const approvals = await import("../src/slack/approvals.js");
-const { handleApprovalClick, setApprovalClient, lookupApproval, MODEL_REQUESTED_REFUSAL, MODEL_REQUESTED_NOTE } = approvals;
+// The decision engine lives in src/gateway/approvals.ts; src/slack/approvals.js is its Slack card
+// renderer and click handler (and registers that renderer when it loads).
+const approvals = await import("../src/gateway/approvals.ts");
+const { handleApprovalClick, setApprovalClient } = await import("../src/slack/approvals.js");
+const { lookupApproval, MODEL_REQUESTED_REFUSAL, MODEL_REQUESTED_NOTE } = approvals;
 const requestApproval = approvals.requestApproval as unknown as (slack: null, request: Record<string, unknown>) => Promise<{ allow: boolean; reason: string }>;
 const applyApprovalDecision = approvals.applyApprovalDecision as unknown as (input: Record<string, unknown>) => Promise<Decision>;
 const approvalScopesFor = approvals.approvalScopesFor as unknown as (input: Record<string, unknown>) => string[];
@@ -42,7 +45,7 @@ beforeEach(async () => {
   await saveChannelMeta(SLUG, { ...(await getChannelMeta(SLUG)), access: "approved", autoMode: false, adminMode: false, approvedTools: [] });
 });
 
-interface Posted { ts: string; blocks: { type: string; elements?: { action_id: string; value: string }[]; text?: { text: string } }[] }
+interface Posted { ts: string; blocks: { type: string; elements?: { action_id: string; value?: string; text?: { text: string } }[]; text?: { text: string } }[] }
 function fakeClient() {
   const posted: Posted[] = [];
   const ephemerals: { text: string }[] = [];
@@ -61,9 +64,10 @@ function fakeClient() {
   };
 }
 type Client = ReturnType<typeof fakeClient>;
-const buttons = (client: Client) => client.posted.at(-1)!.blocks.find((block) => block.type === "actions")!.elements!.map((element) => element.action_id);
-const cardId = (client: Client) => client.posted.at(-1)!.blocks.find((block) => block.type === "actions")!.elements![0]!.value;
-const cardText = (client: Client) => client.posted.at(-1)!.blocks[0]!.text!.text;
+// The card's buttons, by label; each names the request in its JSON value (`r`, src/slack/ui-render.ts).
+const buttons = (client: Client) => client.posted.at(-1)!.blocks.find((block) => block.type === "actions")!.elements!.map((element) => element.text!.text);
+const cardId = (client: Client) => JSON.parse(client.posted.at(-1)!.blocks.find((block) => block.type === "actions")!.elements![0]!.value!).r;
+const cardText = (client: Client) => client.posted.at(-1)!.blocks.map((block) => block.text?.text || "").join("\n");
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const click = (client: Client, actionId: string, id: string, user = ADMIN) => handleApprovalClick({
   ack: async () => {},
@@ -152,7 +156,7 @@ test("a request the harness made is remembered exactly as before", async () => {
   setApprovalClient(client);
   const pending = ask("2.100", "Bash");
   await tick();
-  assert.deepEqual(buttons(client), ["cg_approve_once", "cg_approve_thread", "cg_approve_always", "cg_deny"]);
+  assert.deepEqual(buttons(client), ["Approve once", "Approve for this thread", "Approve forever", "Deny"]);
   assert.match(cardText(client), /Permission needed/);
   assert.equal(listPendingApprovals().find((row) => row.id === cardId(client))!.modelRequested, false);
   await click(client, "cg_approve_always", cardId(client));
@@ -168,7 +172,7 @@ test("a request the model made itself offers one decision and is never remembere
   setApprovalClient(client);
   const pending = ask("3.100", "Bash");
   await tick();
-  assert.deepEqual(buttons(client), ["cg_approve_once", "cg_deny"], "no thread and no forever button");
+  assert.deepEqual(buttons(client), ["Approve once", "Deny"], "no thread and no forever button");
   assert.match(cardText(client), /asked for by the model/i);
   assert.match(cardText(client), /never remembered/);
   const id = cardId(client);
@@ -209,7 +213,7 @@ test("a mark that lands after the card is up still stops the write", async () =>
   setApprovalClient(client);
   const pending = ask("4.100", "mcp__gateway__set_channel_bash");
   await tick();
-  assert.equal(buttons(client).includes("cg_approve_always"), true, "posted as an ordinary card");
+  assert.equal(buttons(client).includes("Approve forever"), true, "posted as an ordinary card");
   const id = cardId(client);
   assert.equal(approvalIsModelRequested(lookupApproval(id).entry), false);
 
@@ -229,7 +233,7 @@ test("a run the daemon signed as another CLI marks its own requests", async () =
   setApprovalClient(client);
   const pending = ask("5.100", "Bash", { modelRequested: true });
   await tick();
-  assert.deepEqual(buttons(client), ["cg_approve_once", "cg_deny"]);
+  assert.deepEqual(buttons(client), ["Approve once", "Deny"]);
   const id = cardId(client);
   const refused = await applyApprovalDecision({ id, entry: lookupApproval(id).entry, decision: "approve", scope: "forever", actorId: ADMIN });
   assert.equal(refused.code, 400);
@@ -246,12 +250,13 @@ test("a run the daemon signed as another CLI marks its own requests", async () =
 // The same rule on a chat system whose card the gateway renders through the shared delivery
 // (Teams, Google Chat): one scope, and the card's details say whose request it is.
 test("another chat system's card for a model request offers one scope and says the model asked", async () => {
-  const delivered: { title: string; target: string; scopes: string[] }[] = [];
+  const delivered: { id: string; title: string; target: string; scopes: string[]; modelRequested?: boolean }[] = [];
+  const { approvalRequestCard } = await import("../src/gateway/approval-card.ts");
   const client = {
     approvalDelivery: {
       requiresLinks: false,
       supportsPrivateLinks: false,
-      post: async (card: { title: string; target: string; scopes: string[] }) => { delivered.push(card); return { messageId: `m-${delivered.length}` }; },
+      post: async (card: { id: string; title: string; target: string; scopes: string[]; modelRequested?: boolean }) => { delivered.push(card); return { messageId: `m-${delivered.length}` }; },
       update: async () => ({}),
       privately: async () => null,
     },
@@ -261,6 +266,7 @@ test("another chat system's card for a model request offers one scope and says t
   await tick();
   assert.deepEqual(delivered[0]!.scopes, ["once", "thread", "forever"]);
   assert.doesNotMatch(delivered[0]!.target, /by the model/);
+  assert.notEqual(delivered[0]!.modelRequested, true);
   const first = listPendingApprovals().find((row) => !row.modelRequested)!;
   assert.equal((await applyApprovalDecision({ id: first.id, entry: lookupApproval(first.id).entry, decision: "deny", actorId: ADMIN })).ok, true);
   await ordinary;
@@ -268,7 +274,10 @@ test("another chat system's card for a model request offers one scope and says t
   const direct = ask("7.2", "Bash", { modelRequested: true });
   await tick();
   assert.deepEqual(delivered[1]!.scopes, ["once"]);
-  assert.ok(delivered[1]!.target.startsWith(MODEL_REQUESTED_NOTE), delivered[1]!.target);
+  // The delivery is told the model asked; the shared card (gateway/approval-card.ts) says so.
+  assert.equal(delivered[1]!.modelRequested, true);
+  const card = approvalRequestCard({ ...delivered[1]!, toolName: delivered[1]!.title, approvalType: "permission" }, { scopes: delivered[1]!.scopes });
+  assert.ok(JSON.stringify(card.body).includes(MODEL_REQUESTED_NOTE), JSON.stringify(card.body));
   const second = listPendingApprovals().find((row) => row.modelRequested)!;
   const refused = await applyApprovalDecision({ id: second.id, entry: lookupApproval(second.id).entry, decision: "approve", scope: "forever", actorId: ADMIN });
   assert.deepEqual([refused.ok, refused.code, refused.error], [false, 400, MODEL_REQUESTED_REFUSAL]);

@@ -8,7 +8,7 @@ import { getEngineHealth } from "../engines/engine-health.js";
 import { gatewayRoot } from "../config/paths.js";
 import { effectiveWorkDir } from "../gateway/folders.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
-import { buildResumeCommand } from "../slack/footer.js";
+import { buildResumeCommand } from "../gateway/resume-command.ts";
 import { effectiveMeta } from "../gateway/run.js";
 import { listChannels, getUser } from "../config/store.js";
 import { createAdminRouter } from "./routes/admin.js";
@@ -16,9 +16,9 @@ import { mountSkillsPublicRoutes } from "./skills-mcp.js";
 import { triggerSourceSync } from "../gateway/skills/index.js";
 import { createRunsRouter } from "./routes/runs.js";
 import { automationTarget, postDirectMessage, asConnector } from "../platforms/notify.js";
-import { liveConnector } from "../platforms/live.js";
+import { liveConnector, transportStates } from "../platforms/live.js";
 import { platformOfConversation } from "../platforms/ids.js";
-import { platformOr } from "../platforms/registry.js";
+import { platformLabel, platformService } from "../platforms/registry.js";
 import { createFileEditorRouter } from "./file-editor.js";
 import { createFileDownloadRouter } from "./file-download.js";
 import { createPublicFileRouter } from "./public-files.js";
@@ -28,24 +28,28 @@ import { createConversationSettingsRouter } from './conversation-settings.js';
 import { createActivityRouter, createActivityBrowserLoginHandler } from "./activity.js";
 import { getSessionMap, getSessionRuntime, getSessionEngine } from "../gateway/sessions.js";
 import { poolStats } from "../engines/session-pool.js";
-import { getAppleAppIds, getEngine, isEngineEnabled } from "../config/settings.js";
+import { getAppleAppIds, getEmailAccountsEnabled, getEngine, getPublicUrl, isEngineEnabled, voiceCallsAvailable } from "../config/settings.js";
 import { resumeCommandFor } from "../engines/registry.js";
 import { createAdminAuthRouter } from "./admin-auth.js";
-import { authMiddleware, noPasswordLockdown, handleLogin, handleLogout, authEnabled, isAuthenticated, isApiPath } from "./auth.js";
+import { authMiddleware, noPasswordLockdown, handleLogin, handleLogout, authEnabled, isAuthenticated, isApiPath, isOpenPath } from "./auth.js";
 import { isLoopbackHost, hostAllowed, timingSafeEqualStr } from "./security.js";
 import { dropCounts } from "../util/drops.js";
-import { fileExplorerContext, requestApproval } from "../slack/app.js";
-import { canEditChannelFiles } from "../slack/file-explorer.js";
-import { ADMIN_CONVERSATION_PATH_RE, ADMIN_VIEW_PATHS } from "../../public/admin-routes.js";
+import { requestApproval } from "../gateway/approvals.ts";
+import { canEditChannelFiles } from "../gateway/channel-files.ts";
 import { runUpdateSmoke } from "../gateway/update-smoke.js";
 import { webErrorHandler } from "./error-handler.ts";
 import { resumePage } from "./resume-page.ts";
-import { callsReleaseSession, dashboardHealth } from "./dashboard-release.ts";
+import { callsReleaseSession, dashboardHealth, dashboardState, recordServedAnchors } from "./dashboard-release.ts";
 import { callsViewAssets } from "./calls-view-assets.ts";
 import { runningRevision, startUpdate } from "../gateway/updater.js";
 import { publicUpdateState, readUpdateStatus } from "../gateway/update-state.js";
 import { activityLayout } from "./activity-layout.ts";
 import { adminAssets, adminShellResponse, assetVersion } from "./admin-assets.ts";
+import { isAdminShellPath } from "./admin-paths.ts";
+import { createStaticFiles } from "./static-files.ts";
+import { createUiAssets, serveUiRelease, uiAssets, uiViewHealth } from "./ui-assets.ts";
+import { epochGate, releaseHeaders } from "./ui-headers.ts";
+import { pageAdmitted } from "./activity-boot.ts";
 import { automationBoardModuleSource } from "./automation-board.js";
 import { handleDriveSyncIpc } from "../gateway/drivesync.js";
 import { searchAgentDirectory } from "../gateway/agent-directory.js";
@@ -58,6 +62,21 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, "..", "..", "public");
 const adminShell = "index.html";
 
+// The origin the browser loaded the admin shell from, as its narrowed script-src names it, or null
+// (the shell then keeps 'self'). Only when it is known: the request's Host is the configured
+// publicUrl's host, so the browser asked for that address (a proxy or tunnel that keeps the Host,
+// as Cloudflare's does), exactly as the Activity router decides its origin. A loopback or other
+// allowed Host is not enough: a reverse proxy that rewrites the Host to its upstream address (nginx
+// without `proxy_set_header Host`) would make the policy name an origin the page is not on, and
+// every admin script would be refused.
+function shellOriginFor(req) {
+  if (!hostAllowed(req)) return null;
+  let base;
+  try { base = new URL(getPublicUrl()); } catch { return null; }
+  if (base.username || base.password || !["", "/"].includes(base.pathname) || base.search || base.hash) return null;
+  return String(req.headers.host || "").toLowerCase() === base.host.toLowerCase() ? base.origin : null;
+}
+
 // The non-identifying half of the Slack manager's snapshot: is this daemon actually attached to
 // Slack right now, and in which lifecycle state (connected | connecting | disconnected | error)?
 // This is what /api/health serves an unauthenticated liveness probe. It deliberately drops the
@@ -67,6 +86,13 @@ const adminShell = "index.html";
 function slackLiveness(slack) {
   const snap = slack?.snapshot?.();
   return { status: snap?.status ?? "disconnected", connected: snap?.connected === true };
+}
+
+// Each running chat transport's connection state for an identified health caller, labelled for
+// the self-updater's messages. The updater requires every transport connected before its restart
+// to be connected again after it.
+function transportLiveness() {
+  return Object.fromEntries(Object.entries(transportStates()).map(([id, state]) => [id, { label: platformLabel(id), ...state }]));
 }
 
 export function createWebApp({
@@ -87,6 +113,9 @@ export function createWebApp({
   sendAgentMail = null,
   // The direct message's conversation tools (gateway/dm-conversations.ts), injected the same way.
   dmConversations = null,
+  // Tests only: an in-memory dashboard release source (ui-assets.ts UiAnchorSource) instead of
+  // the served anchor commit. Never read from the environment.
+  uiSource = /** @type {import("./ui-assets.ts").UiAnchorSource | null} */ (null),
 } = {}) {
   const app = express();
   // Express matches mount paths case-INsensitively by default, while every guard below tests the
@@ -107,6 +136,8 @@ export function createWebApp({
   // process with /api/health while polling, so a restart is observable even when it happens
   // entirely between two health requests (and the browser never sees a failed request).
   const instanceId = randomUUID();
+  // This process serves the dashboards: keep the commits it served, so tabs survive a restart.
+  recordServedAnchors();
   // The run API accepts inline base64 files, so its router parses its own (larger) body — skip the
   // small app-wide parser for /api/runs, which would otherwise reject those payloads up front.
   // The skill catalog's own MCP endpoint (bearer access tokens) and the GitHub push webhook (HMAC
@@ -328,80 +359,39 @@ export function createWebApp({
     catch { if (!res.headersSent) res.status(503).json({ error: "Teams event delivery failed" }); }
   });
 
-  // Short-lived, single-file browser editor links originate from an authorized Slack file modal.
-  // This router sits outside the admin login because ordinary approved channel members are allowed
-  // to edit in writable modes; it has its own one-time grant → HttpOnly cookie exchange and repeats
-  // the full Slack authorization/membership/mode check on open, page load, and every save.
+  // Short-lived, single-file browser editor links originate from an authorized file control in a
+  // conversation. This router sits outside the admin login because ordinary approved channel
+  // members are allowed to edit in writable modes; it has its own one-time grant → HttpOnly cookie
+  // exchange and repeats the full authorization/membership/mode check on open, page load, and
+  // every save.
+  // The versioned dashboard release (src/web/ui-assets.ts) both dashboards and /ui serve.
+  const ui = uiSource ? createUiAssets({ anchorSource: uiSource }) : uiAssets();
   app.use('/conversation-settings', createConversationSettingsRouter());
   app.get("/activity-sign-in", createActivityBrowserLoginHandler());
   app.use("/activity", createActivityRouter({ getClient: () => slack?.getClient?.(), getTeamId: () => slack?.snapshot?.().teamId,
-    getBotIdentity: () => { const snap = slack?.snapshot?.(); return snap ? { userId: snap.botUserId, handle: snap.user } : null; } }));
-  app.use("/file-editor", createFileEditorRouter({
-    authorize: async (grant) => {
-      const adapter = platformOr(platformOfConversation(grant.channelId));
-      if (adapter.workspaceAccess) {
-        const context = await adapter.workspaceAccess(grant);
-        if (!canEditChannelFiles(effectiveMeta(context.meta), { isAdminUser: context.userIsAdmin })) throw new Error("This workspace is read-only for you.");
-        return context;
-      }
-      const client = slack?.getClient?.();
-      if (!client) throw new Error("Slack is disconnected; reconnect the gateway and reopen the editor.");
-      const context = await fileExplorerContext(client, {
-        channelId: grant.channelId,
-        userId: grant.ownerId,
-        expectedSlug: grant.slug,
-        verifyMembership: true,
-      });
-      if (!canEditChannelFiles(effectiveMeta(context.meta), { isAdminUser: context.userIsAdmin })) {
-        throw new Error("Editing is no longer enabled for you in this channel mode.");
-      }
-      return context;
-    },
-  }));
+    getBotIdentity: () => { const snap = slack?.snapshot?.(); return snap ? { userId: snap.botUserId, handle: snap.user } : null; }, ui }));
+  // Every browser file link reaches its conversation's chat system through the adapter's
+  // workspace access (src/platforms/contract.js ADAPTER_SERVICES): the conversation, the gateway's
+  // rules and a fresh roster read, on every request. The Slack Web API client rides in the options
+  // (the other chat systems read their own connection); `use` lets each chat system word its own
+  // refusals. A link that writes also needs a mode that lets this person edit.
+  const browserWorkspace = async (grant, use) => {
+    const access = platformService(platformOfConversation(grant.channelId), "workspaceAccess");
+    const context = await access(grant, { client: slack?.getClient?.(), use });
+    if (use !== "download" && !canEditChannelFiles(effectiveMeta(context.meta), { isAdminUser: context.userIsAdmin })) throw new Error("This workspace is read-only for you.");
+    return context;
+  };
+  app.use("/file-editor", createFileEditorRouter({ authorize: (grant) => browserWorkspace(grant, "edit") }));
 
   // Direct downloads are available in every channel mode when Public URL is configured. The
   // one-use link repeats the explorer's authorization and membership check before streaming one
-  // re-confined file; it grants no write capability and creates no Slack file copy.
-  app.use("/file-download", createFileDownloadRouter({
-    authorize: async (grant) => {
-      const adapter = platformOr(platformOfConversation(grant.channelId));
-      if (adapter.workspaceAccess) return adapter.workspaceAccess(grant);
-      const client = slack?.getClient?.();
-      if (!client) throw new Error("Slack is disconnected; reconnect the gateway and reopen the file preview.");
-      return fileExplorerContext(client, {
-        channelId: grant.channelId,
-        userId: grant.ownerId,
-        expectedSlug: grant.slug,
-        verifyMembership: true,
-      });
-    },
-  }));
+  // re-confined file; it grants no write capability and creates no chat-system file copy.
+  app.use("/file-download", createFileDownloadRouter({ authorize: (grant) => browserWorkspace(grant, "download") }));
 
   // Browser file/folder upload links use the same authorization boundary as browser editing, but
   // stream one bounded raw file per request so directory trees need no multipart dependency and
   // never sit in memory as one giant archive.
-  app.use("/file-upload", createFileUploadRouter({
-    authorize: async (grant) => {
-      const adapter = platformOr(platformOfConversation(grant.channelId));
-      if (adapter.workspaceAccess) {
-        const context = await adapter.workspaceAccess(grant);
-        if (!canEditChannelFiles(effectiveMeta(context.meta), { isAdminUser: context.userIsAdmin })) throw new Error("This workspace is read-only for you.");
-        return context;
-      }
-      const client = slack?.getClient?.();
-      if (!client) throw new Error("Slack is disconnected; reconnect the gateway and reopen the uploader.");
-      const context = await fileExplorerContext(client, {
-        channelId: grant.channelId,
-        userId: grant.ownerId,
-        expectedSlug: grant.slug,
-        verifyMembership: true,
-      });
-      if (!canEditChannelFiles(effectiveMeta(context.meta), { isAdminUser: context.userIsAdmin })) {
-        throw new Error("Uploading is no longer enabled for you in this channel mode.");
-      }
-      return context;
-    },
-  }));
+  app.use("/file-upload", createFileUploadRouter({ authorize: (grant) => browserWorkspace(grant, "upload") }));
 
   // Link-based approvals. Public by design and mounted outside the admin login: the token in the
   // URL IS the credential, minted for one person, single-use, expiring, and re-checked against the
@@ -416,6 +406,11 @@ export function createWebApp({
   app.use("/f", createPublicFileRouter());
 
   app.use("/approve", createApprovalLinkRouter({ slack }));
+
+  // The versioned dashboard releases (src/web/ui-assets.ts): a retained revision's committed files,
+  // no session needed, never a redirect, and a 404 that ends every other /ui request. Nothing
+  // under it is ever read from the checkout.
+  app.use("/ui", serveUiRelease(ui));
 
   // DNS-rebinding guard: refuse API requests whose Host/Origin isn't an address we recognise, so
   // an attacker page that rebinds its hostname to 127.0.0.1 can't drive the admin API from a
@@ -445,23 +440,46 @@ export function createWebApp({
   }), adminIdentityDelivery: adminIdentityDelivery || (async (userId, text) => {
     const user = await getUser(userId);
     if (!user || user.isAdmin !== true) throw new Error('Administrator is unavailable.');
-    let target = null; let recipient = userId; let platform = '';
+    let target = null; let platform = '';
     // Stable native IDs/mappings only. An email or unknown string never defaults to Slack,
-    // and private verification never falls back to a public conversation.
+    // and private verification never falls back to a public conversation. A Google Chat person
+    // keyed by e-mail is addressed by that id: the connector opens the direct message with the
+    // `users/NNN` recorded for them, so one without a recorded resource name is not reachable.
     if (/^[UW][A-Z0-9]{8,}$/.test(userId)) { platform = 'slack'; target = automationTarget(slack, userId); }
     else if (/^29:[^\s]{1,512}$/.test(userId)) { platform = 'msteams'; target = liveConnector(platform); }
-    else {
-      const resource = user.googleChatUserName || (/^users\/[A-Za-z0-9_-]+$/.test(userId) ? userId : '');
-      if (/^users\/[A-Za-z0-9_-]+$/.test(resource)) { platform = 'googlechat'; target = liveConnector(platform); recipient = resource; }
-    }
+    else if (/^users\/[A-Za-z0-9_-]+$/.test(userId)
+      || (userId.includes('@') && /^users\/[A-Za-z0-9_-]+$/.test(user.googleChatUserName || ''))) { platform = 'googlechat'; target = liveConnector(platform); }
     if (!target || asConnector(target)?.platform !== platform || target.ready?.() === false) throw new Error('Private chat delivery is unavailable.');
-    const result = await postDirectMessage(target, { userId: recipient, text });
+    const result = await postDirectMessage(target, { userId, text });
     if (!result?.messageId) throw new Error('Private chat delivery did not complete.');
     return result;
   }) }));
 
+  // Admin modules and styles: one stamped release's bytes, from the served anchor commit. The
+  // updater fetches them here with the same-machine internal secret to prove what is served.
+  const sendAdminAsset = (req, res, next) => {
+    const name = req.params[0];
+    const stamp = req.query.v;
+    const version = typeof stamp === "string" && /^[0-9a-f]{12}$/.test(stamp) ? stamp : undefined;
+    const bytes = adminAssets().asset(name, version);
+    if (bytes === undefined) return version ? res.status(404).end() : next();
+    res.set("Cache-Control", "no-cache");
+    return res.type(name.endsWith(".js") ? "application/javascript" : "text/css").send(bytes);
+  };
+  const adminAssetPath = /^\/([a-z][a-z0-9-]*\.(?:js|css))$/;
+  app.get(adminAssetPath, (req, res, next) => (internalForbidden(req) ? next() : sendAdminAsset(req, res, next)));
+
   app.use(noPasswordLockdown); // no admin password → privileged API refused on every bind (see auth.js)
   app.use(authMiddleware);
+  // The release headers on an authenticated admin's JSON answers, never on an open path (health's
+  // unauthenticated branch included), and the epoch gate for a tab on a revoked release
+  // (src/web/ui-headers.ts). Everything mounted above (webhooks, /ui, Activity) is outside both.
+  const adminAuthorized = (req) => isAuthenticated(req) && !isOpenPath(req.path);
+  const adminReleaseHeaders = releaseHeaders(ui, adminAuthorized), adminEpochGate = epochGate(ui);
+  app.use((req, res, next) => {
+    if (!isApiPath(req.path) || isOpenPath(req.path)) return next();
+    return adminReleaseHeaders(req, res, () => adminEpochGate(req, res, next));
+  });
 
   app.get("/api/health", async (req, res) => {
     // Health is deliberately reachable without a session (it is how the UI detects a restart), so
@@ -491,9 +509,12 @@ export function createWebApp({
       ok: true,
       instanceId,
       revision: runningRevision,
+      // Which commit the dashboards are served from, and why a pinned one was refused.
+      dashboard: dashboardState(),
       activityLayout: dashboardHealth(activityLayout, callsReleaseSession),
-      adminView: dashboardHealth(() => ({ revision: assetVersion(publicDir) }), callsReleaseSession),
+      adminView: dashboardHealth(() => ({ revision: assetVersion() }), callsReleaseSession),
       callsView: dashboardHealth(() => callsViewAssets.current(), callsReleaseSession),
+      uiView: uiViewHealth(ui, callsReleaseSession),
       update: publicUpdateState(readUpdateStatus()),
       claude: engines.claude,
       engines,
@@ -504,6 +525,7 @@ export function createWebApp({
       droppedWrites: dropCounts(),
       authEnabled: authEnabled(),
       slack: slack?.snapshot?.() ?? slackLiveness(slack),
+      transports: transportLiveness(),
       // Where channel runs execute: the kill switch, the detected container CLI, why it is
       // unavailable when it is, and how many channel containers are up. Behind the same identity
       // gate as the rest of this payload — it names host tooling.
@@ -511,7 +533,7 @@ export function createWebApp({
     });
   });
 
-  app.use("/api", createAdminRouter({ slack, transports, instanceId, startGatewayUpdate, restartCoordinator }));
+  app.use("/api", createAdminRouter({ slack, transports, instanceId, startGatewayUpdate, restartCoordinator, ui }));
 
   // HTTP run API (start a run + poll status). Gated by the same auth middleware above, which also
   // accepts a matching X-API-Key / Bearer key for these routes specifically.
@@ -551,27 +573,33 @@ export function createWebApp({
   });
 
   // Every sidebar page has a real URL. Serve the same authenticated SPA shell for direct visits
-  // and refreshes; app.js restores the matching view and manages in-page browser history.
-  const sendAdminShell = (_req, res) => {
+  // and refreshes ("/" here, every other view through the fallback at the end); app.js restores
+  // the matching view and manages in-page browser history. The admin shell names the served release and the admin pages it may mount (their gates
+  // evaluated now; the admin is an organization administrator by definition).
+  const adminRelease = () => {
+    let release = null;
+    try { release = ui.current(); } catch { release = null; }
+    const features = { admin: true, voiceCalls: voiceCallsAvailable() === true, emailAccounts: getEmailAccountsEnabled() === true };
+    return { release, adminPages: (release?.manifest.admin.pages ?? []).filter((page) => pageAdmitted(page, features)) };
+  };
+  const sendAdminShell = (req, res) => {
     res.setHeader("Cache-Control", "no-cache");
-    const { csp, html } = adminShellResponse(publicDir, adminShell);
+    // script-src names this origin's exact modules and release path; an origin not known keeps 'self'.
+    const { csp, html } = adminShellResponse(adminShell, { ...adminRelease(), origin: shellOriginFor(req) });
     res.setHeader("Content-Security-Policy", csp);
     res.type("html").send(html);
   };
   // Stamp login dependencies with the same content version as their HTML. Edge/browser caches
   // must never pair the current form with an older script expecting removed fields.
   app.get("/login.html", (_req, res) => {
-    const { csp, html } = adminShellResponse(publicDir, "login.html");
+    const { csp, html } = adminShellResponse("login.html");
     res.setHeader("Content-Security-Policy", csp);
     res.setHeader("Cache-Control", "no-store");
     res.type("html").send(html);
   });
-  // "/" and "/index.html" are handled here too, ahead of express.static: static would serve the
-  // shell straight off disk with its `{{ASSET_V}}` placeholders unsubstituted and no import map,
-  // i.e. an unversioned module graph on the one entry point most people actually type.
+  // "/" and "/index.html" are handled here too: the shell is only ever the stamped one, with its
+  // import map, never an unversioned module graph on the one entry point most people type.
   app.get(["/", "/index.html"], sendAdminShell);
-  app.get(ADMIN_VIEW_PATHS, sendAdminShell);
-  app.get(ADMIN_CONVERSATION_PATH_RE, sendAdminShell);
   // The Automations health board is one component shared with the Activity dashboard, which
   // inlines it; the admin console imports the same source as a module from here.
   const boardModule = automationBoardModuleSource();
@@ -582,28 +610,19 @@ export function createWebApp({
 
   // A Cloudflare tunnel sits in front, so a new deploy was being hidden behind stale cached JS. Two
   // layers now prevent that: the content stamp on every asset URL (src/web/assets.js) makes a
-  // changed file a NEW url, and `no-cache` makes every cache revalidate the unstamped ones — ETag
-  // keeps that a cheap 304. `index:false` leaves the shell to sendAdminShell above, which is the
-  // only path allowed to serve it (static would ship the raw, unstamped template).
+  // changed file a NEW url, and `no-cache` makes every cache revalidate the unstamped ones.
   // This stays behind the existing auth middleware. Match just top-level CSS/JS, leaving
   // API routes, unstamped files outside the graph and public login allowlists intact.
-  app.get(/^\/([a-z][a-z0-9-]*\.(?:js|css))$/, (req, res, next) => {
-    const name = req.params[0];
-    const stamp = req.query.v;
-    const version = typeof stamp === "string" && /^[0-9a-f]{12}$/.test(stamp) ? stamp : undefined;
-    const bytes = adminAssets(publicDir).asset(name, version);
-    if (bytes === undefined) return version ? res.status(404).end() : next();
-    res.set("Cache-Control", "no-cache");
-    return res.type(name.endsWith(".js") ? "application/javascript" : "text/css").send(bytes);
-  });
-  app.use(
-    express.static(publicDir, {
-      index: false,
-      setHeaders(res, filePath) {
-        if (/\.(html|js|css)$/.test(filePath)) res.setHeader("Cache-Control", "no-cache");
-      },
-    })
-  );
+  app.get(adminAssetPath, sendAdminAsset);
+  // Fonts and images only, never a script, style or page, and never through a link
+  // (src/web/static-files.ts). The shell is served by sendAdminShell above alone.
+  app.use(createStaticFiles(publicDir));
+  // Every admin view, every page a dashboard release adds and every unknown view-shaped path get
+  // the authenticated SPA shell for direct visits and refreshes (registered after every other
+  // route, so it answers only what none of them did); app.js restores the view or says the page
+  // does not exist.
+  // (src/web/admin-paths.ts decides which paths; the sign-in paths are never among them.)
+  app.get(/^\/[a-z]/, (req, res, next) => (isAdminShellPath(req.path) && !isOpenPath(req.path) ? sendAdminShell(req, res) : next()));
   // The one error handler (src/web/error-handler.ts): exposable messages and their codes only,
   // everything else a bare "bad request" / "internal error".
   app.use(webErrorHandler);

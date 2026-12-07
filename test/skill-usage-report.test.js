@@ -51,7 +51,7 @@ for (const [engine, count] of [["claude", 1], ["codex", 2]]) {
       loadMeta: async () => getChannelMeta(entry.slug),
     });
     await upsertChannelEntry(id, { name: `actual-channel-${engine}`, type: "channel", isDM: false });
-    const report = await tools.get("skill_usage_report")({ days: 7 });
+    const report = await tools.get("skill_catalog")({ action: "usage", days: 7 });
     assert.ok(report.includes(`"name":"actual-channel-${engine}"`));
     assert.ok(report.includes(`"workspaceSlug":"${entry.slug}"`));
     assert.ok(report.includes(`| ${skill} | ${count} | Recorded author (UAUTHOR): ${count} (recorded conversation ${id}) |`));
@@ -62,7 +62,7 @@ for (const [engine, count] of [["claude", 1], ["codex", 2]]) {
     assert.match(report, /Window: \d{4}-.* through \d{4}-.*\(rolling 7 days, UTC\)/);
     await upsertChannelEntry(id, { name: `renamed-${engine}`, type: "channel", isDM: false });
     await setUser("UAUTHOR", { name: "Updated author name" });
-    const refreshed = await tools.get("skill_usage_report")({ days: 7 });
+    const refreshed = await tools.get("skill_catalog")({ action: "usage", days: 7 });
     assert.ok(refreshed.includes(`"name":"renamed-${engine}"`));
     assert.match(refreshed, /Updated author name \(UAUTHOR\)/);
   });

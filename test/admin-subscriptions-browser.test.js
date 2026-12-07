@@ -9,6 +9,18 @@ const { setUser } = await import("../src/config/store.js");
 const { ensureUserAdminAccount } = await import("../src/config/admin-accounts.js");
 const { createAdminSession } = await import("../src/web/auth.js");
 const { createWebApp } = await import("../src/web/app.js");
+const { cspCollector, overlaySource } = await import("./ui-browser-fixture.ts");
+
+// The page is the served release's (ui/admin-pages/subscriptions.ts on the shared view), read from
+// this checkout's public/ui; the shell's script-src is narrowed to the configured public address.
+const serve = async (t) => {
+  const app = createWebApp({ uiSource: overlaySource() });
+  const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const base = `http://localhost:${server.address().port}`;
+  saveSettings({ publicUrl: base });
+  return base;
+};
 
 // Real app/router/assets and synthetic provider replies: no live provider or login changes.
 test("subscription page supports direct entry, refresh, history and a narrow viewport", { skip: !process.env.CG_BROWSER_MODULE, timeout: 45_000 }, async (t) => {
@@ -16,10 +28,7 @@ test("subscription page supports direct entry, refresh, history and a narrow vie
   await setUser("USUBSADMIN", { name: "Fixture administrator", isAdmin: true });
   let cookie;
   createAdminSession({ headers: {} }, { setHeader: (_name, value) => { cookie = value.split(";")[0]; } }, ensureUserAdminAccount("USUBSADMIN"));
-  const app = createWebApp();
-  const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
-  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
-  const base = `http://localhost:${server.address().port}`;
+  const base = await serve(t);
   const denied = await fetch(`${base}/api/subscriptions`);
   assert.equal(denied.status, 401);
   const { chromium } = await import(process.env.CG_BROWSER_MODULE);
@@ -30,6 +39,7 @@ test("subscription page supports direct entry, refresh, history and a narrow vie
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  const csp = await cspCollector(page);
   let reads = 0;
   await page.route("**/api/subscriptions", (route) => {
     reads += 1;
@@ -71,6 +81,8 @@ test("subscription page supports direct entry, refresh, history and a narrow vie
   assert.doesNotMatch(await page.locator("#subscriptions-cards").innerText(), /Not supported/);
   if (process.env.CG_SUBSCRIPTIONS_SCREENSHOT) await page.screenshot({ path: process.env.CG_SUBSCRIPTIONS_SCREENSHOT, fullPage: true });
   assert.deepEqual(errors, []);
+  assert.deepEqual(await csp.violations(), [], "no CSP violation");
+  assert.deepEqual(csp.console, []);
 });
 
 // Admin actions on a card: Renew, and Sign in again by a pasted Claude code or a Codex device
@@ -80,10 +92,7 @@ test("an administrator renews a login and signs Claude and Codex in again from t
   await setUser("USUBSADMIN2", { name: "Fixture administrator", isAdmin: true });
   let cookie;
   createAdminSession({ headers: {} }, { setHeader: (_name, value) => { cookie = value.split(";")[0]; } }, ensureUserAdminAccount("USUBSADMIN2"));
-  const app = createWebApp();
-  const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
-  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
-  const base = `http://localhost:${server.address().port}`;
+  const base = await serve(t);
   const { chromium } = await import(process.env.CG_BROWSER_MODULE);
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CG_BROWSER_EXECUTABLE });
   t.after(() => browser.close());
@@ -92,6 +101,7 @@ test("an administrator renews a login and signs Claude and Codex in again from t
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  const csp = await cspCollector(page);
   const authorize = "https://claude.com/cai/oauth/authorize?code=true&state=fixture";
   let claudePhase = "idle", codexPhase = "idle", reads = 0;
   const submitted = [];
@@ -139,18 +149,20 @@ test("an administrator renews a login and signs Claude and Codex in again from t
   await claudeCard.getByRole("button", { name: "Finish sign-in" }).click();
   await claudeCard.getByText(/Signed in\. Reading the account's usage/).waitFor();
   assert.deepEqual(submitted, ["abcdefgh12345#fixture"]);
-  assert.equal(await claudeCard.locator(".subscription-signin").count(), 0);
+  assert.equal(await claudeCard.locator(".subscription-signin[data-engine]").count(), 0, "the sign-in panel closed");
 
   await codexCard.getByRole("button", { name: "Sign in again" }).click();
   await codexCard.locator(".signin-code").waitFor();
   assert.equal(await codexCard.locator(".signin-code").innerText(), "ABCD-EFGH");
   assert.equal(await codexCard.getByRole("link", { name: "Open ChatGPT sign-in" }).getAttribute("href"), "https://auth.openai.com/codex/device");
   await codexCard.getByRole("button", { name: "Cancel" }).click();
-  await codexCard.locator(".subscription-signin").waitFor({ state: "detached" });
+  await codexCard.locator(".subscription-signin[data-engine]").waitFor({ state: "detached" });
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true);
   if (process.env.CG_SUBSCRIPTIONS_SCREENSHOT) await page.screenshot({ path: process.env.CG_SUBSCRIPTIONS_SCREENSHOT.replace(/(\.png)?$/, "-signin.png"), fullPage: true });
   assert.deepEqual(errors, []);
+  assert.deepEqual(await csp.violations(), [], "no CSP violation");
+  assert.deepEqual(csp.console, []);
 });
 
 // Make default and the hard-coded disclosure on a card. Synthetic replies only.
@@ -159,10 +171,7 @@ test("an administrator makes a license the default and sees where each license i
   await setUser("USUBSADMIN3", { name: "Fixture administrator", isAdmin: true });
   let cookie;
   createAdminSession({ headers: {} }, { setHeader: (_name, value) => { cookie = value.split(";")[0]; } }, ensureUserAdminAccount("USUBSADMIN3"));
-  const app = createWebApp();
-  const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
-  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
-  const base = `http://localhost:${server.address().port}`;
+  const base = await serve(t);
   const { chromium } = await import(process.env.CG_BROWSER_MODULE);
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CG_BROWSER_EXECUTABLE });
   t.after(() => browser.close());
@@ -171,6 +180,7 @@ test("an administrator makes a license the default and sees where each license i
   const page = await context.newPage();
   const errors = [], dialogs = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  const csp = await cspCollector(page);
   page.on("dialog", (dialog) => { dialogs.push(dialog.message()); void dialog.accept(); });
   let defaultId = "claude";
   const made = [];
@@ -180,6 +190,12 @@ test("an administrator makes a license the default and sees where each license i
     { provider: "claude-lic-0000cccc", harness: "claude", name: "Claude Code · Contact", account: { email: "b@example.com" }, kind: "subscription", plan: "Max 20x", status: "ok", windows: [{ label: "Weekly · all models", usedPercent: 10 }], signIn: null,
       defaults: facts("claude-lic-0000cccc", { channels: [{ channelId: "C1", name: "sales", isDM: false, platform: "slack" }, { channelId: "C2", name: "ops", isDM: false, platform: "msteams" }], threads: 3, threadChannels: [{ channelId: "C3", name: "dev", isDM: false, platform: "slack", threads: 3 }] }) },
   ] } }));
+  // Make default counts the threads it would move first, and the question says how many.
+  const previewed = [];
+  await page.route("**/api/engine-licenses/*/default-preview", (route) => {
+    previewed.push(decodeURIComponent(route.request().url().split("/engine-licenses/")[1].split("/")[0]));
+    return route.fulfill({ json: { ok: true, engine: previewed.at(-1), previous: "claude", threadsMoving: 4, conversationsFollowing: 2 } });
+  });
   await page.route("**/api/engine-licenses/*/make-default", (route) => {
     const id = decodeURIComponent(route.request().url().split("/engine-licenses/")[1].split("/")[0]);
     made.push(id); defaultId = id;
@@ -197,12 +213,15 @@ test("an administrator makes a license the default and sees where each license i
   assert.deepEqual(await contact.locator(".subscription-hardcoded li").allInnerTexts(), ["#sales", "#ops Teams", "#dev — 3 pinned threads"]);
   if (process.env.CG_SUBSCRIPTIONS_SCREENSHOT) await page.screenshot({ path: process.env.CG_SUBSCRIPTIONS_SCREENSHOT.replace(/(\.png)?$/, "-defaults.png") });
   await contact.getByRole("button", { name: "Make default" }).click();
-  await page.locator("#subscriptions-default-notice", { hasText: "is now the default license" }).waitFor();
+  await page.locator(".subscriptions-default-notice", { hasText: "is now the default license" }).waitFor();
   assert.deepEqual(made, ["claude-lic-0000cccc"]);
-  assert.match(dialogs[0], /Make "Claude Code · Contact" the default license\?[\s\S]*Hard-coded channels and pinned threads keep their license/);
-  assert.match(await page.locator("#subscriptions-default-notice").innerText(), /4 existing threads move to it on the next message/);
+  assert.deepEqual(previewed, ["claude-lic-0000cccc"], "the preview is asked before the question");
+  assert.match(dialogs[0], /Make "Claude Code · Contact" the default license\?[\s\S]*4 existing threads that follow the default start a fresh session on it with their next message[\s\S]*Hard-coded channels and pinned threads keep their license/);
+  assert.match(await page.locator(".subscriptions-default-notice").innerText(), /4 existing threads move to it on the next message/);
   await contact.locator(".subscription-default-badge").waitFor();
   assert.equal(await own.getByRole("button", { name: "Make default" }).count(), 1, "the previous default can be made the default again");
   assert.equal(await contact.locator(".subscription-hardcoded").evaluate((el) => el.open), true, "an open list stays open across the repaint");
   assert.deepEqual(errors, []);
+  assert.deepEqual(await csp.violations(), [], "no CSP violation");
+  assert.deepEqual(csp.console, []);
 });

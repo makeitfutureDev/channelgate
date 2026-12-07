@@ -3,6 +3,7 @@
 import { listChannels, patchChannelMeta } from "../config/store.js";
 import { isSlackMembershipChannel, invalidateSlackMembership, slackMembershipEpoch, confirmSlackMembership, settleSlackMembership } from "../gateway/channel-membership.js";
 import { botMembershipActivity, withChannelMembershipLock } from "./members.js";
+import { agentPresentPatch, agentRemovedPatch } from "../gateway/conversation-presence.ts";
 
 // Both sweeps below write every conversation, and nothing in a store write waits on I/O: awaited
 // back to back they are ONE uninterrupted block of the event loop that grows with the channel
@@ -90,9 +91,9 @@ export function createBotMembershipRecovery({
             accepted = true;
             wasArchived = Boolean(current.archived);
             if (current.botMembership === (member ? "member" : "absent") && wasArchived === !member) return null;
-            return { botMembership: member ? "member" : "absent", archived: !member,
-              archivedAt: member ? null : current.archivedAt || new Date().toISOString(),
-              archivedReason: member ? null : "bot_removed" };
+            // The one record change every chat system writes (gateway/conversation-presence.ts);
+            // a conversation already archived keeps the time it was first seen gone.
+            return member ? agentPresentPatch() : agentRemovedPatch({ at: current.archivedAt || new Date().toISOString() });
           });
           if (!accepted || !fresh()) return;
           if (member) {

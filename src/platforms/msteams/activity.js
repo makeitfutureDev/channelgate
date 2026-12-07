@@ -1,4 +1,4 @@
-import { teamsReactionAction } from "./reactions.js";
+import { teamsReactionAction } from "../../config/chat-config/teams-reactions.ts";
 // Bot Framework activity → the gateway's neutral inbound record.
 import { activityConversationName } from "./conversation-name.js";
 import { makeInbound } from "../inbound.js";
@@ -104,6 +104,8 @@ export function normalizeActivity(activity, { botId = "", fetchImpl = fetch, res
     // In a channel the user's own message is the root a reply must thread under; a 1:1 or group
     // chat is flat, so nothing is carried and replies land in the chat itself.
     threadKey: threadKey || (kind === "channel" ? String((reaction ? activity.replyToId : activity.id) || "") : ""),
+    // A channel reply-chain message other than its root (the root's address names itself).
+    threadReply: !reaction && kind === "channel" && Boolean(threadKey) && Boolean(activity.id) && threadKey !== String(activity.id),
     messageId: String(activity.id || ""),
     trigger: reaction ? "reaction" : edit ? "edit" : "message",
     reactionAction,
@@ -117,12 +119,15 @@ export function normalizeActivity(activity, { botId = "", fetchImpl = fetch, res
     // Teams does not put an email on the `from` account; a UPN needs a roster read, which the bot
     // may not be consented for. Left empty rather than guessed.
     userEmail: "",
+    // Bot Framework marks an app's account with the "bot" role (another agent; our own is dropped above).
+    fromApp: String(from.role || "").toLowerCase() === "bot",
     text: reaction ? "Continue the task from this message." : stripMentionTags(activity.text),
     promptText: reaction ? null : String(activity.text || ""),
     mentions: reaction ? [] : mentions.map(m => ({ token: String(m.text || ""), id: String(m.mentioned?.id || ""),
       name: String(m.mentioned?.name || ""), bot: String(m.mentioned?.id || "") === String(botId) })),
     mentionsBot,
     attachments: normalizeAttachments(activity.attachments, fetchImpl, resolveFile),
+    sentAt: activity.timestamp,
     raw: {
       activity,
       aadObjectId: String(from.aadObjectId || ""),

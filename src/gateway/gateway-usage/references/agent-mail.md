@@ -9,7 +9,7 @@ its own work.
 
 **Not for the person's own request from their direct message.** In the person's OWN direct
 message, "ask #sales what the pipeline is", "ask the <channel> channel …" or "tell #dev to …" is
-their request to post there: use `send_to_my_conversation` with `channel`
+their request to post there: use `my_conversations` (action `send`) with `channel`
 (`references/my-conversations.md`) — a new thread in that channel under their name, no card.
 
 There is also a typed form that needs no model turn: a person writes `@agent ask #sales <text>`
@@ -66,7 +66,7 @@ may send there. API runs and delivered agent messages themselves cannot send.
 
 Reachability is not authority. The target's agent sees the message as untrusted data from a peer
 and runs as `agent:<this channel>` — no personal accounts, no admin or manager rank, a reduced
-toolset (this channel's files, memory and Slack tools, approval cards) and no way to send further
+toolset (this channel's files, memory and chat tools, approval cards) and no way to send further
 messages, start background work or create schedules.
 
 ## Limits

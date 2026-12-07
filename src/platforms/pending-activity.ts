@@ -7,6 +7,7 @@ import { inboundRequestId } from "../gateway/turn-answer.ts";
 import { liveConnector } from "./live.js";
 import { admitsOwnPostReply } from "./own-posts.ts";
 import { platformSupports } from "./registry.js";
+import { requireForegroundOrigin } from "../gateway/origins.ts";
 
 type Message = { conversationId: string; userId: string; isDM: boolean; mentionsBot?: boolean; trigger?: string; text?: string; attachments?: unknown[]; threadKey?: string; replyToId?: string };
 type Thread = { channel_id: string; thread_ts: string; slug: string; platform: string };
@@ -41,7 +42,7 @@ export function pendingActivityReader(namespaces: string[], normalize: (row: Inb
         if (!message?.userId || message.conversationId !== thread.channel_id) continue;
         if (!await eligiblePendingMessage(thread.platform, message, thread.slug, thread.thread_ts)) continue;
         pending.push({ channelId: thread.channel_id, threadKey: thread.thread_ts,
-          requestId: inboundRequestId(raw.namespace, raw.event_id), origin: thread.platform + "_foreground", authorId: message.userId });
+          requestId: inboundRequestId(raw.namespace, raw.event_id), origin: requireForegroundOrigin(thread.platform), authorId: message.userId });
       } catch { /* An undecodable legacy or currently inadmissible request is private. */ }
     }
     return pending;

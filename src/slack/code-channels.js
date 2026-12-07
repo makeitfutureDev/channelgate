@@ -2,7 +2,9 @@
 // create a code channel, keep its context bar and artifact tabs current, and archive it. Every call
 // uses the workspace BOT token (Slack accepts no other token type here) and is pinned to the code
 // channel id the gateway registered — never an arbitrary id from the model. The daemon-side
-// orchestration (what a code channel is to the gateway) is src/gateway/code-channels.js.
+// orchestration (what a code channel is to the gateway) is src/gateway/code-channels.js; the
+// `code_channel` tool reaches these calls through the Slack adapter's `codeChannels` service
+// (src/platforms/slack.js), never by importing this file.
 import path from "node:path";
 import { resolveSlackConfig } from "../config/settings.js";
 import { upsertChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta } from "../config/store.js";
@@ -13,9 +15,11 @@ import {
   inheritedCodeChannelMeta, isCodeChannelMeta, prepareCodeChannelWorktree, sanitizeTask,
 } from "../gateway/code-channels.js";
 import { isRefusedTitleError, sendSessionTitle } from "./agent-sessions.js";
+import { SLACK_CONTEXT_BAR_ICONS } from "../platforms/slack.js";
 
 const API = "https://slack.com/api";
-export const CONTEXT_BAR_ICONS = Object.freeze(["branch", "folder", "hierarchy", "life-ring", "link", "globe", "terminal", "code", "search", "lock"]);
+// The adapter's fact (src/platforms/slack.js), so the tool lists the icons without loading this file.
+export const CONTEXT_BAR_ICONS = SLACK_CONTEXT_BAR_ICONS;
 export const CODE_CHANNEL_VIEW_TYPES = Object.freeze(["html", "block_kit", "canvas", "pull_request", "diff"]);
 const MAX_CONTEXT_ITEMS = 5;
 const MAX_VIEWS = 5;

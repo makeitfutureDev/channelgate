@@ -46,9 +46,9 @@ a message that mentions you.
 **The person's own conversations come first.** "What's open (in #channel)?", "what did the pricing thread
 say?", "tell that thread to …", "ask #sales …" from their direct message — or, in a channel thread, about
 that channel's threads — are about the person's conversations with the agent: read
-`references/my-conversations.md` and use `list_my_conversations`, `read_my_conversation` and
-`send_to_my_conversation` before a guess from this conversation. Those tools return the person's own list (their
-Activity rows) and send the request as theirs. A thread the agent never took part in is not in
+`references/my-conversations.md` and use `my_conversations` (actions `list`, `read` and
+`send`) before a guess from this conversation. That tool returns the person's own list (their
+Activity rows) and sends the request as theirs. A thread the agent never took part in is not in
 that list: for it, use the rest of this page. "Check with the agent in #sales and tell me" is agent mail
 (`references/agent-mail.md`), not a request of theirs.
 

@@ -7,7 +7,8 @@
 
 import { createClaudeAgentNames } from "./claude-agent-names.ts";
 import { isProgressReportTool, normalizeProgressReport } from "./progress-report.js";
-import { isReplyBlocksTool, normalizeReplyBlocks } from "../platforms/slack.js";
+import { isReplyBlocksTool } from "../platforms/reply-blocks.ts";
+import { normalizeReplyBlocks } from "../platforms/slack.js";
 import { isLoopTool, normalizeLoopWakeup } from "./loop-wakeup.js";
 import { isPermissionPromptTool, requestedToolName } from "../gateway/direct-permission-requests.ts";
 
@@ -87,10 +88,6 @@ export function claudeProviderError(event, harnessLabel = "Claude") {
   return { code, kind, detail, message: detail ? `${label}: ${detail}` : label };
 }
 
-export function claudeProviderErrorMessage(event) {
-  return claudeProviderError(event)?.message || "";
-}
-
 function clip(s, n) {
   if (typeof s !== "string") return "";
   const one = s.replace(/\s+/g, " ").trim();
@@ -103,6 +100,15 @@ function base(p) {
   return p.split("/").filter(Boolean).pop() || p;
 }
 
+// An argument that may carry a credential is never shown on a progress line, whatever the tool:
+// a pasted token, key, password or secret value (add_credential's `value`, skill_sources add's
+// `token`, a license `key`, an SSH `public_key` …), in any spelling a third-party tool uses
+// (`api_key`, `apiKey`, `api-key`, `APIKEY`): the name is compared with its case and separators
+// removed, so a name that merely ends like one (`monkey`) is hidden too — a missing progress
+// detail, never a shown secret.
+const CREDENTIAL_ARG_END = /(?:value|token|secret|password|passphrase|key|credentials?|authorization)$/;
+const isCredentialArg = (name) => CREDENTIAL_ARG_END.test(String(name).toLowerCase().replace(/[^a-z0-9]/g, ""));
+
 // Surface the most useful-looking string argument for tools we don't special-case (MCP tools,
 // custom tools). Prefers obviously-meaningful keys, else the first short string value.
 function firstStringArg(input) {
@@ -110,10 +116,19 @@ function firstStringArg(input) {
   for (const k of preferred) {
     if (typeof input[k] === "string" && input[k].trim()) return clip(input[k], 60);
   }
-  for (const v of Object.values(input)) {
+  for (const [k, v] of Object.entries(input)) {
+    if (isCredentialArg(k)) continue;
     if (typeof v === "string" && v.trim()) return clip(v, 60);
   }
   return "";
+}
+
+// A gateway tool with an `action` (src/mcp/tool-actions.ts), or a credential tool with a `type`:
+// "<action> [type] <name|path|id>", so the line says what was done to what — and never a
+// credential, which the fields named do not carry.
+function gatewayActionTarget(input) {
+  const subject = ["name", "path", "id"].map((k) => input[k]).find((v) => (typeof v === "string" && v.trim()) || typeof v === "number");
+  return clip([input.action, input.type, subject].filter((v) => (typeof v === "string" && v.trim()) || typeof v === "number").map(String).join(" "), 60);
 }
 
 // Pull a short, human-readable "target" out of a tool's assembled input.
@@ -146,6 +161,9 @@ export function toolTarget(name, input) {
       // The skill the model invoked — exact usage telemetry keys on it (gateway/skills/usage.js).
       return clip(input.skill || input.name || input.skill_name || "", 60);
     default:
+      if (/^mcp__gateway__/.test(String(name || "")) && typeof input.action === "string" && input.action.trim()) return gatewayActionTarget(input);
+      // The credential tools (src/mcp/tools/credentials.ts) choose by `type`: "<type> <name|id>".
+      if (/^mcp__gateway__(?:list|add|remove|change)_credentials?$/.test(String(name || "")) && typeof input.type === "string" && input.type.trim()) return gatewayActionTarget(input);
       return firstStringArg(input);
   }
 }
@@ -171,7 +189,7 @@ export function thinkingSummary(buf) {
 // assistant text (exposed via .text) and fires onDelta/onEvent. The caller still handles the
 // terminal `type === "result"` line itself.
 /**
- * @param {{ onDelta?: ((text: string) => void) | null, onEvent?: ((event: {kind: string, [key: string]: unknown}) => void) | null }} [callbacks]
+ * @param {{ onDelta?: ((text: string) => void) | null, onEvent?: ((event: import("./events.ts").TurnEvent) => void) | null }} [callbacks]
  */
 export function createStreamConsumer({ onDelta = null, onEvent = null } = {}) {
   const toolBlocks = new Map(); // content-block index → { id, name, json }
@@ -501,7 +519,7 @@ export function createStreamConsumer({ onDelta = null, onEvent = null } = {}) {
           if (event) onEvent?.(event);
           return;
         }
-        // Composed-reply blocks (slack_compose_reply): observed here, rendered by the Slack
+        // Composed-reply blocks (compose_reply): observed here, rendered by the Slack
         // progress writer on the final stopStream — the same posture as a progress report.
         if (isReplyBlocksTool(b.name)) {
           const event = normalizeReplyBlocks(input);

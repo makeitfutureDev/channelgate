@@ -7,6 +7,10 @@ ensureTestEnv();
 const { setUser, getUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const { indexSlackThread } = await import("../src/gateway/slack-threads.js");
 const { createActivityRouter, createActivityGrantUrl, resetActivityStateForTests } = await import("../src/web/activity.js");
+// The server-rendered Activity page: it answers a release that lacks the release's own Activity
+// page (ui/activity/pages/activity.ts, whose parity suite is activity-feed-parity-browser.test.ts).
+const { releaseStore } = await import("./ui-browser-fixture.ts");
+const legacyUi = releaseStore({ omit: ["activity"] });
 
 // The real page, CSP and stylesheet in Chromium: the Comment column saves, a header drag
 // reorders every row, an edge drag resizes, and the layout survives a reload.
@@ -23,7 +27,7 @@ test("Activity columns move, resize and keep comments in a real browser", { skip
   let base;
   const app = express();
   app.use("/fonts", express.static(fileURLToPath(new URL("../public/fonts", import.meta.url))));
-  app.use("/activity", createActivityRouter({ getClient: () => client, getTeamId: () => "TCOLS", getBaseUrl: () => base, voiceAvailable: () => true,
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => client, getTeamId: () => "TCOLS", getBaseUrl: () => base, voiceAvailable: () => true,
     snapshot: async () => ({ rows: roots.map((root, index) => ({ channel_id: channelId, thread_ts: root.ts, title: root.text, starter_id: ownerId,
       channelName: "Columns fixture", status: index ? "idle" : "waiting", last_message_ms: Date.now() - index * 60_000 })), total: roots.length }) }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
@@ -52,11 +56,11 @@ test("Activity columns move, resize and keep comments in a real browser", { skip
   });
   assert.equal(await aligned(), true);
 
-  // All six Actions buttons fit on one desktop line, including the optional call link.
+  // All seven Actions buttons fit on one desktop line, including the optional call link and the thread's Settings.
   const actionsOnOneLine = () => page.locator("#threads tr:first-child .actions").evaluate((cell) => {
     const boxes = [...cell.querySelectorAll("a,button")].flatMap((button) => [...button.getClientRects()]);
     const bounds = cell.getBoundingClientRect();
-    return boxes.length === 6 && boxes.every((box) => Math.abs(box.top - boxes[0].top) < 1
+    return boxes.length === 7 && boxes.every((box) => Math.abs(box.top - boxes[0].top) < 1
       && box.left >= bounds.left && box.right <= bounds.right);
   });
   assert.equal(await actionsOnOneLine(), true, "default Actions width fits every button");
@@ -127,7 +131,7 @@ test("Activity columns move, resize and keep comments in a real browser", { skip
   const actionsMin = page.waitForResponse((response) => response.url().endsWith("/api/columns"));
   for (let i = 0; i < 10; i++) await actionsHandle.press("Shift+ArrowLeft");
   assert.equal((await actionsMin).status(), 200);
-  assert.equal((await getUser(ownerId)).activityColumns.widths.actions, 188);
+  assert.equal((await getUser(ownerId)).activityColumns.widths.actions, 220);
   assert.equal(await actionsOnOneLine(), true, "minimum width still fits every button");
   const actionsReset = page.waitForResponse((response) => response.url().endsWith("/api/columns"));
   await actionsHandle.press("Home");

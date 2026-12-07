@@ -8,7 +8,7 @@
 // pins the two together. The daemon COMPARES it at boot: an image built from an older spec still
 // runs, but the operator is told to rebuild rather than left wondering why a channel is missing
 // this build's toolchain.
-export const IMAGE_SPEC_VERSION = "1.6.4";
+export const IMAGE_SPEC_VERSION = "1.7.0";
 
 export const CONTAINER_HOME = "/home/agent";
 // One deployment-owned outbound identity; the channel's remaining ~/.ssh stays private.
@@ -35,6 +35,20 @@ export const CONTAINER_BUNDLE_ROOT = "/opt/channelgate";
 export const CONTAINER_BROWSERS_DIR = "/opt/channelgate/browsers";
 export const CONTAINER_CHROMIUM = "/opt/channelgate/browsers/bin/chromium";
 export const CONTAINER_BIN_DIR = "/opt/channelgate/bin";
+// The image's own Node (the base image installs it here, root-owned). A hook the engine starts
+// through a shell names it ABSOLUTELY: CONTAINER_PATH puts the channel's writable bin dirs first,
+// so a bare `node` could be a program the channel put there itself.
+export const CONTAINER_NODE = "/usr/local/bin/node";
+// Google's Antigravity CLI (spec 1.7.0): the pinned binary lives root-owned under
+// CONTAINER_AGY_DIR/<version>/, and CONTAINER_AGY links to it. Always exec this ABSOLUTE path:
+// CONTAINER_PATH puts ~/.local/bin (the per-channel volume, where agy's own installer writes) ahead
+// of /opt/channelgate/bin, so a bare `agy` could be a binary the channel put there itself.
+export const CONTAINER_AGY_DIR = "/opt/channelgate/agy";
+export const CONTAINER_AGY = "/opt/channelgate/bin/agy";
+// The launcher every Antigravity run goes through (containers/bin/cg-agy): `cg-agy <run-home> --
+// <agy argv>` starts CONTAINER_AGY with HOME set to the run's PRIVATE home (gateway/agy-run-home.ts)
+// that links the channel HOME's entries back in, except the CLI's own configuration.
+export const CONTAINER_AGY_LAUNCHER = "/opt/channelgate/bin/cg-agy";
 // VS Code servers shared by every channel (spec 1.5.0): <dir>/<commit>/{server,cli/code}, root-owned,
 // linked into ~/.vscode-server by cg-init so the per-channel volume holds links, not ~650 MB copies.
 export const CONTAINER_VSCODE_SERVER_DIR = "/opt/channelgate/vscode-server";
@@ -80,6 +94,14 @@ export const IMAGE_HELPERS = Object.freeze({
   // closure drags in settings.js and the database layer) never ships in the image at all.
   "composio-sdk-bridge": Object.freeze({ command: "node", args: Object.freeze([CONTAINER_MCP_BRIDGE]) }),
   "stop-subagents-hook": Object.freeze({ command: "node", args: Object.freeze(["/opt/channelgate/gateway/hooks/stop-subagents.mjs"]) }),
+  // A POSIX shell launcher, not a node script: no MCP bridge ever re-execs it, the Antigravity
+  // runner spawns it itself (`cg-agy <run-home> -- <agy argv>`).
+  "agy-launcher": Object.freeze({ command: CONTAINER_AGY_LAUNCHER, args: Object.freeze([]) }),
+  // Antigravity's PreToolUse hook (src/gateway/hooks/agy-pretool.ts, staged by its import closure):
+  // agy runs it through `sh -c`, so both the runtime and the script are absolute paths. It asks the
+  // daemon over the control socket and decides nothing itself. Covered by the bundle digest; no
+  // spec bump (it ships with spec 1.7.0, which also brought the CLI).
+  "agy-pretool-hook": Object.freeze({ command: CONTAINER_NODE, args: Object.freeze(["/opt/channelgate/gateway/hooks/agy-pretool.ts"]) }),
 });
 
 // The paths a runner reads off `target.container` when it needs to compose an in-container path.

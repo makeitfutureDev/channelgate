@@ -5,7 +5,7 @@ import { activityConversationName } from "./conversation-name.js";
 import { makeInbound } from "../inbound.js";
 import { quotedReplyId, stripMentionTags } from "./activity.js";
 
-import { teamsGraphReactionAction, teamsGraphReactionKey, teamsGraphReactionCutoverField, teamsActivationFingerprint, DEFAULT_TEAMS_ACTIVATION_REACTIONS } from "./reactions.js";
+import { teamsGraphReactionAction, teamsGraphReactionKey, teamsGraphReactionCutoverField, teamsActivationFingerprint, DEFAULT_TEAMS_ACTIVATION_REACTIONS } from "../../config/chat-config/teams-reactions.ts";
 
 const digest = parts => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 // How recent a Stop/Tick must be to act when Graph returns no reaction history.
@@ -108,7 +108,7 @@ export async function normalizeGraphEvents(message, row, { botId, resolveMember,
       kind, threadKey: kind === "channel" ? String(message.replyToId || message.id) : "",
       messageId: reaction ? `reaction:${eventId}` : String(message.id),
       replyToId: reaction ? String(message.id) : quotedReplyId({ text: message.body?.content }),
-      trigger, reactionAction, userId: member.id, userName: member.name, userEmail: member.email,
+      trigger, reactionAction, userId: member.id, userName: member.name, userEmail: member.email, sentAt: stamp,
       text: reaction && ownBot ? "Continue the task from this message." : body || ((message.attachments || []).length ? "Handle the attached message." : ""),
       ...(!(reaction && ownBot) ? await (promptData ??= mentionPrompt()) : {}),
       mentionsBot,

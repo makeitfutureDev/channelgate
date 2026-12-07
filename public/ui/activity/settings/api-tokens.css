@@ -1,0 +1,6 @@
+/* Settings → API tokens (ui/activity/settings/api-tokens.ts): the dialog a new token is shown in
+   once. The rows, cards and forms are the shared layout.css's settings rules. */
+.settings-token-dialog{width:min(560px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:22px;color:var(--ink);background:var(--panel);border:1px solid var(--line-2);border-radius:12px;box-shadow:0 20px 50px -20px var(--shadow)}
+.settings-token-dialog::backdrop{background:rgba(0,0,0,.55)}
+.settings-token-dialog h2{font-size:17px;margin:0 0 8px}
+.settings-token-dialog .settings-form-actions{margin-top:12px}

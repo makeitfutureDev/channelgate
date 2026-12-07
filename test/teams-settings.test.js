@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ensureTestEnv } from './helpers.js';
 ensureTestEnv();
+// The settings doors refresh a model list before offering it: keep this machine's own CLIs out of it.
+await import("./fixtures/shipped-model-lists.ts");
 const { createTeamsControls } = await import('../src/platforms/msteams/controls.js');
 const { upsertChannelEntry, saveChannelMeta, getChannelMeta, patchChannelMeta, setUser, getUser } = await import('../src/config/store.js');
 const { addSchedule, listForChannel } = await import('../src/config/schedules.js');

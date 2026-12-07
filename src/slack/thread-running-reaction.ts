@@ -1,9 +1,12 @@
-import { getDb } from "../db/index.js";
+import {
+  deleteSlackRunningReaction, dueSlackRunningReactions, queueAllSlackRunningReactions, saveSlackRunningReaction,
+  settleSlackRunningReaction, slackRunningReaction,
+} from "../gateway/slack-running-reaction-store.ts";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
 import { runQueue } from "../gateway/thread-turn-owner.ts";
 import type { ThreadSnapshot } from "../gateway/thread-turn-queue.ts";
 import { platformOfConversation } from "../platforms/ids.js";
-import { slackThreadFor } from "./thread-keys.js";
+import { slackThreadFor } from "../platforms/thread-keys.ts";
 
 type ReactionArgs = { channel: string; timestamp: string; name: string };
 type ReactionMethod = (args: ReactionArgs) => Promise<{ ok?: boolean; error?: string }>;
@@ -15,13 +18,11 @@ async function sync(client: Client | null, channel: string, thread: string) {
   const key = channel + ":" + thread;
   const release = await acquireKeyedLock("running-reaction", key);
   try {
-    const db = getDb();
     const wanted = owners.has(key);
-    const row = db.prepare("SELECT retry_ms FROM slack_running_reactions WHERE channel_id=? AND thread_ts=?").get(channel, thread);
+    const row = slackRunningReaction(channel, thread);
     if (wanted ? row?.retry_ms === null : !row) return;
     // Persist BEFORE the write. Slack may accept it even when the response is lost.
-    db.prepare("INSERT OR REPLACE INTO slack_running_reactions(channel_id, thread_ts, retry_ms) VALUES(?,?,?)")
-      .run(channel, thread, client?.reactions ? Date.now() + retryMs : 0);
+    saveSlackRunningReaction(channel, thread, client?.reactions ? Date.now() + retryMs : 0);
     if (!client?.reactions) return;
     try {
       const result = await client.reactions[wanted ? "add" : "remove"]({ channel, timestamp: thread, name: "arrow_forward" });
@@ -32,9 +33,9 @@ async function sync(client: Client | null, channel: string, thread: string) {
       if (wanted ? code !== "already_reacted" : code !== "no_reaction" && code !== "message_not_found") return;
     }
     if (wanted) {
-      db.prepare("UPDATE slack_running_reactions SET retry_ms=NULL WHERE channel_id=? AND thread_ts=?").run(channel, thread);
+      settleSlackRunningReaction(channel, thread);
     } else {
-      db.prepare("DELETE FROM slack_running_reactions WHERE channel_id=? AND thread_ts=?").run(channel, thread);
+      deleteSlackRunningReaction(channel, thread);
     }
   } finally {
     release();
@@ -92,10 +93,10 @@ export function observeRunningTurns(getClient: () => Client | null) {
 
 export function queueRunningReactionsForRecovery() {
   // A previous daemon's leases no longer exist. A replay takes a new lease when it starts.
-  getDb().prepare("UPDATE slack_running_reactions SET retry_ms=0").run();
+  queueAllSlackRunningReactions();
 }
 
 export async function retryRunningReactions(client: Client, now = Date.now()) {
-  const rows = getDb().prepare("SELECT channel_id, thread_ts FROM slack_running_reactions WHERE retry_ms<=? ORDER BY retry_ms LIMIT 20").all(now);
-  await Promise.all(rows.map((row: { channel_id: string; thread_ts: string }) => sync(client, row.channel_id, row.thread_ts)));
+  const rows = dueSlackRunningReactions(now);
+  await Promise.all(rows.map((row) => sync(client, row.channel_id, row.thread_ts)));
 }

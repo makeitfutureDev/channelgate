@@ -20,7 +20,7 @@ import { normalizeName } from "./format/mentions.js";
 
 const EMPTY: MentionDirectory = { map: new Map(), maxWords: 1 };
 const TOKEN_RE: Record<string, RegExp> = {
-  slack: /<@([UW][A-Z0-9]+)(?:\|([^>]*))?>/g,
+  "inline-id": /<@([UW][A-Z0-9]+)(?:\|([^>]*))?>/g,
   gchat: /<users\/([A-Za-z0-9_-]+)>/g,
   teams: /<at\b[^>]*>([^<]*)<\/at>/gi,
 };

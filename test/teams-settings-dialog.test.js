@@ -42,7 +42,7 @@ async function fixture(t) {
     postCard: async payload => { posted.push(payload); return { messageId: `launch-${posted.length}` }; },
     updateCard: async payload => updated.push(payload), openDm: async () => assert.fail('Settings must not open a DM') };
   const controls = createTeamsControls({ connector, now: () => clock,
-    approval: async () => { approvalCalls++; return { ok: true }; } });
+    route: async () => { approvalCalls++; return { final: true, text: 'Handled.' }; } });
   t.after(() => controls.stop());
   const command = async (text = '/settings') => {
     await controls.onCommand({ message: { text, trigger: 'message', userId: owner, conversationId: channelId,

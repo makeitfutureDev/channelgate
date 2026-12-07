@@ -33,6 +33,10 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { getDb, metaGet, metaSet } from "../db/index.js";
+import {
+  anyExternalUsageBookmark, deleteAllExternalUsageBookmarks, externalUsageBookmarks, ledgerSessionIds, boundSessionIds,
+  componentSessionIds, externalUsageWriter, projectCopyCleaner, inExternalScopeSavepoint,
+} from "./external-usage-store.ts";
 import { cleanWorkspaceFolder, gatewayRoot, workspaceFolder } from "../config/paths.js";
 import { getClaudeModelRates, getCodexModelRates } from "../config/settings.js";
 import { listChannels } from "../config/store.js";
@@ -41,6 +45,9 @@ import { logEvent } from "../util/logger.js";
 import { claudeStateDir, codexStateDir } from "./session-adopt.js";
 import { scanClaudeState, claudeBillingModel } from "./claude-usage.js";
 import { scanCodexState } from "../engines/codex-usage.js";
+import { HARNESS_IDS, harnessLabel, isHarnessId } from "../engines/license-state.js";
+import { engineSessionState } from "../engines/registry.js";
+import { historyDirOf } from "../engines/harness-usage.ts";
 import { resolveRuntime } from "../runtimes/resolve.js";
 
 export const EXTERNAL_SCAN_INTERVAL_MS = 60 * 60_000;
@@ -84,15 +91,16 @@ export function priceCodexTokens(usage = {}, model = "", rates = getCodexModelRa
 }
 
 // The two engines report their token classes under different names; the dashboard stores one shape.
-function tokenColumns(engine, usage = {}) {
-  if (engine === "codex") {
-    return {
-      tokens_in: num(usage.input_tokens),
-      tokens_cached: num(usage.cached_input_tokens),
-      tokens_cache_write: num(usage.cache_write_input_tokens),
-      tokens_out: num(usage.output_tokens),
-    };
-  }
+function codexTokenColumns(usage = {}) {
+  return {
+    tokens_in: num(usage.input_tokens),
+    tokens_cached: num(usage.cached_input_tokens),
+    tokens_cache_write: num(usage.cache_write_input_tokens),
+    tokens_out: num(usage.output_tokens),
+  };
+}
+
+function claudeTokenColumns(usage = {}) {
   // Claude's `input_tokens` is the fresh part only, so the full input side is the sum — the same
   // definition normalizeUsage() uses for a ledger row, which is what keeps the two comparable.
   const cached = num(usage.cached_input_tokens);
@@ -103,6 +111,54 @@ function tokenColumns(engine, usage = {}) {
     tokens_cache_write: writes,
     tokens_out: num(usage.output_tokens),
   };
+}
+
+// ── where each harness keeps its evidence ───────────────────────────────────────────────────────
+// One entry per harness it reads (license-state.js HARNESS_IDS, in that order): where its CLI keeps its state
+// on this host, the scanner that reads it there, the reducer the container half runs (the module
+// shipped as inline source, its entry point and the operation that scans), the rate table and the
+// pricer for its token classes, and how those classes map onto the stored columns. The columns
+// differ from the ledger's on purpose: a transcript splits Claude's cache writes into 5m and 1h.
+// A harness without an entry is refused, never read with another harness's parser or prices.
+// Inside a container, the state directory is the one the engine's own adapter names
+// (engineSessionState().containerDirKey on the target's path table).
+export const HARNESS_USAGE_SOURCES = Object.freeze({
+  claude: Object.freeze({
+    hostStateDir: claudeStateDir,
+    scanHost: scanClaudeState,
+    reducer: Object.freeze({ url: new URL("./claude-usage.js", import.meta.url), exportName: "reduceClaudeUsage", operation: "scan" }),
+    rates: getClaudeModelRates,
+    price: priceClaudeTokens,
+    tokenColumns: claudeTokenColumns,
+  }),
+  codex: Object.freeze({
+    hostStateDir: codexStateDir,
+    scanHost: scanCodexState,
+    reducer: Object.freeze({ url: new URL("../engines/codex-usage.js", import.meta.url), exportName: "reduceCodexUsage", operation: "external" }),
+    rates: getCodexModelRates,
+    price: priceCodexTokens,
+    tokenColumns: codexTokenColumns,
+  }),
+});
+
+// The harnesses the scan reads: those with an entry above. A harness without one (Antigravity,
+// declared before it can run) is not scanned at all, so it never stops the others.
+const SCANNED_HARNESSES = Object.freeze(HARNESS_IDS.filter((harness) => Object.hasOwn(HARNESS_USAGE_SOURCES, harness)));
+
+/**
+ * Why a harness's outside usage is not read, in words ("" when it is): a declared harness without
+ * an entry above (Antigravity) is named by its label, so whoever asks hears which one and that it
+ * is deliberate, not broken.
+ */
+export function outsideUsageRefusal(engine) {
+  if (Object.hasOwn(HARNESS_USAGE_SOURCES, engine)) return "";
+  return isHarnessId(engine) ? `${harnessLabel(engine)} usage outside ChannelGate is not scanned` : `no outside-usage source for "${engine}"`;
+}
+
+function usageSourceOf(engine) {
+  const source = Object.hasOwn(HARNESS_USAGE_SOURCES, engine) ? HARNESS_USAGE_SOURCES[engine] : null;
+  if (!source) throw new Error(outsideUsageRefusal(engine));
+  return source;
 }
 
 // ── how far back the answer reaches ─────────────────────────────────────────────────────────────
@@ -164,7 +220,7 @@ export function externalScanStaleReason(db = getDb()) {
     // which is exactly the build whose Claude figures were up to 3x high — so they are reprocessed
     // rather than trusted. A gateway already holding correct rows simply recomputes the same ones.
     try {
-      return db.prepare("SELECT 1 FROM external_usage_files LIMIT 1").get() ? "scanned by an earlier build" : "";
+      return anyExternalUsageBookmark(db) ? "scanned by an earlier build" : "";
     } catch {
       return "";
     }
@@ -177,7 +233,7 @@ export function externalScanStaleReason(db = getDb()) {
 // Forget every bookmark so the next passes re-read the lot. The fingerprint is stamped at the same
 // time: a restart (or a truncated pass) must continue draining the backlog, not start it over.
 function forgetBookmarks(db, reason) {
-  db.prepare("DELETE FROM external_usage_files").run();
+  deleteAllExternalUsageBookmarks(db);
   metaSet(EXTERNAL_LOGIC_KEY, externalScanFingerprint());
   return reason;
 }
@@ -238,16 +294,10 @@ export function gatewaySessionIds({ slug = "" } = {}) {
   const ids = new Set();
   const add = (rows) => { for (const row of rows) if (row.session_id) ids.add(String(row.session_id)); };
   try {
-    add(slug
-      ? db.prepare("SELECT DISTINCT session_id FROM usage WHERE session_id <> '' AND slug = ?").all(slug)
-      : db.prepare("SELECT DISTINCT session_id FROM usage WHERE session_id <> ''").all());
-    add(slug
-      ? db.prepare("SELECT DISTINCT session_id FROM sessions WHERE slug = ?").all(slug)
-      : db.prepare("SELECT DISTINCT session_id FROM sessions").all());
+    add(ledgerSessionIds(db, slug));
+    add(boundSessionIds(db, slug));
     for (const column of ["provider_session_id", "parent_provider_session_id"]) {
-      const rows = slug
-        ? db.prepare(`SELECT DISTINCT ${column} AS session_id FROM usage_components c JOIN usage u ON u.id = c.usage_id WHERE ${column} <> '' AND u.slug = ?`).all(slug)
-        : db.prepare(`SELECT DISTINCT ${column} AS session_id FROM usage_components WHERE ${column} <> ''`).all();
+      const rows = componentSessionIds(db, column, slug);
       add(rows);
     }
   } catch {
@@ -358,21 +408,9 @@ export function saveScopeSessions(db, { scope, scopeKey, engine, sessions, index
   // its earlier hours in with it. Bucket keys are UTC-hour strings, so the limit is a string
   // comparison. Unset (the default) this is empty and the whole history is kept.
   const sinceBucket = sinceMs ? new Date(sinceMs).toISOString().slice(0, 13) : "";
-  const deleteRows = db.prepare("DELETE FROM external_usage WHERE scope = ? AND scope_key = ? AND engine = ? AND session_id = ?");
-  const insertRow = db.prepare(
-    `INSERT INTO external_usage(scope, scope_key, engine, session_id, bucket, model, origin, cwd, channel_id, slug,
-       turns, requests, tokens_in, tokens_cached, tokens_cache_write, tokens_out, cost_usd, cost_estimated, updated_ms)
-     VALUES(@scope, @scope_key, @engine, @session_id, @bucket, @model, @origin, @cwd, @channel_id, @slug,
-       @turns, @requests, @tokens_in, @tokens_cached, @tokens_cache_write, @tokens_out, @cost_usd, @cost_estimated, @updated_ms)`
-  );
-  const bookmark = db.prepare(
-    `INSERT INTO external_usage_files(scope, scope_key, engine, session_id, size, mtime_ms, scanned_ms)
-     VALUES(?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(scope, scope_key, engine, session_id) DO UPDATE SET
-       size = excluded.size, mtime_ms = excluded.mtime_ms, scanned_ms = excluded.scanned_ms`
-  );
-  const claudeRates = getClaudeModelRates();
-  const codexRates = getCodexModelRates();
+  const source = usageSourceOf(engine);
+  const writer = externalUsageWriter(db);
+  const rates = source.rates();
   let rows = 0;
   let cost = 0;
   let outside = 0;
@@ -382,11 +420,11 @@ export function saveScopeSessions(db, { scope, scopeKey, engine, sessions, index
     if (!sessionId) continue;
     // The bookmark is written even for a session attributed back to the gateway, so a transcript
     // that will never be reported is not reopened on every pass for the rest of its life.
-    bookmark.run(scope, scopeKey, engine, sessionId, num(session.size), num(session.mtimeMs), now);
+    writer.bookmarkSession(scope, scopeKey, engine, sessionId, num(session.size), num(session.mtimeMs), now);
     const { owner, reason } = sessionAttribution(session, { knownIds, index, scope });
     // DELETE first either way: a session reclassified as the gateway's by a later pass (its id
     // finally appears in the ledger) must lose the rows an earlier pass recorded for it.
-    deleteRows.run(scope, scopeKey, engine, sessionId);
+    writer.deleteSessionRows(scope, scopeKey, engine, sessionId);
     if (owner === "gateway") {
       attributed[reason] = (attributed[reason] || 0) + 1;
       continue;
@@ -405,11 +443,9 @@ export function saveScopeSessions(db, { scope, scopeKey, engine, sessions, index
     for (const bucket of buckets) {
       if (sinceBucket && String(bucket.bucket || "") < sinceBucket) continue;
       const model = String(bucket.model || "");
-      const tokens = tokenColumns(engine, bucket.usage || {});
-      const priced = model
-        ? (engine === "codex" ? priceCodexTokens(bucket.usage, model, codexRates) : priceClaudeTokens(bucket.usage, model, claudeRates))
-        : 0;
-      insertRow.run({
+      const tokens = source.tokenColumns(bucket.usage || {});
+      const priced = model ? source.price(bucket.usage, model, rates) : 0;
+      writer.insertRow({
         scope,
         scope_key: scopeKey,
         engine,
@@ -437,7 +473,7 @@ export function saveScopeSessions(db, { scope, scopeKey, engine, sessions, index
 function knownFiles(db, scope, scopeKey, engine) {
   const out = {};
   try {
-    for (const row of db.prepare("SELECT session_id, size, mtime_ms FROM external_usage_files WHERE scope = ? AND scope_key = ? AND engine = ?").all(scope, scopeKey, engine)) {
+    for (const row of externalUsageBookmarks(db, scope, scopeKey, engine)) {
       out[row.session_id] = { size: row.size, mtimeMs: row.mtime_ms };
     }
   } catch {
@@ -449,15 +485,17 @@ function knownFiles(db, scope, scopeKey, engine) {
 // ── scopes ──────────────────────────────────────────────────────────────────────────────────────
 // The container half runs the SAME scanner the daemon does, shipped as inline module source, so the
 // side that owns the rootless HOME volume does the reading and the two can never drift. Mirrors
-// createCodexUsageReader; the Claude reducer needs its module text the same way.
-let claudeReducerSource;
+// createCodexUsageReader; each harness's reducer module text is read once and kept.
+const reducerSources = new Map();
 
 // A freshly prepared target describes the next container, while hourly usage may inspect an
 // older, still-running one. Only its actual engine-history mount makes the two role views one
 // accounting scope. The function is self-contained because it also runs inside that container.
-export function hasSharedHistoryMount(mountInfo, stateDir, engine) {
-  if (!stateDir || !["claude", "codex"].includes(engine)) return false;
-  const target = `${String(stateDir).replace(/\/+$/, "")}/${engine === "codex" ? "sessions" : "projects"}`;
+// `historyDir` is the harness's history subdirectory (harness-usage.ts historyDirOf) passed as DATA,
+// because this text is all the container receives; "" (no harness) never matches.
+export function hasSharedHistoryMount(mountInfo, stateDir, historyDir) {
+  if (!stateDir || !historyDir || typeof historyDir !== "string") return false;
+  const target = `${String(stateDir).replace(/\/+$/, "")}/${historyDir}`;
   const unescape = (value) => String(value || "").replace(/\\(040|011|012|134)/g, (_match, octal) => String.fromCharCode(parseInt(octal, 8)));
   return String(mountInfo || "").split("\n").some((line) => {
     const fields = line.split(" ");
@@ -471,24 +509,19 @@ function containerScanSource(source, reducer, engine) {
   return `${source.replaceAll("\0", "\\u0000")}
 const cgExternalArgs = JSON.parse(process.argv[1]);
 const cgExternalMounts = await (await import("node:fs/promises")).readFile("/proc/self/mountinfo", "utf8");
-const cgExternalShared = (${hasSharedHistoryMount.toString()})(cgExternalMounts, cgExternalArgs.stateDir, ${JSON.stringify(engine)});
+const cgExternalShared = (${hasSharedHistoryMount.toString()})(cgExternalMounts, cgExternalArgs.stateDir, ${JSON.stringify(historyDirOf(engine))});
 const cgExternalScan = await ${reducer}({ ...cgExternalArgs, known: cgExternalShared ? cgExternalArgs.sharedKnown : cgExternalArgs.known });
 process.stdout.write(JSON.stringify({ ...cgExternalScan, sharedHistory: cgExternalShared }));`;
 }
 
 async function scanInContainer(target, engine, args) {
   if (typeof target?.runtime?.inspectUsage !== "function") throw new Error("runtime cannot inspect usage");
-  if (engine === "codex") {
-    const source = await readFile(new URL("../engines/codex-usage.js", import.meta.url), "utf8");
-    return target.runtime.inspectUsage(target, {
-      source: containerScanSource(source, "reduceCodexUsage", engine),
-      args: { ...args, operation: "external", stateDir: target.container?.codexHome || "" },
-    });
-  }
-  claudeReducerSource ||= readFile(new URL("./claude-usage.js", import.meta.url), "utf8");
+  const { reducer } = usageSourceOf(engine);
+  if (!reducerSources.has(engine)) reducerSources.set(engine, readFile(reducer.url, "utf8"));
+  const stateDirKey = engineSessionState(engine)?.containerDirKey || "";
   return target.runtime.inspectUsage(target, {
-    source: containerScanSource(await claudeReducerSource, "reduceClaudeUsage", engine),
-    args: { ...args, operation: "scan", stateDir: target.container?.claudeConfigDir || "" },
+    source: containerScanSource(await reducerSources.get(engine), reducer.exportName, engine),
+    args: { ...args, operation: reducer.operation, stateDir: (stateDirKey && target.container?.[stateDirKey]) || "" },
   });
 }
 
@@ -499,7 +532,7 @@ async function scanOneScope({ scope, scopeKey, target = null, stateDirs, index, 
   // recognise the same sessions when they arrive from a container's own copy of the scanner.
   const knownIds = gatewaySessionIds({ slug: scope === "container" ? target?.slug || scopeKey : "" });
   const skip = [...knownIds];
-  for (const engine of ["claude", "codex"]) {
+  for (const engine of SCANNED_HARNESSES) {
     const stateDir = stateDirs[engine];
     if (!stateDir && !target) continue;
     const known = knownFiles(db, scope, scopeKey, engine);
@@ -512,9 +545,7 @@ async function scanOneScope({ scope, scopeKey, target = null, stateDirs, index, 
     try {
       const scan = target
         ? await scanInContainer(target, engine, args)
-        : engine === "claude"
-          ? await scanClaudeState(stateDir, args)
-          : await scanCodexState(stateDir, args);
+        : await usageSourceOf(engine).scanHost(stateDir, args);
       const sessions = Array.isArray(scan?.sessions) ? scan.sessions : [];
       const shared = scope === "container" && scan?.sharedHistory === true;
       const writeKey = shared ? canonicalKey : scopeKey;
@@ -527,10 +558,8 @@ async function scanOneScope({ scope, scopeKey, target = null, stateDirs, index, 
       // one (scripts/scan-external-usage.mjs previews a pass by running the REAL write path and
       // rolling the whole thing back). BEGIN inside BEGIN is an error, so the preview could not
       // have exercised the code it is previewing.
-      db.exec("SAVEPOINT cg_external_scope");
-      let saved;
-      try {
-        saved = saveScopeSessions(db, { scope, scopeKey: writeKey, engine, sessions, index, knownIds, sinceMs, now });
+      const saved = inExternalScopeSavepoint(db, () => {
+        const written = saveScopeSessions(db, { scope, scopeKey: writeKey, engine, sessions, index, knownIds, sinceMs, now });
         if (shared) {
           // Older builds charged a project's copy under :project-v2. Remove only ids actually
           // observed in this shared view and now represented by its canonical bookmark. Other
@@ -539,24 +568,15 @@ async function scanOneScope({ scope, scopeKey, target = null, stateDirs, index, 
             ...sessions.map((session) => String(session.sessionId || "")),
             ...(Array.isArray(scan?.unchanged) ? scan.unchanged.map(String) : []),
           ]);
-          const deleteDuplicate = db.prepare(`DELETE FROM external_usage WHERE scope = 'container' AND scope_key = ? AND engine = ? AND session_id = ?
-            AND EXISTS (SELECT 1 FROM external_usage_files WHERE scope = 'container' AND scope_key = ? AND engine = ? AND session_id = ?)`);
-          const deleteDuplicateBookmark = db.prepare(`DELETE FROM external_usage_files WHERE scope = 'container' AND scope_key = ? AND engine = ? AND session_id = ?
-            AND EXISTS (SELECT 1 FROM external_usage_files WHERE scope = 'container' AND scope_key = ? AND engine = ? AND session_id = ?)`);
+          const projectCopy = projectCopyCleaner(db);
           for (const id of duplicates) {
             if (!id) continue;
-            deleteDuplicate.run(`${canonicalKey}:project-v2`, engine, id, canonicalKey, engine, id);
-            deleteDuplicateBookmark.run(`${canonicalKey}:project-v2`, engine, id, canonicalKey, engine, id);
+            projectCopy.deleteRows(`${canonicalKey}:project-v2`, canonicalKey, engine, id);
+            projectCopy.deleteBookmark(`${canonicalKey}:project-v2`, canonicalKey, engine, id);
           }
         }
-        db.exec("RELEASE cg_external_scope");
-      } catch (error) {
-        try {
-          db.exec("ROLLBACK TO cg_external_scope");
-          db.exec("RELEASE cg_external_scope");
-        } catch { /* savepoint already gone */ }
-        throw error;
-      }
+        return written;
+      });
       result.engines[engine] = {
         scanned: sessions.length,
         unchanged: scan?.unchanged?.length || 0,
@@ -617,7 +637,7 @@ export async function scanExternalUsage({ limit = EXTERNAL_SCAN_FILE_LIMIT, incl
     { scope: "host", scopeKey: "", target: null },
     ...(includeContainers ? await runningContainerScopes() : []),
   ];
-  const stateDirs = { claude: claudeStateDir(), codex: codexStateDir() };
+  const stateDirs = Object.fromEntries(SCANNED_HARNESSES.map((harness) => [harness, usageSourceOf(harness).hostStateDir()]));
   const sinceMs = externalTrackingSince({ now });
   // An explicit --rescan, or a scanner/rate change since the last completed pass. Either way the
   // bookmarks go once and the normal incremental drain does the rest.

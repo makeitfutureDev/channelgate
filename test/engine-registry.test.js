@@ -6,7 +6,7 @@ ensureTestEnv();
 const registry = await import("../src/engines/registry.js");
 const {
   ENGINE_IDS, isEngineId, adapterFor, adapterOr, engineSupports, engineLabel,
-  resumeCommandFor, modelBelongsToEngine, effortBelongsToEngine, mintsOwnSessionId, usesMcpConfigFile,
+  resumeCommandFor, modelBelongsToEngine, effortBelongsToEngine, mintsOwnSessionId, mcpTransportOf,
 } = registry;
 
 // The registry exists to kill one specific bug class: binary `engine === "codex" ? x : y`
@@ -17,7 +17,7 @@ const {
 const UNKNOWN = "future-engine";
 
 test("all shipped engines are registered with the facts callers depend on", () => {
-  assert.deepEqual([...ENGINE_IDS], ["claude", "codex", "codex-channel", "codex-eu", "claude-bedrock", "qwen", "qwen-eu"]);
+  assert.deepEqual([...ENGINE_IDS], ["claude", "codex", "codex-channel", "codex-eu", "claude-bedrock", "qwen", "qwen-eu", "agy"]);
   for (const id of ENGINE_IDS) {
     const a = adapterFor(id);
     assert.equal(a.id, id);
@@ -67,8 +67,8 @@ test("session identity and MCP transport are per-engine facts, not Codex special
   assert.equal(mintsOwnSessionId("codex"), true, "Codex returns its own thread id, which we persist");
   assert.equal(mintsOwnSessionId(UNKNOWN), false);
 
-  assert.equal(usesMcpConfigFile("claude"), true);
-  assert.equal(usesMcpConfigFile("codex"), false, "Codex takes -c overrides, never a config file");
+  assert.equal(mcpTransportOf("claude"), "file");
+  assert.equal(mcpTransportOf("codex"), "argv", "Codex takes -c overrides, never a config file");
 });
 
 test("resume commands come from one place, not three copies", () => {
@@ -110,5 +110,12 @@ test("adapterOr requires the caller to state its fallback explicitly", () => {
 test("the settings key for a default model is per engine", () => {
   assert.equal(adapterFor("claude").defaultModelKey, "defaultClaudeModel");
   assert.equal(adapterFor("codex").defaultModelKey, "defaultCodexModel");
-  assert.notEqual(adapterFor("claude").mcpMetaKey, adapterFor("codex").mcpMetaKey);
+});
+
+test("every harness reads the conversation's one list of selected connections", () => {
+  // One list per conversation (src/config/connection-list.ts): a harness switch or a failover
+  // never reads another list. Only the channel's own Codex account keeps its own catalog.
+  assert.equal(adapterFor("claude").mcpMetaKey, "allowedMcps");
+  assert.equal(adapterFor("codex").mcpMetaKey, "allowedMcps");
+  assert.equal(adapterFor("codex-channel").mcpMetaKey, "allowedChannelCodexMcps");
 });

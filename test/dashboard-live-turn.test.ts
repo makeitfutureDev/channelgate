@@ -9,18 +9,20 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ensureTestEnv, tempDir } from "./helpers.js";
+import { fixtureModules, uiReleaseFiles } from "./ui-release-fixture.ts";
 
 ensureTestEnv();
 const here = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(import.meta.url);
 
-test("a running Slack turn survives active dashboard publication, verification rollback and a successful retry", {
-  skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000,
+test("a running Slack turn survives active dashboard and UI release publication, verification rollback and a successful retry", {
+  // About 40 s alone; a host running several suites at once has taken more than twice that.
+  skip: !process.env.CG_BROWSER_MODULE, timeout: 240_000,
 }, async t => {
   // Modules resolve their assets against import.meta.url. Give this serving instance a real
   // private checkout: other test workers can continue to read their own UI throughout.
   const repo = tempDir("cg-live-ui-repo-");
-  for (const file of ["src", "public", "scripts", "containers", "package.json", "tsconfig.json", "test/runtime-fake.js"]) {
+  for (const file of ["src", "public", "scripts", "containers", "ui", "package.json", "tsconfig.json", "test/runtime-fake.js"]) {
     const target = path.join(repo, file);
     mkdirSync(path.dirname(target), { recursive: true });
     cpSync(path.join(here, file), target, { recursive: true });
@@ -29,7 +31,13 @@ test("a running Slack turn survives active dashboard publication, verification r
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   git("init", "-qb", "deployment");
   git("config", "user.email", "test@example.invalid"); git("config", "user.name", "Fixture");
-  git("add", "public"); git("commit", "-qm", "Initial dashboard");
+  // The boot commit's release without a Calls page, so the server-rendered Calls page (the calls
+  // surface this test publishes) answers /calls, as it does for any release that lacks the page.
+  const bootManifestFile = path.join(repo, "public/ui/release.json");
+  const bootManifest = JSON.parse(readFileSync(bootManifestFile, "utf8"));
+  bootManifest.activity.pages = bootManifest.activity.pages.filter((entry: { view: string }) => entry.view !== "calls");
+  writeFileSync(bootManifestFile, JSON.stringify(bootManifest, null, 2) + "\n");
+  git("add", "public", "ui"); git("commit", "-qm", "Initial dashboard");
   const previous = git("rev-parse", "HEAD");
   git("switch", "-qc", "candidate");
   const replace = (file: string, old: string, next: string) => {
@@ -40,7 +48,20 @@ test("a running Slack turn survives active dashboard publication, verification r
   replace("public/activity/call-history.html", "<h1>Calls</h1>", "<h1>Calls release B</h1>");
   appendFileSync(path.join(repo, "public/activity/call-history.ts"), '\ndocument.documentElement.dataset.hotUi = "B";');
   appendFileSync(path.join(repo, "public/styles.css"), "\n/* dashboard CSS release B */");
-  git("commit", "-qam", "Second dashboard"); const candidate = git("rev-parse", "HEAD");
+  // The first versioned release (public/ui) ships in the same dashboard-only update.
+  const writeFile = (file: string, value: string | Uint8Array) => { mkdirSync(path.dirname(path.join(repo, file)), { recursive: true }); writeFileSync(path.join(repo, file), value); };
+  // The candidate adds one page on the checkout's own kit; every file the boot commit's release
+  // has (the kit, the contracts, the shared styles) stays in it.
+  const own = Object.fromEntries(Object.keys(JSON.parse(readFileSync(path.join(repo, "public/ui/release.json"), "utf8")).files)
+    .map(name => [name, readFileSync(path.join(repo, "public/ui", name))]));
+  const page = {
+    "activity/pages/x.js": 'import { h } from "../../kit/dom.js";\nexport const mount = (root) => root.append(h("div"));\n',
+    "activity/x.css": fixtureModules["activity/x.css"],
+  };
+  for (const [name, bytes] of Object.entries(uiReleaseFiles({ files: { ...own, ...page } }))) writeFile(`public/ui/${name}`, bytes);
+  writeFile("ui/activity/pages/x.ts", 'import { h } from "../../kit/dom.ts";\nexport const mount = (root: HTMLElement) => root.append(h("div"));\n');
+  git("add", "public", "ui");
+  git("commit", "-qm", "Second dashboard"); const candidate = git("rev-parse", "HEAD");
   git("switch", "-q", "deployment");
 
   const load = (name: string) => import(pathToFileURL(path.join(repo, name)).href);
@@ -52,7 +73,7 @@ test("a running Slack turn survives active dashboard publication, verification r
   const { processMessageEvent } = await load("src/slack/message-pipeline.js");
   const { getDb } = await load("src/db/index.js");
   const { useFakeRuntime, createFakeRuntimeBackend } = await load("test/runtime-fake.js");
-  const { executeUpdateTransaction, healthAt } = await load("scripts/update-runner.mjs");
+  const { executeUpdateTransaction, fetchAdminAsset, fetchUiAsset, healthAt } = await load("scripts/update-runner.mjs");
   const { reserveUpdate, claimUpdate } = await load("src/gateway/update-state.js");
   const { prepareDashboardUpdate, moveDashboardCheckout, withDashboardCheckout } = await load("src/gateway/dashboard-update.ts");
   const root = process.env.CHANNELGATE_DIR!, secret = randomUUID(), password = randomUUID();
@@ -88,6 +109,8 @@ test("a running Slack turn survives active dashboard publication, verification r
   const health = () => healthAt({ port, secret });
   const baseline = await health();
   assert.equal(baseline.revision, previous);
+  const bootUi = baseline.uiView.revision;
+  assert.match(String(bootUi), /^[0-9a-f]{64}$/, "the boot commit carries the checkout's own release");
   const { chromium } = await import(process.env.CG_BROWSER_MODULE!);
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CG_BROWSER_EXECUTABLE });
   t.after(() => browser.close());
@@ -144,12 +167,15 @@ test("a running Slack turn survives active dashboard publication, verification r
       assert.deepEqual(reactions, ["add"]);
       assert.ok(!messages.some(text => text.includes(answer)));
     };
+    let candidateUi: string | null = null;
     const transaction = async (rejectPublication: boolean) => {
       let inspected = false;
       const baselineHealth = await health();
       assert.equal(baselineHealth.instanceId, baseline.instanceId);
       const uiRelease = prepareDashboardUpdate(repo, previous, candidate, baselineHealth, root);
-      assert.ok(uiRelease?.candidate.revisions.adminView && uiRelease.candidate.revisions.callsView);
+      assert.ok(uiRelease?.candidate.revisions.adminView && uiRelease.candidate.revisions.callsView && uiRelease.candidate.revisions.uiView);
+      assert.equal(uiRelease.changes.ui, true);
+      candidateUi = uiRelease.candidate.revisions.uiView;
       const { owner } = reserveUpdate({ root, source: "browser acceptance" });
       return executeUpdateTransaction({ root, repoRoot: repo, owner, ops: {
         claim: () => assert.ok(claimUpdate({ root, owner, pid: process.pid })),
@@ -157,6 +183,8 @@ test("a running Slack turn survives active dashboard publication, verification r
         checkoutUi: () => moveDashboardCheckout(repo, previous, candidate, "deployment"),
         restoreUi: () => moveDashboardCheckout(repo, candidate, previous, "deployment", true),
         publishUiAt: (_args: unknown, revision: string, publish: () => Promise<void>) => withDashboardCheckout(repo, revision, "deployment", publish),
+        fetchAdmin: (_args: unknown, name: string, version: string) => fetchAdminAsset({ port, secret }, name, version),
+        fetchUi: (_args: unknown, revision: string, file: string) => fetchUiAsset({ port, secret }, revision, file),
         typecheck: async () => { execFileSync(process.execPath, [require.resolve("typescript/bin/tsc"), "--noEmit"], { cwd: repo }); },
         test: async () => { assertRunning(); await verifyViews("A"); },
         health: async () => {
@@ -166,6 +194,10 @@ test("a running Slack turn survives active dashboard publication, verification r
           if (!inspected && state.callsView.revision === uiRelease.candidate.revisions.callsView) {
             inspected = true;
             assert.equal(state.adminView.revision, uiRelease.candidate.revisions.adminView);
+            assert.equal(state.uiView.revision, uiRelease.candidate.revisions.uiView);
+            const module = await context.request.get(`${base}/ui/${state.uiView.revision}/activity/pages/x.js`);
+            assert.equal(module.status(), 200);
+            assert.equal(module.headers()["cache-control"], "public, max-age=31536000, immutable");
             await verifyViews("B");
             if (rejectPublication) throw new Error("Fixture interrupted publication verification");
           }
@@ -177,8 +209,10 @@ test("a running Slack turn survives active dashboard publication, verification r
     assert.equal(rolledBack.result, "rolled_back");
     assert.match(rolledBack.candidateError ?? "", /Fixture interrupted publication verification/);
     assert.equal(git("rev-parse", "HEAD"), previous); await verifyViews("A");
+    assert.equal((await health()).uiView.revision, bootUi);
     assert.equal((await transaction(false)).result, "updated");
     assert.equal(git("rev-parse", "HEAD"), candidate); await verifyViews("B");
+    assert.equal((await health()).uiView.revision, candidateUi);
     assertRunning();
     assert.equal((await health()).instanceId, baseline.instanceId);
   } finally {

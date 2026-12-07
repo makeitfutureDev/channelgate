@@ -95,10 +95,6 @@ export async function inspectThreadCompletion(client, channelId, threadTs, { max
     legacyBotOnlyCompletion, legacyCompletionMarkerUser: legacyBotOnlyCompletion ? progress.botUserId : "" };
 }
 
-export async function threadHasCompletionReaction(client, channelId, threadTs) {
-  return (await inspectThreadCompletion(client, channelId, threadTs)).completed;
-}
-
 export async function threadIsComplete(client, channelId, threadTs, options = {}) {
   const row = getSlackThread(channelId, threadTs);
   if (row?.done_ms > 0) return true;

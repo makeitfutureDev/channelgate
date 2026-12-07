@@ -11,9 +11,11 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureTestEnv } from "./helpers.js";
+import { settingsPageSource, settingsReleased } from "./settings-release.js";
 
 ensureTestEnv();
 process.env.CG_BIND_HOST = "127.0.0.1";
@@ -22,7 +24,6 @@ delete process.env.CG_API_KEY;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => readFileSync(path.join(root, rel), "utf8");
-const publicDir = path.join(root, "public");
 
 const { saveSettings } = await import("../src/config/settings.js");
 const { noPasswordLockdown, authMiddleware, isApiPath } = await import("../src/web/auth.js");
@@ -92,12 +93,24 @@ test("a case variant of an API path never reaches the router: refused by the gua
 });
 
 test("the admin shell and the login page carry a no-inline-script CSP and frame denial", async () => {
+  // The shell narrows script-src to an origin it knows: the configured public address.
+  saveSettings({ publicUrl: base });
   for (const p of ["/", "/overview", "/login.html"]) {
     const response = await fetch(base + p);
     assert.equal(response.status, 200, p);
     const csp = response.headers.get("content-security-policy") || "";
     assert.match(csp, /default-src 'self'/, p);
-    assert.match(csp, /script-src 'self'(?: 'sha256-[A-Za-z0-9+/=]+')?(;|$)/, `${p}: scripts are same-origin plus at most the import-map hash`);
+    if (p === "/login.html") assert.match(csp, /script-src 'self'(;|$)/, `${p}: scripts are same-origin`);
+    else {
+      // The admin shell names this origin's exact modules, the release path and the import-map hash.
+      const sources = /script-src ([^;]*)/.exec(csp)[1].split(" ");
+      assert.equal(sources.filter((source) => /^'sha256-[A-Za-z0-9+/=]+'$/.test(source)).length, 1, p);
+      const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      for (const source of sources.filter((source) => !source.startsWith("'sha256-"))) {
+        assert.match(source, new RegExp(`^${escaped}/(?:[a-z][a-z0-9-]*\\.js|ui/[0-9a-f]{64}/)$`), `${p}: ${source}`);
+      }
+      assert.ok(sources.includes(`${base}/app.js`) && sources.includes(`${base}/passkeys.js`) && sources.includes(`${base}/automation-board.js`), p);
+    }
     assert.doesNotMatch(csp, /script-src[^;]*'unsafe-inline'/, p);
     assert.match(csp, /frame-ancestors 'none'/, p);
     assert.match(csp, /object-src 'none'/, p);
@@ -105,10 +118,38 @@ test("the admin shell and the login page carry a no-inline-script CSP and frame 
     assert.equal(response.headers.get("x-content-type-options"), "nosniff", p);
     assert.equal(response.headers.get("referrer-policy"), "same-origin", p);
   }
-  // The shell's one inline script is the import map, admitted by the hash of its exact content.
-  const json = importMapFor(publicDir).replace(/^<script type="importmap">/, "").replace(/<\/script>$/, "");
+  // A Host the gateway does not recognise names no origin: the shell then keeps 'self'.
+  const foreign = await new Promise((resolve, reject) => {
+    const request = http.get(`${base}/overview`, { headers: { Host: "rebound.example" } }, (response) => { response.resume(); resolve(response.headers["content-security-policy"] || ""); });
+    request.on("error", reject);
+  });
+  assert.match(foreign, /script-src 'self' 'sha256-[A-Za-z0-9+/=]+'(;|$)/);
+  assert.doesNotMatch(foreign, /rebound\.example/);
+  // A recognised Host that is not the public address names no origin either: a reverse proxy that
+  // rewrites the Host to its upstream (loopback) address, with or without forwarding headers, must
+  // not get a policy naming an origin the browser is not on. Nor does a loopback Host when no
+  // public address is configured.
+  const cspFor = (headers) => new Promise((resolve, reject) => {
+    const request = http.get(`${base}/overview`, { headers }, (response) => { response.resume(); resolve(response.headers["content-security-policy"] || ""); });
+    request.on("error", reject);
+  });
+  saveSettings({ publicUrl: "https://gateway.example.test" });
+  for (const headers of [{ Host: new URL(base).host }, { Host: new URL(base).host, "X-Forwarded-For": "203.0.113.9", "X-Forwarded-Proto": "https" }, { Host: "localhost" }]) {
+    const csp = await cspFor(headers);
+    assert.match(csp, /script-src 'self' 'sha256-[A-Za-z0-9+/=]+'(;|$)/, JSON.stringify(headers));
+    assert.doesNotMatch(csp, /127\.0\.0\.1|localhost/, JSON.stringify(headers));
+  }
+  // The public address's Host, kept by the tunnel, names that address's origin.
+  const kept = await cspFor({ Host: "gateway.example.test", "X-Forwarded-Proto": "https" });
+  assert.match(kept, /script-src [^;]*https:\/\/gateway\.example\.test\/app\.js[ ;]/);
+  assert.doesNotMatch(kept, /script-src [^;]*'self'/);
+  saveSettings({ publicUrl: "" });
+  assert.match(await cspFor({ Host: new URL(base).host }), /script-src 'self' 'sha256-[A-Za-z0-9+/=]+'(;|$)/);
+  // The shell's one inline script is the import map (read from the served anchor commit),
+  // admitted by the hash of its exact content.
+  const json = importMapFor().replace(/^<script type="importmap">/, "").replace(/<\/script>$/, "");
   const expected = `'sha256-${createHash("sha256").update(json).digest("base64")}'`;
-  assert.ok(shellContentSecurityPolicy(publicDir).includes(`script-src 'self' ${expected}`));
+  assert.ok(shellContentSecurityPolicy().includes(`script-src 'self' ${expected}`));
   const shell = await (await fetch(`${base}/`)).text();
   assert.ok(shell.includes(json), "the served shell embeds the import map the hash was taken over");
   // No other inline script anywhere in the two pages (the login handler moved to /login.js).
@@ -140,36 +181,46 @@ test("the internal IPC secret is compared in constant time", () => {
 
 // ── Slack: background-job status, file explorer ─────────────────────────────────
 test("the background-job status button runs through the run-control gate and stays in its channel", () => {
-  const src = read("src/slack/app.js");
-  const handler = src.match(/app\.action\("cg_bgjob_status",[\s\S]*?\n  \}\);/)?.[0] || "";
-  assert.ok(handler, "handler present");
-  assert.match(handler, /await authorizedControlEntry\(channel, userId\)/);
-  assert.match(handler, /live\.slug === authorized\.slug/);
-  assert.doesNotMatch(handler, /getChannelEntry\(/);
+  // Slack's legacy button is answered by the card action router's bgjob.status (src/slack/ui-actions.ts),
+  // with the conversation and the clicker from Bolt's signed body; behaviour in test/slack-ui-actions.test.ts.
+  assert.doesNotMatch(read("src/slack/app.js"), /app\.action\("cg_bgjob_status"/);
+  const slack = read("src/slack/ui-actions.ts");
+  assert.match(slack, /app\.action\(LEGACY_BGJOB_STATUS_ACTION_ID, /);
+  assert.match(slack, /routeClick\(client, BACKGROUND_STATUS_ACTION, envelope, \{ id: text\(\(action as any\)\?\.value\) \}/);
+  // The handler admits the clicker to the envelope's conversation (the same gate as /status) and
+  // reads the job only for that conversation's slug.
+  const handler = read("src/gateway/card-action-handlers.ts");
+  assert.match(handler, /await access\(click\.conversationId, click\.actorId\)/);
+  assert.match(handler, /backgroundJobStatus\(\{ jobId: click\.ref, slug: entry\.slug/);
+  assert.match(read("src/gateway/background-status.js"), /if \(live && live\.slug === slug\)/);
   // status() reports the owning slug so the handler can compare it.
   assert.match(read("src/gateway/background.js"), /return \{ id: j\.id, slug: j\.slug \|\| "", kind:/);
 });
 
-test("file explorer share, send-to-me, preview and edit re-prove the opened file under the channel root", () => {
-  const src = read("src/slack/app.js");
+// That preview, edit and share refuse a file swapped for a symlink (or whose parent directory was)
+// between resolving and opening is proved by behaviour in test/file-explorer-swap-race.test.ts.
+// What that test cannot drive is Slack's own click handler: this holds that both of its upload
+// calls hand over the root the explorer resolved, which is what switches the re-proof on.
+test("the file explorer's share and send-to-me hand the resolved channel root to the upload", () => {
+  const src = read("src/slack/handlers/file-explorer.ts");
   const share = src.match(/command\.o === "share"\) \{[\s\S]*?await uploadLocalFile\(\{[\s\S]*?\}\);/)?.[0] || "";
   const sendDm = src.match(/command\.o === "send_dm"\) \{[\s\S]*?await uploadLocalFile\(\{[\s\S]*?\}\);/)?.[0] || "";
   assert.match(share, /rootPath: file\.rootReal/);
   assert.match(sendDm, /rootPath: file\.rootReal/);
-  const explorer = read("src/slack/file-explorer.js");
-  const opener = explorer.match(/async function openVisibleFile\(file\) \{[\s\S]*?\n\}/)?.[0] || "";
-  assert.match(opener, /O_NOFOLLOW/);
-  assert.match(opener, /\/proc\/self\/fd\//);
-  assert.match(opener, /isWithin\(file\.rootReal, openedReal\)/);
-  const preview = explorer.match(/export async function readFilePreview\([\s\S]*?\n\}/)?.[0] || "";
-  const edit = explorer.match(/export async function readEditableFile\([\s\S]*?\n\}/)?.[0] || "";
-  assert.match(preview, /openVisibleFile\(file\)/);
-  assert.match(edit, /openVisibleFile\(file\)/);
-  assert.doesNotMatch(edit, /readFile\(file\.path\)/);
 });
 
 // ── Browser side and service unit ───────────────────────────────────────────────
 test("the License card escapes every platform-supplied value it renders as HTML", () => {
+  if (settingsReleased()) {
+    // On the dashboard release (ui/admin-pages/settings/license.ts) there is no HTML to escape: every
+    // value becomes a text node of the kit's h(), and the UI boundary check refuses an HTML sink.
+    const page = settingsPageSource();
+    const facts = page.match(/export function licenseFacts\(l: Settings\)[\s\S]*?\n\}/)?.[0] || "";
+    assert.match(facts, /\["Organization", String\(l\.organization \|\| "—"\)\]/);
+    assert.match(page, /h\("dt", null, label\), h\("dd", null, value\)/);
+    assert.doesNotMatch(page, /innerHTML|insertAdjacentHTML|outerHTML/);
+    return;
+  }
   const src = read("public/app.js");
   const paint = src.match(/function paintLicense\(l\) \{[\s\S]*?\n\}/)?.[0] || "";
   assert.match(paint, /escapeHtml\(l\.organization \|\| "—"\)/);

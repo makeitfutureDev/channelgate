@@ -1,12 +1,16 @@
-// Engine-neutral, read-only access to the current channel workspace. Claude has native
-// Read/Glob/Grep tools; Codex does not expose an equivalent filesystem primitive when its
-// permission profile is read-only. These MCP tools keep the user-facing Read-mode contract the
-// same without granting a shell: every path is realpath-confined to effectiveWorkDir, escaping
-// symlinks are rejected, outputs are bounded, and no write operation exists in this module.
+// Engine-neutral, read-only access to the current channel workspace, for a harness with NO file
+// tools of its own. The gateway registers these only when the run's engine manifest declares
+// `nativeFileRead: false` (src/engines/contract.js, src/mcp/gateway-server.js); every shipped
+// harness declares true — Claude Code has Read/Glob/Grep, and Codex runs read commands in its
+// read-only sandbox — so today they are listed to none of them, and are kept for the harness that
+// needs them. They keep the Read-mode contract without granting a shell: every path is
+// realpath-confined to effectiveWorkDir, escaping symlinks are rejected, outputs are bounded, and
+// no write operation exists in this module.
 import { readdir, readFile } from "node:fs/promises";
 import { z } from "zod";
 import { channelFileRoot } from "../../gateway/channel-file-root.js";
-import { explorerMounts, MOUNT_SEGMENT, resolveVisiblePath } from "../../slack/file-explorer.js";
+import { explorerMounts, MOUNT_SEGMENT, resolveVisiblePath } from "../../gateway/channel-files.ts";
+import { audience } from "../tool-audience.ts";
 
 const MAX_READ_BYTES = 64 * 1024;
 const MAX_SCAN_FILES = 500;
@@ -58,10 +62,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "workspace_list",
-    {
+    audience("everyone", {
       description: "READ ONLY. List files and folders inside this channel's working folder. Paths are relative to the workspace; escaping paths and symlinks are refused. The channel's additional mounted folders appear at the root as `@mounts/<name>` and are browsed with that prefix.",
       inputSchema: { path: z.string().optional(), recursive: z.boolean().optional() },
-    },
+    }),
     async ({ path: relative = "", recursive = false }) => {
       try {
         const root = workspaceFor(slug, await loadMeta());
@@ -103,10 +107,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "workspace_read",
-    {
+    audience("everyone", {
       description: `READ ONLY. Read one UTF-8 text file inside this channel's working folder or one of its additional mounted folders (\`@mounts/<name>/…\`), maximum ${MAX_READ_BYTES} bytes. Paths are workspace-relative; escaping paths and symlinks are refused.`,
       inputSchema: { path: z.string() },
-    },
+    }),
     async ({ path: relative }) => {
       try {
         const root = workspaceFor(slug, await loadMeta());
@@ -126,10 +130,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "workspace_search",
-    {
+    audience("everyone", {
       description: "READ ONLY. Search UTF-8 files inside this channel's working folder (or under `@mounts/<name>` for an additional mounted folder) for a literal text string. Results, scanned files, and bytes are bounded; escaping paths and symlinks are refused.",
       inputSchema: { query: z.string().min(1), path: z.string().optional() },
-    },
+    }),
     async ({ query, path: relative = "" }) => {
       try {
         const root = workspaceFor(slug, await loadMeta());

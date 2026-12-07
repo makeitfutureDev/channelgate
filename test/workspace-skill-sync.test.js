@@ -5,7 +5,7 @@ import path from "node:path";
 import { ensureTestEnv } from "./helpers.js";
 
 const scratch = ensureTestEnv();
-const { ensureChannelFolder, workspaceSkillBackupDir } = await import("../src/gateway/folders.js");
+const { ensureChannelFolder, workspaceSkillBackupDir, conversationSkillBackupDirs, homeSkillBackupDir } = await import("../src/gateway/folders.js");
 const { ensureCodexSkillsLink } = await import("../src/gateway/library-skills.js");
 const { saveSettings } = await import("../src/config/settings.js");
 const { putSkillRevision } = await import("../src/gateway/skills/catalog.js");
@@ -30,7 +30,9 @@ test("raw metadata mirrors organization plus channel grants, replaces local copi
     await mkdir(path.join(skillsDir, "unselected"));
     await writeFile(path.join(skillsDir, "unselected", "SKILL.md"), "Unselected draft\n");
     const meta = { skills: ["mirror-channel"], memory: false };
-    await ensureChannelFolder(slug, meta);
+    const first = await ensureChannelFolder(slug, meta);
+    // Neither archived draft has name + description frontmatter, so neither is reported as a moved skill.
+    assert.deepEqual(first.displaced, []);
     assert.deepEqual((await readdir(skillsDir)).sort(), ["gateway-usage", "mirror-channel", "mirror-org"]);
     assert.match(await readFile(path.join(skillsDir, "mirror-channel", "SKILL.md"), "utf8"), /Channel instructions/);
     const backupDir = workspaceSkillBackupDir(cwd);
@@ -96,4 +98,24 @@ test("uncatalogued trusted host skills refresh changed bytes instead of retainin
     if (saved === undefined) delete process.env.GATEWAY_SKILL_SOURCES;
     else process.env.GATEWAY_SKILL_SOURCES = saved;
   }
+});
+
+// A skill-shaped folder written into either workspace a run reconciles (the durable one and a
+// clean-mode run's own) is reported as displaced, and both backup folders are the conversation's.
+test("ensureChannelFolder reports skills moved out of the durable and the run workspace", async () => {
+  const slug = "mirror-displaced";
+  const skillMd = (name) => `---\nname: ${name}\ndescription: Written to disk\n---\nSteps\n`;
+  const durable = workspaceFolder(slug);
+  await mkdir(path.join(durable, ".claude", "skills", "durable-draft"), { recursive: true });
+  await writeFile(path.join(durable, ".claude", "skills", "durable-draft", "SKILL.md"), skillMd("durable-draft"));
+  const meta = { skills: [], memory: false };
+  const clean = await ensureChannelFolder(slug, meta, { runMeta: { ...meta, cleanMode: true } });
+  assert.notEqual(clean.cwd, durable);
+  await mkdir(path.join(clean.cwd, ".claude", "skills", "clean-draft"), { recursive: true });
+  await writeFile(path.join(clean.cwd, ".claude", "skills", "clean-draft", "SKILL.md"), skillMd("clean-draft"));
+  const again = await ensureChannelFolder(slug, meta, { runMeta: { ...meta, cleanMode: true }, takeDisplaced: true });
+  assert.deepEqual(again.displaced.map((entry) => entry.name).sort(), ["clean-draft", "durable-draft"]);
+  for (const entry of again.displaced) assert.ok(path.isAbsolute(entry.archivePath) && entry.at);
+  // Plus the archive of the conversation's project-lane container HOME (skill-displaced-codex-home.test.ts).
+  assert.deepEqual((await conversationSkillBackupDirs(slug, meta)).sort(), [workspaceSkillBackupDir(durable), workspaceSkillBackupDir(clean.cwd), homeSkillBackupDir({ slug, platform: meta.platform, runtimeScope: "project" })].sort());
 });

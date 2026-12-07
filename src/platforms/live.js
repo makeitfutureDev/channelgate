@@ -33,6 +33,16 @@ export function transportSnapshot(platform) {
   return transportManager(platform)?.snapshot?.() || null;
 }
 
+// Every registered transport's connection state, non-identifying ({ status, connected } only:
+// no workspace, bot or error text). The health response carries it so the self-updater can
+// require, after its restart, each transport that was connected before (scripts/update-runner.mjs).
+export function transportStates() {
+  return Object.fromEntries([...managers].map(([platform, manager]) => {
+    const snap = manager?.snapshot?.() || null;
+    return [platform, { status: snap?.status || "disconnected", connected: snap?.connected === true }];
+  }));
+}
+
 // Test hook: drop every registration. Nothing in the daemon calls this — the manager's own
 // disconnect() is the operator-facing path.
 export function resetTransports() {

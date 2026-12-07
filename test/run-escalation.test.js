@@ -50,21 +50,24 @@ test("no overrides returns the meta untouched", () => {
 
 // ── Origin → escalation matrix (the 2026-08 update plan (internal repo) A2) ────────────────────────
 // Escalation is derived from principal + origin, never from an optional boolean a call site can
-// forget. Exactly one origin is escalatable: a live, watched, Slack-authenticated turn.
-test("exhaustive origin matrix: only live Slack and live run-API turns escalate, and only fully-privileged", () => {
+// forget. The escalatable origins are a person's own live turn on any chat system (in a
+// conversation of that chat system) and the run API key.
+const OWN_CONVERSATION = { slack_foreground: "C0ESCALATE", msteams_foreground: "teams:19:escalate@thread.tacv2", googlechat_foreground: "gchat:spaces/ESCALATE" };
+test("exhaustive origin matrix: only live chat and live run-API turns escalate, and only fully-privileged", () => {
   // api_foreground escalates only as the admin API principal (runMessage passes a trusted rank for
   // it and never for a caller-named author); every daemon-triggered origin never does.
   for (const origin of RUN_ORIGINS) {
-    const expected = origin === "slack_foreground" || origin === "api_foreground";
+    const channelId = Object.hasOwn(OWN_CONVERSATION, origin) ? OWN_CONVERSATION[origin] : "";
+    const expected = Object.hasOwn(OWN_CONVERSATION, origin) || origin === "api_foreground";
     assert.equal(
-      mayEscalate({ meta: { adminMode: true }, isAdminAuthor: true, origin }),
+      mayEscalate({ meta: { adminMode: true }, isAdminAuthor: true, origin, channelId }),
       expected,
       `origin ${origin}: admin author in adminMode channel → ${expected ? "escalate" : "never escalate"}`,
     );
     // No origin escalates a partial privilege set.
-    assert.equal(mayEscalate({ meta: { adminMode: false }, isAdminAuthor: true, origin }), false, `${origin}: no adminMode`);
-    assert.equal(mayEscalate({ meta: { adminMode: true }, isAdminAuthor: false, origin }), false, `${origin}: not an admin`);
-    assert.equal(mayEscalate({ meta: { adminMode: true }, isAdminAuthor: true, origin, untrustedPrincipal: true }), false, `${origin}: untrusted principal`);
+    assert.equal(mayEscalate({ meta: { adminMode: false }, isAdminAuthor: true, origin, channelId }), false, `${origin}: no adminMode`);
+    assert.equal(mayEscalate({ meta: { adminMode: true }, isAdminAuthor: false, origin, channelId }), false, `${origin}: not an admin`);
+    assert.equal(mayEscalate({ meta: { adminMode: true }, isAdminAuthor: true, origin, channelId, untrustedPrincipal: true }), false, `${origin}: untrusted principal`);
   }
 });
 
@@ -130,7 +133,16 @@ test("every runMessage call site in src/ declares an inline origin", async () =>
       idx = at + 1;
     }
   }
-  assert.ok(callSites >= 5, `expected to find the known runMessage call sites, found ${callSites}`);
+  assert.ok(callSites >= 4, `expected to find the known runMessage call sites, found ${callSites}`);
+  // Slack's foreground turn builds its argument object once (slack/turn/prepare-run.ts) and hands
+  // it to the shared run step (`runMessage(runArgs)` in the pipeline), so its origin is pinned
+  // where that object is built.
+  const pipeline = await readFile(new URL("slack/message-pipeline.js", root), "utf8");
+  const prepare = await readFile(new URL("slack/turn/prepare-run.ts", root), "utf8");
+  const built = prepare.indexOf("const runArgs = {");
+  assert.ok(built > 0, "the Slack turn builds its run arguments in one object");
+  assert.match(prepare.slice(built, built + 2500), originRe, "the Slack turn's run arguments must declare their origin inline");
+  assert.doesNotMatch(pipeline, /runMessage\((?!runArgs\)|resumedTurnRequest\(runArgs, resumed\)\))/, "every Slack runMessage call passes the origin-carrying run arguments");
 });
 
 // ── Admin outranks auto (owner decision, 2026-08-08) ────────────────────────────

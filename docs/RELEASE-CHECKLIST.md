@@ -1,3 +1,8 @@
+> **0.7.3 candidate preparation (2026-12-07, `release/0.7.3`):** see
+> [the candidate record](releases/0.7.3.md) and *0.7.3 candidate* at the end of this checklist.
+> 0.7.1 and 0.7.2 were never released. Nothing live has run on the candidate yet; every gate
+> below is open. No release tag, version bump or publication is authorized by preparation alone.
+
 > **0.7.0 candidate preparation (2026-11-06 as 0.6.5, renamed 2026-11-21):** see
 > [the candidate record](releases/0.7.0.md).
 > Stable promotion is pending exact-candidate automated and live acceptance evidence and
@@ -19,14 +24,14 @@
 > 2026-10-12 after the exact candidate's full automated checks, CI and real Slack/native
 > Claude and Codex API acceptance passed. The administrator explicitly deferred the remaining
 > interactive Slack continuation/stop checks in API-CONV-02 and real bot-access
-> removal/restoration checks in API-CONV-04. These checks remain open in TEST-PLAN.md;
+> removal/restoration checks in API-CONV-04. These checks remain open (in TEST-PLAN-ARCHIVE.md since 2026-12-06);
 > the release decision does not mark them as passed. The stable candidate adds persistent
 > HTTP API conversations and the applicable production dependency security fixes.
 
 > 0.6.1 was selected for release by the owner on 2026-10-06 after the exact candidate's
 > automated checks and CI passed. The owner was told that the remaining channel-specific Codex
 > account isolation, Cloud MCP, UI, and failover live cases are unexecuted and requested promotion
-> anyway. Those cases remain open in TEST-PLAN.md; this decision does not mark them as passed.
+> anyway. Those cases remain open (in TEST-PLAN-ARCHIVE.md since 2026-12-06); this decision does not mark them as passed.
 
 > 0.5.0 was published on 2026-09-06 by decision of the Licensor. Items still unticked below stay
 > tracked for the next release.
@@ -52,7 +57,7 @@
 > post-approval swap. Still open for the next release: SSHP-06/07 (need a desktop VS Code), the Slack
 > add-variable form walk-through (needs a person in the modal), RELAY-01 after the owner rotates the
 > Composio tokens, CDX-05 (needs a Codex login near expiry), and the definition-only failures
-> corrected in TEST-PLAN.md that still need a rerun. Dependabot #114 was deferred: its mcp-remote bump
+> corrected in TEST-PLAN.md that still need a rerun (open in TEST-PLAN-ARCHIVE.md since 2026-12-06). Dependabot #114 was deferred: its mcp-remote bump
 > needs an image spec bump and its Composio SDK 0.21 a live SDK-mode check.
 > 0.5.7 was published on 2026-09-25 by explicit owner decision after the full automated gate and
 > CI passed on the exact candidate. It makes an HTTP run API turn behave like an admin's message
@@ -60,7 +65,7 @@
 > personal scope), joins API runs to their thread's queue, keeps a per-run mode from rebuilding a
 > channel's container and fixes the container resume command. Unit and integration coverage is
 > in TEST-PLAN.md ("HTTP run API channel parity"); its live Claude/Codex cases had not run at the
-> cut and stay open for the next release.
+> cut and stay open for the next release (in TEST-PLAN-ARCHIVE.md since 2026-12-06).
 > 0.5.6 was published on 2026-09-25 by explicit owner decision after the full automated gate and
 > CI passed on the exact candidate. Live on Xavier before the cut (QA-0925, Airtable): the Composio
 > staging route for consumer keys (FSHARE-02 both engines, after the Codex handoff-rule fix), the
@@ -103,7 +108,7 @@
 > failover notice stays open: it needs a Codex usage-limit failover on the running daemon. Carried forward as a known issue: the content-addressed
 > `claude-plugins` cache under each channel's artifact dir is never collected (~14 GB on Xavier).
 > Four administration-UI changes landed after that campaign ran and are therefore covered by the
-> automated gate only — their `TEST-PLAN.md` live gates are still unticked: the channel-runtime
+> automated gate only — their live gates (in `TEST-PLAN-ARCHIVE.md` since 2026-12-06) are still unticked: the channel-runtime
 > reset's scope choice (*Channels only* / *Channels + threads*), that reset now clearing a
 > channel's reasoning effort with its engine and model, the skill template picked in place on the
 > Slack Settings page, and the VPN moved onto the row under the network switch. All four are Block
@@ -113,7 +118,7 @@
 > health-check fix and on-demand Google Drive sync. The owner again released it without Codex
 > live acceptance — the same account was still usage-limited until 2026-09-24, which is the
 > condition the failover fix addresses and therefore could not be exercised live — and without
-> the full live campaign. The failover live gates in `TEST-PLAN.md` (both directions) and the
+> the full live campaign. The failover live gates (both directions; in `TEST-PLAN-ARCHIVE.md` since 2026-12-06) and the
 > items still unticked below remain open for the next release; see RELEASE-ACCEPTANCE.md.
 
 - [x] Authorized owner selected and documented the Makeitfuture Sustainable Use License; the
@@ -146,6 +151,9 @@
       [separate guest reboot](https://github.com/makeitfutureDev/channelgate/actions/runs/34164530261).
       Rollback uses controlled engine smoke and test commands; authenticated canary remains below.
 - [ ] Canary passed health, Slack, engine, approval, confinement, update, and rollback checks.
+- [ ] A read-only browser pass over every dashboard page of the candidate's canary, as an admin and as
+      a person: `npm run browser:pass -- --base <url> --storage <storageState.json> --out <dir> --as admin|person`
+      (`scripts/browser-pass.ts`; keep the session file outside the evidence folder).
 - [x] Project requests use GitHub; direct security/privacy/legal/support requests use
       `contact@makeitfuture.com`. Contracted support requires an active Makeitfuture or approved
       partner agreement (owner decision, 2026-09-07; `SUPPORT.md`).
@@ -155,3 +163,52 @@
       Historical review of the 0.6.0-rc.2 installer, lifecycle, scanner and release evidence found no
       critical/high issue; this does not close the separate legal, provider-account or live gates.
 - [ ] Previous release and runtime snapshot retained for the rollback window.
+
+## 0.7.3 candidate
+
+Prepared 2026-12-07 on `release/0.7.3` (record: [releases/0.7.3.md](releases/0.7.3.md)). Every
+gate below is OPEN: no live check has run on the candidate, and the project owner runs the testing
+campaign at the end. A skipped, blocked or unexecuted gate is not a pass; a deferral needs an
+organization admin's explicit decision on the exact candidate.
+
+- [ ] Freeze the exact candidate SHA; `package.json` and the lockfile stay 0.7.0 until promotion,
+      then move to 0.7.3 together with the `v0.7.3` tag on main.
+- [ ] Node 24.22.3 or newer on every target host (Xavier first) BEFORE the candidate reaches it;
+      the first update is run by the older runner, which does not check the floor.
+- [ ] Full automated gate on the exact SHA (`npm run test:coverage`, `npm run check:static`,
+      `npm run check:types`, `npm run secret-scan`, `npm run test:security-coverage`,
+      `npm audit --omit=dev --audit-level=high`, `npm run check:dco -- origin/main..HEAD`) and CI
+      (test, browser, hygiene, documentation).
+- [ ] Lifecycle VM: install, update from 0.7.0 (old runner, schema 65 → 71 at provisioning),
+      restart, rollback to 0.7.0 (database left at 71; Teams/Google Chat Activity sessions signed
+      out), reboot persistence (`linux-lifecycle.yml`, `linux-reboot.yml`).
+- [ ] Testing-gateway update: update the testing gateway from its current version to the
+      candidate through Settings → Update; record the check level (`checkLevel`,
+      `checkLevelReason`), the transports and dashboards held after the restart, the
+      `[boot] ready in …` line, migration 71's translated and closed cards and the
+      `guest-list-cleanup` audit rows.
+- [ ] Browser pass over every dashboard page of the candidate's canary, as an admin and as a
+      person: `npm run browser:pass -- --base <url> --storage <storageState.json> --out <dir> --as admin|person`.
+- [ ] Image canary: `npm run build:image -- --no-cache` on spec 1.7.0, the update's image check
+      (Node, Claude Code 2.1.337, Codex 0.174.0, `agy --version` 1.5.25 from the update after the
+      first), and the nightly canaries (pinned and latest Claude Code, Codex and Antigravity) green
+      on the candidate's pins.
+- [ ] Cards acceptance on Slack, Microsoft Teams and Google Chat (HTTP and Pub/Sub): approval,
+      harness switch, queued message (Added to queue, Steer, Cancel), question forms, background
+      job and reminder cards, private decision links, and a saved card carried over by
+      migration 71.
+- [ ] Dual-engine (Claude and Codex) live acceptance of the QA registry's 0.7.3 families,
+      inventoried with current-candidate results (none recorded yet): AGY-01 … AGY-38
+      (Antigravity), AUT-* (automations), SCHED-THREAD-* (a scheduled run's posts in its thread),
+      UPDATE-QUICK-* (quick update checks), BOOT-* (faster start), and the families named in
+      TEST-PLAN.md's 0.7.1–0.7.3 sections, among them ONE-USER, ONE-RULE, NARROW, SCOPE-CMD,
+      ADMIN-POSTURE, ADMIN-LOCK, ADMIN-RUNTIME, AGENT-SETTINGS, SETTINGS-CONV-KEYS,
+      RUNTIME-AUDIT, CARD-RUNTIME, SLACK-RUNTIME, HSC, CLR-GCHAT, GCHAT-*, TEAMS-*, HOME-*,
+      SLACK-HOME, VOICE-SETTINGS, VOICE-AUTOSTART, ACT-THREAD-SETTINGS, ACT-XPLAT-LISTS,
+      DASH-ROSTER, DEFAULT-LICENSE-PREVIEW, GUIDE-PAGES, SKILL-TOOLS-MERGED, SKILL-AUTHOR-TOOLS,
+      CREDENTIAL-LINKS-SECRETS, API-STREAM-RECIPIENT, PENDING, TURN-PARITY and CTR.
+- [ ] Upgrade notes walked on the target deployment: Teams/Google Chat admin accounts and Pub/Sub
+      publish rights reviewed, channel guests reviewed, host Codex at 0.174.0, the Slack manifest
+      re-imported, `node scripts/retired-tool-names.mjs` run and saved texts updated.
+- [ ] Previous release and runtime snapshot retained for the rollback window.
+- [ ] An organization admin approves the exact tested candidate after reviewing this evidence.

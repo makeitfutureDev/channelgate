@@ -217,7 +217,7 @@ export async function createRunGrantArtifacts({
   workspaceAgentsDir = "",
   needsClaudeSettings = false,
   allowBypass = false,
-  // A home-guarded run (run.js homeGuardRequired): read-only tools, and no plugin command servers.
+  // A home-guarded run (run-stages/escalation.ts homeGuardRequired): read-only tools, and no plugin command servers.
   homeGuard = false,
   // This run's custom MCP connections, `[{ name, url }]` (src/gateway/custom-mcps.js).
   customMcpServers = [],
@@ -251,6 +251,9 @@ export async function createRunGrantArtifacts({
     // they are usable instructions, not native slash-command registrations.
     const codexSkillsDir = "";
     const personalSkillCatalog = [];
+    // The personal grants' skill folders, for a harness that loads skills from its own HOME rather
+    // than a plugin dir (gateway/agy-run-home.ts copies them into the run's private home).
+    let personalSkillsDir = "";
     const claudePluginDirs = [];
     const pluginRuntime = {};
     const sharedPackages = grantedPluginPackages(sharedSkills);
@@ -359,6 +362,7 @@ export async function createRunGrantArtifacts({
         claudePluginDirs.push(pluginDir);
         claudePluginEphemeral = true;
         const personalDir = path.join(pluginDir, "skills");
+        personalSkillsDir = personalDir;
         for (const entry of (await readdir(personalDir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
           if (!entry.isDirectory()) continue;
           if (["gateway-usage", "channel-memory"].includes(entry.name)) continue;
@@ -411,6 +415,7 @@ export async function createRunGrantArtifacts({
       codexStateDir,
       codexSkillSupportDir: codexSkillsDir,
       personalSkillCatalog,
+      personalSkillsDir,
       missingSkills,
       invalidSkillFolders: [...invalidSkillFolders],
       // Every engine-facing path this run produced sits under one root (the mkdtemp above for the

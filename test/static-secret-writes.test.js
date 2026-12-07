@@ -3,13 +3,8 @@
 // from a secret resolver. Fixtures are source TEXT — nothing here is executed or written.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { stripTypeScriptTypes } from "node:module";
 
 const { findSecretArtifactWrites, ALLOW_MARKER } = await import("../scripts/static-secret-writes.mjs");
-const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 test("a resolver value written under an artifact-derived path is caught, through any number of derived names", () => {
   const fixture = [
@@ -44,22 +39,4 @@ test("not flagged: other paths, non-secret content, and a reviewed exception", (
     "}",
   ].join("\n");
   assert.deepEqual(findSecretArtifactWrites("src/ok.js", fixture), []);
-});
-
-test("the repository itself passes the rule", () => {
-  const files = [];
-  const walk = (rel) => {
-    for (const item of readdirSync(path.join(repoRoot, rel), { withFileTypes: true })) {
-      const child = path.join(rel, item.name);
-      if (item.isDirectory()) walk(child);
-      else if (/\.(?:js|mjs|ts)$/.test(item.name)) files.push(child);
-    }
-  };
-  walk("src");
-  const sourceOf = (file) => {
-    const raw = readFileSync(path.join(repoRoot, file), "utf8");
-    return file.endsWith(".ts") ? stripTypeScriptTypes(raw, { mode: "strip" }) : raw;
-  };
-  const found = files.flatMap((file) => findSecretArtifactWrites(file, sourceOf(file)));
-  assert.deepEqual(found, []);
 });

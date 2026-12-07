@@ -156,7 +156,7 @@ for (const engine of ["claude", "codex"]) {
         text: (text) => ({ content: [{ type: "text", text }] }),
         requireAdmin: async () => true, requireManage: async () => true, loadMeta: async () => ({ channelId: "C_RECOVERY" }),
       });
-      const info = async () => (await tools.get("get_skill_info")({ skill: skill().slug })).content[0].text;
+      const info = async () => (await tools.get("skill_catalog")({ action: "info", skill: skill().slug })).content[0].text;
       assert.match(await info(), /Pin: none \(following current\)/);
       await update(2, failure);
       assert.match(await info(), /Pin: publication recovery/);

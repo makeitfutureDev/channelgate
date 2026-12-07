@@ -3,6 +3,8 @@
 // who ran what, on which engine/model, and how many tokens / how much it cost. Typed, indexed
 // columns (ts, channel_id, author_id) make the per-day/week/month/channel/user rollups the Audit
 // view and future dashboards need cheap. Daemon-side only (never inside a channel cwd).
+// Every statement lives in ./usage-store.ts; this module decides what is recorded and how the
+// rows read back become records, spend figures and the dashboard.
 //
 // Free installations expose the most recent month of cost history; Enterprise exposes all history.
 import { costHistoryStart } from "../ee/cost-history.js";
@@ -11,9 +13,18 @@ import { getDb } from "../db/index.js";
 import { getSettings, getCodexModelRates, getAssumedModels } from "../config/settings.js";
 import { countDrop } from "../util/drops.js";
 import { resolveCurrentModel, modelDisplayLabel } from "./model-info.js";
-import { engineSupports, engineCostRateKey, adapterFor } from "../engines/registry.js";
+import { engineSupports, engineCostRateKey } from "../engines/registry.js";
+import { engineTokenFigures, isCliModelAlias, reportsCumulativeSessionCost } from "../engines/harness-usage.ts";
 import { normalizeCodexTokenUsage } from "../engines/codex-usage.js";
 import { claudeCumulativeSnapshot, claudeSessionDelta, latestClaudeSnapshot } from "../db/claude-session-usage.js";
+import {
+  inUsageRecording, insertUsageRun, upsertUsageComponent, usageComponentIdBySourceKey, deleteUsageRequestsOfComponent,
+  usageRequestInserter, settledUsageFigures, ledgerSpend, channelSpend, canonicalUsageRows,
+  ledgerTotals, externalTotals, ledgerBucketSums, externalBucketSums, ledgerModelBucketSums, externalModelBucketSums,
+  ledgerModelTotals, externalModelTotals, ledgerModelSplit, externalOriginModelSplit, ledgerUserTotals,
+  ledgerUserModelSplit, ledgerChannelTotals, externalChannelTotals, ledgerChannelModelSplit, externalChannelModelSplit,
+  LEDGER_HARNESSES, assumedModelBindings,
+} from "./usage-store.ts";
 
 // Codex reports no dollar cost — derive an ESTIMATE from the per-model $/1M rates in Settings
 // (input / cached-input / output; OpenAI's cached_input_tokens is a SUBSET of input_tokens, so
@@ -25,7 +36,7 @@ export const CODEX_PRICING_BASIS = "openai-standard-terra-2026-11-01";
 const LONG_CONTEXT_RATE_KEYS = new Set(["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.4"]);
 function codexRateKey(rates, model) {
   const m = String(model || "").toLowerCase();
-  if (!m || m === "codex") return "";
+  if (!m || isCliModelAlias(m)) return "";
   if (rates[m]) return m;
   return Object.keys(rates)
     // Only inherit a base rate for an official dated snapshot. A named sibling such as
@@ -83,22 +94,16 @@ export function estimateCodexCost(u = {}, model = "", requests = [], { rates = g
 export function normalizeUsage(result = {}) {
   const u = result.usage || {};
   // The token SHAPE is the harness CLI's, whichever license (and so whichever model family) ran.
-  const adapter = adapterFor(result.engine);
-  const isCodex = result.engine === "codex" || adapter?.modelFamily === "codex" || adapter?.cli === "codex";
-  const codexUsage = isCodex ? normalizeCodexTokenUsage(u) : null;
-  const inTok = isCodex
-    ? codexUsage.input_tokens
-    : (u.input_tokens ?? u.prompt_tokens ?? 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-  const outTok = isCodex ? codexUsage.output_tokens : (u.output_tokens ?? u.completion_tokens ?? 0);
-  const cachedTok = isCodex ? codexUsage.cached_input_tokens : (u.cache_read_input_tokens || 0);
-  const cacheWriteTok = isCodex ? codexUsage.cache_write_input_tokens : (u.cache_creation_input_tokens || 0);
+  const { inTok, outTok, cachedTok, cacheWriteTok } = engineTokenFigures(result.engine, u);
   if (result.costUSD != null) return { inTok, outTok, cachedTok, cacheWriteTok, costUSD: result.costUSD, estimated: false };
   // Engines that report a real dollar cost use it as-is; only estimate for those that do not.
   // A `!== "codex"` test here would have handed a third engine Claude's cost semantics silently.
   if (engineSupports(result.engine, "realCost")) return { inTok, outTok, cachedTok, cacheWriteTok, costUSD: null, estimated: false };
   // Neither a real cost NOR a configured rate of its own (the Qwen harness, whose adapter drops
-  // the Anthropic-priced figure its CLI reports): record the tokens and no dollar figure. Falling
-  // through to the Codex estimator here would price QwenCloud usage with OpenAI's rate table.
+  // the Anthropic-priced figure its CLI reports; every Antigravity license, whose CLI reports
+  // Google-shaped tokens and no cost): record the tokens and no dollar figure, which every surface
+  // shows as not reported. Falling through to the Codex estimator here would price QwenCloud or
+  // Gemini usage with OpenAI's rate table.
   if (!engineCostRateKey(result.engine)) return { inTok, outTok, cachedTok, cacheWriteTok, costUSD: null, estimated: false };
   const est = estimateCodexCost(u, resolveCurrentModel(result), result.usageRequests);
   return { inTok, outTok, cachedTok, cacheWriteTok, costUSD: est.costUSD, estimated: est.estimated };
@@ -124,14 +129,6 @@ function rowToRecord(r) {
     accountingStatus: r.accounting_status || "legacy-unverified",
   };
 }
-
-// The two harness buckets of a cost split, as SQL over the ledger's `engine` column. Every license
-// id is its harness's own id or carries it as a prefix (engines/license-state.js), so a license's
-// spend lands in its harness's bucket instead of in the total only.
-const HARNESS_SQL = Object.freeze({
-  claude: "(engine = 'claude' OR engine LIKE 'claude-%')",
-  codex: "(engine = 'codex' OR engine LIKE 'codex-%')",
-});
 
 // `priced: false` records the tokens and no dollar figure: a license whose server is not OpenAI's
 // has no rate table of its own (its adapter declares no costRateKey), and a model id that happens
@@ -194,52 +191,30 @@ export function claudeModelComponent(slice, { usageId, sessionId, primaryModel =
 
 export function insertComponent(db, usageId, component) {
   if (!component.sourceKey) return;
-  db.prepare(
-    `INSERT INTO usage_components(
-       usage_id, source_key, source_kind, provider_session_id, parent_provider_session_id,
-       provider_turn_id, started_ts, ended_ts, model, tokens_in, tokens_cached,
-       tokens_cache_write, tokens_out, reasoning_tokens, cost_usd, cost_estimated,
-       pricing_basis, provenance, confidence, duration_ms
-     ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(source_key) DO UPDATE SET
-       usage_id=excluded.usage_id, source_kind=excluded.source_kind,
-       provider_session_id=excluded.provider_session_id,
-       parent_provider_session_id=excluded.parent_provider_session_id,
-       provider_turn_id=excluded.provider_turn_id, started_ts=excluded.started_ts,
-       ended_ts=excluded.ended_ts, model=excluded.model, tokens_in=excluded.tokens_in,
-       tokens_cached=excluded.tokens_cached, tokens_cache_write=excluded.tokens_cache_write,
-       tokens_out=excluded.tokens_out, reasoning_tokens=excluded.reasoning_tokens,
-       cost_usd=excluded.cost_usd, cost_estimated=excluded.cost_estimated,
-       pricing_basis=excluded.pricing_basis, provenance=excluded.provenance,
-       confidence=excluded.confidence, duration_ms=excluded.duration_ms`
-  ).run(
-    usageId, component.sourceKey, component.sourceKind, component.providerSessionId,
-    component.parentProviderSessionId, component.providerTurnId, component.startedTs,
-    component.endedTs, component.model, component.usage.input_tokens,
-    component.usage.cached_input_tokens, component.usage.cache_write_input_tokens,
-    component.usage.output_tokens, component.usage.reasoning_output_tokens,
-    component.costUSD, component.costEstimated ? 1 : 0, component.pricingBasis,
-    component.provenance, component.confidence, component.durationMs,
-  );
-  const componentId = Number(db.prepare("SELECT id FROM usage_components WHERE source_key = ?").get(component.sourceKey).id);
-  db.prepare("DELETE FROM usage_requests WHERE component_id = ?").run(componentId);
-  const insertRequest = db.prepare(
-    `INSERT INTO usage_requests(component_id, request_index, model, tokens_in, tokens_cached,
-       tokens_cache_write, tokens_out, reasoning_tokens, context_window, long_context, cost_usd)
-     VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  );
+  upsertUsageComponent(db, usageId, {
+    sourceKey: component.sourceKey, sourceKind: component.sourceKind, providerSessionId: component.providerSessionId,
+    parentProviderSessionId: component.parentProviderSessionId, providerTurnId: component.providerTurnId, startedTs: component.startedTs,
+    endedTs: component.endedTs, model: component.model, tokensIn: component.usage.input_tokens,
+    tokensCached: component.usage.cached_input_tokens, tokensCacheWrite: component.usage.cache_write_input_tokens,
+    tokensOut: component.usage.output_tokens, reasoningTokens: component.usage.reasoning_output_tokens,
+    costUSD: component.costUSD, costEstimated: component.costEstimated ? 1 : 0, pricingBasis: component.pricingBasis,
+    provenance: component.provenance, confidence: component.confidence, durationMs: component.durationMs,
+  });
+  const componentId = Number(usageComponentIdBySourceKey(db, component.sourceKey).id);
+  deleteUsageRequestsOfComponent(db, componentId);
+  const insertRequest = usageRequestInserter(db);
   component.requests.forEach((request, index) => {
     const requestUsage = normalizeCodexTokenUsage(request.usage || {});
     const requestModel = String(request.model || component.model || "");
     const requestCost = estimateCodexCost(requestUsage, requestModel, [{ usage: requestUsage, model: requestModel }]).costUSD;
-    insertRequest.run(
-      componentId, index, requestModel, requestUsage.input_tokens,
-      requestUsage.cached_input_tokens, requestUsage.cache_write_input_tokens,
-      requestUsage.output_tokens, requestUsage.reasoning_output_tokens,
-      Number(request.contextWindow) || 0,
-      LONG_CONTEXT_RATE_KEYS.has(codexRateKey(getCodexModelRates(), requestModel)) && requestUsage.input_tokens > 272_000 ? 1 : 0,
-      requestCost,
-    );
+    insertRequest({
+      componentId, requestIndex: index, model: requestModel, tokensIn: requestUsage.input_tokens,
+      tokensCached: requestUsage.cached_input_tokens, tokensCacheWrite: requestUsage.cache_write_input_tokens,
+      tokensOut: requestUsage.output_tokens, reasoningTokens: requestUsage.reasoning_output_tokens,
+      contextWindow: Number(request.contextWindow) || 0,
+      longContext: LONG_CONTEXT_RATE_KEYS.has(codexRateKey(getCodexModelRates(), requestModel)) && requestUsage.input_tokens > 272_000 ? 1 : 0,
+      costUSD: requestCost,
+    });
   });
 }
 
@@ -251,7 +226,7 @@ export function insertComponent(db, usageId, component) {
 export function claudeTurnCostUSD(result = {}) {
   try {
     const engine = result?.engine || "";
-    if (adapterFor(engine)?.cli !== "claude" || !engineSupports(engine, "realCost")) return undefined;
+    if (!reportsCumulativeSessionCost(engine)) return undefined;
     const cumulative = claudeCumulativeSnapshot(result.raw);
     if (!cumulative || cumulative.costUSD == null) return undefined;
     const delta = claudeSessionDelta(cumulative, latestClaudeSnapshot(getDb(), String(result.sessionId || "")));
@@ -277,8 +252,7 @@ export async function recordUsage({ channelId, slug, authorId, engine, model, ta
     const currentModel = resolveCurrentModel(normalizedResult);
     const db = getDb();
     let settledFigures = normalizeUsage(normalizedResult);
-    db.exec("BEGIN IMMEDIATE");
-    try {
+    const { usageId, inTok, outTok } = inUsageRecording(db, () => {
       // Claude reports the SESSION's cumulative cost and per-model usage, and `usage` without the
       // subagents. Difference against this session's last recorded cumulative so the row carries
       // only THIS run — and the whole tree of it, with one priced component per model. Read under
@@ -286,20 +260,13 @@ export async function recordUsage({ channelId, slug, authorId, engine, model, ta
       // Every license of the Claude harness whose reported cost IS its bill (the default sign-in,
       // an added sign-in, a key on Anthropic's own API) reports this way — the CLI does, not the
       // login. A license whose adapter drops the cost keeps its plain token row.
-      const claudeReportsCost = adapterFor(resolvedEngine)?.cli === "claude" && engineSupports(resolvedEngine, "realCost");
+      const claudeReportsCost = reportsCumulativeSessionCost(resolvedEngine);
       const claudeCumulative = claudeReportsCost ? claudeCumulativeSnapshot(result.raw) : null;
       const claudeDelta = claudeCumulative ? claudeSessionDelta(claudeCumulative, latestClaudeSnapshot(db, sessionId)) : null;
       if (claudeDelta) settledFigures = normalizeUsage({ ...normalizedResult, costUSD: claudeDelta.costUSD });
       const { inTok, outTok, costUSD, estimated } = settledFigures;
       const claudeTokens = claudeDelta?.models.length ? { inTok: claudeDelta.tokensIn, outTok: claudeDelta.tokensOut } : null;
-      const info = db.prepare(
-        `INSERT INTO usage(ts, channel_id, slug, author_id, engine, model, task_kind, tokens_in, tokens_out,
-           cost_usd, cost_estimated, duration_ms, runtime_model, accounting_status, session_id,
-           provider_cost_cumulative, provider_model_usage)
-         VALUES(@ts, @channel_id, @slug, @author_id, @engine, @model, @task_kind, @tokens_in, @tokens_out,
-           @cost_usd, @cost_estimated, @duration_ms, @runtime_model, @accounting_status, @session_id,
-           @provider_cost_cumulative, @provider_model_usage)`
-      ).run({
+      const usageId = Number(insertUsageRun(db, {
         ts: new Date().toISOString(),
         channel_id: channelId || "",
         slug: slug || "",
@@ -324,8 +291,7 @@ export async function recordUsage({ channelId, slug, authorId, engine, model, ta
         // differences against them, and a historical repair can always recover the original.
         provider_cost_cumulative: claudeCumulative ? claudeCumulative.costUSD : null,
         provider_model_usage: claudeCumulative ? JSON.stringify(claudeCumulative.models) : "",
-      });
-      const usageId = Number(info.lastInsertRowid);
+      }));
       if (claudeDelta?.models.length) {
         const endedTs = new Date().toISOString();
         const startedTs = Number.isFinite(Number(result.durationMs)) ? new Date(Date.now() - Number(result.durationMs)).toISOString() : "";
@@ -348,31 +314,24 @@ export async function recordUsage({ channelId, slug, authorId, engine, model, ta
           }));
         }
       }
-      db.exec("COMMIT");
-      // What the ledger SETTLED on, read back the way every other surface reads it: when the run
-      // reported per-component accounting, the CANONICAL cost is the component rollup, not the
-      // row's cumulative-token estimate. Reading it here is what stops an API caller and the Audit
-      // view from quoting two different costs for the same run.
-      try {
-        const settled = db.prepare(
-          `${CANONICAL_CTE} SELECT canonical_cost_usd AS cost_usd, canonical_cost_estimated AS cost_estimated,
-             canonical_tokens_in AS tokens_in, canonical_tokens_out AS tokens_out
-             FROM canonical_usage WHERE id = @id`
-        ).get({ id: usageId });
-        if (settled) {
-          return {
-            costUSD: settled.cost_usd ?? null,
-            costEstimated: Boolean(settled.cost_estimated),
-            tokensIn: settled.tokens_in ?? inTok,
-            tokensOut: settled.tokens_out ?? outTok,
-          };
-        }
-      } catch {
-        /* the read-back is a nicety; the row we just wrote is answer enough */
+      return { usageId, inTok, outTok };
+    });
+    // What the ledger SETTLED on, read back the way every other surface reads it: when the run
+    // reported per-component accounting, the CANONICAL cost is the component rollup, not the
+    // row's cumulative-token estimate. Reading it here is what stops an API caller and the Audit
+    // view from quoting two different costs for the same run.
+    try {
+      const settled = settledUsageFigures(db, usageId);
+      if (settled) {
+        return {
+          costUSD: settled.cost_usd ?? null,
+          costEstimated: Boolean(settled.cost_estimated),
+          tokensIn: settled.tokens_in ?? inTok,
+          tokensOut: settled.tokens_out ?? outTok,
+        };
       }
-    } catch (error) {
-      try { db.exec("ROLLBACK"); } catch { /* transaction already gone */ }
-      throw error;
+    } catch {
+      /* the read-back is a nicety; the row we just wrote is answer enough */
     }
     return { costUSD: settledFigures.costUSD, costEstimated: settledFigures.estimated, tokensIn: settledFigures.inTok, tokensOut: settledFigures.outTok };
   } catch (err) {
@@ -401,22 +360,6 @@ export function createUsageBank(recorder = recordUsage) {
   };
 }
 
-const CANONICAL_CTE = `WITH component_rollup AS (
-  SELECT usage_id, COUNT(*) AS component_count,
-         SUM(tokens_in) AS tokens_in, SUM(tokens_out) AS tokens_out,
-         CASE WHEN COUNT(cost_usd) = COUNT(*) THEN SUM(cost_usd) ELSE NULL END AS cost_usd,
-         MAX(cost_estimated) AS cost_estimated
-    FROM usage_components GROUP BY usage_id
-), canonical_usage AS (
-  SELECT u.*,
-         COALESCE(c.component_count, 0) AS component_count,
-         CASE WHEN c.component_count > 0 THEN c.tokens_in ELSE u.tokens_in END AS canonical_tokens_in,
-         CASE WHEN c.component_count > 0 THEN c.tokens_out ELSE u.tokens_out END AS canonical_tokens_out,
-         CASE WHEN c.component_count > 0 THEN c.cost_usd ELSE u.cost_usd END AS canonical_cost_usd,
-         CASE WHEN c.component_count > 0 THEN c.cost_estimated ELSE u.cost_estimated END AS canonical_cost_estimated
-    FROM usage u LEFT JOIN component_rollup c ON c.usage_id = u.id
-)`;
-
 // Everything the gateway spent on AI in [start, end): every run it launched — chats, automations,
 // API runs, background jobs, memory reviews — from the same canonical ledger the usage dashboard
 // totals ("Chat gateway only"). `channelIds` null = every conversation; otherwise only those.
@@ -424,11 +367,7 @@ const CANONICAL_CTE = `WITH component_rollup AS (
 export function gatewaySpend({ start, end, channelIds = null } = {}) {
   const scoped = Array.isArray(channelIds);
   if (scoped && !channelIds.length) return { costUsd: 0, runs: 0, unpricedRuns: 0 };
-  const row = getDb().prepare(`${CANONICAL_CTE}
-    SELECT COUNT(*) AS runs, COALESCE(SUM(canonical_cost_usd), 0) AS cost,
-           COALESCE(SUM(CASE WHEN canonical_cost_usd IS NULL THEN 1 ELSE 0 END), 0) AS unpriced
-      FROM canonical_usage WHERE ts >= ? AND ts < ?${scoped ? " AND channel_id IN (SELECT value FROM json_each(?))" : ""}`)
-    .get(...[String(start), String(end), ...(scoped ? [JSON.stringify(channelIds)] : [])]);
+  const row = ledgerSpend(String(start), String(end), scoped ? JSON.stringify(channelIds) : null);
   return { costUsd: Number((Number(row.cost) || 0).toFixed(4)), runs: Number(row.runs) || 0, unpricedRuns: Number(row.unpriced) || 0 };
 }
 
@@ -437,24 +376,10 @@ export function monthlyChannelSpend(channelId, now = Date.now()) {
   const date = new Date(now);
   const start = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)).toISOString();
   const end = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1)).toISOString();
-  const row = getDb().prepare(`${CANONICAL_CTE}
-    SELECT COALESCE(SUM(canonical_cost_usd), 0) AS spent,
-           COALESCE(SUM(CASE WHEN canonical_cost_usd IS NULL THEN 1 ELSE 0 END), 0) AS unpriced
-      FROM canonical_usage WHERE channel_id = ? AND ts >= ? AND ts < ?`).get(channelId, start, end);
+  const row = channelSpend(channelId, start, end);
   return { month: start.slice(0, 7), spentUSD: Number(row.spent.toFixed(6)), unpricedRuns: Number(row.unpriced) };
 }
 
-// Per-MODEL attribution over the same ledger. A run is one row with one `model`, but a Codex run
-// with component accounting can have spent on SEVERAL models (a gpt-5.6-sol turn whose subagent ran
-// gpt-6-astra, or an auto-review pass), and the canonical rollup above deliberately collapses that
-// back to one figure per run. Splitting a chart by model therefore cannot reuse it: this CTE
-// explodes a run into one row per model that actually answered — its components when it has them,
-// otherwise the run itself — so `SUM(cost)` over the whole window still equals the canonical total
-// while `GROUP BY model` is now truthful.
-//
-// `run_share` is 1 only on the row that owns the run, so COUNT-style "runs per model" stays a count
-// of runs rather than of components. `is_root` marks the model a run is headlined by, which is what
-// the per-run model tables key on.
 // One model, one key. The ledger stores whatever the CLI reported — including a dated snapshot
 // (`claude-haiku-4-5-20251001`) — while the transcript scanners fold those onto the family id the
 // model is billed under. Merging the two sides without agreeing on a key produced TWO "Haiku 4.5"
@@ -468,80 +393,18 @@ export function mergeModelKey(model) {
   return base.toLowerCase().replace(/-(\d{8}|\d{4}(?:-\d{2}){2})$/, "") + variant.toLowerCase();
 }
 
-// The same fallback for the external side, where a scanned bucket can in principle carry no model
-// (a Codex rollout whose `turn_context` never named one). Kept as one expression so the ledger and
-// the scan cannot drift on what "unknown" resolves to.
-const EXTERNAL_MODEL_EXPR = `COALESCE(NULLIF(model, ''), CASE engine WHEN 'claude' THEN @assumedClaude WHEN 'codex' THEN @assumedCodex END, '')`;
-
-// `@assumedClaude` / `@assumedCodex` fill in the model for a run that recorded none. The gateway
-// only began resolving the runtime model partway through its life, so older rows carry no model at
-// all — on the development deployment 387 runs, $990 and 443M tokens, which would otherwise be one
-// undifferentiated "model unknown" band. They are ATTRIBUTION values (see getAssumedModels): they
-// decide which band an already-recorded figure sits in and never price anything, and `assumed`
-// travels with each row so a caller can say how much of a band was filled in rather than measured.
-const MODEL_ATTRIBUTION_CTE = `WITH component_priced AS (
-  SELECT usage_id, COUNT(cost_usd) AS priced, COUNT(*) AS total, MIN(id) AS first_id
-    FROM usage_components GROUP BY usage_id
-), model_usage AS (
-  SELECT u.id, u.ts, u.channel_id, u.slug, u.author_id, u.engine, u.task_kind,
-         COALESCE(
-           NULLIF(c.model, ''), NULLIF(u.runtime_model, ''), NULLIF(u.model, ''),
-           CASE u.engine WHEN 'claude' THEN @assumedClaude WHEN 'codex' THEN @assumedCodex END,
-           ''
-         ) AS model,
-         CASE WHEN COALESCE(NULLIF(c.model, ''), NULLIF(u.runtime_model, ''), NULLIF(u.model, ''), '') = '' THEN 1 ELSE 0 END AS assumed,
-         c.tokens_in AS tokens_in, c.tokens_out AS tokens_out,
-         -- Mirror CANONICAL_CTE exactly: a run whose components are not ALL priced contributes no
-         -- dollar figure at all. Summing only the priced ones here instead would make the per-model
-         -- chart add up to more than the headline total it sits next to.
-         CASE WHEN p.priced = p.total THEN c.cost_usd ELSE NULL END AS cost_usd,
-         c.cost_estimated AS cost_estimated,
-         CASE WHEN c.source_kind = 'root' THEN 1 ELSE 0 END AS is_root,
-         CASE WHEN c.id = p.first_id THEN 1 ELSE 0 END AS run_share
-    FROM usage u
-    JOIN usage_components c ON c.usage_id = u.id
-    JOIN component_priced p ON p.usage_id = u.id
-  UNION ALL
-  SELECT u.id, u.ts, u.channel_id, u.slug, u.author_id, u.engine, u.task_kind,
-         COALESCE(
-           NULLIF(u.runtime_model, ''), NULLIF(u.model, ''),
-           CASE u.engine WHEN 'claude' THEN @assumedClaude WHEN 'codex' THEN @assumedCodex END,
-           ''
-         ) AS model,
-         CASE WHEN COALESCE(NULLIF(u.runtime_model, ''), NULLIF(u.model, ''), '') = '' THEN 1 ELSE 0 END AS assumed,
-         u.tokens_in, u.tokens_out, u.cost_usd, u.cost_estimated, 1 AS is_root, 1 AS run_share
-    FROM usage u
-   WHERE NOT EXISTS (SELECT 1 FROM usage_components c WHERE c.usage_id = u.id)
-)`;
-
 // Read ledger records (newest-first), optionally filtered. `month` is "YYYY-MM" (default: all).
 // Used by the Audit view. Caps at `limit` records.
 export async function readUsage({ month = "", channelId = "", authorId = "", limit = 500, historyStart = costHistoryStart() } = {}) {
-  const where = [];
+  // A filter applies when its key is present (see canonicalUsageRows).
   const params = {};
-  if (historyStart) {
-    where.push("ts >= @historyStart");
-    params.historyStart = historyStart.toISOString();
-  }
-  if (month) {
-    where.push("substr(ts, 1, 7) = @month");
-    params.month = month;
-  }
-  if (channelId) {
-    where.push("channel_id = @channelId");
-    params.channelId = channelId;
-  }
-  if (authorId) {
-    where.push("author_id = @authorId");
-    params.authorId = authorId;
-  }
+  if (historyStart) params.historyStart = historyStart.toISOString();
+  if (month) params.month = month;
+  if (channelId) params.channelId = channelId;
+  if (authorId) params.authorId = authorId;
   params.limit = Math.max(0, Number(limit) || 0);
-  const sql =
-    `${CANONICAL_CTE} SELECT * FROM canonical_usage` +
-    (where.length ? " WHERE " + where.join(" AND ") : "") +
-    " ORDER BY ts DESC, id DESC LIMIT @limit";
   try {
-    return getDb().prepare(sql).all(params).map(rowToRecord);
+    return canonicalUsageRows(params).map(rowToRecord);
   } catch {
     return [];
   }
@@ -625,18 +488,18 @@ export const USAGE_ORIGINS = ["gateway", "terminal", "vscode", "desktop", "ssh",
 // charts stay stable; KPI totals + per-user/per-channel breakdowns use the same [start, end) window.
 //
 // Three dimensions scope it:
-//   `harness`  all | claude | codex   — which engine's rows count.
+//   `harness`  all | a harness id (LEDGER_HARNESSES) — which engine's rows count.
 //   `source`   all | gateway | external — chat-driven runs, usage the gateway never launched
 //              (../gateway/external-usage.js), or both.
 //   `range`    the named window.
 //
 // Every point also carries `models`, a per-model split of that bucket's cost/tokens/runs, which is
 // what lets the charts stack by model instead of drawing one undifferentiated line. It is built
-// from MODEL_ATTRIBUTION_CTE (so a Codex run's subagent model is its own slice) unioned with the
-// external scan's own per-model rows.
+// from the store's MODEL_ATTRIBUTION_CTE (so a Codex run's subagent model is its own slice) unioned
+// with the external scan's own per-model rows.
 export function usageDashboard({ range = "last30", harness = "all", source = "all" } = {}) {
   const r = DASHBOARD_RANGES.includes(range) ? range : "last30";
-  const selectedHarness = ["claude", "codex"].includes(harness) ? harness : "all";
+  const selectedHarness = LEDGER_HARNESSES.includes(harness) ? harness : "all";
   const selectedSource = ["gateway", "external"].includes(source) ? source : "all";
   const withGateway = selectedSource !== "external";
   const withExternal = selectedSource !== "gateway";
@@ -654,87 +517,22 @@ export function usageDashboard({ range = "last30", harness = "all", source = "al
   const harnessBinding = selectedHarness === "all" ? {} : { harness: selectedHarness };
   const params = { start: start.toISOString(), end: end.toISOString(), ...harnessBinding };
   // Only the MODEL queries bind these (node:sqlite rejects a parameter a statement does not use).
-  const assumed = getAssumedModels();
-  const assumedBinding = { assumedClaude: assumed.claude || "", assumedCodex: assumed.codex || "" };
+  const assumedBinding = assumedModelBindings(getAssumedModels());
   const modelParams = { ...params, ...assumedBinding };
   const extParams = { bucketStart, bucketEnd, ...harnessBinding };
   const extModelParams = { ...extParams, ...assumedBinding };
-  const win = "ts >= @start AND ts < @end" + (selectedHarness === "all" ? "" : " AND engine = @harness");
-  const modelWin = win;
-  const extWin = "bucket >= @bucketStart AND bucket < @bucketEnd" + (selectedHarness === "all" ? "" : " AND engine = @harness");
-  const db = getDb();
-  const one = (sql) => (withGateway ? db.prepare(sql).get(params) : null);
-  const many = (sql, enabled) => (enabled ? db.prepare(sql).all(params) : []);
-  const manyModel = (sql) => (withGateway ? db.prepare(sql).all(modelParams) : []);
-  const manyExt = (sql) => (withExternal ? db.prepare(sql).all(extParams) : []);
-  const manyExtModel = (sql) => (withExternal ? db.prepare(sql).all(extModelParams) : []);
+  // The ledger statements run only when chat-driven runs are in scope, the outside ones only when
+  // outside usage is; a harness narrows a window to that engine id by being among its bindings.
+  const keyLength = bucketLen[unit];
 
-  const totals = one(
-    `${CANONICAL_CTE}
-       SELECT COUNT(*) AS runs,
-              COALESCE(SUM(canonical_tokens_in + canonical_tokens_out), 0) AS tokens,
-              COALESCE(SUM(canonical_tokens_in), 0) AS tokens_in,
-              COALESCE(SUM(canonical_tokens_out), 0) AS tokens_out,
-              COALESCE(SUM(canonical_cost_usd), 0) AS cost,
-              COALESCE(SUM(CASE WHEN ${HARNESS_SQL.claude} THEN canonical_cost_usd ELSE 0 END), 0) AS claude_cost,
-              COALESCE(SUM(CASE WHEN ${HARNESS_SQL.codex} THEN canonical_cost_usd ELSE 0 END), 0) AS codex_cost,
-              SUM(CASE WHEN canonical_cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced_runs,
-              COUNT(DISTINCT author_id) AS users,
-              COUNT(DISTINCT channel_id) AS channels
-         FROM canonical_usage WHERE ${win}`
-  );
-  const extTotals = withExternal
-    ? db.prepare(
-        `SELECT COALESCE(SUM(turns), 0) AS runs,
-                COALESCE(SUM(requests), 0) AS requests,
-                COALESCE(SUM(tokens_in + tokens_out), 0) AS tokens,
-                COALESCE(SUM(tokens_in), 0) AS tokens_in,
-                COALESCE(SUM(tokens_out), 0) AS tokens_out,
-                COALESCE(SUM(cost_usd), 0) AS cost,
-                COALESCE(SUM(CASE WHEN engine = 'claude' THEN cost_usd ELSE 0 END), 0) AS claude_cost,
-                COALESCE(SUM(CASE WHEN engine = 'codex' THEN cost_usd ELSE 0 END), 0) AS codex_cost,
-                SUM(CASE WHEN cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced_rows,
-                COUNT(DISTINCT session_id) AS sessions
-           FROM external_usage WHERE ${extWin}`
-      ).get(extParams)
-    : null;
+  const totals = withGateway ? ledgerTotals(params) : null;
+  const extTotals = withExternal ? externalTotals(extParams) : null;
 
   // ── series, gap-filled, with the per-model split each bucket is stacked by ────────────────────
-  const gatewayBuckets = many(
-    `${CANONICAL_CTE}
-       SELECT substr(ts, 1, ${bucketLen[unit]}) AS bucket,
-              COUNT(*) AS runs,
-              COALESCE(SUM(canonical_tokens_in + canonical_tokens_out), 0) AS tokens,
-              COALESCE(SUM(canonical_cost_usd), 0) AS cost
-         FROM canonical_usage WHERE ${win}
-        GROUP BY bucket`,
-    withGateway
-  );
-  const externalBuckets = manyExt(
-    `SELECT substr(bucket, 1, ${bucketLen[unit]}) AS bucket,
-            COALESCE(SUM(turns), 0) AS runs,
-            COALESCE(SUM(tokens_in + tokens_out), 0) AS tokens,
-            COALESCE(SUM(cost_usd), 0) AS cost
-       FROM external_usage WHERE ${extWin}
-      GROUP BY 1`
-  );
-  const gatewayModelBuckets = manyModel(
-    `${MODEL_ATTRIBUTION_CTE}
-       SELECT substr(ts, 1, ${bucketLen[unit]}) AS bucket, model,
-              COALESCE(SUM(run_share), 0) AS runs,
-              COALESCE(SUM(tokens_in + tokens_out), 0) AS tokens,
-              COALESCE(SUM(cost_usd), 0) AS cost
-         FROM model_usage WHERE ${modelWin}
-        GROUP BY bucket, model`
-  );
-  const externalModelBuckets = manyExtModel(
-    `SELECT substr(bucket, 1, ${bucketLen[unit]}) AS bucket, ${EXTERNAL_MODEL_EXPR} AS model,
-            COALESCE(SUM(turns), 0) AS runs,
-            COALESCE(SUM(tokens_in + tokens_out), 0) AS tokens,
-            COALESCE(SUM(cost_usd), 0) AS cost
-       FROM external_usage WHERE ${extWin}
-      GROUP BY 1, 2`
-  );
+  const gatewayBuckets = withGateway ? ledgerBucketSums(params, keyLength) : [];
+  const externalBuckets = withExternal ? externalBucketSums(extParams, keyLength) : [];
+  const gatewayModelBuckets = withGateway ? ledgerModelBucketSums(modelParams, keyLength) : [];
+  const externalModelBuckets = withExternal ? externalModelBucketSums(extModelParams, keyLength) : [];
 
   const totalsByBucket = new Map();
   const addBucket = (row) => {
@@ -783,7 +581,7 @@ export function usageDashboard({ range = "last30", harness = "all", source = "al
     const model = mergeModelKey(row.model);
     const cur = byModel.get(model) || { model, engine: "", runs: 0, tokens: 0, cost: 0, gatewayRuns: 0, externalRuns: 0, unpriced: 0, assumedRuns: 0 };
     cur.runs += Number(row.runs) || 0;
-    // How much of this band was FILLED IN rather than measured (see MODEL_ATTRIBUTION_CTE).
+    // How much of this band was FILLED IN rather than measured (see MODEL_ATTRIBUTION_CTE in ./usage-store.ts).
     cur.assumedRuns += Number(row.assumed) || 0;
     cur.tokens += Number(row.tokens) || 0;
     cur.cost += Number(row.cost) || 0;
@@ -794,27 +592,8 @@ export function usageDashboard({ range = "last30", harness = "all", source = "al
     if (!cur.engine && row.engine) cur.engine = String(row.engine);
     byModel.set(model, cur);
   };
-  manyModel(
-    `${MODEL_ATTRIBUTION_CTE}
-       SELECT model, engine,
-              COALESCE(SUM(CASE WHEN assumed = 1 THEN run_share ELSE 0 END), 0) AS assumed,
-              COALESCE(SUM(run_share), 0) AS runs,
-              COALESCE(SUM(tokens_in + tokens_out), 0) AS tokens,
-              COALESCE(SUM(cost_usd), 0) AS cost,
-              SUM(CASE WHEN cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced
-         FROM model_usage WHERE ${modelWin}
-        GROUP BY model, engine`
-  ).forEach((row) => addModelTotal(row, "gateway"));
-  manyExtModel(
-    `SELECT ${EXTERNAL_MODEL_EXPR} AS model, engine,
-            COALESCE(SUM(CASE WHEN model = '' THEN turns ELSE 0 END), 0) AS assumed,
-            COALESCE(SUM(turns), 0) AS runs,
-            COALESCE(SUM(tokens_in + tokens_out), 0) AS tokens,
-            COALESCE(SUM(cost_usd), 0) AS cost,
-            SUM(CASE WHEN cost_usd IS NULL THEN 1 ELSE 0 END) AS unpriced
-       FROM external_usage WHERE ${extWin}
-      GROUP BY 1, engine`
-  ).forEach((row) => addModelTotal(row, "external"));
+  (withGateway ? ledgerModelTotals(modelParams) : []).forEach((row) => addModelTotal(row, "gateway"));
+  (withExternal ? externalModelTotals(extModelParams) : []).forEach((row) => addModelTotal(row, "external"));
   const models = [...byModel.values()]
     // A bucket whose only content was a turn count carries no model; it must not become a slice.
     .filter((m) => m.model || m.tokens > 0 || m.cost > 0)
@@ -849,23 +628,8 @@ export function usageDashboard({ range = "last30", harness = "all", source = "al
   };
   if (withGateway && totals) addOrigin("gateway", totals);
   // The chat gateway's own bar splits by the models its runs used.
-  manyModel(
-    `${MODEL_ATTRIBUTION_CTE}
-       SELECT model,
-              COALESCE(SUM(run_share), 0) AS runs,
-              COALESCE(SUM(tokens_in + tokens_out), 0) AS tokens,
-              COALESCE(SUM(cost_usd), 0) AS cost
-         FROM model_usage WHERE ${modelWin}
-        GROUP BY model`
-  ).forEach((row) => { const o = byOrigin.get("gateway"); if (o) foldModels(o, row); });
-  manyExtModel(
-    `SELECT origin, ${EXTERNAL_MODEL_EXPR} AS model,
-            COALESCE(SUM(turns), 0) AS runs,
-            COALESCE(SUM(tokens_in + tokens_out), 0) AS tokens,
-            COALESCE(SUM(cost_usd), 0) AS cost
-       FROM external_usage WHERE ${extWin}
-      GROUP BY origin, 2`
-  ).forEach((row) => {
+  (withGateway ? ledgerModelSplit(modelParams) : []).forEach((row) => { const o = byOrigin.get("gateway"); if (o) foldModels(o, row); });
+  (withExternal ? externalOriginModelSplit(extModelParams) : []).forEach((row) => {
     const origin = String(row.origin || "other");
     addOrigin(origin, row);
     foldModels(byOrigin.get(origin), row);
@@ -875,28 +639,11 @@ export function usageDashboard({ range = "last30", harness = "all", source = "al
     .sort((a, b) => USAGE_ORIGINS.indexOf(a.origin) - USAGE_ORIGINS.indexOf(b.origin) || b.cost - a.cost);
 
   const userTotals = new Map(
-    many(
-      `${CANONICAL_CTE}
-         SELECT author_id AS userId,
-                COUNT(*) AS runs,
-                COALESCE(SUM(canonical_tokens_in + canonical_tokens_out), 0) AS tokens,
-                COALESCE(SUM(canonical_cost_usd), 0) AS cost
-           FROM canonical_usage WHERE ${win} AND author_id <> ''
-          GROUP BY author_id ORDER BY runs DESC, cost DESC`,
-      withGateway
-    ).map((row) => [row.userId, { ...row, cost: round4(row.cost), models: {} }])
+    (withGateway ? ledgerUserTotals(params) : []).map((row) => [row.userId, { ...row, cost: round4(row.cost), models: {} }])
   );
   // Outside usage has no author — nobody signed in to a terminal through the gateway — so this
   // table stays chat-driven runs only, and its bars split by the models those runs used.
-  manyModel(
-    `${MODEL_ATTRIBUTION_CTE}
-       SELECT author_id AS userId, model,
-              COALESCE(SUM(run_share), 0) AS runs,
-              COALESCE(SUM(tokens_in + tokens_out), 0) AS tokens,
-              COALESCE(SUM(cost_usd), 0) AS cost
-         FROM model_usage WHERE ${modelWin} AND author_id <> ''
-        GROUP BY author_id, model`
-  ).forEach((row) => { const u = userTotals.get(row.userId); if (u) foldModels(u, row); });
+  (withGateway ? ledgerUserModelSplit(modelParams) : []).forEach((row) => { const u = userTotals.get(row.userId); if (u) foldModels(u, row); });
   const byUser = [...userTotals.values()].map(roundModels);
 
   // External rows join the per-channel table only when the scan could resolve their working
@@ -912,51 +659,33 @@ export function usageDashboard({ range = "last30", harness = "all", source = "al
     if (!cur.slug && row.slug) cur.slug = row.slug;
     channelTotals.set(id, cur);
   };
-  many(
-    `${CANONICAL_CTE}
-       SELECT channel_id AS channelId, slug,
-              COUNT(*) AS runs,
-              COALESCE(SUM(canonical_tokens_in + canonical_tokens_out), 0) AS tokens,
-              COALESCE(SUM(canonical_cost_usd), 0) AS cost
-         FROM canonical_usage WHERE ${win} AND channel_id <> ''
-        GROUP BY channel_id`,
-    withGateway
-  ).forEach(addChannel);
-  manyExt(
-    `SELECT channel_id AS channelId, slug,
-            COALESCE(SUM(turns), 0) AS runs,
-            COALESCE(SUM(tokens_in + tokens_out), 0) AS tokens,
-            COALESCE(SUM(cost_usd), 0) AS cost
-       FROM external_usage WHERE ${extWin} AND channel_id <> ''
-      GROUP BY channel_id`
-  ).forEach((row) => {
+  (withGateway ? ledgerChannelTotals(params) : []).forEach(addChannel);
+  (withExternal ? externalChannelTotals(extParams) : []).forEach((row) => {
     addChannel(row);
     const cur = channelTotals.get(String(row.channelId || ""));
     if (cur) cur.externalCost = round4(cur.externalCost + (Number(row.cost) || 0));
   });
-  manyModel(
-    `${MODEL_ATTRIBUTION_CTE}
-       SELECT channel_id AS channelId, model,
-              COALESCE(SUM(run_share), 0) AS runs,
-              COALESCE(SUM(tokens_in + tokens_out), 0) AS tokens,
-              COALESCE(SUM(cost_usd), 0) AS cost
-         FROM model_usage WHERE ${modelWin} AND channel_id <> ''
-        GROUP BY channel_id, model`
-  ).forEach((row) => { const c = channelTotals.get(String(row.channelId || "")); if (c) foldModels(c, row); });
-  manyExtModel(
-    `SELECT channel_id AS channelId, ${EXTERNAL_MODEL_EXPR} AS model,
-            COALESCE(SUM(turns), 0) AS runs,
-            COALESCE(SUM(tokens_in + tokens_out), 0) AS tokens,
-            COALESCE(SUM(cost_usd), 0) AS cost
-       FROM external_usage WHERE ${extWin} AND channel_id <> ''
-      GROUP BY channel_id, 2`
-  ).forEach((row) => { const c = channelTotals.get(String(row.channelId || "")); if (c) foldModels(c, row); });
+  (withGateway ? ledgerChannelModelSplit(modelParams) : []).forEach((row) => { const c = channelTotals.get(String(row.channelId || "")); if (c) foldModels(c, row); });
+  (withExternal ? externalChannelModelSplit(extModelParams) : []).forEach((row) => { const c = channelTotals.get(String(row.channelId || "")); if (c) foldModels(c, row); });
   const byChannel = [...channelTotals.values()]
     .map((c) => roundModels({ ...c, cost: round4(c.cost) }))
     .sort((a, b) => b.runs - a.runs || b.cost - a.cost);
 
   const gatewayCost = Number(totals?.cost || 0);
   const externalCost = Number(extTotals?.cost || 0);
+  // The cost in each harness's bucket, keyed by every harness id. A harness whose turns report no
+  // cost (Antigravity) sits at 0 here and its runs count in `unpricedRuns`.
+  const harnessCost = Object.fromEntries(LEDGER_HARNESSES.map((id) =>
+    [id, round4(Number(totals?.harness_cost?.[id] || 0) + Number(extTotals?.harness_cost?.[id] || 0))]));
+  // Beside each harness's cost: its tokens, how many of its runs carry a cost (none: the Overview
+  // says "cost not reported" instead of $0) and where its cost comes from — the CLI's own figure
+  // ("reported"), an estimate from a rate table ("estimated") or nowhere ("none"), read from the
+  // harness adapter's facts.
+  const harnessFigure = (figure, id) => Number(totals?.[figure]?.[id] || 0) + Number(extTotals?.[figure]?.[id] || 0);
+  const harnessTokens = Object.fromEntries(LEDGER_HARNESSES.map((id) => [id, harnessFigure("harness_tokens", id)]));
+  const harnessPricedRuns = Object.fromEntries(LEDGER_HARNESSES.map((id) => [id, harnessFigure("harness_priced", id)]));
+  const harnessCostBasis = Object.fromEntries(LEDGER_HARNESSES.map((id) =>
+    [id, engineSupports(id, "realCost") ? "reported" : engineCostRateKey(id) ? "estimated" : "none"]));
   return {
     range: r,
     historyDays: historyStart ? 30 : null,
@@ -971,8 +700,13 @@ export function usageDashboard({ range = "last30", harness = "all", source = "al
       tokensIn: (totals?.tokens_in || 0) + (extTotals?.tokens_in || 0),
       tokensOut: (totals?.tokens_out || 0) + (extTotals?.tokens_out || 0),
       cost: round4(gatewayCost + externalCost),
-      claudeCost: round4(Number(totals?.claude_cost || 0) + Number(extTotals?.claude_cost || 0)),
-      codexCost: round4(Number(totals?.codex_cost || 0) + Number(extTotals?.codex_cost || 0)),
+      harnessCost,
+      harnessTokens,
+      harnessPricedRuns,
+      harnessCostBasis,
+      // The two fixed fields harnessCost replaces, kept for one release (0.7.3) for older readers.
+      claudeCost: harnessCost.claude ?? 0,
+      codexCost: harnessCost.codex ?? 0,
       unpricedRuns: (totals?.unpriced_runs || 0) + (extTotals?.unpriced_rows || 0),
       // Runs charted under an assumed model because none was recorded. Reported so the Models card
       // can say which part of a band was filled in rather than measured.

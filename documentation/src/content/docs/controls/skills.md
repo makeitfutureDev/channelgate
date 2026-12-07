@@ -1,13 +1,17 @@
 ---
 title: Skill controls
-description: All thirty conversation catalog, grant, authoring, governance, and source controls.
+description: The conversation catalog, grant, authoring, governance, and source controls.
 ---
 
 These are gateway control tools available according to the run capability. Read operations obey catalog visibility; mutations also enforce their ownership tier. Administrator/control-plane operations can require the normal approval path, while personal and conversation skill changes are immediate and must be announced. Returned chat text is bounded to 12,000 characters.
 
 File input uses package-relative paths and text by default; declare `encoding: "base64"` only for actual binary package content. This is a catalog file format, not a way to bypass file-staging rules for connected apps.
 
-## list_skills
+## skill_catalog
+
+Read the skill catalog: one tool with an `action`. Read-only for everyone admitted to the conversation. Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now.
+
+### `list`
 
 Search skills by slug, name, description, tags, category, or source.
 
@@ -24,7 +28,7 @@ Search skills by slug, name, description, tags, category, or source.
 
 **Restrictions:** Ordinary members see discoverable or already-active skills; administrators see all. Administrators can inspect all catalog entries; ordinary members can see only their own personal packages. Unknown source returns a diagnostic.
 
-## get_skill_info
+### `info`
 
 Inspect package metadata without loading the body.
 
@@ -38,19 +42,7 @@ Inspect package metadata without loading the body.
 
 **Restrictions:** The package must be visible to the author. No approved revision means no active file bundle.
 
-## show_channel_skills
-
-Inspect the effective skill profile for this request.
-
-**Arguments:** none.
-
-**Authority and scope:** Available to an admitted request in its current conversation; catalog visibility is checked for the verified author.
-
-**Result:** Grants labeled by tier, template, dependencies, staged/missing/removed skills, compatibility notes and context estimate.
-
-**Restrictions:** Includes the current author’s personal grants. Estimated context is a soft warning, not a permission limit.
-
-## get_skill_file
+### `file`
 
 Read one file from the effective package revision without granting it.
 
@@ -65,7 +57,37 @@ Read one file from the effective package revision without granting it.
 
 **Restrictions:** Uses the effective revision, including a pin. Text is clipped at 12,000 characters; binary bytes are not returned by this chat tool.
 
-## add_channel_skills
+### `usage`
+
+Report recorded skill use in this conversation.
+
+| Argument | Required | Meaning and default |
+| --- | --- | --- |
+| `days` | No | Integer 1–365; default 30. |
+
+**Authority and scope:** Available to an admitted request in its current conversation; catalog visibility is checked for the verified author.
+
+**Result:** Totals, exact time window, recorded attribution, inferred-read provenance and unused shared grants.
+
+**Restrictions:** Missing historical identities stay unknown. Reports are bounded text and do not represent a complete task cost.
+
+## skill_grants
+
+Show and change which skills are active: one tool with an `action` (`show`, `add`, `remove`) and, for `add` and `remove`, a `scope` (`channel`, `personal` or `organization`). Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update. The `organization` scope is listed only to organization admins, and adding an organization grant posts the admin approval card.
+
+### `show`
+
+Inspect the effective skill profile for this request.
+
+**Arguments:** none.
+
+**Authority and scope:** Available to an admitted request in its current conversation; catalog visibility is checked for the verified author.
+
+**Result:** Grants labeled by tier, template, dependencies, staged/missing/removed skills, compatibility notes and context estimate.
+
+**Restrictions:** Includes the current author’s personal grants. Estimated context is a soft warning, not a permission limit.
+
+### `add, scope channel`
 
 Activate or reactivate catalog packages in this conversation.
 
@@ -79,7 +101,7 @@ Activate or reactivate catalog packages in this conversation.
 
 **Restrictions:** Personal packages cannot be conversation grants. Missing, deleted or invisible packages are ignored. Approved eligible packages load on the next message.
 
-## remove_channel_skills
+### `remove, scope channel`
 
 Deactivate selected packages here while preserving the catalog.
 
@@ -93,7 +115,7 @@ Deactivate selected packages here while preserving the catalog.
 
 **Restrictions:** Template/channel-section packages are deactivated only here. Organization grants and required dependencies cannot be detached this way. Effective next message.
 
-## add_my_skills
+### `add, scope personal`
 
 Grant packages to the author across their conversations.
 
@@ -107,7 +129,7 @@ Grant packages to the author across their conversations.
 
 **Restrictions:** Approved users or administrators only. Personal skills must be visible to this author. Effective on their next message.
 
-## remove_my_skills
+### `remove, scope personal`
 
 Remove the author’s own grants.
 
@@ -121,7 +143,39 @@ Remove the author’s own grants.
 
 **Restrictions:** Does not change organization or conversation grants. A verified person is required.
 
-## list_skill_templates
+### `add, scope organization`
+
+Grant packages organization-wide.
+
+| Argument | Required | Meaning and default |
+| --- | --- | --- |
+| `slugs` | Yes | Nonempty array of catalog slugs. |
+
+**Authority and scope:** Organization administrator; the shared control-plane approval policy applies to mutations.
+
+**Result:** Added names, resulting organization list and required dependencies.
+
+**Restrictions:** Deleted, unknown and personal packages are not grantable. All conversations receive eligible grants on their next message.
+
+### `remove, scope organization`
+
+Stop organization-wide grants.
+
+| Argument | Required | Meaning and default |
+| --- | --- | --- |
+| `slugs` | Yes | Nonempty array of slugs. |
+
+**Authority and scope:** Organization administrator; the shared control-plane approval policy applies to mutations.
+
+**Result:** Removed names, remaining organization grants and still-required dependencies.
+
+**Restrictions:** Other conversation/personal grants remain. Dependencies still required by another organization grant cannot be detached alone.
+
+## skill_templates
+
+Skill templates: one tool with an `action`. `list`, `preview` and `apply` are open to anyone admitted to the conversation; `update` is offered to organization admins only, and adding skills to a template posts the admin approval card. Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update.
+
+### `list`
 
 List centrally maintained template definitions.
 
@@ -133,7 +187,7 @@ List centrally maintained template definitions.
 
 **Restrictions:** Returns currently resolved contents; existence of a template does not activate it.
 
-## preview_skill_template
+### `preview`
 
 Calculate a template’s effect without writing.
 
@@ -147,7 +201,21 @@ Calculate a template’s effect without writing.
 
 **Restrictions:** Keeps the conversation’s own additions. Unknown template returns a diagnostic. No settings change.
 
-## update_skill_template
+### `apply`
+
+Make this conversation follow a template live.
+
+| Argument | Required | Meaning and default |
+| --- | --- | --- |
+| `template` | Yes | Template slug/name; `none` stops following. |
+
+**Authority and scope:** Any member admitted to this conversation. No approval card is required; announce the shared change.
+
+**Result:** Assigned template, effective skill list, changes and context estimate; or no-template confirmation.
+
+**Restrictions:** Conversation must exist. Own additions remain; inherited organization/personal grants are independent. Effective next message.
+
+### `update`
 
 Change the explicit skill selection in an existing template.
 
@@ -163,28 +231,19 @@ Change the explicit skill selection in an existing template.
 
 **Restrictions:** At least one addition or removal is needed. Unknown/deleted/personal additions are refused. All following conversations receive the change on their next message.
 
-## set_channel_skill_template
+## skill
 
-Make this conversation follow a template live.
+Author and govern a skill package: one tool with an `action`. `create`, `update` and `delete` follow the ownership tier of the skill; `publish` is offered to the conversation's managers and organization admins; `set_scope` and `set_governance` to organization admins only. None posts an approval card. Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now. The optional `model`, `roi_minutes_saved` and `roi_hourly_rate` arguments of `create` and `update` are unchanged.
 
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `template` | Yes | Template slug/name; `none` stops following. |
-
-**Authority and scope:** Any member admitted to this conversation. No approval card is required; announce the shared change.
-
-**Result:** Assigned template, effective skill list, changes and context estimate; or no-template confirmation.
-
-**Restrictions:** Conversation must exist. Own additions remain; inherited organization/personal grants are independent. Effective next message.
-
-## create_skill
+### `create`
 
 Create a versioned skill package.
 
 | Argument | Required | Meaning and default |
 | --- | --- | --- |
-| `slug` | No | Folder name; default slugified frontmatter name. |
-| `files` | Yes | Nonempty file array. Each file is `{path, content, encoding?}`: path and content required; encoding is `utf8` or `base64` (omitted means text). Paths are inside the package. |
+| `slug` | No | Folder name; default slugified frontmatter name (with `from_displaced`, the moved folder’s name). |
+| `files` | One of `files` / `from_displaced` | Nonempty file array. Each file is `{path, content, encoding?}`: path and content required; encoding is `utf8` or `base64` (omitted means text). Paths are inside the package. |
+| `from_displaced` | One of `files` / `from_displaced` | Name of a skill folder that was written straight into this conversation’s skill folder and moved aside; the gateway reads the moved copy. |
 | `note` | No | Revision note; default empty. |
 | `grant_here` | No | Default true; controls a directly created organization package’s local grant. |
 | `personal` | No | Default false. Makes an author-private skill; cannot combine with channel scope. |
@@ -196,7 +255,9 @@ Create a versioned skill package.
 
 **Restrictions:** Requires `SKILL.md` with name and description. Read the skill-authoring workflow first. Organization scope must reflect an explicit user request; active on the next message.
 
-## update_skill
+**Moved-aside skills:** skills are never written to disk. A folder written straight into the conversation’s `.claude/skills` is moved aside by the next turn, which says so and names it to the agent; `from_displaced` saves it from that moved copy, which the gateway reads itself without following any link. Symbolic links in it are skipped and named, as is a nested folder that is a skill of its own, the copy stays for a retry, an unknown name is refused with the names moved out of this conversation’s folder, and another conversation’s copies are out of reach.
+
+### `update`
 
 Create a new revision using partial file updates.
 
@@ -213,7 +274,7 @@ Create a new revision using partial file updates.
 
 **Restrictions:** Unspecified files stay. Non-writable source packages require a companion skill. File removals cannot ride the automatic organization-change proposal; describe them to the reviewer.
 
-## delete_skill
+### `delete`
 
 Tombstone a package from the catalog or request shared deletion.
 
@@ -225,9 +286,60 @@ Tombstone a package from the catalog or request shared deletion.
 
 **Result:** Catalog removal, or local deactivation plus a delete proposal ID.
 
-**Restrictions:** Shared catalog deletion is admin-moderated and restorable. For a member’s local “delete,” prefer remove_channel_skills. External-source editability still applies.
+**Restrictions:** Shared catalog deletion is admin-moderated and restorable. For a member’s local “delete,” prefer `skill_grants` `remove` with scope `channel`. External-source editability still applies.
 
-## propose_skill_change
+### `publish`
+
+Push the current eligible revision to the configured Git destination.
+
+| Argument | Required | Meaning and default |
+| --- | --- | --- |
+| `skill` | Yes | Visible catalog slug/name. |
+
+**Authority and scope:** Current channel manager or administrator; control-plane approval policy applies.
+
+**Result:** Repository, branch, path, file/deletion counts and source adoption, or refusal/failure reason.
+
+**Restrictions:** Uses the configured destination only. Publishing must be enabled and ownership/credential checks must pass; save and publication outcomes are separate.
+
+### `set_scope`
+
+Move a package between the library and a channel section.
+
+| Argument | Required | Meaning and default |
+| --- | --- | --- |
+| `skill` | Yes | Visible catalog slug/name. |
+| `scope` | Yes | `library` or `channel`. |
+| `channel` | No | Channel slug for channel scope; default current conversation. |
+
+**Authority and scope:** Organization administrator; the shared control-plane approval policy applies to mutations.
+
+**Result:** Scope change, repository path move and preserved grant, or already-in-scope result.
+
+**Restrictions:** Channel scope needs an existing non-DM conversation. Only locally authored packages or packages owned by the configured publishing repository can move; personal packages must first become shared. A move can relocate repository files. A channel leaving a package in the library retains an explicit grant.
+
+### `set_governance`
+
+Set enabled, discoverable, and mandatory state.
+
+| Argument | Required | Meaning and default |
+| --- | --- | --- |
+| `skill` | Yes | Catalog slug/name. |
+| `enabled` | No | Boolean; omitted leaves current state. |
+| `discoverable` | No | Boolean; omitted leaves current state. |
+| `mandatory` | No | Boolean; omitted leaves current state. |
+
+**Authority and scope:** Organization administrator; the shared control-plane approval policy applies to mutations.
+
+**Result:** Final enabled/discoverable/mandatory state.
+
+**Restrictions:** Mandatory implies enabled and discoverable. Disabling excludes and revokes organization assignment. Cannot hide a still-mandatory package. Effective next message.
+
+## skill_proposals
+
+Review requests for skill changes: one tool with an `action` (`propose`, `list`, `decide`). Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now.
+
+### `propose`
 
 Submit a change that needs administrator review.
 
@@ -245,7 +357,7 @@ Submit a change that needs administrator review.
 
 **Restrictions:** Template kind needs a valid template. Feedback is note-only. Promotion requests wider scope or organization-wide assignment rather than bypassing governance.
 
-## list_skill_proposals
+### `list`
 
 Inspect review proposals.
 
@@ -259,7 +371,7 @@ Inspect review proposals.
 
 **Restrictions:** Lists proposals, not the separate staged source-revision approval queue. Text is bounded.
 
-## decide_skill_proposal
+### `decide`
 
 Approve or reject a proposal.
 
@@ -275,108 +387,23 @@ Approve or reject a proposal.
 
 **Restrictions:** Approval effects depend on kind. Source changes can be pinned locally. Rejected requests do not become effective.
 
-## set_skill_scope
+## skill_sources
 
-Move a package between the library and a channel section.
+Configure where catalog skills come from: one tool with an `action` (`list`, `add`, `set`, `remove`, `sync`, `exclude`), offered to organization admins only. Adding a source posts the admin approval card; the peer `token` given with `add` is held in memory for that card and never saved with it, so after a gateway restart the click reports that the token was not kept and the call must be made again. Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update.
 
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `skill` | Yes | Visible catalog slug/name. |
-| `scope` | Yes | `library` or `channel`. |
-| `channel` | No | Channel slug for channel scope; default current conversation. |
-
-**Authority and scope:** Organization administrator; the shared control-plane approval policy applies to mutations.
-
-**Result:** Scope change, repository path move and preserved grant, or already-in-scope result.
-
-**Restrictions:** Channel scope needs an existing non-DM conversation. Only locally authored packages or packages owned by the configured publishing repository can move; personal packages must first become shared. A move can relocate repository files. A channel leaving a package in the library retains an explicit grant.
-
-## publish_skill
-
-Push the current eligible revision to the configured Git destination.
-
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `skill` | Yes | Visible catalog slug/name. |
-
-**Authority and scope:** Current channel manager or administrator; control-plane approval policy applies.
-
-**Result:** Repository, branch, path, file/deletion counts and source adoption, or refusal/failure reason.
-
-**Restrictions:** Uses the configured destination only. Publishing must be enabled and ownership/credential checks must pass; save and publication outcomes are separate.
-
-## skill_usage_report
-
-Report recorded skill use in this conversation.
-
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `days` | No | Integer 1–365; default 30. |
-
-**Authority and scope:** Available to an admitted request in its current conversation; catalog visibility is checked for the verified author.
-
-**Result:** Totals, exact time window, recorded attribution, inferred-read provenance and unused shared grants.
-
-**Restrictions:** Missing historical identities stay unknown. Reports are bounded text and do not represent a complete task cost.
-
-## add_org_skills
-
-Grant packages organization-wide.
-
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `slugs` | Yes | Nonempty array of catalog slugs. |
-
-**Authority and scope:** Organization administrator; the shared control-plane approval policy applies to mutations.
-
-**Result:** Added names, resulting organization list and required dependencies.
-
-**Restrictions:** Deleted, unknown and personal packages are not grantable. All conversations receive eligible grants on their next message.
-
-## remove_org_skills
-
-Stop organization-wide grants.
-
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `slugs` | Yes | Nonempty array of slugs. |
-
-**Authority and scope:** Organization administrator; the shared control-plane approval policy applies to mutations.
-
-**Result:** Removed names, remaining organization grants and still-required dependencies.
-
-**Restrictions:** Other conversation/personal grants remain. Dependencies still required by another organization grant cannot be detached alone.
-
-## set_skill_governance
-
-Set enabled, discoverable, and mandatory state.
-
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `skill` | Yes | Catalog slug/name. |
-| `enabled` | No | Boolean; omitted leaves current state. |
-| `discoverable` | No | Boolean; omitted leaves current state. |
-| `mandatory` | No | Boolean; omitted leaves current state. |
-
-**Authority and scope:** Organization administrator; the shared control-plane approval policy applies to mutations.
-
-**Result:** Final enabled/discoverable/mandatory state.
-
-**Restrictions:** Mandatory implies enabled and discoverable. Disabling excludes and revokes organization assignment. Cannot hide a still-mandatory package. Effective next message.
-
-## list_skill_sources
+### `list`
 
 Inspect source configuration and synchronization state.
 
 **Arguments:** none.
 
-**Authority and scope:** Administrator.
+**Authority and scope:** Organization administrator.
 
 **Result:** Source IDs, kinds, labels, URLs, refs/folders, mode, enabled/pinned state, last sync statistics/errors.
 
 **Restrictions:** Source secrets are not echoed. Use IDs for targeted changes.
 
-## add_skill_source
+### `add`
 
 Register and immediately synchronize an external source.
 
@@ -396,7 +423,7 @@ Register and immediately synchronize an external source.
 
 **Restrictions:** Review stages eligible revisions rather than activating them. Git private-source credentials can be configured in the admin source form; token here is documented for peer access.
 
-## set_skill_source
+### `set`
 
 Update source policy without replacing its secret.
 
@@ -414,7 +441,7 @@ Update source policy without replacing its secret.
 
 **Restrictions:** Does not itself expose credentials or guarantee a sync. Pinning affects future source imports.
 
-## remove_skill_source
+### `remove`
 
 Remove a configured source and tombstone its packages.
 
@@ -428,7 +455,21 @@ Remove a configured source and tombstone its packages.
 
 **Restrictions:** Tombstoned packages stop loading; history is restorable. This is wider than revoking one conversation grant.
 
-## set_skill_excluded
+### `sync`
+
+Synchronize configured sources now.
+
+| Argument | Required | Meaning and default |
+| --- | --- | --- |
+| `id` | No | Integer source ID; omitted synchronizes configured sources. |
+
+**Authority and scope:** Organization administrator; the shared control-plane approval policy applies to mutations.
+
+**Result:** Per-source discovered/new/updated/staged/unchanged/removed counts, conflicts or errors.
+
+**Restrictions:** Review mode still stages changes. Empty configuration returns a diagnostic; disabled/pinned policies remain in force.
+
+### `exclude`
 
 Persistently exclude or restore a source/bundled package.
 
@@ -443,20 +484,6 @@ Persistently exclude or restore a source/bundled package.
 
 **Restrictions:** Exclusion survives imports and sync until explicitly cleared. Restoration is separate from adding a new grant.
 
-## sync_skill_sources
-
-Synchronize configured sources now.
-
-| Argument | Required | Meaning and default |
-| --- | --- | --- |
-| `id` | No | Integer source ID; omitted synchronizes configured sources. |
-
-**Authority and scope:** Organization administrator; the shared control-plane approval policy applies to mutations.
-
-**Result:** Per-source discovered/new/updated/staged/unchanged/removed counts, conflicts or errors.
-
-**Restrictions:** Review mode still stages changes. Empty configuration returns a diagnostic; disabled/pinned policies remain in force.
-
 ## Related guides
 
 [Skill discovery](/docs/features/skill-discovery), [grants](/docs/features/skill-grants), [authoring](/docs/features/skill-authoring), [sources](/docs/features/skill-synchronization), and [usage](/docs/features/skill-usage).
@@ -469,22 +496,6 @@ Synchronize configured sources now.
 
 **Restrictions:** Not for merely reading or comparing skills. Uses this live conversation and thread. Without live context or an available skill-swap service, the agent continues on its current model. Conversation swapping policy and the user's model pin still apply.
 
-## create_my_skill_token
+## Personal skill catalog tokens
 
-**Required:** `name` (string label, such as `work laptop`).
-
-**Scope and result:** Creates a personal token for the skill catalog's MCP endpoint and returns its value once with client connection instructions. It acts as the requester: organization skills, skills of channels that admit them, and their personal skills. Read, proposal, and edit rights follow the same access rules; library export is unavailable.
-
-**Restrictions:** Requires an approved person, and works only in a turn they started by writing in the conversation: a schedule, a loop, a background agent, a follow-up the gateway started, an HTTP API run, a voice or relayed request and an SSH session are refused with the reason. Every creation is announced in the thread (who, the token's name and id, never its value). At most five active tokens per person. Copy the value securely; it cannot be shown again.
-
-## list_my_skill_tokens
-
-**Inputs:** None.
-
-**Scope and result:** Lists the approved requester's personal skill catalog token IDs, names, prefixes, creation/last-use dates, and revoked status. Never returns token values.
-
-## revoke_my_skill_token
-
-**Required:** `id` (integer from `list_my_skill_tokens`).
-
-**Scope and result:** Revokes one of the approved requester's own personal skill catalog tokens. Revocation takes effect on the token's next request. Cannot revoke another person's token.
+A person's own token for the catalog's MCP endpoint is created, listed and revoked with the credential tools (type `skill_token`): see [`add_credential`](/docs/controls/accounts-and-secrets#add_credential).

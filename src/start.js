@@ -6,10 +6,26 @@
 // (and any builtin that may not exist everywhere) is touched.
 //
 // engines.node is advisory (npm only warns) and `git pull` + restart never re-runs install.sh's
-// check, so this is the only gate a live deploy actually hits.
-const major = Number(process.versions.node.split(".")[0]);
-if (!Number.isInteger(major) || major < 24) {
-  console.error(`ChannelGate requires Node >= 24.0.0; running on ${process.versions.node}. Upgrade Node and restart.`);
+// check, so this is the only gate a live deploy actually hits. The floor is a full version, not a
+// major: 24.22.3 is a High-rated security release. It is compared inline with nothing but
+// language builtins because nothing may be imported yet; src/config/node-floor.ts declares the
+// same floor (NODE_FLOOR) for every other gate, and test/node-floor.test.ts keeps the two equal.
+const NODE_FLOOR = "24.22.3";
+const nodeParts = (version) => {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(String(version ?? "").trim());
+  return match ? match.slice(1, 4).map(Number) : null;
+};
+const nodeFound = nodeParts(process.versions.node);
+const nodeNeeded = nodeParts(NODE_FLOOR);
+let nodeBelowFloor = !nodeFound;
+for (let index = 0; nodeFound && index < 3; index += 1) {
+  if (nodeFound[index] !== nodeNeeded[index]) {
+    nodeBelowFloor = nodeFound[index] < nodeNeeded[index];
+    break;
+  }
+}
+if (nodeBelowFloor) {
+  console.error(`ChannelGate requires Node >= ${NODE_FLOOR}; running on ${process.versions.node}. Upgrade Node and restart.`);
   process.exit(1);
 }
 

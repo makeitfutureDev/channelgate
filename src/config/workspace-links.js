@@ -5,7 +5,7 @@ import { getDmTemplate } from "./settings.js";
 export const WORKSPACE_FIELDS = Object.freeze([
   "skills", "skillsOff", "skillTemplate", "memory", "instructions", "syncDriveFolder", "vpnService",
   "access", "manageAccess", "managers", "allowedUsers", "excludedUsers", "approvedTools", "sshUsers",
-  "allowedMcps", "allowedCodexMcps", "customMcps", "emailAccounts",
+  "allowedMcps", "customMcps", "emailAccounts",
   "composioToken", "composioTokenLabel", "makeToolboxUrl", "makeToolboxKey", "env", "egressRawHosts", "egressPrivateHosts",
   "profile", "adminMode", "allowBash", "autoMode", "cleanMode", "allowNetwork", "rawNetwork", "skillRuntimeSwap",
 ]);
@@ -14,7 +14,9 @@ export function workspaceSetup(meta) {
   if (!meta?.isDM || !["user", "admin"].includes(meta.template) || meta.workspaceLink) return meta;
   const template = getDmTemplate(meta.template);
   const next = { ...meta };
-  for (const key of ["skills", "skillTemplate", "allowedMcps", "allowedCodexMcps", "adminMode", "allowBash", "allowNetwork", "autoMode", "cleanMode"]) next[key] = template[key];
+  // `allowedMcps` is the ONE list of selected catalog connections (./connection-list.ts): the
+  // template getter and the store both hand it over already folded from any retired twin.
+  for (const key of ["skills", "skillTemplate", "allowedMcps", "adminMode", "allowBash", "allowNetwork", "autoMode", "cleanMode"]) next[key] = template[key];
   return next;
 }
 

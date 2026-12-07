@@ -167,6 +167,42 @@ RUN set -eu; \
     done; \
     if [ -d /opt/channelgate/vscode-server ]; then chmod -R a+rX,go-w /opt/channelgate/vscode-server; fi
 
+# Google's Antigravity CLI (`agy`, the Beta harness; spec 1.7.0). It is on neither npm nor PyPI, and
+# its official install.sh writes ~/.local/bin — inside the per-channel HOME volume, where a channel
+# could replace it. So the build downloads the pinned release tarball for this architecture,
+# checks it against ChannelGate's OWN sha512 from containers/versions.json (a mismatch fails the
+# build), and extracts only its `antigravity` member into a root-owned, non-writable directory.
+# /opt/channelgate/bin/agy is the stable path every runner execs (CONTAINER_AGY in
+# src/runtimes/container/image-paths.js), never a bare `agy` that ~/.local/bin could shadow. The
+# self-updater is off twice: the binary's directory is not writable by the agent, and
+# AGY_CLI_DISABLE_AUTO_UPDATE=true (exactly lowercase) is set for every process.
+ARG TARGETARCH
+ARG AGY_VERSION
+ARG AGY_AMD64_URL
+ARG AGY_AMD64_SHA512
+ARG AGY_ARM64_URL
+ARG AGY_ARM64_SHA512
+RUN set -eu; \
+    arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
+    case "$arch" in \
+      amd64) url="$AGY_AMD64_URL"; sha="$AGY_AMD64_SHA512" ;; \
+      arm64) url="$AGY_ARM64_URL"; sha="$AGY_ARM64_SHA512" ;; \
+      *) echo "no pinned Antigravity CLI for architecture $arch" >&2; exit 1 ;; \
+    esac; \
+    test -n "$AGY_VERSION"; test -n "$url"; test -n "$sha"; \
+    dir="/opt/channelgate/agy/$AGY_VERSION"; \
+    curl -fsSL --retry 3 -o /tmp/agy.tgz "$url"; \
+    echo "$sha  /tmp/agy.tgz" | sha512sum -c -; \
+    install -d -o root -g root -m 0755 /opt/channelgate/agy "$dir" /opt/channelgate/bin; \
+    tar xzf /tmp/agy.tgz -C "$dir" --no-same-owner antigravity; \
+    rm -f /tmp/agy.tgz; \
+    chown root:root "$dir/antigravity"; \
+    chmod 0755 "$dir/antigravity"; \
+    ln -sfn "$dir/antigravity" /opt/channelgate/bin/agy; \
+    test "$(AGY_CLI_DISABLE_AUTO_UPDATE=true /opt/channelgate/bin/agy --version | tail -n 1)" = "$AGY_VERSION"
+ENV AGY_CLI_DISABLE_AUTO_UPDATE=true
+LABEL cg.agy.version="${AGY_VERSION}"
+
 # The gateway's own in-container bundle: the process helpers plus the minimal set of daemon modules
 # an ENGINE spawns during a run (the MCP bridges and the Stop hook), resolved as an import closure
 # by the build script — never the whole checkout, which is never mounted either.

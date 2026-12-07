@@ -380,3 +380,28 @@ test("a promoted foreground run retains its actual Slack thread target for App H
   await processMessageEvent(event, client, { botUserId: "U111111111", teamId: TEAM });
   assert.equal(activeAtSpawn?.slackThreadTs, root.ts, "promotion and runtime enrichment preserve the real link target");
 });
+
+test("the Slack message handlers carry a viewer's split-view change into their next DM turn, once per envelope", async () => {
+  // src/slack/handlers/messages.ts, registered by src/slack/app.js connectAndWire with this deps shape.
+  const { register } = await import("../src/slack/handlers/messages.ts");
+  const { createTtlSet } = await import("../src/slack/util.js");
+  const listeners = new Map();
+  register({ event: (name, listener) => listeners.set(name, listener) }, {
+    botUserId: "U111111111", teamId: TEAM, seenEvents: createTtlSet(), activeAppContexts: createAppContextStore(),
+  });
+  assert.deepEqual([...listeners.keys()], ["app_context_changed", "message", "app_mention"]);
+
+  await setUser(USER, { name: "Context User", approved: true });
+  const client = fakeSlack();
+  const seconds = (Date.now() / 1000).toFixed(6);
+  await listeners.get("app_context_changed")({ event: { user: USER, context: channelContext(), event_ts: seconds }, body: { team_id: TEAM } });
+  const event = { type: "message", channel: "D01234ABDCF", channel_type: "im", user: USER, text: "what am I looking at", ts: seconds };
+  await listeners.get("message")({ event, client, body: { event_id: "EvSPLIT1", team_id: TEAM } });
+  // Socket Mode redelivers the same envelope: dropped before any side effect.
+  await listeners.get("message")({ event, client, body: { event_id: "EvSPLIT1", team_id: TEAM } });
+
+  const replies = client.posted.filter((message) => String(message.text || "").includes("what am I looking at"));
+  assert.equal(replies.length, 1, `one turn for one envelope, got: ${JSON.stringify(client.posted)}`);
+  assert.match(replies[0].text, /\[Active Slack view provenance:/);
+  assert.match(replies[0].text, new RegExp(CHANNEL));
+});

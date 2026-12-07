@@ -1,18 +1,15 @@
 // A channel's Approved harnesses list — which harnesses and licenses it may run on
-// (`meta.approvedEngines`, Enterprise) — changed from chat. ONE implementation behind both chat
-// surfaces of it: the `set_channel_approved_harnesses` / `get_channel_approved_harnesses` control
-// tools (src/mcp/tools/channel-admin.js) and the typed `/harnesses` command (Slack's in-thread
-// commands, and the Teams / Google Chat text controls). The Settings controls keep their own
-// pickers, but every rule is the same function call: the Enterprise entitlement and the stored
-// shape (assertApprovedEnginesUpdate), never a list that excludes the license the channel runs on
-// (assertChannelEngineApproved), and one `channel_meta_changed` audit row naming the admin.
-import { getChannelMeta, patchChannelMeta } from "../config/store.js";
-import { logChannelPolicyChange } from "../config/channel-audit.js";
-import { getEngine } from "../config/settings.js";
-import { engineLabel, harnessOf, licenseLabel, listedEngineIds } from "../engines/registry.js";
-import { HARNESS_IDS, harnessLabel } from "../engines/license-state.js";
-import { assertApprovedEnginesUpdate, assertChannelEngineApproved, describeApprovedEngines, harnessPolicyEntry, licenseFitsConversation } from "./channel-engines.js";
-import { effectiveMeta } from "./effective-meta.js";
+// (`meta.approvedEngines`, Enterprise) — changed from chat. The typed `/harnesses` command (Slack's
+// in-thread commands, and the Teams / Google Chat text controls) is answered here; the agent
+// reaches the same setting, `policy.approvedHarnesses`, through `list_settings` / `change_setting`
+// (src/mcp/tools/settings.ts), whose answers use describeApprovedPolicy. The Settings controls keep their own
+// pickers, but every rule is the settings layer's (src/gateway/settings/policy.ts): the Enterprise
+// entitlement and the stored shape, never a list that excludes the license the channel runs on,
+// and one `channel_meta_changed` audit row naming the admin.
+import { getChannelMeta } from "../config/store.js";
+import { engineLabel, harnessOf, licenseLabel, listedEngineIds, offeredHarnessIds } from "../engines/registry.js";
+import { harnessLabel } from "../engines/license-state.js";
+import { describeApprovedEngines, harnessPolicyEntry, licenseFitsConversation } from "./channel-engines.js";
 
 // What a channel's approved list can hold, as Settings offers it: a whole harness (every license
 // of it, including ones added later) or single licenses, each named with its harness.
@@ -20,7 +17,7 @@ import { effectiveMeta } from "./effective-meta.js";
 // (engines/license-state.js) can never run here, so it is not something to approve here.
 export function approvedHarnessOptions(meta = null) {
   return [
-    ...HARNESS_IDS.map((harness) => ({ value: harnessPolicyEntry(harness), label: `${harnessLabel(harness)} (any license)` })),
+    ...offeredHarnessIds().map((harness) => ({ value: harnessPolicyEntry(harness), label: `${harnessLabel(harness)} (any license)` })),
     ...listedEngineIds().filter((id) => licenseFitsConversation(meta || {}, id)).map((id) => ({ value: id, label: harnessOf(id) ? `${harnessLabel(harnessOf(id))} · ${licenseLabel(id)}` : engineLabel(id) })),
   ];
 }
@@ -53,7 +50,7 @@ export function parseApprovedHarnessesArg(text) {
 
 // The read: the channel's current list for anyone allowed in it. Only an admin also sees every
 // entry that can be approved — the gateway's whole license inventory is not a member's business.
-export function describeChannelApprovedHarnesses(meta, { isAdmin = false, setHint = "set_channel_approved_harnesses" } = {}) {
+export function describeChannelApprovedHarnesses(meta, { isAdmin = false, setHint = "`change_setting` with key `policy.approvedHarnesses`" } = {}) {
   if (!meta) return "Channel isn't set up yet — send a normal message first.";
   const lines = [`Approved here: ${describeApprovedPolicy(meta.approvedEngines)}.`];
   if (isAdmin) lines.push(`Entries an admin can approve (pass them to ${setHint}):`, ...optionLines(approvedHarnessOptions(meta)));
@@ -62,52 +59,29 @@ export function describeChannelApprovedHarnesses(meta, { isAdmin = false, setHin
 }
 
 /**
- * The write. `approved` is "all" (no restriction) or a list of entries, each an option value or a
- * name that fits exactly one option. Authorization is the caller's CURRENT admin check, passed in
- * as `isAdmin`; nothing is resolved or written without it. Returns `{ ok, text }`: the sentence to
- * answer with, already worded for the person who asked.
+ * The write, through the settings layer (src/gateway/settings/policy.ts): the same definition, rule
+ * and audited write as the Settings pickers. `approved` is "all" (no restriction) or a list of
+ * entries, each an option value or a name that fits exactly one option. `isAdmin` is the
+ * caller's CURRENT admin check, answered in the door's own words before anything is resolved; the
+ * layer judges the actor's live role again at the write. `door` is the settings-layer door the
+ * caller is (default: a typed command by `actor`, admitted by its intake). Returns `{ ok, text }`:
+ * the sentence to answer with, already worded for the person who asked.
  */
-export async function setChannelApprovedHarnesses({ slug, channelId = "", actor = "", source = "", isAdmin = false, approved }) {
+export async function setChannelApprovedHarnesses({ slug, channelId = "", actor = "", source = "", isAdmin = false, approved, door = null }) {
   if (!isAdmin) return { ok: false, text: "Only organization admins can change this channel's approved harnesses." };
-  const options = approvedHarnessOptions(slug ? await getChannelMeta(slug) : { channelId });
-  let value = null;
-  if (approved !== "all") {
-    const entries = Array.isArray(approved) ? approved : [];
-    if (!entries.length) return { ok: false, text: `Nothing was changed: name at least one entry, or \`all\`. Use one of:\n${optionLines(options).join("\n")}` };
-    const unknown = [];
-    value = [];
-    for (const entry of entries) {
-      const resolved = resolveApprovedHarnessEntry(entry, options);
-      if (!resolved) unknown.push(entry);
-      else if (!value.includes(resolved)) value.push(resolved);
-    }
-    if (unknown.length) {
-      return { ok: false, text: `Nothing was changed: ${unknown.map((entry) => `"${entry}"`).join(", ")} ${unknown.length === 1 ? "is" : "are"} not an entry I can approve (unknown, or a name more than one license carries). Use one of:\n${optionLines(options).join("\n")}` };
-    }
+  // Loaded here: the settings layer declares this setting with this module's options.
+  const [{ changeSettings }, { POLICY_APPROVED_HARNESSES, parseApprovedHarnesses }] = await Promise.all([import("./settings/service.ts"), import("./settings/policy.ts")]);
+  const said = (text) => `Nothing was changed: ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+  if (!slug || !(await getChannelMeta(slug))) {
+    // An entry that names nothing is said first, as it always was.
+    try { parseApprovedHarnesses(approved, { channelId }); } catch (error) { return { ok: false, text: said(error.message) }; }
+    return { ok: false, text: "Channel isn't set up yet — send a normal message first." };
   }
-  let replaced = null;
-  let next;
-  try {
-    next = await patchChannelMeta(slug, (meta) => {
-      if (!meta) return null; // channel isn't set up yet — nothing written, nothing audited
-      const approvedEngines = assertApprovedEnginesUpdate(meta, value);
-      const after = { ...meta, approvedEngines };
-      // Same rule as Settings: a list that excludes what the channel runs on would refuse its
-      // very next turn, so the channel's license is changed first.
-      assertChannelEngineApproved(after, effectiveMeta(after).engine || getEngine());
-      replaced = meta;
-      return { approvedEngines };
-    });
-  } catch (error) {
-    if (error?.code === "channel_engine_not_approved") {
-      return { ok: false, text: `Nothing was changed: this channel currently runs on ${engineLabel(error.details?.engine)}, which that list leaves out. Include it, or change the channel's license with /model first.` };
-    }
-    if (error?.statusCode) return { ok: false, text: `Nothing was changed: ${error.message}` };
-    throw error;
-  }
-  if (!next) return { ok: false, text: "Channel isn't set up yet — send a normal message first." };
-  await logChannelPolicyChange({ channelId, slug, actor, before: replaced, after: next, source });
-  return { ok: true, text: `✅ Approved for this channel: ${describeApprovedPolicy(next.approvedEngines)}. Applies to future engine launches, including fallback.` };
+  const through = door || { door: "command", source, surface: "shared", actor: { accountId: actor, principal: "person", trusted: true }, admission: async () => {} };
+  const result = await changeSettings({ target: { channelId, slug }, scope: "channel", changes: [{ key: POLICY_APPROVED_HARNESSES, value: approved }] }, through);
+  if (!result.ok) return { ok: false, text: said(result.refusal.text) };
+  const next = await getChannelMeta(slug);
+  return { ok: true, text: `✅ Approved for this channel: ${describeApprovedPolicy(next?.approvedEngines)}. Applies to future engine launches, including fallback.` };
 }
 
 // The typed `/harnesses [all | entry, entry…]` command, shared by every chat surface. Bare shows

@@ -167,6 +167,6 @@ test("the registered /home slash command: ephemeral responses only, and only whe
   assert.match(responses.at(-1).text, /couldn’t reach you privately/);
   assert.equal(responses.at(-1).response_type, "ephemeral");
 
-  const app = (await import("node:fs")).readFileSync(new URL("../src/slack/app.js", import.meta.url), "utf8");
+  const app = (await import("node:fs")).readFileSync(new URL("../src/slack/handlers/commands.ts", import.meta.url), "utf8");
   assert.ok(app.includes('app.command("/home"'), "the manifest's /home has a handler");
 });

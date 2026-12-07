@@ -2,25 +2,30 @@
 // an opaque, expiring state ID; editing the card payload cannot select another user's workspace.
 import { randomUUID } from 'node:crypto';
 import { getPublicUrl, getDefaultModel, getMentionReactions } from '../../config/settings.js';
-import { harnessOf, modelsForEngine, effortsForModel, modelBelongsToEngine } from '../../engines/registry.js';
-import { describeSelectionText, harnessSelection, licensePicker, resolveLicensePick } from '../../gateway/license-pool.js';
+import { harnessOf, effortsForModel, modelBelongsToEngine } from '../../engines/registry.js';
+import { describeSelectionText, harnessSelection, resolveLicensePick } from '../../gateway/license-pool.js';
+import { settingOptions } from '../../gateway/settings/service.ts';
+import { menuRuntimeChoices } from '../runtime-menu-choices.ts';
 import { SESSION_RUNTIME_SAVED, createConversationControls } from '../conversation-controls.js';
 import { createTeamsQueueControls } from './queue-controls.js';
+import { createTeamsHarnessSwitchControls } from './harness-switch-controls.ts';
+import { createTeamsQuestionControls } from './question-controls.ts';
 import { createTeamsBackgroundControls } from './background-controls.js';
 import { createTeamsRecoveryControls } from './recovery-controls.js';
 import { createTeamsReminderAckControls } from './reminder-ack-controls.ts';
 import { teamsWorkspaceContext } from './workspace-access.js';
-import { listVisibleDirectory, normalizeRelativePath, parentRelative, canEditChannelFiles, readEditableFile, resolveVisiblePath, PREVIEW_BYTES, formatFileSize } from '../../slack/file-explorer.js';
+import { listVisibleDirectory, normalizeRelativePath, parentRelative, canEditChannelFiles, readEditableFile, resolveVisiblePath, PREVIEW_BYTES, formatFileSize } from '../../gateway/channel-files.ts';
 import { createFileDownloadGrantUrl } from '../../web/file-download.js';
 import { createFileEditorGrantUrl, BROWSER_EDIT_MAX_CHARS, BROWSER_EDIT_MAX_BYTES } from '../../web/file-editor.js';
 import { docxText, DOCX_MAX_FILE_BYTES } from '../../util/docx-text.js';
 import { createFileUploadGrantUrl } from '../../web/file-upload.js';
 import { createTeamsFileConsent } from './file-consent.js';
 import { createTeamsInteractionHandler, teamsCardErrorResponse, normalizeTeamsInteraction } from './interactions.js';
-import { handlePlatformApproval } from '../../slack/approvals.js';
+import { routeCardAction } from '../../gateway/card-actions.ts';
+import { routeTeamsCardClick } from './ui-actions.ts';
 import { acquireKeyedLock } from '../../util/keyed-lock.js';
 import { buildTeamsSettings, createTeamsSettingsContext, handleTeamsSettings, teamsSettingsUi } from './settings.js';
-import { generalRuntimeScopes, hasLicenseStep, licenseStepRows, loadLabel, staleLicenseStep } from './settings-general.js';
+import { generalRuntimeScopes, licenseStepRows, loadText, staleLicenseStep } from '../conversation-settings/general.ts';
 import { effectiveMeta } from '../../gateway/run.js';
 import { teamsHelpText, teamsHelpTopicText, createTeamsHelpCard, TEAMS_HELP_TOPICS } from './help.js';
 import { settingsLauncher, filesLauncher, settingsDialogResponse } from './settings-dialog.js';
@@ -28,7 +33,8 @@ import { openConfinedFile } from '../../gateway/confined-file.js';
 import { parseConversationId } from '../ids.js';
 import { teamsRequest } from './request.js';
 import { recordTeamsFileLauncher, inspectTeamsFileLauncher, forgetTeamsFileLauncher } from './file-launchers.js';
-import { verifyMenuAction } from './reply-menu.js';
+import { verifyMenuAction, LAUNCH_KINDS } from './reply-menu.js';
+import { replyButtonLaunch } from '../../gateway/dashboard-launch.ts';
 import { getChannelEntry, getChannelMeta, isAdmin } from '../../config/store.js';
 import { createTeamsMessageActions, isTeamsMessageActionInvoke, messageActionVerb } from './message-actions.ts';
 
@@ -40,12 +46,29 @@ const response = value => ({ status: 200, body: { statusCode: 200, type: 'applic
 // The listing page a detail/upload page returns to. Only a display hint: the listing clamps it.
 const listingPage = value => Math.min(Math.max(0, Math.floor(Number(value)) || 0), 100_000);
 
-export function createTeamsControls({ connector, conversation = createConversationControls(), now = Date.now, authorize = teamsWorkspaceContext, approval = handlePlatformApproval, publicUrl = getPublicUrl, fileInvokeTimeoutMs = 3500, log = console } = {}) {
+// What the private window of an Automation, Dashboard or Call click says around the clicker's link.
+const LAUNCH_WORDS = Object.freeze({
+  automation: { title: 'Automation settings', text: 'A sign-in link for you only. It expires in 10 minutes.', link: 'Open automation settings' },
+  dashboard: { title: 'Activity dashboard', text: 'A sign-in link for you only. It expires in 10 minutes.', link: 'Open my Activity' },
+  call: { title: 'Call the agent', text: 'Your private call link. It expires in 10 minutes; the call is logged into this conversation.', link: '📞 Call the agent' },
+});
+
+export function createTeamsControls({ connector, conversation = createConversationControls(), now = Date.now, authorize = teamsWorkspaceContext, route = routeCardAction, publicUrl = getPublicUrl, fileInvokeTimeoutMs = 3500, launch: launchFor = replyButtonLaunch, log = console } = {}) {
   const states = new Map();
-  const queue = createTeamsQueueControls({ connector, conversation, log });
-  const background = createTeamsBackgroundControls({ connector, log });
-  const recovery = createTeamsRecoveryControls({ connector });
-  const reminderAck = createTeamsReminderAckControls({ connector });
+  const queue = createTeamsQueueControls({ connector, conversation, log, route });
+  const harnessSwitch = createTeamsHarnessSwitchControls({ connector, log, route });
+  const questions = createTeamsQuestionControls({ connector, log, route });
+  const background = createTeamsBackgroundControls({ connector, log, route });
+  const recovery = createTeamsRecoveryControls({ connector, route });
+  const reminderAck = createTeamsReminderAckControls({ connector, route });
+  // Every card click outside this module's own windows goes through the one card action router
+  // (gateway/card-actions.ts). Each feature hands it its transport hooks and keeps its Teams look;
+  // the approval card's decision repaints its own cards (gateway/approvals.ts), and its answer keeps
+  // the two-line card it has always had.
+  const cardRoutes = [queue.cardRoute, harnessSwitch.cardRoute, questions.cardRoute, background.cardRoute, recovery.cardRoute, reminderAck.cardRoute,
+    { actions: ['approval.respond'], look: { repaintsItself: true,
+      settled: result => card('Approval recorded', [text(result.text)]),
+      answer: (_interaction, result) => card('Approval unavailable', [text(result.text)]) } }];
   const consent = createTeamsFileConsent({ connector, now, authorizeWorkspace: ({ message, entry }) => authorize({ channelId: message.conversationId, ownerId: message.userId, slug: entry.slug }, { connector }) });
   const prune = () => { for (const [id, state] of states) if (state.expires < now()) states.delete(id); while (states.size > 500) states.delete(states.keys().next().value); };
   const grant = state => ({ channelId: state.message.conversationId, slug: state.entry.slug, ownerId: state.message.userId, threadTs: state.sessionKey });
@@ -64,6 +87,16 @@ export function createTeamsControls({ connector, conversation = createConversati
     state.meta = context.meta; state.authorIsAdmin = context.userIsAdmin;
     return generalRuntimeScopes({ meta: state.meta, entry: state.entry, sessionKey: state.sessionKey });
   }
+  // What the card offers is the settings layer's answer for the person who opened it, for this
+  // session, on the door its Apply writes through: the typed /model and /effort commands
+  // (gateway/runtime-commands.ts). The lists are read right after the card authorized the person
+  // (modelRuntime, or the click's own check); a repaint only shows them, and the save asks again.
+  const modelChoices = state => {
+    const door = { door: 'command', source: 'chat-command', surface: 'shared',
+      actor: { accountId: state.message.userId, principal: 'person', trusted: true }, admission: async () => {} };
+    const target = { channelId: state.message.conversationId, slug: state.entry.slug, sessionKey: state.sessionKey, meta: effectiveMeta(state.meta) };
+    return menuRuntimeChoices((key, draft) => settingOptions(key, 'thread', target, door, draft));
+  };
   // The license step as submitted: the License control and the "also use" multi-select (Teams
   // sends its values as one comma-separated string). Both are absent when the step was not shown.
   const licenseInput = data => {
@@ -77,30 +110,33 @@ export function createTeamsControls({ connector, conversation = createConversati
   // conversation's selection for it.
   async function modelCard(state, stateId, { harness: requested = state.loadedHarness, pick = null, draft = null, notice = '' } = {}) {
     const { thread: current } = await modelRuntime(state);
+    const choices = modelChoices(state), harnesses = await choices.harnesses();
     const summary = text(`Current harness: ${describeSelectionText({ engine: current.engine, pool: current.pool, meta: state.meta }) || current.engine}; model: ${current.model || 'engine default'}; effort: ${current.values.effort || 'inherited default'}.`);
-    const offered = value => current.harnesses.some(item => item.value === value);
-    const harness = [requested, harnessOf(current.engine)].find(offered) || current.harnesses[0]?.value;
+    const offered = value => harnesses.some(item => item.value === value);
+    const harness = [requested, harnessOf(current.engine)].find(offered) || harnesses[0]?.value;
     if (!harness) return card('Session model', [summary, text('No harness has a license this conversation can use.')]);
     const stored = pick || (harness === harnessOf(current.engine) ? { engine: current.engine, licensePool: current.pool } : harnessSelection(harness, effectiveMeta(state.meta)));
-    const picker = licensePicker({ harness, meta: state.meta, engine: stored.engine, pool: stored.licensePool });
+    const picker = await choices.licenseStep(harness, { meta: state.meta, engine: stored.engine, pool: stored.licensePool });
     // The license whose models the card shows: the one a turn would run on.
     const engine = resolveLicensePick({ harness, meta: state.meta, license: picker.selected }).engine;
     const previous = state.loadedEngine;
     state.loadedHarness = harness; state.loadedEngine = engine;
     const ui = teamsSettingsUi(stateId);
-    const models = [...modelsForEngine(engine)];
+    const models = await choices.models(engine);
     // Keep the saved model and effort, or the ones chosen before the reload, while they still fit.
     const wanted = draft ? (engine === previous ? draft : {}) : engine === current.engine ? current.values : {};
     const savedModel = wanted.model && wanted.model !== 'default' && modelBelongsToEngine(wanted.model, engine) ? wanted.model : '';
     if (savedModel && !models.some(item => item.value === savedModel)) models.push({ value: savedModel, label: `Current: ${savedModel}` });
-    const efforts = [...new Set([...effortsForModel(engine), ...models.flatMap(item => effortsForModel(engine, item.value))])];
+    // The efforts of the model the card shows (Default: the model this session then follows).
+    const efforts = await choices.efforts(engine, savedModel);
     const savedEffort = efforts.includes(wanted.effort) ? wanted.effort : '';
-    const steps = hasLicenseStep(state.meta)
-      ? 'Licenses and models are shown only for the selected harness. After changing Harness or License, use Load licenses and models, then choose model and effort and Apply to this session.'
-      : 'Models are shown only for the selected harness. After changing Harness, use Load models, then choose model and effort and Apply to this session.';
+    const licenses = await choices.anyLicenseStep(harnesses);
+    const steps = licenses
+      ? 'Licenses and models are shown only for the selected harness, efforts only for the selected model. After changing Harness, License or Model, use Load licenses and models, then choose model and effort and Apply to this session.'
+      : 'Models are shown only for the selected harness, efforts only for the selected model. After changing Harness or Model, use Load models, then choose model and effort and Apply to this session.';
     const body = [summary, ...(notice ? [text(notice)] : []),
       text(`${steps} Changes apply to the next turn. Use /settings → General for conversation defaults.`),
-      ui.choice('engine', 'Harness', harness, current.harnesses), ...licenseStepRows(ui, '', picker), ui.buttons([ui.execute(loadLabel(state.meta), 'model.load')]),
+      ui.choice('engine', 'Harness', harness, harnesses), ...licenseStepRows(ui, '', picker), ui.buttons([ui.execute(loadText(licenses), 'model.load')]),
       ui.choice('model', 'Model', savedModel || 'default', [{ label: 'Default model for selected engine', value: 'default' }, ...models]),
       ui.choice('effort', 'Effort', savedEffort || 'default', [{ label: 'Inherited default', value: 'default' }, ...efforts.map(value => ({ label: value, value }))])];
     // Apply names the same harness whose licenses and models were loaded into this card.
@@ -201,10 +237,25 @@ export function createTeamsControls({ connector, conversation = createConversati
     if (!sealed || sealed.conversationId !== interaction.nativeConversationId) {
       return teamsCardErrorResponse(fetch, 403, 'Forbidden', 'This button belongs to a different conversation. Use the buttons under a reply in this conversation.');
     }
-    if (sealed.authorId && sealed.authorId !== interaction.actorId) {
+    const launching = LAUNCH_KINDS.includes(sealed.kind);
+    if (!launching && sealed.authorId && sealed.authorId !== interaction.actorId) {
       return teamsCardErrorResponse(fetch, 403, 'Forbidden', 'These buttons belong to the person who asked. Send /files, /secrets or /settings here to open your own.');
     }
     const conversationId = `teams:${sealed.conversationId}`;
+    // Automation, Dashboard and Call work for anyone with access, whoever asked: a sign-in link
+    // minted for the person Teams says clicked (never the requester the button names), shown in a
+    // window only they see. The shared rule decides whether that account may, and for Automation
+    // whether the automation still lives here (gateway/dashboard-launch.ts, replyButtonLaunch); a
+    // refusal is its plain sentence, and nothing is ever posted into the conversation.
+    if (launching) {
+      const launch = await launchFor({ kind: sealed.kind, platform: connector.platform, userId: interaction.actorId,
+        conversationId, threadKey: sealed.sessionKey || '', connector, ...(sealed.automationId ? { automationId: sealed.automationId } : {}) });
+      signal?.throwIfAborted();
+      const words = LAUNCH_WORDS[sealed.kind] || LAUNCH_WORDS.dashboard;
+      return settingsDialogResponse(launch.ok
+        ? card(words.title, [text(words.text)], [link(words.link, launch.url)])
+        : card(words.title, [text(launch.text)]), { title: words.title });
+    }
     const entry = await getChannelEntry(conversationId);
     const meta = entry ? await getChannelMeta(entry.slug) : null;
     if (!entry || !meta) throw new Error('This conversation is not set up.');
@@ -325,15 +376,9 @@ export function createTeamsControls({ connector, conversation = createConversati
     signal?.throwIfAborted();
     const taskInvoke = ['task/fetch', 'task/submit'].includes(interaction.invokeName);
     if (taskInvoke && !['settings.', 'files.', 'menu.'].some(prefix => interaction.action.startsWith(prefix))) throw new Error('Unsupported dialog action.');
-    if (interaction.action === 'approval.respond') {
-      const result = await approval({ ...interaction.data, conversationId: interaction.conversationId, messageId: interaction.responseMessageId, actorId: interaction.actorId });
-      return response(card(result.ok ? 'Approval recorded' : 'Approval unavailable', [text(result.outcome || result.error || 'Handled.')]));
-    }
     if (interaction.action.startsWith('menu.')) return openMenu(interaction, signal);
-    if (queue.isAction(interaction.action)) return queue.onAction(interaction, { respond: response });
-    if (background.isAction(interaction.action)) return background.onAction(interaction, { respond: response });
-    if (recovery.isAction(interaction.action)) return recovery.onAction(interaction, { respond: response });
-    if (reminderAck.isAction(interaction.action)) return reminderAck.onAction(interaction, { respond: response });
+    // Settings, files and model windows hold their state here; every other card click is the router's.
+    if (!/^(settings|files|model)\./.test(interaction.action)) return routeTeamsCardClick(interaction, { respond: response, connector, routes: cardRoutes, route });
     prune(); let state = states.get(interaction.data.stateId);
     if (!state && interaction.invokeName === 'task/fetch' && interaction.action === 'files.open') {
       const restored = inspectTeamsFileLauncher(interaction.data.stateId, connector.botId, now());
@@ -392,9 +437,7 @@ export function createTeamsControls({ connector, conversation = createConversati
     };
     const offeredHarness = async harness => {
       if (typeof harness !== 'string' || !harness || harness.length > 64) throw new Error('Choose a harness first.');
-      const scopes = await generalRuntimeScopes({ meta: state.meta, entry: state.entry, sessionKey: state.sessionKey });
-      if (!scopes.thread.harnesses.some(item => item.value === harness)) throw new Error('Choose an enabled harness.');
-      return scopes.thread;
+      if (!(await modelChoices(state).harnesses()).some(item => item.value === harness)) throw new Error('Choose an enabled harness.');
     };
     if (interaction.action === 'model.load') {
       const { engine: harness, model: draftModel, effort } = interaction.data;
@@ -410,8 +453,9 @@ export function createTeamsControls({ connector, conversation = createConversati
       // without a reload loads them instead of saving a choice made from the other harness's lists.
       if (harness !== state.loadedHarness) {
         await offeredHarness(harness);
+        const choices = modelChoices(state), licenses = await choices.anyLicenseStep(await choices.harnesses());
         return repaintModel(await modelCard(state, interaction.data.stateId, { harness, draft: {},
-          notice: `Harness changed, so its ${hasLicenseStep(state.meta) ? 'licenses and ' : ''}models were loaded and nothing was saved. Choose a model and effort, then Apply.` }));
+          notice: `Harness changed, so its ${licenses ? 'licenses and ' : ''}models were loaded and nothing was saved. Choose a model and effort, then Apply.` }));
       }
       if (['model', 'effort'].some(field => typeof interaction.data[field] !== 'string' || !interaction.data[field] || interaction.data[field].length > 128)) throw new Error('Select a model and effort before applying.');
       const input = licenseInput(interaction.data), pick = pickOf(input, state.meta);
@@ -503,5 +547,5 @@ export function createTeamsControls({ connector, conversation = createConversati
     }
     return result;
   }
-  return { onCommand, onInvoke, shareFile, queueNotice: queue.notice, conversation, stop() { states.clear(); consent.stop(); } };
+  return { onCommand, onInvoke, shareFile, queueNotice: queue.notice, harnessSwitch, conversation, stop() { states.clear(); consent.stop(); } };
 }

@@ -18,7 +18,9 @@ const { getAck, getAcks, deleteAck } = await import("../src/config/acks.js");
 const { startScheduler, tick, resetSchedulerState, runSchedule } = await import("../src/gateway/scheduler.js");
 const { setUser } = await import("../src/config/store.js");
 const { notifyMention, noticeWithMention, withNotifyMention } = await import("../src/platforms/notify-mentions.ts");
-const { deliverResult } = await import("../src/slack/deliver.js");
+const { deliverResult } = await import("../src/platforms/deliver.ts");
+const { renderUiCard: renderTeamsCard } = await import("../src/platforms/msteams/ui-render.ts");
+const { renderUiCard: renderChatCard } = await import("../src/platforms/googlechat/ui-render.ts");
 
 await setUser("29:notify-owner", { name: "Nora Owner", approved: true, platform: "msteams" });
 await setUser("nora@example.com", { name: "Nora Chat", approved: true, platform: "googlechat" });
@@ -29,8 +31,10 @@ function fakeConnector(platform, capabilities, roster = []) {
   const posts = [];
   const cards = [];
   let n = 0;
+  // As the connector renders the neutral card: the chat system's own renderer.
+  const renderUi = (ui, options = {}) => ({ card: platform === "msteams" ? renderTeamsCard(ui, options).card : renderChatCard(ui, { capabilities, ...options }) });
   return {
-    posts, cards, platform, capabilities, ready: () => true,
+    posts, cards, platform, capabilities, ready: () => true, renderUi,
     async post(payload) { posts.push(payload); n++; return { messageId: `${platform}-m${n}`, conversationId: payload.conversationId, threadKey: payload.threadKey || "" }; },
     async postCard(payload) { cards.push(payload); n++; return { messageId: `${platform}-c${n}`, conversationId: payload.conversationId, threadKey: payload.threadKey || "" }; },
     async updateCard() {}, async edit() {}, async remove() {}, async openDm(userId) { return `dm-${userId}`; },
@@ -169,9 +173,10 @@ test("Slack reminders keep the inline <!channel> / <@U…> prefix byte for byte"
   for (let i = 0; i < 20 && posts.length < 2; i++) await setImmediate();
   const byChannel = Object.fromEntries(posts.map(p => [p.channel, p.text]));
   assert.equal(byChannel.C_NOTIFY, "<!channel> ⏰ *Reminder:* pay invoices");
-  assert.equal(byChannel.C_NOTIFY2, "<@U2> ⏰ *Reminder:* review PRs\n\n_React :white_check_mark: to acknowledge._");
+  // With the Acknowledge button the line's hint names both ways; without ack it is unchanged.
+  assert.equal(byChannel.C_NOTIFY2, "<@U2> ⏰ *Reminder:* review PRs\n\n_Choose Acknowledge, or react :white_check_mark:._");
   const ack = getAcks().find(a => a.channelId === "C_NOTIFY2");
   await tick(Date.parse(ack.nextAt) + 1);
   for (let i = 0; i < 20 && posts.length < 3; i++) await setImmediate();
-  assert.equal(posts.at(-1).text, "<@U2> 🔔 *Reminder — 2nd notice:* review PRs — still not acknowledged. React :white_check_mark: when done.");
+  assert.equal(posts.at(-1).text, "<@U2> 🔔 *Reminder — 2nd notice:* review PRs — still not acknowledged. Choose Acknowledge, or react :white_check_mark:.");
 });

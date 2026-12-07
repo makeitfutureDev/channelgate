@@ -1,13 +1,22 @@
 // Background-work + approval tools for the gateway control MCP server: daemon-owned background
-// jobs and agents, Slack plan approvals, progress-report snapshots, and Claude's
+// jobs and agents, plan approvals in the conversation, progress-report snapshots, and Claude's
 // permission-prompt target. Split out of gateway-server.js — registered via
-// register(server, ctx); the tool contracts are unchanged.
+// register(server, ctx); the tool contracts are unchanged. The words name the conversation's own
+// chat system (its adapter's label), never one chat system for all.
 import { z } from "zod";
 import { progressReportInputSchema } from "../../engines/progress-report.js";
 import { requestedToolName } from "../../gateway/direct-permission-requests.ts";
+import { maskPermissionInput } from "../../gateway/permission-input-mask.ts";
+import { audience } from "../tool-audience.ts";
+import { platformOfConversation } from "../../platforms/ids.js";
+import { platformOr } from "../../platforms/registry.js";
+
+/** The name of the chat system this conversation runs on ("Slack", "Microsoft Teams", …). */
+const chatSystemLabel = (channelId) => platformOr(platformOfConversation(channelId)).label;
 
 export function register(server, ctx) {
   const { channelId, slug, createdBy, threadKey, admissionThreadKey = threadKey, text, daemon } = ctx;
+  const chatLabel = chatSystemLabel(channelId);
 
   // ── Background jobs (auto/admin channels) ───────────────────────────────────────
   // Hand a long-running shell command to the DAEMON instead of backgrounding it yourself with
@@ -16,14 +25,14 @@ export function register(server, ctx) {
   // you in this same thread (your session resumes with full context) to continue automatically.
   server.registerTool(
     "run_in_background",
-    {
+    audience("everyone", {
       description:
         "Run a long-running shell COMMAND in the background and CONTINUE AUTOMATICALLY when it finishes. " +
         "The gateway daemon owns the job (not your turn), so you MUST end your turn right after calling " +
         "this — do NOT poll, sleep, tail logs, or wait. When the job exits, you will be re-invoked in " +
         "THIS thread with a plain-language outcome + output tail, and your session resumes with full " +
         "context so you can pick up where you left off. The command runs with bash in this channel's " +
-        "working folder. `label` is a short human name shown in Slack. Use this for builds, long " +
+        `working folder. \`label\` is a short human name shown in ${chatLabel}. Use this for builds, long ` +
         "transcriptions/ASR, test suites, data jobs — anything over a minute. Requires the channel to be " +
         "in auto mode (or admin mode with an admin author). In auto mode the job runs inside this channel's " +
         "container and starts directly, with no approval card — the same confinement and auto-approval your own " +
@@ -34,7 +43,7 @@ export function register(server, ctx) {
         "run_agent_in_background is the alternative when the work can run as a normal confined agent (every mode). " +
         "In either case, STOP and end your turn.",
       inputSchema: { command: z.string(), label: z.string().optional() },
-    },
+    }),
     async ({ command, label }) => {
       if (!channelId) return text("No channel context — can't run a background job here.");
       if (!daemon.available("background")) return text("Background jobs are unavailable right now.");
@@ -65,7 +74,7 @@ export function register(server, ctx) {
   // channel's folder and posts the self-contained agent report directly when it finishes.
   server.registerTool(
     "run_agent_in_background",
-    {
+    audience("everyone", {
       description:
         "Launch a BACKGROUND AGENT: the gateway daemon runs a separate engine session (Claude or Codex, " +
         "same channel folder/lockdown/mode) on the given TASK and POSTS ITS FINAL REPORT DIRECTLY into " +
@@ -74,7 +83,7 @@ export function register(server, ctx) {
         "(long research, big builds/analyses, multi-step side quests). The daemon owns the job, so you MUST " +
         "end your turn right after calling this — do NOT poll or wait. Write `task` as a complete, " +
         "self-contained brief (the agent starts with no context from this conversation); `label` is a short " +
-        "human name shown in Slack. Works in every channel mode — the agent obeys the channel's own " +
+        `human name shown in ${chatLabel}. Works in every channel mode — the agent obeys the channel's own ` +
         "permissions exactly like a normal turn; in an ADMIN channel an admin's agent runs at the auto tier " +
         "(writable + auto-approved, still sandboxed — never sandbox-off). Agents may run up to a week. " +
         "The report uses the normal sanitized/chunked reply pipeline and does not depend on a second " +
@@ -88,7 +97,7 @@ export function register(server, ctx) {
         engine: z.string().optional().describe("Run the agent on this engine (e.g. \"claude\", \"codex\") instead of the conversation's"),
         model: z.string().optional().describe("Run the agent with this model (must belong to the chosen/current engine)"),
       },
-    },
+    }),
     async ({ task, label, engine, model }) => {
       if (!channelId) return text("No channel context — can't run a background agent here.");
       if (!daemon.available("background")) return text("Background agents are unavailable right now.");
@@ -111,10 +120,10 @@ export function register(server, ctx) {
 
   server.registerTool(
     "request_approval",
-    {
+    audience("everyone", {
       description:
-        "Ask the Slack user to approve a plan or proposed action before continuing. Use this instead " +
-        "of ending your reply with a plain approval question. The gateway posts a visual Slack approval " +
+        "Ask the user to approve a plan or proposed action before continuing. Use this instead " +
+        `of ending your reply with a plain approval question. The gateway posts a visual ${chatLabel} approval ` +
         "object in this thread with Approve, Deny, and Comment/request-changes controls, waits for the " +
         "decision, and returns JSON: { approved, feedback, decided_by }. If approved, continue. If denied " +
         "or feedback is present, incorporate the feedback before proceeding.",
@@ -124,9 +133,9 @@ export function register(server, ctx) {
         approve_label: z.string().optional(),
         deny_label: z.string().optional(),
       },
-    },
+    }),
     async ({ title, details, approve_label, deny_label }) => {
-      if (!channelId) return text(JSON.stringify({ approved: false, feedback: "No channel context — cannot request Slack approval.", decided_by: "" }));
+      if (!channelId) return text(JSON.stringify({ approved: false, feedback: "No channel context — cannot request an approval.", decided_by: "" }));
       if (!daemon.available("approval")) return text(JSON.stringify({ approved: false, feedback: "Approvals are unavailable right now.", decided_by: "" }));
       try {
         const data = await daemon.call("approval", {
@@ -148,22 +157,22 @@ export function register(server, ctx) {
   );
 
   // ── Progress report (any allowed user) ──────────────────────────────────────
-  // The daemon renders this tool's normalized engine event in Slack. The MCP handler only
+  // The daemon renders this tool's normalized engine event in the chat system. The MCP handler only
   // acknowledges the already-validated snapshot; it intentionally owns no rendering or state.
   if (ctx.progressReport) {
     server.registerTool(
       "report_progress",
-      {
+      audience("always", {
         description:
           "Publish a progress-report snapshot for long work with known stages. Call this " +
           "before substantive work, then send the full authoritative snapshot at stage boundaries. " +
           "Preserve stable step IDs and order across updates, keep at most one step in_progress, and " +
           "use semantic user-facing stages rather than Read, Bash, or other internal tool calls. Mark " +
           "failed stages as error. This is distinct from the automatic tool-call trace: it communicates " +
-          "the work's meaningful stages, while the daemon renders the snapshot in Slack.",
+          `the work's meaningful stages, while the daemon renders the snapshot in ${chatLabel}.`,
         inputSchema: progressReportInputSchema,
-      },
-      async () => text("Foreground Slack Plan accepted.")
+      }),
+      async () => text("Foreground progress plan accepted.")
     );
   }
 
@@ -174,36 +183,25 @@ export function register(server, ctx) {
 // message, gateway-server.js AGENT_MESSAGE_TOOLSET) can keep approval cards without the job tools.
 export function registerPermissionPrompt(server, ctx) {
   const { channelId, slug, createdBy, threadKey, text, daemon } = ctx;
+  const chatLabel = chatSystemLabel(channelId);
   // ── Permission prompt (Claude's --permission-prompt-tool target) ────────────────
   // Claude calls this for any tool that isn't pre-approved (non-bypass runs). We forward the
-  // request to the daemon, which posts Slack approval buttons and blocks until someone decides,
+  // request to the daemon, which posts approval buttons in the conversation and blocks until someone decides,
   // then return Claude's required decision JSON. Fail-safe: anything unexpected → deny.
 
-  // Mask secret-bearing argument values (token/secret/password/api-key keys — e.g. the personal
-  // set_my_*_token tools) in the COPY of the input that travels to the daemon: it gets rendered in
-  // Slack approval buttons and could end up logged. The original input is still returned untouched
-  // in `updatedInput` so the approved tool call runs with the real value.
-  const SECRET_KEY_RE = /token|secret|password|api[-_]?key|credential/i;
-  function maskSecrets(value) {
-    if (Array.isArray(value)) return value.map(maskSecrets);
-    if (value && typeof value === "object") {
-      const out = {};
-      for (const [k, v] of Object.entries(value)) {
-        out[k] = SECRET_KEY_RE.test(k) && typeof v === "string" && v ? "(redacted)" : maskSecrets(v);
-      }
-      return out;
-    }
-    return value;
-  }
+  // Secret-bearing argument values are masked in the COPY of the input that travels to the daemon
+  // (gateway/permission-input-mask.ts): it gets rendered in approval buttons and could end up
+  // logged. The original input is still returned untouched in `updatedInput` so the approved tool
+  // call runs with the real value.
   server.registerTool(
     "permission_prompt",
-    {
+    audience("always", {
       description:
         "Internal — Claude Code's permission-prompt target. Routes a tool-permission request to " +
-        "Slack approval buttons and returns allow/deny. Not meant to be called directly.",
+        `${chatLabel} approval buttons and returns allow/deny. Not meant to be called directly.`,
       // Accept whatever Claude sends (field names vary across versions); unknown keys are dropped.
       inputSchema: { tool_name: z.string().optional(), input: z.any().optional(), tool_input: z.any().optional(), tool_use_id: z.string().optional() },
-    },
+    }),
     async (args) => {
       const toolName = requestedToolName(args);
       const toolInput = args?.input ?? args?.tool_input ?? {};
@@ -215,8 +213,8 @@ export function registerPermissionPrompt(server, ctx) {
         // another CLI the caller can only be the model, so the daemon is told: such an approval is
         // decided once and never remembered (gateway/direct-permission-requests.ts). A Claude run
         // is told apart on the daemon's side, from the engine's own output stream.
-        const data = await daemon.call("approval", { channelId, slug, authorId: createdBy, threadKey, toolName, toolInput: maskSecrets(toolInput), ...(ctx.permissionPromptModelOnly === true ? { modelRequested: true } : {}) }, { timeoutMs: 280_000 });
-        return decide(Boolean(data.allow), data.reason || "Denied in Slack");
+        const data = await daemon.call("approval", { channelId, slug, authorId: createdBy, threadKey, toolName, toolInput: maskPermissionInput(toolInput, toolName), ...(ctx.permissionPromptModelOnly === true ? { modelRequested: true } : {}) }, { timeoutMs: 280_000 });
+        return decide(Boolean(data.allow), data.reason || `Denied in ${chatLabel}`);
       } catch (e) {
         return decide(false, `Approval request failed: ${e.message}`);
       }

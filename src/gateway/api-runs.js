@@ -36,15 +36,15 @@ import {
   defaultChannelMeta,
 } from "../config/store.js";
 import { assertChannelEngineApproved } from "./channel-engines.js";
-import { normalizeLicensePool } from "./license-pool.js";
+import { harnessSelection, normalizeLicensePool } from "./license-pool.js";
 import { assertEngineSelectable } from "../engines/selection.js";
-import { unservedModelReason } from "../engines/registry.js";
+import { isLicenseTemplate, licenseTemplateRefusal, unservedModelReason } from "../engines/registry.js";
 import { runMessage, effectiveMeta, applyRunOverrides } from "./run.js";
 import { ATTACHMENT_MAX_BYTES, oversizeMessage, readBoundedBytes } from "../util/bounded-bytes.js";
 import { ensureRealDir, writeNoFollow, writeStreamNoFollow } from "./safe-fs.js";
 import { assertPublicHttpUrl, resolvePublicHttpUrl } from "../web/security.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
-import { buildResumeCommand as buildThreadResumeCommand } from "../slack/footer.js";
+import { buildResumeCommand as buildThreadResumeCommand } from "./resume-command.ts";
 import { runQueue } from "./thread-turn-owner.ts";
 import { isMemorySaveTool } from "./channel-memory.js";
 import { maybeQueueMemoryReview } from "./memory-review.js";
@@ -54,16 +54,15 @@ import { channelGateRefusal } from "./membership-refusal.ts";
 import { getEngine, ENGINES, getProgressView } from "../config/settings.js";
 import { recordUsage } from "./usage.js";
 import { logEvent } from "../util/logger.js";
-import { getDb, toJson, fromJson } from "../db/index.js";
-import { getDirectory } from "../slack/directory.js";
-import { mdToMrkdwn } from "../slack/format.js";
-import { deliverResult, postNoticeWithMenu } from "../slack/deliver.js";
-import { startProgress } from "../slack/progress.js";
+import { toJson, fromJson } from "../db/index.js";
+import { apiJobData, apiJobDataOldestFirst, apiJobDataSince, apiJobRowsNewestFirst, deleteSettledApiJobsBefore, saveApiJob } from "./api-runs-store.ts";
+import { deliverResult, postNoticeWithMenu } from "../platforms/deliver.ts";
+import { conversationSurface, hasConversationSurface } from "../platforms/conversation-surface.ts";
 import { PROFILE_FLAGS, API_PRINCIPAL, isAuthorized } from "./modes.js";
 import { isAdmin, isApproved } from "../config/store.js";
 import { postNotice, postDirectMessage, automationTarget } from "../platforms/notify.js";
 import { platformOfConversation } from "../platforms/ids.js";
-import { DEFAULT_PLATFORM, capabilitiesFor, formatOutboundFor, platformLabel } from "../platforms/registry.js";
+import { DEFAULT_PLATFORM, capabilitiesFor, formatOutboundFor, platformLabel, platformSupports } from "../platforms/registry.js";
 import { automationPrompt, classifyScheduleResult, normalizeSuccessCriteria, resultPosts, apiPostingRule, stripAutomationResult } from "./schedule-outcome.js";
 import { API_MAX_INFLIGHT, apiSourceId, backfillApiRunLedger, normalizeApiRunName, noteApiDuplicate, noteApiRejection, openApiRun, syncApiRun } from "./api-run-history.js";
 import { recordTaskOutcome, recordRunEvent, alertFailureStreak } from "./automation-run-recorder.js";
@@ -113,10 +112,7 @@ function normalizeMode(mode) {
 function persist(job) {
   // Admission and execution/delivery checkpoints are correctness boundaries. A failed durable
   // write must stop the caller before it starts work or declares the result recoverable.
-  getDb().prepare(
-    "INSERT INTO api_jobs(id, status, created_ms, data) VALUES(?, ?, ?, ?) " +
-    "ON CONFLICT(id) DO UPDATE SET status = excluded.status, data = excluded.data"
-  ).run(job.id, job.status, job.createdMs, toJson(job));
+  saveApiJob(job.id, job.status, job.createdMs, toJson(job));
   // The run ledger follows every checkpoint (telemetry: it never throws, and is a no-op for a
   // job that has no ledger row).
   syncApiRun(job);
@@ -133,10 +129,7 @@ function houseKeep() {
     }
   }
   try {
-    getDb().prepare(`DELETE FROM api_jobs WHERE created_ms < ? AND status NOT IN ('running', 'queued')
-      AND coalesce(json_extract(data, '$.deliveryPending'), 0) = 0
-      AND coalesce(json_extract(data, '$.webhookPending'), 0) = 0
-      AND coalesce(json_extract(data, '$.interruptionNoticePending'), 0) = 0`).run(Date.now() - DB_TTL_MS);
+    deleteSettledApiJobsBefore(Date.now() - DB_TTL_MS);
   } catch {
     /* best-effort */
   }
@@ -171,7 +164,7 @@ function findByIdempotencyKey(key, scope = "") {
   const same = (j) => j && j.idempotencyKey === key && jobIdempotencyScope(j) === scope;
   for (const j of jobs.values()) if (same(j) && j.createdMs >= cutoff) return j;
   try {
-    const rows = getDb().prepare("SELECT data FROM api_jobs WHERE created_ms >= ? ORDER BY created_ms DESC").all(cutoff);
+    const rows = apiJobDataSince(cutoff);
     for (const r of rows) {
       const j = fromJson(r.data, null);
       if (same(j)) return j;
@@ -224,7 +217,7 @@ export function getApiJob(id) {
   if (mem) return mem;
   let row;
   try {
-    row = getDb().prepare("SELECT data FROM api_jobs WHERE id = ?").get(id);
+    row = apiJobData(id);
   } catch {
     return null;
   }
@@ -244,7 +237,7 @@ export function listApiJobs({ status = "", limit = 50, channelId = "" } = {}) {
   const n = Math.max(1, Math.min(LIST_MAX, Number(limit) || 50));
   const out = [];
   try {
-    for (const r of getDb().prepare("SELECT id, data FROM api_jobs ORDER BY created_ms DESC").iterate()) {
+    for (const r of apiJobRowsNewestFirst()) {
       const job = jobs.get(r.id) || fromJson(r.data, null);
       if (!job) continue;
       if (status && job.status !== status) continue;
@@ -279,7 +272,7 @@ export function stopApiRun(id) {
 // the caller must reconcile side effects before submitting another execution.
 export async function recoverApiRuns({ slack, deliver = deliverResult, webhook = fireWebhook } = {}) {
   backfillApiRunLedger();
-  const stale = getDb().prepare("SELECT data FROM api_jobs ORDER BY created_ms").all()
+  const stale = apiJobDataOldestFirst()
     .map((r) => fromJson(r.data, null)).filter((j) => j &&
       (["running", "queued"].includes(j.status) || j.deliveryPending || j.webhookPending || j.interruptionNoticePending));
   for (const rec of stale) {
@@ -527,12 +520,14 @@ export function apiRunTarget(slack, channelId) {
   return { client: automationTarget(null, channelId), platform };
 }
 
-// The kickoff that opens the run's thread. Slack: mrkdwn plus the author's mention (unchanged).
-// Other surfaces: Markdown through that platform's outbound formatter, which also defangs any
-// mention/control markup in the caller's request text, within that surface's message cap.
+// The kickoff that opens the run's thread. Slack: mrkdwn plus the author's mention (unchanged),
+// the caller's request in its conversation surface's markup. Other surfaces: Markdown through that
+// platform's outbound formatter, which also defangs any mention/control markup in the caller's
+// request text, within that surface's message cap.
 export function apiKickoffText({ platform = DEFAULT_PLATFORM, jobId, authorId, msg, hasFile }) {
   if (!platform || platform === DEFAULT_PLATFORM) {
-    return `🚀 API run started (job \`${jobId}\`)` + (authorId !== API_PRINCIPAL ? ` for <@${authorId}>` : "") + `\n\n*Request:*\n${mdToMrkdwn(clippedRequest(msg, hasFile))}`;
+    const request = conversationSurface(DEFAULT_PLATFORM).format(clippedRequest(msg, hasFile));
+    return `🚀 API run started (job \`${jobId}\`)` + (authorId !== API_PRINCIPAL ? ` for <@${authorId}>` : "") + `\n\n*Request:*\n${request}`;
   }
   const cap = Number(capabilitiesFor(platform).maxMessageChars) || 4_000;
   const markdown = `🚀 API run started (job \`${jobId}\`)\n\n**Request:**\n${clippedRequest(msg, hasFile, Math.max(200, cap - 300))}`;
@@ -786,6 +781,18 @@ async function startClaimedRun({ author, channel, file, fileUrl, fileName, webho
   const meta = effectiveMeta((await getChannelMeta(slug)) ?? defaultChannelMeta({ channelId: entry.channelId, name: entry.name, type: entry.type, isDM: entry.isDM }));
   const refused = await userPrincipalRefusal(principal, entry, meta);
   if (refused) return refused;
+  // A license-only harness (registry isLicenseTemplate: Antigravity) names no credential of its
+  // own. `harness: "agy"` resolves the way the `agy` directive does — this conversation's usable
+  // license of it, with its implied pool unless `licenses` named one — or is refused with the remedy.
+  if (engineOv && isLicenseTemplate(engineOv)) {
+    const picked = harnessSelection(engineOv, meta, { noLicenseStep: true });
+    if (!picked.engine) return { ok: false, code: 400, error: licenseTemplateRefusal(engineOv) };
+    try {
+      overrides.licensePool = (overrides.licensePool ? normalizeLicensePool(overrides.licensePool, picked.engine) : picked.licensePool) || undefined;
+    } catch (error) { return { ok: false, code: 400, error: error.message }; }
+    engineOv = picked.engine;
+    overrides.engine = picked.engine;
+  }
   // Reject an explicit disallowed override before preparing files or posting a kickoff. Reused
   // conversations resolve their session owner later, under the ordinary run admission guard.
   try {
@@ -997,9 +1004,10 @@ export function failureAlertText(job) {
       (broken.length ? `\n**Connections:** ${broken.join(", ")}` : "");
     return formatOutboundFor(platform, markdown).chunks?.[0]?.text || markdown;
   }
+  const surface = conversationSurface(DEFAULT_PLATFORM);
   return `⚠️ API run \`${job.id}\` ${FAILURE_WORDS[status] || status}` +
-    `\n*Request:* ${mdToMrkdwn(clipped)}` +
-    (reason ? `\n*Reason:* ${mdToMrkdwn(reason.slice(0, 1000))}` : "") +
+    `\n*Request:* ${surface.format(clipped)}` +
+    (reason ? `\n*Reason:* ${surface.format(reason.slice(0, 1000))}` : "") +
     (broken.length ? `\n*Connections:* ${broken.join(", ")}` : "");
 }
 async function postFailureAlert(client, job) {
@@ -1046,21 +1054,25 @@ async function runInBackground(job, { textForRun, attachmentPath, client, alertC
       job.startedMs = Date.now();
       persist(job);
     }
-    // The live progress card and the people directory are Slack's; other surfaces get the kickoff
-    // and the final answer, the same as a scheduled run there.
-    const slackClient = client && (job.platform || DEFAULT_PLATFORM) === DEFAULT_PLATFORM ? client : null;
-    const dir = slackClient ? await getDirectory(slackClient).catch(() => null) : null;
-    if (slackClient) {
+    // The live progress view of the run's thread, from its chat system's conversation surface — the
+    // same view any turn there shows: Slack's streamed card with its people directory, or the
+    // working message and heartbeat of Google Chat and Teams, edited into the answer at the end.
+    const platform = job.platform || DEFAULT_PLATFORM;
+    const surface = client && hasConversationSurface(platform) ? conversationSurface(platform) : null;
+    const dir = surface ? await surface.directory(client).catch(() => null) : null;
+    if (surface) {
       const destination = await getChannelEntry(job.channelId);
-      status = startProgress(getProgressView(), slackClient, job.channelId, job.threadKey, {
+      const author = job.principalKind === "user" ? await getUser(job.author) : null;
+      status = await surface.progress(getProgressView(), client, job.channelId, job.threadKey, {
         isDM: destination?.isDM === true || destination?.type === "im",
         authorId: job.author,
+        authorName: author?.name || "",
         // Slack streams a reply only to a real Slack user (chat.startStream's recipient_user_id).
         // A channel token's run has one, its creator; the `api` principal and a caller-named
         // author are attribution only, so their reply is posted the classic way. Streaming to
         // them failed every write, and the rate-limited retries stalled the whole Slack client.
         nativeStream: job.principalKind === "user",
-        replyMentions: job.principalKind === "user" && userReplyMentionsEnabled(await getUser(job.author)),
+        replyMentions: job.principalKind === "user" && userReplyMentionsEnabled(author),
         teamId,
         dir,
         // The caller-named author is attribution, not necessarily a Slack user: the reply menu is
@@ -1098,7 +1110,10 @@ async function runInBackground(job, { textForRun, attachmentPath, client, alertC
       // interruption notice.
       untrustedPrincipal: job.principalKind !== "user",
       origin: "api_foreground",
-      progressReport: Boolean(status && client),
+      // The live progress plan (`report_progress`) is offered only where the progress view draws
+      // it: a streaming surface's card. A working message drops it, so Teams and Google Chat runs
+      // are spawned without it, as their own turns and agent mail are.
+      progressReport: Boolean(status && client) && platformSupports(platform, "nativeStreaming"),
       // The outcome block is stripped from the final answer; streaming it live would show it.
       onDelta: job.reportOutcome ? undefined : status?.onDelta,
       onEvent,

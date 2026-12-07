@@ -18,11 +18,12 @@ import { ENGINE_IDS, adapterFor, engineRegistry, harnessOf, isDefaultLicense, is
 import {
   API_AUTH_SCHEMES, API_VERSION_RE, DEFAULT_LICENSE_NAME, GCP_PROJECT_RE, LICENSE_BASE_URL_RE, LICENSE_KINDS, LICENSE_KIND_IDS, LICENSE_TYPES, HARNESSES,
   MAX_LICENSE_MODELS, MAX_LICENSE_NAME_LENGTH, MAX_SERVICE_ACCOUNT_BYTES, cleanLicenseName, harnessLabel, isLicenseRegion, isProviderKind, licenseApiHost, licenseEndpoint, licenseIsVendorApi,
-  licenseKindOfId, licenseLoginCommand, licenseLoginHome, licenseTypeLabel, normalizeLicenseChannelId, normalizeLicenseModels, normalizeLicenseRecord,
+  kindUnavailableText, licenseKindOfId, licenseLoginCommand, licenseLoginHome, licenseTypeLabel, normalizeLicenseChannelId, normalizeLicenseModels, normalizeLicenseRecord,
   normalizeLicenseNames, normalizeLicenseRecords, normalizeRemovedLicenses, normalizeServiceAccount, serviceAccountFacts,
 } from "../engines/license-state.js";
 import { licenseDefaultEffortKey, licenseDefaultModelKey, verifyProviderLicense } from "../engines/license-adapters.js";
 import { assertChannelLimitedLicensesEntitled } from "../gateway/channel-engines.js";
+import { agyLoginState } from "../gateway/agy-login.ts";
 import { publicPinnedFetch } from "../mcp/public-fetch.js";
 
 // A ceiling, not a product limit: every license is an adapter the pickers and the health probe
@@ -37,6 +38,9 @@ export class EngineLicenseError extends Error {
   }
 }
 const refuse = (message, status = 400) => { throw new EngineLicenseError(message, status); };
+// A kind this build cannot run yet (license-state.js `available`) is never stored, edited or checked.
+const unavailableText = kindUnavailableText;
+const assertAvailable = (kind) => { if (kind.available === false) refuse(unavailableText(kind)); };
 
 const stored = (settings = getSettings()) => normalizeLicenseRecords(settings.engineLicenses);
 export const listLicenseRecords = () => stored();
@@ -55,6 +59,12 @@ export function licenseCatalog() {
         // What the form asks for, in order, and how: the same facts the validation below reads.
         provider: kind.provider, credential: kind.credential, fields: [...kind.fields], authSchemes: [...kind.authSchemes],
         defaultBaseUrl: kind.defaultBaseUrl, modelsOptional: kind.modelsOptional, hints: { ...kind.hints },
+        // Whether a license of it can be added in this build (a form hides one that cannot), and the
+        // plain statement shown beside it.
+        available: kind.available !== false, notice: kind.notice,
+        // "terminal": signed in with a gateway command in the server terminal, so the form asks
+        // for a name only and the type stays the kind's first (a personal sign-in).
+        signIn: kind.signIn,
       };
     }),
     types: LICENSE_TYPES.map((type) => ({ ...type })),
@@ -78,6 +88,11 @@ export function licenseForApi(record) {
     channelId: normalizeLicenseChannelId(record.channelId),
     channelLimited: Boolean(record.channelId),
   };
+  // A terminal sign-in (Antigravity's personal Google sign-in): whether its sign-in file is there,
+  // when the command last signed it in, and the command itself. Never anything from the file.
+  if (kind.signIn === "terminal") {
+    return { ...out, signedIn: agyLoginState(record) === "signed-in", signedInAt: record.signedInAt || "", signInCommand: licenseLoginCommand(record) };
+  }
   if (!kind.provider) return out;
   const has = (field) => kind.fields.includes(field);
   const account = has("serviceAccount") ? serviceAccountFacts(record.serviceAccount) : null;
@@ -100,7 +115,10 @@ export function licenseForApi(record) {
 // The live verdict for one license: is it usable, and does the declared type hold up?
 export async function licenseStatusFor(id) {
   const adapter = adapterFor(id);
-  if (typeof adapter?.licenseStatus !== "function") return { ready: false, signedIn: false, method: "", plan: null, detail: "This license is not registered." };
+  if (typeof adapter?.licenseStatus !== "function") {
+    const kind = licenseKindOfId(id);
+    return { ready: false, signedIn: false, method: "", plan: null, detail: kind?.available === false ? unavailableText(kind) : "This license is not registered." };
+  }
   try {
     const { fingerprint: _fingerprint, ...status } = await adapter.licenseStatus();
     return status;
@@ -236,6 +254,7 @@ function channelLimit(input, previous = null) {
 export function createLicense(input = {}) {
   const kind = LICENSE_KINDS[input.kind];
   if (!kind) refuse("Choose what kind of license this is.");
+  assertAvailable(kind);
   const type = input.type === undefined || input.type === "" ? kind.types[0] : input.type;
   if (!kind.types.includes(type)) refuse(`A ${kind.label} license is one of: ${kind.types.map(licenseTypeLabel).join(", ")}.`);
   const label = cleanLabel(input.label);
@@ -269,6 +288,7 @@ export function updateLicense(id, input = {}) {
     if (index < 0) refuse("That license no longer exists.", 404);
     const previous = records[index];
     const kind = LICENSE_KINDS[previous.kind];
+    assertAvailable(kind);
     const label = input.label === undefined ? previous.label : cleanLabel(input.label);
     assertLabel(label, records, id);
     const type = input.type === undefined ? previous.type : input.type;
@@ -311,6 +331,26 @@ export function updateLicense(id, input = {}) {
     };
   });
 }
+
+// A terminal sign-in kind's record of its last sign-in (scripts/agy-login.ts): `signedInAt` set on
+// a successful sign-in, cleared on a sign-out. Only the time and the way are stored; the sign-in is
+// a file in the license's own directory, read at each spawn (src/gateway/agy-login.ts).
+function writeSignIn(id, patch) {
+  return writeLicenses((records) => {
+    const index = records.findIndex((record) => record.id === id);
+    if (index < 0) refuse("That license no longer exists.", 404);
+    const kind = LICENSE_KINDS[records[index].kind];
+    if (kind.signIn !== "terminal") refuse(`A ${kind.label} license is not signed in from the server terminal.`);
+    const { signedInAt: _at, signedInVia: _via, ...kept } = records[index];
+    const record = normalizeLicenseRecord({ ...kept, ...patch });
+    if (!record) refuse("The license could not be stored.");
+    const next = [...records];
+    next[index] = record;
+    return { result: record, settings: { engineLicenses: next } };
+  });
+}
+export const markLicenseSignedIn = (id, { at = new Date().toISOString(), via = "terminal" } = {}) => writeSignIn(id, { signedInAt: at, signedInVia: via });
+export const clearLicenseSignIn = (id) => writeSignIn(id, {});
 
 // Removes the record and everything that named it as a DEFAULT. Channels and threads that still
 // reference the id fall through to their next level: the id no longer resolves to an engine,
@@ -460,6 +500,7 @@ export function restoreBuiltinLicense(id) {
 export async function verifyLicense(id, { fetchImpl = publicPinnedFetch } = {}) {
   const record = getLicenseRecord(id);
   if (!record) refuse("That license no longer exists.", 404);
+  assertAvailable(LICENSE_KINDS[record.kind]);
   if (!isProviderKind(record.kind)) {
     const status = await licenseStatusFor(id);
     return { license: licenseForApi(record), status, verification: { ok: status.ready, verified: status.plan?.matches === true, detail: status.plan?.detail || status.detail || "" } };

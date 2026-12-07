@@ -1,4 +1,4 @@
-// Guards the approval CLICK layer (src/slack/approvals.js) — the seams the fable-week review
+// Guards the approval CLICK layer (src/slack/approvals.js over src/gateway/approvals.ts) — the seams the fable-week review
 // found untested: agent-type approvals must never be satisfied by auto mode or any cached
 // approval, an unauthorized clicker must be refused, and an approval that carries a required
 // tier ("admin"/"manage") only resolves via a clicker who independently holds that tier — the
@@ -12,7 +12,8 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 
 const { setUser, upsertChannelEntry, saveChannelMeta, getChannelMeta } = await import("../src/config/store.js");
-const { requestApproval, handleApprovalClick, setApprovalClient, approvalClickMatchesCard } = await import("../src/slack/approvals.js");
+const { requestApproval, approvalClickMatchesCard } = await import("../src/gateway/approvals.ts");
+const { handleApprovalClick, setApprovalClient } = await import("../src/slack/approvals.js");
 
 const SLUG = "approvals-layer-test";
 const CHANNEL = "C_APPROVALS_LAYER";
@@ -49,7 +50,7 @@ function fakeClient() {
 
 function cardId(client) {
   const actions = client.posted.at(-1).blocks.find((b) => b.type === "actions");
-  return actions.elements[0].value;
+  return JSON.parse(actions.elements[0].value).r;
 }
 
 function click(client, actionId, id, user) {
@@ -166,7 +167,7 @@ test("requiredTier admin: member and author clicks can't approve, an admin's can
   const id = cardId(client);
   // The card says up front who can approve it — a member must not learn that from the refusal.
   const cardText = JSON.stringify(client.posted.at(-1)?.blocks || client.posted.at(-1));
-  assert.match(cardText, /Only a gateway \*admin\* can approve this; anyone eligible may Deny or Comment/);
+  assert.match(cardText, /Only a gateway admin can approve this; anyone eligible may Deny or Comment/);
   await click(client, "cg_approve", id, MEMBER); // author self-click — must not count
   assert.equal(client.ephemerals.length, 1, "non-admin author is told an admin must approve");
   await click(client, "cg_approve", id, ADMIN);
@@ -257,7 +258,7 @@ test("no shipped doc claims auto mode skips a control-plane skills approval", ()
   // verbs always carry a card that Auto does not skip, and (operator decision 2026-09-27) personal
   // and channel skill changes carry none at all.
   for (const text of [docs, guide]) {
-    for (const verb of ["add_skill_source", "add_org_skills", "update_skill_template", "decide_skill_proposal"]) assert.match(text, new RegExp(verb));
+    for (const verb of ["`skill_sources` `add`", "`skill_grants` `add`", "`skill_templates` `update`", "`skill_proposals` `decide`"]) assert.ok(text.includes(verb), verb);
     assert.match(text, /durable/i, "the surviving card is described as durable");
   }
   assert.match(docs, /Auto mode never decides a\s+card/i);

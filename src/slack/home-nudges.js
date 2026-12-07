@@ -2,8 +2,8 @@
 // clicking it can only update body.user.id, and the Home view is republished immediately so the
 // visible state always matches what the nudge sweep will read.
 import { slackActorId } from "./actor.js";
-import { setUser } from "../config/store.js";
-import { logEvent } from "../util/logger.js";
+import { appHomeDoor } from "./home-settings-door.ts";
+import { changePersonalSettings } from "../gateway/personal-settings.ts";
 
 export const NUDGE_HOME_TOGGLE_ACTION = "cg_home_nudges_toggle";
 
@@ -34,8 +34,9 @@ export function registerNudgeHomeActions(app, { publishHome } = {}) {
     if (!userId || !["on", "off"].includes(value)) return;
     const enabled = value === "on";
     try {
-      await setUser(userId, { nudges: enabled });
-      await logEvent("user_nudges_changed", { author: userId, enabled, via: "app_home" });
+      // The settings layer's one writer stores it and writes its audit row (src/gateway/settings/personal.ts).
+      const result = await changePersonalSettings(appHomeDoor(userId), { "personal.nudges": enabled });
+      if (!result.ok) throw new Error(result.refusal.text);
       if (typeof publishHome === "function") await publishHome(client, userId);
     } catch (error) {
       console.error("[slack] nudge preference error:", error.message);

@@ -1,31 +1,39 @@
-// Teams' answer to Slack's busy-thread card: a message that has to wait behind running work in its
-// session gets an Adaptive Card with Steer conversation and Cancel request. It is already queued and
-// runs on its own; the card only offers the two ways to change that.
+// Teams' busy-thread card: a message that has to wait behind running work in its session is already
+// queued and runs on its own; its card offers Slack's three answers (Added to queue, Steer
+// Conversation, Cancel Request).
 //
-// The decision (who may answer, what a steer may interrupt) is the shared one in
-// ../queue-choice.js; this module renders it as Adaptive Cards and answers in the invoke response.
+// The card and the decision (what it says, who may answer, what an answer does) are the shared ones
+// in ../queue-choice.ts (queuedCard), drawn by Teams' renderer of the card model (./ui-render.ts) and
+// reached through the card action router (gateway/card-actions.ts, queue.queue / queue.steer /
+// queue.cancel). This module posts the card, hands the router this transport's queued-message intake
+// and its connector (whose member roster an admin's live membership is read from), and keeps the
+// card's Teams look: the outcome as one bold line, and the three buttons again for a sender whose
+// message still waits.
 import {
-  QUEUE_STEER_ACTION, QUEUE_CANCEL_ACTION, QUEUE_DONE_TEXT, QUEUE_EVENT_ID, QUEUED_CARD_LINES, STILL_QUEUED_TITLE,
-  answerQueueChoice, createQueuedCardTracker, isQueueAction, queuedCardTitle, queuedNoticeText,
-} from "../queue-choice.js";
+  QUEUE_ACTIONS, QUEUE_CANCEL_ACTION, QUEUE_DONE_TEXT, QUEUE_EVENT_ID, QUEUE_QUEUE_ACTION, QUEUE_STEER_ACTION,
+  createQueuedCardTracker, parseQueueRef, queueRef, queuedCard, queuedNoticeText, stillQueuedCard,
+} from "../queue-choice.ts";
+import { renderUiCard } from "./ui-render.ts";
+import { routeTeamsCardClick } from "./ui-actions.ts";
+import { routeCardAction } from "../../gateway/card-actions.ts";
 
-export { QUEUE_STEER_ACTION, QUEUE_CANCEL_ACTION, QUEUE_DONE_TEXT };
+export { QUEUE_QUEUE_ACTION, QUEUE_STEER_ACTION, QUEUE_CANCEL_ACTION, QUEUE_DONE_TEXT };
 const LANES = new Set(["bot", "graph"]);
 
-const block = (text, extra = {}) => ({ type: "TextBlock", text, wrap: true, ...extra });
-const card = (title, body = [], actions = []) => ({ type: "AdaptiveCard", version: "1.4",
-  body: [block(title, { weight: "Bolder" }), ...body.map(text => block(text))], ...(actions.length ? { actions } : {}) });
-const button = (title, verb, data) => ({ type: "Action.Execute", title, verb, data: { cgAction: verb, ...data },
-  fallback: { type: "Action.Submit", title, data: { cgAction: verb, ...data } } });
-const buttons = data => [button("Steer conversation", QUEUE_STEER_ACTION, data), button("Cancel request", QUEUE_CANCEL_ACTION, data)];
+// A card names its waiting row as its ref; a row whose id fits no ref is sealed as `q`/`e`, the
+// keys cards posted before the card model carry.
+const render = (card, event) => renderUiCard(card, card.ref ? {} : { sealed: { q: event.kind, e: event.eventId } }).card;
 
 export function queuedMessageCard({ position, queuedEvent }) {
-  return card(queuedCardTitle(position), QUEUED_CARD_LINES, buttons({ q: queuedEvent.kind, e: queuedEvent.eventId }));
+  return render(queuedCard(position, queueRef(queuedEvent)), queuedEvent);
 }
 
-const outcomeCard = text => card(text);
+const outcomeCard = text => ({ type: "AdaptiveCard", version: "1.4", body: [{ type: "TextBlock", text, wrap: true, weight: "Bolder" }] });
 
-export function createTeamsQueueControls({ connector, conversation, log = console } = {}) {
+// The waiting row a click names: the card model's `r`, or `q` and `e` on cards posted before it.
+const eventOf = (data = {}) => (typeof data.r === "string" && parseQueueRef(data.r)) || { kind: data.q, eventId: data.e };
+
+export function createTeamsQueueControls({ connector, conversation, log = console, route = routeCardAction } = {}) {
   const cards = createQueuedCardTracker({ platform: "msteams", log, update: async (posted, text) => {
     if (typeof connector.updateCard !== "function") return;
     await connector.updateCard({ conversationId: posted.conversationId, messageId: posted.messageId, card: outcomeCard(text), text });
@@ -42,22 +50,25 @@ export function createTeamsQueueControls({ connector, conversation, log = consol
     return true;
   }
 
-  async function onAction(interaction, { respond }) {
-    const result = await answerQueueChoice({ action: interaction.action, data: interaction.data, conversationId: interaction.conversationId,
-      actorId: interaction.actorId, lanes: LANES, store: connector, conversation, auditEvent: "teams_queue_choice" });
-    const event = { kind: interaction.data.q, eventId: interaction.data.e };
-    // A refusal is the clicker's own answer: the shared card stays as it is for its owner.
-    if (result.final) {
-      cards.forget(event);
-      if (interaction.responseMessageId && typeof connector.updateCard === "function") {
-        await connector.updateCard({ conversationId: interaction.nativeConversationId, messageId: interaction.responseMessageId,
-          card: outcomeCard(result.text), text: result.text }).catch(() => {});
-      }
-    }
-    // The sender keeps both buttons when the message is still waiting; a refused stranger does not.
-    if (!result.final && !result.denied) return respond(card(STILL_QUEUED_TITLE, [result.text], buttons({ q: event.kind, e: event.eventId })));
-    return respond(outcomeCard(result.text));
-  }
+  const cardRoute = {
+    actions: QUEUE_ACTIONS,
+    transport: () => ({ queue: { lanes: LANES, store: connector, conversation, auditEvent: "teams_queue_choice" }, connector }),
+    look: {
+      line: "bold",
+      lineWhenSettled: true,
+      // A settled card is no longer this module's to retire when its message starts.
+      done: interaction => cards.forget(eventOf(interaction.data)),
+      // The sender keeps the three buttons while the message still waits; a refused stranger does not.
+      answer: (interaction, result) => {
+        if (result.denied) return null;
+        const event = eventOf(interaction.data);
+        return render(stillQueuedCard(result.text, queueRef(event)), event);
+      },
+    },
+  };
 
-  return { notice, onAction, isAction: isQueueAction };
+  // One click on this card alone, through the router (controls.js routes every card click at once).
+  const onAction = (interaction, { respond }) => routeTeamsCardClick(interaction, { respond, connector, routes: [cardRoute], route });
+
+  return { notice, onAction, cardRoute };
 }

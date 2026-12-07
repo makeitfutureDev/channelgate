@@ -20,6 +20,8 @@
 //      the control socket deliver is irrelevant.
 // An approval so marked can be approved once or denied; it is never remembered.
 
+import { harnessCallsPermissionPrompt } from "../engines/license-state.js";
+
 export const PERMISSION_PROMPT_TOOL = "permission_prompt";
 const GATEWAY_PERMISSION_PROMPT_REF = `mcp__gateway__${PERMISSION_PROMPT_TOOL}`;
 
@@ -46,7 +48,7 @@ export function requestedToolName(input: unknown): string {
  * Code makes every call the model's own. An unknown engine is left to the stream.
  */
 export function permissionPromptIsModelOnly(cli: unknown): boolean {
-  return typeof cli === "string" && cli !== "" && cli !== "claude";
+  return typeof cli === "string" && cli !== "" && !harnessCallsPermissionPrompt(cli);
 }
 
 const runs = new Map<string, Map<string, number>>(); // "<slug>::<threadKey>" → tool name → expiry

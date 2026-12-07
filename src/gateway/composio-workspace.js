@@ -6,22 +6,40 @@
 import { googleChatProjectId, resolveTeamsConfig } from "../config/settings.js";
 import { getUser } from "../config/store.js";
 import { composioSubjectPlatform } from "../ee/composio-sessions.js";
+import { capabilitiesFor } from "../platforms/registry.js";
 
 const GOOGLE_CHAT_USER = /^users\/[A-Za-z0-9_-]{1,128}$/;
 
+// Each kind of workspace a chat system declares (its `composioWorkspace` capability): where the
+// value comes from, and what to tell a person when it is unknown.
+const WORKSPACES = Object.freeze({
+  "slack-team": Object.freeze({
+    resolve: ({ slackTeamId }) => String(slackTeamId || process.env.CG_SLACK_TEAM_ID || "").trim(),
+    missing: "The Slack workspace identity required for Composio SDK connections is not available.",
+  }),
+  "entra-tenant": Object.freeze({
+    resolve: () => resolveTeamsConfig().tenantId,
+    missing: "The Microsoft Teams tenant ID required for Composio SDK connections is not configured (Settings → Microsoft Teams).",
+  }),
+  "gcp-project": Object.freeze({
+    resolve: () => googleChatProjectId(),
+    missing: "The Google Cloud project ID required for Composio SDK connections is not available: save a Google Chat service-account key that contains its project_id (Settings → Google Chat).",
+  }),
+});
+const NO_IDENTITY = "The Composio identity for this conversation is not available.";
+
+// The capabilities of the chat system an identity subject belongs to.
+const subjectCapabilities = ({ kind = "", id = "" } = {}) => capabilitiesFor(composioSubjectPlatform({ kind, id }));
+const workspaceOf = (subject) => WORKSPACES[subjectCapabilities(subject).composioWorkspace] || null;
+
 export function composioWorkspaceId({ kind = "", id = "", slackTeamId = "" } = {}) {
-  const platform = composioSubjectPlatform({ kind, id });
-  if (platform === "msteams") return resolveTeamsConfig().tenantId;
-  if (platform === "googlechat") return googleChatProjectId();
-  return String(slackTeamId || process.env.CG_SLACK_TEAM_ID || "").trim();
+  const workspace = workspaceOf({ kind, id });
+  return workspace ? workspace.resolve({ slackTeamId }) : "";
 }
 
 // What to tell a person when that workspace is unknown.
 export function composioWorkspaceMissing({ kind = "", id = "" } = {}) {
-  const platform = composioSubjectPlatform({ kind, id });
-  if (platform === "msteams") return "The Microsoft Teams tenant ID required for Composio SDK connections is not configured (Settings → Microsoft Teams).";
-  if (platform === "googlechat") return "The Google Cloud project ID required for Composio SDK connections is not available: save a Google Chat service-account key that contains its project_id (Settings → Google Chat).";
-  return "The Slack workspace identity required for Composio SDK connections is not available.";
+  return workspaceOf({ kind, id })?.missing || NO_IDENTITY;
 }
 
 export const GOOGLE_CHAT_AUTHOR_UNRECORDED = "The Google Chat account ID of this person is not recorded yet. It is recorded when they send the app a message in Google Chat.";
@@ -35,12 +53,12 @@ export const GOOGLE_CHAT_AUTHOR_UNRECORDED = "The Google Chat account ID of this
 export async function composioSubject({ kind = "", id = "", slackTeamId = "" } = {}, { loadUser = getUser } = {}) {
   const workspaceId = composioWorkspaceId({ kind, id, slackTeamId });
   let subject = String(id || "").trim();
-  const googleChatAuthor = kind === "user" && composioSubjectPlatform({ kind, id: subject }) === "googlechat";
+  const googleChatAuthor = kind === "user" && subjectCapabilities({ kind, id: subject }).composioSubjectFromRecordedResource === true;
   if (googleChatAuthor && !GOOGLE_CHAT_USER.test(subject)) {
     const record = await loadUser(subject);
     subject = GOOGLE_CHAT_USER.test(record?.googleChatUserName || "") ? record.googleChatUserName : "";
   }
   const missing = !workspaceId ? composioWorkspaceMissing({ kind, id })
-    : !subject ? (googleChatAuthor ? GOOGLE_CHAT_AUTHOR_UNRECORDED : "The Composio identity for this conversation is not available.") : "";
+    : !subject ? (googleChatAuthor ? GOOGLE_CHAT_AUTHOR_UNRECORDED : NO_IDENTITY) : "";
   return { workspaceId, id: subject, missing };
 }

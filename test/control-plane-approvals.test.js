@@ -12,6 +12,7 @@ ensureTestEnv();
 
 const cp = await import("../src/gateway/control-plane-approvals.js");
 const { approvalActionKey } = await import("../src/gateway/approval-requests.js");
+const { translateRetiredCard } = await import("../src/db/retired-tool-cards-migration.ts");
 const secretHost = await import("../src/gateway/secret-host-approvals.js");
 const scoped = await import("../src/config/scoped-env.js");
 const { patchChannelEnv } = await import("../src/config/channel-env.js");
@@ -33,14 +34,16 @@ await saveChannelMeta(entry.slug, { ...(await getChannelMeta(entry.slug)), chann
 const ctx = { channelId: CHANNEL, slug: SLUG, createdBy: ADMIN, threadKey: "1700000000.000100" };
 
 test("a secret argument never rides the saved action: it is stashed under the approval id and a restart loses it loudly", async () => {
-  const action = cp.buildControlPlaneAction(ctx, { tool: "add_skill_source", args: { kind: "gateway", url: "https://peer.example", token: "peer-token-value", mode: "review" }, tier: "admin" });
+  // skill_sources action `add` (formerly add_skill_source): a peer gateway's token is the one
+  // secret argument of the action; the persisted row never holds it.
+  const action = cp.buildControlPlaneAction(ctx, { tool: "skill_sources", args: { action: "add", kind: "gateway", url: "https://peer.example", token: "peer-token-value", mode: "review" }, tier: "admin" });
   const { action: stored, secrets } = cp.splitControlPlaneSecrets(action);
-  assert.deepEqual(stored.args, { kind: "gateway", url: "https://peer.example", mode: "review" });
+  assert.deepEqual(stored.args, { action: "add", kind: "gateway", url: "https://peer.example", mode: "review" });
   assert.deepEqual(stored.secretArgNames, ["token"]);
   assert.deepEqual(secrets, { token: "peer-token-value" });
   assert.doesNotMatch(JSON.stringify(stored), /peer-token-value/, "the persisted row carries no token");
   // No token given → nothing stashed, nothing recorded.
-  const plain = cp.splitControlPlaneSecrets(cp.buildControlPlaneAction(ctx, { tool: "add_skill_source", args: { kind: "github", url: "https://github.com/x/y" }, tier: "admin" }));
+  const plain = cp.splitControlPlaneSecrets(cp.buildControlPlaneAction(ctx, { tool: "skill_sources", args: { action: "add", kind: "github", url: "https://github.com/x/y" }, tier: "admin" }));
   assert.equal(plain.secrets, null);
   assert.deepEqual(plain.action.secretArgNames, []);
 
@@ -55,13 +58,14 @@ test("a secret argument never rides the saved action: it is stashed under the ap
   try {
     const lost = await cp.executeControlPlaneApproval({ id: "appr-2", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: ADMIN, decidedBy: ADMIN, action: stored });
     assert.equal(lost.ok, false);
-    assert.match(lost.error, /`token` given with this request was not kept across a gateway restart\. Call add_skill_source again/);
+    assert.match(lost.error, /`token` given with this request was not kept across a gateway restart\. Call skill_sources \(action `add`\) again/);
     assert.equal(calls.length, 0, "nothing was invoked");
     // Re-armed (the same exact request after the restart re-stashes it): applied with the token.
     cp.stashControlPlaneSecrets("appr-3", secrets);
     const applied = await cp.executeControlPlaneApproval({ id: "appr-3", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: ADMIN, decidedBy: ADMIN, action: stored });
     assert.equal(applied.ok, true, applied.error);
-    assert.deepEqual(calls[0].args, { kind: "gateway", url: "https://peer.example", mode: "review", token: "peer-token-value" });
+    assert.equal(calls[0].tool, "skill_sources");
+    assert.deepEqual(calls[0].args, { action: "add", kind: "gateway", url: "https://peer.example", mode: "review", token: "peer-token-value" });
     assert.equal(calls[0].authorId, ADMIN);
     assert.match(applied.message, /added/);
   } finally {
@@ -69,9 +73,45 @@ test("a secret argument never rides the saved action: it is stashed under the ap
   }
 });
 
+test("a card saved under add_skill_source before the upgrade is refused at the click, token or not, and runs nothing", async () => {
+  // A row as the earlier release saved it: the token split off, its name recorded.
+  const stored = { ...cp.buildControlPlaneAction(ctx, { tool: "add_skill_source", args: { kind: "gateway", url: "https://peer.example", mode: "review" }, tier: "admin" }), secretArgNames: ["token"] };
+  assert.equal(Object.hasOwn(cp.SECRET_ARGS, "add_skill_source"), false, "no card is saved under the retired name any more");
+  const calls = [];
+  cp.setControlPlaneInvoker(async (call) => { calls.push(call); return { ok: true, text: "✅ added" }; });
+  try {
+    const refusal = "This request was saved under `add_skill_source`, which became `skill_sources` in 0.7.3, and is no longer applied under the old name. Ask again; nothing was changed.";
+    const lost = await cp.executeControlPlaneApproval({ id: "appr-old-1", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: ADMIN, decidedBy: ADMIN, action: stored });
+    assert.deepEqual(lost, { ok: false, error: refusal });
+    cp.stashControlPlaneSecrets("appr-old-2", { token: "peer-token-value" });
+    const kept = await cp.executeControlPlaneApproval({ id: "appr-old-2", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: ADMIN, decidedBy: ADMIN, action: stored });
+    assert.deepEqual(kept, { ok: false, error: refusal }, "a kept token does not apply the old name either");
+    assert.equal(calls.length, 0, "nothing was invoked");
+    // The update's migration (src/db/retired-tool-cards-migration.ts) translates such a pending row
+    // to skill_sources action `add`, still naming the token it never kept: the click then says to
+    // ask again instead of adding a source without it.
+    const translation = translateRetiredCard("add_skill_source", stored.args);
+    assert.deepEqual(translation, { tool: "skill_sources", args: { kind: "gateway", url: "https://peer.example", mode: "review", action: "add" } });
+    const migrated = { ...stored, tool: translation.tool, args: translation.args };
+    const notKept = await cp.executeControlPlaneApproval({ id: "appr-old-3", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: ADMIN, decidedBy: ADMIN, action: migrated });
+    assert.match(notKept.error, /`token` given with this request was not kept across a gateway restart\. Call skill_sources \(action `add`\) again/);
+    assert.equal(calls.length, 0, "nothing was invoked");
+  } finally {
+    cp.__resetControlPlaneApprovals();
+  }
+});
+
+test("a card the update closed for a retired tool name is marked with the exported prefix and answers its own notice", async () => {
+  const { RETIRED_TOOL_CARD_PREFIX } = await import("../src/db/retired-tool-cards-migration.ts");
+  const { replacedCardNotice } = await import("../src/gateway/user-approval-requests.ts");
+  assert.equal(cp.RETIRED_TOOL_CARD_PREFIX, RETIRED_TOOL_CARD_PREFIX);
+  assert.equal(replacedCardNotice({ status: "failed", error: `${cp.RETIRED_TOOL_CARD_PREFIX} saved under \`set_channel_bash\`` }), cp.RETIRED_TOOL_CARD_NOTICE);
+  assert.equal(cp.RETIRED_TOOL_CARD_NOTICE, "This request was made with a tool name retired in 0.7.3 and decides nothing any more. Ask the agent again.");
+});
+
 test("the executor fails closed without an invoker, and a refusal from the handler is a failure, not a consumed success", async () => {
   cp.__resetControlPlaneApprovals();
-  const action = cp.buildControlPlaneAction(ctx, { tool: "set_channel_admin_mode", args: { enabled: true }, tier: "admin" });
+  const action = cp.buildControlPlaneAction(ctx, { tool: "change_setting", args: { key: "posture.mode", value: "admin" }, tier: "admin" });
   const record = { id: "appr-4", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: ADMIN, decidedBy: ADMIN, action };
   const unwired = await cp.executeControlPlaneApproval(record);
   assert.equal(unwired.ok, false);
@@ -96,19 +136,19 @@ test("the executor checks the clicker's tier: owner, member, manager", async () 
   const calls = [];
   cp.setControlPlaneInvoker(async (call) => { calls.push(call); return { ok: true, text: "✅ done" }; });
   try {
-    const owner = cp.buildControlPlaneAction({ ...ctx, createdBy: MEMBER }, { tool: "set_secret_mode", args: { name: "MINE", mode: "readable" }, tier: "owner" });
+    const owner = cp.buildControlPlaneAction({ ...ctx, createdBy: MEMBER }, { tool: "change_credential", args: { type: "secret", name: "MINE", mode: "readable" }, tier: "owner" });
     const ownerRecord = { id: "o1", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: MEMBER, action: owner };
     assert.match((await cp.executeControlPlaneApproval({ ...ownerRecord, decidedBy: OTHER })).error, /Only you \(the requester\) can approve this/);
     assert.equal((await cp.executeControlPlaneApproval({ ...ownerRecord, decidedBy: MEMBER })).ok, true, "the owner's own click");
     assert.equal((await cp.executeControlPlaneApproval({ ...ownerRecord, decidedBy: ADMIN })).ok, true, "an admin can always");
 
-    const member = cp.buildControlPlaneAction({ ...ctx, createdBy: MEMBER }, { tool: "set_secret_mode", args: { name: "CHAN", mode: "readable", scope: "conversation" }, tier: "" });
+    const member = cp.buildControlPlaneAction({ ...ctx, createdBy: MEMBER }, { tool: "change_credential", args: { type: "secret", name: "CHAN", mode: "readable", scope: "conversation" }, tier: "" });
     const memberRecord = { id: "m1", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: MEMBER, action: member };
     assert.match((await cp.executeControlPlaneApproval({ ...memberRecord, decidedBy: STRANGER })).error, /Only anyone working in this channel can approve this/);
     assert.equal((await cp.executeControlPlaneApproval({ ...memberRecord, decidedBy: OTHER })).ok, true, "another member working here");
 
     await saveChannelMeta(SLUG, { ...(await getChannelMeta(SLUG)), manageAccess: "admins" });
-    const manage = cp.buildControlPlaneAction(ctx, { tool: "set_channel_bash", args: { enabled: true }, tier: "manage" });
+    const manage = cp.buildControlPlaneAction(ctx, { tool: "change_setting", args: { key: "posture.skillSwap", value: "on" }, tier: "manage" });
     const manageRecord = { id: "g1", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: ADMIN, action: manage };
     assert.match((await cp.executeControlPlaneApproval({ ...manageRecord, decidedBy: MEMBER })).error, /Only one of this channel's managers/);
     await saveChannelMeta(SLUG, { ...(await getChannelMeta(SLUG)), manageAccess: "members" });
@@ -135,7 +175,7 @@ test("a card stricter than who may ask: the requester is held to their own tier,
   const before = await getChannelMeta(SLUG);
   try {
     await saveChannelMeta(SLUG, { ...before, manageAccess: "admins", access: "approved" });
-    const action = cp.buildControlPlaneAction({ ...ctx, createdBy: MEMBER }, { tool: "grant_channel_ssh", args: {}, tier: "manage", requesterTier: "" });
+    const action = cp.buildControlPlaneAction({ ...ctx, createdBy: MEMBER }, { tool: "channel_ssh", args: { action: "grant" }, tier: "manage", requesterTier: "" });
     assert.equal(action.requesterTier, "");
     assert.equal(action.tier, "manage");
     const record = { id: "s1", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: MEMBER, action };
@@ -147,7 +187,7 @@ test("a card stricter than who may ask: the requester is held to their own tier,
     // A manager's click applies it AS the non-manager requester.
     const applied = await cp.executeControlPlaneApproval({ ...record, decidedBy: ADMIN });
     assert.equal(applied.ok, true, applied.error);
-    assert.deepEqual(calls.map((c) => [c.tool, c.authorId, c.approvedBy]), [["grant_channel_ssh", MEMBER, ADMIN]]);
+    assert.deepEqual(calls.map((c) => [c.tool, c.authorId, c.approvedBy]), [["channel_ssh", MEMBER, ADMIN]]);
     // Without the recorded requester tier the same row would demand a manager of the requester.
     const { requesterTier: _dropped, ...strict } = action;
     assert.match((await cp.executeControlPlaneApproval({ ...record, action: strict, decidedBy: ADMIN })).error, /requester no longer manages this channel/);

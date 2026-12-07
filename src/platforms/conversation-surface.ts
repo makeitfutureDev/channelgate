@@ -15,6 +15,7 @@ import { slackConversationSurface } from "../slack/conversation-surface.ts";
 import { googleChatWorkspaceContext } from "./googlechat/workspace-access.js";
 import { teamsWorkspaceContext } from "./msteams/workspace-access.js";
 import { createThreadConversationSurface } from "./thread-conversation-surface.ts";
+import type { SavedAnswer } from "../gateway/turn-answer.ts";
 
 export type SurfaceClient = unknown;
 /** The gateway's own live connection to a chat system. */
@@ -28,6 +29,17 @@ export interface PersonAccess {
   allows(entry: { channelId: string; [field: string]: unknown } | null | undefined, threadKey?: string): Promise<boolean> | boolean;
 }
 
+/** Who asks the Activity page's question of a chat system: `ownerId` is the signed-in account (any
+ *  of the person's accounts, src/gateway/person-identities.ts); `accountId` and `client`, when the
+ *  caller holds them, are the person's account on THIS chat system and the live client to check it
+ *  with. `accountId` alone narrows the check to that one account. */
+export type ActivityPerson = { ownerId: string; accountId?: string; client?: SurfaceClient };
+/** The admitted account and what the check read, or a refusal; `unavailable` says the chat system
+ *  could not be asked right now (a refusal all the same). */
+export type ActivityAccess =
+  | { allowed: true; userId: string; entry?: Record<string, any>; [fact: string]: unknown }
+  | { allowed: false; unavailable?: boolean };
+
 export interface ConversationRow {
   channel_id: string; thread_ts: string; title?: string; channelName?: string; status?: string;
   last_message_ms?: number; isDM?: boolean;
@@ -36,13 +48,35 @@ export interface ConversationRow {
 /** `from` is "agent" or a person id; `name` is the sender's display name where the chat system gives one. */
 export interface ThreadMessage { ts: string; from: string; text: string; name?: string }
 
+/** A per-router cache of a chat system's thread evidence (see `threadReader`). */
+export interface ActivityThreadReader {
+  permalink(client: SurfaceClient, channelId: string, threadKey: string): Promise<{ permalink: string }>;
+  inspect?(client: SurfaceClient, channelId: string, threadKey: string, options?: { force?: boolean }): Promise<unknown>;
+}
+
 export interface DoneResult { done: boolean; alreadyDone?: boolean; markerPending?: boolean; title?: string }
+
+/** A per-account Activity mark on one thread: hidden from this account's list, Later, or Done. */
+export type ThreadState = "hidden" | "later" | "done";
+/** What a bulk Done pass did: threads marked, left alone (no longer owned, open or allowed), failed. */
+export interface BulkDoneResult { marked: number; skipped: number; failed: number }
+/** Which of the account's open threads a bulk Done pass covers: one conversation's (`channelId`)
+ *  or all of them, never one `keep` holds (the person pinned it). `beforeWrite` re-checks the caller
+ *  before each write. */
+export interface BulkDoneOptions { channelId?: string; keep?: (row: Record<string, any>) => boolean; beforeWrite?: () => Promise<void> }
 
 export interface ConversationSurface {
   /** The gateway's live connection to this chat system, or null while it is down. */
   connection(): SurfaceConnection | null;
   /** The Activity page's access rule for one account of this chat system. */
   access(client: SurfaceClient, userId: string): Promise<PersonAccess>;
+  /** Optional: may this person open the conversation (and, when given, that thread) on the
+   *  Activity page right now, as an account of theirs on this chat system? The one rule every
+   *  Activity route asks (src/web/activity.js conversationAccess). A chat system whose threads the
+   *  gateway indexes itself finds the person's linked accounts here and re-reads the links after
+   *  its roster read; one indexed per account needs `accountId` and `client`. Without this method
+   *  the Activity page admits nobody to this chat system's conversations. */
+  activityAccess?(person: ActivityPerson, channelId: string, threadKey?: string): Promise<ActivityAccess>;
   /** The person's own conversations: the Activity page's list, never wider. */
   snapshot(client: SurfaceClient, userId: string, requested: { filter?: string; search?: string; pageSize?: number }): Promise<{ rows?: ConversationRow[]; unavailable?: boolean }>;
   /** Optional: every thread the agent took part in within ONE channel that this account may see
@@ -52,12 +86,17 @@ export interface ConversationSurface {
   channelThreads?(client: SurfaceClient, userId: string, channelId: string, requested: { filter?: string; search?: string; pageSize?: number; threadKey?: string }): Promise<{ rows?: ConversationRow[]; unavailable?: boolean }>;
   /** The most recent messages of one thread, oldest first. */
   readThread(client: SurfaceClient, channelId: string, threadKey: string, options?: { limit?: number; botUserId?: string }): Promise<ThreadMessage[]>;
-  /** Markdown as one message in this chat system's own markup. */
+  /** Markdown as one message in this chat system's own markup, its mention and broadcast markup
+   *  defanged: the text a person or a model wrote never pings anyone. */
   format(markdown: string): string;
   /** A conversation id as this surface hands it out: "<channel>:<thread>", or null. */
   parseId(id: string): { channelId: string; threadKey: string } | null;
-  /** The live progress view of a turn (or a promise of it); null when the surface shows none. */
+  /** The live progress view of a turn (or a promise of it); null when the surface shows none.
+   *  `replyMentions: false` keeps the finished answer from naming its author. */
   progress(view: unknown, client: SurfaceClient, channelId: string, threadKey: string, options: Record<string, unknown>): any;
+  /** Optional: the thread's native "working" status line (`status` "" clears it); false when it
+   *  was not shown. Without it a waiting thread shows nothing more. */
+  assistantStatus?(client: SurfaceClient, channelId: string, threadKey: string, status: string, loadingMessages?: string[], options?: { username?: string }): Promise<boolean> | boolean;
   /** Post a finished turn's answer in the thread. */
   deliver(client: SurfaceClient, args: { channel: string; threadKey: string; result: unknown; footer?: boolean }): Promise<unknown>;
   directory(client: SurfaceClient): Promise<unknown>;
@@ -70,14 +109,65 @@ export interface ConversationSurface {
   markDone(client: SurfaceClient, args: { channelId: string; threadKey: string; userId: string; assertCurrent?: () => void }): Promise<DoneResult>;
   /** A link a person can open to reach the thread; "" when the surface has none. */
   link(client: SurfaceClient, channelId: string, threadKey: string): Promise<string>;
+  /** Optional: a link a person can open to reach the conversation itself, not one of its threads;
+   *  "" when it cannot be derived. Where the chat system declares `conversationLinks:
+   *  "app-and-web"` the link opens its app and `browser` asks for its web client instead;
+   *  `workspaceId` names the workspace when the caller holds it (else the live connection's).
+   *  The caller has already checked that the person may open the conversation. */
+  channelLink?(client: SurfaceClient, channelId: string, options?: { browser?: boolean; workspaceId?: string }): Promise<string>;
+  /** Optional: a web link to one thread built from its ids alone, with no call to the chat
+   *  system — for lists of many threads (the Automations board's runs). "" when it cannot be
+   *  derived. The caller has already checked that the person may see the thread. */
+  threadLink?(channelId: string, threadKey: string, options?: { workspaceId?: string }): string;
+  /** Optional: a string that changes whenever this account's Activity list on this chat system
+   *  would, read from local state only (the live page polls it). Without it the page refreshes
+   *  this chat system's rows from the gateway's own thread index and thread-change events. */
+  refreshKey?(userId: string): string;
+  /** Optional: one bounded pass over older history this chat system holds beyond the index,
+   *  indexing what this account may see; `beforeWrite` re-checks the caller before each write.
+   *  Without it there is no history beyond the index to find (the gateway's own index holds it). */
+  discoverHistory?(client: SurfaceClient, userId: string, options?: { beforeWrite?: () => Promise<void> }): Promise<{ scanned: number; moreHistory: boolean; incomplete: boolean; [fact: string]: unknown }>;
+  /** Optional: a new cached reader of this chat system's thread evidence for one Activity router
+   *  (`permalink` a thread message's link, `inspect` its completion). Without it a route that needs
+   *  one has no link to give. */
+  threadReader?(): ActivityThreadReader;
+  /** Optional: is a turn, job or pending question running in this thread right now? Without it the
+   *  gateway's own thread index answers. */
+  isLive?(channelId: string, threadKey: string): boolean;
+  /** Optional: write one Activity mark (`state`, set or cleared by `value`) for `userId`, the
+   *  account of this chat system the caller's checks admitted. The caller has re-run every access
+   *  check first (src/web/activity.js); this is the write alone, plus what the chat system keeps
+   *  beside it (Slack's follow-up done marker). False when nothing was written. Without it the
+   *  Activity page refuses every mark on this chat system's threads. Done for a person working
+   *  from elsewhere (voice, a direct message) stays `markDone`, which runs its own checks. */
+  setThreadState?(userId: string, channelId: string, threadKey: string, state: ThreadState, value: boolean): boolean;
+  /** Optional: who started the thread, read from the chat system itself rather than the index
+   *  ("" when it cannot tell). A chat system whose index is kept per account confirms the starter
+   *  here before a Done or Later mark; without it such a mark is refused. */
+  threadStarter?(client: SurfaceClient, channelId: string, threadKey: string): Promise<string>;
+  /** Optional: bring what the chat system shows in the thread in line with a Done or Later mark
+   *  just written (Slack's root reactions). Decoration only: the caller does not wait for it. */
+  afterDone?(client: SurfaceClient, channelId: string, threadKey: string): Promise<void>;
+  /** Optional: mark every open thread this account started done, each with its access re-checked,
+   *  for a chat system whose threads are indexed per account. Without it there is nothing of this
+   *  chat system's for a bulk Done pass to mark here (the gateway's own index is marked row by row). */
+  markAllDone?(client: SurfaceClient, userId: string, options: BulkDoneOptions): Promise<BulkDoneResult>;
+  /** Optional: how many threads `markAllDone` would consider now, for the confirmation's number. */
+  openOwnedCount?(userId: string, options: Omit<BulkDoneOptions, "beforeWrite">): number;
   /** Optional: the name and picture a request posted for this person is shown under, or null
    *  when the chat system cannot post under a person's name (then the plain line names them). */
   persona?(client: SurfaceClient, userId: string, name: string): Promise<{ username: string; iconUrl?: string } | null>;
+  /** Which sending account this live connection is ("" when it cannot tell): a saved answer is
+   *  delivered only by the account it was saved for. */
+  deliveryIdentity(connection: SurfaceConnection | null): string;
+  /** Post a saved answer (gateway/turn-answer.ts) after a restart, as its turn would have:
+   *  `text` is the answer, already labeled when an earlier copy may be visible. */
+  deliverSaved(client: SurfaceClient, saved: SavedAnswer, text: string): Promise<void>;
   /** The saved-answer record for a turn's final reply (see gateway/turn-answer.ts). */
   answer(args: { access: "voice" | "delegated"; client?: SurfaceClient; channelId: string; threadKey: string; authorId: string; slug: string; isDM: boolean; workspaceId?: string; botUserId?: string; preview?: boolean; placeholder?: unknown; text: string; footer?: string }): any;
 }
 
-const REQUIRED = ["connection", "access", "snapshot", "readThread", "format", "parseId", "progress", "deliver", "directory", "recordRequest", "indexOpenedThread", "markDone", "link", "answer"] as const;
+const REQUIRED = ["connection", "access", "snapshot", "readThread", "format", "parseId", "progress", "deliver", "directory", "recordRequest", "indexOpenedThread", "markDone", "link", "answer", "deliveryIdentity", "deliverSaved"] as const;
 const surfaces = new Map<string, ConversationSurface>();
 
 // The chat systems this build ships are registered on first use, not while this file loads: the

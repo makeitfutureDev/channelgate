@@ -28,7 +28,7 @@ const { runMessage, resetEngineCooldowns } = await import("../src/gateway/run.js
 const { getThreadSkillModel, setThreadModel, clearThreadRuntimeOverrides } = await import("../src/gateway/thread-engine.js");
 const { readEvents } = await import("../src/util/logger.js");
 const { ctxFromClaims, createDirectDaemonIpc } = await import("../src/mcp/gateway-server.js");
-const { register: registerChannelAdmin } = await import("../src/mcp/tools/channel-admin.js");
+const { register: registerSettings } = await import("../src/mcp/tools/settings.ts");
 const { register: registerSkillTools } = await import("../src/mcp/tools/skills.js");
 const { channelSwitchesNote } = await import("../src/gateway/folders.js");
 const { POLICY_KEYS } = await import("../src/config/channel-audit.js");
@@ -103,7 +103,7 @@ test("setSkillModelFrontmatter sets, replaces, clears and validates the model li
   assert.throws(() => setSkillModelFrontmatter("---\nname: x\n", "sonnet"), /not closed/);
 });
 
-test("create_skill and update_skill take an optional model that writes the frontmatter line", async () => {
+test("skill create and update take an optional model that writes the frontmatter line", async () => {
   await setUser("U_SWAP_AUTHOR", { name: "Swap Author", approved: true, isAdmin: true });
   const entry = await upsertChannelEntry("C_SWAP_AUTHOR", { name: "swap-author", type: "channel" });
   await saveChannelMeta(entry.slug, { ...defaultChannelMeta({ channelId: "C_SWAP_AUTHOR", name: entry.name, type: "channel", isDM: false }), access: "approved" });
@@ -112,27 +112,27 @@ test("create_skill and update_skill take an optional model that writes the front
     ctxFromClaims({ channelId: "C_SWAP_AUTHOR", slug: entry.slug, authorId: "U_SWAP_AUTHOR", threadKey: "1700000000.000400", principalTrusted: true, engine: "claude", toolset: "full" }));
   const skillMd = (slug) => catalog.revisionFile(catalog.effectiveRevisionFor(catalog.getSkill(slug)).id, "SKILL.md").content.toString("utf8");
 
-  const created = await tools.get("create_skill")({ files: [md("Swap Authored", "a skill created with a model")], model: "Sonnet", scope: "channel" });
+  const created = await tools.get("skill")({ action: "create", files: [md("Swap Authored", "a skill created with a model")], model: "Sonnet", scope: "channel" });
   assert.match(created.content[0].text, /Created channel skill `swap-authored`/);
   assert.match(skillMd("swap-authored"), /\nmodel: sonnet\n---/);
   assert.deepEqual(skillModelPreference(catalog.getSkill("swap-authored")), { model: "sonnet", engine: "claude" });
   // An unknown model is refused before anything is written.
-  const refused = await tools.get("create_skill")({ files: [md("Swap Refused", "never created")], model: "no-such-model" });
+  const refused = await tools.get("skill")({ action: "create", files: [md("Swap Refused", "never created")], model: "no-such-model" });
   assert.match(refused.content[0].text, /not a model any engine/);
   assert.equal(catalog.getSkill("swap-refused"), null);
   // A model-only update rewrites just the frontmatter and keeps every other file.
   catalog.putSkillRevision({ files: [md("Swap Authored", "a skill created with a model", "model: sonnet\n"), { path: "references/a.md", content: "A" }], ownerKind: "local" });
-  const updated = await tools.get("update_skill")({ skill: "swap-authored", model: "gpt-6.1-sol" });
+  const updated = await tools.get("skill")({ action: "update", skill: "swap-authored", model: "gpt-6.1-sol" });
   assert.match(updated.content[0].text, /is now revision/);
   assert.match(skillMd("swap-authored"), /\nmodel: gpt-6.1-sol\n---/);
-  assert.match((await tools.get("get_skill_info")({ skill: "swap-authored" })).content[0].text, /preferred model: gpt-6\.1-sol/);
-  assert.match((await tools.get("list_skills")({ query: "swap-authored" })).content[0].text, /prefers gpt-6\.1-sol/);
+  assert.match((await tools.get("skill_catalog")({ action: "info", skill: "swap-authored" })).content[0].text, /preferred model: gpt-6\.1-sol/);
+  assert.match((await tools.get("skill_catalog")({ action: "list", query: "swap-authored" })).content[0].text, /prefers gpt-6\.1-sol/);
   assert.equal(catalog.revisionFiles(catalog.effectiveRevisionFor(catalog.getSkill("swap-authored")).id).length, 2, "the reference file survived a model-only update");
-  const cleared = await tools.get("update_skill")({ skill: "swap-authored", model: "" });
+  const cleared = await tools.get("skill")({ action: "update", skill: "swap-authored", model: "" });
   assert.match(cleared.content[0].text, /is now revision/);
   assert.doesNotMatch(skillMd("swap-authored"), /model:/);
   assert.equal(skillModelPreference(catalog.getSkill("swap-authored")), null);
-  assert.match((await tools.get("update_skill")({ skill: "swap-authored" })).content[0].text, /Nothing to change/);
+  assert.match((await tools.get("skill")({ action: "update", skill: "swap-authored" })).content[0].text, /Nothing to change/);
 });
 
 // ── The decision ──────────────────────────────────────────────────────────────────────────────
@@ -196,21 +196,21 @@ test("skillRuntimeSwap is a curated, audited, folder-shared channel switch with 
   assert.match(channelSwitchesNote({}), /Skill model swap: \*\*off\*\*\./);
 });
 
-test("set_channel_skill_swap: managers flip the switch, audited, and use_skill relays the live turn's decision", async () => {
+test("change_setting posture.skillSwap: managers flip the switch, audited, and use_skill relays the live turn's decision", async () => {
   await setUser("U_SWAP_ADMIN", { name: "Swap Admin", approved: true, isAdmin: true });
   const entry = await upsertChannelEntry("C_SWAP_TOOLS", { name: "swap-tools", type: "channel" });
   await saveChannelMeta(entry.slug, { ...defaultChannelMeta({ channelId: entry.channelId, name: entry.name, type: "channel", isDM: false }), access: "approved", manageAccess: "admins" });
   const tools = new Map();
-  const ctx = ctxFromClaims({ channelId: entry.channelId, slug: entry.slug, authorId: "U_SWAP_ADMIN", threadKey: "1700000000.000300", principalTrusted: true, engine: "claude", toolset: "full" },
+  const ctx = ctxFromClaims({ channelId: entry.channelId, slug: entry.slug, authorId: "U_SWAP_ADMIN", threadKey: "1700000000.000300", principalTrusted: true, engine: "claude", toolset: "full", origin: "slack_foreground" },
     { daemon: createDirectDaemonIpc({ "skill-swap": requestSkillSwap }) });
-  registerChannelAdmin({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
+  registerSettings({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
   registerSkillTools({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
 
-  assert.match((await tools.get("set_channel_skill_swap")({ enabled: true })).content[0].text, /swapping ON/);
+  assert.match((await tools.get("change_setting")({ key: "posture.skillSwap", value: "on" })).content[0].text, /swapping ON/);
   assert.equal((await getChannelMeta(entry.slug)).skillRuntimeSwap, true);
   const audit = readEvents({ limit: 50 }).find((e) => e.event === "channel_meta_changed" && e.slug === entry.slug);
   assert.ok(audit && audit.keys.includes("skillRuntimeSwap"), "the flip leaves an audit row naming the key");
-  assert.match((await tools.get("set_channel_skill_swap")({ enabled: false })).content[0].text, /swapping OFF/);
+  assert.match((await tools.get("change_setting")({ key: "posture.skillSwap", value: "off" })).content[0].text, /swapping OFF/);
 
   // use_skill with no live turn for this thread: a plain "continue", nothing persisted.
   _resetSkillSwapHandlers();
@@ -222,9 +222,9 @@ test("set_channel_skill_swap: managers flip the switch, audited, and use_skill r
   // A member who may not manage the channel is refused.
   await setUser("U_SWAP_MEMBER", { name: "Swap Member", approved: true, isAdmin: false });
   const memberTools = new Map();
-  registerChannelAdmin({ registerTool: (name, _def, handler) => memberTools.set(name, handler) },
-    ctxFromClaims({ channelId: entry.channelId, slug: entry.slug, authorId: "U_SWAP_MEMBER", threadKey: "1700000000.000301", principalTrusted: true, engine: "claude" }));
-  assert.match((await memberTools.get("set_channel_skill_swap")({ enabled: true })).content[0].text, /Only this channel's managers/);
+  registerSettings({ registerTool: (name, _def, handler) => memberTools.set(name, handler) },
+    ctxFromClaims({ channelId: entry.channelId, slug: entry.slug, authorId: "U_SWAP_MEMBER", threadKey: "1700000000.000301", principalTrusted: true, engine: "claude", origin: "slack_foreground" }));
+  assert.match((await memberTools.get("change_setting")({ key: "posture.skillSwap", value: "on" })).content[0].text, /^🚫 .*manage/);
   assert.equal((await getChannelMeta(entry.slug)).skillRuntimeSwap, false);
 });
 

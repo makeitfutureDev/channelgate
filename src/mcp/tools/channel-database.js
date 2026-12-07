@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { queryChannelDatabase } from "../../gateway/channel-database.js";
+import { audience } from "../tool-audience.ts";
 
 const scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
 export function register(server, ctx) {
   const query = ctx.channelDatabase?.query || queryChannelDatabase;
-  server.registerTool("query_channel_database", {
+  server.registerTool("query_channel_database", audience("everyone", {
     description:
       "Read this channel's operator-configured database through its isolated VPN service. " +
       "Accepts only list_databases, list_tables, describe_table, count_rows, and bounded select_rows operations; " +
@@ -25,7 +26,7 @@ export function register(server, ctx) {
       limit: z.number().int().min(1).max(100).optional(),
       after: z.string().max(4096).optional(),
     },
-  }, async (args) => {
+  }), async (args) => {
     const authorize = async () => {
       const capability = await ctx.verifyCapability({ tool: "query_channel_database" });
       // Channel access, not personal identity: an API run reads its channel's databases like a member.

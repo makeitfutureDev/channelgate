@@ -1,0 +1,7 @@
+{
+  "view": "settings",
+  "label": "Settings",
+  "order": 60,
+  "paths": ["settings", "settings/email", "settings/connections", "settings/connections/new"],
+  "requires": []
+}

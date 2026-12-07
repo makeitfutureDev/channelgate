@@ -216,7 +216,7 @@ async function withTools({ channelId, slug, threadKey = ORIGIN_THREAD, handlers 
   try { return await run(client, server); } finally { await client.close(); await server.close(); }
 }
 
-test("open_code_channel on Google Chat: refused before any card while off; a card the requester confirms once on", async () => {
+test("code_channel open on Google Chat: refused before any card while off; a card the requester confirms once on", async () => {
   const approvals = [];
   const handlers = { approval: async (body) => { approvals.push(body); return { allow: false, pending: true, approvalId: "appr-cs" }; } };
   const opened = [];
@@ -227,19 +227,22 @@ test("open_code_channel on Google Chat: refused before any card while off; a car
   });
   await withTools({ channelId: ORIGIN, slug: originSlug, handlers, overrides: { codeSpaces: fake(spaces.CODE_SPACES_DISABLED) } }, async (client) => {
     const tools = Object.fromEntries((await client.listTools()).tools.map((t) => [t.name, t]));
-    assert.match(tools.open_code_channel.description, /^Open a Google Chat CODE SPACE/);
-    assert.deepEqual(Object.keys(tools.open_code_channel.inputSchema.properties).sort(), ["mode", "name", "task"]);
-    assert.deepEqual(Object.keys(tools.update_code_channel.inputSchema.properties).sort(), ["pr_url", "refresh_diff", "title"]);
-    const out = bodyText(await client.callTool({ name: "open_code_channel", arguments: { task: "Add the CSV export" } }));
-    assert.match(out, /Couldn't request `open_code_channel`: Google Chat code spaces are off.*No approval card was posted/s);
+    // The same tool and actions as Slack's native code channels, with this surface's own fields.
+    for (const name of ["open_code_channel", "update_code_channel", "archive_code_channel"]) assert.equal(tools[name], undefined, `${name} is retired`);
+    assert.match(tools.code_channel.description, /^Google Chat CODE SPACES: a new Google Chat space the app creates for ONE task/);
+    assert.match(tools.code_channel.description, /^- `open`: open a Google Chat CODE SPACE for the task in this thread/m);
+    assert.deepEqual(tools.code_channel.inputSchema.properties.action.enum, ["open", "update", "archive"]);
+    assert.deepEqual(Object.keys(tools.code_channel.inputSchema.properties).sort(), ["action", "mode", "name", "pr_url", "refresh_diff", "summary", "task", "title"]);
+    const out = bodyText(await client.callTool({ name: "code_channel", arguments: { action: "open", task: "Add the CSV export" } }));
+    assert.match(out, /Couldn't request `code_channel` with action `open`: Google Chat code spaces are off.*No approval card was posted/s);
     assert.equal(approvals.length, 0);
   });
   await withTools({ channelId: ORIGIN, slug: originSlug, handlers, overrides: { codeSpaces: fake() } }, async (client, server) => {
-    assert.match(bodyText(await client.callTool({ name: "open_code_channel", arguments: { task: "Add the CSV export" } })), /awaiting approval/);
+    assert.match(bodyText(await client.callTool({ name: "code_channel", arguments: { action: "open", task: "Add the CSV export" } })), /awaiting approval/);
     assert.equal(opened.length, 0, "nothing is created before the click");
     assert.equal(approvals[0].requiredTier, "owner");
     assert.match(approvals[0].toolInput.details, /^Open a Google Chat code space for: Add the CSV export\nFiles: .*you are added to it/s);
-    const applied = await server.invokeApproved("open_code_channel", approvals[0].durableAction.args);
+    const applied = await server.invokeApproved("code_channel", approvals[0].durableAction.args);
     assert.equal(applied.ok, true, applied.text);
     assert.match(applied.text, /Opened code space \[Code: x\]\(https:\/\/chat\.google\.com\/room\/CCNEW\).*branch `code\/s`.*as a space manager.*started working there/s);
     assert.equal(opened[0].originThread, ORIGIN_THREAD);
@@ -247,11 +250,11 @@ test("open_code_channel on Google Chat: refused before any card while off; a car
   });
   // No originating thread (a scheduled run), and from inside a code space.
   await withTools({ channelId: ORIGIN, slug: originSlug, threadKey: "sched-1", overrides: { codeSpaces: fake() } }, async (client, server) => {
-    assert.match((await server.invokeApproved("open_code_channel", { task: "xyz" })).text, /no originating thread/);
+    assert.match((await server.invokeApproved("code_channel", { action: "open", task: "xyz" })).text, /no originating thread/);
   });
   const codeEntry = await getChannelEntry("gchat:spaces/CCNEW");
   await withTools({ channelId: "gchat:spaces/CCNEW", slug: codeEntry.slug, threadKey: "spaces/CCNEW/threads/W1", overrides: { codeSpaces: fake() } }, async (client, server) => {
-    assert.match((await server.invokeApproved("open_code_channel", { task: "xyz" })).text, /already a code space/);
+    assert.match((await server.invokeApproved("code_channel", { action: "open", task: "xyz" })).text, /already a code space/);
   });
 });
 
@@ -267,22 +270,22 @@ test("update and archive inside a code space: rename, PR link, change summary; a
   const approvals = [];
   const handlers = { approval: async (body) => { approvals.push(body); return { allow: false, pending: true, approvalId: "appr-arch" }; } };
   await withTools({ channelId: ORIGIN, slug: originSlug, overrides: { codeSpaces: surface } }, async (client) => {
-    assert.match(bodyText(await client.callTool({ name: "update_code_channel", arguments: { title: "x" } })), /only works inside a Google Chat code space/);
+    assert.match(bodyText(await client.callTool({ name: "code_channel", arguments: { action: "update", title: "x" } })), /only works inside a Google Chat code space/);
   });
   await withTools({ channelId: "gchat:spaces/CCNEW", slug: codeEntry.slug, threadKey: core.CODE_CHANNEL_SESSION_KEY, handlers, overrides: { codeSpaces: surface } }, async (client, server) => {
-    const out = bodyText(await client.callTool({ name: "update_code_channel", arguments: { title: "CSV export", pr_url: "https://github.com/o/r/pull/7", refresh_diff: true } }));
+    const out = bodyText(await client.callTool({ name: "code_channel", arguments: { action: "update", title: "CSV export", pr_url: "https://github.com/o/r/pull/7", refresh_diff: true } }));
     assert.match(out, /✔️ Space name: CSV export/);
     assert.match(out, /✔️ Pull request posted: https:\/\/github\.com\/o\/r\/pull\/7/);
     assert.match(out, /✔️ Changes posted \(1 file\)/);
     assert.deepEqual(app.of("patchSpace")[0], [NEW_SPACE, { displayName: "CSV export" }, "displayName"]);
     assert.ok(connector.posts.some((p) => p.conversationId === NEW_SPACE && /Pull request: https:\/\/github\.com\/o\/r\/pull\/7/.test(p.text)));
     assert.ok(connector.posts.some((p) => /Changes on .*code\/.*1 file, \+1 −0/s.test(p.text) && /export\.js/.test(p.text)));
-    assert.match(bodyText(await client.callTool({ name: "update_code_channel", arguments: { pr_url: "http://nope" } })), /❌ Pull request: that is not a valid/);
-    assert.match(bodyText(await client.callTool({ name: "update_code_channel", arguments: {} })), /Nothing to update/);
+    assert.match(bodyText(await client.callTool({ name: "code_channel", arguments: { action: "update", pr_url: "http://nope" } })), /❌ Pull request: that is not a valid/);
+    assert.match(bodyText(await client.callTool({ name: "code_channel", arguments: { action: "update" } })), /Nothing to update/);
 
-    assert.match(bodyText(await client.callTool({ name: "archive_code_channel", arguments: { summary: "Done: CSV export on the branch." } })), /awaiting approval/);
+    assert.match(bodyText(await client.callTool({ name: "code_channel", arguments: { action: "archive", summary: "Done: CSV export on the branch." } })), /awaiting approval/);
     assert.equal(approvals[0].requiredTier, "");
-    const applied = await server.invokeApproved("archive_code_channel", approvals[0].durableAction.args);
+    const applied = await server.invokeApproved("code_channel", approvals[0].durableAction.args);
     assert.equal(applied.ok, true, applied.text);
     assert.match(applied.text, /Archived the code space\. The wrap-up was posted in the origin thread/);
     const origin = connector.posts.find((p) => p.conversationId === "spaces/CCORIGIN");
@@ -290,8 +293,8 @@ test("update and archive inside a code space: rename, PR link, change summary; a
     assert.match(origin.text, /Code space .*finished:.*Done: CSV export/s);
     assert.match(app.of("patchSpace").at(-1)[1].displayName, /^Archived: /);
     assert.ok((await getChannelMeta(codeEntry.slug)).codeChannel.archivedAt);
-    assert.match((await server.invokeApproved("archive_code_channel", {})).text, /already archived/);
-    assert.match(bodyText(await client.callTool({ name: "update_code_channel", arguments: { title: "y" } })), /archived/);
+    assert.match((await server.invokeApproved("code_channel", { action: "archive" })).text, /already archived/);
+    assert.match(bodyText(await client.callTool({ name: "code_channel", arguments: { action: "update", title: "y" } })), /archived/);
   });
 });
 

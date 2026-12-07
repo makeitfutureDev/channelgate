@@ -8,10 +8,11 @@ import { resolveClaudeMcpConfig } from "../engines/claude-mcp.js";
 // interface that sees both. Its `codex_apps` tools are grouped by the prefix before the first dot
 // so the Admin UI can offer Boost.space, GitHub, Sites, etc. as separate checkboxes.
 import { spawn } from "node:child_process";
-import { requireAdapter } from "../engines/registry.js";
+import { harnessOf, mcpSelectionShape, requireAdapter } from "../engines/registry.js";
 import { processFailureMessage } from "../util/process-outcome.js";
 import { codexNoTelemetryArgs } from "../engines/codex-telemetry.js";
 import { channelCodexHome, codexAuthProcessEnv } from "./channel-codex-paths.js";
+import { connectionKey, connectionName, pinnedPart, runtimePart } from "../config/connection-list.ts";
 
 const cache = new Map(); // engine + Codex login source -> { ts, data }
 const refreshing = new Map(); // same key -> in-flight refresh promise
@@ -94,15 +95,17 @@ export function safeCodexMcpDefinition(server = {}) {
 }
 
 export function selectionFieldForEngine(engine) {
-  // Each engine names its own channel-meta key; the two model MCP differently (server list vs
-  // app/server policy), so this is a per-adapter fact rather than a Codex special case. This
-  // decides WHERE MCP mutations persist — unknown engines fail closed, never default to Claude.
+  // The key a license reads its selected catalog connections from. Every license reads the
+  // conversation's ONE list (`allowedMcps`, config/connection-list.ts) except one that signs in as
+  // the conversation's own account, whose catalog is that account's and whose list is its own.
+  // Unknown engines fail closed, never default to Claude.
   return requireAdapter(engine || "claude").mcpMetaKey;
 }
 
 export function persistedSelectionForEngine(engine, entry) {
   if (!entry || typeof entry !== "object" || entry.selectable === false) return null;
-  if ((requireAdapter(engine).modelFamily || engine) !== "codex") {
+  // The engine's declared shape (contract.js `mcpSelection`); an unknown engine throws.
+  if (mcpSelectionShape(engine) !== "inventory") {
     if (!entry.name || !entry.match || !entry.namespace) return null;
     return { name: entry.name, match: entry.match, namespace: entry.namespace };
   }
@@ -379,46 +382,129 @@ export async function listCodexRuntimeMcps({
   }
 }
 
-// Resolve stable persisted Codex selections against the current runtime inventory. Runtime app
-// families use Codex's `apps.<family>.enabled` controls; config.toml MCP servers use their
-// server-level `enabled` control.
+// Why a connection of the one list is not served by Codex. Shown in the thread, in /status and
+// beside the entry in every settings door: category only, never a URL or a definition.
+export const CODEX_UNAVAILABLE = Object.freeze({
+  appAbsent: "is not among the apps of this gateway's Codex sign-in right now",
+  absent: "is not set up for Codex on this gateway",
+  address: "points to a different address in this gateway's Codex configuration",
+  transport: "uses a different transport in this gateway's Codex configuration",
+  undefined: "has no complete credential-free launch definition in the host Codex configuration",
+});
+
+// Resolve the conversation's ONE list of selected catalog connections (config/connection-list.ts)
+// against the current runtime inventory. Runtime app families use Codex's `apps.<family>.enabled`
+// controls; config.toml MCP servers use their server-level `enabled` control.
+//
+// An entry is served through its RUNTIME part (what a selection made from this catalog records)
+// exactly as before. An entry that carries only a pinned part was chosen from another harness's
+// catalog; Codex serves it when its own configuration lists a server of the SAME NAME — the
+// identity every Codex selection already rests on — and, where the entry pins an address, only
+// when the configured server is that address. `unavailable` is the per-harness availability
+// report of the engine contract: every selected connection Codex will not open, with the reason
+// ({ key, name, reason }).
 export function codexMcpPolicyFor(catalog = [], allowed = []) {
-  const selected = new Set((Array.isArray(allowed) ? allowed : []).map((entry) => `${entry?.kind || ""}:${entry?.id || ""}`));
+  const list = Array.isArray(allowed) ? allowed : [];
+  const selected = new Set();
+  // Server name → the entry that asks for it by name only (no runtime part of its own).
+  const byName = new Map();
+  for (const entry of list) {
+    const runtime = runtimePart(entry);
+    // The stored identity is used as it is: a hand-edited entry this build would not have written
+    // (no server name) still selects what it always selected.
+    if (runtime || (entry?.kind && entry?.id)) selected.add(`${entry.kind}:${entry.id}`);
+    else if (pinnedPart(entry)) byName.set(pinnedPart(entry).name, pinnedPart(entry));
+  }
   const apps = new Set();
   const servers = [];
+  const served = new Set();
+  const unavailable = [];
+  const refuse = (key, name, reason) => unavailable.push({ key, name, reason });
 
   for (const entry of Array.isArray(catalog) ? catalog : []) {
     if (entry?.kind === "tool-group" && entry.serverName === "codex_apps") {
       if (selected.has(`tool-group:${entry.id}`)) {
+        served.add(`app:${entry.id}`);
         for (const connectorId of Array.isArray(entry.connectorIds) ? entry.connectorIds : []) {
           if (SAFE_CODEX_APP_ID.test(connectorId)) apps.add(connectorId);
         }
       }
     } else if (entry?.kind === "server" && typeof entry.serverName === "string") {
+      let enabled = selected.has(`server:${entry.id}`);
+      const pinned = enabled ? null : byName.get(entry.serverName);
+      if (pinned) {
+        const definition = entry.definition;
+        const reason = !definition ? CODEX_UNAVAILABLE.undefined
+          : pinned.match.serverUrl ? (definition.transport !== "http" ? CODEX_UNAVAILABLE.transport : definition.url !== pinned.match.serverUrl ? CODEX_UNAVAILABLE.address : "")
+          : definition.transport !== "stdio" ? CODEX_UNAVAILABLE.transport : "";
+        if (reason) refuse(`server:${entry.serverName}`, pinned.name, reason);
+        else enabled = true;
+        served.add(`server:${entry.serverName}`);
+      } else if (enabled) served.add(`server:${entry.serverName}`);
       servers.push({
         name: entry.serverName,
-        enabled: selected.has(`server:${entry.id}`),
+        enabled,
         ...(entry.definition ? { definition: entry.definition } : {}),
       });
     }
+  }
+  // What the inventory does not list at all.
+  for (const entry of list) {
+    const key = connectionKey(entry);
+    if (!key || served.has(key)) continue;
+    const runtime = runtimePart(entry);
+    if (!runtime && !pinnedPart(entry)) continue;
+    refuse(key, connectionName(entry), runtime?.kind === "tool-group" ? CODEX_UNAVAILABLE.appAbsent : CODEX_UNAVAILABLE.absent);
   }
 
   return {
     apps: [...apps].sort(),
     servers: servers.sort((a, b) => a.name.localeCompare(b.name)),
+    unavailable,
   };
+}
+
+// How each harness lists its optional MCP capabilities, keyed by harness id. `perChannel`: a
+// channel's own sign-in has its own inventory, cached under `<engine>:<channelId>`;
+// `channelEntitlement`: the Enterprise feature such a per-channel listing needs. An engine id lists
+// through its harness (registry harnessOf: a variant, a license or Qwen lists as the CLI that runs
+// it); an id with no harness, or a harness with no entry, has no listing at all — never another
+// harness's command.
+const CLAUDE_LISTER = Object.freeze({ list: async () => catalogFromClaudeList(await run("claude", ["mcp", "list"])), perChannel: false });
+export const MCP_LISTERS = Object.freeze({
+  claude: CLAUDE_LISTER,
+  codex: Object.freeze({ list: ({ channelId = "" } = {}) => listCodexRuntimeMcps({ failClosed: false, channelId }), perChannel: true, channelEntitlement: "channelCodexLogin" }),
+  // Antigravity's connections are the ones Claude Code defines (engines/agy-mcp.ts resolves them
+  // from the same credential-free source), so its harness lists through Claude's lister.
+  agy: CLAUDE_LISTER,
+});
+export const NO_MCP_LISTING = "this engine has no MCP listing";
+// The lister of an engine's harness, or null when it has none.
+export function listerFor(engine) {
+  const harness = typeof engine === "string" && engine ? harnessOf(engine) : "";
+  return harness && Object.hasOwn(MCP_LISTERS, harness) ? MCP_LISTERS[harness] : null;
+}
+function requireLister(engine) {
+  const lister = listerFor(engine);
+  if (lister) return lister;
+  throw Object.assign(new Error(`${String(engine || "This engine")}: ${NO_MCP_LISTING}.`), { code: "mcp_listing_unavailable" });
+}
+// The cache key of one engine's listing: per channel only for a harness whose channel sign-in has
+// its own inventory.
+export function engineMcpCacheKey(engine, channelId = "") {
+  return listerFor(engine)?.perChannel && channelId ? `${engine}:${channelId}` : engine;
 }
 
 // Re-run the engine's `mcp list` and update the cache. Dedupes concurrent refreshes.
 function refresh(engine, channelId = "") {
-  const key = engine === "codex" && channelId ? `codex:${channelId}` : engine;
+  const lister = requireLister(engine);
+  const key = engineMcpCacheKey(engine, channelId);
   if (refreshing.has(key)) return refreshing.get(key);
   const version = cacheVersions.get(key) || 0;
   const p = (async () => {
     let data = cache.get(key)?.data ?? [];
     try {
-      if (engine === "codex") data = await listCodexRuntimeMcps({ failClosed: false, channelId });
-      else data = await catalogFromClaudeList(await run("claude", ["mcp", "list"]));
+      data = await lister.list({ channelId });
     } catch {
       /* keep previous data on failure */
     }
@@ -433,11 +519,13 @@ function refresh(engine, channelId = "") {
 // immediately and refresh in the background when stale (stale-while-revalidate). Only the very
 // first call (cold cache) waits — and the admin UI loads this off the page's critical path.
 export async function listEngineMcps(engine = "claude", { channelId = "" } = {}) {
-  if (engine === "codex" && channelId) {
+  // An engine with no listing fails closed with the reason, before any cache or entitlement read.
+  const lister = requireLister(engine);
+  if (lister.channelEntitlement && channelId) {
     const { requireEnterpriseFeature } = await import("../ee/feature-entitlements.js");
-    requireEnterpriseFeature("channelCodexLogin");
+    requireEnterpriseFeature(lister.channelEntitlement);
   }
-  const key = engine === "codex" && channelId ? `codex:${channelId}` : engine;
+  const key = engineMcpCacheKey(engine, channelId);
   const hit = cache.get(key);
   if (hit) {
     if (Date.now() - hit.ts >= TTL_MS) refresh(engine, channelId); // background; don't await
@@ -447,7 +535,7 @@ export async function listEngineMcps(engine = "claude", { channelId = "" } = {})
 }
 
 export function invalidateEngineMcps(engine = "codex", { channelId = "" } = {}) {
-  const key = engine === "codex" && channelId ? `codex:${channelId}` : engine;
+  const key = engineMcpCacheKey(engine, channelId);
   cacheVersions.set(key, (cacheVersions.get(key) || 0) + 1);
   refreshing.delete(key);
   cache.delete(key);

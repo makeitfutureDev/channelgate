@@ -10,6 +10,12 @@
 // remembers to extend this map.
 export const EVENT_LABELS = Object.freeze({
   channel_meta_changed: "Channel settings changed",
+  // Who is a user, and what that decision did to conversations' named members: `namedIn` (the
+  // restricted conversations that already named an approved person and admit them from then on)
+  // and `removedFrom` (the lists a person who stopped being a user was taken off).
+  user_approved: "User approved",
+  user_unapproved: "User un-approved",
+  channel_access_members_evicted: "Named members removed (conversation restricted)",
   channel_env_set: "Channel secret set",
   channel_env_removed: "Channel secret removed",
   user_env_set: "Personal secret set",
@@ -31,6 +37,10 @@ export const EVENT_LABELS = Object.freeze({
   skill_revoked: "Skills revoked",
   skill_template_assigned: "Skill template assigned",
   gateway_update_started: "Gateway update started",
+  // A saved page of the chat operating manual (admin Settings): reviewed against today's shipped
+  // page and kept, or replaced by the shipped page.
+  gateway_guide_kept: "Chat operating manual page kept",
+  gateway_guide_reset: "Chat operating manual page reset",
   platform_connect: "Platform connected",
   platform_disconnect: "Platform disconnected",
   unauthorized_message: "Unauthorized message",

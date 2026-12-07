@@ -9,9 +9,10 @@ import { ensureTestEnv } from './helpers.js';
 const scratch = ensureTestEnv();
 const { createGatewayMcpServer, ctxFromClaims, createDirectDaemonIpc } = await import('../src/mcp/gateway-server.js');
 const { registerTransport, unregisterTransport } = await import('../src/platforms/live.js');
+const { withTeamsUi } = await import('./fixtures/ui-connectors.ts');
 const { setUser, upsertChannelEntry, saveChannelMeta } = await import('../src/config/store.js');
 const { GATEWAY_TOOL_NAMES } = await import('../src/gateway/mcp-catalog.js');
-const { requestApproval, lookupApproval, handlePlatformApproval } = await import('../src/slack/approvals.js');
+const { requestApproval, lookupApproval, handlePlatformApproval } = await import('../src/gateway/approvals.ts');
 const { saveSettings } = await import('../src/config/settings.js');
 const { listPublicFileLinks } = await import('../src/gateway/public-file-links.js');
 
@@ -25,7 +26,7 @@ async function session(channelId, engine, run, options = {}) {
     await run(client);
   } finally { await client.close(); await server.close(); }
 }
-for (const engine of ['claude', 'codex']) test(`${engine}: Teams and Chat advertise native source-scoped file controls without Slack tools`, async () => {
+for (const engine of ['claude', 'codex']) test(`${engine}: Teams and Chat advertise native source-scoped file controls without Slack tools, and Slack the same share_file`, async () => {
   const channelId = 'teams:19:source@thread.v2';
   await setUser('29:file-owner', { approved: true });
   await upsertChannelEntry(channelId, { slug: 'tool-source', name: 'tool-source', platform: 'msteams' });
@@ -39,7 +40,7 @@ for (const engine of ['claude', 'codex']) test(`${engine}: Teams and Chat advert
       const names = (await client.listTools()).tools.map(tool => tool.name);
       assert.ok(!names.some(name => name.startsWith('slack_')));
       assert.ok(names.includes('share_file'));
-      assert.ok(names.includes('create_public_file_link'));
+      assert.ok(names.includes('add_credential'));
       assert.ok(GATEWAY_TOOL_NAMES.includes('share_file'));
       const result = await client.callTool({ name: 'share_file', arguments: { path: 'work/report.docx' } });
       assert.match(result.content[0].text, /Posted Open file/);
@@ -57,17 +58,49 @@ for (const engine of ['claude', 'codex']) test(`${engine}: Teams and Chat advert
       const names = (await client.listTools()).tools.map(tool => tool.name);
       assert.ok(!names.some(name => name.startsWith('slack_')));
       assert.ok(names.includes('share_file'));
-      assert.ok(names.includes('create_public_file_link'));
+      assert.ok(names.includes('add_credential'));
       const result = await client.callTool({ name: 'share_file', arguments: { path: 'work/report.docx' } });
       assert.match(result.content[0].text, /Google Chat.*No public link/);
       assert.deepEqual(sent.at(-1), { channelId: 'gchat:spaces/source', slug: 'tool-source', authorId: '29:file-owner', threadKey: '123456', relative: 'work/report.docx' });
     });
+    // Slack offers the same neutral name, as an upload into the thread (its connector's shareFile).
     await session('C_SOURCE', engine, async client => {
-      const names = (await client.listTools()).tools.map(tool => tool.name);
-      assert.ok(names.includes('slack_share_file'));
-      assert.ok(!names.includes('share_file'));
+      const tools = (await client.listTools()).tools;
+      const names = tools.map(tool => tool.name);
+      assert.ok(!names.includes('slack_share_file'));
+      const share = tools.find(tool => tool.name === 'share_file');
+      assert.ok(share);
+      assert.match(share.description, /THIS Slack thread as a real Slack file/);
+      assert.deepEqual(Object.keys(share.inputSchema.properties), ['path', 'comment']);
     });
   } finally { unregisterTransport('msteams'); unregisterTransport('googlechat'); }
+});
+
+// The same three neutral names on every chat system when its transport is connected (Slack's also
+// without one: its connector methods need only the bot token), and none of Slack's older twins.
+for (const engine of ['claude', 'codex']) test(`${engine}: conversation_history, conversation_download_file and share_file are listed by the same names on Slack, Teams and Google Chat`, async () => {
+  const NEUTRAL = ['conversation_download_file', 'conversation_history', 'share_file'];
+  const OLD = ['slack_channel_history', 'slack_thread_replies', 'slack_download_file', 'slack_share_file'];
+  const connector = { ready: () => true, threadFor: key => key || null, readHistory: async () => [], historyFile: async () => ({}), shareFile: async () => ({}) };
+  registerTransport('msteams', { getConnector: () => connector });
+  registerTransport('googlechat', { getConnector: () => connector });
+  try {
+    const listed = {};
+    for (const channelId of ['C_SOURCE', 'teams:19:source@thread.v2', 'gchat:spaces/source']) {
+      await session(channelId, engine, async client => {
+        const names = (await client.listTools()).tools.map(tool => tool.name);
+        listed[channelId] = NEUTRAL.filter(name => names.includes(name));
+        assert.deepEqual(OLD.filter(name => names.includes(name)), [], `${channelId}: an older Slack name is listed`);
+      });
+    }
+    for (const names of Object.values(listed)) assert.deepEqual(names, NEUTRAL);
+    // A connected Slack transport answers through its live connector, with the same names.
+    registerTransport('slack', { getConnector: () => connector });
+    await session('C_SOURCE', engine, async client => {
+      const names = (await client.listTools()).tools.map(tool => tool.name);
+      assert.deepEqual(NEUTRAL.filter(name => names.includes(name)), NEUTRAL);
+    });
+  } finally { unregisterTransport('msteams'); unregisterTransport('googlechat'); unregisterTransport('slack'); }
 });
 
 for (const engine of ['claude', 'codex']) test(`${engine}: Teams public-link approval remains active without private links and creates a link only after the native Approve click`, async () => {
@@ -80,17 +113,18 @@ for (const engine of ['claude', 'codex']) test(`${engine}: Teams public-link app
   saveSettings({ publicUrl: 'https://gateway.example.test', publicFileLinksEnabled: true, approvalLinks: 'always' });
   const cards = []; let posted;
   const displayed = new Promise(resolve => { posted = resolve; });
-  registerTransport('msteams', { getConnector: () => ({ ready: () => true,
+  const teams = withTeamsUi({ ready: () => true,
     postCard: async value => { cards.push(value); posted(); return { messageId: 'approval1', conversationId: channelId }; },
     updateCard: async () => {},
     openDm: async () => assert.fail('No private decision links'),
     post: async () => assert.fail('No fallback or DM posts'),
-  }) });
+  });
+  registerTransport('msteams', { getConnector: () => teams });
   try {
     await session(channelId, engine, async client => {
-      const pending = client.callTool({ name: 'create_public_file_link', arguments: { path: 'report.docx', purpose: 'share', minutes: 60 } });
+      const pending = client.callTool({ name: 'add_credential', arguments: { type: 'public_link', path: 'report.docx', purpose: 'share', minutes: 60 } });
       await displayed; await new Promise(resolve => setImmediate(resolve));
-      const id = cards[0].card.actions[0].data.id;
+      const id = cards[0].card.actions[0].data.r;
       assert.ok(lookupApproval(id).entry, 'native card remains actionable after supplemental delivery');
       assert.equal(cards[0].conversationId, channelId);
       assert.equal(cards[0].threadKey, '123456');

@@ -2,20 +2,29 @@
 // src/platforms/conversation-surface.ts. Everything here is a thin name for a Slack module that
 // already owns the behavior, so the gateway core (voice calls, the direct-message conversation
 // tools) never imports a Slack file itself.
-import { accessContext, activityThreadSnapshot } from "./home-threads.js";
-import { startProgress } from "./progress.js";
-import { deliverResult } from "./deliver.js";
+import { accessContext, activityThreadSnapshot, discoverSlackThreadHistory, homeThreadsRefreshKey, markAllSlackThreadsDone, openOwnedSlackThreads } from "./home-threads.js";
+import { createHomeThreadReader } from "./home-thread-reader.js";
+import { setAssistantStatus, startProgress } from "./progress.js";
+import { deliverResult } from "../platforms/deliver.ts";
 import { getDirectory } from "./directory.js";
-import { mdToMrkdwn } from "./format.js";
+import { defangControlSeqs, mdToMrkdwn } from "./format.js";
+import { footerButtons } from "./footer.js";
+import { postChunkedReply } from "./util.js";
 import { forkPermalink } from "./fork-thread.js";
 import { completeThreadForCaller, recordVoiceThreadRequest } from "./thread-done-action.js";
-import { indexSlackVoiceThread, slackThreadsInChannel } from "../gateway/slack-threads.js";
+import { syncThreadDoneMarker } from "./thread-done-marker.js";
+import {
+  indexSlackVoiceThread, setSlackThreadDone, setSlackThreadHidden, setSlackThreadLater, slackThreadIsLive, slackThreadRootOwner, slackThreadsInChannel,
+} from "../gateway/slack-threads.js";
+import { clearDone, markDone } from "../gateway/followups.js";
 import { getChannelEntry } from "../config/store.js";
 import { getThreadSudo } from "../gateway/thread-engine.js";
 import { transportManager } from "../platforms/live.js";
 import { slackAnswer, slackDeliveryIdentity } from "../gateway/turn-answer.ts";
 import { slackPersonRequestAuthor } from "./person-requests.ts";
 import { rememberSlackBot, slackBotIdInMessages } from "../gateway/slack-own-posts.ts";
+import type { ActivityAccess, ActivityPerson, BulkDoneOptions, SurfaceConnection, ThreadState } from "../platforms/conversation-surface.ts";
+import type { SavedAnswer } from "../gateway/turn-answer.ts";
 
 const MESSAGE_CHARS = 600;
 const clean = (value: unknown, max: number) => String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").trim().slice(0, max);
@@ -107,6 +116,36 @@ async function channelThreads(client: unknown, userId: string, channelId: string
   return { rows, unavailable: Boolean(ctx.unavailable) };
 }
 
+// The Activity page's rule for the person's Slack account: Slack's threads are indexed per account,
+// so the caller names that account and the client to read its memberships with; without either
+// nothing is admitted.
+async function activityAccess({ accountId = "", client = null }: ActivityPerson, channelId: string, threadKey = ""): Promise<ActivityAccess> {
+  if (!accountId || !client) return { allowed: false };
+  const entry = await getChannelEntry(channelId);
+  const ctx = await accessContext(client, accountId);
+  if (!await ctx.allows(entry && { ...entry, channelId }, threadKey)) return { allowed: false, unavailable: Boolean(ctx.unavailable) };
+  return { allowed: true, userId: accountId, entry };
+}
+
+// One Activity mark for the person's Slack account, written after the Activity page re-ran its
+// checks. Done and its undo also set or clear the account's follow-up done marker.
+function setThreadState(userId: string, channelId: string, threadKey: string, state: ThreadState, value: boolean) {
+  if (state === "hidden") return Boolean(setSlackThreadHidden(channelId, threadKey, userId, value));
+  if (state === "later") return Boolean(setSlackThreadLater(channelId, threadKey, userId, value));
+  if (!setSlackThreadDone(channelId, threadKey, userId, value)) return false;
+  if (value) markDone(userId, channelId, threadKey); else clearDone(userId, channelId, threadKey);
+  return true;
+}
+
+// Who posted the thread's root, as Slack reports it now (a request the gateway posted for a person
+// is that person's); "" when Slack does not return the root.
+async function threadStarter(client: unknown, channelId: string, threadKey: string) {
+  const slack = client as SlackClient;
+  const result = await slack.conversations!.replies!({ channel: channelId, ts: threadKey, limit: 1 });
+  const root = result?.ok !== false && result?.messages?.find((row) => row.ts === threadKey);
+  return String(slackThreadRootOwner(channelId, root) || "");
+}
+
 // The workspace's live client, as boot registered it (src/platforms/boot.js).
 function connection() {
   const manager = transportManager("slack");
@@ -115,18 +154,63 @@ function connection() {
   return client ? { client, workspaceId: String(state.teamId || ""), botUserId: String(state.botUserId || "") } : null;
 }
 
+// The conversation itself: the Slack app's channel link, or with `browser` the web client's. Only a
+// bare workspace and conversation id are linked; Slack enforces its own access on open.
+async function channelLink(_client: unknown, channelId: string, { browser = false, workspaceId = "" }: { browser?: boolean; workspaceId?: string } = {}) {
+  const team = String(workspaceId || connection()?.workspaceId || "");
+  if (!/^[TE][A-Z0-9_]{1,31}$/.test(team) || !/^[CDG][A-Z0-9_]{1,31}$/.test(String(channelId || ""))) return "";
+  if (browser) return `https://app.slack.com/client/${team}/${channelId}`;
+  const app = new URL("slack://channel");
+  app.searchParams.set("team", team);
+  app.searchParams.set("id", channelId);
+  return app.toString();
+}
+
+// One thread of a conversation, as a web link the page can hand out without asking Slack: the
+// web client opens it (and offers the app). Only a bare workspace, conversation and message id
+// are linked; Slack enforces its own access on open.
+function threadLink(channelId: string, threadKey: string, { workspaceId = "" }: { workspaceId?: string } = {}) {
+  const team = String(workspaceId || connection()?.workspaceId || "");
+  const channel = String(channelId || ""), ts = String(threadKey || "");
+  if (!/^[TE][A-Z0-9_]{1,31}$/.test(team) || !/^[CDG][A-Z0-9_]{1,31}$/.test(channel) || !/^\d{1,13}\.\d{1,6}$/.test(ts)) return "";
+  return `https://app.slack.com/client/${team}/${channel}/thread/${channel}-${ts}`;
+}
+
+// A saved answer after a restart: the reply a turn posts, chunked, with its footer and buttons.
+async function deliverSaved(client: unknown, saved: SavedAnswer, text: string) {
+  const buttons = footerButtons({}, { channel: saved.channelId, threadTs: saved.threadKey, authorId: saved.authorId });
+  await postChunkedReply(client, saved.channelId, saved.threadKey, mdToMrkdwn(text).trim() || "_(no output)_", saved.footer, buttons);
+}
+
 export const slackConversationSurface = {
   connection,
   access: accessContext,
+  activityAccess,
   snapshot: activityThreadSnapshot,
+  // Slack's threads are indexed per account from Slack itself: the Activity page's refresh key,
+  // its older-history pass and its cached root and permalink reads are Slack's own.
+  refreshKey: homeThreadsRefreshKey,
+  discoverHistory: discoverSlackThreadHistory,
+  threadReader: () => createHomeThreadReader(),
+  isLive: slackThreadIsLive,
+  // The Activity page's marks: Slack's index is kept per account, the starter is confirmed from the
+  // thread root, and the root's ✅/🕒 reactions mirror a Done or Later choice.
+  setThreadState,
+  threadStarter,
+  afterDone: (client: unknown, channelId: string, threadKey: string) => syncThreadDoneMarker(client, channelId, threadKey) as Promise<void>,
+  markAllDone: (client: unknown, userId: string, options: BulkDoneOptions) => markAllSlackThreadsDone(client, userId, options),
+  openOwnedCount: (userId: string, options: Omit<BulkDoneOptions, "beforeWrite">) => openOwnedSlackThreads(userId, options).length,
   channelThreads,
   readThread,
-  format: (markdown: string) => mdToMrkdwn(markdown),
+  // mrkdwn escapes every Slack control sequence in prose; the defang also covers what it leaves
+  // as code only where code-regions.ts is certain it is code.
+  format: (markdown: string) => defangControlSeqs(mdToMrkdwn(markdown)),
   parseId(id: string) {
     const match = /^([A-Z0-9_]{1,32}):(\d{1,13}\.\d{1,6})$/.exec(String(id || ""));
     return match ? { channelId: match[1], threadKey: match[2] } : null;
   },
   progress: startProgress,
+  assistantStatus: setAssistantStatus,
   deliver: deliverResult,
   directory: getDirectory,
   recordRequest: (client: unknown, { channelId, threadKey, messageId, userId, assertCurrent }: { channelId: string; threadKey: string; messageId: string; userId: string; assertCurrent?: () => void }) =>
@@ -136,6 +220,10 @@ export const slackConversationSurface = {
   markDone: (client: unknown, { channelId, threadKey, userId, assertCurrent }: { channelId: string; threadKey: string; userId: string; assertCurrent?: () => void }) =>
     completeThreadForCaller(client, { channelId, threadTs: threadKey, userId, assertCurrent }),
   link: (client: unknown, channelId: string, threadKey: string) => forkPermalink(client, channelId, threadKey) as Promise<string>,
+  channelLink,
+  threadLink,
+  deliveryIdentity: (live: SurfaceConnection | null) => slackDeliveryIdentity(live?.workspaceId, live?.botUserId),
+  deliverSaved,
   answer: ({ access, channelId, threadKey, authorId, slug, isDM, workspaceId, botUserId, preview, text, footer }: { access: "voice" | "delegated"; channelId: string; threadKey: string; authorId: string; slug: string; isDM: boolean; workspaceId?: string; botUserId?: string; preview?: boolean; text: string; footer?: string }) =>
     slackAnswer({ access, channelId, threadKey, sessionKey: threadKey, authorId, slug, isDM, identity: slackDeliveryIdentity(workspaceId, botUserId), preview, text, footer }),
 };

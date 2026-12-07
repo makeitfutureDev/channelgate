@@ -1,0 +1,754 @@
+{
+  "names": {
+    "active_runs": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "admin_ui": {
+      "kind": "value",
+      "reason": "source of a user-approval audit row (src/web/routes/users.js)"
+    },
+    "agent_message_sent": {
+      "kind": "event",
+      "reason": "audit event of agent mail (src/gateway/agent-mail.js)"
+    },
+    "agent_messages": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "api_conversations": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "api_jobs": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "approval_card": {
+      "kind": "value",
+      "reason": "source of a user-approval audit row (src/gateway/user-approval-requests.ts)"
+    },
+    "approval_link_tokens": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "approval_requests": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "approved_continuation": {
+      "kind": "value",
+      "reason": "turn origin of a secret-server approval's continuation of a person's own turn (src/gateway/origins.ts)"
+    },
+    "authentication_failed": {
+      "kind": "value",
+      "reason": "channel VPN error class (src/gateway/vpn-service.js)"
+    },
+    "authorized_keys": {
+      "kind": "external",
+      "reason": "OpenSSH file name"
+    },
+    "automated_turn_refused": {
+      "kind": "event",
+      "reason": "audit event of a refused stored-author turn (src/gateway/stored-author.ts)"
+    },
+    "background_agent": {
+      "kind": "value",
+      "reason": "turn origin of a background agent (src/gateway/background.js)"
+    },
+    "background_job": {
+      "kind": "value",
+      "reason": "turn origin of a background job (src/gateway/background.js)"
+    },
+    "background_shell": {
+      "kind": "value",
+      "reason": "durable approval kind (src/gateway/approvals.ts)"
+    },
+    "bg_jobs": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "busy_timeout": {
+      "kind": "external",
+      "reason": "SQLite pragma"
+    },
+    "channel_access_members_evicted": {
+      "kind": "event",
+      "reason": "audit event of named members removed by a narrowed access (src/config/channel-settings-service.ts)"
+    },
+    "channel_instructions": {
+      "kind": "value",
+      "reason": "durable approval kind (src/gateway/approval-requests.js)"
+    },
+    "channel_memory_fts": {
+      "kind": "value",
+      "reason": "optional FTS5 memory index table, created only where FTS5 exists (src/db/fts.js)"
+    },
+    "channel_meta": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "channel_meta_changed": {
+      "kind": "event",
+      "reason": "audit event of every conversation-settings write (src/config/channel-audit.js)"
+    },
+    "channel_meta_version": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "channel_not_found": {
+      "kind": "value",
+      "reason": "Slack API error the gateway handles (src/slack/agent-sessions.js)"
+    },
+    "channel_runtime_updated": {
+      "kind": "retired",
+      "reason": "door-specific runtime audit event, named as retired so older audit rows can be read"
+    },
+    "check_tasks": {
+      "kind": "voice tool",
+      "reason": "a tool of the voice call's own model (src/gateway/voice/calls.js)"
+    },
+    "child_process": {
+      "kind": "external",
+      "reason": "Node.js module name"
+    },
+    "client_id": {
+      "kind": "external",
+      "reason": "field of a Google service-account key file"
+    },
+    "close_agent": {
+      "kind": "Codex tool",
+      "reason": "Codex's own subagent tool, described in the research note"
+    },
+    "code_to_execute": {
+      "kind": "Composio",
+      "reason": "argument of Composio's remote Workbench tool"
+    },
+    "codex_apps": {
+      "kind": "Codex tool",
+      "reason": "Codex's built-in apps MCP server, which an SSH session switches off"
+    },
+    "composio_sessions": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "composio_user": {
+      "kind": "Composio",
+      "reason": "how a harness may spell the composio-user server in tool names"
+    },
+    "connect_slack": {
+      "kind": "retired",
+      "reason": "removed Slack OAuth tool, named so an agent knows it does not exist"
+    },
+    "conversation_archived": {
+      "kind": "event",
+      "reason": "audit event of an archived conversation (src/gateway/conversation-presence.ts)"
+    },
+    "conversation_limit": {
+      "kind": "value",
+      "reason": "product-licence refusal reason (src/ee/limits.js)"
+    },
+    "conversation_reply_sessions": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "conversation_restored": {
+      "kind": "event",
+      "reason": "audit event of a restored conversation (src/gateway/conversation-presence.ts)"
+    },
+    "current_step": {
+      "kind": "Composio",
+      "reason": "field of Composio's meta-tool calls"
+    },
+    "current_step_metric": {
+      "kind": "Composio",
+      "reason": "field of Composio's meta-tool calls"
+    },
+    "data_table": {
+      "kind": "value",
+      "reason": "Slack block type the gateway reads (src/slack/block-content.js)"
+    },
+    "decided_by": {
+      "kind": "value",
+      "reason": "field of request_approval's JSON answer (src/mcp/tools/background.js)"
+    },
+    "delivery_timeout": {
+      "kind": "external",
+      "reason": "Hermes Agent failure type, described in the research note"
+    },
+    "dm_request": {
+      "kind": "value",
+      "reason": "turn origin of a request from a direct message (src/gateway/delegated-turn.ts)"
+    },
+    "egress_grants": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "email_verified": {
+      "kind": "external",
+      "reason": "Google ID-token claim the Chat verifier checks"
+    },
+    "end_call": {
+      "kind": "voice tool",
+      "reason": "a tool of the voice call's own model (src/gateway/voice/calls.js)"
+    },
+    "expired_grace": {
+      "kind": "value",
+      "reason": "product-licence state (src/ee/license.js)"
+    },
+    "feature_disabled": {
+      "kind": "value",
+      "reason": "Slack API error the gateway handles (src/slack/agent-sessions.js)"
+    },
+    "followup_digest_messages": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "followup_done": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "followup_task": {
+      "kind": "Codex tool",
+      "reason": "Codex subagent tool, described in the research note"
+    },
+    "followup_threads": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "foreign_keys": {
+      "kind": "external",
+      "reason": "SQLite pragma"
+    },
+    "guest_list_cleanup_v1": {
+      "kind": "config key",
+      "reason": "_meta flag of the one-time guest-list cleanup (src/gateway/guest-list-cleanup.ts)"
+    },
+    "has_active_connection": {
+      "kind": "Composio",
+      "reason": "field of COMPOSIO_SEARCH_TOOLS' answer"
+    },
+    "host_key": {
+      "kind": "external",
+      "reason": "OpenSSH host key file the in-container sshd writes"
+    },
+    "inbound_events": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "incoming_call_notice_abandoned": {
+      "kind": "event",
+      "reason": "audit event of an unanswered incoming-call notice (src/gateway/voice/incoming.ts)"
+    },
+    "incoming_calls": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "input_transcript": {
+      "kind": "value",
+      "reason": "Gemini Live session event the voice call reads (src/gateway/voice/calls.js)"
+    },
+    "inter_session": {
+      "kind": "external",
+      "reason": "OpenClaw provenance kind, described in the research note"
+    },
+    "invoke_llm": {
+      "kind": "Composio",
+      "reason": "helper of Composio's remote Workbench"
+    },
+    "jobs_path": {
+      "kind": "Composio",
+      "reason": "argument of a Composio Workbench helper"
+    },
+    "known_fields": {
+      "kind": "Composio",
+      "reason": "argument of COMPOSIO_SEARCH_TOOLS"
+    },
+    "known_hosts": {
+      "kind": "external",
+      "reason": "OpenSSH file name"
+    },
+    "last_refresh": {
+      "kind": "config key",
+      "reason": "field of Codex's auth.json the login relay reads (src/gateway/codex-token-relay.js)"
+    },
+    "library_create_skill": {
+      "kind": "skills-MCP tool",
+      "reason": "a tool of the skills catalog's own MCP endpoint POST /mcp/skills (src/web/skills-mcp.js)"
+    },
+    "library_export": {
+      "kind": "skills-MCP tool",
+      "reason": "a tool of the skills catalog's own MCP endpoint POST /mcp/skills (src/web/skills-mcp.js)"
+    },
+    "library_export_skill": {
+      "kind": "skills-MCP tool",
+      "reason": "a tool of the skills catalog's own MCP endpoint POST /mcp/skills (src/web/skills-mcp.js)"
+    },
+    "library_get_skill_file": {
+      "kind": "skills-MCP tool",
+      "reason": "a tool of the skills catalog's own MCP endpoint POST /mcp/skills (src/web/skills-mcp.js)"
+    },
+    "library_get_skill_info": {
+      "kind": "skills-MCP tool",
+      "reason": "a tool of the skills catalog's own MCP endpoint POST /mcp/skills (src/web/skills-mcp.js)"
+    },
+    "library_list_templates": {
+      "kind": "skills-MCP tool",
+      "reason": "a tool of the skills catalog's own MCP endpoint POST /mcp/skills (src/web/skills-mcp.js)"
+    },
+    "library_search_skills": {
+      "kind": "skills-MCP tool",
+      "reason": "a tool of the skills catalog's own MCP endpoint POST /mcp/skills (src/web/skills-mcp.js)"
+    },
+    "library_suggest_skill_change": {
+      "kind": "skills-MCP tool",
+      "reason": "a tool of the skills catalog's own MCP endpoint POST /mcp/skills (src/web/skills-mcp.js)"
+    },
+    "library_update_skill": {
+      "kind": "skills-MCP tool",
+      "reason": "a tool of the skills catalog's own MCP endpoint POST /mcp/skills (src/web/skills-mcp.js)"
+    },
+    "library_whoami": {
+      "kind": "skills-MCP tool",
+      "reason": "a tool of the skills catalog's own MCP endpoint POST /mcp/skills (src/web/skills-mcp.js)"
+    },
+    "license_clock_high_water": {
+      "kind": "config key",
+      "reason": "_meta key of the licence clock (src/ee/license.js)"
+    },
+    "license_ledger_failopen": {
+      "kind": "event",
+      "reason": "audit event of the licence ledger failing open (src/ee/limits.js)"
+    },
+    "license_pool": {
+      "kind": "value",
+      "reason": "thread override kind of a licence pool (src/gateway/thread-engine.js)"
+    },
+    "license_run_refused": {
+      "kind": "event",
+      "reason": "audit event of a turn refused by the product licence (run-stages/product-license.ts)"
+    },
+    "license_usage": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "list_agents": {
+      "kind": "Codex tool",
+      "reason": "Codex and Managed Agents tool, described in the research note"
+    },
+    "list_conversations": {
+      "kind": "voice tool",
+      "reason": "a tool of the voice call's own model (src/gateway/voice/calls.js)"
+    },
+    "markdown_text": {
+      "kind": "value",
+      "reason": "Slack streaming field the gateway posts (src/platforms/format/code-regions.ts)"
+    },
+    "memory_review": {
+      "kind": "value",
+      "reason": "turn origin of the memory reviewer (src/gateway/origins.ts)"
+    },
+    "message_agent": {
+      "kind": "external",
+      "reason": "Hermes Agent tool, described in the research note"
+    },
+    "monthly_cap": {
+      "kind": "value",
+      "reason": "product-licence refusal reason (src/ee/limits.js)"
+    },
+    "msteams_meeting_transcript": {
+      "kind": "value",
+      "reason": "turn origin of a Teams meeting transcript (src/platforms/conversation-turn.ts)"
+    },
+    "no_key": {
+      "kind": "value",
+      "reason": "product-licence state (src/ee/license.js)"
+    },
+    "node_modules": {
+      "kind": "external",
+      "reason": "npm install folder"
+    },
+    "not_in_channel": {
+      "kind": "value",
+      "reason": "Slack API error the gateway handles (src/slack/agent-sessions.js)"
+    },
+    "order_column_not_unique": {
+      "kind": "value",
+      "reason": "channel database error code (src/gateway/channel-database.js)"
+    },
+    "output_path": {
+      "kind": "Composio",
+      "reason": "argument of a Composio Workbench helper"
+    },
+    "payload_rejected": {
+      "kind": "value",
+      "reason": "product-licence state (src/ee/license.js)"
+    },
+    "perplexity_models": {
+      "kind": "value",
+      "reason": "tool of the image's Perplexity helper server (containers/bin/cg-perplexity-research.py)"
+    },
+    "perplexity_research": {
+      "kind": "value",
+      "reason": "tool of the image's Perplexity helper server (containers/bin/cg-perplexity-research.py)"
+    },
+    "perplexity_usage": {
+      "kind": "value",
+      "reason": "tool of the image's Perplexity helper server (containers/bin/cg-perplexity-research.py)"
+    },
+    "project_id": {
+      "kind": "external",
+      "reason": "field of a Google service-account key file"
+    },
+    "proxy_execute": {
+      "kind": "Composio",
+      "reason": "helper of Composio's remote Workbench"
+    },
+    "question_requests": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "queued_expired": {
+      "kind": "external",
+      "reason": "Hermes Agent failure type, described in the research note"
+    },
+    "quick_check": {
+      "kind": "external",
+      "reason": "SQLite pragma"
+    },
+    "read_settings": {
+      "kind": "voice tool",
+      "reason": "a tool of the voice call's own model (src/gateway/voice/calls.js)"
+    },
+    "read_thread": {
+      "kind": "voice tool",
+      "reason": "a tool of the voice call's own model (src/gateway/voice/calls.js)"
+    },
+    "robot_face": {
+      "kind": "external",
+      "reason": "Slack emoji name"
+    },
+    "roi_assignments": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "rollout_path": {
+      "kind": "Codex tool",
+      "reason": "a field or folder of Codex's own session files the migration rewrites"
+    },
+    "run_composio_tool": {
+      "kind": "Composio",
+      "reason": "helper of Composio's remote Workbench"
+    },
+    "run_config": {
+      "kind": "value",
+      "reason": "audit record of a turn's runtime posture (src/gateway/run-stages/posture.ts)"
+    },
+    "run_recover_skip": {
+      "kind": "event",
+      "reason": "audit event of a restart recovery skipped (src/slack/run-recovery.ts)"
+    },
+    "run_task": {
+      "kind": "voice tool",
+      "reason": "a tool of the voice call's own model (src/gateway/voice/calls.js)"
+    },
+    "schedule_paused": {
+      "kind": "event",
+      "reason": "audit event of a schedule paused with its conversation (src/gateway/scheduler.js)"
+    },
+    "schedule_runs": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "search_conversations": {
+      "kind": "voice tool",
+      "reason": "a tool of the voice call's own model (src/gateway/voice/calls.js)"
+    },
+    "send_message": {
+      "kind": "Codex tool",
+      "reason": "Codex subagent tool, described in the research note"
+    },
+    "send_to_agent": {
+      "kind": "external",
+      "reason": "Managed Agents tool, described in the research note"
+    },
+    "server_certificate_invalid": {
+      "kind": "value",
+      "reason": "channel VPN error class (src/gateway/vpn-service.js)"
+    },
+    "server_certificate_usage": {
+      "kind": "value",
+      "reason": "channel VPN error class (src/gateway/vpn-service.js)"
+    },
+    "session_id": {
+      "kind": "Composio",
+      "reason": "field of Composio's meta-tool session"
+    },
+    "session_meta": {
+      "kind": "Codex tool",
+      "reason": "a field or folder of Codex's own session files the migration rewrites"
+    },
+    "sessions_send": {
+      "kind": "external",
+      "reason": "OpenClaw tool, described in the research note"
+    },
+    "shell_snapshots": {
+      "kind": "Codex tool",
+      "reason": "a field or folder of Codex's own session files the migration rewrites"
+    },
+    "skill_access_tokens": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "skill_created": {
+      "kind": "event",
+      "reason": "audit event of skill authoring (src/gateway/skills/authoring.js)"
+    },
+    "skill_granted": {
+      "kind": "event",
+      "reason": "audit event of a skill grant (src/gateway/skills-view.js)"
+    },
+    "skill_removed": {
+      "kind": "event",
+      "reason": "audit event of skill authoring (src/gateway/skills/authoring.js)"
+    },
+    "skill_revision_files": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "skill_revisions": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "skill_revoked": {
+      "kind": "event",
+      "reason": "audit event of a skill grant removed (src/gateway/skills-view.js)"
+    },
+    "skill_template_assigned": {
+      "kind": "event",
+      "reason": "audit event of a skill template assignment (src/mcp/tools/skills.js)"
+    },
+    "skill_updated": {
+      "kind": "event",
+      "reason": "audit event of skill authoring (src/gateway/skills/authoring.js)"
+    },
+    "skill_usage": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "spawn_agent": {
+      "kind": "Codex tool",
+      "reason": "Codex's own subagent tool, described in the research note"
+    },
+    "ssh_attach_refused": {
+      "kind": "event",
+      "reason": "audit event of the SSH broker (src/gateway/ssh-broker.js)"
+    },
+    "ssh_keys": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "ssh_self_grant_approved": {
+      "kind": "event",
+      "reason": "audit event of an approved SSH self-grant (src/mcp/tools/ssh-access.js)"
+    },
+    "ssh_session": {
+      "kind": "value",
+      "reason": "turn origin of an interactive SSH session (src/gateway/origins.ts)"
+    },
+    "ssh_session_end": {
+      "kind": "event",
+      "reason": "audit event of the SSH broker (src/gateway/ssh-broker.js)"
+    },
+    "ssh_session_start": {
+      "kind": "event",
+      "reason": "audit event of the SSH broker (src/gateway/ssh-broker.js)"
+    },
+    "ssh_sessions": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "sshd_config": {
+      "kind": "external",
+      "reason": "OpenSSH file name"
+    },
+    "stopped_turns": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "switch_conversation": {
+      "kind": "voice tool",
+      "reason": "a tool of the voice call's own model (src/gateway/voice/calls.js)"
+    },
+    "sync_response_to_workbench": {
+      "kind": "Composio",
+      "reason": "argument of Composio's meta-tool calls"
+    },
+    "system_health_changes": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "system_health_hardware": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "system_health_resources": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "system_health_storage": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "target_busy": {
+      "kind": "external",
+      "reason": "Hermes Agent failure type, described in the research note"
+    },
+    "teams_conversation_lifecycle": {
+      "kind": "event",
+      "reason": "audit event of Teams membership (src/platforms/msteams/membership.ts)"
+    },
+    "teams_graph_reconciled": {
+      "kind": "event",
+      "reason": "audit event of the Teams Graph subscriptions (src/platforms/msteams/graph-events.js)"
+    },
+    "teams_graph_subscription_missing": {
+      "kind": "event",
+      "reason": "audit event of the Teams Graph subscriptions (src/platforms/msteams/graph-events.js)"
+    },
+    "teams_graph_subscription_orphaned": {
+      "kind": "event",
+      "reason": "audit event of the Teams Graph subscriptions (src/platforms/msteams/graph-events.js)"
+    },
+    "teams_graph_subscriptions": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "thread_overrides": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "thread_runtime_updated": {
+      "kind": "retired",
+      "reason": "door-specific runtime audit event, named as retired so older audit rows can be read"
+    },
+    "thread_setting_changed": {
+      "kind": "event",
+      "reason": "audit event of every session-settings write (src/gateway/settings/audit.ts)"
+    },
+    "tls_failed": {
+      "kind": "value",
+      "reason": "channel VPN error class (src/gateway/vpn-service.js)"
+    },
+    "tool_slugs": {
+      "kind": "Composio",
+      "reason": "argument of COMPOSIO_GET_TOOL_SCHEMAS"
+    },
+    "turn_context": {
+      "kind": "Codex tool",
+      "reason": "a field or folder of Codex's own session files the migration rewrites"
+    },
+    "ui_reload_required": {
+      "kind": "value",
+      "reason": "error code a stale dashboard page gets (public/ui)"
+    },
+    "upgrade_required": {
+      "kind": "value",
+      "reason": "channel VPN error class (scripts/channel-vpn.mjs)"
+    },
+    "upload_local_file": {
+      "kind": "Composio",
+      "reason": "helper of Composio's remote Workbench"
+    },
+    "usage_components": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "usage_repair_batches": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "usage_requests": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "use_case": {
+      "kind": "Composio",
+      "reason": "argument of COMPOSIO_SEARCH_TOOLS"
+    },
+    "user_approval_request_retired": {
+      "kind": "event",
+      "reason": "audit event of the user-approval card (src/gateway/user-approval-requests.ts)"
+    },
+    "user_approval_requested": {
+      "kind": "event",
+      "reason": "audit event of the user-approval card (src/gateway/user-approval-requests.ts)"
+    },
+    "user_approved": {
+      "kind": "event",
+      "reason": "audit event of a manual approval (src/config/user-approval.ts)"
+    },
+    "user_devices": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "user_unapproved": {
+      "kind": "event",
+      "reason": "audit event of a manual approval withdrawn (src/config/user-approval.ts)"
+    },
+    "voice_call": {
+      "kind": "value",
+      "reason": "turn origin of a spoken task (src/gateway/delegated-turn.ts)"
+    },
+    "voice_call_bound": {
+      "kind": "event",
+      "reason": "audit event of a voice call (src/gateway/voice/calls.js)"
+    },
+    "voice_call_ended": {
+      "kind": "event",
+      "reason": "audit event of a voice call (src/gateway/voice/calls.js)"
+    },
+    "voice_call_started": {
+      "kind": "event",
+      "reason": "audit event of a voice call (src/gateway/voice/calls.js)"
+    },
+    "voice_chatgpt_limit": {
+      "kind": "event",
+      "reason": "audit event of the ChatGPT voice allowance (src/gateway/voice/voice-minutes.ts)"
+    },
+    "voice_chatgpt_usage": {
+      "kind": "event",
+      "reason": "audit event of the ChatGPT voice meter (src/gateway/voice/voice-minutes.ts)"
+    },
+    "wait_agent": {
+      "kind": "Codex tool",
+      "reason": "Codex's own subagent tool, described in the research note"
+    },
+    "workspace_roots": {
+      "kind": "Codex tool",
+      "reason": "a field or folder of Codex's own session files the migration rewrites"
+    },
+    "world_state": {
+      "kind": "Codex tool",
+      "reason": "a field or folder of Codex's own session files the migration rewrites"
+    }
+  },
+  "paths": {
+    "docs/container-secrets-network": {
+      "kind": "branch",
+      "reason": "the plan's git branch name, not a path"
+    },
+    "docs/plans/": {
+      "kind": "forbidden",
+      "reason": "a folder contributors are told not to add"
+    },
+    "docs/report.md": {
+      "kind": "example",
+      "reason": "an example workspace file name a reply may cite"
+    },
+    "references/ids.md": {
+      "kind": "example",
+      "reason": "an example file of a skill being updated"
+    }
+  }
+}

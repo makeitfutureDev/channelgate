@@ -1,8 +1,7 @@
-// A failure webhook the AGENT sets is a person's decision (security review): the daemon POSTs an
-// automation's failures there from outside the channel's egress proxy, so a URL the automation
-// does not already hold, set through create_schedule or update_schedule, waits on a durable
-// approval card at the tier of a new public destination for the channel (allow_channel_ssh_host:
-// a member with write access clicks). Ordinary schedules stay automatic.
+// A failure webhook the AGENT sets is a person's decision (0.7.3 security review): the daemon
+// POSTs an automation's failures there from outside the channel's egress proxy, so a URL the
+// automation does not already hold waits on a durable approval card at channel_hosts' tier for a
+// public destination (a member with write access clicks). Ordinary schedules stay automatic.
 // This file runs the REAL gate — the gateway MCP server a turn uses, the saved call, the executor a
 // click runs — as Claude and as Codex.
 import assert from "node:assert/strict";
@@ -21,7 +20,7 @@ const { newFailureWebhook, failureWebhookCard } = await import("../src/gateway/a
 
 await store.ensureRoot();
 const textOf = (result: any): string => (result.content || []).map((part: any) => part.text || "").join("\n");
-const AWAITING = /`(create|update)_schedule` is awaiting approval \(request [^)]+\)\. The exact change is saved with no deadline/;
+const AWAITING = /`schedules` with action `(create|update)` is awaiting approval \(request [^)]+\)\. The exact change is saved with no deadline/;
 const HOOK = "https://93.184.215.14/hooks/automation-failed?token=SECRET_TOKEN_VALUE";
 const OTHER_HOOK = "https://8.8.8.8/other/path";
 const ADMIN = "U_WEBHOOK_ADMIN";
@@ -48,8 +47,7 @@ async function turn(c: Conversation, authorId: string, engine: string, approvals
   await server.connect(serverTransport);
   await client.connect(clientTransport);
   return {
-    // The test speaks in actions; the tools are create_schedule, update_schedule, list_schedules and delete_schedule.
-    call: async ({ action, ...args }: Record<string, unknown>) => textOf(await client.callTool({ name: action === "list" ? "list_schedules" : `${action}_schedule`, arguments: args })),
+    call: async (args: Record<string, unknown>) => textOf(await client.callTool({ name: "schedules", arguments: args })),
     close: async () => { await client.close(); await server.close(); },
   };
 }
@@ -105,7 +103,7 @@ for (const engine of ["claude", "codex"]) {
       assert.equal(listForChannel(c.channelId).length, before, "nothing is saved before the click");
       assert.equal(approvals.length, 1);
       const [body] = approvals;
-      assert.equal(body.requiredTier, "worker", "the tier of a new public destination (allow_channel_ssh_host)");
+      assert.equal(body.requiredTier, "worker", "channel_hosts' tier for a new public destination");
       assert.equal(body.durableAction.requesterTier, "", "the member asked; they need only still be allowed here");
       assert.match(body.toolInput.details, /Nightly import/);
       assert.match(body.toolInput.details, /93\.184\.215\.14\/hooks\/automation-failed/);

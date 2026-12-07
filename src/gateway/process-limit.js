@@ -52,7 +52,7 @@ export async function annotateProcessLimit(error, target, { timeoutMs = POST_MOR
     // stalled in a busy container did not die of the limit.
     if (!status || !(status.denied > 0 || status.full === true)) return error;
     const facts = { current: status.current, max: status.max, denied: Math.max(0, Number(status.denied) || 0) };
-    // Worded without "thread", "fork" or "session": the session-recovery classifiers in run.js
+    // Worded without "thread", "fork" or "session": the session-recovery classifiers in run-attempts/classify.ts
     // match those words on the same line, and this sentence is appended to the engine's own.
     const refused = facts.denied > 0
       ? `; the limit refused ${facts.denied.toLocaleString("en-US")} new process${facts.denied === 1 ? "" : "es"} during this turn`

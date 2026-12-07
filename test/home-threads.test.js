@@ -1164,7 +1164,8 @@ function markerFixture(messages) {
 
 test("native thumbs-up checks the liked answer once and its decoration cannot re-complete reopened work", async () => {
   const { completeThreadFromFeedback, syncThreadCompletionReaction } = await import("../src/slack/thread-completion.js");
-  const { threadHasCompletionReaction } = await import("../src/gateway/thread-completion.js");
+  const { inspectThreadCompletion } = await import("../src/gateway/thread-completion.js");
+  const threadHasCompletionReaction = async (client, channelId, threadTs) => (await inspectThreadCompletion(client, channelId, threadTs)).completed;
   const { syncThreadDoneMarker } = await import("../src/slack/thread-done-marker.js");
   const c = await channel(); root(c, "100.000001");
   const messages = [roots.get(`${c.channelId}:100.000001`),
@@ -1231,7 +1232,8 @@ for (const errorKind of ["throw", "response"]) test(`liked-answer marker ${error
 
 test("reply completion mirrors the root, retries duplicates and removes only the bot check on undo", async () => {
   const { syncThreadCompletionReaction } = await import("../src/slack/thread-completion.js");
-  const { threadHasCompletionReaction } = await import("../src/gateway/thread-completion.js");
+  const { inspectThreadCompletion } = await import("../src/gateway/thread-completion.js");
+  const threadHasCompletionReaction = async (client, channelId, threadTs) => (await inspectThreadCompletion(client, channelId, threadTs)).completed;
   const c = await channel(); root(c, "100.000001");
   const messages = [roots.get(`${c.channelId}:100.000001`), { ts: "101.000001", thread_ts: "100.000001", reactions: [{ name: "white_check_mark", count: 1, users: ["U_MINE"] }] }];
   markerFixture(messages);

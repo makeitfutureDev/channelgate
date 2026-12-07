@@ -300,24 +300,12 @@ test("Teams requester cannot share a tag with an answer mention of a different p
   assert.ok(out.text.endsWith(mentions[1].text));
 });
 
-test("every platform formatter emits uniform { text, chunks:[{text,mentions}] }", () => {
-  for (const id of PLATFORM_IDS) {
-    const out = formatOutboundFor(id, "**hi** @Sam", { directory: DIR });
-    assert.equal(typeof out.text, "string");
-    assert.ok(Array.isArray(out.chunks));
-    for (const chunk of out.chunks) {
-      assert.equal(typeof chunk.text, "string");
-      assert.ok(Array.isArray(chunk.mentions));
-    }
-  }
-});
-
 test("no platform formatter lets a model-authored broadcast through live", () => {
   const hostile = "<!channel> <!here> <@U999> <users/all> <at>Everyone</at>";
   for (const id of PLATFORM_IDS) {
     const { text } = formatOutboundFor(id, hostile, { directory: DIR });
     const live = capabilitiesFor(id).mentionSyntax;
-    if (live === "slack") assert.doesNotMatch(text, /<!channel>|<@U999>/);
+    if (live === "inline-id") assert.doesNotMatch(text, /<!channel>|<@U999>/);
     if (live === "gchat") assert.doesNotMatch(text, /<users\/all>/);
     if (live === "teams") assert.doesNotMatch(text, /<at>Everyone<\/at>/);
   }

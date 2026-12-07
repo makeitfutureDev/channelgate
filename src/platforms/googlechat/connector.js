@@ -2,11 +2,12 @@
 import { validateConnector } from "../connector.js";
 import { parseConversationId } from "../ids.js";
 import { createChatApi, isSpaceName, isThreadName, isUserName, isMessageName, isPrivateViewerName } from "./api.js";
-import { replyMenuCard } from "./reply-menu.js";
+import { replyMenuCard, withLaunchButtons } from "./reply-menu.js";
 import { validateChatCard, routeCardActions } from "./cards.js";
 import { finalizeChatCard, optionListText } from "./card-controls.ts";
-import { buildNameDirectory } from "../format/mentions.js";
-import { normalizeName } from "../../slack/directory.js";
+import { renderUiCard } from "./ui-render.ts";
+import { uiNotice } from "../ui-intent.ts";
+import { buildNameDirectory, normalizeName } from "../format/mentions.js";
 import { createGoogleChatAgentDirectory } from "./agent-directory.js";
 import { createGoogleChatMemberRoster } from "./member-roster.ts";
 
@@ -32,6 +33,11 @@ function scopedMessage(space, messageId) {
 // Stored conversation ids are qualified (`gchat:spaces/AAA`); the API needs the bare resource name.
 // Accepting both here is what lets a caller pass whatever it happens to be holding without every
 // call site remembering which form it has.
+async function defaultLoadUser(userId) {
+  const { getUser } = await import("../../config/store.js");
+  return getUser(userId);
+}
+
 export function toSpaceName(conversationId) {
   const value = String(conversationId || "").trim();
   const { platform, id } = parseConversationId(value);
@@ -44,13 +50,14 @@ export function toSpaceName(conversationId) {
 // scope (lazily: an unapproved scope must never break the messaging transport). Without it the
 // conversation_history tool answers with the remedy instead of reading, and a historical file is
 // reachable only on messages the bot client itself can read.
-// `loadUsers` feeds the agent directory's users/NNN → gateway identity mapping (agent-directory.js).
+// `loadUsers` feeds the agent directory's users/NNN → gateway identity mapping (agent-directory.js) and
+// openDm's e-mail → recorded `users/NNN` lookup; without it both read the user store.
 export function createGoogleChatConnector({ auth, capabilities, api = null, botUserId = "", actionEndpoint = "", historyApi = null, loadUsers, log = console } = {}) {
   const chat = api || createChatApi({ auth });
   // Live space metadata and complete rosters for discovery and agent mail; a client without the
   // roster call (an older test double) simply has no provider, which every consumer fails closed on.
   const agentDirectory = chat.getSpace && chat.listMemberships ? createGoogleChatAgentDirectory({ api: chat, loadUsers }) : null;
-  // Every joined person of a space for the dashboard's guest picker (member-roster.ts).
+  // Every joined person of a space for the dashboard's named-members picker (member-roster.ts).
   const memberRoster = chat.listMembershipPages ? createGoogleChatMemberRoster({ api: chat, toSpace: toSpaceName, ...(loadUsers ? { loadUsers } : {}) }) : null;
   const endpoint = () => String((typeof actionEndpoint === 'function' ? actionEndpoint() : actionEndpoint) || '');
   // Every card's last pass: action buttons only where clicks can arrive (this connection's
@@ -203,11 +210,24 @@ export function createGoogleChatConnector({ auth, capabilities, api = null, botU
   // several call sites destructure a connector's methods, and a `this`-bound helper breaks there.
   async function openDm(userId) {
     const raw = String(userId || "");
-    // Callers hold whichever identity the inbound message carried: the Chat resource name for a
-    // known sender, sometimes a bare id. An email cannot address this endpoint at all.
-    const name = isUserName(raw) ? raw : (/^[A-Za-z0-9_-]+$/.test(raw) ? `users/${raw}` : "");
+    // Callers hold whichever identity the gateway knows the person by: the Chat resource name, a
+    // bare id, or — the user key every Google Chat person has — their e-mail. An e-mail cannot
+    // address this endpoint, so it resolves to the `users/NNN` the transport recorded for that
+    // person (`googleChatUserName`); nothing recorded means no direct message, never a guess.
+    const name = isUserName(raw) ? raw
+      : /^[A-Za-z0-9_-]+$/.test(raw) ? `users/${raw}`
+        : /^[^\s@]+@[^\s@]+$/.test(raw) ? await recordedUserName(raw) : "";
     if (!name) return "";
     return chat.findDirectMessage(name).catch(() => "");
+  }
+
+  // The `users/NNN` recorded on the gateway's user record keyed `userId`, or "" when none is.
+  async function recordedUserName(userId) {
+    try {
+      const record = loadUsers ? (await loadUsers())?.[userId] : await defaultLoadUser(userId);
+      const name = String(record?.googleChatUserName || "");
+      return isUserName(name) ? name : "";
+    } catch { return ""; }
   }
 
   // The session key the gateway carries is only usable as a Chat thread when it IS one. A synthetic
@@ -247,12 +267,14 @@ export function createGoogleChatConnector({ auth, capabilities, api = null, botU
         ...(ephemeralTo ? { ephemeral: true } : {}) };
     },
 
-    async postCard({ conversationId, threadKey, card, text = '', privateTo = '', ephemeralTo = '' } = {}) {
+    // `menu`: an automation's reply menu (platforms/notify.js) whose ⏰ Automation leads the card's
+    // button row; a shared post only.
+    async postCard({ conversationId, threadKey, card, text = '', privateTo = '', ephemeralTo = '', menu = null } = {}) {
       const space = toSpaceName(conversationId);
       const thread = scopedThread(space, threadKey);
       const viewer = privateTo || ephemeralTo;
       const res = await chat.createMessage(space, { text: String(text), threadName: thread,
-        cardsV2: cardsFor(card), privateMessageViewer: privateViewer(viewer) });
+        cardsV2: cardsFor(viewer ? card : withLaunchButtons(card, menu, capabilities)), privateMessageViewer: privateViewer(viewer) });
       return { messageId: res.messageId, conversationId: space, threadKey: res.threadName || thread,
         ...(viewer ? { ephemeral: true } : {}) };
     },
@@ -260,6 +282,20 @@ export function createGoogleChatConnector({ auth, capabilities, api = null, botU
     async updateCard({ conversationId, messageId, card, text = '' } = {}) {
       scopedMessage(toSpaceName(conversationId), messageId);
       await chat.patchMessage(messageId, { text: String(text), cardsV2: cardsFor(card) });
+    },
+
+    // A card of the neutral model (../ui-intent.ts) as this connection's Cards v2 card, or null
+    // when nothing on it can be shown here (the caller then sends its text rung).
+    renderUi: (ui, { personName } = {}) => {
+      const card = renderUiCard(ui, { capabilities, personName });
+      return card ? { card } : null;
+    },
+
+    // Repaint a posted card with a new state: a card, or a settled notice ({ title, text }).
+    async updateUi({ conversationId, messageId, ui, text = '' } = {}) {
+      scopedMessage(toSpaceName(conversationId), messageId);
+      const state = Array.isArray(ui?.body) ? ui : uiNotice(ui.title, ui.text);
+      await chat.patchMessage(messageId, { text: String(text || state.text), cardsV2: cardsFor(renderUiCard(state, { capabilities })) });
     },
 
     async edit({ conversationId, messageId, text, footer = "", menu = null } = {}) {

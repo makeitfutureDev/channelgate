@@ -20,16 +20,24 @@ Sortable data tables (with link, formatted, mention and row-button cells), chart
 file snippets, and canvases — see `references/tables.md`, `references/charts.md`,
 `references/canvases.md`. Prefer these over ASCII art whenever the data is genuinely tabular or
 visual. A chart, a table, cards, link buttons or a collapsible details panel can also ride
-**inside your final answer** through `slack_compose_reply` (`references/composed-replies.md`), so
+**inside your final answer** through `compose_reply` (`references/composed-replies.md`), so
 a takeaway and its visuals arrive as one message.
 
 ## While you work, and after
 - Slack shows its native loading state and a **Stop** button on the thread while a turn runs (the
   thread's agent session is `processing`); pressing it cancels the run exactly like a `stop`
   message or a 🛑 reaction. You need do nothing for it.
-- Every reply ends with the run footer, the 📂 🔑 ⚙️ menu and native 👍/👎 feedback controls. A 👎
-  is recorded and the reader is invited to say what was off in the thread — treat that follow-up
-  as a correction request.
+- A message sent while the thread is busy is queued and runs on its own; its card offers **Added
+  to queue** (closes the card and changes nothing), **Steer Conversation** (interrupt the sender's
+  own running request and answer this one next) and **Cancel Request** (drop only this message).
+  Only the sender or an admitted admin can use them.
+- Every reply ends with the run footer, the 📂 Files · 🔑 Variables · ⚙️ Settings · 📊 Dashboard menu
+  (plus 📞 Call while the gateway offers voice calls, and a 📄 button per file you named) and native
+  👍/👎 feedback controls. Dashboard and Call answer whoever clicks, privately, with a sign-in link
+  for their own account when they may talk in this conversation; `/dashboard` and `/call` do the
+  same when typed. An automation's post leads with ⏰ **Automation** (a private link to its
+  settings); `/automation` typed in the post's thread, or `/automation <id>`, does the same. A 👎 is recorded and the reader is invited to say what was off in the thread —
+  treat that follow-up as a correction request.
 
 ## Mentions and broadcasts
 Write `@Name` and the gateway turns it into a real ping. `@channel`, `@here` and `@everyone` are

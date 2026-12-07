@@ -26,6 +26,7 @@ import { MAX_CHANNEL_ENV_VARS, assertValidEnvName, assertValidEnvValue, normaliz
 import { assertValidSwapRuleFields, rulesFor } from "./egress/catalog-rules.js";
 import { normalizeMakeToolboxUrl } from "./make-toolbox.js";
 import { ACCESS_GRANT_FIELDS, isForeignPersonalSkill, sanitizeSkillGrantNames } from "./access-grants.js";
+import { foldRetiredConnectionLists } from "../config/dead-fields.js";
 
 export const THREAD_SETTINGS_SECTIONS = Object.freeze(["secrets", "mcp", "skills"]);
 export const THREAD_MCP_CONNECTION_FIELDS = Object.freeze(["composioToken", "composioTokenLabel", "makeToolboxUrl", "makeToolboxKey"]);
@@ -153,7 +154,10 @@ function validateSkills(value) {
 
 export function validateThreadSection(section, raw) {
   kindOf(section);
-  const value = plainObject(raw ?? {}, "Thread settings must be an object.");
+  // A thread's additions are ONE list of selected catalog connections too: a stored section (or an
+  // older caller) that still carries the retired per-harness twin is read as the union of both
+  // under `allowedMcps` (config/connection-list.ts).
+  const value = foldRetiredConnectionLists(plainObject(raw ?? {}, "Thread settings must be an object."));
   const allowed = section === "secrets" ? ["env", "removed"] : section === "skills" ? ["skills"] : [...THREAD_MCP_CONNECTION_FIELDS, ...THREAD_MCP_SELECTION_FIELDS];
   if (Object.keys(value).some((key) => !allowed.includes(key))) throw new Error("Unsupported thread settings field.");
   const out = section === "secrets" ? validateSecrets(value) : section === "skills" ? validateSkills(value) : validateMcp(value);
@@ -176,7 +180,7 @@ function readRow(slug, threadKey, section) {
 // else would tell which of the conversation's values the thread meant to replace or hide.
 export const UNREADABLE = Object.freeze({ unreadable: true });
 function failClosed(section, raw) {
-  const value = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : null;
+  const value = raw && typeof raw === "object" && !Array.isArray(raw) ? foldRetiredConnectionLists(raw) : null;
   if (section === "secrets") {
     if (!value) return { ...UNREADABLE };
     const env = normalizeChannelEnv(value.env);

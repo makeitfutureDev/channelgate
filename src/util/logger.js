@@ -49,3 +49,10 @@ export function readEvents({ limit = 200 } = {}) {
     return [];
   }
 }
+
+// The newest 500 rows of one event that name an author, newest first, as stored (`data` is the
+// JSON text or null). Unlike readEvents() a failure is the caller's to handle.
+export function recentAuthoredEventRows(event) {
+  return getDb().prepare("SELECT ts, author, data FROM events WHERE event = ? AND author != '' ORDER BY id DESC LIMIT 500")
+    .all(event);
+}

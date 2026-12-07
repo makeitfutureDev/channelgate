@@ -12,17 +12,41 @@
 // control-plane change is automatic for the author who holds its authority.
 import { getChannelEntry, getChannelMeta, isAdminPrincipal, isApproved } from "../config/store.js";
 import { isChannelWorker } from "./egress-hosts.js";
-import { canManage, isIndividuallyAuthorized } from "./modes.js";
+import { canManage, isAuthorized } from "./modes.js";
+import { retiredTool } from "../mcp/tool-names.ts";
+import { RETIRED_TOOL_CARD_PREFIX } from "../db/retired-tool-cards-migration.ts";
 
 export const CONTROL_PLANE_ACTION = "control_plane";
+// A pending card saved under a tool name retired in 0.7.3 was translated to the call that name
+// stands for now, or closed (failed, its error starting with this prefix) when the gateway was
+// updated (src/db/retired-tool-cards-migration.ts). A click on a closed one is answered with
+// RETIRED_TOOL_CARD_NOTICE (user-approval-requests.ts replacedCardNotice) and applies nothing.
+export { RETIRED_TOOL_CARD_PREFIX };
+export const RETIRED_TOOL_CARD_NOTICE = "This request was made with a tool name retired in 0.7.3 and decides nothing any more. Ask the agent again.";
 // Who may click Approve: a gateway admin, a channel manager, the requester themself (a personal
 // secret's owner), an authorized worker, or anyone authorized to work in the channel ("").
 export const CONTROL_PLANE_TIERS = Object.freeze(["admin", "manage", "owner", "worker", ""]);
 
 // Arguments that must never be persisted with the saved action. They are held in daemon memory
 // under the approval id until the click; a restart in between loses them, and the executor then
-// says so instead of applying a half-formed call.
-const SECRET_ARGS = Object.freeze({ add_skill_source: ["token"] });
+// says so instead of applying a half-formed call. A value is the list of argument names, or a
+// function of the call's arguments returning it, for a tool with actions (src/mcp/tool-actions.ts)
+// whose secret belongs to one action only. A retired tool name needs no entry: no card is saved
+// under one any more.
+export const SECRET_ARGS = Object.freeze({
+  // A peer gateway's access token, given when a skill source is added (src/mcp/tools/skills.js).
+  skill_sources: (args) => (args.action === "add" ? ["token"] : []),
+  // An environment secret's value (src/mcp/tools/credentials.ts, type `secret`). Its gate never
+  // posts a card today; should one ever be added, the value still stays off the saved row.
+  add_credential: (args) => (args.type === "secret" ? ["value"] : []),
+});
+
+/** The arguments of this saved call that must never be persisted. */
+export function secretArgNames(tool, args = {}, table = SECRET_ARGS) {
+  const declared = Object.hasOwn(table, String(tool || "")) ? table[tool] : [];
+  const names = typeof declared === "function" ? declared(args || {}) : declared;
+  return Array.isArray(names) ? names.map(String) : [];
+}
 const secretStash = new Map();
 let invoker = null;
 
@@ -46,18 +70,18 @@ export function buildControlPlaneAction(ctx, { tool, args = {}, tier = "", reque
 
 // Split the arguments the row may hold from the ones it must not. `secretArgNames` records which
 // were given, so a click after a restart can tell "not kept" from "never passed".
-export function splitControlPlaneSecrets(action) {
-  const names = SECRET_ARGS[action?.tool] || [];
+export function splitControlPlaneSecrets(action, table = SECRET_ARGS) {
   const args = { ...(action?.args || {}) };
+  const names = secretArgNames(action?.tool, args, table);
   const secrets = {};
-  const secretArgNames = [];
+  const given = [];
   for (const name of names) {
     if (args[name] === undefined || args[name] === "") { delete args[name]; continue; }
     secrets[name] = args[name];
-    secretArgNames.push(name);
+    given.push(name);
     delete args[name];
   }
-  return { action: { ...action, args, secretArgNames }, secrets: secretArgNames.length ? secrets : null };
+  return { action: { ...action, args, secretArgNames: given }, secrets: given.length ? secrets : null };
 }
 
 export function stashControlPlaneSecrets(approvalId, secrets) {
@@ -90,8 +114,8 @@ async function rank(userId, meta, isDM) {
   return {
     admin,
     approved,
-    // A channel open to everyone does not make a stranger a member for control-plane decisions.
-    member: Boolean(meta) && isIndividuallyAuthorized(meta, userId, Boolean(isDM), { isAdminUser: admin, isApprovedUser: approved }),
+    // Admitted to this conversation by the one rule (an admin, or an approved user its policy admits).
+    member: Boolean(meta) && isAuthorized(meta, userId, Boolean(isDM), { isAdminUser: admin, isApprovedUser: approved }),
     manager: admin || canManage(meta || {}, { authorId: userId, isAdminUser: admin, isApprovedUser: approved }),
   };
 }
@@ -105,6 +129,13 @@ export async function executeControlPlaneApproval(record) {
         || (action.requesterTier !== undefined && !CONTROL_PLANE_TIERS.includes(action.requesterTier))
         || action.channelId !== record.channelId || action.slug !== record.slug || action.authorId !== record.authorId) {
       throw new Error("Invalid saved control-plane approval.");
+    }
+    // A card saved under a tool name retired since (cards never expire) is never applied under
+    // the old name: the update's migration translated or closed every pending one, and any other
+    // fails here and nothing runs (src/mcp/tool-names.ts).
+    const retired = retiredTool(action.tool);
+    if (retired) {
+      throw new Error(`This request was saved under \`${action.tool}\`, which became \`${retired.tool}\` in ${retired.retiredIn}, and is no longer applied under the old name. Ask again; nothing was changed.`);
     }
     if (typeof invoker !== "function") throw new Error("The gateway cannot apply saved control-plane approvals right now.");
     const entry = await getChannelEntry(action.channelId);
@@ -136,11 +167,12 @@ export async function executeControlPlaneApproval(record) {
     const secrets = takeControlPlaneSecrets(record.id) || {};
     for (const name of action.secretArgNames || []) {
       if (secrets[name] === undefined) {
-        throw new Error(`The \`${name}\` given with this request was not kept across a gateway restart. Call ${action.tool} again.`);
+        throw new Error(`The \`${name}\` given with this request was not kept across a gateway restart. Call ${action.tool}${typeof action.args?.action === "string" ? ` (action \`${action.args.action}\`)` : ""} again.`);
       }
     }
+    const tool = action.tool;
     const outcome = await invoker({
-      tool: action.tool,
+      tool,
       args: { ...action.args, ...secrets },
       channelId: action.channelId,
       slug: action.slug,
@@ -152,9 +184,9 @@ export async function executeControlPlaneApproval(record) {
     });
     const message = String(outcome?.text ?? outcome ?? "").trim();
     if (outcome?.ok === false || /^(🚫|❌|Only |Couldn't|Could not|Channel isn't|No channel)/u.test(message)) {
-      throw new Error(message || `${action.tool} refused the saved call.`);
+      throw new Error(message || `${tool} refused the saved call.`);
     }
-    return { ok: true, completed: true, label: action.tool, message: message || "Applied." };
+    return { ok: true, completed: true, label: tool, message: message || "Applied." };
   } catch (error) {
     return { ok: false, error: error.message };
   }

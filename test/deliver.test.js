@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 
-const { deliverResult, postNoticeWithMenu } = await import("../src/slack/deliver.js");
+const { deliverResult, postNoticeWithMenu } = await import("../src/platforms/deliver.ts");
 
 function fakeClient() {
   const posts = [];
@@ -167,3 +167,34 @@ for (const platform of ["googlechat", "msteams"]) {
     assert.equal(posts[0].blocks, undefined);
   });
 }
+
+// The shared half (src/platforms/deliver.ts): a connector is served by the surface's own formatter
+// and never reaches Slack's renderer; a surface without Block Kit gets a menu notice as plain text.
+function fakeConnector(platform, capabilities) {
+  const posts = [];
+  return {
+    posts, platform, capabilities,
+    async post(payload) { posts.push(payload); return { messageId: `m${posts.length}`, conversationId: payload.conversationId, threadKey: payload.threadKey || "" }; },
+    async directory() { return { map: new Map(), maxWords: 1 }; },
+  };
+}
+
+test("deliverResult posts through a connector with the surface's own formatting and footer", async () => {
+  const teams = fakeConnector("msteams", { richCards: "adaptive-cards" });
+  const posted = await deliverResult(teams, { channel: "19:conv", threadKey: "t1", footer: true,
+    result: { content: "Hello <!channel>", engine: "claude", duration_ms: 1500, usage: { input_tokens: 10, output_tokens: 5 } } });
+  assert.equal(teams.posts.length, 1);
+  assert.equal(teams.posts[0].conversationId, "19:conv");
+  assert.equal(teams.posts[0].threadKey, "t1");
+  assert.equal(teams.posts[0].blocks, undefined, "no Block Kit off Slack");
+  assert.ok(teams.posts[0].footer, "run stats ride the last chunk");
+  assert.ok(posted, "the connector's post result is returned");
+});
+
+test("postNoticeWithMenu posts the plain notice once on a surface without Block Kit", async () => {
+  const chat = fakeConnector("googlechat", { richCards: "cards-v2" });
+  await postNoticeWithMenu(chat, { channel: "spaces/A", threadKey: "t1", text: "⚠️ run failed", authorId: "u1" });
+  assert.equal(chat.posts.length, 1);
+  assert.equal(chat.posts[0].text, "⚠️ run failed");
+  assert.equal(chat.posts[0].blocks, undefined);
+});

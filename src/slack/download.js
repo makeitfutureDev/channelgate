@@ -1,6 +1,6 @@
 // Slack attachments → files inside the channel's gated folder. Two callers share this one path:
 // the pre-run download of every file on the triggering message (message-pipeline.js) and the
-// on-demand `slack_download_file` gateway tool, with which an agent fetches a file it can SEE in
+// on-demand `conversation_download_file` gateway tool on Slack, with which an agent fetches a file it can SEE in
 // this channel's history (the root message's video after a "try again" reply, a file shared an
 // hour ago) but that no run has delivered yet. Both land at uploads/<thread ts>/<file id>-<name>
 // under the same cap, through the same no-follow streaming writer, so a planted symlink is
@@ -16,6 +16,9 @@ import { ensureRealDir, writeNoFollow, writeStreamNoFollow } from "../gateway/sa
 import { ATTACHMENT_MAX_BYTES, formatBytes, oversizeMessage } from "../util/bounded-bytes.js";
 import { listChannelIds } from "./lists.js";
 import { botApiCall } from "./read.js";
+import { resolveSlackConfig } from "../config/settings.js";
+import { platformOfConversation } from "../platforms/ids.js";
+import { slackThreadFor } from "../platforms/thread-keys.ts";
 
 // A download this large gets its own pre-run status line, so a person watching the thread can
 // tell the gateway is fetching their file rather than sitting idle.
@@ -207,6 +210,11 @@ export async function fetchChannelFile(channelId, fileId, { call = botApiCall } 
 // { path, name, bytes, mimetype, reused } or { skipped } with the human reason.
 export async function downloadChannelFile({ channelId, fileId, root, sub, botToken, maxBytes = ATTACHMENT_MAX_BYTES, call = botApiCall, fetchImpl = fetch }) {
   const file = await fetchChannelFile(channelId, fileId, { call });
+  return saveChannelFile({ file, root, sub, botToken, maxBytes, fetchImpl });
+}
+
+// The second half of downloadChannelFile, for a file fetchChannelFile already proved is shared here.
+export async function saveChannelFile({ file, root, sub, botToken, maxBytes = ATTACHMENT_MAX_BYTES, fetchImpl = fetch }) {
   const dest = attachmentPath(root, sub, file);
   if (await isAttachmentOnDisk(root, sub, file)) {
     const info = await lstat(dest);
@@ -215,6 +223,33 @@ export async function downloadChannelFile({ channelId, fileId, root, sub, botTok
   const [saved] = await downloadSlackFiles([file], botToken, { root, sub, maxBytes, fetchImpl });
   if (saved.skipped) return { skipped: saved.skipped, name: file.name || attachmentFileName(file), size: file.size };
   return { path: saved.path, name: saved.name, bytes: saved.bytes, mimetype: saved.mimetype || "", reused: false, size: file.size };
+}
+
+// The Slack connector's `historyFile` (src/platforms/slack.js), for the neutral
+// `conversation_download_file` tool. `file` is the id shown under a file in a conversation_history
+// result (or a pasted Slack file link); Slack must report it as shared in THIS conversation — the
+// signed run's, passed by the tool — before anything is downloaded. Slack files have a stable id,
+// so the file saves itself (`save`): uploads/<thread ts>/<file id>-<name>, reused when its bytes are
+// already there, through the no-follow streaming writer under the attachment cap. The model gets a
+// local path, never a private URL or the token.
+export async function slackHistoryFile({ conversationId, file = "" } = {}, { call = botApiCall, fetchImpl = fetch } = {}) {
+  const channelId = String(conversationId || "").trim();
+  if (!channelId || platformOfConversation(channelId) !== "slack") throw new Error("This is not a Slack conversation.");
+  if (!String(file || "").trim()) throw new Error("Pass the `file` id shown under the file in a conversation_history result (an id like F0BV4TU6T5L), or a pasted Slack file link.");
+  const botToken = resolveSlackConfig().botToken;
+  if (!botToken) throw new Error("Slack bot token isn't configured — an admin must set it in the gateway Settings (admin UI).");
+  const found = await fetchChannelFile(channelId, file, { call });
+  return {
+    name: found.name || attachmentFileName(found),
+    contentType: String(found.mimetype || ""),
+    async save({ slug, meta = null, threadKey = "" } = {}) {
+      // Loaded on first use, like the rest of the folder provisioner this module never needs at load.
+      const { effectiveWorkDir } = await import("../gateway/folders.js");
+      const root = effectiveWorkDir(slug, { ...(meta || {}), _slug: slug });
+      const sub = uploadsSubFor(slackThreadFor(threadKey) || threadKey);
+      return saveChannelFile({ file: found, root, sub, botToken, fetchImpl });
+    },
+  };
 }
 
 export { formatBytes };

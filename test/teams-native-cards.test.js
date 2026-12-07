@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createSign, generateKeyPairSync } from "node:crypto";
-import { approvalCard, modelSettingsCard, formCard, settingsCard, messageCard, adaptiveCardAttachment } from "../src/platforms/msteams/cards.js";
+import { messageCard, adaptiveCardAttachment } from "../src/platforms/msteams/cards.js";
+import { renderUiCard } from "../src/platforms/msteams/ui-render.ts";
+import { approvalRequestCard } from "../src/gateway/approval-card.ts";
 import { normalizeTeamsInteraction, createTeamsInteractionHandler } from "../src/platforms/msteams/interactions.js";
 import { createTeamsWebhook } from "../src/platforms/msteams/webhook.js";
 import { createTeamsApi, DEFAULT_SERVICE_URL } from "../src/platforms/msteams/api.js";
@@ -23,31 +25,24 @@ const activity = (data = {}) => ({ type: "invoke", name: "adaptiveCard/action", 
   channelData: { tenant: { id: "tenant" } }, value: { action: { type: "Action.Execute", verb: "approval.respond", data: { id: "approval-1", decision: "approve", scope: "once", ...data } } } });
 function response() { return { code: null, body: null, status(value) { this.code = value; return this; }, json(value) { this.body = value; return this; } }; }
 
-test("native approval/model/settings cards provide Execute with Submit fallback and bounded preview", () => {
-  const approval = approvalCard({ id: "one", details: "x".repeat(10_000), scopes: ["once", "thread", "forever"] });
-  assert.match(approval.body[1].text, /Preview truncated/);
+test("the native approval card provides Execute with Submit fallback and a bounded preview", () => {
+  // The approval card is defined once (gateway/approval-card.ts) and drawn by the Teams renderer:
+  // one button per scope instead of the former scope dropdown.
+  const approval = renderUiCard(approvalRequestCard({ id: "one", toolName: "Bash", target: "x".repeat(10_000), approvalType: "permission" },
+    { scopes: ["once", "thread", "forever"] })).card;
+  assert.ok(approval.body.some(item => /Preview truncated/.test(item.text || "")));
   assert.equal(approval.actions[0].verb, "approval.respond");
   assert.equal(approval.actions[0].fallback.type, "Action.Submit");
-  assert.equal(approval.actions[0].fallback.data.decision, "approve");
-  assert.equal(approval.actions[1].associatedInputs, "none");
-  assert.equal(approval.body[2].choices[2].value, "forever");
-  const model = modelSettingsCard({ catalog: Array.from({ length: 60 }, (_, i) => ({ id: `model-${i}`, label: `Model ${i}` })), current: { model: "model-1" } });
-  assert.equal(model.body[2].choices.length, 50);
-  assert.equal(model.body[2].value, "model-1");
-  assert.match(model.body.at(-1).text, /truncated/);
-  assert.equal(settingsCard({ items: [{ id: "models", label: "Models" }] }).actions[0].data.section, "models");
+  assert.equal(approval.actions[0].fallback.data.scope, "once");
+  assert.equal(approval.actions[2].data.scope, "forever");
+  assert.equal(approval.actions[3].associatedInputs, "none");
+  assert.ok(!approval.body.some(item => item.type === "Input.ChoiceSet"), "no scope dropdown");
   assert.equal(adaptiveCardAttachment(messageCard({ text: "ok" })).contentType, "application/vnd.microsoft.card.adaptive");
   assert.throws(() => adaptiveCardAttachment({ type: "AdaptiveCard", body: [{ text: "x".repeat(25_000) }] }), /size/);
 });
 
-test("card forms reject reserved fields, unsupported approval scope and excess inputs", () => {
-  assert.throws(() => formCard({ fields: [{ id: "actorId" }] }), /reserved/);
-  assert.throws(() => formCard({ fields: [{ id: "field" }, { id: "field" }] }), /reserved/);
-  assert.throws(() => approvalCard({ id: "one", scopes: ["administrator"] }), /scopes/);
-  assert.throws(() => formCard({ fields: Array.from({ length: 13 }, (_, i) => ({ id: `f${i}` })) }), /12/);
-  const form = formCard({ fields: [{ id: "enabled", type: "toggle", value: true }, { id: "note", multiline: true }] });
-  assert.equal(form.body[1].value, "true");
-  assert.equal(form.body[2].maxLength, 1000);
+test("an approval card with an unsupported scope is refused", () => {
+  assert.throws(() => approvalRequestCard({ id: "one", toolName: "Bash" }, { scopes: ["administrator"] }), /scopes/);
 });
 
 test("interaction authority comes exclusively from signed envelope, form scopes are validated", async () => {

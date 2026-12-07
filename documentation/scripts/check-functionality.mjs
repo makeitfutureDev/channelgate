@@ -29,7 +29,12 @@ export async function checkFunctionalityCoverage() {
   const areAlternatives = (a, b) => platformAlternatives.some(([x, y]) => (a === x && b === y) || (a === y && b === x));
   for (const file of files) {
     const source = await readFile(file, 'utf8');
-    for (const [, name] of source.matchAll(/registerTool\(\s*["']([^"']+)["']/g)) {
+    // A tool is registered by name (registerTool) or as an action tool (actionTool's `name:`). The
+    // same module may register one name twice for different toolsets (a chat turn and an SSH
+    // session): that is still one control.
+    const names = [...source.matchAll(/registerTool\(\s*["']([^"']+)["']/g), ...source.matchAll(/actionTool\(\s*server\s*,\s*ctx\s*,\s*\{\s*name:\s*["']([^"']+)["']/g)].map((match) => match[1]);
+    for (const name of names) {
+      if (expected.get(name) === file) continue;
       if (expected.has(name) && areAlternatives(expected.get(name), file)) continue;
       assert.ok(!expected.has(name), `Duplicate source tool ${name}`);
       expected.set(name, file);
@@ -39,7 +44,8 @@ export async function checkFunctionalityCoverage() {
   const documented = new Map();
   for (const page of controlPages) {
     const markdown = await readFile(resolve(sourceRoot, `controls/${page.slug}.md`), 'utf8');
-    for (const [, name] of markdown.matchAll(/^##\s+`?([a-z][a-z0-9]*_[a-z0-9_]+)`?\s*$/gm)) {
+    // A control name is lowercase with underscores; a tool with actions may be one word (`skill`).
+    for (const [, name] of markdown.matchAll(/^##\s+`?([a-z][a-z0-9_]*)`?\s*$/gm)) {
       assert.ok(expected.has(name), `Unknown control heading ${name}`);
       assert.ok(!documented.has(name), `${name} is documented twice`);
       documented.set(name, page.slug);

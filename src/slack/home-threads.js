@@ -8,11 +8,12 @@ import { isAuthorized } from "../gateway/modes.js";
 import { getThreadSudo } from "../gateway/thread-engine.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { cachedConversationMemberIds } from "./members.js";
-import { listPendingApprovals } from "./approvals.js";
+import { listPendingApprovals } from "../gateway/approvals.ts";
 import { clearDone, markDone } from "../gateway/followups.js";
 import { syncThreadDoneMarker } from "./thread-done-marker.js";
 import { notifyThreadChanged } from "../gateway/thread-changes.js";
 import { inspectThreadCompletion } from "../gateway/thread-completion.js";
+import { activityChannelName, isActivityDM } from "../gateway/activity-names.ts";
 import {
   getSlackThread, getSlackThreadParticipant, indexSlackThread, slackThreadRootOwner, skipSlackThreadCandidate, setSlackThreadDone, updateSlackThreadRootCompletion, slackThreadCandidates,
   eligibleSlackThreadsForUser, isSlackThreadEligible, slackThreadIsDone, slackThreadRuntime, slackThreadStatus, slackThreadWorkingSince, liveSlackThreadCandidates,
@@ -31,17 +32,9 @@ const RANK = { working: 0, waiting: 1, error: 2, idle: 3, later: 4, done: 5 };
 const esc = (value) => String(value || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/[*_~`]/g, "");
 const button = (text, action, value) => ({ type: "button", text: { type: "plain_text", text }, action_id: `cg_home_threads_${action}`, value: JSON.stringify(value) });
 
-const isActivityDM = (entry) => Boolean(entry?.isDM || entry?.type === "im" || /^D[A-Z0-9]+$/.test(entry?.channelId || ""));
-
-// Resolve display text only after the caller has checked conversation access. DM storage names
-// may be opaque Slack IDs or legacy dm-* slugs; only the registered peer supplies a name.
-export async function activityChannelName(entry) {
-  if (!isActivityDM(entry)) return entry?.name || "Conversation";
-  const meta = await getChannelMeta(entry.slug);
-  const peer = meta?.dmUserId ? await getUser(meta.dmUserId) : null;
-  const name = String(peer?.name || "").trim();
-  return name ? `Personal conversation with ${name}` : "Personal conversation";
-}
+// The conversation names Activity shows are the core's (src/gateway/activity-names.ts);
+// re-exported for this folder's callers.
+export { activityChannelName };
 
 export function normalizeThreadView(value = {}) {
   const page = Number(value.page);

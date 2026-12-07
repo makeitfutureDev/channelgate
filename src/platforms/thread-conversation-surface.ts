@@ -12,17 +12,20 @@
 import { getChannelEntry, getChannelMeta, getUser } from "../config/store.js";
 import {
   getPlatformThread, isPlatformThreadParticipant, listPlatformThreadsForUser, platformThreadIsLive, platformThreadsInChannel, platformThreadUrl,
-  recordPlatformThreadOutcome, recordPlatformThreadRequest, setPlatformThreadDone,
+  platformThreadUrlsInChannel, recordPlatformThreadOutcome, recordPlatformThreadRequest, setPlatformThreadDone, setPlatformThreadHidden, setPlatformThreadLater,
 } from "../gateway/platform-threads.js";
 import { footerText } from "../gateway/reply-stats.js";
 import { getThreadSudo } from "../gateway/thread-engine.js";
+import { personIdentities } from "../gateway/person-identities.ts";
 import { deliverConversationAnswer } from "./answer-delivery.js";
 import { createConversationProgress } from "./conversation-progress.js";
-import type { ConversationRow, ConversationSurface, PersonAccess } from "./conversation-surface.ts";
+import type { ActivityAccess, ActivityPerson, ConversationRow, ConversationSurface, PersonAccess, SurfaceConnection, ThreadState } from "./conversation-surface.ts";
+import type { SavedAnswer } from "../gateway/turn-answer.ts";
 import { parseConversationId, platformOfConversation } from "./ids.js";
 import { liveConnector } from "./live.js";
 import { formatOutboundFor, platformLabel, platformOr } from "./registry.js";
 import { rememberReplySession } from "./reply-sessions.js";
+import type { TurnEvent } from "../engines/events.ts";
 
 /** The chat system's own "is this account a member of this conversation right now" check. Throws when it is not. */
 export type WorkspaceCheck = (grant: { channelId: string; ownerId: string; slug: string }, options: { connector: unknown }) => Promise<{ userIsAdmin?: boolean }>;
@@ -93,6 +96,33 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
         return true;
       },
     };
+  }
+
+  /** The Activity page's rule for a PERSON: any of their accounts on this chat system (linked by an
+   *  administrator, read from either side) that took part in the thread, when one is given, and is
+   *  a member of the conversation right now. Only the explicit link grants nothing more: each
+   *  account keeps its own admission, roster and `/sudo` rule, and the link is read again after
+   *  the roster request, which it can be revoked during. */
+  async function activityAccess({ ownerId, accountId = "" }: ActivityPerson, channelId: string, threadKey = ""): Promise<ActivityAccess> {
+    const refused: ActivityAccess = { allowed: false };
+    if (platformOfConversation(channelId) !== platform) return refused;
+    const entry = await getChannelEntry(channelId);
+    if (!entry || entry.disabled || entry.archived || entry.deleted) return refused;
+    const meta = await getChannelMeta(entry.slug);
+    if (!meta || meta.disabled || meta.archived || meta.deleted || meta.botMembership && meta.botMembership !== "member") return refused;
+    for (const { userId, platform: accountOn } of await personIdentities(ownerId)) {
+      // Only an account of this conversation's own chat system can be a member of it.
+      if (accountOn !== platform || (accountId && userId !== accountId)) continue;
+      if (threadKey && !isPlatformThreadParticipant(channelId, threadKey, userId)) continue;
+      try {
+        const context = await workspaceContext({ channelId, ownerId: userId, slug: entry.slug }, { connector: connectorOf() });
+        if (threadKey && !context.userIsAdmin && await getThreadSudo(entry.slug, threadKey)) continue;
+        // Linking can be revoked while the native roster request is in flight.
+        if (!(await personIdentities(ownerId)).some((identity) => identity.userId === userId)) continue;
+        return { ...context, allowed: true, userId, platform };
+      } catch { /* Missing membership and disconnected transports fail closed. */ }
+    }
+    return refused;
   }
 
   async function snapshot(_client: unknown, userId: string, requested: { filter?: string; search?: string; pageSize?: number } = {}) {
@@ -189,8 +219,10 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
     const connector = using(client);
     if (!connector) return null;
     const isDM = Boolean(options.isDM), thread = native(connector, threadKey);
+    // The answer names its author only where the caller allows it (`replyMentions`); an author who
+    // is attribution only (an API run's caller-named author) is never tagged.
     const message = { conversationId: channelId, rawConversationId: parseConversationId(channelId).id, threadKey: thread, isDM,
-      userId: String(options.authorId || ""), userName: String(options.authorName || "") };
+      userId: options.replyMentions === false ? "" : String(options.authorId || ""), userName: String(options.authorName || "") };
     const remember = remembers(channelId, threadKey, isDM);
     const sent = await connector.post({ conversationId: channelId, threadKey: thread, text: connector.workingText || "_Working on it…_" }).catch(() => null);
     const placeholder = sent?.messageId ? { ...sent, messageId: sent.messageId } : null;
@@ -201,7 +233,7 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
     return {
       ownsFinal: true, placeholder,
       onDelta: () => view.activity(),
-      onEvent: (event: any) => {
+      onEvent: (event: TurnEvent) => {
         if (event?.kind === "answer_note" && event.scope === "gateway") { prefix = String(event.text || ""); return; }
         view.event(event);
       },
@@ -226,6 +258,14 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
     const message = { conversationId: channel, rawConversationId: parseConversationId(channel).id, threadKey: native(connector, threadKey), isDM, userId: "", userName: "" };
     await deliverConversationAnswer(connector, message, null, String(result?.content || "").trim() || "_(no output)_", remembers(channel, threadKey, isDM), footer ? footerText(result) : "");
     try { recordPlatformThreadOutcome(channel, threadKey, { status: failed(result) ? "error" : "idle" }); } catch { /* best-effort */ }
+  }
+
+  // A saved answer after a restart: edited into the turn's own working message where it still
+  // exists, with the turn's footer and menu.
+  async function deliverSaved(client: unknown, saved: SavedAnswer, text: string) {
+    const connector = required(client);
+    const message = { rawConversationId: saved.rawChannelId, threadKey: saved.threadKey, userId: saved.authorId, isDM: saved.isDM };
+    await deliverConversationAnswer(connector, message, saved.placeholder || null, text, remembers(saved.channelId, saved.sessionKey, saved.isDM), saved.footer, saved.menu || null);
   }
 
   async function recordRequest(_client: unknown, { channelId, threadKey, messageId, userId, slug = "", text = "", assertCurrent }:
@@ -266,10 +306,37 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
     return { done: true, alreadyDone, title: String(row.title || "") };
   }
 
+  // One Activity mark in the gateway's own index, for the account the Activity page's checks
+  // admitted (they ran first). The index keeps the mark; the chat system shows none of it.
+  function setThreadState(userId: string, channelId: string, threadKey: string, state: ThreadState, value: boolean) {
+    const write = state === "hidden" ? setPlatformThreadHidden : state === "later" ? setPlatformThreadLater : setPlatformThreadDone;
+    return Boolean(write(channelId, threadKey, userId, value));
+  }
+
+  // The conversation itself, as this chat system's adapter builds the link from the
+  // conversation's id, name and indexed thread links (`conversationLink`); "" when it cannot.
+  // These links are web links: the browser alternative is the same link.
+  async function channelLink(_client: unknown, channelId: string, _options: { browser?: boolean; workspaceId?: string } = {}) {
+    const build = (platformOr(platform) as { conversationLink?: (facts: { conversationId: string; name: string; threadUrls: string[] }) => unknown }).conversationLink;
+    if (typeof build !== "function" || platformOfConversation(channelId) !== platform) return "";
+    const entry = await getChannelEntry(channelId);
+    if (!entry) return "";
+    try {
+      const link = new URL(String(build({ conversationId: parseConversationId(channelId).id, name: String(entry.name || ""), threadUrls: platformThreadUrlsInChannel(channelId) }) || ""));
+      return link.protocol === "https:" && !link.username && !link.password && !link.port ? link.href : "";
+    } catch { return ""; }
+  }
+
   return {
     connection() { const connector = live(); return connector ? { client: connector } : null; },
-    access, snapshot, channelThreads, readThread, format, parseId, progress, deliver, recordRequest, indexOpenedThread, markDone,
+    channelLink,
+    // The gateway's own index holds every thread, so there is no older history to discover and
+    // no evidence to cache; whether a thread is running is that index's answer.
+    isLive: (channelId: string, threadKey: string) => platformThreadIsLive(channelId, threadKey),
+    access, activityAccess, snapshot, channelThreads, readThread, format, parseId, progress, deliver, recordRequest, indexOpenedThread, markDone, setThreadState,
     directory: async () => null,
+    deliveryIdentity: (connection: SurfaceConnection | null) => String((connection?.client as Connector | undefined)?.deliveryIdentity || ""),
+    deliverSaved,
     link: async (_client: unknown, channelId: string, threadKey: string) => platformThreadUrl(getPlatformThread(channelId, threadKey)),
     answer: ({ client, access: answerAccess, channelId, threadKey, authorId, slug, isDM, preview, placeholder, text, footer }) => {
       const connector = using(client);

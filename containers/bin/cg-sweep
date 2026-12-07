@@ -1,13 +1,16 @@
 #!/bin/sh
-# cg-sweep [prefix…] — kill every recorded run, SIGTERM then SIGKILL after 5s, and delete the
-# pidfiles. The daemon runs this on a RUNNING container at boot: every engine process inside it
+# cg-sweep [prefix…] — kill every recorded run, SIGTERM then SIGKILL, and delete the pidfiles.
+# The KILL comes once nothing a swept run started is alive any more (probed every 0.2 s through
+# `cg-signal <run> ALIVE`), or after the full 5 s grace while anything still is. The daemon runs this on a RUNNING container at boot: every engine process inside it
 # belonged to the previous daemon, which can no longer read their stdout, and restart recovery
 # replays those turns. With prefixes it sweeps only matching run ids (`cg-sweep run warm` leaves
 # detached background jobs — which are meant to outlive a daemon restart — running).
 #
 # Both passes go through `cg-signal`, so a sweep reaches exactly what a stop reaches: the run's
 # process group PLUS the processes that escaped it into their own session or group (Claude Code's
-# Bash tool shell). Duplicating the walk here would let the two paths drift.
+# Bash tool shell). Duplicating the walk here would let the two paths drift. Each run's TERM pass
+# records what it reached (CG_SIGNAL_MEMO), so the probe and the KILL still see an escapee that
+# ignored TERM after its leader died and it left the leader's tree.
 dir="${CG_RUN_DIR:-/run/cg}"
 [ -d "$dir" ] || exit 0
 case "$0" in */*) bindir=${0%/*} ;; *) bindir=. ;; esac
@@ -28,14 +31,28 @@ for f in "$dir"/*.pid; do
   matches "$base" "$@" || continue
   pid=$(cat "$f" 2>/dev/null) || continue
   [ -n "$pid" ] || continue
-  "$signal" "$base" TERM >/dev/null 2>&1 || true
+  CG_SIGNAL_MEMO="$dir/$base.swept" "$signal" "$base" TERM >/dev/null 2>&1 || true
   swept="$swept $base"
   echo "$base"
 done
 [ -n "$swept" ] || exit 0
-sleep 5
+# Wait at most the 5 s grace, ending early only when NO swept run has a live process. The grace is
+# over after 25 steps of 0.2 s (5 of 1 s where `sleep` takes whole seconds only) or once the
+# whole-second clock has moved 6 (at least 5 s), whichever comes first — a slow /proc walk must
+# not stretch it. The KILL and the pidfile removal stay strictly after this check: recovery
+# replays these turns, and an old process must not still write.
+started=$(date +%s)
+waited=0
+while [ "$waited" -lt 25 ] && [ $(( $(date +%s) - started )) -lt 6 ]; do
+  alive=0
+  for base in $swept; do
+    if CG_SIGNAL_MEMO="$dir/$base.swept" "$signal" "$base" ALIVE >/dev/null 2>&1; then alive=1; break; fi
+  done
+  [ "$alive" = 1 ] || break
+  if sleep 0.2 2>/dev/null; then waited=$((waited + 1)); else sleep 1; waited=$((waited + 5)); fi
+done
 for base in $swept; do
-  "$signal" "$base" KILL >/dev/null 2>&1 || true
-  rm -f "$dir/$base.pid" "$dir/$base.rc" 2>/dev/null || true
+  CG_SIGNAL_MEMO="$dir/$base.swept" "$signal" "$base" KILL >/dev/null 2>&1 || true
+  rm -f "$dir/$base.pid" "$dir/$base.rc" "$dir/$base.swept" 2>/dev/null || true
 done
 exit 0

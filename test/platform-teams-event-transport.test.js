@@ -208,7 +208,7 @@ test("Graph identical unversioned notifications each enter durable intake for la
 });
 
 test('queued Graph activation rejects legacy metadata and setting revisions but retains controls', async () => {
-  const { teamsActivationFingerprint } = await import('../src/platforms/msteams/reactions.js');
+  const { teamsActivationFingerprint } = await import('../src/config/chat-config/teams-reactions.ts');
   const f = fixture(), handlers = new Map(), delivered = [];
   let selection = ['🚀'], version = '2026-09-09T10:00:00Z';
   delete f.deps.graphDispatchInbox;

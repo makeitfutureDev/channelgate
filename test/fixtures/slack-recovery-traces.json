@@ -1,0 +1,837 @@
+{
+  "clean-answer": {
+    "timeline": [
+      {
+        "audit": "run_recover_queued",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "🔁 I was interrupted by a gateway restart while working on your last message — picking it back up now…"
+      },
+      {
+        "audit": "run_recover",
+        "attempts": "1",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "run": "recovery",
+        "author": "U_REC_OK",
+        "text": "Run the lifecycle smoke",
+        "attachments": 0
+      },
+      {
+        "audit": "run_config",
+        "author": "U_REC_OK",
+        "engine": "claude",
+        "origin": "recovery",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
+        "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
+        "text": ""
+      },
+      {
+        "audit": "run_done",
+        "author": "U_REC_OK"
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      }
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "U_REC_OK"
+      }
+    ],
+    "rows": 0,
+    "completedMessage": true,
+    "answers": [
+      "delivered:1"
+    ],
+    "stopped": [],
+    "context": false,
+    "followups": 0,
+    "queue": 0
+  },
+  "failed-run": {
+    "timeline": [
+      {
+        "audit": "run_recover_queued",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "🔁 I was interrupted by a gateway restart while working on your last message — picking it back up now…"
+      },
+      {
+        "audit": "run_recover",
+        "attempts": "1",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "run": "recovery",
+        "author": "U_REC_ERR",
+        "text": "CLAUDE_STUB_TRANSIENT_ALWAYS",
+        "attachments": 0
+      },
+      {
+        "audit": "run_config",
+        "author": "U_REC_ERR",
+        "engine": "claude",
+        "origin": "recovery",
+        "threadKey": "100.1"
+      },
+      {
+        "audit": "run_transient_retry",
+        "author": "U_REC_ERR",
+        "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded",
+        "engine": "claude",
+        "kind": "availability",
+        "origin": "recovery",
+        "threadKey": "100.1"
+      },
+      {
+        "audit": "run_transient_retry",
+        "author": "U_REC_ERR",
+        "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded",
+        "engine": "claude",
+        "kind": "availability",
+        "origin": "recovery",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
+        "text": ""
+      },
+      {
+        "audit": "run_recover_error",
+        "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded — retried 2× (<time> apart) before giving up"
+      },
+      {
+        "audit": "run_error",
+        "author": "U_REC_ERR",
+        "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded — retried 2× (<time> apart) before giving up",
+        "engine": "claude"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "⚠️ I tried to resume your last message after a restart, but it failed: Claude provider is temporarily unavailable: API Error: 529 Overloaded — retried 2× (<time> apart) before giving up. Send it again and I'll retry.",
+        "blocks": 2
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      }
+    ],
+    "usage": [],
+    "rows": 0,
+    "completedMessage": true,
+    "answers": [],
+    "stopped": [],
+    "context": false,
+    "followups": 0,
+    "queue": 0
+  },
+  "empty-result": {
+    "timeline": [
+      {
+        "audit": "run_recover_queued",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "🔁 I was interrupted by a gateway restart while working on your last message — picking it back up now…"
+      },
+      {
+        "audit": "run_recover",
+        "attempts": "1",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "run": "recovery",
+        "author": "U_REC_EMPTY",
+        "text": "CLAUDE_STUB_EMPTY_RESULT",
+        "attachments": 0
+      },
+      {
+        "audit": "run_config",
+        "author": "U_REC_EMPTY",
+        "engine": "claude",
+        "origin": "recovery",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
+        "text": ""
+      },
+      {
+        "audit": "run_recover_error",
+        "error": "Claude returned an empty result — 0 tokens, no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh."
+      },
+      {
+        "audit": "run_error",
+        "author": "U_REC_EMPTY",
+        "error": "Claude returned an empty result — 0 tokens, no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh.",
+        "engine": ""
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "⚠️ I tried to resume your last message after a restart, but it failed: Claude returned an empty result — 0 tokens, no output; the thread's session may be in a bad state. Try again, or `/clear` to start fresh. Send it again and I'll retry.",
+        "blocks": 2
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      }
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "U_REC_EMPTY"
+      }
+    ],
+    "rows": 0,
+    "completedMessage": true,
+    "answers": [],
+    "stopped": [],
+    "context": false,
+    "followups": 0,
+    "queue": 0
+  },
+  "stopped-turn": {
+    "timeline": [
+      {
+        "audit": "run_recover_queued",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "🔁 I was interrupted by a gateway restart while working on your last message — picking it back up now…"
+      },
+      {
+        "audit": "run_recover",
+        "attempts": "1",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "run": "recovery",
+        "author": "U_REC_STOP",
+        "text": "CLAUDE_STUB_WAIT_FOR_CANCEL draft the migration plan",
+        "attachments": 0
+      },
+      {
+        "audit": "run_config",
+        "author": "U_REC_STOP",
+        "engine": "claude",
+        "origin": "recovery",
+        "threadKey": "100.1"
+      },
+      {
+        "audit": "run_stopped",
+        "author": "U_REC_STOP",
+        "threadKey": "100.1"
+      },
+      {
+        "audit": "run_stop_requested",
+        "author": "U_REC_STOP",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "🛑 Stopped.",
+        "blocks": 2
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
+        "text": ""
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      }
+    ],
+    "usage": [],
+    "rows": 0,
+    "completedMessage": true,
+    "answers": [],
+    "stopped": [
+      "CLAUDE_STUB_WAIT_FOR_CANCEL draft the migration plan"
+    ],
+    "context": false,
+    "followups": 0,
+    "queue": 0
+  },
+  "process-death": {
+    "timeline": [
+      {
+        "audit": "run_recover_queued",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "🔁 I was interrupted by a gateway restart while working on your last message — picking it back up now…"
+      },
+      {
+        "audit": "run_recover",
+        "attempts": "1",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "run": "recovery",
+        "author": "U_REC_DEATH",
+        "text": "CLAUDE_STUB_FAIL_GENERIC",
+        "attachments": 0
+      },
+      {
+        "audit": "run_config",
+        "author": "U_REC_DEATH",
+        "engine": "claude",
+        "origin": "recovery",
+        "threadKey": "100.1"
+      },
+      {
+        "audit": "run_auto_resume",
+        "author": "U_REC_DEATH",
+        "error": "Claude failed because it reported a general error: stub failure detail",
+        "mode": "continue",
+        "engine": "claude"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "⚠️ _Claude failed because it reported a general error: stub failure detail — resuming automatically where it left off…_"
+      },
+      {
+        "run": "recovery",
+        "author": "U_REC_DEATH",
+        "text": "The previous turn was interrupted mid-work (the process died — this resume is automatic). Continue exactly where you left off. First check what was already completed (files on disk, your earlier progress) before redoing anything.",
+        "attachments": 0
+      },
+      {
+        "audit": "run_config",
+        "author": "U_REC_DEATH",
+        "engine": "claude",
+        "origin": "recovery",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
+        "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
+        "text": ""
+      },
+      {
+        "audit": "run_done",
+        "author": "U_REC_DEATH"
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      }
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "U_REC_DEATH"
+      }
+    ],
+    "rows": 0,
+    "completedMessage": true,
+    "answers": [
+      "delivered:1"
+    ],
+    "stopped": [],
+    "context": false,
+    "followups": 0,
+    "queue": 0
+  },
+  "delivery-failure": {
+    "afterReplay": {
+      "timeline": [
+        {
+          "audit": "run_recover_queued",
+          "threadKey": "100.1"
+        },
+        {
+          "op": "post",
+          "thread": "100.1",
+          "text": "🔁 I was interrupted by a gateway restart while working on your last message — picking it back up now…"
+        },
+        {
+          "audit": "run_recover",
+          "attempts": "1",
+          "threadKey": "100.1"
+        },
+        {
+          "op": "reaction.add",
+          "name": "arrow_forward",
+          "timestamp": "100.1"
+        },
+        {
+          "run": "recovery",
+          "author": "U_REC_RETRY",
+          "text": "Run the lifecycle smoke",
+          "attachments": 0
+        },
+        {
+          "audit": "run_config",
+          "author": "U_REC_RETRY",
+          "engine": "claude",
+          "origin": "recovery",
+          "threadKey": "100.1"
+        },
+        {
+          "op": "stream.stop (refused)",
+          "thread": "100.1",
+          "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+        },
+        {
+          "op": "delete"
+        },
+        {
+          "op": "post (refused)",
+          "thread": "100.1",
+          "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)",
+          "blocks": 4
+        },
+        {
+          "op": "stream.stop",
+          "thread": "100.1",
+          "text": ""
+        },
+        {
+          "audit": "answer_delivery_retry",
+          "author": "U_REC_RETRY",
+          "error": "An API error occurred: channel_not_found",
+          "attempts": "1",
+          "threadKey": "100.1"
+        },
+        {
+          "op": "reaction.remove",
+          "name": "arrow_forward",
+          "timestamp": "100.1"
+        }
+      ],
+      "usage": [
+        {
+          "engine": "claude",
+          "task_kind": "interactive",
+          "author_id": "U_REC_RETRY"
+        }
+      ],
+      "rows": 0,
+      "completedMessage": true,
+      "answers": [
+        "uncertain:1"
+      ],
+      "stopped": [],
+      "context": false,
+      "followups": 0,
+      "queue": 0
+    },
+    "afterOutbox": {
+      "timeline": [
+        {
+          "audit": "run_recover_queued",
+          "threadKey": "100.1"
+        },
+        {
+          "op": "post",
+          "thread": "100.1",
+          "text": "🔁 I was interrupted by a gateway restart while working on your last message — picking it back up now…"
+        },
+        {
+          "audit": "run_recover",
+          "attempts": "1",
+          "threadKey": "100.1"
+        },
+        {
+          "op": "reaction.add",
+          "name": "arrow_forward",
+          "timestamp": "100.1"
+        },
+        {
+          "run": "recovery",
+          "author": "U_REC_RETRY",
+          "text": "Run the lifecycle smoke",
+          "attachments": 0
+        },
+        {
+          "audit": "run_config",
+          "author": "U_REC_RETRY",
+          "engine": "claude",
+          "origin": "recovery",
+          "threadKey": "100.1"
+        },
+        {
+          "op": "stream.stop (refused)",
+          "thread": "100.1",
+          "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+        },
+        {
+          "op": "delete"
+        },
+        {
+          "op": "post (refused)",
+          "thread": "100.1",
+          "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)",
+          "blocks": 4
+        },
+        {
+          "op": "stream.stop",
+          "thread": "100.1",
+          "text": ""
+        },
+        {
+          "audit": "answer_delivery_retry",
+          "author": "U_REC_RETRY",
+          "error": "An API error occurred: channel_not_found",
+          "attempts": "1",
+          "threadKey": "100.1"
+        },
+        {
+          "op": "reaction.remove",
+          "name": "arrow_forward",
+          "timestamp": "100.1"
+        },
+        {
+          "op": "post",
+          "thread": "100.1",
+          "text": "Recovered reply (an earlier copy may already be visible)\n\nStub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=yes; model=)"
+        },
+        {
+          "op": "post",
+          "thread": "100.1",
+          "text": "Claude · high · $<cost>",
+          "blocks": 2
+        }
+      ],
+      "usage": [
+        {
+          "engine": "claude",
+          "task_kind": "interactive",
+          "author_id": "U_REC_RETRY"
+        }
+      ],
+      "rows": 0,
+      "completedMessage": true,
+      "answers": [
+        "delivered:2"
+      ],
+      "stopped": [],
+      "context": false,
+      "followups": 0,
+      "queue": 0
+    }
+  },
+  "failure-notice-refused": {
+    "timeline": [
+      {
+        "audit": "run_recover_queued",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "🔁 I was interrupted by a gateway restart while working on your last message — picking it back up now…"
+      },
+      {
+        "audit": "run_recover",
+        "attempts": "1",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "run": "recovery",
+        "author": "U_REC_MUTE",
+        "text": "CLAUDE_STUB_TRANSIENT_ALWAYS",
+        "attachments": 0
+      },
+      {
+        "audit": "run_config",
+        "author": "U_REC_MUTE",
+        "engine": "claude",
+        "origin": "recovery",
+        "threadKey": "100.1"
+      },
+      {
+        "audit": "run_transient_retry",
+        "author": "U_REC_MUTE",
+        "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded",
+        "engine": "claude",
+        "kind": "availability",
+        "origin": "recovery",
+        "threadKey": "100.1"
+      },
+      {
+        "audit": "run_transient_retry",
+        "author": "U_REC_MUTE",
+        "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded",
+        "engine": "claude",
+        "kind": "availability",
+        "origin": "recovery",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
+        "text": ""
+      },
+      {
+        "audit": "run_recover_error",
+        "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded — retried 2× (<time> apart) before giving up"
+      },
+      {
+        "audit": "run_error",
+        "author": "U_REC_MUTE",
+        "error": "Claude provider is temporarily unavailable: API Error: 529 Overloaded — retried 2× (<time> apart) before giving up",
+        "engine": "claude"
+      },
+      {
+        "op": "post (refused)",
+        "thread": "100.1",
+        "text": "⚠️ I tried to resume your last message after a restart, but it failed: Claude provider is temporarily unavailable: API Error: 529 Overloaded — retried 2× (<time> apart) before giving up. Send it again and I'll retry.",
+        "blocks": 2
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      }
+    ],
+    "usage": [],
+    "rows": 1,
+    "completedMessage": false,
+    "answers": [],
+    "stopped": [],
+    "context": false,
+    "followups": 0,
+    "queue": 0
+  },
+  "author-lost-access": {
+    "timeline": [
+      {
+        "audit": "automated_turn_refused",
+        "author": "U_REC_GONE",
+        "reason": "unauthorized",
+        "origin": "recovery",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "The message that a gateway restart interrupted was not resumed: its author is no longer allowed to use the agent in this conversation."
+      }
+    ],
+    "usage": [],
+    "rows": 0,
+    "completedMessage": true,
+    "answers": [],
+    "stopped": [],
+    "context": false,
+    "followups": 0,
+    "queue": 0
+  },
+  "sudo-thread-member": {
+    "timeline": [
+      {
+        "audit": "run_recover_queued",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "🔁 I was interrupted by a gateway restart while working on your last message — picking it back up now…"
+      },
+      {
+        "audit": "run_recover",
+        "attempts": "1",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "run": "recovery",
+        "author": "U_REC_SUDO",
+        "text": "Run the lifecycle smoke",
+        "attachments": 0
+      },
+      {
+        "audit": "sudo_thread_message_rejected",
+        "author": "U_REC_SUDO",
+        "origin": "recovery",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
+        "text": "⛔ This is a sudo thread. Only organization admins can send messages or run work here."
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
+        "text": ""
+      },
+      {
+        "audit": "run_done",
+        "author": "U_REC_SUDO"
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      }
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "U_REC_SUDO"
+      }
+    ],
+    "rows": 0,
+    "completedMessage": true,
+    "answers": [
+      "delivered:1"
+    ],
+    "stopped": [],
+    "context": false,
+    "followups": 0,
+    "queue": 0
+  },
+  "sudo-thread-admin": {
+    "timeline": [
+      {
+        "audit": "run_recover_queued",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "post",
+        "thread": "100.1",
+        "text": "🔁 I was interrupted by a gateway restart while working on your last message — picking it back up now…"
+      },
+      {
+        "audit": "run_recover",
+        "attempts": "1",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "reaction.add",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      },
+      {
+        "run": "recovery",
+        "author": "U_REC_ROOT",
+        "text": "Run the lifecycle smoke",
+        "attachments": 0
+      },
+      {
+        "audit": "run_config",
+        "author": "U_REC_ROOT",
+        "engine": "claude",
+        "origin": "recovery",
+        "threadKey": "100.1"
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
+        "text": "Stub engine reply (resume=yes; mcp=yes; settings=yes; permprompt=yes; oauth=no; model=)"
+      },
+      {
+        "op": "stream.stop",
+        "thread": "100.1",
+        "text": ""
+      },
+      {
+        "audit": "run_done",
+        "author": "U_REC_ROOT"
+      },
+      {
+        "op": "reaction.remove",
+        "name": "arrow_forward",
+        "timestamp": "100.1"
+      }
+    ],
+    "usage": [
+      {
+        "engine": "claude",
+        "task_kind": "interactive",
+        "author_id": "U_REC_ROOT"
+      }
+    ],
+    "rows": 0,
+    "completedMessage": true,
+    "answers": [
+      "delivered:1"
+    ],
+    "stopped": [],
+    "context": false,
+    "followups": 0,
+    "queue": 0
+  }
+}

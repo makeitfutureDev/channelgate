@@ -1,9 +1,9 @@
 ---
 title: The model and effort picker
-description: Choose the scope, harness, license, model, and effort from the Slack wizard.
+description: Choose the scope, harness, license, model, and effort from the /model picker.
 ---
 
-Use `/model` to configure a runtime from one Slack card. In a channel thread, mention the bot before the typed command:
+Use `/model` to configure a runtime from one card. Slack shows the step-by-step wizard described below; Microsoft Teams shows a `/model` card and Google Chat a `/model` dialog (over its HTTP endpoint connection) listing the same choices the settings layer offers you. Over Google Chat's Pub/Sub connection, which delivers no clicks, use the typed `/model`, `/license` and `/effort` commands. In a channel thread, mention the bot before the typed command:
 
 ```text
 @ChannelGate /model
@@ -19,7 +19,7 @@ Open the picker inside the relevant thread if you need a thread-only selection. 
 
 The normal flow is scope → harness → license → model → effort.
 
-- **Harness** lists Claude Code and Codex. A harness is offered only when it has at least one usable license in this conversation.
+- **Harness** lists Claude Code and Codex, and Antigravity (Beta) once an administrator has added an Antigravity license and switched it on. A harness is offered only when it has at least one usable license in this conversation.
 - **License** offers **Any license** and each license of the harness. The harness's own sign-in is listed as **Default sign-in**; other licenses are listed by name.
 - **If it fails, also use** appears when you select one named license and the harness has others. It is optional and takes several licenses. When a license cannot answer, the turn moves to the next one.
 - **Model** and **Effort** are resolved from the catalog of the selected license, so an effort level available for one model need not exist for another.

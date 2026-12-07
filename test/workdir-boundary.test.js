@@ -28,7 +28,7 @@ const { effectiveWorkDir } = await import("../src/gateway/folders.js");
 const { resolveRuntime } = await import("../src/runtimes/resolve.js");
 const { createAdminRouter } = await import("../src/web/routes/admin.js");
 const { defaultChannelMeta, getChannelMeta, saveChannelMeta, upsertChannelEntry, setUser } = await import("../src/config/store.js");
-const { register: registerChannelAdmin } = await import("../src/mcp/tools/channel-admin.js");
+const { register: registerSettings } = await import("../src/mcp/tools/settings.ts");
 const { ctxFromClaims } = await import("../src/mcp/gateway-server.js");
 
 const real = (p) => { try { return realpathSync(p); } catch { return path.resolve(p); } };
@@ -100,22 +100,21 @@ test("the visible workspace root, its platform folders and other conversations' 
   assert.equal(forbiddenWorkDirReason(OTHER_CUSTOM, { ...opts, channels: [] }), "");
 });
 
-test("set_channel_workdir refuses the daemon's trees and other channels' folders even inside the allowed root", async () => {
+test("the work folder setting (change_setting workspace.workDir) refuses the daemon's trees and other channels' folders even inside the allowed root", async () => {
   const tools = new Map();
-  const ctx = ctxFromClaims({ channelId: "C_WD_MINE", slug: mine.slug, authorId: ADMIN, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude" });
-  registerChannelAdmin({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
-  const set = tools.get("set_channel_workdir");
-  // (The home-relative trees are proven above with the home override; the tool uses the real home.)
+  const ctx = ctxFromClaims({ channelId: "C_WD_MINE", slug: mine.slug, authorId: ADMIN, threadKey: "1700000000.000100", principalTrusted: true, engine: "claude", origin: "slack_foreground" });
+  registerSettings({ registerTool: (name, _def, handler) => tools.set(name, handler) }, ctx);
+  const set = async (value) => (await tools.get("change_setting")({ key: "workspace.workDir", value })).content[0].text;
+  // (The home-relative trees are proven above with the home override; the setting uses the real home.)
   for (const [dir, why] of [[GATEWAY_ROOT, /gateway runtime root/], [VISIBLE, /workspace root/], [ARTIFACTS, /runtime artifact tree/]]) {
-    const result = await set({ path: dir });
-    assert.match(result.content[0].text, /^Refused: /, dir);
-    assert.match(result.content[0].text, why, dir);
+    const result = await set(dir);
+    assert.match(result, /Refused: /, dir);
+    assert.match(result, why, dir);
     assert.equal((await getChannelMeta(mine.slug)).workDir || "", "", "nothing was written");
   }
-  const ok = await set({ path: PROJECT });
-  assert.match(ok.content[0].text, /now runs in/);
+  assert.match(await set(PROJECT), /^✅ This channel now runs in:\n/);
   assert.equal((await getChannelMeta(mine.slug)).workDir, PROJECT);
-  await tools.get("clear_channel_workdir")({});
+  assert.match(await set("none"), /^✅ Reverted to the default gateway working folder/);
   assert.equal((await getChannelMeta(mine.slug)).workDir || "", "");
 });
 
@@ -133,7 +132,8 @@ test("the admin UI workDir field refuses the same paths with a named reason", as
   for (const [dir, why] of [[GATEWAY_ROOT, /gateway runtime root/], [path.join(VISIBLE, "slack"), /platform folder/]]) {
     const { status, json } = await put({ workDir: dir });
     assert.equal(status, 400, dir);
-    assert.match(json.error, /^workDir refused: /);
+    // The settings layer's words (src/gateway/settings/workspace.ts parseWorkDir).
+    assert.match(json.error, /^Refused: .* Choose a project directory instead\.$/);
     assert.match(json.error, why);
     assert.equal((await getChannelMeta(mine.slug)).workDir || "", "");
   }
@@ -153,7 +153,7 @@ test("an already-stored forbidden work folder is never mounted: the spawn fails 
   for (const dir of [GATEWAY_ROOT, OTHER_DEFAULT]) {
     assert.throws(() => resolveRuntime(mine.slug, { ...meta, workDir: dir }, { settings }), (error) => {
       assert.match(error.message, /never mounts that into a container/);
-      assert.match(error.message, /set_channel_workdir/);
+      assert.match(error.message, /\/workdir <path>, the setting workspace\.workDir, or Settings → Working folder\) or clear it back to the default folder \(\/workdir none\)/);
       assert.ok(error.message.includes(dir));
       return true;
     }, dir);
@@ -166,7 +166,7 @@ test("an already-stored forbidden work folder is never mounted: the spawn fails 
   const target = resolveRuntime(mine.slug, { ...meta, workDir: PROJECT }, { settings });
   assert.equal(target.workDir, PROJECT);
   assert.equal(resolveRuntime(mine.slug, { ...meta, workDir: OTHER_CUSTOM }, { settings }).workDir, OTHER_CUSTOM);
-  assert.equal(forbiddenWorkDirMessage(mine.slug, GATEWAY_ROOT, "x").includes("clear_channel_workdir"), true);
+  assert.equal(forbiddenWorkDirMessage(mine.slug, GATEWAY_ROOT, "x").includes("(/workdir none)"), true);
 });
 
 test("admin selection may link an exact default workspace; raw runtime metadata still fails closed", async () => {

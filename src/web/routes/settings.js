@@ -1,13 +1,12 @@
-import { normalizeMeetingTranscriptSettings } from "../../platforms/msteams/meeting-transcript-settings.ts";
+import { normalizeMeetingTranscriptSettings } from "../../config/chat-config/teams-meeting-transcripts.ts";
 import { whisperStatus } from "../../gateway/whisper-status.ts";
 import { normalizePrivateMcpHosts } from "../../config/private-mcp-hosts.js";
-import { parsePushKey } from "../../gateway/voice/apns.ts";
-import { CHATGPT_VOICE_MODELS, DEFAULT_CHATGPT_VOICE_LOGIN, VOICE_PROVIDERS, isChatgptVoiceLogin, isVoiceProvider } from "../../gateway/voice/providers.ts";
+import { DEFAULT_CHATGPT_VOICE_LOGIN, isChatgptVoiceLogin } from "../../gateway/voice/providers.ts";
 import { licenseRecord } from "../../engines/license-state.js";
-import { MAX_ALLOWANCE_MINUTES } from "../../gateway/voice/voice-minutes.ts";
 import { normalizeLogoColor } from "../../config/appearance.js";
 import { assertEngineSelectable } from "../../engines/selection.js";
-import { assertNewMcpSelections } from "../../gateway/mcp-selection.js";
+import { assertNewConnectionSelections, CONNECTION_LIST_ID, oneConnectionList } from "../../gateway/connection-selection.ts";
+import { connectionCatalog } from "../../gateway/connection-availability.ts";
 // Settings + lifecycle admin routes: daemon settings (Slack tokens + options), on-demand
 // secret reveal, gateway self-update, daemon restart/stop, Slack reconnect/disconnect, the
 // filesystem browser, and UI reference data (/skills, /mcp/available). Split from admin.js;
@@ -16,7 +15,6 @@ import { hasComposioSdkEntitlement } from "../../ee/composio-entitlement.js";
 import { normalizeComposioSdkPolicy } from "../../config/composio-sdk-policy.js";
 import { hasAutomaticUpdateEntitlement, MANUAL_UPDATE_MESSAGE } from "../../ee/update-entitlement.js";
 import { Router } from "express";
-import { syncWorkspaceSkillsOrThrow } from "../../gateway/skills/workspace-sync.js";
 import { realpathSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -35,11 +33,8 @@ import {
   getRunConcurrency,
   settingsForApi,
   saveSettings,
-  isPerplexitySessionToken,
-  isGeminiApiKey, VOICE_CALL_MODELS, VOICE_CALL_VOICES,
   normalizePublicUrl,
   parseAppleAppIds,
-  applySettingsToEnv,
   resolveSlackConfig,
   hasSlackConfig,
   ENGINES,
@@ -48,14 +43,9 @@ import {
   getDmTemplates,
   getOrgAccessGrants,
   getChannelTemplate,
-  APPROVAL_LINK_MODES,
   normalizeTrustProxy,
-  AI_TESTING_USER_ID_RE,
-  CHANNEL_ACCESS_MODES,
   ENGINE_FALLBACK_MODES,
   DEFAULT_CODEX_RATES,
-  DRIVE_SYNC_CONFLICTS,
-  COMPOSIO_MODES,
   hasGoogleChatConfig,
   googleChatConfigMissing,
   resolveGoogleChatConfig,
@@ -70,43 +60,43 @@ import {
   getSettingsVersion,
 } from "../../config/settings.js";
 import { platformUiManifest } from "../../platforms/registry.js";
-import { isServiceAccountJson, syncAllNow, driveSyncStatusAll } from "../../gateway/drivesync.js";
-import { parseServiceAccount } from "../../platforms/googlechat/auth.js";
-import { isSubscriptionName } from "../../platforms/googlechat/pubsub.js";
-import { isTopicName } from "../../platforms/googlechat/workspace-events.js";
+import { syncAllNow, driveSyncStatusAll } from "../../gateway/drivesync.js";
+import { parseServiceAccount, isSubscriptionName, isTopicName } from "../../config/chat-config/googlechat-names.ts";
 import { parseTextTriggers } from "../../platforms/text-triggers.js";
 import { logEvent } from "../../util/logger.js";
 import { checkForUpdate, startUpdate } from "../../gateway/updater.js";
-import { isValidModel } from "../../slack/util.js";
+import { isValidModel } from "../../engines/model-shape.ts";
 import { MODEL_SHORTCUT_NAME_RE, MAX_MODEL_SHORTCUTS, effortShortcut } from "../../config/model-shortcuts.js";
 // Organization-wide environment secrets. WRITE-ONLY, exactly like the per-channel ones:
 // listOrgEnv is the only shape that may leave the process (config/scoped-env.js).
 import { listOrgEnv, patchOrgEnv, patchSecretEntry } from "../../config/scoped-env.js";
 import { normalizeEnvName, parseExposureChange, swapRuleFieldsFrom } from "../../config/channel-env.js";
 import { detectServiceManager, requestShutdown, restartExitCode } from "../../gateway/shutdown.js";
-import { invalidateAllSessions, authEnabled, adminSession, requireRecentAdminAuth, passkeysConfigured } from "../auth.js";
+import { authEnabled, adminSession, requireRecentAdminAuth, passkeysConfigured } from "../auth.js";
 import { readSecret } from "../secrets.js";
 // The shared admin principal — one password, no personal identity behind an admin-UI action.
 import { ADMIN_UI_ACTOR } from "../../config/channel-audit.js";
 import { invalidModelOrEffort, cleanConversationTemplate, cleanDmTemplate, cleanAccessGrants } from "./helpers.js";
-import { engineLabel, engineUiManifest, isGatewayWideLicense, isRemovedLicense, refreshEngineModels } from "../../engines/registry.js";
+// The plain keys of a save, read as the gateway settings table declares them, and what a save does
+// afterwards (the effects the changed keys declare, the settings that need a restart).
+import { changedSettingKeys, planPlainWrite, restartNeededOf, runSettingsEffects, secretShapeChecks, settingsEffectsOf } from "../settings-write.ts";
+import { gatewaySettingsSchema } from "../gateway-settings-schema.ts";
+import { engineLabel, engineUiManifest, gatewayDefaultHarnessRefusal, isGatewayWideLicense, isLicenseTemplate, isRemovedLicense, refreshEngineModels } from "../../engines/registry.js";
 // The Anthropic-compatible provider table — one settings card, one credential pair, per entry.
 import { QWEN_PROVIDERS } from "../../engines/qwen.js";
 import { gatewayCodexLoginStatus, startGatewayCodexLogin, cancelGatewayCodexLogin } from "../../gateway/channel-codex-login.js";
 import { normalizeLicensePool } from "../../gateway/license-pool.js";
-
-// The month the license ledger is keyed on — UTC, never the daemon's local zone (a deployment in
-// UTC+13 would otherwise roll its allowance a day early).
-function utcMonthNow(at = Date.now()) {
-  const d = new Date(at);
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-}
 
 // Caller-supplied labels that go into an audit row (a rejected reveal's scope/field/id). Names,
 // never values — and bounded, so a padded request body cannot inflate the events table.
 const clipLabel = (v) => String(v ?? "").slice(0, 120);
 
 const ORG_SECRET_ACTOR = "admin UI";
+
+// The shape checks the settings table's secret boxes name. The Google Chat key is validated BEFORE
+// it is stored: a pasted OAuth-client JSON or a truncated file otherwise fails much later, inside
+// a pull loop, as an opaque 400.
+const SECRET_SHAPES = secretShapeChecks(parseServiceAccount);
 
 export function createSettingsRouter({
   slack,
@@ -143,7 +133,9 @@ export function createSettingsRouter({
     stale: true,
     ...settingsPayload(),
   });
-  const settingsPayload = (slackSnap = null) => ({
+  // `restartNeeded` names the settings a save changed that count only after the daemon restarts
+  // (src/config/gateway-settings.ts `applies: "restart"`); a GET and a refused save carry it empty.
+  const settingsPayload = (slackSnap = null, restartNeeded = []) => ({
     ...settingsForApi(),
     engines: engineUiManifest(),
     composioSdk: { tier: "enterprise", status: "beta", entitled: hasComposioSdkEntitlement() },
@@ -157,6 +149,7 @@ export function createSettingsRouter({
       connection: transports?.[manifest.id]?.snapshot?.() ?? { status: "disconnected", connected: false },
     })),
     slack: slackSnap ?? slack?.snapshot?.() ?? { status: "disconnected", connected: false },
+    restartNeeded,
   });
 
   // ── Settings (Slack tokens + daemon options) ─────────────────────────────────
@@ -184,6 +177,17 @@ export function createSettingsRouter({
     try {
       await refreshEngineModels();
       res.json(settingsPayload());
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  // What each key the settings form writes IS (type, section, secret kind, listing paths, parser
+  // facts), from the gateway settings table — never a value. A route of its own, so the settings
+  // payload, its save answers and the 409 keep their shape; behind the same admin auth stack.
+  router.get("/settings/schema", (_req, res, next) => {
+    try {
+      res.json(gatewaySettingsSchema());
     } catch (e) {
       next(e);
     }
@@ -242,123 +246,27 @@ export function createSettingsRouter({
       // and can repaint itself. The save itself re-checks the version atomically below.
       const pageVersion = typeof body.settingsVersion === "string" || typeof body.settingsVersion === "number" ? String(body.settingsVersion).trim() : "";
       if (pageVersion !== "" && pageVersion !== getSettingsVersion()) return res.status(409).json(staleSettingsResponse());
-      const patch = {};
-      // Tokens are write-only: only overwrite when a non-empty value is provided.
-      if (typeof body.slackBotToken === "string" && body.slackBotToken) patch.slackBotToken = body.slackBotToken.trim();
-      if (typeof body.slackAppToken === "string" && body.slackAppToken) patch.slackAppToken = body.slackAppToken.trim();
-      if (typeof body.slackSigningSecret === "string" && body.slackSigningSecret) patch.slackSigningSecret = body.slackSigningSecret.trim();
-      // Optional admin USER token (xoxp) for /delete — lets it remove non-bot messages too. Must
-      // look like a user token: an xoxb here would silently degrade /delete back to bot-only.
-      if (typeof body.slackAdminUserToken === "string" && body.slackAdminUserToken) {
-        const v = body.slackAdminUserToken.trim();
-        if (!v.startsWith("xoxp-")) return res.status(400).json({ error: "the admin user token must be a user token (xoxp-…)" });
-        patch.slackAdminUserToken = v;
-      }
-      if (body.clearSlackAdminUserToken === true) patch.slackAdminUserToken = "";
-      // Subscription research is optional and independent of the main engine. An empty
-      // password box keeps the existing session; only an explicit clear removes it.
-      if (Object.hasOwn(body, "perplexityResearchEnabled")) {
-        if (typeof body.perplexityResearchEnabled !== "boolean") return res.status(400).json({ error: "perplexityResearchEnabled must be a boolean" });
-        patch.perplexityResearchEnabled = body.perplexityResearchEnabled;
-      }
-      if (Object.hasOwn(body, "perplexitySessionToken")) {
-        if (typeof body.perplexitySessionToken !== "string") return res.status(400).json({ error: "perplexitySessionToken must be a string" });
-        if (body.perplexitySessionToken !== "") {
-          if (!isPerplexitySessionToken(body.perplexitySessionToken)) return res.status(400).json({ error: "Paste only the Perplexity session token value: at most 16384 printable ASCII characters, without whitespace, quotes, commas, semicolons or backslashes" });
-          patch.perplexitySessionToken = body.perplexitySessionToken;
-        }
-      }
-      if (Object.hasOwn(body, "clearPerplexitySessionToken")) {
-        if (typeof body.clearPerplexitySessionToken !== "boolean") return res.status(400).json({ error: "clearPerplexitySessionToken must be a boolean" });
-        if (body.clearPerplexitySessionToken) patch.perplexitySessionToken = "";
-      }
-      if (Object.hasOwn(body, "iosCallsEnabled")) {
-        if (typeof body.iosCallsEnabled !== "boolean") return res.status(400).json({ error: "iosCallsEnabled must be a boolean" });
-        patch.iosCallsEnabled = body.iosCallsEnabled;
-      }
-      for (const field of ["apnsTeamId", "apnsKeyId"]) {
-        if (!Object.hasOwn(body, field)) continue;
-        if (typeof body[field] !== "string" || !/^[A-Z0-9]{10}$/.test(body[field])) return res.status(400).json({ error: `${field} must be a 10-character Apple identifier` });
-        patch[field] = body[field];
-      }
-      if (Object.hasOwn(body, "apnsBundleId")) {
-        if (typeof body.apnsBundleId !== "string" || body.apnsBundleId.length > 200 || !/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(body.apnsBundleId)) return res.status(400).json({ error: "Invalid APNs bundle ID" });
-        patch.apnsBundleId = body.apnsBundleId;
-      }
-      if (Object.hasOwn(body, "apnsPrivateKey")) {
-        if (typeof body.apnsPrivateKey !== "string") return res.status(400).json({ error: "APNs key must be text" });
-        if (body.apnsPrivateKey.trim()) {
-          try { parsePushKey(body.apnsPrivateKey.trim()); } catch { return res.status(400).json({ error: "Use a valid APNs P-256 .p8 key" }); }
-          patch.apnsPrivateKey = body.apnsPrivateKey.trim();
-        }
-      }
-      if (body.clearApnsPrivateKey === true) patch.apnsPrivateKey = "";
+      // Every key with a plain declaration in the gateway settings table (booleans, numbers,
+      // choices, text, lists, and every secret's write-only box) is read by the plan, in table
+      // order; what follows is the keys whose rule needs code, then the checks that look at the
+      // whole save. A removed Qwen provider stores nothing: a page loaded before the removal must
+      // not put a key back under a license nobody can see or switch on.
+      const plain = planPlainWrite(body, undefined, {
+        shapes: SECRET_SHAPES,
+        familyKeys: () => QWEN_PROVIDERS.filter((entry) => !isRemovedLicense(entry.id)).map((entry) => entry.settings.apiKey),
+      });
+      if ("error" in plain) return res.status(plain.status).json({ error: plain.error });
+      const patch = plain.patch;
       // ── Voice calls ──────────────────────────────────────────────────────────
-      // Optional and independent of the engines. An empty key box keeps the stored key; only an
-      // explicit clear removes it. Model and voice are validated against the closed lists.
-      if (Object.hasOwn(body, "voiceCallsEnabled")) {
-        if (typeof body.voiceCallsEnabled !== "boolean") return res.status(400).json({ error: "voiceCallsEnabled must be a boolean" });
-        patch.voiceCallsEnabled = body.voiceCallsEnabled;
-      }
-      if (Object.hasOwn(body, "geminiApiKey")) {
-        if (typeof body.geminiApiKey !== "string") return res.status(400).json({ error: "geminiApiKey must be a string" });
-        const key = body.geminiApiKey.trim();
-        if (key !== "") {
-          if (!isGeminiApiKey(key)) return res.status(400).json({ error: "Paste only the Gemini API key value (letters, digits, dots, - and _; 20 to 256 characters)" });
-          patch.geminiApiKey = key;
-        }
-      }
-      if (body.clearGeminiApiKey === true) patch.geminiApiKey = "";
-      if (Object.hasOwn(body, "voiceCallModel")) {
-        if (!VOICE_CALL_MODELS.includes(body.voiceCallModel)) return res.status(400).json({ error: `voiceCallModel must be one of: ${VOICE_CALL_MODELS.join(", ")}` });
-        patch.voiceCallModel = body.voiceCallModel;
-      }
-      if (Object.hasOwn(body, "voiceChatgptEnabled")) {
-        if (typeof body.voiceChatgptEnabled !== "boolean") return res.status(400).json({ error: "voiceChatgptEnabled must be a boolean" });
-        patch.voiceChatgptEnabled = body.voiceChatgptEnabled;
-      }
+      // The ChatGPT sign-in must be one the gateway holds; model and voice are closed lists (the
+      // table's choices).
       if (Object.hasOwn(body, "voiceChatgptLogin")) {
         const id = String(body.voiceChatgptLogin || "");
         const record = id === DEFAULT_CHATGPT_VOICE_LOGIN ? null : licenseRecord(id);
         if (!isChatgptVoiceLogin(id) || (id !== DEFAULT_CHATGPT_VOICE_LOGIN && record?.kind !== "codex-login")) return res.status(400).json({ error: "voiceChatgptLogin must be the default Codex sign-in or a ChatGPT sign-in license" });
         patch.voiceChatgptLogin = id;
       }
-      if (Object.hasOwn(body, "voiceChatgptModel")) {
-        if (!CHATGPT_VOICE_MODELS.includes(body.voiceChatgptModel)) return res.status(400).json({ error: `voiceChatgptModel must be one of: ${CHATGPT_VOICE_MODELS.join(", ")}` });
-        patch.voiceChatgptModel = body.voiceChatgptModel;
-      }
-      if (Object.hasOwn(body, "voiceChatgptAllowanceMinutes")) {
-        const minutes = body.voiceChatgptAllowanceMinutes;
-        if (!Number.isInteger(minutes) || minutes < 0 || minutes > MAX_ALLOWANCE_MINUTES) return res.status(400).json({ error: `voiceChatgptAllowanceMinutes must be a whole number from 0 (unknown) to ${MAX_ALLOWANCE_MINUTES}` });
-        patch.voiceChatgptAllowanceMinutes = minutes;
-      }
-      if (Object.hasOwn(body, "voiceDefaultProvider")) {
-        if (!isVoiceProvider(body.voiceDefaultProvider)) return res.status(400).json({ error: `voiceDefaultProvider must be one of: ${VOICE_PROVIDERS.join(", ")}` });
-        patch.voiceDefaultProvider = body.voiceDefaultProvider;
-      }
-      if (Object.hasOwn(body, "voiceCallVoice")) {
-        if (!VOICE_CALL_VOICES.includes(body.voiceCallVoice)) return res.status(400).json({ error: `voiceCallVoice must be one of: ${VOICE_CALL_VOICES.join(", ")}` });
-        patch.voiceCallVoice = body.voiceCallVoice;
-      }
       // ── Google Chat ──────────────────────────────────────────────────────────
-      // The key is validated BEFORE it is stored: a pasted OAuth-client JSON or a truncated file
-      // otherwise fails much later, inside a pull loop, as an opaque 400.
-      if (typeof body.googleChatServiceAccountJson === "string" && body.googleChatServiceAccountJson.trim()) {
-        const raw = body.googleChatServiceAccountJson.trim();
-        try {
-          parseServiceAccount(raw);
-        } catch (e) {
-          return res.status(400).json({ error: e.message });
-        }
-        patch.googleChatServiceAccountJson = raw;
-      }
-      if (body.clearGoogleChatServiceAccountJson === true) patch.googleChatServiceAccountJson = "";
-      // Which connection the Chat app's own Connection settings use (connection.ts): it decides
-      // whether buttons and dialogs exist, so it is stated, never guessed from a Public URL.
-      if (Object.hasOwn(body, "googleChatConnection")) {
-        if (!["pubsub", "http"].includes(body.googleChatConnection)) return res.status(400).json({ error: 'googleChatConnection must be "pubsub" or "http"' });
-        patch.googleChatConnection = body.googleChatConnection;
-      }
       if (typeof body.googleChatSubscription === "string") {
         const value = body.googleChatSubscription.trim();
         if (value && !isSubscriptionName(value)) {
@@ -382,66 +290,25 @@ export function createSettingsRouter({
         }
         patch.googleChatTextTriggers = words.join(", ");
       }
-      if (typeof body.googleChatAppServiceAccount === "string") {
-        const value = body.googleChatAppServiceAccount.trim().toLowerCase();
-        if (value && !/^[a-z0-9._%+-]+@[a-z0-9.-]+\.gserviceaccount\.com$/.test(value)) {
-          return res.status(400).json({ error: 'the Chat app service account must be a Google service-account address such as "service-<project-number>@gcp-sa-gsuiteaddons.iam.gserviceaccount.com"' });
-        }
-        patch.googleChatAppServiceAccount = value;
-      }
-      if (Object.hasOwn(body, "googleChatCodeSpaces")) {
-        if (typeof body.googleChatCodeSpaces !== "boolean") return res.status(400).json({ error: "googleChatCodeSpaces must be a boolean" });
-        patch.googleChatCodeSpaces = body.googleChatCodeSpaces;
-      }
-      if (typeof body.googleChatProjectNumber === "string") {
-        const value = body.googleChatProjectNumber.trim();
-        if (value && !/^\d{6,20}$/.test(value)) return res.status(400).json({ error: "the Google Cloud project number must be numeric" });
-        patch.googleChatProjectNumber = value;
-      }
-      if (typeof body.googleChatBotUserId === "string") {
-        const value = body.googleChatBotUserId.trim();
-        if (value && !/^users\/[A-Za-z0-9_-]+$/.test(value)) {
-          return res.status(400).json({ error: 'the bot user id must look like "users/1234567890"' });
-        }
-        patch.googleChatBotUserId = value;
-      }
       // ── Microsoft Teams ──────────────────────────────────────────────────────
-      if (typeof body.teamsAppId === "string") {
-        const value = body.teamsAppId.trim();
-        if (value && !/^[A-Za-z0-9-]{8,64}$/.test(value)) return res.status(400).json({ error: "the Teams app id must be the Azure application (client) id" });
-        patch.teamsAppId = value;
-      }
-      if (typeof body.teamsAppPassword === "string" && body.teamsAppPassword) patch.teamsAppPassword = body.teamsAppPassword.trim();
-      if (body.clearTeamsAppPassword === true) patch.teamsAppPassword = "";
-      if (typeof body.teamsTenantId === "string") patch.teamsTenantId = body.teamsTenantId.trim();
-      if (typeof body.teamsAllMessageEvents === "boolean") patch.teamsAllMessageEvents = body.teamsAllMessageEvents;
       // Meeting transcript summaries: admin-only like every setting here, validated as a whole.
       if (Object.hasOwn(body, "teamsMeetingTranscripts")) {
         try { patch.teamsMeetingTranscripts = normalizeMeetingTranscriptSettings(body.teamsMeetingTranscripts); }
         catch (error) { return res.status(400).json({ error: error.message }); }
       }
-      if (Object.hasOwn(body, "teamsFilesEnabled")) {
-        if (typeof body.teamsFilesEnabled !== "boolean") return res.status(400).json({ error: "teamsFilesEnabled must be a boolean" });
-        patch.teamsFilesEnabled = body.teamsFilesEnabled;
-      }
       if (Object.hasOwn(body, "teamsFileDriveIds")) {
         try { patch.teamsFileDriveIds = validateTeamsFileDriveIds(body.teamsFileDriveIds); }
         catch (error) { return res.status(400).json({ error: error.message }); }
       }
-      if (typeof body.sessionKeepalive === "string") patch.sessionKeepalive = body.sessionKeepalive.trim();
       // Mode selection and credentials are deliberately independent: changing the mode never
       // clears either the existing personal/channel tokens or this organization SDK key.
       if ((body.composioMode === "sdk" || (typeof body.composioSdkApiKey === "string" && body.composioSdkApiKey.trim())) && !hasComposioSdkEntitlement()) {
         return res.status(403).json({ error: "Composio SDK (Beta) requires an active Enterprise license" });
       }
-      if (typeof body.composioMode === "string" && COMPOSIO_MODES.includes(body.composioMode)) patch.composioMode = body.composioMode;
-      if (typeof body.composioSdkApiKey === "string" && body.composioSdkApiKey.trim()) patch.composioSdkApiKey = body.composioSdkApiKey.trim();
-      if (body.clearComposioSdkApiKey === true) patch.composioSdkApiKey = "";
       if (Object.hasOwn(body, "composioSdkPolicy")) {
         try { patch.composioSdkPolicy = normalizeComposioSdkPolicy(body.composioSdkPolicy); }
         catch (error) { return res.status(400).json({ error: error.message }); }
       }
-      if (typeof body.composioMcpUrl === "string") patch.composioMcpUrl = body.composioMcpUrl.trim();
       if (Object.hasOwn(body, "logoColor")) {
         const color = normalizeLogoColor(body.logoColor);
         if (!color) return res.status(400).json({ error: "Logo color must be a six-digit hex color, such as #ff642f" });
@@ -459,18 +326,6 @@ export function createSettingsRouter({
         if (mode === null) return res.status(400).json({ error: "Behind a reverse proxy must be one of: none, cloudflare, xff" });
         patch.trustProxy = mode;
       }
-      // Link-based approvals: auto (default) / always / off. See src/web/approval-links.js.
-      if (typeof body.approvalLinks === "string" && APPROVAL_LINK_MODES.includes(body.approvalLinks)) patch.approvalLinks = body.approvalLinks;
-      if (body.aiTestingUsers !== undefined) {
-        if (!Array.isArray(body.aiTestingUsers) || body.aiTestingUsers.some((id) => typeof id !== "string" || !AI_TESTING_USER_ID_RE.test(id.trim()))) {
-          return res.status(400).json({ error: "Testing with AI must be a list of Slack user IDs" });
-        }
-        patch.aiTestingUsers = [...new Set(body.aiTestingUsers.map((id) => id.trim()))];
-      }
-      // Self-diagnosis target channel slug ("" turns the feature off).
-      if (typeof body.errorDiagnosisChannel === "string") patch.errorDiagnosisChannel = body.errorDiagnosisChannel.trim();
-      // Org-default access policy applied to each channel the bot newly joins.
-      if (typeof body.defaultChannelAccess === "string" && CHANNEL_ACCESS_MODES.includes(body.defaultChannelAccess)) patch.defaultChannelAccess = body.defaultChannelAccess;
       // Validate every supplied platform before the single save: malformed input cannot
       // partially persist another surface's reaction list or an unrelated setting.
       for (const [field, platform] of [["mentionReactions", "slack"], ["teamsMentionReactions", "msteams"], ["googleChatMentionReactions", "googlechat"]]) {
@@ -478,38 +333,8 @@ export function createSettingsRouter({
         try { patch[field] = validateMentionReactions(body[field], platform); }
         catch (error) { return res.status(400).json({ error: error.message }); }
       }
-      // Trusted bot apps: Slack app/bot IDs allowed to drive runs despite carrying a bot_id.
-      if (body.trustedBotApps !== undefined) {
-        const arr = Array.isArray(body.trustedBotApps) ? body.trustedBotApps : String(body.trustedBotApps).split(/[\s,]+/);
-        patch.trustedBotApps = arr.map((s) => String(s).trim()).filter(Boolean);
-      }
-      // Legacy shared GitHub credential stays readable for rollback compatibility, but source
-      // sync no longer consumes it. New source credentials live on each source row.
-      if (typeof body.skillsGithubToken === "string" && body.skillsGithubToken.trim()) patch.skillsGithubToken = body.skillsGithubToken.trim();
-      if (body.clearSkillsGithubToken === true) patch.skillsGithubToken = "";
-      if (body.skillsSyncIntervalMinutes !== undefined && body.skillsSyncIntervalMinutes !== "") {
-        const n = Number(body.skillsSyncIntervalMinutes);
-        if (!Number.isFinite(n) || n < 0) return res.status(400).json({ error: "skillsSyncIntervalMinutes must be a number of minutes (0 = off)" });
-        patch.skillsSyncIntervalMinutes = Math.min(Math.floor(n), 24 * 60);
-      }
-      if (body.skillsContextWarnTokens !== undefined && body.skillsContextWarnTokens !== "") {
-        const n = Number(body.skillsContextWarnTokens);
-        if (!Number.isFinite(n) || n <= 0) return res.status(400).json({ error: "skillsContextWarnTokens must be a positive number" });
-        patch.skillsContextWarnTokens = Math.floor(n);
-      }
-      // Git publishing target and its independent write credential, plus the webhook secret.
-      if (typeof body.skillsPublishRepo === "string") {
-        const repo = body.skillsPublishRepo.trim();
-        if (repo && !/^(https?:\/\/(www\.)?github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(\.git)?\/?|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)$/.test(repo)) return res.status(400).json({ error: "skillsPublishRepo must be a GitHub repository (owner/repo or its URL)" });
-        patch.skillsPublishRepo = repo;
-      }
-      if (typeof body.skillsPublishBranch === "string") patch.skillsPublishBranch = body.skillsPublishBranch.trim();
+      // The skills publishing folder, without leading or trailing slashes.
       if (typeof body.skillsPublishSubpath === "string") patch.skillsPublishSubpath = body.skillsPublishSubpath.trim().replace(/^\/+|\/+$/g, "");
-      if (typeof body.skillsPublishMode === "string" && ["commit", "off"].includes(body.skillsPublishMode)) patch.skillsPublishMode = body.skillsPublishMode;
-      if (typeof body.skillsPublishGithubToken === "string" && body.skillsPublishGithubToken.trim()) patch.skillsPublishGithubToken = body.skillsPublishGithubToken.trim();
-      if (body.clearSkillsPublishGithubToken === true) patch.skillsPublishGithubToken = "";
-      if (typeof body.skillsWebhookSecret === "string" && body.skillsWebhookSecret.trim()) patch.skillsWebhookSecret = body.skillsWebhookSecret.trim();
-      if (body.clearSkillsWebhookSecret === true) patch.skillsWebhookSecret = "";
       if (body.accessGrants && typeof body.accessGrants === "object" && !Array.isArray(body.accessGrants))
         patch.accessGrants = cleanAccessGrants(body.accessGrants);
       // Per-harness on/off. Normalized to an explicit boolean per KNOWN engine (an unknown key is
@@ -518,16 +343,20 @@ export function createSettingsRouter({
       // failing open at read time.
       if (body.engineEnabled && typeof body.engineEnabled === "object" && !Array.isArray(body.engineEnabled)) {
         // A license an administrator removed stays off: only Restore (routes/licenses.js) brings it
-        // back, never a switch in a stale or hand-written save.
+        // back, never a switch in a stale or hand-written save. A license-only template (registry
+        // isLicenseTemplate) is never on: only a license an administrator added of it runs.
         const next = Object.fromEntries(ENGINES.map((id) => [
           id,
-          isRemovedLicense(id) ? false : typeof body.engineEnabled[id] === "boolean" ? body.engineEnabled[id] : isEngineEnabled(id),
+          isRemovedLicense(id) || isLicenseTemplate(id) ? false : typeof body.engineEnabled[id] === "boolean" ? body.engineEnabled[id] : isEngineEnabled(id),
         ]));
         // Something every conversation can run on: a license limited to one conversation is not that.
         if (!ENGINES.some((id) => isGatewayWideLicense(id) && next[id])) return res.status(400).json({ error: "at least one engine must stay enabled" });
         patch.engineEnabled = next;
       }
       if (typeof body.engine === "string" && ENGINES.includes(body.engine)) {
+        // A license-only template, or a license of a Beta harness, is never everyone's default.
+        const harnessRefusal = gatewayDefaultHarnessRefusal(body.engine);
+        if (harnessRefusal) return res.status(400).json({ error: harnessRefusal });
         // The default engine and the enable switches are saved in the SAME request, so validate the
         // engine against the state being written, not the state on disk.
         const enabledAfter = patch.engineEnabled ? patch.engineEnabled[body.engine] : isEngineEnabled(body.engine);
@@ -596,15 +425,8 @@ export function createSettingsRouter({
       if (typeof body.engineFallback === "boolean") patch.engineFallback = body.engineFallback;
       else if (typeof body.codexFallback === "boolean") patch.engineFallback = body.codexFallback;
       if (typeof body.engineFallbackMode === "string" && ENGINE_FALLBACK_MODES.includes(body.engineFallbackMode)) patch.engineFallbackMode = body.engineFallbackMode;
-      if (typeof body.showMessageCost === "boolean") patch.showMessageCost = body.showMessageCost;
-      if (typeof body.whisperEnabled === "boolean") patch.whisperEnabled = body.whisperEnabled;
-      // Strict integer inputs: blank, boolean and null must never silently change admission.
-      for (const [key, min, max] of [["maxConcurrentRuns", 1, 500], ["reservedInteractiveRuns", 0, 499]]) {
-        if (body[key] === undefined) continue;
-        const n = body[key];
-        if (!Number.isInteger(n) || n < min || n > max) return res.status(400).json({ error: `${key} must be an integer between ${min} and ${max}` });
-        patch[key] = n;
-      }
+      // The run slots (strict integers in the table: blank, boolean and null never silently change
+      // admission) are judged together: some must stay free for background work.
       if (patch.reservedInteractiveRuns !== undefined && patch.reservedInteractiveRuns >= (patch.maxConcurrentRuns ?? getRunConcurrency().maxConcurrentRuns)) {
         return res.status(400).json({ error: "reservedInteractiveRuns must be less than maxConcurrentRuns so background work can run" });
       }
@@ -623,12 +445,6 @@ export function createSettingsRouter({
         const image = body.containerImage.trim();
         if (image && !CONTAINER_IMAGE_RE.test(image)) return res.status(400).json({ error: "containerImage must be a plain image reference (e.g. channelgate/runtime:latest)" });
         patch.containerImage = image;
-      }
-      for (const [key, min, max] of [["containerIdleMinutes", 1, 1440], ["containerMaxRunning", 1, 500], ["containerPidsLimit", 64, 65536]]) {
-        if (body[key] === undefined) continue;
-        const n = Number(body[key]);
-        if (!Number.isFinite(n) || n < min || n > max) return res.status(400).json({ error: `${key} must be a number between ${min} and ${max}` });
-        patch[key] = Math.floor(n);
       }
       if (typeof body.containerMemory === "string") {
         const v = body.containerMemory.trim();
@@ -693,12 +509,9 @@ export function createSettingsRouter({
       // not a literal pair — a provider added there would otherwise get a settings card in the UI
       // whose key and endpoint silently never saved.
       for (const entry of QWEN_PROVIDERS) {
-        // A removed provider stores nothing: a page loaded before the removal must not put a key
-        // back under a license nobody can see or switch on.
+        // A removed provider stores nothing (its key is left out of the plan above, too).
         if (isRemovedLicense(entry.id)) continue;
-        const { apiKey: keyField, baseUrl: urlField } = entry.settings;
-        if (typeof body[keyField] === "string") patch[keyField] = body[keyField].trim();
-        if (body[`clear${keyField[0].toUpperCase()}${keyField.slice(1)}`] === true) patch[keyField] = "";
+        const { baseUrl: urlField } = entry.settings;
         if (typeof body[urlField] !== "string") continue;
         const url = body[urlField].trim();
         // An endpoint the daemon will send a credential to: https only, and shape-checked here
@@ -710,33 +523,6 @@ export function createSettingsRouter({
       }
       if (typeof body.containerClaudeOauthToken === "string") patch.containerClaudeOauthToken = body.containerClaudeOauthToken.trim();
       if (body.clearContainerClaudeOauthToken === true) patch.containerClaudeOauthToken = "";
-      if (typeof body.agentsFile === "boolean") patch.agentsFile = body.agentsFile;
-      if (typeof body.agentsInstructions === "string") patch.agentsInstructions = body.agentsInstructions;
-      if (typeof body.agentMemory === "boolean") patch.agentMemory = body.agentMemory;
-      // Background memory review: interval is a non-negative integer (0 = off), model a short
-      // alias/id string (never a shell-relevant value — it rides argv as one token), notify a bool.
-      if (body.memoryReviewEvery !== undefined && Number.isFinite(Number(body.memoryReviewEvery)) && Number(body.memoryReviewEvery) >= 0) patch.memoryReviewEvery = Math.floor(Number(body.memoryReviewEvery));
-      if (typeof body.memoryReviewModel === "string" && /^[A-Za-z0-9._:-]{0,80}$/.test(body.memoryReviewModel.trim())) patch.memoryReviewModel = body.memoryReviewModel.trim();
-      if (typeof body.memoryReviewNotify === "boolean") patch.memoryReviewNotify = body.memoryReviewNotify;
-      // Scheduled Google Drive sync. Key file / subject are plain strings (a path + an email, not
-      // secrets); interval floors at 1 minute; conflict policy is an enum.
-      if (typeof body.emailAccountsEnabled === "boolean") patch.emailAccountsEnabled = body.emailAccountsEnabled;
-      if (typeof body.publicFileLinksEnabled === "boolean") patch.publicFileLinksEnabled = body.publicFileLinksEnabled;
-      if (typeof body.driveSyncEnabled === "boolean") patch.driveSyncEnabled = body.driveSyncEnabled;
-      if (typeof body.driveSyncKeyFile === "string") patch.driveSyncKeyFile = body.driveSyncKeyFile.trim();
-      // Pasted service-account key JSON (write-only). Validate it's a real SA key before storing; a
-      // bad paste 400s before any save. Never echoed back — only has-key + client_email are exposed.
-      if (typeof body.driveSyncKeyJson === "string" && body.driveSyncKeyJson.trim()) {
-        const check = isServiceAccountJson(body.driveSyncKeyJson);
-        if (!check.ok) return res.status(400).json({ error: `Drive service-account key: ${check.error}` });
-        patch.driveSyncKeyJson = body.driveSyncKeyJson.trim();
-      }
-      if (body.clearDriveSyncKeyJson === true) patch.driveSyncKeyJson = "";
-      if (typeof body.driveSyncSubject === "string") patch.driveSyncSubject = body.driveSyncSubject.trim();
-      if (typeof body.driveSyncRclonePath === "string") patch.driveSyncRclonePath = body.driveSyncRclonePath.trim();
-      if (body.driveSyncIntervalMinutes !== undefined && Number.isFinite(Number(body.driveSyncIntervalMinutes)) && Number(body.driveSyncIntervalMinutes) >= 1) patch.driveSyncIntervalMinutes = Math.floor(Number(body.driveSyncIntervalMinutes));
-      if (typeof body.driveSyncConflict === "string" && DRIVE_SYNC_CONFLICTS.includes(body.driveSyncConflict)) patch.driveSyncConflict = body.driveSyncConflict;
-      if (body.codexRatePer1MTokens !== undefined && Number.isFinite(Number(body.codexRatePer1MTokens)) && Number(body.codexRatePer1MTokens) >= 0) patch.codexRatePer1MTokens = Number(body.codexRatePer1MTokens);
       // Per-model Codex $/1M rates (input/cachedInput/output). Shape-checked; only known models
       // are kept (the list is fixed — see DEFAULT_CODEX_RATES), negatives/garbage dropped to 0.
       if (body.codexModelRates && typeof body.codexModelRates === "object" && !Array.isArray(body.codexModelRates)) {
@@ -791,14 +577,7 @@ export function createSettingsRouter({
         if (bad) return res.status(400).json({ error: bad });
         patch.channelTemplate = cleanConversationTemplate(body.channelTemplate);
       }
-      if (body.contextWindow !== undefined && Number.isFinite(Number(body.contextWindow)) && Number(body.contextWindow) > 0) patch.contextWindow = Number(body.contextWindow);
-      if (body.scheduleMinIntervalMinutes !== undefined && Number.isFinite(Number(body.scheduleMinIntervalMinutes)) && Number(body.scheduleMinIntervalMinutes) >= 1) patch.scheduleMinIntervalMinutes = Math.floor(Number(body.scheduleMinIntervalMinutes));
-      if (body.scheduleMaxPerChannel !== undefined && Number.isFinite(Number(body.scheduleMaxPerChannel)) && Number(body.scheduleMaxPerChannel) >= 1) patch.scheduleMaxPerChannel = Math.floor(Number(body.scheduleMaxPerChannel));
-      if (body.noResponseReminderHours !== undefined && Number.isFinite(Number(body.noResponseReminderHours)) && Number(body.noResponseReminderHours) >= 1) patch.noResponseReminderHours = Number(body.noResponseReminderHours);
-      // Org-default no-response nudge (on/off), captured onto newly seen users.
-      if (typeof body.defaultNudges === "boolean") patch.defaultNudges = body.defaultNudges;
       // Personal pending-response follow-up digests.
-      if (typeof body.followupRemindersEnabled === "boolean") patch.followupRemindersEnabled = body.followupRemindersEnabled;
       if (body.followupDigestHours !== undefined) {
         const arr = Array.isArray(body.followupDigestHours) ? body.followupDigestHours : String(body.followupDigestHours).split(/[\s,]+/);
         const clean = [...new Set(arr.map((h) => Math.floor(Number(h))).filter((h) => Number.isInteger(h) && h >= 0 && h <= 23))];
@@ -828,20 +607,19 @@ export function createSettingsRouter({
       if (typeof body.apiKey === "string" && body.apiKey.length > 0) patch.apiKey = body.apiKey.trim();
       if (body.clearApiKey === true) patch.apiKey = "";
       // ChannelGate license key (write-only, same shape as every other secret here) and the
-      // platform base URL. A key that CHANGES invalidates the cached verification below: the cache
-      // is bound to a key hash, and serving the previous tier under a new key is exactly the key
-      // pooling LICENSE.md §3.2 forbids.
-      let licenseKeyChanged = false;
-      if (typeof body.licenseKey === "string" && body.licenseKey.trim()) {
-        patch.licenseKey = body.licenseKey.trim();
-        licenseKeyChanged = true;
+      // platform base URL. A key that CHANGES invalidates the cached verification after the save
+      // (the `license-key` effect): the cache is bound to a key hash, and serving the previous
+      // tier under a new key is exactly the key pooling LICENSE.md §3.2 forbids.
+      if (typeof body.licenseKey === "string" && body.licenseKey.trim()) patch.licenseKey = body.licenseKey.trim();
+      if (body.clearLicenseKey === true) patch.licenseKey = "";
+      // Empty = the compiled-in default (src/ee/tiers.js). Staging points it elsewhere, but only
+      // over https (or http to a loopback address): the license key is sent to it.
+      if (typeof body.platformUrl === "string") {
+        patch.platformUrl = body.platformUrl.trim().replace(/\/+$/, "");
+        const { platformUrlProblem } = await import("../../ee/tiers.js");
+        const problem = platformUrlProblem(patch.platformUrl);
+        if (problem) return res.status(400).json({ error: problem });
       }
-      if (body.clearLicenseKey === true) {
-        patch.licenseKey = "";
-        licenseKeyChanged = true;
-      }
-      // Empty = the compiled-in default (src/ee/tiers.js). Staging points it elsewhere.
-      if (typeof body.platformUrl === "string") patch.platformUrl = body.platformUrl.trim().replace(/\/+$/, "");
 
       // Validate against the complete candidate, so key + endpoint + default may be saved
       // together. An unchanged default stays explicit when its credential is removed.
@@ -850,10 +628,11 @@ export function createSettingsRouter({
         catch (error) { return res.status(400).json({ error: error.message }); }
       }
       try {
-        if (patch.accessGrants) await assertNewMcpSelections("claude", patch.accessGrants.allowedMcps, getOrgAccessGrants().allowedMcps);
-        if (patch.channelTemplate) await assertNewMcpSelections("claude", patch.channelTemplate.allowedMcps, getChannelTemplate().allowedMcps);
+        // Each tier holds ONE list of selected connections (config/connection-list.ts).
+        if (patch.accessGrants) await assertNewConnectionSelections(oneConnectionList(), patch.accessGrants.allowedMcps, getOrgAccessGrants().allowedMcps);
+        if (patch.channelTemplate) await assertNewConnectionSelections(oneConnectionList(), patch.channelTemplate.allowedMcps, getChannelTemplate().allowedMcps);
         if (patch.dmTemplates) for (const name of ["user", "admin"])
-          await assertNewMcpSelections("claude", patch.dmTemplates[name].allowedMcps, getDmTemplates()[name].allowedMcps);
+          await assertNewConnectionSelections(oneConnectionList(), patch.dmTemplates[name].allowedMcps, getDmTemplates()[name].allowedMcps);
       } catch (error) { return res.status(400).json({ error: error.message }); }
       // A personal skill belongs to its author's own tier: none of these shared tiers may newly
       // grant one (grants stored before this check are left alone).
@@ -875,6 +654,8 @@ export function createSettingsRouter({
       if (patch.publicUrl !== undefined && normalizePublicUrl(patch.publicUrl) !== normalizePublicUrl(getSettings().publicUrl) && passkeysConfigured() && !requireRecentAdminAuth(req)) {
         return res.status(403).json({ error: "Verify your passkey before changing the gateway URL.", code: "reauth_required" });
       }
+      const defaultBefore = getEngine();
+      const storedBefore = structuredClone(getSettings());
       const templateChanges = [];
       const session = adminSession(req);
       const actor = session?.accountId ? `admin:${session.accountId}` : ADMIN_UI_ACTOR;
@@ -903,16 +684,16 @@ export function createSettingsRouter({
       for (const change of templateChanges) {
         await logEvent("conversation_template_changed", { ...change, actor, author: actor, source: "admin-ui" });
       }
-      applySettingsToEnv();
-      if (patch.maxConcurrentRuns !== undefined || patch.reservedInteractiveRuns !== undefined) {
-        const { refreshRunSlots } = await import("../../gateway/run.js");
-        refreshRunSlots();
-      }
-      if (passwordChanged) invalidateAllSessions();
-      if (licenseKeyChanged) {
-        const { onLicenseKeyChanged } = await import("../../ee/license.js");
-        onLicenseKeyChanged();
-      }
+      // What the save changed decides what happens next: each changed key's declared effects
+      // (src/config/gateway-settings.ts `effects`; the default-license move follows the effective
+      // default, getEngine, rather than the stored key), run by src/web/settings-write.ts in one pinned
+      // order: the environment, the default-license move, run slots, sessions, the license
+      // hand-off, then the Slack reconnect below, then the workspace skill sync) and the settings
+      // the answer names as counting only after a restart.
+      const changed = changedSettingKeys(patch, storedBefore, getSettings());
+      const effectContext = { patch, defaultBefore, author: ADMIN_UI_ACTOR };
+      const effects = settingsEffectsOf(changed, effectContext);
+      const { defaultLicense } = await runSettingsEffects(effects, "before-reconnect", effectContext);
 
       // Reconnect Slack live if asked (or whenever tokens are now complete).
       let slackSnap = slack?.snapshot?.() ?? { status: "disconnected", connected: false };
@@ -921,10 +702,8 @@ export function createSettingsRouter({
         slackSnap = await slack.connect(resolveSlackConfig());
       }
 
-      const workspaceSync = patch.accessGrants
-        ? await syncWorkspaceSkillsOrThrow()
-        : undefined;
-      res.json({ ok: true, ...settingsPayload(slackSnap), ...(workspaceSync ? { workspaceSync } : {}) });
+      const { workspaceSync } = await runSettingsEffects(effects, "after-reconnect", effectContext);
+      res.json({ ok: true, ...settingsPayload(slackSnap, restartNeededOf(changed)), ...(workspaceSync ? { workspaceSync } : {}), ...(defaultLicense ? { defaultLicense } : {}) });
     } catch (e) {
       if (e?.code === "workspace_sync_failed") return res.status(503).json({ error: e.message, code: e.code, saved: true, workspaceSync: e.workspaceSync });
       next(e);
@@ -936,10 +715,13 @@ export function createSettingsRouter({
   // through /api/secrets/reveal, and this returns hasLicenseKey + last4 like every listing.
   router.get("/license", async (_req, res, next) => {
     try {
-      const { getLicenseStatus } = await import("../../ee/license.js");
-      const { conversationUsage, usageTotals } = await import("../../ee/limits.js");
+      const { getLicenseStatus, utcMonth } = await import("../../ee/license.js");
+      const { conversationUsage, licenseNow, usageReportStatus, usageTotals } = await import("../../ee/limits.js");
       const status = getLicenseStatus();
-      res.json({ ...status, usage: { ...usageTotals({ month: utcMonthNow() }), conversations: conversationUsage({ limit: 20 }) } });
+      // One month for the totals and the rows: the ledger's own (UTC, on the license clock, so a
+      // clock set back shows the month the runs actually went into).
+      const month = utcMonth(licenseNow());
+      res.json({ ...status, usageReport: usageReportStatus(), usage: { ...usageTotals({ month }), conversations: conversationUsage({ month, limit: 20 }) } });
     } catch (e) {
       next(e);
     }
@@ -1132,8 +914,19 @@ export function createSettingsRouter({
   // Optional capabilities available to the requested engine. Claude uses `claude mcp list`;
   // Codex uses its active app-server inventory so product-injected app families are included.
   // Gateway/Composio/Make built-ins are excluded from this per-channel picker.
+  //
+  // `engine=connections` is the ONE list of selected connections every harness reads
+  // (config/connection-list.ts): one row per connection across the harness catalogs, `id` its
+  // key, `selection` what selecting it stores, `note` the harnesses that cannot open it.
   router.get("/mcp/available", async (req, res, next) => {
     try {
+      if (req.query.engine === CONNECTION_LIST_ID) {
+        const rows = await connectionCatalog();
+        return res.json({ engine: CONNECTION_LIST_ID, servers: rows.map((row) => ({
+          id: row.key, name: row.name, connected: row.connected, selectable: row.selectable,
+          ...(row.selectable ? {} : { admissionReason: row.admissionReason }), note: row.note, selection: row.selection,
+        })) });
+      }
       const engine = ENGINES.includes(req.query.engine) ? req.query.engine : getEngine();
       let channelId = "";
       if (requireAdapter(engine).channelScoped && req.query.channelId) {

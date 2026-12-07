@@ -1,5 +1,6 @@
 // Long-lived credentials a person mints for themselves from inside a conversation: the HTTP run
-// API token (`create_api_token`) and the personal skill catalog token (`create_my_skill_token`).
+// API token and the personal skill catalog token (`add_credential` with type `api_token` or
+// `skill_token`, src/mcp/tools/credentials.ts).
 //
 // Both return a bearer value into the run that asked, and both outlive that run: a token keeps
 // acting as its owner until someone revokes it. Two rules live here, once, for every such tool:
@@ -31,12 +32,12 @@ const CREDENTIAL_KINDS: Record<string, CredentialKind> = {
   api_token: {
     what: "an HTTP run API token for this conversation",
     scope: "Runs started with it act as them here until it is revoked.",
-    revoke: "its owner, a channel manager or an admin can revoke it (`revoke_api_token`)",
+    revoke: "its owner, a channel manager or an admin can revoke it (`remove_credential`)",
   },
   skill_token: {
     what: "a personal skill catalog token",
     scope: "It reaches the skill catalog as them until it is revoked.",
-    revoke: "its owner can revoke it (`revoke_my_skill_token`), and an admin can in the admin UI",
+    revoke: "its owner can revoke it (`remove_credential`), and an admin can in the admin UI",
   },
 };
 export type CredentialKindId = "api_token" | "skill_token";
@@ -48,6 +49,7 @@ const UNATTENDED: Record<string, string> = {
   loop_tick: "a scheduled or looping run",
   background_agent: "a background agent",
   continuation: "a follow-up turn the gateway started on its own (a finished background job, a reminder or a nudge)",
+  approved_continuation: "a follow-up turn the gateway started on its own after a server approval",
   recovery: "a turn the gateway replayed after a restart",
   diagnosis: "the gateway's own diagnosis run",
   memory_review: "the memory review",

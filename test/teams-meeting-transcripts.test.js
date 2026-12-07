@@ -11,7 +11,7 @@ const {
   createMeetingTranscripts, createTeamsGraphNotificationRouter, parseTranscriptResource, transcriptToText,
   capTranscript, buildTranscriptPrompt, grantedRoles, REQUIRED_GRAPH_ROLES, MEETING_TRANSCRIPT_ORIGIN,
 } = await import("../src/platforms/msteams/meeting-transcripts.ts");
-const { normalizeMeetingTranscriptSettings, readMeetingTranscriptSettings, DEFAULT_MEETING_PROMPT } = await import("../src/platforms/msteams/meeting-transcript-settings.ts");
+const { normalizeMeetingTranscriptSettings, readMeetingTranscriptSettings, DEFAULT_MEETING_PROMPT } = await import("../src/config/chat-config/teams-meeting-transcripts.ts");
 const { makeInbound } = await import("../src/platforms/inbound.js");
 const { createIngest } = await import("../src/platforms/ingest.js");
 const { requirePlatform } = await import("../src/platforms/registry.js");
@@ -492,10 +492,10 @@ test("the admin settings API validates the meeting transcript setting and lists 
     assert.equal(listed.enabled, true);
     assert.deepEqual(listed.organizers, [ORG]);
     assert.equal(listed.destination, "teams:19:ops@thread.tacv2");
-    const { doctorConfig } = await import("../src/web/routes/teams-doctor.ts");
-    assert.equal(doctorConfig().meetingTranscripts, true, "the Teams doctor checks transcript permissions when the setting is on");
+    const { doctorConfig } = await import("../src/platforms/msteams/doctor-route.ts");
+    assert.equal((await doctorConfig()).meetingTranscripts, true, "the Teams doctor checks transcript permissions when the setting is on");
     assert.equal((await put({ teamsMeetingTranscripts: { enabled: false, organizers: [] } })).status, 200);
-    assert.equal(doctorConfig().meetingTranscripts, false);
+    assert.equal((await doctorConfig()).meetingTranscripts, false);
     assert.equal(settings.resolveTeamsConfig().meetingTranscripts.enabled, false);
   } finally { server.close(); }
 });

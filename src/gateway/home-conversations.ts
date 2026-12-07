@@ -3,7 +3,7 @@
 // two rules, so they live here once.
 //
 // 1. Authorization decides who may USE a conversation: `isAuthorized()` on its stored access
-//    policy, guest grants included. Direct messages are never listed — the person's own DM with
+//    policy, its named members included. Direct messages are never listed — the person's own DM with
 //    the bot needs no introduction.
 // 2. A conversation's NAME is itself confidential wherever the chat system shows it only to its
 //    members (a private Slack channel, a group chat, a Teams channel, a Google Chat space). Each

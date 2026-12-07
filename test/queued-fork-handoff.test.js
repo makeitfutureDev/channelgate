@@ -15,7 +15,8 @@ const { saveSettings } = await import("../src/config/settings.js");
 const { setUser, getChannelEntry } = await import("../src/config/store.js");
 const { getSession } = await import("../src/gateway/sessions.js");
 const { processMessageEvent } = await import("../src/slack/message-pipeline.js");
-const { recordActiveRun, takeStaleRuns, reserveRecoveryRuns, recoverRuns } = await import("../src/gateway/active-runs.js");
+const { recordActiveRun, takeStaleRuns, reserveRecoveryRuns } = await import("../src/gateway/active-runs.js");
+const { recoverRuns } = await import("../src/slack/run-recovery.ts");
 const { getDb } = await import("../src/db/index.js");
 const { runQueue } = await import("../src/slack/message-lifecycle.js");
 

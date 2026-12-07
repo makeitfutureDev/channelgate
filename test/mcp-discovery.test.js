@@ -185,6 +185,8 @@ test("Codex policy resolves selected app families and explicitly gates every dis
         { name: "browser", enabled: false },
         { name: "local-docs", enabled: true },
       ],
+      // Every selected entry opens: nothing to report (gateway/connection-availability.ts).
+      unavailable: [],
     },
   );
   assert.deepEqual(
@@ -195,6 +197,7 @@ test("Codex policy resolves selected app families and explicitly gates every dis
         { name: "browser", enabled: false },
         { name: "local-docs", enabled: false },
       ],
+      unavailable: [],
     },
   );
 });
@@ -212,7 +215,7 @@ test("Codex optional MCP definitions are complete and credential-safe under igno
 
 test("channel MCP helpers preserve the engine-specific persisted selection shape", () => {
   assert.equal(discovery.selectionFieldForEngine("claude"), "allowedMcps");
-  assert.equal(discovery.selectionFieldForEngine("codex"), "allowedCodexMcps");
+  assert.equal(discovery.selectionFieldForEngine("codex"), "allowedMcps", "one list of selected connections for every harness");
 
   assert.deepEqual(
     discovery.persistedSelectionForEngine("claude", {
@@ -311,3 +314,5 @@ test("a catalog capability rejected by transport admission cannot become a new C
     connected: true, selectable: false,
   }), null);
 });
+
+// The lister table, its harness routing and the fail-closed answer: test/mcp-discovery-lister.test.ts.

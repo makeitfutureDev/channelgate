@@ -1,6 +1,8 @@
-// A background job's status as surfaces other than Slack render it: the Adaptive Card the job's
-// "started" notice carries, the card a "Check status" click answers with, and the `/jobs` list.
-// Slack keeps its own Block Kit button (src/slack/app.js → cg_bgjob_status) over the same facts.
+// A background job's status, as cards of the neutral model (src/platforms/ui-intent.ts) every chat
+// system renders with its own renderer: the card the job's "started" notice carries, the card a
+// "Check status" click answers with, and the `/jobs` list. Their button is the card action router's
+// bgjob.status (gateway/card-action-handlers.ts); the `cg_bgjob_status` Block Kit button Slack
+// messages carried before the card model is answered by the same action (src/slack/ui-actions.ts).
 //
 // Authorization is the CALLER's: it must have admitted the clicker to the conversation whose
 // `slug` it passes. A job is reported only when it belongs to that conversation, so a job id lifted
@@ -11,7 +13,7 @@ import { gatewayRoot } from "../config/paths.js";
 import { getChannelEntry, getChannelMeta, isAdmin, isApproved } from "../config/store.js";
 import { isAuthorized } from "./modes.js";
 import { getActiveBackgroundJobs } from "./background.js";
-import { chatAction, chatButtons, chatCard, chatText } from "../platforms/googlechat/cards.js";
+import { UI_CARD_LIMITS, uiActionButton, uiCard } from "../platforms/ui-intent.ts";
 
 export const BACKGROUND_STATUS_ACTION = "bgjob.status";
 export const BACKGROUND_ACCESS_DENIED = "You're not authorized to see this conversation's background work.";
@@ -45,7 +47,7 @@ export function backgroundJobStatus({ jobId, slug, jobs = getActiveBackgroundJob
 }
 
 // Who may see a conversation's background work: the same gate as Slack's button and /status — an
-// admin, an approved user, or an explicit guest of THIS conversation. `conversationId` must come
+// admin or an approved user this conversation admits. `conversationId` must come
 // from the surface's verified envelope, never from card data. Returns the conversation's entry.
 export async function backgroundAccessEntry(conversationId, userId) {
   const entry = await getChannelEntry(conversationId);
@@ -76,61 +78,33 @@ export function listBackgroundJobs(slug, { jobs = getActiveBackgroundJobs() } = 
     .sort((a, b) => a.runtimeMs - b.runtimeMs);
 }
 
-const block = (text, extra = {}) => ({ type: "TextBlock", text, wrap: true, ...extra });
-const statusButton = (id, title = "Check status") => ({ type: "Action.Execute", title, verb: BACKGROUND_STATUS_ACTION,
-  data: { cgAction: BACKGROUND_STATUS_ACTION, id }, fallback: { type: "Action.Submit", title, data: { cgAction: BACKGROUND_STATUS_ACTION, id } } });
-const adaptive = (body, actions = []) => ({ type: "AdaptiveCard", version: "1.4", body, ...(actions.length ? { actions } : {}) });
+// A status button names only the job (the card's ref); the click re-authorizes everything.
+const statusButton = (label = "Check status") => uiActionButton({ action: BACKGROUND_STATUS_ACTION, label });
 
-// The "started" notice. Its button carries only the job id; the click re-authorizes everything.
-export function backgroundStartedCard({ id, kind, label }) {
-  return adaptive([block(`${kind === "agent" ? "🤖" : "⚙️"} **${kindLabel(kind)}** ${label} is running — the result will be posted here when it finishes.`)],
-    [statusButton(id)]);
+// The "started" notice: what is running under its title, and the status button.
+export function backgroundStartedUi({ id, kind, label }) {
+  const title = `${kind === "agent" ? "🤖" : "⚙️"} ${kindLabel(kind)}: ${label}`;
+  const line = "Running — the result will be posted here when it finishes.";
+  return uiCard({ ref: id, title, text: `${title}\n${line}`, body: [{ kind: "text", md: line }], actions: [statusButton()] });
 }
 
-export function backgroundStatusCard(status) {
+// What a status click answers with: the headline, the recent activity shown as written (a preview),
+// and Refresh while the job lives.
+export function backgroundStatusUi(status) {
   const [headline, ...rest] = backgroundStatusLines(status);
-  return adaptive([block(headline), ...rest.map(text => block(text, { fontType: "Monospace", isSubtle: true }))],
-    status.state === "running" || status.state === "finishing" ? [statusButton(status.id, "Refresh")] : []);
+  const live = status.state === "running" || status.state === "finishing";
+  return uiCard({ ref: status.id, title: "Background work status", text: [headline, ...rest].join("\n\n"),
+    body: [{ kind: "text", md: headline }, ...rest.map(line => ({ kind: "preview", text: line, max: UI_CARD_LIMITS.preview }))],
+    actions: live ? [statusButton("Refresh")] : [] });
 }
 
-export function backgroundJobsCard(list) {
-  if (!list.length) return adaptive([block("No background jobs are running in this conversation.")]);
-  return adaptive([block(`**Background work in this conversation** (${list.length})`, { size: "Medium" }),
-    ...list.slice(0, 10).map(job => block(`${job.what} **${job.label}** — ${formatSpan(job.runtimeMs)} elapsed (id ${job.id})`))],
-  list.slice(0, 5).map(job => statusButton(job.id, `Status: ${String(job.label).slice(0, 40)}`)));
-}
+// `/jobs` carries one status button PER job, and a card of the neutral model names one record, so
+// the list card is each chat system's own (msteams/ and googlechat/ background-controls.js) over
+// these lines; the text below is every chat system's fallback.
+export const backgroundJobLine = job => `${job.what} **${job.label}** — ${formatSpan(job.runtimeMs)} elapsed (id ${job.id})`;
 
 export function backgroundJobsText(list) {
   if (!list.length) return "No background jobs are running in this conversation.";
   return [`Background work in this conversation (${list.length}):`,
-    ...list.slice(0, 10).map(job => `- ${job.what} **${job.label}** — ${formatSpan(job.runtimeMs)} elapsed (id ${job.id})`)].join("\n");
-}
-
-// The same three views as Google Chat Cards v2. Card text is escaped by chatText before Chat reads
-// it as HTML; only the `**bold**` the status lines themselves write becomes <b>.
-const chatLine = text => {
-  const widget = chatText(text);
-  widget.textParagraph.text = widget.textParagraph.text.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
-  return widget;
-};
-const chatStatusButton = (id, label = "Check status") => chatAction(label, BACKGROUND_STATUS_ACTION, "", { id });
-
-// The started notice's text already says what is running; the card under it adds the button.
-export function backgroundStartedChatCard({ id, kind, label }) {
-  return chatCard(`${kind === "agent" ? "🤖" : "⚙️"} ${kindLabel(kind)}: ${label}`, [chatButtons([chatStatusButton(id)])]);
-}
-
-export function backgroundStatusChatCard(status) {
-  const [headline, ...rest] = backgroundStatusLines(status);
-  const live = status.state === "running" || status.state === "finishing";
-  return chatCard("Background work status", [chatLine(headline), ...rest.map(chatText),
-    ...(live ? [chatButtons([chatStatusButton(status.id, "Refresh")])] : [])]);
-}
-
-export function backgroundJobsChatCard(list) {
-  if (!list.length) return chatCard("Background work", [chatText("No background jobs are running in this conversation.")]);
-  return chatCard(`Background work in this conversation (${list.length})`, [
-    ...list.slice(0, 10).map(job => chatLine(`${job.what} **${job.label}** — ${formatSpan(job.runtimeMs)} elapsed (id ${job.id})`)),
-    chatButtons(list.slice(0, 5).map(job => chatStatusButton(job.id, `Status: ${String(job.label).slice(0, 40)}`))),
-  ]);
+    ...list.slice(0, 10).map(job => `- ${backgroundJobLine(job)}`)].join("\n");
 }

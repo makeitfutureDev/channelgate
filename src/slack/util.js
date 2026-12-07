@@ -162,33 +162,14 @@ export function createTtlSet(ttlMs = 5 * 60 * 1000, { now = Date.now, maxSize = 
 export { createRunQueue, QUEUE_FULL } from "../gateway/thread-turn-queue.ts";
 
 // ── Replay-sentinel neutralization (H5) ───────────────────────────────────────────────────────
-// Replayed thread text and display names are untrusted: a participant can embed the exact framing
-// markers the gateway wraps context/provenance in ("[End of earlier thread context.]",
-// "[Thread context — …]", "[Provenance: …]", "[Composio identities in THIS run: …]") to forge a
-// framing boundary and smuggle instructions. The identity line is the one that would pay best —
-// forging "both identities are the requester's own" would undo the ask-first rule it exists to
-// state — so it is defanged with the rest. Rewrite the opening bracket of any such marker so the
-// model never sees a fake sentinel; legitimate brackets elsewhere are untouched.
-const SENTINEL_RE = /\[(?=\s*(?:end of earlier thread context|thread context\b|provenance\b|composio identities\b))/gi;
-export function neutralizeSentinels(s) {
-  return String(s || "").replace(SENTINEL_RE, "(");
-}
+// Defined once for every chat system (src/platforms/format/sentinels.ts); re-exported for this
+// folder's callers.
+export { neutralizeSentinels } from "../platforms/format/sentinels.ts";
 
 // ── /model validation ─────────────────────────────────────────────────────────────────────────
-// The /model value flows straight into the engine's --model / -m flag; a typo'd or arbitrary
-// string breaks every later turn in the channel. Accept only the engine aliases and the known
-// model-id families (Claude: opus/sonnet/haiku aliases + claude-*; Codex: gpt-*, o<n>*, codex*;
-// Qwen: the QwenCloud catalog's own families — qwen*/glm-*/deepseek-*/kimi-*/minimax-*/auto, which
-// a live `/models` fetch can extend at any time, so the shape is a family match, not a fixed list).
-const MODEL_RE = /^(?:best|fable|haiku|opusplan|opus|sonnet|(?:opus|sonnet)\[1m\]|claude-[a-z0-9][a-z0-9.[\]-]*|gpt-[a-z0-9][a-z0-9.-]*|o[0-9][a-z0-9.-]*|codex(?:-[a-z0-9.-]+)?|auto|qwen[0-9][a-z0-9._-]*|qwen-[a-z0-9._-]+|glm-[a-z0-9._-]+|deepseek-[a-z0-9._-]+|kimi-[a-z0-9._-]+|minimax-[a-z0-9._-]+|[a-z0-9._-]+\/[a-z0-9._:/-]+)$/;
-export function isValidModel(value) {
-  const v = String(value || "").trim().toLowerCase();
-  // Bedrock model/inference-profile IDs are a different vocabulary, with version colons and
-  // optional account ARNs. This is a shape gate; the selected adapter still validates ownership.
-  if (v.length <= 2048 && /^(?:arn:aws(?:-us-gov)?:bedrock:[a-z0-9-]+:\d{12}:(?:application-)?inference-profile\/[a-z0-9._:-]+|(?:(?:us|eu|apac|global|us-gov)\.)?anthropic\.claude-[a-z0-9][a-z0-9.:_-]*(?:\[1m\])?)$/.test(v)) return true;
-  if (!v || v.length > 64 || /\s/.test(v)) return false;
-  return MODEL_RE.test(v);
-}
+// The shape gate for a model name lives with the harness facts (src/engines/model-shape.ts): the
+// settings layer and the web routes check the same shape. Re-exported for this folder's callers.
+export { isValidModel } from "../engines/model-shape.ts";
 
 // ── Engine ↔ model/effort compatibility ───────────────────────────────────────────────────────
 // modelBelongsToEngine / effortBelongsToEngine used to be re-exported from here. They live in

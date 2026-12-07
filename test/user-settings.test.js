@@ -74,6 +74,7 @@ test("every change targets only the owner; caller-supplied owners, roles and fie
   assert.equal((await userSettingsSnapshot("U_ME")).general.replyMentions, true);
   await refused({ action: "replyMentions", enabled: 1 }, /on or off/);
   assert.equal((await userSettingsSnapshot("U_ME")).general.voiceAutoStart, false, "voice auto-start starts off");
+  assert.match((await userSettingsSnapshot("U_ME")).general.voiceAutoStartReach, /Slack in any thread.*Microsoft Teams.*once an administrator/, "where it works, from the capabilities");
   await change({ action: "voiceAutoStart", enabled: true, userId: "U_OTHER" });
   assert.equal((await getUser("U_ME")).voiceAutoStart, true);
   assert.notEqual((await getUser("U_OTHER")).voiceAutoStart, true);
@@ -94,7 +95,7 @@ test("every change targets only the owner; caller-supplied owners, roles and fie
 
 test("Composio: save, keep-token label edits, removal, and SDK mode refusal", async () => {
   await refused({ action: "composio.save", token: "" }, /Enter the token/, "token");
-  await refused({ action: "composio.save", token: "abc" }, /valid Composio token/, "token");
+  await refused({ action: "composio.save", token: "abc" }, /valid Composio key/, "token");
   assert.match((await change({ action: "composio.save", token: COMPOSIO })).notice, /Composio/);
   await change({ action: "composio.save", label: "Renamed" });
   assert.equal((await getUser("U_ME")).composioToken, COMPOSIO, "a label-only save keeps the token");

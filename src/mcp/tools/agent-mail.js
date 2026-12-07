@@ -3,15 +3,16 @@
 // and the gate; the tool only carries the verified identity and the model's text. The reply comes
 // back later as a new turn in THIS thread, so the model ends its turn after sending.
 import { z } from "zod";
+import { audience } from "../tool-audience.ts";
 
 export function register(server, ctx) {
-  server.registerTool("send_agent_message", {
+  server.registerTool("send_agent_message", audience("everyone", {
     description:
       "Send a question or request to ANOTHER channel's agent, on behalf of the person who asked you. " +
       "Agent-to-agent mail: use when YOU need another channel's agent's answer for the task you are doing here (its knowledge, " +
       "memory, files or skills), or when the user explicitly asks you to consult that channel's agent for you (\"check with the " +
       "agent in #sales and tell me …\"). NOT for the person's own request: in their OWN direct message, \"ask #sales …\" / \"tell " +
-      "the <channel> channel to …\" is their request to post there — use send_to_my_conversation with `channel` instead (no card). " +
+      "the <channel> channel to …\" is their request to post there — use my_conversations with action `send` and `channel` instead (no card). " +
       "A channel the directory did not list may still accept: call this tool anyway when the user named it; a refusal states the " +
       "exact failed check, which you relay. " +
       "Calling it posts a card in THIS thread for the requesting person to confirm the exact text; on their click the gateway " +
@@ -25,7 +26,7 @@ export function register(server, ctx) {
       to: z.string().min(1).max(200).describe("The target channel: the channelId or exact name a search_agents result returned."),
       message: z.string().min(1).max(8200).describe("The self-contained question or request, with the context the other agent needs."),
     },
-  }, async ({ to, message }) => {
+  }), async ({ to, message }) => {
     if (ctx.principalTrusted !== true || ctx.apiPrincipal || !ctx.createdBy || !(await ctx.requireChannelAccess())) {
       return ctx.text("Agent messages can only be sent by an authenticated conversation member with current channel access (not from an API run or another agent's delivered message).");
     }
@@ -41,7 +42,7 @@ export function register(server, ctx) {
     return ctx.text(`💬 Asked the ${target} agent. Its replies land in this thread as new turns; the conversation goes on as long as you keep answering it.`);
   });
 
-  server.registerTool("continue_agent_conversation", {
+  server.registerTool("continue_agent_conversation", audience("everyone", {
     description:
       "Continue the agent conversation open in THIS thread. While you are answering the other channel's agent (your turn began with " +
       "\"[agent conversation] … just said\"), call it with NO message: your reply itself is delivered to that agent when this turn ends. " +
@@ -51,7 +52,7 @@ export function register(server, ctx) {
     inputSchema: {
       message: z.string().max(8200).optional().describe("Omit while answering the other agent. From an ordinary turn, the message to deliver now."),
     },
-  }, async ({ message = "" }) => {
+  }), async ({ message = "" }) => {
     if (ctx.principalTrusted !== true || ctx.apiPrincipal || !ctx.createdBy || !(await ctx.requireChannelAccess())) {
       return ctx.text("Agent conversations can only be continued by the authenticated person they are for.");
     }

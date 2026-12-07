@@ -24,12 +24,11 @@ import express from "express";
 
 import { channelFileRoot } from "../gateway/channel-file-root.js";
 import { openConfinedFile } from "../gateway/confined-file.js";
-import { claimPublicFileDownload, hashPublicFileToken } from "../gateway/public-file-links.js";
+import { claimPublicFileDownload, hashPublicFileToken, livePublicFileLinkRow } from "../gateway/public-file-links.js";
 import { getChannelMeta } from "../config/store.js";
 import { getPublicFileLinksEnabled } from "../config/settings.js";
 import { guessMimeType } from "../util/mime.js";
 import { logEvent } from "../util/logger.js";
-import { getDb } from "../db/index.js";
 
 // One answer for every failure. See note 3 above.
 const GONE = "This link is not available. It may have expired, been revoked, or already been used.";
@@ -75,9 +74,7 @@ export function createPublicFileRouter({
     if (!enabled()) return res.status(404).end();
     let handle;
     try {
-      const row = getDb().prepare(
-        "SELECT * FROM public_file_links WHERE token_hash = ? AND revoked_ms = 0 AND expires_ms > ?",
-      ).get(hashPublicFileToken(req.params.token), Date.now());
+      const row = livePublicFileLinkRow(hashPublicFileToken(req.params.token), Date.now());
       if (!row) return res.status(404).end();
       const link = { slug: row.slug, filename: row.filename, relative: row.relative };
       const opened = await openConfinedFile(await resolveRoot(link), link.relative);

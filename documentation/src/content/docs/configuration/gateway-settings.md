@@ -18,6 +18,7 @@ Sign in to the admin web interface and open **Settings**. Use **Search settingsâ
 | Schedules & reminders | Schedule limits and quiet-thread reminders |
 | Access & security / Admin access | New-channel access, trusted apps and administrator sign-in |
 | License & usage | Product license, monthly usage and model rates |
+| Chat operating manual | Admin-saved pages of the manual every conversation receives: which are older than the shipped page, compare, keep or reset them |
 | Gateway & runtime | Public URL, proxy and containers, resets and restart |
 
 Open **Variables** for global environment variables, **Conversations â†’ Templates** for channel and DM defaults, and **Skills** for organization grants and skill templates. **System health** shows Slack and harness status. **API** lists channel tokens and any existing deprecated organization-wide token.
@@ -42,7 +43,7 @@ Ask which connected account to use when a write's identity is unresolved.
 
 ## How changes apply
 
-Most settings apply to subsequent messages without restarting the daemon. Changing Slack credentials through **Save** also attempts a live reconnect. Other platform controls provide their own connect/reconnect actions. Container creation settings can recreate affected containers at their next turn; the conversation's persistent HOME volume is retained.
+Most settings apply to subsequent messages without restarting the daemon. A setting that applies only after a restart says so beside its control, and after you save one the Save bar reads *Waiting for a restart* until the daemon has restarted. Number fields accept only the range the gateway allows. Changing Slack credentials through **Save** also attempts a live reconnect. Other platform controls provide their own connect/reconnect actions. Container creation settings can recreate affected containers at their next turn; the conversation's persistent HOME volume is retained.
 
 Some defaults are deliberately copied once: **Default channel access** affects newly registered channels, and the channel template initializes new channels. Organization skill and connector grants are a live union and affect existing conversations too. DM templates remain live selections.
 

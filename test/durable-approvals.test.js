@@ -7,10 +7,9 @@ ensureTestEnv();
 const { setUser, upsertChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const {
   requestApproval,
-  handleApprovalClick,
-  setApprovalClient,
   setDurableApprovalExecutor,
-} = await import("../src/slack/approvals.js");
+} = await import("../src/gateway/approvals.ts");
+const { handleApprovalClick, setApprovalClient } = await import("../src/slack/approvals.js");
 const {
   approvalActionKey,
   createApprovalRequest,
@@ -59,7 +58,7 @@ const durableAction = (command) => ({
 });
 
 function cardId(client) {
-  return client.posted.at(-1).blocks.find((block) => block.type === "actions").elements[0].value;
+  return JSON.parse(client.posted.at(-1).blocks.find((block) => block.type === "actions").elements[0].value).r;
 }
 
 test("background-shell approval returns immediately and an after-restart click executes it once", async () => {

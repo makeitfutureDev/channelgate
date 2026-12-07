@@ -1,0 +1,448 @@
+{
+  "schema": 1,
+  "securityEpoch": 0,
+  "activity": {
+    "pages": [
+      {
+        "view": "activity",
+        "label": "Activity",
+        "order": 10,
+        "paths": [
+          ""
+        ],
+        "requires": [],
+        "entry": "activity/pages/activity.js",
+        "styles": [
+          "kit/kit.css",
+          "activity/chrome.css",
+          "views/thread-settings.css",
+          "activity/call-overlay.css",
+          "activity/feed/dialogs.css",
+          "views/subscriptions.css",
+          "activity/feed/table.css",
+          "activity/feed/compose.css"
+        ]
+      },
+      {
+        "view": "calls",
+        "label": "Calls",
+        "order": 20,
+        "paths": [
+          "calls"
+        ],
+        "requires": [],
+        "entry": "activity/pages/calls.js",
+        "styles": [
+          "kit/kit.css",
+          "activity/chrome.css",
+          "activity/pages/calls.css"
+        ]
+      },
+      {
+        "view": "automations",
+        "label": "Automations",
+        "order": 30,
+        "paths": [
+          "automations"
+        ],
+        "requires": [],
+        "entry": "activity/pages/automations.js",
+        "styles": [
+          "kit/kit.css",
+          "views/automation-board.css",
+          "activity/chrome.css"
+        ]
+      },
+      {
+        "view": "roi",
+        "label": "ROI",
+        "order": 40,
+        "paths": [
+          "roi"
+        ],
+        "requires": [],
+        "entry": "activity/pages/roi.js",
+        "styles": [
+          "kit/kit.css",
+          "views/automation-board.css",
+          "activity/chrome.css"
+        ]
+      },
+      {
+        "view": "subscriptions",
+        "label": "Subscriptions",
+        "order": 50,
+        "paths": [
+          "subscriptions"
+        ],
+        "requires": [],
+        "entry": "activity/pages/subscriptions.js",
+        "styles": [
+          "kit/kit.css",
+          "views/subscriptions.css",
+          "activity/chrome.css"
+        ]
+      },
+      {
+        "view": "settings",
+        "label": "Settings",
+        "order": 60,
+        "paths": [
+          "settings",
+          "settings/email",
+          "settings/connections",
+          "settings/connections/new"
+        ],
+        "requires": [],
+        "entry": "activity/pages/settings.js",
+        "styles": [
+          "kit/kit.css",
+          "activity/chrome.css",
+          "activity/settings/parts.css",
+          "activity/settings/api-tokens.css",
+          "activity/settings/connections.css"
+        ]
+      },
+      {
+        "view": "skills",
+        "label": "Skills",
+        "order": 61,
+        "paths": [
+          "skills"
+        ],
+        "requires": [],
+        "entry": "activity/pages/skills.js",
+        "styles": [
+          "kit/kit.css",
+          "activity/chrome.css",
+          "activity/pages/skills.css"
+        ]
+      }
+    ]
+  },
+  "admin": {
+    "pages": [
+      {
+        "view": "dashboard",
+        "label": "Overview",
+        "order": 10,
+        "paths": [
+          "overview"
+        ],
+        "requires": [
+          "admin"
+        ],
+        "entry": "admin-pages/dashboard.js",
+        "styles": [
+          "kit/kit.css",
+          "admin-pages/dashboard.css"
+        ]
+      },
+      {
+        "view": "channels",
+        "label": "Conversations",
+        "order": 20,
+        "paths": [
+          "conversations"
+        ],
+        "requires": [
+          "admin"
+        ],
+        "entry": "admin-pages/channels.js",
+        "styles": [
+          "kit/kit.css",
+          "views/confirm-dialog.css",
+          "admin-pages/channels/editor.css",
+          "admin-pages/channels.css"
+        ]
+      },
+      {
+        "view": "subscriptions",
+        "label": "Subscriptions",
+        "order": 50,
+        "paths": [
+          "subscriptions"
+        ],
+        "requires": [],
+        "entry": "admin-pages/subscriptions.js",
+        "styles": [
+          "kit/kit.css",
+          "views/subscriptions.css",
+          "admin-pages/subscriptions.css"
+        ]
+      },
+      {
+        "view": "users",
+        "label": "Users",
+        "order": 60,
+        "paths": [
+          "users"
+        ],
+        "requires": [
+          "admin"
+        ],
+        "entry": "admin-pages/users.js",
+        "styles": [
+          "kit/kit.css",
+          "views/confirm-dialog.css",
+          "admin-pages/users.css"
+        ]
+      },
+      {
+        "view": "audit",
+        "label": "Activity",
+        "order": 70,
+        "paths": [
+          "activity"
+        ],
+        "requires": [
+          "admin"
+        ],
+        "entry": "admin-pages/audit.js",
+        "styles": [
+          "kit/kit.css",
+          "admin-pages/audit.css"
+        ]
+      },
+      {
+        "view": "variables",
+        "label": "Variables",
+        "order": 80,
+        "paths": [
+          "variables"
+        ],
+        "requires": [
+          "admin"
+        ],
+        "entry": "admin-pages/variables.js",
+        "styles": [
+          "kit/kit.css",
+          "views/confirm-dialog.css"
+        ]
+      },
+      {
+        "view": "skills",
+        "label": "Skills",
+        "order": 90,
+        "paths": [
+          "skills"
+        ],
+        "requires": [
+          "admin"
+        ],
+        "entry": "admin-pages/skills.js",
+        "styles": [
+          "kit/kit.css",
+          "admin-pages/skills.css"
+        ]
+      },
+      {
+        "view": "api",
+        "label": "HTTP run API",
+        "order": 100,
+        "paths": [
+          "api-docs"
+        ],
+        "requires": [
+          "admin"
+        ],
+        "entry": "admin-pages/api.js",
+        "styles": [
+          "kit/kit.css",
+          "views/confirm-dialog.css"
+        ]
+      },
+      {
+        "view": "settings",
+        "label": "Settings",
+        "order": 110,
+        "paths": [
+          "settings"
+        ],
+        "requires": [
+          "admin"
+        ],
+        "entry": "admin-pages/settings.js",
+        "styles": [
+          "kit/kit.css",
+          "admin-pages/settings/guide.css",
+          "admin-pages/settings.css"
+        ]
+      },
+      {
+        "view": "system-health",
+        "label": "System health",
+        "order": 120,
+        "paths": [
+          "system-health"
+        ],
+        "requires": [
+          "admin"
+        ],
+        "entry": "admin-pages/system-health.js",
+        "styles": [
+          "kit/kit.css",
+          "admin-pages/system-health.css"
+        ]
+      }
+    ]
+  },
+  "files": {
+    "activity/call-overlay.css": "c6a076297a939136408f8ace19c98ffa22a9942b73b963a0c106b05237e1bd3a",
+    "activity/call-overlay.js": "036b0d5b379b5f6ac58de98e095ae606f7507c94b0b6cb5e8f3c4170bd545801",
+    "activity/call-worklet.js": "52cd1c681e63056b2b3617222fc29d6203d9854e88818004a995ade27e9ecf7d",
+    "activity/chrome.css": "2ab76dfdc18a49f4ba0daced05b5563478a0dc7290a1795f2c7b79691c89e63e",
+    "activity/chrome.js": "ad126af312bd66614d8678a0ada21b2c5e2abd244357d6b361f948b8e630c2ed",
+    "activity/feed/columns.js": "1629efeeea68175dbaf676fa7a603dde77e043eb0a83b5db044a086ff3670a9d",
+    "activity/feed/comments.js": "a5778211fe679eca4ecae90c9d85126d33dd9f771e518bf07c83133a7dbbd3ad",
+    "activity/feed/completion.js": "fd9652da9da4016a65aa13135d0e4119907dfde923145be2020ef5302c25ddd9",
+    "activity/feed/compose.css": "efae88bb576b942d0e07a9272bdcd2d7d177d6258f4765ad13b58349c22422dd",
+    "activity/feed/compose.js": "cea16a51136ba632c1707e9be4f4a2b23ad03e0d664d8832f6e79fa294d8b592",
+    "activity/feed/dialogs.css": "a9209aa786d4638cc573dcede0ffebf41395b0965941709a31399c1af0624d4b",
+    "activity/feed/dialogs.js": "b80be539e15b3f252d7dc670931d66ddf911bfa108e9479a825ec58078d2be2f",
+    "activity/feed/filters.js": "1006a429798f671765470c42f74a015c8efd45704e1703c7be761a823cb60e09",
+    "activity/feed/groups.js": "10cd93b5081ab2334c074a6c6118f16dbfcea22618cdc0f3508f27cc6682eca5",
+    "activity/feed/paging.js": "4a07dd5f31c22cfe73d1632345b04102022fe0e06d54ef01276d7b70192aef3c",
+    "activity/feed/pins.js": "75d0c79d49e8841ea2885c73e47700f0c849b8c6fd187b1d2b697444fef6bcfa",
+    "activity/feed/quick-meters.js": "140ef3faaede6a06e800bf5269938d55fa4c6802f9a2e887a2ed03e0c361b466",
+    "activity/feed/rows.js": "14550dba69917e23c4b54ba4707f5c6a2e3b1546ad242a2126a7889deeece17a",
+    "activity/feed/stream.js": "ffa9668ba805e0afa485da98120c6624b885676355b8b5cb20ba4f7565a475fc",
+    "activity/feed/table.css": "86bd6c91cc628bc05c8ec56dfebc05aaa072d9fe2617075efbea3ecd8658c2ae",
+    "activity/feed/table.js": "209d9ad174931182a01437debb0a4d7da4c6824564ea79dbb7bca3b3207b2199",
+    "activity/layout.css": "2d33f99e17d8dc456d9a5914178f07cb48b84dd794074b928c25ba93dc22fed8",
+    "activity/pages/activity.js": "3f1c4a5ff04454aaed55940157ea13950c10f4d2d611145fdd7c53a3d650d475",
+    "activity/pages/automations.js": "4be9d446a3549a81bb6c2845fb798d4d9eb4ac0cabe0ff10d165e479e8f0006f",
+    "activity/pages/calls.css": "0dc86345489a9d0a8e28364c0a31ef67d7ac8eaf090f9773120273a22b0bd518",
+    "activity/pages/calls.js": "43e177471a3e59a846bf84c037ba3a7a221a91c9829edb60286dd5b5ea43f372",
+    "activity/pages/roi.js": "7dff98e8e84c81c090e787045f823437cb6fa91acb752fdf3ea6a566c0fbd7d8",
+    "activity/pages/settings.js": "5f8f99e68877021754c6a8ccc4e6a408dbfb4a321abe2018cbb3fb0f2570c46c",
+    "activity/pages/skills.css": "c1a0f43342184b881fe2eb04108798be59c4989bbc34941765f3e5faf41da6cc",
+    "activity/pages/skills.js": "c343f95a4cbb9c074fd528447a44f7dc15ba7cef98361c144cba50e4ab0f63e6",
+    "activity/pages/subscriptions.js": "ad2d2fa0f658d7a6797112759c9072b8cf99d4fa58ce5d6bcf4ae02738e05b94",
+    "activity/settings/api-tokens.css": "82412651b52d9570cdb2d6948d921ff93b96045426cdf0e5a1fb2dc45cbb045d",
+    "activity/settings/api-tokens.js": "d941026ede6329e95927a4bc512643d8456e357ed74d858555bc2e1d2f9ee43d",
+    "activity/settings/connections.css": "a80a64143a6c3f1dfaab526f23771b86b408d985c4990d5f9b9724bce5a5b984",
+    "activity/settings/connections.js": "1de77a6ad5edaf7c1144ec9d7b6dfd40c781af106cb04058c5c96840c3c2bb89",
+    "activity/settings/email.js": "41ba49929bfa23df4f95ca4b3fd64d2de37bc4a520381ec299c278fc194529cf",
+    "activity/settings/general.js": "5a962e8da4c3541ed363b90bcc5fbebab426dbf5ae00aa766979edd65d4b0b7b",
+    "activity/settings/mcps.js": "98a1c020e907f662b22503f2ff726866184113a082c1adcae1acdb248f56852e",
+    "activity/settings/nav.js": "1ce05c7264a39a0bff2849733cccb90a6070ff61ab812d84d23b0d0f6652b460",
+    "activity/settings/parts.css": "be3381b5d8752c0860ff3a82706a26b0fcf922f9e3a963cf9e3414dcdc576151",
+    "activity/settings/parts.js": "dbe6b604fe45efbe2726638d2ae87e44544287859c12b3188f7d838097330ee6",
+    "activity/settings/ssh.js": "b30dd3bcaeff2ca12680d170b056e1939c190d8bbbdcbf8c10466ac329ea2d74",
+    "activity/settings/variables.js": "75dffbca155cd5baf3e7a26250218391c934ecd81bb92eb05f6d55d27019f78b",
+    "activity/settings/voice.js": "91fc0a3b7397659acf4702d488ee1e78e38054051a8ff46ce82a6c0447120604",
+    "activity/theme.css": "29702b488e16a3b2bdd0ea3e61b7e259f6d3928c9f7f1fa044e410611fc22381",
+    "admin-pages/api.js": "0708319edd7855229ddf24edfc2e53dd6a25ab7702ffe7108ae1c9de60d25232",
+    "admin-pages/api/reference.js": "4fb21932f60eb179d36eb8c473a835986651ba5d8b67514de593453d5d4c7762",
+    "admin-pages/audit.css": "398db277d6d19592d980efadb550bffadfb827cf26d8903108f1af950495705e",
+    "admin-pages/audit.js": "07fa69dafecd137ca3ee547faa8224d9e31c4ed4d8b1e3423e32dd98df2e1937",
+    "admin-pages/channels.css": "103e3067b57a1fde0cd2c2e2185cf20481b959c4ee4fab86d08a94fa586d08f3",
+    "admin-pages/channels.js": "d8632ecca3de78000b4994fc09aaa18dd707368d39b73e9c14acec09c749f1b2",
+    "admin-pages/channels/channel-editor.js": "7e1e4e3ad93d4976378da417316af0a0ed1d77f97a1d17657040b29ab3f957fa",
+    "admin-pages/channels/channel-panes.js": "72280578682c91ba727029aa264a4c7c1e0d64828e94d825dc4b75a63ab9dd70",
+    "admin-pages/channels/config-editor.js": "f6d1d6418e5a44227eaf33a37776a88085151e1596a989a82d48f91e7fb13c02",
+    "admin-pages/channels/detail-model.js": "cb172f0e3df7a2d7962d64459a2d9d762f5bbd20cef2ea6fb4bd891d211d89d8",
+    "admin-pages/channels/detail.js": "34112adb47b3cf1ad2bca9f46b07b2aced4232597d120632032fb863eca5f38b",
+    "admin-pages/channels/dm-editor.js": "188b837a1cc9ff14ab33ebbbea435397748d98785e820b17acccd24b6cc491f4",
+    "admin-pages/channels/editor.css": "c584dc29510322e27fe28095efd651f41221236fd8a7ae66bed6b78e583f4034",
+    "admin-pages/channels/editor.js": "8f4368eaf06d50c20de676cb5aed67d271ad8bca940466fbb93ab6ca4ec590dc",
+    "admin-pages/channels/model.js": "8d8eea5dd27f2fdfa65f57881b83e8947a55c853433c350405137e03c789d2ab",
+    "admin-pages/channels/template-editor.js": "519343130eaa7229376b07f8e534518ca441f85b7983769fff63eae9c6a02a51",
+    "admin-pages/dashboard.css": "e2b0f6e90779e1eef395c4f3fa3667a08924ab8acae1bed91c1beb2f1ce30686",
+    "admin-pages/dashboard.js": "f9d5a940d1a625c1e3a339bf4401fb3e1116cb2f51110bc16ba863e393f28553",
+    "admin-pages/dashboard/approvals.js": "e45f3f83e71ef092f9347acdf2fb021678afb72fb4de1b70ea83d43c66874cfb",
+    "admin-pages/dashboard/charts.js": "8a9db90523208dd146c08ca685060aa5d7ae32898fedaf1ab67e32d6a947602b",
+    "admin-pages/dashboard/model.js": "eab24effe18b351e6a4b03c23fb17e884196098561ee993905413f8ad4766244",
+    "admin-pages/settings.css": "e2310809cdbd4ff0f2743bc0f557250ac8e3eadc29ea3cbde77891180dd62c28",
+    "admin-pages/settings.js": "36caf6379ec13892f2eb380f7d1420aa44e48392709c05b9825be6145579aa93",
+    "admin-pages/settings/access.js": "4319e65257e1a586b93633cf5f5c1354e300157cc021e0600ea44d7f22bbeae7",
+    "admin-pages/settings/agent.js": "4b9697471d733629f2ef2e807794f552661633f2063fcb6d16146ae11b5b0f49",
+    "admin-pages/settings/connections.js": "ab1fe79337261cf7736a31c7bf3564b30c1b76e7f491f5393591355b90c44625",
+    "admin-pages/settings/context.js": "12ad4d76597a53e1ec64459bb21819f4fa15ee2cdce857d1f7fbd3a78e3e96fb",
+    "admin-pages/settings/diff.js": "6111d89a3130c3273e30a30081e1313ec7039d44d6a00599f5eaaf9c55ba8644",
+    "admin-pages/settings/doctor.js": "638ff85d69d84af87afb3bf4cb5b7748b0a076f32633e3254465ab63dfbc6c68",
+    "admin-pages/settings/engines.js": "e2ee5b9cdb0090f44c35529397a41c2feb0eb7dce3b88139480e8eae016d31b0",
+    "admin-pages/settings/fields.js": "b89901fe4fbabffb1e2138d2730e2f979040b165210cf34df6316999afc95e7a",
+    "admin-pages/settings/general.js": "eaaf8ec4730a73a1d3d4e7b175bf72164448ff007afc8d8750cecafe78ef4a6f",
+    "admin-pages/settings/guide.css": "380f1a2d795893e537327e2bf26674882bedf4171b31496b380c4578f1e7ccaa",
+    "admin-pages/settings/guide.js": "880be7d13ca28b1688140d0b6b7d9b67f68e90379b218a75414c3283a10c4b30",
+    "admin-pages/settings/integrations.js": "c680300377cdc320d17d917c0d0f85cafdf3c775a22f490126fcf8c597de494b",
+    "admin-pages/settings/license.js": "13cea36fe7e7cca6d1b1355d794aaeb27c160edfd5d14d7a26cdc499129d9fbe",
+    "admin-pages/settings/navigation.js": "1f0ed69d271c3f6fc79127c422c8c1a77274a023979823a4259e4b6f5607ce84",
+    "admin-pages/settings/restart.js": "8805c3d158d000d79dabaf0df3be96b5633f716c84a2114b807199a44b62d1bf",
+    "admin-pages/settings/search.js": "1a7dc1f21e0efbbbac23fc63fabdcd96b6306c8e155897811605a6a205575fd1",
+    "admin-pages/settings/system.js": "f373f27584fb4d0659f4b310d3613fd8ee9fce23e46f18f604fe02d15d656ba5",
+    "admin-pages/skills.css": "de1c0fe2ed3474504498020a00824bf5e53671c2487580ab2b6370c374377b84",
+    "admin-pages/skills.js": "4f1a589d3fdba3476c35aaf99074b8fe72052d0fb01530c7bffc9317a1a21b40",
+    "admin-pages/skills/actions.js": "21fee8fda109e3338563e67fd0e5704171a2825d25f2993d79b6447cbb6077e8",
+    "admin-pages/skills/catalog-filters.js": "081f19f3dd8a3340498eea78b5fa080e01dd2f7fd225224bf74ca86c4ca6772a",
+    "admin-pages/skills/catalog.js": "6dd827b4e7d70a9d5b08c5ef659805e88d6473c8f6ff4b022476cccbd59b1ff6",
+    "admin-pages/skills/model.js": "1617393842e467f8819a3b5c66b539713f5431623a15a542a41ef14d6f60f1ab",
+    "admin-pages/skills/organization.js": "27056888aa698a71f4b661de6406721a18d17e2214f2b7c0effe033e0d126572",
+    "admin-pages/skills/panels.js": "585d16bd8d0578016d274cc45ce3147e17aa67fdbf380cb93d5a9d9c3773bc68",
+    "admin-pages/skills/sources.js": "b0cfba8645a7c8f12b9df90f3194d2719377150895e5c1223cee58e1d71dd83d",
+    "admin-pages/subscriptions.css": "71da40c20a42e7219cd7f39fcda56cf66b536b1e0c1d062178aceaed1a505e3f",
+    "admin-pages/subscriptions.js": "eabd8b2d1dddfdd71a7ca14bdc529ff174a416ab84c1feb7ea3832e2efcbda75",
+    "admin-pages/system-health.css": "58697fbd79a3703bde08a8718f1260b30b4e5aea22ed1f1c306501d309f78509",
+    "admin-pages/system-health.js": "a5fc0ee50f714e337ff55d88da5b2f915daace5a2fd64aff897f24c9c23bdba4",
+    "admin-pages/system-health/model.js": "7a6d1bdb28b5b0e1ae2aa0617dcec5edb631bf01f973c3a563484f2c30728916",
+    "admin-pages/system-health/schedule.js": "03cb987160e4efd55239e25017ba35080aa6022a5d081b25873cca40b03513b6",
+    "admin-pages/users.css": "8029908e468de5c1e3de5ae4d0c4efec48b7b96e7606834a8b8ed8bd287bf3f8",
+    "admin-pages/users.js": "a8d47adde11fde3edc5bb94f46365fc5708f0c4dd5fd437fbcaf5ed0b450ea56",
+    "admin-pages/users/auto-approval.js": "d7ae69472672b9a502a80533c563fe380b4dc2683eae9ecc1d205fc7a30fd496",
+    "admin-pages/users/drawer.js": "d83dbd746b34a67db2e74574015701ba6064efaaa9fe15dbba73c06a4318d833",
+    "admin-pages/users/model.js": "0a28fb903848b4021f07a7f7bc91cdba0c9e6aba1e079a648e179ce20a9ecccb",
+    "admin-pages/users/table.js": "1bc681f3bdbb0885162770136e0a20bf3d439f1bd5d91fb5cfd2b9df79c22cc7",
+    "admin-pages/variables.js": "46c853dc7841874c279be3e36a699864dca83e9f5b02d9c319d48fdae4101ed5",
+    "contracts/admin-skills.js": "cd987b6985e6a9b85bc14a3ea06b5558565712a5a77c7e737771de63606b66d6",
+    "contracts/audit.js": "69e585277bd8b867e5f432edca3f9477bcfa4d6578c4d8a1f8602e148cf15171",
+    "contracts/automations.js": "1a13feb4d52850731eccf077d5ea4244496bb9508be2caa8a0b80c6c39d39d6c",
+    "contracts/boot.js": "f35f2ad8da44190f14abd6162bb5655f4c2ba2e27dc18c6c5677bc460f9faa5a",
+    "contracts/calls.js": "35aaf93ff77e12656d07a9adcbcd529e1ff103426fab06c4ec5f773e2eff6560",
+    "contracts/connections.js": "37ff959f195bbdb7e02be6a4b6b6a7157b556d6cf44d30e18da8971a28a46d55",
+    "contracts/dashboard.js": "36fb2b7a911a5bd752dcd9b49676dd1b1fc5f2c6d1c655f16060b8677c3185f2",
+    "contracts/feed.js": "453bf44c2c38ca3fb401781d6dc5f63f6e3f4ab4ce8abc2edd25a8caeba69aaa",
+    "contracts/gateway-guide.js": "2487e2190e868b3060ce432aa61f34e61267ce04ec7d02ee9639d89cab82f26a",
+    "contracts/settings.js": "d17bd1f766393ad8ff307016874d4b76f846117aa479f5f0e4bac576d42c263b",
+    "contracts/skills.js": "1650a84d3dfda15a6883b1987d7ceaa4399eab6ea5c4e9e88f27d4bd915c1d10",
+    "contracts/subscriptions.js": "f1b1d2a85268e6dd28c0cb9a72df1236d5a03776e98ab4f0a1513cee7dc11644",
+    "contracts/system-health.js": "4ac737b6990289ef61793caa279a4b1a56b13bdd5351bdcafb0c136bc180d255",
+    "contracts/thread-settings.js": "10c33deb42e908e5e1c8fb79da88077fa11b3bad79f1edcfaa22b73d3918d487",
+    "contracts/voice.js": "b0b06ebd39effe18e6d6be9569ca8a290791b87136593de564d7a2182a22c6c0",
+    "kit/actions.js": "ffe4f9eabbccce6deb93917132c6d5ffe78463693389f7c281ab74f9d732423f",
+    "kit/api.js": "4b0fa0fc45e91ed5854ab0cbf87d7c4d0ae65302dbefd16ca1da9421a2ce3078",
+    "kit/boot.js": "7dc030a30819a2c98944cfa2bf44cd6da7c65ce8d152501a826f9ff4925da1ff",
+    "kit/dom.js": "32fcb2fa4e03bbeadcaa18173d11e8071b51909b366514fbc78115e0f41c1015",
+    "kit/format.js": "877287cb76808db27d77fc8fe43a24d6e00389e2b890fc9424cc80517848c94a",
+    "kit/kit.css": "8d8c5cfb2243c4d551c4e940bc096130f28afc3364d6cc8ef28c9464ba8b5091",
+    "kit/modules.js": "ccfc23659b6c9e2c3104af1c6a849f4d89430914d79fec0368f36ee61847d953",
+    "kit/page.js": "f91f64ed43ac557dca8310345b5ba5587ea109be73a2bf17c7745627bd4f4e2a",
+    "kit/patch.js": "e4b3759dc4f22a42b86271af60c17b856fda00fd438a2611509931fc4b5ba377",
+    "kit/platform-copy.js": "6f34c2872e0c47171bae9bdab508ad2878cdce4d6527ff1b8687df4d2db01334",
+    "kit/release.js": "10dcf26fae7fb2a038401dfbdd69fc995cbacee16723c17e9d6a53e958fb9ec5",
+    "kit/store.js": "9f1dc17e25873e9d8f303baa4a5744be3365b5e7878c003756aebad26484bb4f",
+    "kit/styles.js": "1490e7b38d748e5fc5bd54daf5281c28fe3c2a7e7ec8aded3c5a0141f73af1f7",
+    "views/admin-events.js": "95613ea2523abb5aea1ef6f0ee1247676950cfe71406cac4bfbc6643362944a4",
+    "views/automation-attention.js": "f18d1710747ded8b96651d38fce613de76f01de068873efc3dcf27baa96dcdbc",
+    "views/automation-board.css": "99448d5c54a94a9407b82a8b34ca35020a3f4533e40651c0b175e3f7107bd895",
+    "views/automation-board.js": "32b96adf607a34190bcc67b59a5f8d01e6386d49f68a637fb406062548f6945a",
+    "views/automation-failure.js": "1a271a640206c410187a2e4ba254ef63cc78ad5a808d31041bb66bbed185d455",
+    "views/composio-inventory.js": "1b0b6ab5c51264f586c5e25db2e1e44b6d90946aaf12be42945956fb2e23d1a0",
+    "views/confirm-dialog.css": "2029bba7a36dfb01764deb856dde73806f604179085ef9c5b0da76f1d3fd8c75",
+    "views/confirm-dialog.js": "297eb9d5a9b027256938a2878c1e7d8d5f71c39cefbbfabbcbf5d085b4da25e1",
+    "views/custom-mcp-editor.js": "07e17090244d703f68e39fa1c6b1ab98c28ca5b87bffb74dc440c3952af2d58e",
+    "views/dashboard-access.js": "8b82a2250cb34b89aa6498d7cc1bb91b93517f28ce671241926d4d127b2787eb",
+    "views/email-account-editor.js": "ff59d6ba7ff8ce275122043c18a6ed1c67ed9da86800e2f87f68c6e2b21ac2a5",
+    "views/engine-names.js": "5435248a0b44e6b5a3454cd5a6e03502dc48a3c805148f53e6c2c84acfb6dd29",
+    "views/plugin-summary.js": "3681b758531247b0c18edcf6dba86d8c31662d2b01328ac496d9490beab3b4ff",
+    "views/secret-editor.js": "c11db7f4383db15dbea2675aba04906430c5eda361b45006c1b990d80dd6c05b",
+    "views/skill-assignment-picker.js": "c0ef665a0cd6f805ea8487cc464afb2604e69dd87a25d4a3f580c008fa46a3e9",
+    "views/subscriptions.css": "06d7ab05265760def5b18b50ba13d80a66e263644e1616acf2e778364d4b580b",
+    "views/subscriptions.js": "faafc4e893f9abae24512e616b0de1402591ffd444505d88f77bb9e216b70738",
+    "views/thread-settings.css": "2213b1c39155782150a5e8557ef38dc8d9579540ab304572f3fef095a9b5a48d",
+    "views/thread-settings.js": "2adbb9962b3d9fbdfd248ffb1f228cbf2dd2c60b71efe1ff33317e91bf9acbc1",
+    "views/token-field.js": "ab7d1039c92b41737c6fe239b171f38f955607e6629cbe0ace21540fd8ab707a",
+    "views/user-picker.js": "2c045c12b77f475b7b4f4852ea9e3eff0852a292579531cd5fb7333b19808bb5"
+  }
+}

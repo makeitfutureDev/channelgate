@@ -14,7 +14,8 @@ import { validatePlatformAdapter } from "./contract.js";
 import { createNullConnector } from "./connector.js";
 import { liveConnector, transportSnapshot } from "./live.js";
 import { formatTeamsOutbound, MAX_TEAMS_MESSAGE_CHARS } from "./format/teams.js";
-import { normalizeName } from "../slack/directory.js";
+import { normalizeName } from "./format/mentions.js";
+import { createTeamsDoctorRouter } from "./msteams/doctor-route.ts";
 
 export const teamsAdapter = validatePlatformAdapter({
   id: "msteams",
@@ -40,6 +41,9 @@ export const teamsAdapter = validatePlatformAdapter({
     threading: "native",
     // Channel reply-threads map onto our thread model; 1:1 and group chats are flat.
     mixedThreading: true,
+    // A flat chat's quoted message already names its session (reply-sessions.js group path), and a
+    // channel's top-level message is the root of its own reply chain: no quote is followed.
+    quotedControlTarget: false,
     threadForks: true,
     ephemeral: false,
     deleteMessage: true,
@@ -59,8 +63,15 @@ export const teamsAdapter = validatePlatformAdapter({
     richCards: "adaptive-cards",
     buttons: true,
     modals: true, // settings use native Adaptive Card task-module dialogs
+    // No private decision links (`privateDecisionLinks` false): an approval is decided by verified
+    // invokes on its card in the source thread, never moved into the person's personal chat.
+    // `ask_questions`: one Adaptive Card with the form's inputs (msteams/question-controls.ts).
+    questionForms: true,
+    // A scheduled run asks its creator with the same card, in the schedule's thread or chat.
+    scheduledQuestionForms: true,
     nativeTables: false,
     nativeCharts: false,
+    composedReplies: false,
     lists: false,
     canvases: false,
     fileUpload: true,
@@ -71,6 +82,12 @@ export const teamsAdapter = validatePlatformAdapter({
     // Bots in channels receive only @-mentioned messages unless granted RSC
     // ChannelMessage.Read.Group.
     seesUnmentionedMessages: false,
+    // An audio file on the activity (a channel file arrives as a SharePoint reference, recognized
+    // by its extension and downloadable through the scoped drive configuration).
+    voiceClips: "audio-attachments",
+    // With the RSC `ChannelMessage.Read.Group` grant Bot Framework delivers every channel message,
+    // thread replies included. Only channels have threads: personal and group chats are flat.
+    unmentionedThreadReplies: "all-message-events",
     ownPostReplies: true,
     mentionSyntax: "teams",
     mentionByEmail: true, // mention by UPN/email or Entra object id
@@ -84,8 +101,20 @@ export const teamsAdapter = validatePlatformAdapter({
     // The Bot Framework conversation roster (platforms/msteams/member-roster.ts); a channel roster
     // the tenant refuses is reported with the consent remedy.
     memberRoster: true,
+    // teams.microsoft.com/l/channel/… or /l/chat/…, derived from the conversation's indexed
+    // threads (conversationLink below); Teams itself offers the app from there.
+    conversationLinks: "web",
+    // src/platforms/voice-auto-start.ts: channel threads, with the all-message permission.
+    voiceClipAutoStart: true,
+    composioWorkspace: "entra-tenant", // Settings → Microsoft Teams tenant (src/gateway/composio-workspace.js)
+    // An administrator may link a Teams account to a person's main account (src/config/activity-identities.js).
+    linkedIdentities: true,
+    // A thread's turns wait in the transport's own session lanes (src/platforms/boot.js).
+    sessionQueue: "transport",
   },
-  guideDrop: ["references/tables.md", "references/charts.md", "references/canvases.md"],
+  // Direct messages and group chats are flat (`mixedThreading`): forks need a channel.
+  forkUnavailableHint: "Use a Teams channel with reply chains.",
+  guideDrop: ["references/tables.md", "references/charts.md", "references/composed-replies.md", "references/canvases.md"],
   formatOutbound(markdown, { directory = null, capabilities = this?.capabilities, requester = null } = {}) {
     return formatTeamsOutbound(markdown, { capabilities: capabilities || teamsAdapter.capabilities, directory, normalizeName, requester });
   },
@@ -97,11 +126,75 @@ export const teamsAdapter = validatePlatformAdapter({
     );
   },
   validDeliveryThread: (key, conversationId) => /^[0-9]+$/.test(String(key)) && /@thread\.(?:tacv2|skype)(?:;|$)/.test(String(conversationId)),
-  normalizeName,
-  async workspaceAccess(grant) {
-    const { teamsWorkspaceContext } = await import("./msteams/workspace-access.js");
-    return teamsWorkspaceContext(grant);
+  // The gateway's thread index (gateway/platform-threads.js): a channel post roots its reply chain,
+  // and a group chat message that replies to nothing starts the chat's flow.
+  threadRoot: (message) => message.kind === "channel" ? message.messageId === message.threadKey
+    : message.kind === "group" && !message.replyToId,
+  // The deep link that index records for a thread, built from the normalized ids only: the reply
+  // chain's root in a channel, the message itself in a chat.
+  indexedThreadLink(message, threadKey) {
+    const conversation = message.rawConversationId;
+    if (!conversation || !message.messageId) return "";
+    const root = message.kind === "channel" ? threadKey : message.messageId;
+    const url = new URL(`https://teams.microsoft.com/l/message/${encodeURIComponent(conversation)}/${encodeURIComponent(root)}`);
+    const tenant = message.raw?.tenantId;
+    const team = message.raw?.teamId;
+    if (tenant) url.searchParams.set("tenantId", String(tenant));
+    if (team) url.searchParams.set("groupId", String(team));
+    if (message.kind !== "channel") url.searchParams.set("context", JSON.stringify({ contextType: "chat" }));
+    return url.href;
   },
+  // A link to the conversation itself (the thread surface's `channelLink`), or "". Teams names a
+  // channel by its team and tenant, which only an inbound thread's own link carries
+  // (gateway/platform-threads.js): `threadUrls` are this conversation's indexed thread links,
+  // newest first, and the first that names what the link needs wins. The team must be its Entra
+  // group GUID (Graph intake stores that; Bot Framework intake stores the team's 19:… id, which a
+  // link cannot use). A chat needs only its id, and only a Teams chat id (19:…) opens one: a bot's
+  // personal chat (a:…) is a Bot Framework id the Teams client does not know, so it gets no link.
+  conversationLink({ conversationId = "", name = "", threadUrls = [] } = {}) {
+    const own = String(conversationId).split(";")[0];
+    if (!own) return "";
+    const channel = /@thread\.(?:tacv2|skype)$/.test(own);
+    if (!channel && !/^19:/.test(own)) return "";
+    for (const href of threadUrls) {
+      let url;
+      try { url = new URL(String(href)); } catch { continue; }
+      const match = /^\/l\/message\/([^/]+)\/[^/]+$/.exec(url.pathname);
+      if (url.protocol !== "https:" || url.hostname !== "teams.microsoft.com" || !match) continue;
+      let named = "";
+      try { named = decodeURIComponent(match[1]).split(";")[0]; } catch { continue; }
+      if (named !== own) continue;
+      const tenant = url.searchParams.get("tenantId") || "", group = url.searchParams.get("groupId") || "";
+      if (channel && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(group)) continue;
+      const link = new URL(channel
+        ? `https://teams.microsoft.com/l/channel/${encodeURIComponent(own)}/${encodeURIComponent(String(name || "").trim() || "Channel")}`
+        : `https://teams.microsoft.com/l/chat/${encodeURIComponent(own)}/conversations`);
+      if (group && channel) link.searchParams.set("groupId", group);
+      if (tenant) link.searchParams.set("tenantId", tenant);
+      return link.href;
+    }
+    return "";
+  },
+  normalizeName,
+  // `ask_questions`: the session a person's turn runs in — a channel thread, a group-chat session
+  // or the conversation itself — shown and answered by the running transport's own controls.
+  questionFormThread: (key, conversationId) => Boolean(key) && (key === conversationId || /^group:[^\s]+$/.test(String(key)) || teamsAdapter.validDeliveryThread(key, conversationId)),
+  // A card posted into a flat group chat opens no thread: the session a reply QUOTING that card
+  // resolves to (reply-sessions.js). A channel's card opens its own reply chain instead.
+  questionFormCardSession: (messageId, conversationId) =>
+    messageId && !/@thread\.(?:tacv2|skype)(?:;|$)/.test(String(conversationId)) ? `group:${messageId}` : "",
+  async postQuestionForm(context, input) {
+    const connector = liveConnector("msteams");
+    if (typeof connector?.askQuestions !== "function") throw new Error("Microsoft Teams is not connected right now.");
+    return connector.askQuestions(context, input);
+  },
+  async workspaceAccess(grant, options) {
+    const { teamsWorkspaceContext } = await import("./msteams/workspace-access.js");
+    return teamsWorkspaceContext(grant, options);
+  },
+  // The Teams doctor (GET /api/teams/doctor, POST /api/teams/doctor/reconcile), mounted by the
+  // admin router behind admin authentication. Its module imports only Express statically.
+  adminRouter: ({ transports = null } = {}) => createTeamsDoctorRouter({ transports }),
   // Lazy settings import for the same reason as the Google Chat adapter: no static cycle from a
   // descriptor into the config/database stack.
   health: async () => {

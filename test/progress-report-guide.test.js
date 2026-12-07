@@ -77,7 +77,7 @@ test("progress report reference defines semantic snapshot lifecycle", async () =
   assert.match(reference, /final snapshot.*before.*final answer/is);
   assert.match(reference, /interruptions.*gateway/is);
   assert.match(reference, /mark known failures/i);
-  assert.match(reference, /Slack replies concise/i);
+  assert.match(reference, /\{\{PLATFORM\}\} replies concise/i);
   assert.match(reference, /only when.*report_progress.*available.*foreground chat turn/is);
   assert.match(reference, /unavailable.*clean.*daemon-owned background.*scheduled.*recovery.*headless/is);
   assert.match(reference, /visible.*non-recovery.*chat-backed API.*eligible.*tool.*present/is);
@@ -125,22 +125,26 @@ test("progress report reference includes a realistic multi-agent validation exam
   assert.match(reference, /report_progress/);
 });
 
-test("gateway guide delivery materializes the default progress report reference", async (t) => {
-  const channelDir = await mkdtemp(path.join(os.tmpdir(), "cg-progress-guide-"));
-  t.after(() => rm(channelDir, { recursive: true, force: true }));
+test("gateway guide delivery materializes the default progress report reference, naming the conversation's chat system", async (t) => {
+  const { PLATFORM_IDS, platformOr } = await import("../src/platforms/registry.js");
+  const source = await readFile(referenceUrl, "utf8");
+  for (const platform of PLATFORM_IDS) {
+    const channelDir = await mkdtemp(path.join(os.tmpdir(), "cg-progress-guide-"));
+    t.after(() => rm(channelDir, { recursive: true, force: true }));
 
-  await applyGatewayGuide(channelDir);
+    await applyGatewayGuide(channelDir, { platform });
 
-  const delivered = await readFile(
-    path.join(
-      channelDir,
-      ".claude",
-      "skills",
-      "gateway-usage",
-      "references",
-      "progress-report.md",
-    ),
-    "utf8",
-  );
-  assert.equal(delivered, await readFile(referenceUrl, "utf8"));
+    const delivered = await readFile(
+      path.join(
+        channelDir,
+        ".claude",
+        "skills",
+        "gateway-usage",
+        "references",
+        "progress-report.md",
+      ),
+      "utf8",
+    );
+    assert.equal(delivered, source.replaceAll("{{PLATFORM}}", platformOr(platform).label), platform);
+  }
 });

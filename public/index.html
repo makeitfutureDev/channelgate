@@ -9,6 +9,7 @@
     <!-- Stamped server-side by src/web/assets.js: the import map re-versions app.js's
          sibling modules too, so a cache can never pair a new app.js with an old one. -->
     <!--ASSET_IMPORTMAP-->
+    <!--UI_RELEASE-->
   </head>
   <body>
     <div class="app">
@@ -42,161 +43,13 @@
 
       <main class="content">
         <section id="view-subscriptions" class="view full"></section>
-        <section id="view-system-health" class="view full"></section>
-        <!-- Dashboard: usage KPIs + charts for a selectable date range (default landing view) -->
-        <section id="view-dashboard" class="view full active">
-          <div class="view-head dash-head">
-            <div>
-              <h2>Overview</h2>
-              <p class="hint">Usage on this gateway — every interactive, scheduled and background run, plus engine sessions driven outside chat.</p>
-            </div>
-            <div class="dash-tools">
-              <select id="dash-harness" class="dash-range" title="Harness" aria-label="Harness">
-                <option value="all" selected>All harnesses</option>
-                <option value="claude">Claude</option>
-                <option value="codex">Codex</option>
-              </select>
-              <select id="dash-source" class="dash-range" title="Where the usage came from" aria-label="Usage source">
-                <option value="all" selected>Gateway + outside</option>
-                <option value="gateway">Chat gateway only</option>
-                <option value="external">Outside the gateway</option>
-              </select>
-              <select id="dash-range" class="dash-range" title="Date range">
-                <option value="today">Today</option>
-                <option value="last7">Last 7 days</option>
-                <option value="last30" selected>Last 30 days</option>
-                <option value="month">This month</option>
-                <option value="lastmonth">Last month</option>
-                <option value="year">This year</option>
-                <option value="lastyear">Last year</option>
-              </select>
-              <button id="dash-refresh" class="ghost icon-btn" type="button" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>
-            </div>
-          </div>
-          <div id="dash-body">Loading…</div>
-        </section>
+        <!-- Overview: a page of the dashboard release (ui/admin-pages/dashboard.ts), the default view -->
+        <section id="view-dashboard" class="view full active"></section>
 
-        <!-- Conversations: one list (templates + channels + DMs) on the left, the selected
-             conversation's settings on the right. Segmented filter narrows the list. -->
-        <section id="view-channels" class="view master-detail">
-          <div class="list-pane">
-            <div class="list-search"><input id="channel-search" type="search" placeholder="Search conversations…" autocomplete="off" /></div>
-            <div class="seg" id="conv-seg" role="group" aria-label="Conversation filter">
-              <button type="button" class="on" data-seg="all">All</button>
-              <button type="button" data-seg="channels">Channels</button>
-              <button type="button" data-seg="dms">DMs</button>
-              <button type="button" data-seg="templates">Templates</button>
-            </div>
-            <div class="conv-source-filter">
-              <label for="conv-source">Source</label>
-              <select id="conv-source">
-                <option value="all">All sources</option>
-                <option value="googlechat">Google Chat</option>
-                <option value="slack">Slack</option>
-                <option value="msteams">Teams</option>
-              </select>
-            </div>
-            <div id="channel-list" class="list">Loading…</div>
-          </div>
-          <div class="detail-pane" id="channel-detail">
-            <p class="empty-detail">Select a conversation on the left to edit its settings.<br /><span class="hint">New channels appear once the bot has seen a message in them, and start <strong>fail-closed</strong>. DMs appear after the person messages the bot.</span></p>
-          </div>
-        </section>
-
-        <!-- Users: scannable table + right-side edit drawer -->
-        <section id="view-users" class="view full">
-          <div class="view-head dash-head">
-            <div>
-              <h2>Users</h2>
-              <p class="hint">Approve who may use the bot, mark <strong>admins</strong>, and set each user's personal <strong>Composio</strong> tokens (injected only into their own messages) and personal skill grants. Click a row to edit.</p>
-            </div>
-            <div class="dash-tools">
-              <div class="setsearch user-search">
-                <svg class="setsearch-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
-                <input id="users-search" type="search" placeholder="Search users…" aria-label="Search users" autocomplete="off" />
-                <button id="users-search-clear" class="setsearch-clear" type="button" aria-label="Clear user search" title="Clear search" hidden>×</button>
-              </div>
-              <button id="add-user-toggle" type="button">+ Add user</button>
-            </div>
-          </div>
-          <details class="card" id="user-auto-approval">
-            <summary>Auto-approval by company email domain · Enterprise</summary>
-            <p class="hint">Approve members automatically when their platform-provided email matches an exact domain. This grants Approved access, never Admin. Manual revocations prevent automatic reapproval. Removing a domain does not revoke existing approvals.</p>
-            <form id="user-auto-approval-form">
-              <label><input id="user-auto-approval-enabled" type="checkbox" /> Enable auto-approval</label>
-              <label class="field"><span>Company email domains</span><textarea id="user-auto-approval-domains" rows="2" placeholder="example.com, example.org"></textarea></label>
-              <button type="submit">Save auto-approval</button>
-              <button id="user-auto-approval-preview" type="button">Preview existing Slack users</button>
-            </form>
-            <p class="hint">Slack requires users:read.email (reinstall the Slack app after adding this scope). Google Chat and Teams check on the next message when the platform supplies an email; missing email or lookup failures require manual approval.</p>
-            <p id="user-auto-approval-status" role="status"></p>
-            <div id="user-auto-approval-candidates"></div>
-            <button id="user-auto-approval-next" type="button" hidden>Preview next batch</button>
-            <button id="user-auto-approval-apply" type="button" hidden>Approve previewed users</button>
-          </details>
-          <form id="add-user" class="add-user" hidden>
-            <input id="add-user-id" placeholder="Slack user ID (e.g. U01ABC…)" />
-            <button type="submit">Add</button>
-            <button type="button" id="add-user-cancel" class="ghost">Cancel</button>
-          </form>
-          <div class="userlayout">
-            <div id="users" class="utable">Loading…</div>
-            <div id="user-drawer" class="drawer" hidden></div>
-          </div>
-        </section>
-
-        <section id="view-variables" class="view full">
-          <div class="view-head"><h2>Variables</h2></div>
-          <article id="org-secrets-card" class="setcard">
-            <h3>Organization variables <em class="state secret-state"></em></h3>
-            <p class="desc">Shared across conversations. Conversation variables take precedence. Enter a new value to replace a stored one.</p>
-            <div id="org-secrets-editor"></div>
-            <p id="org-secrets-status" class="state" role="status"></p>
-          </article>
-        </section>
-
-        <!-- Skills: the gateway skill catalog, its sources, the review queue, templates and usage -->
-        <section id="view-skills" class="view full">
-          <div class="view-head dash-head">
-            <div>
-              <h2>Skills</h2>
-              <p class="hint">Manage the skill catalog, organization grants and templates.</p>
-            </div>
-            <div class="dash-tools">
-              <button id="skills-refresh" class="ghost" type="button">Refresh</button>
-            </div>
-          </div>
-          <div id="skills-summary" class="skills-summary"></div>
-          <div class="skills-tabs" role="tablist">
-            <button type="button" class="skills-tab active" data-tab="usage" role="tab">Usage</button>
-            <button type="button" class="skills-tab" data-tab="organization" role="tab">Organization</button>
-            <button type="button" class="skills-tab" data-tab="templates" role="tab">Templates</button>
-            <button type="button" class="skills-tab" data-tab="catalog" role="tab">Catalog</button>
-            <button type="button" class="skills-tab" data-tab="review" role="tab">Review <span class="badge" id="skills-review-badge" hidden></span></button>
-            <button type="button" class="skills-tab" data-tab="sources" role="tab">Sources</button>
-            <button type="button" class="skills-tab" data-tab="sync" role="tab">Sync settings</button>
-            <button type="button" class="skills-tab" data-tab="mcp" role="tab">MCP</button>
-          </div>
-          <div id="skills-body">Loading…</div>
-          <article id="skills-organization" class="setcard" hidden>
-            <h3>Organization grants</h3>
-            <p class="desc">Selected skills and connectors apply to every conversation.</p>
-            <label class="field" style="max-width:420px">
-              <span>Grant tier</span>
-              <select id="org-grant-tier">
-                <option value="organization" selected>Organization — applies everywhere</option>
-                <option value="channel">Channel</option>
-                <option value="user">Individual user</option>
-              </select>
-            </label>
-            <div id="org-grants-editor"></div>
-            <div class="actions">
-              <button type="button" id="org-grants-save" class="primary" disabled>Save grants</button>
-              <button type="button" id="org-grants-discard" class="ghost" hidden>Discard changes</button>
-              <span id="org-grants-status" class="state" role="status"></span>
-            </div>
-          </article>
-        </section>
+        <!-- Conversations: a page of the dashboard release (ui/admin-pages/channels.ts) fills this
+             section: one list (templates + channels + DMs) on the left, the selected conversation's
+             settings on the right. Segmented filter narrows the list. -->
+        <section id="view-channels" class="view master-detail"></section>
 
         <!-- Automations: scheduled cron jobs, grouped by channel -->
         <section id="view-schedules" class="view full">
@@ -217,1180 +70,169 @@
           <div id="roi-root" class="ab">Loading…</div>
         </section>
 
-        <!-- Activity: full width — filterable run history + a quiet all-time totals strip -->
-        <section id="view-audit" class="view full">
-          <div class="view-head dash-head">
-            <div>
-              <h2>Activity</h2>
-              <p class="hint">Full run history — newest first.</p>
-            </div>
-            <div class="dash-tools">
-              <button id="audit-refresh" class="ghost icon-btn" type="button" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>
-            </div>
-          </div>
-          <div id="audit-summary" class="audit-totals">Loading…</div>
-          <div class="audit-filters">
-            <input id="audit-q" type="search" class="audit-search" placeholder="Search conversation or author…" autocomplete="off" />
-            <select id="audit-channel" class="audit-filter"><option value="">All conversations</option></select>
-            <select id="audit-user" class="audit-filter"><option value="">All users</option></select>
-            <select id="audit-engine" class="audit-filter"><option value="">All engines</option></select>
-          </div>
-          <div id="audit-runs"></div>
-          <!-- Admin & security events (the `events` table, GET /api/audit/events): channel policy
-               changes, secret reveals, schedule/background lifecycle. The run table above is the
-               usage ledger; this is WHO CHANGED WHAT. -->
-          <div class="audit-events-head">
-            <h3>Admin &amp; security events</h3>
-            <p class="hint">Configuration and security changes — who changed what, newest first.</p>
-          </div>
-          <div id="audit-events"></div>
-        </section>
-
-        <!-- HTTP run API reference and token management. -->
-        <section id="view-api" class="view full">
-          <div class="view-head">
-            <h2>HTTP run API</h2>
-            <p class="hint">Start a run from an automation and retrieve its result by polling or webhook.</p>
-          </div>
-
-          <div class="apidoc">
-            <div class="setcard">
-              <h4>Overview</h4>
-              <p class="desc">A channel token starts runs in its own conversation, with the permissions of the person who created it.</p>
-              <div class="apidoc-kv">
-                <div><span class="apidoc-k">Base URL</span><code class="apidoc-base">…</code></div>
-                <div><span class="apidoc-k">Auth header</span><code>X-API-Key: &lt;token&gt;</code> &nbsp;or&nbsp; <code>Authorization: Bearer &lt;token&gt;</code></div>
-              </div>
-            </div>
-
-            <div class="setcard">
-              <h4>Endpoints</h4>
-              <div class="apidoc-table-scroll" role="region" aria-label="API endpoints" tabindex="0">
-                <table class="utable apidoc-table">
-                  <thead><tr><th>Method</th><th>Path</th><th>Purpose</th></tr></thead>
-                  <tbody>
-                    <tr><td><span class="apidoc-verb post">POST</span></td><td><code>/api/runs</code></td><td>Start a run</td></tr>
-                    <tr><td><span class="apidoc-verb get">GET</span></td><td><code>/api/runs/:id</code></td><td>Status + result of one run</td></tr>
-                    <tr><td><span class="apidoc-verb get">GET</span></td><td><code>/api/runs</code></td><td>List recent runs (<code>?status=&amp;limit=</code>)</td></tr>
-                    <tr><td><span class="apidoc-verb post">POST</span></td><td><code>/api/runs/:id/stop</code></td><td>Abort an in-flight run</td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div class="setcard">
-              <h4>Authentication</h4>
-              <p class="desc">Ask the agent in a conversation to create an API token, or open <strong>Settings → API tokens</strong> on your Activity dashboard. Copy the token when you create it. Revoking it or losing access to the conversation stops future requests.</p>
-              <div class="apidoc-table-scroll" role="region" aria-label="Authentication tokens" tabindex="0">
-                <table class="utable apidoc-table" id="apitok-table">
-                  <thead><tr><th>Token</th><th>Conversation</th><th>Created by</th><th>Created</th><th>Last used</th><th></th></tr></thead>
-                  <tbody id="apitok-rows"><tr><td colspan="6" class="hint">Loading…</td></tr></tbody>
-                </table>
-              </div>
-            </div>
-
-            <section id="api-legacy-token" class="setcard" hidden></section>
-
-            <div class="setcard">
-              <h4><span class="apidoc-verb post">POST</span> <code>/api/runs</code> — start a run</h4>
-              <p class="desc">Provide a <code>message</code> (and/or a file). The response returns immediately with a <code>jobId</code>; the run itself proceeds in the background.</p>
-              <div class="apidoc-table-scroll" role="region" aria-label="Run request fields" tabindex="0">
-                <table class="utable apidoc-table">
-                  <thead><tr><th>Field</th><th>Type</th><th>Notes</th></tr></thead>
-                  <tbody>
-                    <tr><td><code>message</code></td><td>string</td><td>The prompt. Required unless a file is supplied.</td></tr>
-                    <tr><td><code>channel</code></td><td>string</td><td>Optional. Defaults to the token’s conversation. If supplied, the Slack channel ID, slug, or name must identify that conversation.</td></tr>
-                    <tr><td><code>conversationKey</code></td><td>string</td><td>Optional external conversation identifier (1–200 chars, no control characters). Requires a registered Slack channel and connected bot. The same channel + key reuses a persistent thread; different events still start separate jobs.</td></tr>
-                    <tr><td><code>author</code></td><td>string</td><td>Optional attribution label (≤64 chars). Defaults to <code>api</code>.</td></tr>
-                    <tr><td><code>file</code></td><td>object/string</td><td>Inline attachment: <code>{ name, dataBase64 }</code> (or a raw base64 string). ≤25&nbsp;MB.</td></tr>
-                    <tr><td><code>fileUrl</code></td><td>string</td><td>http(s) URL the daemon downloads into the run's <code>uploads/</code>. ≤25&nbsp;MB.</td></tr>
-                    <tr><td><code>fileName</code></td><td>string</td><td>Override the saved filename (with <code>fileUrl</code>/inline).</td></tr>
-                    <tr><td><code>webhook</code></td><td>string</td><td>http(s) URL POSTed once the run finishes (completed <em>or</em> failed).</td></tr>
-                    <tr><td><code>harness</code></td><td>string</td><td>Per-run harness ID, such as <code>claude</code>, <code>codex</code> (gateway account), <code>codex-channel</code> (channel account), or <code>codex-eu</code>. Must be enabled, configured and approved for this conversation.</td></tr>
-                    <tr><td><code>engine</code></td><td>string</td><td>Supported alias of <code>harness</code>. If both are supplied, they must name the same harness.</td></tr>
-                    <tr><td><code>model</code> / <code>effort</code></td><td>string</td><td>Per-run model / reasoning-effort override.</td></tr>
-                    <tr><td><code>mode</code></td><td>string</td><td>Capability profile: <code>read</code>, <code>worker</code>, <code>auto</code>, <code>full</code>, <code>lean</code> (aliases <code>bash</code>→worker, <code>admin</code>→full).</td></tr>
-                    <tr><td><code>idempotencyKey</code></td><td>string</td><td>Any unique-per-request string. A repeat POST with the same key within 15&nbsp;min returns the original job instead of starting a second run. A key is matched only against runs started by a token of the same conversation (the organization-wide key has one key space of its own).</td></tr>
-                  </tbody>
-                </table>
-              </div>
-              <p class="desc"><code>codex-channel</code> selects <strong>Codex (channel account)</strong> and requires Enterprise plus a Codex account connected to the target conversation. It keeps a separate session from the gateway's <code>codex</code> and <code>codex-eu</code> harnesses. An explicit <code>harness</code> or <code>engine</code> pins this run; a provider failure does not silently switch it to another harness. Omit both to use the thread/channel/gateway selection.</p>
-              <p class="desc"><strong>Responses:</strong> <code>202</code> a fresh run started · <code>200</code> an idempotent hit (<code>reused:true</code>) · <code>400</code> validation error · <code>409</code> an event key belongs to another keyed conversation · <code>429</code> too many runs in flight (max 25) · <code>503</code> Slack unavailable or thread verification failed for a keyed conversation. <code>401</code> if the token is missing or wrong.</p>
-              <p class="desc">POST, status, list and webhook responses include <code>harness</code> and the compatible <code>engine</code> alias with the same ID. At completion they identify the harness actually used. For a reused conversation the live thread selection resolves after waiting for its queue; the initial response reports the admission selection.</p>
-              <p class="desc">POST, status, list and webhook responses include <code>threadTs</code>, <code>threadReused</code> and <code>threadPermalink</code>. Headless runs return null timestamps/links; link lookup failure also returns null. <code>threadReused</code> means an existing thread was used for this event; <code>reused</code> means the event itself was deduplicated. Keyed runs resolve the agent session after acquiring the thread queue: <code>sessionId</code> and <code>resumeCommand</code> are null until completion. A deleted root is replaced; access errors or throttling fail without creating a duplicate thread.</p>
-              <pre class="apidoc-pre"><code>curl -X POST <span class="apidoc-base">https://your-gateway</span>/api/runs \
-  -H "X-API-Key: &lt;your token&gt;" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "message": "Summarize the last 24h of #ops and list open action items",
-    "channel": "C0123456789",
-    "conversationKey": "mail:thread:conversation-42",
-    "idempotencyKey": "make-exec-42",
-    "webhook": "https://hook.eu2.make.com/xxxxxxxx"
-  }'</code></pre>
-              <pre class="apidoc-pre"><code>202 Accepted
-{
-  "ok": true,
-  "jobId": "a1b2c3d4e5f6",
-  "status": "running",
-  "harness": "claude",
-  "engine": "claude",
-  "conversationKey": "mail:thread:conversation-42",
-  "threadTs": "1791540000.000001",
-  "threadReused": false,
-  "threadPermalink": "https://example.slack.com/archives/C0123456789/p1791540000000001",
-  "sessionId": null,
-  "resumeCommand": null,
-  "statusUrl": "/api/runs/a1b2c3d4e5f6"
-}</code></pre>
-            </div>
-
-            <div class="setcard">
-              <h4><span class="apidoc-verb get">GET</span> <code>/api/runs/:id</code> — status + result</h4>
-              <p class="desc">Poll the <code>statusUrl</code> from the start response. <code>status</code> is one of <code>queued</code>, <code>running</code>, <code>completed</code>, <code>failed</code>, <code>stopped</code>, <code>interrupted</code>. The answer text is in <code>result</code> once completed.</p>
-              <pre class="apidoc-pre"><code>{
-  "ok": true,
-  "jobId": "a1b2c3d4e5f6",
-  "status": "completed",
-  "harness": "claude",
-  "engine": "claude",
-  "sessionId": "…",
-  "resumeCommand": "…",
-  "createdAt": "2026-07-06T12:00:00.000Z",
-  "completedAt": "2026-07-06T12:00:08.000Z",
-  "costUSD": 0.0123,
-  "costEstimated": false,         // true = priced from the usage ledger (Codex reports no cost)
-  "durationMs": 8421,
-  "result": "…the answer text…",
-  "error": null
-}</code></pre>
-            </div>
-
-            <div class="setcard">
-              <h4><span class="apidoc-verb get">GET</span> <code>/api/runs</code> — list recent runs</h4>
-              <p class="desc">Newest first. Optional <code>?status=</code> filter and <code>?limit=</code> (default 50, max 200), applied after a channel token's list is narrowed to its own conversation. Returns <code>{ ok, jobs: [ … ] }</code> with the same shape as a single run.</p>
-            </div>
-
-            <div class="setcard">
-              <h4><span class="apidoc-verb post">POST</span> <code>/api/runs/:id/stop</code> — stop a run</h4>
-              <p class="desc">Aborts an in-flight run. <code>202</code> with <code>status:"stopping"</code>; <code>409</code> if it's already finished, <code>404</code> if unknown. Whatever it cost so far is still billed.</p>
-            </div>
-
-            <div class="setcard">
-              <h4>Completion webhook</h4>
-              <p class="desc">If you pass a <code>webhook</code>, the daemon POSTs this JSON once the run settles (10&nbsp;s timeout). Better than polling — let the automation resume on delivery.</p>
-              <pre class="apidoc-pre"><code>{
-  "jobId": "a1b2c3d4e5f6",
-  "status": "completed",          // or "failed"
-  "sessionId": "…",
-  "resumeCommand": "…",
-  "harness": "claude",
-  "engine": "claude",
-  "costUSD": 0.0123,
-  "costEstimated": false,         // true = priced from the usage ledger (Codex reports no cost)
-  "durationMs": 8421,
-  "error": null,
-  "result": { "content": "…the answer text…" }
-}</code></pre>
-            </div>
-
-            <div class="setcard">
-              <h4>Make.com quick start</h4>
-              <p class="desc">Use an <strong>HTTP → Make a request</strong> module:</p>
-              <div class="apidoc-table-scroll" role="region" aria-label="Make HTTP settings" tabindex="0">
-                <table class="utable apidoc-table">
-                  <tbody>
-                    <tr><td><strong>URL</strong></td><td><code class="apidoc-base">https://your-gateway</code><code>/api/runs</code></td></tr>
-                    <tr><td><strong>Method</strong></td><td><code>POST</code></td></tr>
-                    <tr><td><strong>Header</strong></td><td><code>X-API-Key: &lt;your token&gt;</code></td></tr>
-                    <tr><td><strong>Body</strong></td><td>JSON — <code>message</code> (required), optional <code>channel</code>, <code>webhook</code>, and <code>idempotencyKey</code> set to the Make execution id.</td></tr>
-                  </tbody>
-                </table>
-              </div>
-              <p class="desc">Point the <code>webhook</code> at a Make custom-webhook trigger so the scenario continues when the run finishes. Set <code>conversationKey</code> to the external conversation ID to keep its events in one Slack thread, and <code>idempotencyKey</code> to a unique event ID to deduplicate retries within 15 minutes.</p>
-            </div>
-
-            <div class="setcard">
-              <h4>Make.com → Slack message trigger</h4>
-              <p class="desc">Use this alternative when the automation must post a visible Slack message that triggers the gateway bot. The Make connection below posts as the Integromat bot; its app/bot identity must be trusted, and its Slack bot user must be approved like any other author.</p>
-              <div class="apidoc-table-scroll" role="region" aria-label="Make Slack trigger settings" tabindex="0">
-                <table class="utable apidoc-table">
-                  <tbody>
-                    <tr><td><strong>Bot member ID</strong></td><td><code data-bot-user-id>your bot's member ID</code> (shown here once Slack is connected) — save <code>&lt;@<span data-bot-user-id>BOT_MEMBER_ID</span>&gt;</code> at the start of <code>mapper.text</code>.</td></tr>
-                    <tr><td><strong>Make bot user</strong></td><td>the member your Make Slack connection posts as (shown on its messages) — must be approved under Users.</td></tr>
-                    <tr><td><strong>Trusted identity</strong></td><td>Allow the Integromat app <code>A0X0JM3SB</code> or bot <code>B059F7J9QR4</code> under Settings → Trusted bot apps.</td></tr>
-                    <tr><td><strong>Channel access</strong></td><td>Both the gateway bot and the Make app must be members of the destination channel.</td></tr>
-                    <tr><td><strong>Message format</strong></td><td><code>mrkdwn: true</code>, <code>parse: false</code>; <code>link_names</code> is not required for an explicit member-ID mention.</td></tr>
-                    <tr><td><strong>Thread target</strong></td><td>Map the root timestamp: <code>{{ifempty(62.thread_ts; 62.ts)}}</code>. Replace <code>62</code> with the source module number in your scenario.</td></tr>
-                  </tbody>
-                </table>
-              </div>
-              <p class="desc"><strong>Important:</strong> verify the mention is present in the saved/exported <code>mapper.text</code>, not only visible in Make's editor. A trusted bot without the saved mention is intentionally ignored.</p>
-              <p class="desc">Blueprint core (the connection ID and mapped module numbers are scenario-specific):</p>
-              <pre class="apidoc-pre"><code>{
-  "subflows": [
-    {
-      "flow": [
-        {
-          "id": 142,
-          "module": "slack:CreateMessage",
-          "version": 4,
-          "parameters": {
-            "__IMTCONN__": 0
-          },
-          "mapper": {
-            "text": "&lt;@BOT_MEMBER_ID&gt; Summarize this update and reply in this thread: {{62.text}}",
-            "parse": false,
-            "mrkdwn": true,
-            "channel": "{{62.channel}}",
-            "thread_ts": "{{ifempty(62.thread_ts; 62.ts)}}",
-            "channelWType": "manualy",
-            "reply_broadcast": false
-          }
-        }
-      ]
-    }
-  ],
-  "metadata": {
-    "version": 1
-  }
-}</code></pre>
-            </div>
-          </div>
-        </section>
-
-        <!-- Sections share one mounted form and savebar. -->
-        <section id="view-settings" class="view full">
-          <div class="setpage">
-            <header class="setbar" id="settings-bar">
-              <h2>Settings</h2>
-              <div class="setsearch">
-                <svg class="setsearch-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.6"/><path d="m10.6 10.6 3.4 3.4"/></svg>
-                <input id="settings-search" type="search" placeholder="Search settings…" autocomplete="off" spellcheck="false" aria-label="Search settings" aria-controls="settings-results" />
-                <kbd class="setsearch-kbd" id="settings-search-kbd">/</kbd>
-                <button type="button" class="setsearch-clear" id="settings-search-clear" hidden aria-label="Clear search">
-                  <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m4 4 8 8M12 4l-8 8"/></svg>
-                </button>
-              </div>
-              <select id="settings-category" aria-label="Settings category"></select>
-            </header>
-
-            <div class="setlayout">
-              <nav class="setnav" id="settings-nav" aria-label="Settings categories"></nav>
-              <div class="setcontent">
-                <div id="settings-search-panel" hidden>
-                  <h3 id="settings-result-count" role="status"></h3>
-                  <div id="settings-results"></div>
-                </div>
-                <p class="setnoresults" id="settings-no-results" hidden>No settings match <strong id="settings-no-results-q"></strong>. <button type="button" class="linkish" id="settings-no-results-clear">Clear search</button></p>
-
-                <div class="setbody" id="settings-body">
-              <section class="setsec" id="set-connection" data-sec="connection" data-group="Workspace" aria-labelledby="set-connection-h">
-                <header class="setsec-head"><h3 id="set-connection-h">Chat connections</h3></header>
-                <details class="setcard" data-setkey="slack connection bot token app oauth xoxb xapp socket">
-                  <summary><h4>Slack</h4><span class="setcard-hint">Socket Mode credentials</span><span class="setcard-state"></span></summary>
-                  <div id="slack-status" class="status-banner">Checking…</div>
-                  <p class="desc">Create the app first from <code>slack-app-manifest.json</code>. Save changed credentials before reconnecting.</p>
-                  <div class="setfield-grid">
-                    <label class="field">
-                      <span>Bot User OAuth Token <code>xoxb-…</code></span>
-                      <input id="set-bot" type="password" placeholder="leave blank to keep current" />
-                      <em class="state" id="state-bot"></em>
-                    </label>
-                    <label class="field">
-                      <span>App-Level Token <code>xapp-…</code> (scope <code>connections:write</code>)</span>
-                      <input id="set-app" type="password" placeholder="leave blank to keep current" />
-                      <em class="state" id="state-app"></em>
-                    </label>
-                    <label class="field">
-                      <span>Signing Secret</span>
-                      <input id="set-sign" type="password" placeholder="leave blank to keep current" />
-                      <em class="state" id="state-sign"></em>
-                    </label>
-                    <label class="field">
-                      <span>Admin User Token <code>xoxp-…</code> (optional) <em class="state" id="state-admin-user"></em></span>
-                      <input id="set-admin-user" type="password" placeholder="leave blank to keep current" autocomplete="new-password" />
-                      <div class="tok-foot"><button type="button" class="clear-tok" id="clear-admin-user">clear</button></div>
-                    </label>
-                  </div>
-                  <p class="desc">Used only by the in-thread <code>/delete</code> command (org-admin gated): a bot token can only delete the bot's own messages — a workspace admin's user token lets <code>/delete</code> remove everyone's (where workspace preferences allow admins to delete messages). Never passed to runs or MCP servers.</p>
-                  <div class="row-actions"><button id="reconnect-slack" class="ghost">Reconnect Slack</button><button type="button" id="disconnect-slack" class="dz-btn">Disconnect Slack</button></div>
-                </details>
-                <details class="setcard" data-setkey="gchat google workspace cloud pubsub service account http endpoint connection dialogs buttons">
-                  <summary><h4>Google Chat (Beta)</h4><span class="setcard-hint">Pub/Sub and HTTP endpoint</span><span class="setcard-state"></span></summary>
-                  <div id="gchat-status" class="status-banner">Not configured</div>
-                  <p class="desc">A Chat app has one connection setting. <strong>Cloud Pub/Sub</strong>: Google publishes the app's events to your topic and the daemon pulls them (grant the service account <code>roles/pubsub.subscriber</code> on the subscription) — no inbound endpoint, but Google delivers no button clicks and no dialogs, so controls are typed commands and private browser links. <strong>HTTP endpoint URL</strong>: Google posts every event, clicks included, to the endpoint below — buttons work and Settings / Variables open as native dialogs; a Pub/Sub subscription is then optional and used only for reaction and edit events. Pick the same connection here as in the Chat app's Connection settings.</p>
-                  <details class="gchat-guide" id="gchat-setup-guide">
-                    <summary>Google Chat setup guide — start here</summary>
-                    <div class="gchat-guide-body">
-                      <p>Create a new Google Chat app and connect it to this gateway. Follow steps 1–9 for your first reply, step 10 for working buttons, and step 11 for optional reaction controls. Open a step to see its instructions and links.</p>
-                      <p>Before you start: use a Google Workspace work account with permission to create a Cloud project. Keep this dashboard open in one tab and Google Cloud in another. This gateway already provides the application code.</p>
-                      <p><strong>Examples:</strong> this guide uses <code>Atlas</code> as the app name, <code>atlas-chat-events</code> as the topic, and <code>atlas-chat-events-sub</code> as the subscription. You can choose other names. Replace <code>PROJECT_ID</code> with your project's actual ID and keep the same project selected in Google Cloud throughout.</p>
-                      <details class="gchat-guide-step" id="gchat-step-1" open>
-                        <summary>1. Create a Google Cloud project</summary>
-                        <div>
-                          <ol>
-                            <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">Create a project</a> using your Workspace work account.</li>
-                            <li>Enter a project name, for example <code>Atlas Google Chat</code>, and select your organization's appropriate location.</li>
-                            <li>Choose an available project ID, for example <code>atlas-google-chat</code>, then click <strong>Create</strong>. Google may add a suffix: use the actual ID it assigns.</li>
-                            <li>Select the new project in the top project selector. On the <a href="https://console.cloud.google.com/home/dashboard" target="_blank" rel="noopener noreferrer">project dashboard</a>, record its <strong>Project ID</strong> and <strong>Project number</strong>. These are different values.</li>
-                          </ol>
-                          <p><a href="https://developers.google.com/workspace/guides/create-project" target="_blank" rel="noopener noreferrer">Google's project setup instructions</a></p>
-                        </div>
-                      </details>
-                      <details class="gchat-guide-step" id="gchat-step-2">
-                        <summary>2. Enable the APIs and billing</summary>
-                        <div>
-                          <ol>
-                            <li>Open <a href="https://console.cloud.google.com/apis/library/chat.googleapis.com" target="_blank" rel="noopener noreferrer">Google Chat API</a> and click <strong>Enable</strong>.</li>
-                            <li>Open <a href="https://console.cloud.google.com/apis/library/pubsub.googleapis.com" target="_blank" rel="noopener noreferrer">Cloud Pub/Sub API</a> and click <strong>Enable</strong>.</li>
-                            <li>Open <a href="https://console.cloud.google.com/billing" target="_blank" rel="noopener noreferrer">Billing</a> and link the project to your organization's approved billing account, as required by Google's Pub/Sub setup.</li>
-                          </ol>
-                          <p><a href="https://developers.google.com/workspace/chat/quickstart/pub-sub" target="_blank" rel="noopener noreferrer">Google's Pub/Sub prerequisites</a></p>
-                        </div>
-                      </details>
-                      <details class="gchat-guide-step" id="gchat-step-3">
-                        <summary>3. Set up Google Auth branding</summary>
-                        <div>
-                          <ol>
-                            <li>Open <a href="https://console.cloud.google.com/auth/branding" target="_blank" rel="noopener noreferrer">Google Auth Platform → Branding</a>. Click <strong>Get started</strong> if prompted.</li>
-                            <li>Set <strong>App name</strong> to <code>Atlas</code>, enter your work or support email as <strong>User support email</strong>, select <strong>Internal</strong> as the audience, and enter a work contact email.</li>
-                            <li>Complete the wizard. Basic messaging uses a service account; you do not need a browser OAuth client or redirect URL.</li>
-                          </ol>
-                          <p><a href="https://developers.google.com/workspace/guides/configure-oauth-consent" target="_blank" rel="noopener noreferrer">Google's branding and consent instructions</a></p>
-                        </div>
-                      </details>
-                      <details class="gchat-guide-step" id="gchat-step-4">
-                        <summary>4. Create the gateway service account and JSON key</summary>
-                        <div>
-                          <ol>
-                            <li>Open <a href="https://console.cloud.google.com/iam-admin/serviceaccounts" target="_blank" rel="noopener noreferrer">IAM &amp; Admin → Service Accounts</a> and click <strong>Create service account</strong>.</li>
-                            <li>Use <code>Atlas ChannelGate</code> as the name, <code>atlas-channelgate</code> as the ID, and <code>Connects ChannelGate to Google Chat</code> as the description.</li>
-                            <li>Finish creation. Leave the optional project-role and user-access sections empty; step 6 grants the needed subscription role.</li>
-                            <li>Open the new account, then choose <strong>Keys → Add key → Create new key → JSON → Create</strong>.</li>
-                          </ol>
-                          <p>Keep the downloaded JSON key private. Paste it only into this dashboard's <strong>Service-account key (JSON)</strong> field in step 8. If your organization blocks key creation, ask its Google Cloud administrator to resolve the policy restriction.</p>
-                          <p><a href="https://docs.cloud.google.com/iam/docs/keys-create-delete" target="_blank" rel="noopener noreferrer">Google's key creation instructions</a></p>
-                        </div>
-                      </details>
-                      <details class="gchat-guide-step" id="gchat-step-5">
-                        <summary>5. Create a Pub/Sub topic and Pull subscription</summary>
-                        <div>
-                          <ol>
-                            <li>Open <a href="https://console.cloud.google.com/cloudpubsub/topic/list" target="_blank" rel="noopener noreferrer">Pub/Sub → Topics</a> and click <strong>Create topic</strong>. Set <strong>Topic ID</strong> to <code>atlas-chat-events</code>, clear <strong>Add a default subscription</strong> if selected, and create it.</li>
-                            <li>Record the full topic name: <code>projects/PROJECT_ID/topics/atlas-chat-events</code>.</li>
-                            <li>Open <a href="https://console.cloud.google.com/cloudpubsub/subscription/list" target="_blank" rel="noopener noreferrer">Pub/Sub → Subscriptions</a> and click <strong>Create subscription</strong>. Set <strong>Subscription ID</strong> to <code>atlas-chat-events-sub</code>, select your topic, choose <strong>Pull</strong> delivery, and create it.</li>
-                            <li>Record the full subscription name: <code>projects/PROJECT_ID/subscriptions/atlas-chat-events-sub</code>.</li>
-                          </ol>
-                          <p><a href="https://docs.cloud.google.com/pubsub/docs/create-topic" target="_blank" rel="noopener noreferrer">Create a topic</a> · <a href="https://docs.cloud.google.com/pubsub/docs/create-subscription" target="_blank" rel="noopener noreferrer">Create a subscription</a></p>
-                        </div>
-                      </details>
-                      <details class="gchat-guide-step" id="gchat-step-6">
-                        <summary>6. Allow the gateway to read the subscription</summary>
-                        <div>
-                          <ol>
-                            <li>In <a href="https://console.cloud.google.com/cloudpubsub/subscription/list" target="_blank" rel="noopener noreferrer">Pub/Sub → Subscriptions</a>, open <code>atlas-chat-events-sub</code> and its <strong>Permissions</strong> panel.</li>
-                            <li>Click <strong>Grant access</strong>. Enter the step 4 account, <code>atlas-channelgate@PROJECT_ID.iam.gserviceaccount.com</code>, as the principal.</li>
-                            <li>Select <strong>Pub/Sub Subscriber</strong> (<code>roles/pubsub.subscriber</code>) and save. Apply this role to the <strong>subscription</strong>.</li>
-                          </ol>
-                        </div>
-                      </details>
-                      <details class="gchat-guide-step" id="gchat-step-7">
-                        <summary>7. Configure the Google Chat app and publisher</summary>
-                        <div>
-                          <ol>
-                            <li>Open <a href="https://console.cloud.google.com/apis/api/chat.googleapis.com/hangouts-chat" target="_blank" rel="noopener noreferrer">Google Chat API → Configuration</a>.</li>
-                            <li>Set <strong>App name</strong> to <code>Atlas</code> and add a short description, for example <code>Team AI assistant</code>. For <strong>Avatar URL</strong>, use your app's public square PNG or JPEG, or the <a href="https://developers.google.com/workspace/chat/images/quickstart-app-avatar.png" target="_blank" rel="noopener noreferrer">Google sample avatar</a>.</li>
-                            <li>Keep <strong>Build this Chat app as a Google Workspace add-on</strong> enabled if selected. Enable <strong>Interactive features</strong> and <strong>Join spaces and group conversations</strong>; enable direct messages if a separate option is shown.</li>
-                            <li>Under <strong>Connection settings</strong>, choose <strong>Cloud Pub/Sub</strong> and enter <code>projects/PROJECT_ID/topics/atlas-chat-events</code>.</li>
-                            <li>Under <strong>Visibility</strong>, add your work email and intended testers. Enable error logging, set <strong>App status</strong> to <strong>Live — available to users</strong> if offered, and click <strong>Save</strong>.</li>
-                            <li>After saving, copy the <strong>Service account email</strong> shown under Connection settings. It typically looks like <code>service-PROJECT_NUMBER@gcp-sa-gsuiteaddons.iam.gserviceaccount.com</code>.</li>
-                            <li>Open your <a href="https://console.cloud.google.com/cloudpubsub/topic/list" target="_blank" rel="noopener noreferrer">Pub/Sub topic</a> → <strong>Permissions → Grant access</strong>. Use that exact Google-generated email as principal, choose <strong>Pub/Sub Publisher</strong> (<code>roles/pubsub.publisher</code>), and save. This grant belongs on the <strong>topic</strong>.</li>
-                          </ol>
-                          <p><strong>Two different accounts:</strong> the step 4 account owns the JSON key used by the gateway. The Google-generated step 7 account publishes events and identifies incoming HTTP requests. Do not swap them.</p>
-                          <p>If you deliberately chose a standalone Chat app instead of a Workspace add-on, its Pub/Sub publisher is <code>chat-api-push@system.gserviceaccount.com</code>.</p>
-                          <p><a href="https://developers.google.com/workspace/chat/configure-chat-api" target="_blank" rel="noopener noreferrer">Google's Chat app configuration guide</a> · <a href="https://developers.google.com/workspace/add-ons/chat/quickstart-pubsub" target="_blank" rel="noopener noreferrer">Workspace add-on Pub/Sub guide</a></p>
-                        </div>
-                      </details>
-                      <details class="gchat-guide-step" id="gchat-step-8">
-                        <summary>8. Fill in this gateway's Google Chat fields</summary>
-                        <div>
-                          <p>In <strong>Settings → Chat connections → Google Chat</strong>, use the form directly below this guide:</p>
-                          <ul>
-                            <li><strong>Service-account key (JSON):</strong> the complete contents of the private JSON file downloaded in step 4.</li>
-                            <li><strong>Pub/Sub subscription:</strong> <code>projects/PROJECT_ID/subscriptions/atlas-chat-events-sub</code>.</li>
-                            <li><strong>Chat app service account:</strong> the exact Google-generated email copied in step 7.</li>
-                            <li><strong>Reaction events topic:</strong> leave empty for the first messaging test.</li>
-                            <li><strong>Google Cloud project number</strong> and <strong>Bot user id:</strong> leave empty for this Workspace add-on setup; the bot ID is learned automatically.</li>
-                          </ul>
-                          <p>Click <strong>Save</strong>, then <strong>Connect</strong> in the Google Chat section. Expect <strong>Connected — pulling …</strong>. This confirms that the subscription can be read; step 9 checks the complete message path.</p>
-                          <p><a href="#set-gchat-key">Go to the Google Chat fields</a> · <a href="https://developers.google.com/workspace/chat/authenticate-authorize-chat-app" target="_blank" rel="noopener noreferrer">Google's service-account authentication guide</a></p>
-                        </div>
-                      </details>
-                      <details class="gchat-guide-step" id="gchat-step-9">
-                        <summary>9. Add the app to Google Chat and test a reply</summary>
-                        <div>
-                          <ol>
-                            <li>Open <a href="https://chat.google.com" target="_blank" rel="noopener noreferrer">Google Chat</a>. Start a <strong>New chat</strong>, search for your app's name, open a direct message, and send <code>Hello</code>.</li>
-                            <li>For a shared space, open its <strong>Apps &amp; integrations / Manage apps</strong>, add the app, and send a new message mentioning it, for example <code>@Atlas hello</code>.</li>
-                            <li>If the app says your user is unapproved, have a gateway administrator approve your <strong>Google Chat identity</strong> in this dashboard's <strong>Users</strong> page.</li>
-                          </ol>
-                          <p><strong>Pass:</strong> an actual reply arrives in Google Chat. A connected subscription alone does not prove messages are working.</p>
-                          <p><a href="https://developers.google.com/workspace/chat/test-interactive-features" target="_blank" rel="noopener noreferrer">Google's testing instructions</a></p>
-                        </div>
-                      </details>
-                      <details class="gchat-guide-step" id="gchat-step-10">
-                        <summary>10. Enable working buttons and settings dialogs with HTTPS</summary>
-                        <div>
-                          <p>Use two tabs: this dashboard and Google Cloud. The gateway already provides the receiving endpoint; no new application code is needed.</p>
-                          <ol>
-                            <li><strong>Find the gateway's public address.</strong> If its dashboard opens at <code>https://gateway.example.com/settings</code>, the base address is <code>https://gateway.example.com</code>. This is only an example: use the actual gateway you are connecting. Google must be able to reach it over HTTPS. For localhost, a private IP or VPN-only access, ask the server administrator for a public HTTPS address first.</li>
-                            <li><strong>Set Public URL.</strong> In this page's <a href="#set-public-url">Public URL field</a>, enter that base address without <code>/settings</code> or <code>/api/googlechat/events</code>, then click <strong>Save</strong>. Filling this field records an existing address; it does not create a website, domain or tunnel.</li>
-                            <li><strong>Copy the HTTP endpoint URL.</strong> In the Google Chat section below this guide, copy the complete displayed endpoint. The gateway automatically adds <code>/api/googlechat/events</code>; for the example it is <code>https://gateway.example.com/api/googlechat/events</code>.</li>
-                            <li><strong>Check Chat app service account.</strong> In <a href="https://console.cloud.google.com/apis/api/chat.googleapis.com/hangouts-chat" target="_blank" rel="noopener noreferrer">Google Chat API → Configuration</a>, select the correct project and copy <strong>Service account email</strong> from Connection settings. Paste that Google-generated step 7 email into this dashboard's <strong>Chat app service account</strong> field. It is separate from the JSON-key account.</li>
-                            <li><strong>Activate it here.</strong> Set <strong>Connection</strong> to <strong>HTTP endpoint URL</strong>, click <strong>Save</strong>, then <strong>Connect</strong> in the Google Chat section. The status should read <code>HTTP endpoint connection (https://…/api/googlechat/events; buttons and dialogs)</code>.</li>
-                            <li><strong>Tell Google where to send events.</strong> Back in Google Cloud's <strong>Connection settings</strong>, change <strong>Cloud Pub/Sub</strong> to <strong>HTTP endpoint URL</strong>. Select <strong>Use a common HTTP endpoint URL for all triggers</strong> if shown and paste the exact endpoint copied from this dashboard. If separate trigger URLs are shown instead, use the same endpoint for message, membership, app command and app home triggers as applicable. Click <strong>Save</strong>.</li>
-                            <li><strong>Keep the Pub/Sub topic and subscription</strong> if you want the optional reactions in step 11; they still use them. Without reactions, the subscription field may be left empty.</li>
-                            <li><strong>Test the buttons.</strong> Send another message in Google Chat, then press <strong>Files</strong> under the reply: the conversation file card should open without a red error. Press <strong>Settings</strong>: a settings window (dialog) only you can see should open.</li>
-                          </ol>
-                          <p>For a standalone Chat app, choose the <strong>HTTP endpoint URL</strong> authentication audience. If you instead use the project-number audience, enter that numeric value in this dashboard's <strong>Google Cloud project number</strong> field. Standalone requests are signed as <code>chat@system.gserviceaccount.com</code>; the Workspace add-on email above is required only for add-ons.</p>
-                          <p><a href="https://developers.google.com/workspace/chat/configure-chat-api" target="_blank" rel="noopener noreferrer">Google's connection settings</a> · <a href="https://developers.google.com/workspace/chat/verify-requests-from-chat" target="_blank" rel="noopener noreferrer">Google's request verification guide</a></p>
-                        </div>
-                      </details>
-                      <details class="gchat-guide-step" id="gchat-step-11">
-                        <summary>11. Optional: enable 🤖 / 🛑 / ✅ reaction controls and the edit trigger</summary>
-                        <div>
-                          <p>Complete messaging first. Reactions require Google Workspace administrator approval; they are not enabled by the basic JSON key setup.</p>
-                          <ol>
-                            <li>Enable the <a href="https://console.cloud.google.com/apis/library/workspaceevents.googleapis.com" target="_blank" rel="noopener noreferrer">Google Workspace Events API</a> in the same project.</li>
-                            <li>Open the step 4 account in <a href="https://console.cloud.google.com/iam-admin/serviceaccounts" target="_blank" rel="noopener noreferrer">Service Accounts</a>, then <strong>Advanced settings → Create Google Workspace Marketplace-compatible OAuth client</strong>.</li>
-                            <li>Enable the <a href="https://console.cloud.google.com/apis/library/appsmarket-component.googleapis.com" target="_blank" rel="noopener noreferrer">Google Workspace Marketplace SDK</a>. In its <strong>App Configuration</strong>, choose <strong>Private</strong> visibility, <strong>Individual + admin install</strong>, and the <strong>Chat app</strong> integration.</li>
-                            <li>Add <code>https://www.googleapis.com/auth/chat.app.messages.readonly</code> to the Marketplace OAuth scopes. Do not add <code>chat.bot</code> to this scope list.</li>
-                            <li>Complete the required developer information and store listing, <strong>publish the app privately</strong>, and have a Google Workspace administrator install and approve it. Saving a draft or trusting an OAuth client alone does not grant this scope.</li>
-                            <li>Confirm the step 7 publisher still has <strong>Pub/Sub Publisher</strong> on the topic. In this dashboard, set <strong>Reaction events topic</strong> to <code>projects/PROJECT_ID/topics/atlas-chat-events</code>, then <strong>Save → Connect</strong>.</li>
-                          </ol>
-                          <p>Look for <code>reactions N/M spaces</code> in the connection status. If approval fails, basic messaging can still work.</p>
-                          <p>The same subscriptions report message edits, so this step also lets an edit that adds a mention of the app run that message, as on Slack and Teams. No extra setup is needed.</p>
-                          <p><a href="https://developers.google.com/workspace/chat/authenticate-authorize-chat-app#admin-approval" target="_blank" rel="noopener noreferrer">Google's full administrator-approval procedure</a> · <a href="https://developers.google.com/workspace/events/guides/events-chat" target="_blank" rel="noopener noreferrer">Google Chat event subscriptions</a></p>
-                        </div>
-                      </details>
-                      <p class="gchat-guide-help"><strong>If something fails:</strong> subscription <code>403</code> → check step 6; connected but no replies → check the step 7 publisher, visibility and topic name; buttons fail → check step 10. Share the step number and error with your administrator, with the JSON key hidden. <a href="https://developers.google.com/workspace/chat/troubleshoot-chat-apps" target="_blank" rel="noopener noreferrer">Google's troubleshooting guide</a></p>
-                    </div>
-                  </details>
-                  <p class="desc">HTTP endpoint URL: <code id="gchat-endpoint">set the Public URL first</code></p>
-                  <label class="field">
-                    <span>Connection — must match the Chat app's <em>Connection settings</em> in Google Cloud</span>
-                    <select id="set-gchat-connection">
-                      <option value="pubsub">Cloud Pub/Sub — the daemon pulls events; no buttons or dialogs (typed commands and browser links)</option>
-                      <option value="http">HTTP endpoint URL — buttons and native dialogs; Pub/Sub optional, for reactions and edits only</option>
-                    </select>
-                  </label>
-                  <label class="field">
-                    <span>Service-account key (JSON)</span>
-                    <textarea id="set-gchat-key" rows="3" placeholder="leave blank to keep current"></textarea>
-                    <em class="state" id="state-gchat-key"></em>
-                    <div class="tok-foot"><button type="button" class="clear-tok" id="clear-gchat-key">clear</button></div>
-                  </label>
-                  <div class="setfield-grid">
-                    <label class="field">
-                      <span>Pub/Sub subscription <code>projects/&lt;project&gt;/subscriptions/&lt;name&gt;</code> (required for the Pub/Sub connection; with the HTTP endpoint only for reaction and edit events)</span>
-                      <input id="set-gchat-sub" type="text" placeholder="projects/my-project/subscriptions/chat-events" />
-                    </label>
-                    <label class="field">
-                      <span>Reaction events topic <code>projects/&lt;project&gt;/topics/&lt;name&gt;</code> (optional — enables 🤖 / 🛑 / ✅ reactions and edits that add a mention, through Google Workspace Events; needs the admin-approved <code>chat.app.messages.readonly</code> scope)</span>
-                      <input id="set-gchat-reaction-topic" type="text" placeholder="projects/my-project/topics/chat-events" />
-                    </label>
-                    <label class="field">
-                      <span>Text triggers (optional — words that start the agent in a space when typed as plain text instead of picked from the @mention list; each starts with <code>@</code> or <code>#</code>, comma-separated; empty = <code>@&lt;app name&gt;</code> and <code>#&lt;app name&gt;</code>. Needs the reaction events topic above)</span>
-                      <input id="set-gchat-text-triggers" type="text" placeholder="@atlas, #atlas" />
-                    </label>
-                    <label class="field">
-                      <span>Chat app service account (required for the HTTP endpoint of a Workspace add-on — the <em>Service account email</em> shown under Connection settings on the Chat API Configuration page)</span>
-                      <input id="set-gchat-app-sa" type="text" placeholder="service-123456789012@gcp-sa-gsuiteaddons.iam.gserviceaccount.com" />
-                    </label>
-                    <label class="field">
-                      <span>Google Cloud project number (recommended for a standalone Chat app: set its authentication audience to the project number, so the endpoint accepts only your app)</span>
-                      <input id="set-gchat-project-number" type="text" placeholder="123456789012" />
-                    </label>
-                    <label class="field">
-                      <span>Bot user id <code>users/…</code> (optional — learned automatically when the app is added to a space or mentioned, and remembered)</span>
-                      <input id="set-gchat-bot" type="text" placeholder="users/1234567890" />
-                    </label>
-                  </div>
-                  <label class="check"><input id="set-gchat-code-spaces" type="checkbox" /> Code spaces: let agents open a new space for one task (<code>open_code_channel</code>)</label>
-                  <p class="desc">Turn on only after a Google Workspace administrator approved the Chat app's app-authentication scopes <code>chat.app.spaces</code> and <code>chat.app.memberships</code> (the same approval procedure as reactions). Off, requests are refused with this remedy. Applies at once.</p>
-                  <div class="tok-foot">
-                    <button type="button" class="clear-tok" id="gchat-connect">Connect</button>
-                    <button type="button" class="clear-tok" id="gchat-disconnect">Disconnect</button>
-                  </div>
-                </details>
-                <details class="setcard" data-setkey="ms teams azure entra bot framework">
-                  <summary><h4>Microsoft Teams (Beta)</h4><span class="setcard-hint">Bot registration and event delivery</span><span class="setcard-state"></span></summary>
-                  <div id="teams-status" class="status-banner">Not configured</div>
-                  <p class="desc">Teams <strong>pushes</strong> events to ChannelGate. Use Microsoft's Teams CLI to create the bot and app against the exact public endpoint below:</p>
-                  <ol class="desc">
-                    <li>Install and sign in (CLI 3.1.0 or later, Node.js 22.12+): <code>npm install -g @microsoft/teams.cli</code>, then <code>teams login --device-code</code>. Complete Microsoft sign-in and verify the account, tenant and custom-app upload status with <code>teams status</code>.</li>
-                    <li>Set the Public URL below. For a local daemon, first expose it through a persistent public HTTPS tunnel.</li>
-                    <li>Create the bot/app: <code id="teams-create-command">teams app create --name "ChannelGate" --endpoint "set-a-Public-URL-first/api/teams/messages"</code></li>
-                    <li>Create in a private terminal: the command can print a secret. Save the emitted <code>CLIENT_ID</code>, <code>CLIENT_SECRET</code>, and <code>TENANT_ID</code> here. Keep the separate Teams app ID for installation. Do not paste the client secret into chat.</li>
-                    <li>Generate and open its Teams install link: <code>teams app get &lt;teamsAppId&gt; --install-link</code>. Keep the HTTP messaging mode; ChannelGate does not use the CLI's experimental Socket Mode. After a URL change run <code>teams app update &lt;teamsAppId&gt; --messaging-mode http --endpoint &lt;endpoint&gt;</code>.</li>
+        <!-- Settings is the dashboard release's page (ui/admin-pages/settings.ts): it renders every
+             section, the search and the one Save. The Google Chat setup guide below is chat-system
+             copy a release module may not carry: the shell hands it to the page's Google Chat card. -->
+        <section id="view-settings" class="view full"></section>
+        <template id="settings-gchat-guide">
+          <details class="gchat-guide" id="gchat-setup-guide">
+            <summary>Google Chat setup guide — start here</summary>
+            <div class="gchat-guide-body">
+              <p>Create a new Google Chat app and connect it to this gateway. Follow steps 1–9 for your first reply, step 10 for working buttons, and step 11 for optional reaction controls. Open a step to see its instructions and links.</p>
+              <p>Before you start: use a Google Workspace work account with permission to create a Cloud project. Keep this dashboard open in one tab and Google Cloud in another. This gateway already provides the application code.</p>
+              <p><strong>Examples:</strong> this guide uses <code>Atlas</code> as the app name, <code>atlas-chat-events</code> as the topic, and <code>atlas-chat-events-sub</code> as the subscription. You can choose other names. Replace <code>PROJECT_ID</code> with your project's actual ID and keep the same project selected in Google Cloud throughout.</p>
+              <details class="gchat-guide-step" id="gchat-step-1" open>
+                <summary>1. Create a Google Cloud project</summary>
+                <div>
+                  <ol>
+                    <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">Create a project</a> using your Workspace work account.</li>
+                    <li>Enter a project name, for example <code>Atlas Google Chat</code>, and select your organization's appropriate location.</li>
+                    <li>Choose an available project ID, for example <code>atlas-google-chat</code>, then click <strong>Create</strong>. Google may add a suffix: use the actual ID it assigns.</li>
+                    <li>Select the new project in the top project selector. On the <a href="https://console.cloud.google.com/home/dashboard" target="_blank" rel="noopener noreferrer">project dashboard</a>, record its <strong>Project ID</strong> and <strong>Project number</strong>. These are different values.</li>
                   </ol>
-                  <div class="setfield-grid">
-                    <label class="field">
-                      <span>Application (client) ID</span>
-                      <input id="set-teams-app" type="text" placeholder="00000000-0000-0000-0000-000000000000" />
-                    </label>
-                    <label class="field">
-                      <span>Client secret</span>
-                      <input id="set-teams-secret" type="password" placeholder="leave blank to keep current" />
-                      <em class="state" id="state-teams-secret"></em>
-                      <div class="tok-foot"><button type="button" class="clear-tok" id="clear-teams-secret">clear</button></div>
-                    </label>
-                    <label class="field">
-                      <span>Tenant ID (blank = multi-tenant bot)</span>
-                      <input id="set-teams-tenant" type="text" placeholder="botframework.com" />
-                    </label>
-                  </div>
-                  <label class="check"><input id="set-teams-all-message-events" type="checkbox" /> Observe edits and robot reactions on all messages (experimental)</label>
-                  <p class="desc">Requires <code>ChatMessage.Read.Chat</code> and <code>ChannelMessage.Read.Group</code> consent in each conversation. Save, reinstall the app and reconnect Teams. Keep both message and notification endpoints reachable.</p>
-                  <label class="check"><input id="set-teams-files-enabled" type="checkbox" /> Read group and channel files from allowed drives</label>
-                  <label data-requires-setting="set-teams-files-enabled" hidden class="field"><span>Allowed Microsoft drive IDs (one per line, maximum 32)</span><textarea id="set-teams-file-drives" rows="3" placeholder="b!drive-id"></textarea></label>
-                  <p class="desc">Grant selected-site access and use canonical SharePoint file links. Save and reconnect Teams to apply.</p>
-                  <label class="check"><input id="set-teams-meeting-transcripts" type="checkbox" /> Summarize meeting transcripts for selected organizers</label>
-                  <div data-requires-setting="set-teams-meeting-transcripts" hidden>
-                    <label class="field"><span>Meeting organizers (Entra object IDs, one per line, maximum 50)</span><textarea id="set-teams-meeting-organizers" rows="3" placeholder="00000000-0000-0000-0000-000000000000"></textarea></label>
-                    <label class="field"><span>Post the summary in (blank = the meeting's own chat)</span><input id="set-teams-meeting-destination" type="text" placeholder="teams:19:…@thread.tacv2" /></label>
-                    <label class="field"><span>Only meetings whose subject contains (optional)</span><input id="set-teams-meeting-subject" type="text" maxlength="200" /></label>
-                    <label class="field"><span>Instruction to the agent (the transcript is added below it)</span><textarea id="set-teams-meeting-prompt" rows="3" maxlength="2000"></textarea></label>
-                    <label class="field"><span>Transcript size cap (characters)</span><input id="set-teams-meeting-max" type="number" min="2000" max="200000" step="1000" /></label>
-                  </div>
-                  <p class="desc">Off by default. Needs <code>OnlineMeetingTranscript.Read.All</code> and <code>OnlineMeetings.Read.All</code> admin consent, a Teams application access policy for every organizer, and the bot added to the destination. A summary runs only as an organizer who is an approved gateway user there. Save and reconnect Teams. <span id="teams-meeting-status"></span></p>
-                  <p class="desc">Microsoft event endpoint: <code id="teams-endpoint">set a Public URL first</code></p>
-                  <div class="tok-foot">
-                    <button type="button" class="clear-tok" id="teams-connect">Connect</button>
-                    <button type="button" class="clear-tok" id="teams-disconnect">Disconnect</button>
-                  </div>
-                  <h5>Teams doctor</h5>
-                  <p class="desc">Checks the saved credentials, the public endpoint, the Microsoft Graph permissions your enabled features need and the Graph subscriptions, and lists who installed the app. Save first; secrets are never shown.</p>
-                  <div class="tok-foot">
-                    <button type="button" class="clear-tok" id="teams-doctor-run">Run Teams doctor</button>
-                    <button type="button" class="clear-tok" id="teams-doctor-reconcile">Reconcile Graph subscriptions</button>
-                  </div>
-                  <div id="teams-doctor-result" hidden></div>
-                </details>
-              </section>
-
-              <section class="setsec" id="set-messaging" data-sec="messaging" data-group="Workspace" aria-labelledby="set-messaging-h">
-                <header class="setsec-head"><h3 id="set-messaging-h">Messages</h3></header>
-                <article class="setcard">
-                  <h4>Message activation reactions</h4>
-                  <p class="desc">Separate trigger emoji with commas. Leave a list blank to use the platform default.</p>
-                  <div class="setfield-grid">
-                    <label class="field">
-                      <span>Slack activation emoji</span>
-                      <input id="set-mention-reactions" type="text" placeholder="robot_face" />
-                      <em class="state">Use Slack emoji names, such as <code>robot_face</code>.</em>
-                    </label>
-                    <label class="field">
-                      <span>Microsoft Teams activation emoji</span>
-                      <input id="set-teams-mention-reactions" type="text" placeholder="hearteyesrobot, alien, like, smilerobot" />
-                      <em class="state">Use Teams shortcuts or Unicode emoji. Group and channel triggers require Teams reaction events.</em>
-                    </label>
-                    <label class="field">
-                      <span>Google Chat activation emoji</span>
-                      <input id="set-google-chat-mention-reactions" type="text" placeholder="🤖" />
-                      <em class="state">Requires a Google Chat reaction events topic.</em>
-                    </label>
-                  </div>
-                </article>
-                <article class="setcard">
-                  <h4>Slack replies</h4>
-                  <label class="toggle"><input type="checkbox" id="set-show-message-cost" /> Show cost or estimated API value in Slack reply footers</label>
-                </article>
-                <article data-feature-toggle="set-whisper-enabled" class="setcard">
-                  <header class="feature-head"><h4>Voice notes</h4><label class="feature-switch"><input type="checkbox" id="set-whisper-enabled" aria-label="Enable local Whisper for voice notes" /><span class="setcard-state"></span></label></header>
-                  <p class="desc">Transcribe voice messages locally with Whisper.</p>
-                  <p class="desc whisper-status warn" id="set-whisper-status" hidden></p>
-                </article>
-                <article class="setcard" data-setkey="approve permissions">
-                  <h4>Approval links</h4>
-                  <p class="desc">Send private confirmation links for approvals and busy threads. Requires a reachable Public URL.</p>
-                  <label class="field">
-                    <span>When to add approval links</span>
-                    <select id="set-approval-links">
-                      <option value="auto">auto — no native buttons, plus selected Slack testers with a public URL</option>
-                      <option value="always">always — eligible users (falls back to this machine's address)</option>
-                      <option value="off">off — native controls only</option>
-                    </select>
-                  </label>
-                </article>
-                <article class="setcard">
-                  <h4>Testing with AI</h4>
-                  <p class="desc">Selected Slack testers receive approval links alongside the usual buttons.</p>
-                  <div class="field">
-                    <span id="ai-testing-users-label">Slack testing users</span>
-                    <div id="set-ai-testing-users" class="user-picker" role="group" aria-labelledby="ai-testing-users-label"></div>
-                  </div>
-                </article>
-              </section>
-
-              <section class="setsec" id="set-calls" data-sec="calls" data-group="Workspace" aria-labelledby="set-calls-h">
-                <header class="setsec-head"><h3 id="set-calls-h">Calls</h3></header>
-                <article data-feature-toggle="set-voice-calls-enabled" class="setcard" id="voice-calls-card">
-                  <header class="feature-head"><h4>Voice calls <small>Beta</small></h4><label class="feature-switch"><input type="checkbox" id="set-voice-calls-enabled" aria-label="Enable Voice calls" /><span class="setcard-state"></span></label></header>
-                  <p class="desc">Call an agent from Activity or a chat thread. Gemini bills voice minutes to your API key; ChatGPT voice uses a ChatGPT plan's voice allowance. Each person picks either in their Activity settings.</p>
-                  <div class="feature-fields" hidden>
-                  <label class="field">
-                    <span>Gemini API key <em class="state" id="gemini-api-key-state"></em></span>
-                    <input id="set-gemini-api-key" type="password" placeholder="leave blank to keep current" autocomplete="new-password" maxlength="256" />
-                    <div class="tok-foot"><button type="button" class="clear-tok" id="clear-gemini-api-key">clear</button></div>
-                    <em class="state">Create the key in Google AI Studio.</em>
-                  </label>
-                  <div class="setfield-grid">
-                    <label class="field"><span>Voice model</span><select id="set-voice-call-model"></select></label>
-                    <label class="field"><span>Voice</span><select id="set-voice-call-voice"></select></label>
-                  </div>
-                  <label class="check"><input id="set-voice-chatgpt-enabled" type="checkbox" /> Also offer ChatGPT voice (GPT-Live) on a ChatGPT sign-in</label>
-                  <em class="state">Uses a ChatGPT sign-in the gateway already holds for Codex: minutes come from that plan's voice allowance, not an API bill. Audio goes straight between the caller's browser and OpenAI (WebRTC); the iPhone app and browsers without WebRTC use Gemini. This is the Codex CLI's own voice endpoint and can change without notice.</em>
-                  <div class="setfield-grid">
-                    <label class="field"><span>ChatGPT sign-in</span><select id="set-voice-chatgpt-login"></select></label>
-                    <label class="field"><span>ChatGPT voice model</span><select id="set-voice-chatgpt-model"></select></label>
-                    <label class="field"><span>Default for callers</span><select id="set-voice-default-provider"><option value="gemini">Gemini</option><option value="chatgpt">ChatGPT</option></select></label>
-                    <label class="field"><span>Plan voice allowance (min per 5 h)</span><input id="set-voice-chatgpt-allowance" type="number" min="0" max="1440" step="1" placeholder="0 = unknown" /></label>
-                  </div>
-                  <em class="state" id="voice-chatgpt-minutes"></em>
-                  </div>
-                </article>
-                <article data-feature-toggle="set-ios-calls-enabled" class="setcard" id="iphone-calls-card" data-setkey="ios push notifications voip apns">
-                  <header class="feature-head"><h4>Incoming iPhone calls <small>Beta</small></h4><label class="feature-switch"><input type="checkbox" id="set-ios-calls-enabled" aria-label="Enable Incoming iPhone calls" /><span class="setcard-state"></span></label></header>
-                  <p class="desc">Agents can request a call in the current thread. Requires voice calls, user approval and an Apple VoIP key.</p>
-                  <div class="feature-fields" hidden>
-                  <div class="setfield-grid">
-                    <label class="field"><span>Apple team ID</span><input id="set-apns-team-id" maxlength="10" placeholder="3J929KZ29B" /></label>
-                    <label class="field"><span>APNs key ID</span><input id="set-apns-key-id" maxlength="10" /></label>
-                    <label class="field"><span>iPhone bundle ID</span><input id="set-apns-bundle-id" maxlength="200" /></label>
-                  </div>
-                  <label class="field"><span>APNs .p8 private key <em class="state" id="apns-key-state"></em></span>
-                    <textarea id="set-apns-private-key" rows="4" autocomplete="off" placeholder="Paste the .p8 contents; leave blank to keep the stored key"></textarea>
-                  </label>
-                  <label class="toggle"><input type="checkbox" id="clear-apns-private-key" /> Remove the stored APNs key</label>
-                  </div>
-                </article>
-              </section>
-
-              <section class="setsec" id="set-integrations" data-sec="integrations" data-group="Workspace" aria-labelledby="set-integrations-h">
-                <header class="setsec-head"><h3 id="set-integrations-h">Apps &amp; integrations</h3></header>
-                <article class="setcard">
-                  <h4>Composio connection mode</h4>
-                  <p class="desc">Switching modes never deletes saved personal or channel tokens.</p>
-                  <div class="setfield-grid">
-                    <label class="field">
-                      <span>Mode</span>
-                      <select id="set-composio-mode">
-                        <option value="personal">Personal tokens — existing behavior</option>
-                        <option value="sdk">SDK — Enterprise · Beta</option>
-                      </select>
-                      <em class="state" id="composio-mode-help"></em>
-                    </label>
-                    <label class="field" id="composio-personal-url-field" data-mode-control="set-composio-mode">
-                      <span>Personal-mode Composio MCP URL</span>
-                      <input id="set-composio" type="text" placeholder="https://connect.composio.dev/mcp" />
-                    </label>
-                    <label class="field" id="composio-sdk-key-field" data-mode-control="set-composio-mode">
-                      <span>Composio SDK API key · Enterprise · Beta <em class="state" id="composio-sdk-key-state"></em></span>
-                      <input id="set-composio-sdk-key" type="password" placeholder="leave blank to keep current" autocomplete="new-password" />
-                      <div class="tok-foot"><button type="button" class="clear-tok" id="clear-composio-sdk-key">clear</button></div>
-                    </label>
-                  </div>
-                  <div id="composio-sdk-policy" data-mode-control="set-composio-mode" hidden>
-                    <label class="toggle"><input class="csdk-multi" type="checkbox" checked /> Allow multiple accounts per app</label>
-                    <p class="desc">Use account aliases to select between multiple connections.</p>
-                    <div class="setfield-grid">
-                      <label class="field">
-                        <span>Maximum accounts per app</span>
-                        <input class="csdk-max" type="number" min="2" max="10" step="1" value="5" />
-                      </label>
-                      <label class="field">
-                        <span>Available apps</span>
-                        <select id="set-composio-app-mode" class="csdk-app-mode"><option value="all">All apps</option><option value="selected">Only selected apps</option></select>
-                      </label>
-                      <label class="field csdk-app-list" data-mode-control="set-composio-app-mode" hidden>
-                        <span>Allowed app slugs</span>
-                        <textarea class="csdk-apps" rows="3" placeholder="gmail, slack, custom_aioutreach"></textarea>
-                        <em class="state">Separate toolkit slugs with commas or spaces. An empty selection blocks every app.</em>
-                      </label>
-                    </div>
-                    <p class="desc">Changes apply to new SDK sessions. Existing connections are kept.</p>
-                  </div>
-                </article>
-                <article data-feature-toggle="set-email-accounts-enabled" class="setcard">
-                  <header class="feature-head"><h4>Email accounts (IMAP/SMTP)</h4><label class="feature-switch"><input type="checkbox" id="set-email-accounts-enabled" aria-label="Enable Email accounts (IMAP/SMTP)" /><span class="setcard-state"></span></label></header>
-                  <p class="desc">Connect personal or conversation mailboxes. Switching off email keeps saved accounts.</p>
-                </article>
-                <article data-feature-toggle="set-drivesync-enabled" class="setcard" data-setkey="gdrive rclone sync">
-                  <header class="feature-head"><h4>Google Drive sync <small>Enterprise</small></h4><label class="feature-switch"><input type="checkbox" id="set-drivesync-enabled" aria-label="Enable Google Drive sync" /><span class="setcard-state"></span></label></header>
-                  <p class="desc">Sync linked conversation folders with Google Drive using rclone.</p>
-                  <div class="feature-fields" hidden>
-                  <div class="setfield-grid">
-                    <div>
-                      <label class="field">
-                        <span>Service-account key (JSON) <span id="drivesync-key-state" class="state"></span> — share each linked folder with this account.</span>
-                        <textarea id="set-drivesync-keyjson" rows="4" placeholder='{ "type": "service_account", "project_id": "…", "private_key": "…", "client_email": "…@….iam.gserviceaccount.com" }'></textarea>
-                      </label>
-                      <label class="toggle"><input type="checkbox" id="clear-drivesync-keyjson" /> Remove the stored key</label>
-                    </div>
-                    <div>
-                      <label class="field">
-                        <span>Or a host key-file path</span>
-                        <input id="set-drivesync-keyfile" type="text" placeholder="/etc/channelgate/drive-sa.json" />
-                      </label>
-                      <label class="field">
-                        <span>Impersonate subject (optional) — a Workspace user email for domain-wide delegation</span>
-                        <input id="set-drivesync-subject" type="text" placeholder="drive-bot@yourdomain.com" />
-                      </label>
-                    </div>
-                  </div>
-                  <div class="setfield-grid">
-                    <label class="field">
-                      <span>Sync interval (minutes)</span>
-                      <input id="set-drivesync-interval" type="number" min="1" step="1" placeholder="15" />
-                    </label>
-                    <label class="field">
-                      <span>Conflict resolution — when the same file changed on both sides since the last sync</span>
-                      <select id="set-drivesync-conflict">
-                        <option value="newer">newer wins</option>
-                        <option value="older">older wins</option>
-                        <option value="larger">larger wins</option>
-                        <option value="path1">local wins</option>
-                        <option value="path2">Drive wins</option>
-                      </select>
-                    </label>
-                    <label class="field">
-                      <span>rclone binary path (blank = find on PATH; set an absolute path if the daemon runs as a systemd service with a minimal PATH)</span>
-                      <input id="set-drivesync-rclone" type="text" placeholder="rclone" />
-                    </label>
-                  </div>
-                  <div class="row" style="margin-top:8px">
-                    <button type="button" id="drivesync-sync-all" class="ghost" title="Run one sync pass for every channel with a Drive folder linked, now (uses the saved settings)">Sync all now</button>
-                    <span id="drivesync-sync-all-result" class="hint"></span>
-                  </div>
-                  </div>
-                </article>
-                <article data-feature-toggle="set-perplexity-research-enabled" class="setcard" id="perplexity-research-card">
-                  <header class="feature-head"><h4>Perplexity research</h4><label class="feature-switch"><input type="checkbox" id="set-perplexity-research-enabled" aria-label="Enable Perplexity research" /><span class="setcard-state"></span></label></header>
-                  <p class="desc">Use a shared Perplexity subscription for research through the unofficial web bridge.</p>
-                  <div class="feature-fields" hidden>
-                  <label class="field">
-                    <span>Subscription session token <em class="state" id="perplexity-session-state"></em></span>
-                    <input id="set-perplexity-session-token" type="password" placeholder="leave blank to keep current" autocomplete="new-password" maxlength="16384" />
-                    <div class="tok-foot"><button type="button" class="clear-tok" id="clear-perplexity-session-token">clear</button></div>
-                    <em class="state">Run <code>pwm login</code> on your computer and paste the token from <code>~/.config/perplexity-web-mcp/token</code>, or copy the value of the <code>__Secure-next-auth.session-token</code> cookie from your signed-in Perplexity browser. Paste only the value. The token is write-only; replace it here if the session expires.</em>
-                  </label>
-                  </div>
-                </article>
-                <article data-feature-toggle="set-public-file-links-enabled" class="setcard">
-                  <header class="feature-head"><h4>Public file links</h4><label class="feature-switch"><input type="checkbox" id="set-public-file-links-enabled" aria-label="Enable Public file links" /><span class="setcard-state"></span></label></header>
-                  <p class="desc">Anyone with a link can download its file for up to 48 hours. Switching this off invalidates outstanding links. Requires a Public URL.</p>
-                </article>
-              </section>
-
-              <section class="setsec" id="set-appearance" data-sec="appearance" data-group="Workspace" aria-labelledby="set-appearance-h">
-                <header class="setsec-head"><h3 id="set-appearance-h">Appearance</h3></header>
-                <article class="setcard" data-setkey="logo color icon dock chrome app branding">
-                  <h4>ChannelGate logo color</h4>
-                  <p class="desc">Used in Activity, the browser tab and installed apps.</p>
-                  <div class="logo-color-editor">
-                    <svg id="set-logo-preview" viewBox="0 0 48 48" width="64" height="64" role="img" aria-label="ChannelGate app icon preview"><rect width="48" height="48" rx="12" fill="#ff642f"/><g transform="translate(6 6)" fill="#18382b"><path d="M3 30V15a15 15 0 0 1 30 0v15h-7V15a8 8 0 0 0-16 0v15Z"/><path d="M14 30V15a4 4 0 0 1 8 0v15Z"/></g></svg>
-                    <label class="field">Logo color<input id="set-logo-color" type="color" value="#ff642f" /></label>
-                    <label class="field">Hex color<input id="set-logo-hex" type="text" value="#ff642f" maxlength="7" pattern="#[0-9a-fA-F]{6}" spellcheck="false" placeholder="#ff642f" /></label>
-                    <button id="reset-logo-color" type="button" class="btn">Reset to orange</button>
-                  </div>
-                  <p class="hint">Save, then reopen Activity. Chrome controls when an installed app updates its Dock icon; you may need to reinstall the app to refresh it.</p>
-                </article>
-              </section>
-
-              <section class="setsec" id="set-agent" data-sec="agent" data-group="Agents" aria-labelledby="set-agent-h">
-                <header class="setsec-head"><h3 id="set-agent-h">Agent defaults</h3></header>
-                <article class="setcard">
-                  <h4>Engine &amp; runtime</h4>
-                  <p class="desc">Conversations inherit these defaults. Manage sign-ins and API providers under <a href="#set-engine-licenses" class="lic-jump">Engine licenses</a>.</p>
-                  <label class="field">
-                    <span>Default harness</span>
-                    <select id="set-engine">
-                      <option value="claude">Claude Code</option>
-                      <option value="codex">Codex</option>
-                    </select>
-                  </label>
-                  <div class="setfield-grid">
-                    <label class="field">
-                      <span>Default Claude model</span>
-                      <select id="set-default-claude-model"></select>
-                    </label>
-                    <label class="field">
-                      <span>Default Claude effort</span>
-                      <select id="set-default-claude-effort"></select>
-                    </label>
-                    <label class="field">
-                      <span>Default Codex model</span>
-                      <select id="set-default-codex-model"></select>
-                    </label>
-                    <label class="field">
-                      <span>Default Codex effort</span>
-                      <select id="set-default-codex-effort"></select>
-                    </label>
-                  </div>
-                </article>
-                <article class="setcard" data-setkey="session keepalive fallback context window">
-                  <h4>Failover &amp; sessions</h4>
-                  <label class="toggle"><input type="checkbox" id="set-engine-fallback" /> Switch to the other harness if the first is unavailable before work starts</label>
-                  <label data-requires-setting="set-engine-fallback" hidden class="field">
-                    <span>How a failover happens</span>
-                    <select id="set-engine-fallback-mode">
-                      <option value="auto">Switch automatically and answer</option>
-                      <option value="ask">Ask in the thread first (buttons: switch / try again)</option>
-                    </select>
-                    <em class="state">Background, scheduled and API runs always switch automatically.</em>
-                  </label>
-                  <div class="setfield-grid">
-                    <label class="field">
-                      <span>Warm-session keep-alive (e.g. <code>10m</code>, <code>0</code> to disable)</span>
-                      <input id="set-keepalive" type="text" placeholder="10m" />
-                    </label>
-                    <label class="field">
-                      <span>Model context window (tokens) — used for the “ctx %” in replies</span>
-                      <input id="set-ctxwindow" type="number" min="1000" step="1000" placeholder="200000" />
-                    </label>
-                  </div>
-                </article>
-                <article class="setcard" data-setkey="concurrency queue slots">
-                  <h4>Parallel agent runs</h4>
-                  <p class="desc">This limit is separate from the running-container limit. Changes apply when saved. Extra requests wait for a free slot, and active runs finish when you lower the limit.</p>
-                  <div class="setfield-grid">
-                    <label class="field">
-                      <span>Maximum parallel agent runs</span>
-                      <input id="set-max-concurrent-runs" type="number" min="1" max="500" step="1" required />
-                    </label>
-                    <label class="field">
-                      <span>Slots reserved for interactive requests</span>
-                      <input id="set-reserved-interactive-runs" type="number" min="0" max="499" step="1" required />
-                      <em class="state">Live chat messages and foreground API requests can use any free slot. Reserved slots count toward the total. Schedules and background agents share the remaining slots.</em>
-                    </label>
-                  </div>
-                </article>
-                <article class="setcard" data-setkey="system prompt memory CLAUDE.md AGENTS.md">
-                  <h4>Agent instructions</h4>
-                  <label class="toggle"><input type="checkbox" id="set-agentsfile" /> Write shared Claude and Codex instructions in each channel folder</label>
-                  <label class="field">
-                    <span>Organization instructions · Enterprise (applied to all channels)</span>
-                    <textarea id="set-agents-instructions" readonly rows="4" placeholder="e.g. You are Acme's assistant. Be concise and cite sources…"></textarea>
-                    <small id="organization-instructions-entitlement"></small>
-                    <button type="button" id="clear-organization-instructions" class="ghost">Clear organization instructions</button>
-                  </label>
-                  <label class="toggle"><input type="checkbox" id="set-agentmemory" /> Enable folder-scoped conversation memory</label>
-                  <div class="setfield-grid">
-                    <label class="field">
-                      <span>Turns between memory reviews (0 = off)</span>
-                      <input id="set-memory-review-every" type="number" min="0" step="1" placeholder="5" />
-                    </label>
-                    <label class="field">
-                      <span>Memory review model (Claude)</span>
-                      <input id="set-memory-review-model" type="text" placeholder="haiku" />
-                    </label>
-                  </div>
-                  <label class="toggle"><input type="checkbox" id="set-memory-review-notify" /> Post a message when a review saves new memories</label>
-                </article>
-                <article class="setcard">
-                  <h4>Model shortcuts</h4>
-                  <p class="desc">Use <code>@agent :astra</code> to pin a model to a thread. Add an effort such as <code>:high</code> to override its default.</p>
-                  <div id="model-shortcuts-editor"></div>
-                  <button type="button" class="clear-tok" id="add-model-shortcut" disabled>Add shortcut</button>
-                </article>
-              </section>
-
-              <section class="setsec" id="set-engine-licenses" data-sec="engine-licenses" data-group="Agents" aria-labelledby="set-engine-licenses-h">
-                <header class="setsec-head"><h3 id="set-engine-licenses-h">Engine licenses</h3></header>
-                <details open class="setcard">
-                  <summary><h4>Licenses the gateway may use</h4><span class="setcard-hint">Enabled licenses and sign-ins</span></summary>
-                  <p class="desc">There are two harnesses, Claude Code and Codex. A license is one way a harness reaches a model: a sign-in (a subscription, business or enterprise plan), an API key, a custom server, or a cloud account on Amazon Bedrock, Google Vertex AI or Microsoft Azure. Add as many as you need with <strong>Add license</strong>; each one then shows a <strong>Sign in</strong> button or command, or is checked against its server with <strong>Verify</strong>.</p>
-                  <div class="lic-manager">
-                    <div id="engine-enabled-box" class="lic-groups"></div>
-                  </div>
-                  <p class="desc">Switch off a license you don't have set up: it disappears from every picker (here, per channel, and the Slack <code>/model</code> wizard), is never used as a failover target, and any channel or thread still pointing at it runs on one that is on instead. At least one must stay on. Where a harness has a single license, pickers show the harness alone. The switches are saved with <strong>Save</strong>; adding, editing, verifying and removing a license take effect at once.</p>
-                </details>
-                <template id="terminal-harness-tpl">
-                  <details class="setcard terminal-harness-card">
-                    <summary><h4 data-role="label"></h4><span class="setcard-state"></span></summary>
-                    <p class="desc" data-role="description"></p>
-                    <p class="desc">Optional: switch this license on under <em>Engine licenses</em>, save, then configure its dedicated login in a terminal on the gateway server.</p>
-                    <div class="field"><span>Terminal command</span><pre><code data-role="command"></code></pre><div class="row-actions"><button type="button" class="ghost" data-role="copy-command">Copy command</button><span class="state" data-role="copy-state" role="status" aria-live="polite"></span></div></div>
-                    <label class="field"><span>Default model</span><select data-role="default-model"></select><em class="state">Blank uses the isolated login's provider default.</em></label>
-                    <label class="field"><span>Default effort</span><select data-role="default-effort"></select></label>
-                  </details>
-                </template>
-                <template id="qwen-provider-tpl">
-                  <details class="setcard qwen-provider-card">
-                    <summary><h4 data-role="label"></h4><span class="setcard-state"></span></summary>
-                    <p class="desc"><span data-role="description"></span> An optional license of the Claude Code harness: the same CLI pointed at this provider, so it keeps the CLI&rsquo;s tool loop, approval cards, connectors and skills. It is <strong>off until you switch it on</strong> under <em>Settings &rarr; Engine licenses</em>. Your Anthropic login is never sent to this provider, a turn moves to or from this license only in a conversation whose selection names it beside other Claude Code licenses (<em>Any license</em> or <em>If it fails, also use</em>) &mdash; never through the automatic failover between Claude Code and Codex &mdash; and because the provider reports no usable dollar cost its turns are recorded with tokens only.</p>
-                    <label class="field">
-                      <span>API key <em class="state" data-role="key-state"></em></span>
-                      <input type="password" data-role="api-key" placeholder="leave blank to keep current" autocomplete="new-password" />
-                      <div class="tok-foot"><button type="button" class="clear-tok" data-role="clear-key">clear</button></div>
-                      <em class="state">Gateway-wide and write-only &mdash; a channel cannot set or read it. Without a key the harness fails closed instead of falling back to your Anthropic account.</em>
-                    </label>
-                    <label class="field">
-                      <span>Anthropic-compatible base URL</span>
-                      <input type="text" data-role="base-url" />
-                      <em class="state" data-role="endpoint-hint"></em>
-                    </label>
-                    <label class="field">
-                      <span>Default model</span>
-                      <select data-role="default-model"></select>
-                      <em class="state" data-role="catalog-note"></em>
-                    </label>
-                    <label class="field">
-                      <span>Default effort</span>
-                      <select data-role="default-effort"></select>
-                    </label>
-                  </details>
-                </template>
-                <details class="setcard">
-                  <summary><h4>What each kind needs</h4></summary>
-                  <ul class="lic-kinds-help">
-                    <li><strong>Sign-in</strong> &mdash; a name and a plan type. Codex signs in here with a ChatGPT device code; Claude Code gives you one command to run on the gateway host.</li>
-                    <li><strong>API key or custom server</strong> &mdash; the server address and a key, plus the model ids it serves. For Claude Code the server must speak the Anthropic Messages API; for Codex it must speak the OpenAI <em>Responses</em> API (a server that only offers chat completions will not work).</li>
-                    <li><strong>Amazon Bedrock</strong> &mdash; the region and a Bedrock API key (not an AWS access key or SSO login).</li>
-                    <li><strong>Google Vertex AI</strong> &mdash; the project, the location and a service-account key file. The gateway keeps the key and hands runs short-lived tokens.</li>
-                    <li><strong>Microsoft Azure</strong> &mdash; your resource&rsquo;s endpoint and its key, and for Codex the deployment names.</li>
-                  </ul>
-                  <p class="desc">In a container a run never holds the real key: it holds a placeholder the gateway swaps in on that license&rsquo;s own server only.</p>
-                </details>
-              </section>
-
-              <section class="setsec" id="set-automation" data-sec="automation" data-group="Agents" aria-labelledby="set-automation-h">
-                <header class="setsec-head"><h3 id="set-automation-h">Schedules &amp; reminders</h3></header>
-                <article class="setcard">
-                  <h4>Schedules &amp; nudges</h4>
-                  <div class="setfield-grid">
-                    <label class="field">
-                      <span>Minimum schedule interval (minutes)</span>
-                      <input id="set-sched-min" type="number" min="1" step="1" placeholder="60" />
-                    </label>
-                    <label class="field">
-                      <span>Max enabled schedules per channel</span>
-                      <input id="set-sched-max" type="number" min="1" step="1" placeholder="20" />
-                    </label>
-                    <label class="field">
-                      <span>No-response reminder (hours)</span>
-                      <input id="set-nudge-hours" type="number" min="1" step="1" placeholder="24" />
-                    </label>
-                  </div>
-                  <label class="toggle"><input type="checkbox" id="set-default-nudges" /> Enable quiet-thread reminders for new users</label>
-                  <div class="dz-row">
-                    <span class="t">Apply the default to all existing users<small>Overwrites every user's quiet-thread reminder preference with the default above. Personal choices are lost. Can't be undone.</small></span>
-                    <button type="button" id="reset-nudges" class="dz-btn">Apply to all…</button>
-                    <span class="saved" id="reset-nudges-saved"></span>
-                  </div>
-                </article>
-              </section>
-
-              <section class="setsec" id="set-access" data-sec="access" data-group="Administration" aria-labelledby="set-access-h">
-                <header class="setsec-head"><h3 id="set-access-h">Access &amp; security</h3></header>
-                <article class="setcard">
-                  <h4>Default channel access</h4>
-                  <p class="desc">Applies when the bot joins a new channel.</p>
-                  <label class="field">
-                    <span>Who can use the bot in a new channel</span>
-                    <select id="set-channel-access">
-                      <option value="approved">Approved members already in the channel + admins (default)</option>
-                      <option value="admins">Admins only</option>
-                      <option value="none">No one — dormant until you add users manually</option>
-                      <option value="everyone">Everyone in the channel, including unapproved and external members</option>
-                    </select>
-                    <em class="state">Approved members must belong to the channel. “No one” blocks admins too until allowed users are added.</em>
-                  </label>
-                </article>
-                <article class="setcard">
-                  <h4>Trusted bot apps</h4>
-                  <p class="desc">Allow listed Slack apps to trigger runs on behalf of approved users. Messages still require a bot mention.</p>
-                  <div class="chips" data-chip-for="set-trusted-apps"><input class="chip-input" type="text" placeholder="add app ID…" aria-label="Add trusted bot app ID" /></div>
-                  <input id="set-trusted-apps" type="hidden" />
-                </article>
-              </section>
-
-              <section class="setsec" id="set-admin-access" data-sec="admin-access" data-group="Administration" aria-labelledby="set-admin-access-h">
-                <header class="setsec-head"><h3 id="set-admin-access-h">Admin access</h3></header>
-                <div class="setcard admin-access-card" id="admin-access"></div>
-              </section>
-
-              <section class="setsec" id="set-license" data-sec="license" data-group="Administration" aria-labelledby="set-license-h">
-                <header class="setsec-head"><h3 id="set-license-h">License &amp; usage</h3></header>
-                <article class="setcard">
-                  <h4>License <em class="state" id="license-state-chip"></em></h4>
-                  <div id="license-banner" class="license-banner" hidden></div>
-                  <dl class="license-facts" id="license-facts"></dl>
-                  <label class="field">
-                    <span>License key <em class="state" id="license-key-state"></em></span>
-                    <input id="set-license-key" type="password" placeholder="leave blank to keep current" autocomplete="new-password" />
-                    <em class="state">Issued to the organization that operates this deployment. Never shared, pooled, or transferred across organizations (LICENSE.md §3.2).</em>
-                    <div class="tok-foot"><button type="button" class="clear-tok" id="clear-license-key">clear</button></div>
-                  </label>
-                  <label class="field">
-                    <span>ChannelGate platform URL</span>
-                    <input id="set-platform-url" type="text" placeholder="https://channelgate.dev" />
-                    <em class="state">Leave blank for the default. Only change this for a staging platform.</em>
-                  </label>
-                  <div class="card-foot">
-                    <button type="button" id="license-verify" class="ghost">Verify now</button>
-                    <em class="state" id="license-verify-msg"></em>
-                  </div>
-                </article>
-                <article class="setcard">
-                  <h4>Usage this month <em class="state" id="license-usage-month"></em></h4>
-                  <p class="desc">Messages per conversation in the current UTC month, excluding memory reviews.</p>
-                  <div id="license-usage"></div>
-                </article>
-                <details class="setcard" data-setkey="cost pricing token rates billing">
-                  <summary><h4>Model rates &amp; usage estimates</h4></summary>
-                  <div class="field full">
-                    <span>Codex standard API-equivalent value — $ per 1M tokens by model, verified 2026-08-16 against <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noopener noreferrer">OpenAI pricing</a>. "Cached" prices cache re-reads; cache writes use 1.25× input and eligible requests above 272K input use OpenAI's long-context multipliers. This is attribution value, not billed ChatGPT spend.</span>
-                    <table class="rates-table" id="codex-rates">
-                      <thead><tr><th>Model</th><th>Input</th><th>Cached</th><th>Output</th></tr></thead>
-                      <tbody><!-- rendered by loadSettings from settings.codexModelRates --></tbody>
-                    </table>
-                  </div>
-                  <div class="field full">
-                    <span>Claude $ per 1M tokens by model, verified 2026-09-23 against <a href="https://platform.claude.com/docs/en/about-claude/pricing" target="_blank" rel="noopener noreferrer">Anthropic pricing</a>. These are used <strong>only</strong> to value Claude sessions the gateway did not launch (Overview → "Outside the gateway") — a run that goes through a conversation reports its real cost and is never estimated. "5m"/"1h" are the two cache-write TTLs and "Cache read" the hit rate; the 1M context window carries no premium.</span>
-                    <table class="rates-table" id="claude-rates">
-                      <thead><tr><th>Model</th><th>Input</th><th>Write 5m</th><th>Write 1h</th><th>Cache read</th><th>Output</th></tr></thead>
-                      <tbody><!-- rendered by loadSettings from settings.claudeModelRates --></tbody>
-                    </table>
-                  </div>
-                  <label class="field">
-                    <span>Assume this Claude model when a run recorded none — older runs predate the gateway resolving the model that answered, and would otherwise sit in one "model unknown" band on Overview. This changes only which band an already-recorded figure is charted under; it never prices anything, and the Models card says how many runs were filled in this way. Leave blank to keep them unknown.</span>
-                    <input id="set-assumed-claude" type="text" placeholder="claude-opus-5" />
-                  </label>
-                  <label class="field">
-                    <span>…and the same for Codex.</span>
-                    <input id="set-assumed-codex" type="text" placeholder="gpt-5.6-sol" />
-                  </label>
-                </details>
-              </section>
-
-              <section class="setsec" id="set-system" data-sec="system" data-group="Administration" aria-labelledby="set-system-h">
-                <header class="setsec-head"><h3 id="set-system-h">Gateway &amp; runtime</h3></header>
-                <article class="setcard">
-                  <h4>Public URL</h4>
-                  <p class="desc">Used for public callbacks and approval links.</p>
-                  <label class="field">
-                    <span>Public URL (the daemon's externally-reachable base URL)</span>
-                    <input id="set-public-url" type="text" placeholder="https://gateway.makeitfuture.com" />
-                  </label>
-                  <label class="field">
-                    <span>iPhone app identifiers for passkeys (<code>&lt;Team ID&gt;.&lt;bundle id&gt;</code>, comma-separated; published at <code>/.well-known/apple-app-site-association</code>)</span>
-                    <input id="set-apple-app-ids" type="text" placeholder="ABCDE12345.com.example.channelgate" />
-                  </label>
-                  <label class="field">
-                    <span>Behind a reverse proxy — which header names the real client (login and approval-link backoff)</span>
-                    <select id="set-trust-proxy">
-                      <option value="">None — the connecting address is the client</option>
-                      <option value="cloudflare">Cloudflare tunnel (CF-Connecting-IP)</option>
-                      <option value="xff">nginx / caddy / other (last X-Forwarded-For hop)</option>
-                    </select>
-                  </label>
-                  <p class="desc">Trust only a proxy you control that sets this header on every request.</p>
-                </article>
-                <details class="setcard">
-                  <summary><h4>Container runtime</h4></summary>
-                  <p class="desc">Channel containers require Podman or Docker and the gateway runtime image. Admin-mode channels run in their container too.</p>
-                  <div class="setfield-grid">
-                    <label class="field">
-                      <span>Container CLI</span>
-                      <select id="set-container-cli">
-                        <option value="auto">Auto — prefer podman, else docker</option>
-                        <option value="podman">podman</option>
-                        <option value="docker">docker</option>
-                      </select>
-                    </label>
-                    <label class="field">
-                      <span>Image reference</span>
-                      <input id="set-container-image" type="text" placeholder="channelgate/runtime:latest" />
-                    </label>
-                    <label class="field">
-                      <span>Stop an idle channel container after (minutes)</span>
-                      <input id="set-container-idle" type="number" min="1" max="1440" step="1" placeholder="10" />
-                    </label>
-                    <label class="field">
-                      <span>Max containers running at once — the least recently used is stopped past this</span>
-                      <input id="set-container-max" type="number" min="1" max="500" step="1" placeholder="8" />
-                      <em class="state">Counts containers, not agent runs. Set parallel agent runs under Agent defaults.</em>
-                    </label>
-                    <label class="field">
-                      <span>Process limit per container (pids)</span>
-                      <input id="set-container-pids" type="number" min="64" max="65536" step="1" placeholder="4096" />
-                    </label>
-                    <label class="field">
-                      <span>Memory limit — e.g. <code>2g</code>, <code>512m</code> (blank = no limit)</span>
-                      <input id="set-container-memory" type="text" placeholder="blank = no limit" />
-                    </label>
-                    <label class="field">
-                      <span>CPU limit — e.g. <code>1.5</code> (blank = no limit)</span>
-                      <input id="set-container-cpus" type="text" placeholder="blank = no limit" />
-                    </label>
-                  </div>
-                  <label class="toggle"><input type="checkbox" id="set-container-full-access-home" /> <strong>Admin channels can access the host home.</strong> Gives current organization admins in Admin channels read-write access to the gateway user’s home directory: other channel folders and memory, repositories, gateway logs, metadata, and credential stores. Other members keep Worker permissions in a separate project container with isolated HOME, temporary files, artifacts and engine histories. This does not grant host root access. Off keeps Admin channels confined to their own channel folder. Changing it reconciles the admin containers at their next turn.</label>
-                  <label class="field">
-                    <span>Additional allowed roots for working and additional folders (one absolute path per line; blank = only the gateway user's home)</span>
-                    <textarea id="set-fs-roots" rows="3" placeholder="/mnt/shares&#10;/srv/projects"></textarea>
-                    <em class="state">Channel working folders and additional folders may be chosen from the gateway user's home and from these directories. Each must exist on the gateway host; the gateway's own runtime, SSH and login directories are refused.</em>
-                  </label>
-                  <label class="field">
-                    <span>Private MCP servers on your network (one <code>host:port</code> per line; blank = public MCP servers only)</span>
-                    <textarea id="set-private-mcp-hosts" rows="3" placeholder="192.168.1.20:10500&#10;cad-ws.lan:8080"></textarea>
-                    <em class="state">Custom MCP connections normally reach public https:// servers only. A server listed here may also be added by its private LAN address, over http:// or https://. Only private addresses (10.x, 172.16–31.x, 192.168.x, fc00::/7) on exactly that port are allowed; loopback and cloud metadata never are. Anyone who can add a custom MCP can then use these servers, so list only servers that require their own authentication or that you trust every channel to reach.</em>
-                  </label>
-                  <label class="toggle"><input type="checkbox" id="set-container-egress-bridge" /> <strong>Legacy open network (no egress proxy).</strong> Off (the default): every channel container runs with no network of its own and reaches the internet only through the gateway's egress proxy, which enforces each channel's Allow network switch, blocks private and metadata addresses, and swaps placeholder credentials for real secrets only on their declared hosts. On: containers use the open bridge network and receive raw secret values, as before this release. Changing it recreates containers at their next turn.</label>
-                  <label class="toggle"><input type="checkbox" id="set-container-egress-strict" /> <strong>Withhold automatically readable variables.</strong> On (the default for new installs): variables without a proxy rule are withheld from containers unless explicitly made readable. For an HTTPS token, set its allowed servers so programs receive a protected stand-in. If a CLI or another program needs the real value, choose Make readable for that variable with the required confirmation; the next run receives its raw value even with this switch on. Off: variables without a proxy rule are injected raw and listed as unprotected.</label>
-                  <label class="field">
-                    <span>Claude token for container runs <em class="state" id="container-token-state"></em></span>
-                    <input id="set-container-claude-token" type="password" placeholder="leave blank to keep current" autocomplete="new-password" />
-                    <div class="tok-foot"><button type="button" class="clear-tok" id="clear-container-claude-token">clear</button></div>
-                    <em class="state">How to get it: run <code>claude setup-token</code> on the gateway host and paste the token here. A container has no host <code>~/.claude</code> to borrow, so without this a container run fails closed instead of sharing the operator's own login.</em>
-                  </label>
-                  <em class="state" id="container-runtime-health">Checking…</em>
-                </details>
-                <details class="setcard danger" data-setkey="restart reset daemon">
-                  <summary><h4>Danger zone</h4><span class="setcard-hint">Reset channel access or restart the daemon</span></summary>
-                  <div class="dz-row">
-                    <span class="t">Reset all channels to the gateway’s agent defaults<small>Clears every channel's engine, model and effort overrides, and optionally the per-thread <code>/model</code> pins that would otherwise survive it. Access, tools, tokens and DM templates stay unchanged. Existing threads keep their current engine session; new threads inherit these defaults. Can't be undone.</small></span>
-                    <button type="button" id="reset-channel-runtime" class="dz-btn">Reset all…</button>
-                    <span class="saved" id="reset-channel-runtime-saved"></span>
-                  </div>
-                  <div class="dz-row">
-                    <span class="t">Reset every channel's access to default<small>Resets who-can-use (→ default) and who-can-manage (→ org admins only) on every channel, and clears custom guest &amp; manager lists. Profiles, skills, connectors and tokens are left untouched. Can't be undone.</small></span>
-                    <button type="button" id="reset-access" class="dz-btn">Reset all…</button>
-                    <span class="saved" id="reset-access-saved"></span>
-                  </div>
-                  <div class="dz-row">
-                    <span class="t">Restart daemon<small>Choose to wait for ongoing work or force a restart and interrupt active turns and jobs.</small></span>
-                    <button type="button" id="restart-daemon" class="dz-btn">Restart…</button>
-                  </div>
-                  <div class="dz-foot"><span class="saved" id="daemon-msg"></span></div>
-                </details>
-              </section>
+                  <p><a href="https://developers.google.com/workspace/guides/create-project" target="_blank" rel="noopener noreferrer">Google's project setup instructions</a></p>
                 </div>
-              </div>
+              </details>
+              <details class="gchat-guide-step" id="gchat-step-2">
+                <summary>2. Enable the APIs and billing</summary>
+                <div>
+                  <ol>
+                    <li>Open <a href="https://console.cloud.google.com/apis/library/chat.googleapis.com" target="_blank" rel="noopener noreferrer">Google Chat API</a> and click <strong>Enable</strong>.</li>
+                    <li>Open <a href="https://console.cloud.google.com/apis/library/pubsub.googleapis.com" target="_blank" rel="noopener noreferrer">Cloud Pub/Sub API</a> and click <strong>Enable</strong>.</li>
+                    <li>Open <a href="https://console.cloud.google.com/billing" target="_blank" rel="noopener noreferrer">Billing</a> and link the project to your organization's approved billing account, as required by Google's Pub/Sub setup.</li>
+                  </ol>
+                  <p><a href="https://developers.google.com/workspace/chat/quickstart/pub-sub" target="_blank" rel="noopener noreferrer">Google's Pub/Sub prerequisites</a></p>
+                </div>
+              </details>
+              <details class="gchat-guide-step" id="gchat-step-3">
+                <summary>3. Set up Google Auth branding</summary>
+                <div>
+                  <ol>
+                    <li>Open <a href="https://console.cloud.google.com/auth/branding" target="_blank" rel="noopener noreferrer">Google Auth Platform → Branding</a>. Click <strong>Get started</strong> if prompted.</li>
+                    <li>Set <strong>App name</strong> to <code>Atlas</code>, enter your work or support email as <strong>User support email</strong>, select <strong>Internal</strong> as the audience, and enter a work contact email.</li>
+                    <li>Complete the wizard. Basic messaging uses a service account; you do not need a browser OAuth client or redirect URL.</li>
+                  </ol>
+                  <p><a href="https://developers.google.com/workspace/guides/configure-oauth-consent" target="_blank" rel="noopener noreferrer">Google's branding and consent instructions</a></p>
+                </div>
+              </details>
+              <details class="gchat-guide-step" id="gchat-step-4">
+                <summary>4. Create the gateway service account and JSON key</summary>
+                <div>
+                  <ol>
+                    <li>Open <a href="https://console.cloud.google.com/iam-admin/serviceaccounts" target="_blank" rel="noopener noreferrer">IAM &amp; Admin → Service Accounts</a> and click <strong>Create service account</strong>.</li>
+                    <li>Use <code>Atlas ChannelGate</code> as the name, <code>atlas-channelgate</code> as the ID, and <code>Connects ChannelGate to Google Chat</code> as the description.</li>
+                    <li>Finish creation. Leave the optional project-role and user-access sections empty; step 6 grants the needed subscription role.</li>
+                    <li>Open the new account, then choose <strong>Keys → Add key → Create new key → JSON → Create</strong>.</li>
+                  </ol>
+                  <p>Keep the downloaded JSON key private. Paste it only into this dashboard's <strong>Service-account key (JSON)</strong> field in step 8. If your organization blocks key creation, ask its Google Cloud administrator to resolve the policy restriction.</p>
+                  <p><a href="https://docs.cloud.google.com/iam/docs/keys-create-delete" target="_blank" rel="noopener noreferrer">Google's key creation instructions</a></p>
+                </div>
+              </details>
+              <details class="gchat-guide-step" id="gchat-step-5">
+                <summary>5. Create a Pub/Sub topic and Pull subscription</summary>
+                <div>
+                  <ol>
+                    <li>Open <a href="https://console.cloud.google.com/cloudpubsub/topic/list" target="_blank" rel="noopener noreferrer">Pub/Sub → Topics</a> and click <strong>Create topic</strong>. Set <strong>Topic ID</strong> to <code>atlas-chat-events</code>, clear <strong>Add a default subscription</strong> if selected, and create it.</li>
+                    <li>Record the full topic name: <code>projects/PROJECT_ID/topics/atlas-chat-events</code>.</li>
+                    <li>Open <a href="https://console.cloud.google.com/cloudpubsub/subscription/list" target="_blank" rel="noopener noreferrer">Pub/Sub → Subscriptions</a> and click <strong>Create subscription</strong>. Set <strong>Subscription ID</strong> to <code>atlas-chat-events-sub</code>, select your topic, choose <strong>Pull</strong> delivery, and create it.</li>
+                    <li>Record the full subscription name: <code>projects/PROJECT_ID/subscriptions/atlas-chat-events-sub</code>.</li>
+                  </ol>
+                  <p><a href="https://docs.cloud.google.com/pubsub/docs/create-topic" target="_blank" rel="noopener noreferrer">Create a topic</a> · <a href="https://docs.cloud.google.com/pubsub/docs/create-subscription" target="_blank" rel="noopener noreferrer">Create a subscription</a></p>
+                </div>
+              </details>
+              <details class="gchat-guide-step" id="gchat-step-6">
+                <summary>6. Allow the gateway to read the subscription</summary>
+                <div>
+                  <ol>
+                    <li>In <a href="https://console.cloud.google.com/cloudpubsub/subscription/list" target="_blank" rel="noopener noreferrer">Pub/Sub → Subscriptions</a>, open <code>atlas-chat-events-sub</code> and its <strong>Permissions</strong> panel.</li>
+                    <li>Click <strong>Grant access</strong>. Enter the step 4 account, <code>atlas-channelgate@PROJECT_ID.iam.gserviceaccount.com</code>, as the principal.</li>
+                    <li>Select <strong>Pub/Sub Subscriber</strong> (<code>roles/pubsub.subscriber</code>) and save. Apply this role to the <strong>subscription</strong>.</li>
+                  </ol>
+                </div>
+              </details>
+              <details class="gchat-guide-step" id="gchat-step-7">
+                <summary>7. Configure the Google Chat app and publisher</summary>
+                <div>
+                  <ol>
+                    <li>Open <a href="https://console.cloud.google.com/apis/api/chat.googleapis.com/hangouts-chat" target="_blank" rel="noopener noreferrer">Google Chat API → Configuration</a>.</li>
+                    <li>Set <strong>App name</strong> to <code>Atlas</code> and add a short description, for example <code>Team AI assistant</code>. For <strong>Avatar URL</strong>, use your app's public square PNG or JPEG, or the <a href="https://developers.google.com/workspace/chat/images/quickstart-app-avatar.png" target="_blank" rel="noopener noreferrer">Google sample avatar</a>.</li>
+                    <li>Keep <strong>Build this Chat app as a Google Workspace add-on</strong> enabled if selected. Enable <strong>Interactive features</strong> and <strong>Join spaces and group conversations</strong>; enable direct messages if a separate option is shown.</li>
+                    <li>Under <strong>Connection settings</strong>, choose <strong>Cloud Pub/Sub</strong> and enter <code>projects/PROJECT_ID/topics/atlas-chat-events</code>.</li>
+                    <li>Under <strong>Visibility</strong>, add your work email and intended testers. Enable error logging, set <strong>App status</strong> to <strong>Live — available to users</strong> if offered, and click <strong>Save</strong>.</li>
+                    <li>After saving, copy the <strong>Service account email</strong> shown under Connection settings. It typically looks like <code>service-PROJECT_NUMBER@gcp-sa-gsuiteaddons.iam.gserviceaccount.com</code>.</li>
+                    <li>Open your <a href="https://console.cloud.google.com/cloudpubsub/topic/list" target="_blank" rel="noopener noreferrer">Pub/Sub topic</a> → <strong>Permissions → Grant access</strong>. Use that exact Google-generated email as principal, choose <strong>Pub/Sub Publisher</strong> (<code>roles/pubsub.publisher</code>), and save. This grant belongs on the <strong>topic</strong>.</li>
+                  </ol>
+                  <p><strong>Two different accounts:</strong> the step 4 account owns the JSON key used by the gateway. The Google-generated step 7 account publishes events and identifies incoming HTTP requests. Do not swap them.</p>
+                  <p>If you deliberately chose a standalone Chat app instead of a Workspace add-on, its Pub/Sub publisher is <code>chat-api-push@system.gserviceaccount.com</code>.</p>
+                  <p><a href="https://developers.google.com/workspace/chat/configure-chat-api" target="_blank" rel="noopener noreferrer">Google's Chat app configuration guide</a> · <a href="https://developers.google.com/workspace/add-ons/chat/quickstart-pubsub" target="_blank" rel="noopener noreferrer">Workspace add-on Pub/Sub guide</a></p>
+                </div>
+              </details>
+              <details class="gchat-guide-step" id="gchat-step-8">
+                <summary>8. Fill in this gateway's Google Chat fields</summary>
+                <div>
+                  <p>In <strong>Settings → Chat connections → Google Chat</strong>, use the form directly below this guide:</p>
+                  <ul>
+                    <li><strong>Service-account key (JSON):</strong> the complete contents of the private JSON file downloaded in step 4.</li>
+                    <li><strong>Pub/Sub subscription:</strong> <code>projects/PROJECT_ID/subscriptions/atlas-chat-events-sub</code>.</li>
+                    <li><strong>Chat app service account:</strong> the exact Google-generated email copied in step 7.</li>
+                    <li><strong>Reaction events topic:</strong> leave empty for the first messaging test.</li>
+                    <li><strong>Google Cloud project number</strong> and <strong>Bot user id:</strong> leave empty for this Workspace add-on setup; the bot ID is learned automatically.</li>
+                  </ul>
+                  <p>Click <strong>Save</strong>, then <strong>Connect</strong> in the Google Chat section. Expect <strong>Connected — pulling …</strong>. This confirms that the subscription can be read; step 9 checks the complete message path.</p>
+                  <p><a href="#set-gchat-key">Go to the Google Chat fields</a> · <a href="https://developers.google.com/workspace/chat/authenticate-authorize-chat-app" target="_blank" rel="noopener noreferrer">Google's service-account authentication guide</a></p>
+                </div>
+              </details>
+              <details class="gchat-guide-step" id="gchat-step-9">
+                <summary>9. Add the app to Google Chat and test a reply</summary>
+                <div>
+                  <ol>
+                    <li>Open <a href="https://chat.google.com" target="_blank" rel="noopener noreferrer">Google Chat</a>. Start a <strong>New chat</strong>, search for your app's name, open a direct message, and send <code>Hello</code>.</li>
+                    <li>For a shared space, open its <strong>Apps &amp; integrations / Manage apps</strong>, add the app, and send a new message mentioning it, for example <code>@Atlas hello</code>.</li>
+                    <li>If the app says your user is unapproved, have a gateway administrator approve your <strong>Google Chat identity</strong> in this dashboard's <strong>Users</strong> page.</li>
+                  </ol>
+                  <p><strong>Pass:</strong> an actual reply arrives in Google Chat. A connected subscription alone does not prove messages are working.</p>
+                  <p><a href="https://developers.google.com/workspace/chat/test-interactive-features" target="_blank" rel="noopener noreferrer">Google's testing instructions</a></p>
+                </div>
+              </details>
+              <details class="gchat-guide-step" id="gchat-step-10">
+                <summary>10. Enable working buttons and settings dialogs with HTTPS</summary>
+                <div>
+                  <p>Use two tabs: this dashboard and Google Cloud. The gateway already provides the receiving endpoint; no new application code is needed.</p>
+                  <ol>
+                    <li><strong>Find the gateway's public address.</strong> If its dashboard opens at <code>https://gateway.example.com/settings</code>, the base address is <code>https://gateway.example.com</code>. This is only an example: use the actual gateway you are connecting. Google must be able to reach it over HTTPS. For localhost, a private IP or VPN-only access, ask the server administrator for a public HTTPS address first.</li>
+                    <li><strong>Set Public URL.</strong> In this page's <a href="#set-public-url">Public URL field</a>, enter that base address without <code>/settings</code> or <code>/api/googlechat/events</code>, then click <strong>Save</strong>. Filling this field records an existing address; it does not create a website, domain or tunnel.</li>
+                    <li><strong>Copy the HTTP endpoint URL.</strong> In the Google Chat section below this guide, copy the complete displayed endpoint. The gateway automatically adds <code>/api/googlechat/events</code>; for the example it is <code>https://gateway.example.com/api/googlechat/events</code>.</li>
+                    <li><strong>Check Chat app service account.</strong> In <a href="https://console.cloud.google.com/apis/api/chat.googleapis.com/hangouts-chat" target="_blank" rel="noopener noreferrer">Google Chat API → Configuration</a>, select the correct project and copy <strong>Service account email</strong> from Connection settings. Paste that Google-generated step 7 email into this dashboard's <strong>Chat app service account</strong> field. It is separate from the JSON-key account.</li>
+                    <li><strong>Activate it here.</strong> Set <strong>Connection</strong> to <strong>HTTP endpoint URL</strong>, click <strong>Save</strong>, then <strong>Connect</strong> in the Google Chat section. The status should read <code>HTTP endpoint connection (https://…/api/googlechat/events; buttons and dialogs)</code>.</li>
+                    <li><strong>Tell Google where to send events.</strong> Back in Google Cloud's <strong>Connection settings</strong>, change <strong>Cloud Pub/Sub</strong> to <strong>HTTP endpoint URL</strong>. Select <strong>Use a common HTTP endpoint URL for all triggers</strong> if shown and paste the exact endpoint copied from this dashboard. If separate trigger URLs are shown instead, use the same endpoint for message, membership, app command and app home triggers as applicable. Click <strong>Save</strong>.</li>
+                    <li><strong>Keep the Pub/Sub topic and subscription</strong> if you want the optional reactions in step 11; they still use them. Without reactions, the subscription field may be left empty.</li>
+                    <li><strong>Test the buttons.</strong> Send another message in Google Chat, then press <strong>Files</strong> under the reply: the conversation file card should open without a red error. Press <strong>Settings</strong>: a settings window (dialog) only you can see should open.</li>
+                  </ol>
+                  <p>For a standalone Chat app, choose the <strong>HTTP endpoint URL</strong> authentication audience. If you instead use the project-number audience, enter that numeric value in this dashboard's <strong>Google Cloud project number</strong> field. Standalone requests are signed as <code>chat@system.gserviceaccount.com</code>; the Workspace add-on email above is required only for add-ons.</p>
+                  <p><a href="https://developers.google.com/workspace/chat/configure-chat-api" target="_blank" rel="noopener noreferrer">Google's connection settings</a> · <a href="https://developers.google.com/workspace/chat/verify-requests-from-chat" target="_blank" rel="noopener noreferrer">Google's request verification guide</a></p>
+                </div>
+              </details>
+              <details class="gchat-guide-step" id="gchat-step-11">
+                <summary>11. Optional: enable 🤖 / 🛑 / ✅ reaction controls and the edit trigger</summary>
+                <div>
+                  <p>Complete messaging first. Reactions require Google Workspace administrator approval; they are not enabled by the basic JSON key setup.</p>
+                  <ol>
+                    <li>Enable the <a href="https://console.cloud.google.com/apis/library/workspaceevents.googleapis.com" target="_blank" rel="noopener noreferrer">Google Workspace Events API</a> in the same project.</li>
+                    <li>Open the step 4 account in <a href="https://console.cloud.google.com/iam-admin/serviceaccounts" target="_blank" rel="noopener noreferrer">Service Accounts</a>, then <strong>Advanced settings → Create Google Workspace Marketplace-compatible OAuth client</strong>.</li>
+                    <li>Enable the <a href="https://console.cloud.google.com/apis/library/appsmarket-component.googleapis.com" target="_blank" rel="noopener noreferrer">Google Workspace Marketplace SDK</a>. In its <strong>App Configuration</strong>, choose <strong>Private</strong> visibility, <strong>Individual + admin install</strong>, and the <strong>Chat app</strong> integration.</li>
+                    <li>Add <code>https://www.googleapis.com/auth/chat.app.messages.readonly</code> to the Marketplace OAuth scopes. Do not add <code>chat.bot</code> to this scope list.</li>
+                    <li>Complete the required developer information and store listing, <strong>publish the app privately</strong>, and have a Google Workspace administrator install and approve it. Saving a draft or trusting an OAuth client alone does not grant this scope.</li>
+                    <li>Confirm the step 7 publisher still has <strong>Pub/Sub Publisher</strong> on the topic. In this dashboard, set <strong>Reaction events topic</strong> to <code>projects/PROJECT_ID/topics/atlas-chat-events</code>, then <strong>Save → Connect</strong>.</li>
+                  </ol>
+                  <p>Look for <code>reactions N/M spaces</code> in the connection status. If approval fails, basic messaging can still work.</p>
+                  <p>The same subscriptions report message edits, so this step also lets an edit that adds a mention of the app run that message, as on Slack and Teams. No extra setup is needed.</p>
+                  <p><a href="https://developers.google.com/workspace/chat/authenticate-authorize-chat-app#admin-approval" target="_blank" rel="noopener noreferrer">Google's full administrator-approval procedure</a> · <a href="https://developers.google.com/workspace/events/guides/events-chat" target="_blank" rel="noopener noreferrer">Google Chat event subscriptions</a></p>
+                </div>
+              </details>
+              <p class="gchat-guide-help"><strong>If something fails:</strong> subscription <code>403</code> → check step 6; connected but no replies → check the step 7 publisher, visibility and topic name; buttons fail → check step 10. Share the step number and error with your administrator, with the JSON key hidden. <a href="https://developers.google.com/workspace/chat/troubleshoot-chat-apps" target="_blank" rel="noopener noreferrer">Google's troubleshooting guide</a></p>
             </div>
-          </div>
-
-          <!-- One sticky global Save persists every section. Slack only reconnects when a Slack
-               token is changed. -->
-          <div class="savebar settings-savebar">
-            <span class="msg clean" id="settings-dirty-msg">All changes saved</span>
-            <span class="spacer"></span>
-            <span class="saved" id="settings-saved"></span>
-            <button id="save-settings">Save changes</button>
-          </div>
-        </section>
+          </details>
+        </template>
       </main>
     </div>
 
@@ -1407,28 +249,6 @@
           <button id="fs-cancel" class="ghost">Cancel</button>
           <button id="fs-select">Use this folder</button>
         </div>
-      </div>
-    </div>
-
-    <!-- Session detail — the full ledger record for one Activity run (read-only). -->
-    <div id="session-modal" class="modal" hidden>
-      <div class="modal-card session-card">
-        <div class="session-head">
-          <h3>Session detail</h3>
-          <button id="session-close" class="ghost icon-btn" type="button" aria-label="Close" title="Close">✕</button>
-        </div>
-        <div id="session-detail" class="sess-detail"></div>
-      </div>
-    </div>
-
-    <!-- Active sessions — the turns being processed right now (Overview "Active sessions" KPI). -->
-    <div id="active-modal" class="modal" hidden>
-      <div class="modal-card session-card">
-        <div class="session-head">
-          <h3>Active sessions</h3>
-          <button id="active-close" class="ghost icon-btn" type="button" aria-label="Close" title="Close">✕</button>
-        </div>
-        <div id="active-body" class="sess-detail"></div>
       </div>
     </div>
 
@@ -1463,347 +283,6 @@
         </div>
       </div>
     </div>
-
-    <template id="channel-card">
-      <div class="card detail-card conv-detail">
-        <div class="dhead">
-          <h2 class="ch-name"></h2>
-          <span class="pill ch-mode"></span>
-          <span class="pill ch-type"></span>
-          <span class="stats"><code class="ch-slug mono"></code></span>
-        </div>
-
-        <div class="subtabs">
-          <button type="button" class="subtab active" data-pane="access">Access</button>
-          <button type="button" class="subtab" data-pane="connections">MCP Connections</button>
-          <button type="button" class="subtab" data-pane="mcps">Cloud MCP</button>
-          <button type="button" class="subtab" data-pane="environment">Environment tokens</button>
-          <button type="button" class="subtab" data-pane="skills">Skills</button>
-          <button type="button" class="subtab" data-pane="runtime">Runtime</button>
-          <button type="button" class="subtab" data-pane="instructions">Instructions</button>
-          <button type="button" class="subtab" data-pane="memory">Memory</button>
-        </div>
-
-        <!-- ── ACCESS ─────────────────────────────────────────────────────── -->
-        <div class="subpane active" data-pane="access">
-<div class="mode-layout">
-    <div><p class="fldlab">Mode</p><div class="cap-cards ch-capcards">
-      <button type="button" class="cap-card" data-cap="read"><h5>Read-only</h5><p>Reads files. Changes need approval.</p></button>
-      <button type="button" class="cap-card" data-cap="worker"><h5>Worker</h5><p>Runs commands and edits files in this channel’s folder only.</p></button>
-      <button type="button" class="cap-card danger" data-cap="admin"><h5>Admin</h5><p>Full tools for admins; project access for members. Admin-only host-home access can be enabled in Settings.</p></button>
-    </div></div>
-    <div class="mode-options"><p class="fldlab">Special modes</p>
-      <label class="togglerow"><input type="checkbox" class="ch-auto" /><span class="switch"></span><span class="t"><b>Auto</b><small>Automatically approve tool requests for all members. Enables Worker when Read-only is selected.</small></span></label>
-      <label class="togglerow"><input type="checkbox" class="ch-clean" /><span class="switch"></span><span class="t"><b>Lean</b><small>Bare model without skills or connectors. In Admin mode, applies to non-admins.</small></span></label>
-    </div>
-  </div>
-  <select class="ch-profile" hidden aria-hidden="true"><option value="read">Read-only</option><option value="worker">Worker</option><option value="admin">Admin</option></select>
-  <em class="state ch-profile-help" style="display:block;margin:0 0 16px"></em>
-  <input type="checkbox" class="ch-admin" hidden /><input type="checkbox" class="ch-bash" hidden />
-
-          <div class="grid grid-2">
-            <label class="field">
-              <span>Who can use it here</span>
-              <select class="ch-access">
-                <option value="approved">Approved members</option>
-                <option value="admins">Admins only</option>
-                <option value="none">Locked (only people you list)</option>
-                <option value="everyone">Everyone in this channel (including unapproved and external members)</option>
-              </select>
-              <em class="state ch-access-help"></em>
-            </label>
-            <label class="field">
-              <span>Who can manage this channel</span>
-              <select class="ch-manage">
-                <option value="admins">Org admins only</option>
-                <option value="members">Channel members</option>
-                <option value="custom">Named managers</option>
-              </select>
-              <em class="state ch-manage-help"></em>
-            </label>
-          </div>
-
-          <label class="togglerow ch-network-wrap">
-            <input type="checkbox" class="ch-network" />
-            <span class="switch"></span>
-            <span class="t"><b>Network</b><small>tells the engine whether this channel is meant to use the network; the container itself stays on the bridge network until the egress proxy ships — editable by admins and channel managers in Slack Access settings</small></span>
-          </label>
-          <div class="ch-vpn-controls" style="margin-top:12px">
-            <label class="togglerow">
-              <input type="checkbox" class="ch-vpn-enabled" disabled />
-              <span class="switch"></span>
-              <span class="t"><b>VPN</b><small>Start or stop this channel’s configured VPN service. Changes apply immediately.</small></span>
-            </label>
-            <p class="state ch-vpn-state" role="status" aria-live="polite">Loading VPN status…</p>
-            <p class="state ch-vpn-error" role="alert" hidden></p>
-            <button type="button" class="btn ch-vpn-refresh">Refresh VPN status</button>
-          </div>
-
-          <p class="fldlab" style="margin-top:20px">Guest access — named users</p>
-          <div class="ch-users checks"></div>
-          <em class="state ch-users-help">Only current human members of this conversation are shown, including external guests.</em>
-          <p class="state ch-users-notes" role="status" hidden></p>
-
-          <div class="ch-approved" style="font-size:12px;color:var(--muted);margin:12px 0 0"></div>
-        </div>
-
-        <!-- ── CONNECTIONS ────────────────────────────────────────────────── -->
-        <div class="subpane" data-pane="connections">
-          <div class="setcard ch-composio-inventory"></div>
-          <p class="hint">Shared accounts for this conversation. Each person's personal accounts are listed on their user page. Save key changes before refreshing. Lean mode can omit connections during a run.</p>
-          <div class="tok-fields">
-            <label class="field">
-              <span>Shared Composio token (<code>composio</code>; personal <code>composio-user</code> stays available)</span>
-              <input class="ch-composio-label tok-label" type="text" placeholder="owner — whose account? (label, optional)" autocomplete="off" />
-              <input class="ch-composio" type="password" placeholder="leave blank to keep / use org shared default" />
-              <em class="state ch-composio-state"></em>
-            </label>
-          </div>
-          <div class="setcard make-toolbox-card">
-            <h4>Make MCP toolbox <em class="state ch-make-toolbox-state"></em></h4>
-            <p class="desc">One Make toolbox for this conversation. The key is sent as an Authorization Bearer header and never added to the URL.</p>
-            <label class="field">
-              <span>Toolbox server URL</span>
-              <input class="ch-make-toolbox-url" type="url" placeholder="https://eu1.make.com/mcp/server/…" autocomplete="off" />
-            </label>
-            <label class="field">
-              <span>Toolbox key</span>
-              <input class="ch-make-toolbox-key" type="password" placeholder="leave blank to keep current" autocomplete="new-password" />
-            </label>
-            <div class="card-foot">
-              <button type="button" class="ghost ch-make-toolbox-test">Test connection</button>
-              <button type="button" class="ghost ch-make-toolbox-clear">Clear</button>
-            </div>
-          </div>
-          <div class="setcard custom-mcp-card">
-            <h4>Custom MCP servers <em class="state cmcp-state"></em></h4>
-            <p class="desc">Remote MCP servers every run in this conversation receives, each as <code>custom-&lt;name&gt;</code>, authenticated with a Bearer token, a Composio consumer key, or custom headers and query parameters. HTTPS only, public addresses only. The gateway connects on the agent's behalf, so credentials never enter the conversation's container. Saved and removed immediately; write-only — stored credential values are never shown again.</p>
-            <!-- Built by public/admin-custom-mcps.js, shared with the user drawer. -->
-            <div class="ch-custom-mcps"></div>
-          </div>
-          <div class="setcard email-account-card">
-            <h4>Email accounts <em class="state emac-state"></em></h4>
-            <p class="desc">Mailboxes every run in this conversation can read, organize and send from through the agent's <code>email_*</code> tools (IMAP for reading, SMTP for sending). Enter the account once: both servers are logged in to before it is saved, and the mail clients run in the gateway, so a password never enters the conversation's container. Write-only — a stored password is never shown again. Personal mailboxes belong under the person's own settings, not here.</p>
-            <!-- Built by public/admin-email-accounts.js, shared with the user drawer. -->
-            <div class="ch-email-accounts"></div>
-          </div>
-        </div>
-
-        <!-- ── MCP SERVERS ───────────────────────────────────────────────── -->
-        <div class="subpane" data-pane="mcps">
-          <div class="col tools-col">
-            <div class="checks-head"><h4>Cloud MCP</h4><span class="checks-count ch-mcps-count"></span></div>
-            <input type="search" class="checks-filter ch-mcps-filter" placeholder="Filter servers…" autocomplete="off" />
-            <div class="ch-mcps checks"></div>
-          </div>
-        </div>
-
-        <!-- ── ENVIRONMENT TOKENS ────────────────────────────────────────── -->
-        <div class="subpane" data-pane="environment">
-          <div class="setcard channel-env-card">
-            <h4>Environment variables <em class="state secret-state"></em></h4>
-            <p class="desc">Variables passed to every run in this conversation — this channel's own CLI logins (e.g. <code>SUPABASE_ACCESS_TOKEN</code>), separate from every other channel's. Write-only: a stored value is never shown again, here or in Slack. To replace one, set it again.</p>
-            <!-- Built by public/admin-secrets.js, the one editor all three scopes share. -->
-            <div class="ch-env-editor"></div>
-          </div>
-        </div>
-
-        <!-- ── SKILLS ────────────────────────────────────────────────────── -->
-        <div class="subpane" data-pane="skills">
-          <div class="col tools-col">
-            <label class="field">
-              <span>Skill template · Enterprise <em class="state">· included skills follow the template; additional skills stay with this conversation</em></span>
-              <select class="ch-skill-template"><option value="">none</option></select>
-              <em class="state ch-skill-template-state"></em>
-            </label>
-            <div class="ch-skills"></div>
-            <a class="ch-org-grants" href="/skills#organization">Organization grants</a>
-          </div>
-        </div>
-
-        <!-- ── RUNTIME ────────────────────────────────────────────────────── -->
-        <div class="subpane" data-pane="runtime">
-          <div class="setcard ch-licenses-card">
-            <h4>Licenses for this channel · Enterprise</h4>
-            <p class="desc">Accounts only this channel runs on: a Claude or Codex engine license limited to this channel (a ChatGPT or Claude sign-in, an API key, or a provider such as Bedrock, Vertex AI or Azure). It is offered in this channel's harness picker and nowhere else. All licenses are managed under <a href="#set-engine-licenses" class="ch-licenses-all">Settings → Engine licenses</a>.</p>
-            <p class="hint ch-licenses-enterprise" hidden>Adding a license limited to one channel needs an active Enterprise license. Existing ones stay listed and can be removed.</p>
-            <div class="ch-licenses"></div>
-          </div>
-          <fieldset class="ch-harness-policy" disabled>
-            <legend>Approved harnesses · Enterprise</legend>
-            <label><input type="checkbox" class="ch-harness-restrict"> Lock this channel to selected harnesses or licenses</label>
-            <div class="ch-harness-options checks lic-lock"></div>
-            <p class="hint ch-harness-help">Loading license…</p>
-          </fieldset>
-          <label class="field">
-            <span>Monthly spending limit (USD) · Enterprise</span>
-            <input type="number" class="ch-monthly-spending-limit" min="0.01" step="any" placeholder="Unlimited" /><em class="state ch-budget-status" role="status"></em>
-            <em class="state">Recorded gateway usage per UTC month. Blank clears the limit. In-flight runs may exceed it; unpriced usage blocks new runs while a limit is configured. External service charges are excluded.</em>
-          </label>
-          <div class="grid grid-2">
-            <label class="field ch-engine-field">
-              <span>Harness (which CLI drives this channel)</span>
-              <select class="ch-engine">
-                <option value="">Default (global setting)</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Model</span>
-              <select class="ch-model"></select>
-            </label>
-            <label class="field">
-              <span class="ch-effort-label">Effort</span>
-              <select class="ch-effort">
-                <option value="">default</option>
-                <option value="low">low</option>
-                <option value="medium">medium</option>
-                <option value="high">high</option>
-                <option value="xhigh">xhigh</option>
-              </select>
-            </label>
-          </div>
-          <label class="togglerow">
-            <input type="checkbox" class="ch-skillswap" />
-            <span class="switch"></span>
-            <span class="t"><b>Allow skill engine and model swapping · Enterprise</b><small>A skill that declares a preferred model (its SKILL.md <code>model:</code> field) switches the turn to it when the skill is used: the same session continues on that model, and a skill preferring the other engine is delegated to a background agent there. A person's /model pin always wins.</small></span>
-          </label>
-          <label class="field">
-            <span>Working folder (blank = default gateway folder)</span>
-            <div class="row">
-              <input class="ch-workdir" type="text" placeholder="Default gateway folder" />
-              <button type="button" class="ch-browse ghost">Browse…</button>
-              <button type="button" class="ch-workdir-reset ghost" title="Use this conversation's default gateway folder after saving">Reset to default</button>
-            </div>
-            <span class="hint">Save to apply a folder change. Existing files stay in their current folders.</span>
-          </label>
-          <div class="field ch-extrafolders-field">
-            <span>Additional folders (mounted into the container at the same path, beside the working folder)</span>
-            <div class="ch-extrafolders"></div>
-            <div class="row">
-              <button type="button" class="ch-extrafolder-add ghost">Add folder…</button>
-            </div>
-            <span class="hint">Share one host folder with several conversations while each keeps its own working folder. Each entry must be an existing directory inside the allowed root, outside the gateway's own trees (runtime root, SSH and engine logins, container storage), and must not overlap the working folder or another entry. Another conversation's folder is allowed: everyone in this channel then sees that conversation's files, instructions and memory. Read-only entries refuse writes. Save to apply; the next message recreates the container.</span>
-          </div>
-          <label class="field">
-            <span>Google Drive sync folder (blank = off — 2-way synced with the whole working folder, minus agent instructions, memory and secrets; exclude more in <code>.driveignore</code>; set up the service account under Settings → Google Drive sync)</span>
-            <div class="row">
-              <input class="ch-syncdrive" type="text" placeholder="https://drive.google.com/drive/folders/…" />
-              <button type="button" class="ch-synctest ghost">Test</button>
-              <button type="button" class="ch-syncnow ghost" title="Run this channel's two-way sync now instead of waiting for the next scheduled sweep (uses the saved link)">Sync now</button>
-              <button type="button" class="ch-syncresync ghost" title="Recover a sync that stopped because its sync state is damaged: a full resync that merges both sides (files deleted on only one side since the last good sync can come back)">Resync</button>
-            </div>
-            <span class="hint ch-synctest-result"></span>
-          </label>
-          <div class="ch-toggles" style="margin-top:8px">
-                <label class="toggle"><input type="checkbox" class="ch-memory" /> Folder memory — uncapped <code>MEMORY.md</code> + <code>memory/</code> topic files, with compact catalog injection and on-demand FTS retrieval (overrides the global default)</label>
-          </div>
-        </div>
-
-        <!-- ── INSTRUCTIONS (own Save; exempt from the savebar) ───────────── -->
-        <div class="subpane" data-pane="instructions">
-          <div class="editor-card">
-            <div class="editor-toolbar">
-              <span class="editor-file"><code>CLAUDE.md</code></span>
-              <span class="spacer"></span>
-              <span class="saved ch-instructions-saved"></span>
-              <button type="button" class="ch-instructions-save ghost">Save</button>
-            </div>
-            <p class="hint ch-instructions-hint" style="margin:12px 14px 8px">Loading…</p>
-            <div class="ch-ins-global-wrap" style="margin:0 14px 12px">
-              <div class="hint" style="margin:0 0 4px">Added on top by the gateway (this conversation's mode + network switches, then the global instructions) — <a href="#" class="ch-ins-global-link">edit in Settings → Agent defaults</a></div>
-              <pre class="ch-ins-global" style="opacity:.55;white-space:pre-wrap;max-height:180px;overflow:auto;font-family:var(--mono);font-size:11px;border:1px dashed var(--line);border-radius:6px;padding:8px 10px;margin:0"></pre>
-            </div>
-            <textarea class="ch-instructions-text editor-text" rows="18" spellcheck="false" placeholder="This channel's own standing instructions. They persist across sessions and are never overwritten by the gateway — the managed block above is added on top automatically. You can also ask the agent in Slack to add a rule here."></textarea>
-          </div>
-        </div>
-
-        <!-- ── MEMORY (own Save; exempt from the savebar) ─────────────────── -->
-        <div class="subpane" data-pane="memory">
-          <div class="editor-card">
-            <div class="editor-toolbar">
-              <span class="editor-file"><code>MEMORY.md</code></span>
-              <span class="spacer"></span>
-              <span class="saved ch-memory-saved"></span>
-              <button type="button" class="ch-memory-save ghost">Save</button>
-            </div>
-            <p class="hint ch-memory-hint" style="margin:12px 14px 8px">Loading…</p>
-            <textarea class="ch-memory-text editor-text" rows="18" spellcheck="false" placeholder="No MEMORY.md yet — the agent seeds the index as it learns durable facts (one concise line per fact; longer notes go to memory/<topic>.md files). You can seed lines here too."></textarea>
-          </div>
-        </div>
-
-        <!-- One sticky save bar for Access / Tools / Runtime — hidden until dirty. -->
-        <div class="savebar detail-savebar" hidden>
-          <span class="msg">Unsaved changes</span>
-          <span class="spacer"></span>
-          <button type="button" class="ghost discard">Discard</button>
-          <button type="button" class="save-channel">Save changes</button>
-        </div>
-      </div>
-    </template>
-
-    <template id="user-drawer-tpl">
-      <div class="drawer-body">
-        <div class="drawer-head">
-          <h3 class="ud-name-title"></h3>
-          <button type="button" class="ud-close ghost" aria-label="Close">×</button>
-        </div>
-        <span class="mono ud-id"></span>
-
-        <div class="ud-row">
-          <label class="fldlab">Display name</label>
-          <input class="ud-name" type="text" placeholder="Display name" />
-        </div>
-        <div class="ud-toggles">
-          <label class="toggle inline"><input type="checkbox" class="ud-approved" /> Approved</label>
-          <label class="toggle inline"><input type="checkbox" class="ud-admin" /> Admin</label>
-          <label class="toggle inline"><input type="checkbox" class="ud-nudges" /> Quiet-thread reminders</label>
-          <label class="toggle inline"><input type="checkbox" class="ud-reply-mentions" /> Mention in replies</label>
-        </div>
-
-        <div class="ud-row ud-dashboard-access"></div>
-        <div class="ud-row">
-          <label class="fldlab">This person's other chat accounts</label>
-          <div id="ud-activity-identities" class="ud-activity-identities user-picker"></div>
-          <p class="hint">Select this person's approved Google Chat and Microsoft Teams accounts. Linked accounts count as the same person: Activity shows their conversations together, and from a direct message with the agent or a voice call the person can read and send requests into conversations any of these accounts can open, acting as that account. Each account keeps its own approval, role, sign-ins, secrets and connected accounts.</p>
-          <button type="button" class="ud-save-activity ghost">Save linked accounts</button>
-          <em class="state ud-activity-saved"></em>
-        </div>
-
-        <div class="ud-row ud-grants"></div>
-
-        <div class="ud-row">
-          <label class="fldlab">Composio token</label>
-          <input class="ud-composio-label tok-label" type="text" placeholder="owner — whose account? (label, optional)" autocomplete="off" />
-          <input class="ud-composio" type="password" placeholder="Composio token (x-consumer-api-key)" />
-          <em class="state ud-composio-state"></em>
-        </div>
-        <div class="ud-row ud-composio-inventory"></div>
-        <p class="hint">This person's personal accounts. Shared accounts are listed on each channel's Connections page. Save key changes before refreshing.</p>
-
-        <div class="ud-row ud-custom-mcps-row">
-          <label class="fldlab">Personal MCP servers<em class="state cmcp-state"></em></label>
-          <p class="desc">Remote MCP servers injected as <code>my-&lt;name&gt;</code> only into runs <strong>this person</strong> authors, in every conversation they talk in. Bearer token or Composio consumer key; HTTPS, public addresses only. Saved and removed immediately, separately from the Save button below. Write-only: a stored token is never shown again.</p>
-          <div class="ud-custom-mcps"></div>
-        </div>
-
-        <div class="ud-row ud-email-accounts-row">
-          <label class="fldlab">Personal email accounts<em class="state emac-state"></em></label>
-          <p class="desc">Mailboxes (IMAP + SMTP) the agent may read and send from only in runs <strong>this person</strong> authors, in every conversation they talk in. Both servers are logged in to before an account is saved. Saved and removed immediately, separately from the Save button below. Write-only: a stored password is never shown again.</p>
-          <div class="ud-email-accounts"></div>
-        </div>
-
-        <div class="ud-row ud-secrets-row">
-          <label class="fldlab">Personal variables<em class="state secret-state"></em></label>
-          <p class="desc">Environment variables injected only into runs <strong>this person</strong> authors, in every conversation they talk in &mdash; never into anyone else's turn in those same conversations. A conversation's own secret of the same name still wins there. Saved and removed immediately, separately from the Save button below. Write-only: a stored value is never shown again.</p>
-          <div class="ud-secrets"></div>
-        </div>
-
-        <div class="drawer-foot">
-          <button type="button" class="ud-save">Save</button>
-          <span class="saved ud-saved"></span>
-        </div>
-      </div>
-    </template>
 
     <script src="/passkeys.js?v={{ASSET_V}}"></script>
     <script type="module" src="/app.js?v={{ASSET_V}}"></script>

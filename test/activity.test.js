@@ -19,6 +19,7 @@ const { activityThreadSnapshot } = await import("../src/slack/home-threads.js");
 const { recordActiveRun, clearActiveRun } = await import("../src/gateway/active-runs.js");
 const { activityHomeActions } = await import("../src/slack/home-activity.js");
 const { handleReplyAutomationAction, handleReplyDashboardAction, registerReplyDashboardActions, REPLY_AUTOMATION_ACTION_ID, REPLY_DASHBOARD_ACTION_ID } = await import("../src/slack/reply-dashboard.js");
+const { addSchedule, deleteSchedule } = await import("../src/config/schedules.js");
 const { menuButtons } = await import("../src/slack/footer.js");
 const { activityAutomationPath, createActivityRouter, createActivityGrantUrl, slackWebThreadUrl, resetActivityStateForTests, forgetActivitySessionCacheForTests, ACTIVITY_GRANT_TTL_MS, ACTIVITY_SESSION_TTL_MS } = await import("../src/web/activity.js");
 
@@ -98,43 +99,81 @@ test("⏰ Automation leads an automation post's menu and privately opens that au
   const sent = [];
   f.client.chat.postEphemeral = async (payload) => { sent.push(payload); };
   f.client.chat.postMessage = async () => assert.fail("a launch credential must never be public");
+  const mine = addSchedule({ channelId: "C_WORK", slug: "c-work", cron: "0 9 * * *", prompt: "report", createdBy: "U_OTHER" });
+  const root = addSchedule({ channelId: "C_WORK", slug: "c-work", cron: "0 9 * * *", prompt: "host report", createdBy: "U_OTHER", sudo: true });
+  const elsewhere = addSchedule({ channelId: "C_OTHER", slug: "c-other", cron: "0 9 * * *", prompt: "other", createdBy: "U_OTHER" });
+  t.after(() => { for (const row of [mine, root, elsewhere]) deleteSchedule(row.id); });
   assert.equal(menuButtons({ channel: "C_WORK", threadTs: "100.000001", sudo: false }).some((b) => b.action_id === REPLY_AUTOMATION_ACTION_ID), false);
-  const buttons = menuButtons({ channel: "C_WORK", threadTs: "100.000001", sudo: true, automationId: "sched-1" });
+  const buttons = menuButtons({ channel: "C_WORK", threadTs: "100.000001", sudo: true, automationId: mine.id });
   assert.equal(buttons[0].action_id, REPLY_AUTOMATION_ACTION_ID, "first, ahead of Sudo off");
+  assert.equal(buttons[1].action_id, "cg_sudo_off");
   assert.equal(buttons[0].text.text, "⏰ Automation");
-  assert.deepEqual(JSON.parse(buttons[0].value), { o: "automation", c: "C_WORK", t: "100.000001", s: "sched-1" });
-  const schedules = () => [{ id: "sched-1", channelId: "C_WORK" }, { id: "sched-root", channelId: "C_WORK", sudo: true }, { id: "sched-elsewhere", channelId: "C_OTHER" }];
+  assert.deepEqual(JSON.parse(buttons[0].value), { o: "automation", c: "C_WORK", t: "100.000001", s: mine.id });
+  assert.doesNotMatch(JSON.stringify(buttons), /\/activity\/open#/, "the button carries no credential");
   let acknowledged = false;
   await handleReplyAutomationAction({ ack: async () => { acknowledged = true; }, client: f.client,
     body: { user: { id: "U_MINE" }, channel: { id: "C_WORK" }, team: { id: "T_WORK" } }, action: buttons[0] },
-  { teamId: "T_WORK", baseUrl: f.base, schedules });
+  { teamId: "T_WORK", baseUrl: f.base });
   assert.equal(acknowledged, true);
   const post = sent.at(-1);
   assert.equal(post.user, "U_MINE"); assert.equal(post.thread_ts, "100.000001");
+  assert.ok(post.blocks, post.text);
   const url = post.blocks[1].elements[0].url;
   assert.equal(post.blocks[1].elements[0].text.text, "Open automation settings");
+  assert.equal(post.text, `This link expires in 10 minutes.\n<${url}|Automation settings>`);
   const response = await f.exchange(url);
   assert.equal(response.status, 200);
   const { url: landing } = await response.json();
-  assert.match(landing, /^\/activity\/[^/]+\/automations#automation=C_WORK%2Fsched-1&tab=settings$/);
+  assert.equal(landing.replace(/^\/activity\/[^/]+/, ""), `/automations#automation=C_WORK%2F${mine.id}&tab=settings`);
+  // The session it opens answers the menu's badge for its own owner.
+  const cookie = response.headers.get("set-cookie").split(";")[0];
+  const attention = await f.request(landing.split("#")[0].replace(/\/automations$/, "") + "/api/automations/attention", { headers: { cookie } });
+  assert.equal(attention.status, 200);
+  assert.equal(typeof (await attention.json()).attention, "number");
   // A removed automation, one in another conversation, a host-access one for a member, a forged
   // value: each answered privately in words, never with a link.
-  for (const [id, words] of [["sched-gone", /no longer exists/], ["sched-elsewhere", /no longer exists/], ["sched-root", /not authorized/], ["", /unavailable/]]) {
+  for (const [id, words] of [["gone1234", /no longer exists/], [elsewhere.id, /no longer exists/], [root.id, /not authorized/], ["", /unavailable/], ["../x", /unavailable/]]) {
     const action = { ...buttons[0], value: JSON.stringify({ o: "automation", c: "C_WORK", t: "", s: id }) };
     await handleReplyAutomationAction({ ack: async () => {}, client: f.client,
-      body: { user: { id: "U_MINE" }, channel: { id: "C_WORK" }, team: { id: "T_WORK" } }, action }, { teamId: "T_WORK", baseUrl: f.base, schedules });
+      body: { user: { id: "U_MINE" }, channel: { id: "C_WORK" }, team: { id: "T_WORK" } }, action }, { teamId: "T_WORK", baseUrl: f.base });
     assert.equal(sent.at(-1).blocks, undefined, id);
     assert.match(sent.at(-1).text, words, id);
+    assert.doesNotMatch(JSON.stringify(sent.at(-1)), /\/activity\/open#/, id);
   }
+  // A button posted in another conversation, and a clicker who may not use this one.
+  await handleReplyAutomationAction({ ack: async () => {}, client: f.client,
+    body: { user: { id: "U_MINE" }, channel: { id: "C_ELSE" }, team: { id: "T_WORK" } }, action: buttons[0] }, { teamId: "T_WORK", baseUrl: f.base });
+  assert.match(sent.at(-1).text, /unavailable/);
+  await setUser("U_MINE", { approved: false });
+  await handleReplyAutomationAction({ ack: async () => {}, client: f.client,
+    body: { user: { id: "U_MINE" }, channel: { id: "C_WORK" }, team: { id: "T_WORK" } }, action: buttons[0] }, { teamId: "T_WORK", baseUrl: f.base });
+  assert.match(sent.at(-1).text, /not authorized to open this automation/);
+  assert.equal(sent.at(-1).blocks, undefined);
+  // An administrator opens the host-access automation.
+  await setUser("U_MINE", { approved: true, isAdmin: true });
+  await handleReplyAutomationAction({ ack: async () => {}, client: f.client,
+    body: { user: { id: "U_MINE" }, channel: { id: "C_WORK" }, team: { id: "T_WORK" } }, action: { ...buttons[0], value: JSON.stringify({ o: "automation", c: "C_WORK", t: "", s: root.id }) } },
+  { teamId: "T_WORK", baseUrl: f.base });
+  assert.equal(sent.at(-1).blocks[1].elements[0].text.text, "Open automation settings");
 });
 
 test("an automation deep link accepts only the board's own hash shape", () => {
   assert.equal(activityAutomationPath("C_WORK", "a1b2"), "/automations#automation=C_WORK%2Fa1b2&tab=settings");
+  assert.equal(activityAutomationPath("C_WORK", "a1b2", "runs"), "/automations#automation=C_WORK%2Fa1b2&tab=runs");
   assert.equal(activityAutomationPath("C_WORK", ""), "");
-  assert.doesNotMatch(activityAutomationPath("C_WORK", "x\"><script>"), /[<>"]/, "always percent-encoded");
-  assert.equal(createActivityGrantUrl({ baseUrl: "https://gw.example", ownerId: "U_MINE", teamId: "T_WORK", next: "/automations#automation=x&tab=settings\nLocation: evil" }), "");
-  assert.equal(createActivityGrantUrl({ baseUrl: "https://gw.example", ownerId: "U_MINE", teamId: "T_WORK", next: "//evil.example/automations" }), "");
-  assert.match(createActivityGrantUrl({ baseUrl: "https://gw.example", ownerId: "U_MINE", teamId: "T_WORK", next: activityAutomationPath("C_WORK", "a1b2") }), /^https:\/\/gw\.example\//);
+  assert.equal(activityAutomationPath("C_WORK", "a1b2", "admin"), "");
+  assert.equal(activityAutomationPath("c work", "a1b2"), "", "a conversation id its chat system would not name");
+  assert.equal(activityAutomationPath("C_WORK", "x\"><script>"), "");
+  // Another chat system's conversation is named through its own surface, always percent-encoded.
+  assert.equal(activityAutomationPath("teams:19:abc@thread.tacv2", "a1b2"), "/automations#automation=teams%3A19%3Aabc%40thread.tacv2%2Fa1b2&tab=settings");
+  assert.equal(activityAutomationPath("gchat:spaces/AAA", "a1b2"), "/automations#automation=gchat%3Aspaces%2FAAA%2Fa1b2&tab=settings");
+  const mint = (next) => createActivityGrantUrl({ baseUrl: "https://gw.example", ownerId: "U_MINE", teamId: "T_WORK", next });
+  for (const next of ["/automations#automation=x&tab=settings\nLocation: evil", "//evil.example/automations", "/automations#automation=C_WORK%2Fa1b2&tab=settings&x=1",
+    "/automations#automation=C_WORK/a1b2&tab=settings", "/automations#automation=C_WORK%2Fa1b2", "/settings#automation=C_WORK%2Fa1b2&tab=settings"]) {
+    assert.equal(mint(next), "", next);
+  }
+  assert.match(mint(activityAutomationPath("C_WORK", "a1b2")), /^https:\/\/gw\.example\//);
+  assert.match(mint(activityAutomationPath("gchat:spaces/AAA", "a1b2")), /^https:\/\/gw\.example\//);
 });
 
 test("reply Dashboard and private URL actions are registered and acknowledged", async () => {
@@ -147,6 +186,9 @@ test("reply Dashboard and private URL actions are registered and acknowledged", 
   assert.equal(acknowledged, true);
 });
 const defer = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
+// The working tree's dashboard release without its Activity page, for a test of the
+// server-rendered Activity page.
+const legacyUi = async () => (await import("./ui-browser-fixture.ts")).releaseStore({ omit: ["activity"] });
 async function fixture(t, { middleware, ...options } = {}) {
   let currentTime = Date.now(), team = "T_WORK", connected = true, base;
   const roots = new Map(), members = new LiveMembers(), reads = [];
@@ -294,7 +336,9 @@ test("Activity theme preference is the viewer's own, CSRF-protected and rendered
 
 test("Activity shows the bot's Slack display name, escaped, cached, and never blocks the page", async (t) => {
   let calls = 0, name = "Xavier <b>";
-  const f = await fixture(t, { getBotIdentity: () => ({ userId: "B_GATEWAY", handle: "xavier" }) });
+  // The server-rendered page's header (the release's Activity page shows the same name from its
+  // boot facts): it answers a release that lacks the release's own Activity page.
+  const f = await fixture(t, { getBotIdentity: () => ({ userId: "B_GATEWAY", handle: "xavier" }), ui: await legacyUi() });
   f.client.users = { info: async ({ user }) => { calls++; assert.equal(user, "B_GATEWAY"); return { user: { profile: { display_name: name } } }; } };
   const first = await f.login();
   assert.match(first.html, /<span class="agent-name">Xavier &lt;b&gt;<\/span>/);
@@ -369,7 +413,7 @@ test("launch fragment is removed before reusable exchange; cookies, origin and e
   assert.doesNotMatch(html, /already used/i);
   const calls = [];
   await new Function("globalThis", `return ${script}`)({
-    location: { hash: new URL(url).hash, pathname: "/activity/open", replace: (value) => calls.push(value) },
+    location: { origin: f.base, hash: new URL(url).hash, pathname: "/activity/open", replace: (value) => calls.push(value) },
     history: { replaceState: () => calls.push("cleared") },
     fetch: async (path, init) => { assert.equal(calls[0], "cleared"); calls.push(path); return f.request(path, { ...init, headers: { ...init.headers, Origin: f.base } }); },
     document: { getElementById: (id) => id === "status" ? { textContent: "" } : null, querySelectorAll: () => [] },
@@ -565,7 +609,9 @@ test("administrator Activity retains its own auth while private paths enforce Ho
 });
 
 test("private Home button and REST expose only the viewer's eligible threads with real-link resolution on click", async (t) => {
-  const f = await fixture(t);
+  // The server-rendered feed (its table): it answers a release that lacks the release's own
+  // Activity page (ui/activity/pages/activity.ts, tested in activity-feed-parity-browser.test.ts).
+  const f = await fixture(t, { ui: await legacyUi() });
   const blocks = activityHomeActions({ ownerId: "U_MINE", teamId: "T_WORK", baseUrl: f.base, approved: true });
   assert.equal(blocks[0].text.text, "Open live dashboard");
   assert.equal(activityHomeActions({ ownerId: "U_MINE", teamId: "T_WORK", baseUrl: f.base, approved: false }).length, 0);
@@ -1154,7 +1200,8 @@ test("approved Activity viewers can read shared subscription usage without admin
     assert.match(response.headers.get("cache-control"), /no-store/);
     if (suffix.startsWith("/api")) assert.deepEqual(await response.json(), payload);
     else {
-      assert.match(response.headers.get("content-security-policy"), /script-src 'nonce-/);
+      // The legacy page, or the release's page once the checkout's release provides the view.
+      assert.match(response.headers.get("content-security-policy"), /script-src (?:'nonce-|\S+\/ui\/[0-9a-f]{64}\/;)/);
       assert.doesNotMatch(await response.text(), /<h1>My Activity<\/h1>/);
     }
   }
@@ -1238,7 +1285,9 @@ test("Settings page and API are the viewer's own, masked, CSRF-protected and clo
   assert.equal(page.status, 200);
   const html = await page.text();
   assert.match(html, /<title>Settings · ChannelGate<\/title>/);
-  assert.match(html, /aria-current="page">Settings</);
+  // The legacy page's navigation, or the release page's (its boot facts) once the checkout's
+  // release provides the view.
+  assert.match(html, /aria-current="page">Settings<|"label":"Settings","href":"[^"]+\/settings","current":true/);
   assert.match(html, /"csrf":"/);
   assert.doesNotMatch(html, /id="threads"/, "the settings view does not open the Activity stream");
   assert.equal((await f.request(mine.url + "/settings", { headers: { cookie: "" } })).status, 401);
@@ -1286,7 +1335,8 @@ test("Connections pages and APIs bind the authenticated Activity owner and works
     const page = await f.request(mine.url + suffix, { headers: mine.headers });
     assert.equal(page.status, 200); const html = await page.text();
     assert.match(html, /<title>Settings · ChannelGate/);
-    assert.match(html, suffix.endsWith("/email") ? /"emailPage":true/ : /"connectionsPage":true/);
+    // The legacy page's flags, or the release page's boot facts (`sub`) once the release provides it.
+    assert.match(html, suffix.endsWith("/email") ? /"emailPage":true/ : /"connectionsPage":true|"sub":\{"connections":true/);
     const policy = page.headers.get("content-security-policy");
     assert.match(policy, /img-src 'self' data: https:\/\/logos\.composio\.dev https:\/\/assets\.composio\.dev;/);
     assert.match(html, new RegExp('"connectionsNew":' + String(suffix.endsWith("/new"))));
@@ -1506,7 +1556,8 @@ test("Activity channel pins persist per viewer, include future open work and pre
   assert.deepEqual((await nextEvent(reader)).pinnedChannels, []);
   assert.equal((await pin("C_WORK", true)).status, 200);
   const event = await nextEvent(reader);
-  assert.deepEqual(event.pinnedChannels, [{ channelId: "C_WORK", channelName: "#C_WORK" }]);
+  // API v2: a pinned conversation names its chat system and links to its open redirect.
+  assert.deepEqual(event.pinnedChannels, [{ channelId: "C_WORK", channelName: "#C_WORK", platformLabel: "Slack", channelHref: `${mine.url}/open-channel/C_WORK` }]);
   assert.ok(event.rows.every((row) => row.channelPinned));
   assert.deepEqual(event.rows.map((row) => row.pinned).sort(), [false, true]);
   assert.equal((await pin("C_WORK", true)).status, 200);
@@ -1721,7 +1772,13 @@ test("Activity call history paginates privately and opens actual segment posts a
   const page = await f.request(mine.url + "/calls", { headers: mine.headers });
   assert.equal(page.status, 200);
   const html = await page.text();
-  assert.match(html, /Calls · ChannelGate/); assert.match(html, /aria-current="page">Calls/);
+  assert.match(html, /Calls · ChannelGate/);
+  // The legacy page, or the release's page once the checkout's release provides the view (its
+  // navigation is in the boot facts, Calls current).
+  if (/<script type="application\/json" id="cg-boot">/.test(html)) {
+    assert.match(page.headers.get("content-security-policy"), /script-src \S+\/ui\/[0-9a-f]{64}\/;/);
+    assert.match(html, /\{"view":"calls","label":"Calls","href":"[^"]+\/calls","current":true\}/);
+  } else assert.match(html, /aria-current="page">Calls/);
   assert.doesNotMatch(html, /id="connection"|id="activity-view"|id="call-agent"/);
   let response = await f.request(mine.url + "/api/calls", { headers: mine.headers });
   const first = await response.json();

@@ -14,8 +14,8 @@ channel never touches this one. Operator reference: `docs/CHANNEL-VPN.md` in the
 
 | Action | Who | Where |
 | --- | --- | --- |
-| Read status (`get_channel_vpn_status`) | any admitted member | chat, web, Slack Settings → Network |
-| Turn ON/OFF (`set_channel_vpn`) | channel managers / admins | chat, web VPN switch beside Network, Slack Settings → Network |
+| Read status (`list_settings`: `vpn.enabled` with its status, or `/vpn`) | any admitted member | chat, web, the conversation's Settings (Slack: Agent; Teams and Google Chat: General) |
+| Turn ON/OFF (`change_setting` `vpn.enabled`, or `/vpn on`/`off`) | channel managers / admins | chat, web VPN switch beside Network, the conversation's Settings |
 | Read the database (`query_channel_database`) | admitted members, Network on, VPN connected | chat |
 | **Provision / configure a channel's VPN** | **host operator only** | shell on the gateway host |
 
@@ -79,8 +79,8 @@ exactly one route to the configured database. If an import fails, fix the profil
 
 ## Turning it on and reading status
 
-Ask for VPN on/off (`set_channel_vpn({enabled:true|false})`), then check
-`get_channel_vpn_status`. ON also enables automatic startup and refreshes the protected supervisor;
+Ask for VPN on/off (`change_setting` with key `vpn.enabled` and value `on` or `off`, for channel
+managers and admins, from a turn a person started), then check its status with `list_settings`. ON also enables automatic startup and refreshes the protected supervisor;
 OFF disables startup and removes the owned pair, including containers started manually.
 
 **"Starting" is not "connected."** Connected means both containers run, the tunnel is up and the

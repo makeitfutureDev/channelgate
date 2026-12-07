@@ -9,7 +9,7 @@ own work.
 
 **Not for the person's own request from their direct message.** In the person's OWN direct
 message, "ask Sales Team what the pipeline is" or "tell the <space> space to …" is their request
-to post there: use `send_to_my_conversation` with `channel` (`references/my-conversations.md`) — a
+to post there: use `my_conversations` (action `send`) with `channel` (`references/my-conversations.md`) — a
 new conversation in that space under their name, no card.
 
 Only **Google Chat spaces** can be reached from here. A Slack or Teams channel is on another chat

@@ -9,7 +9,7 @@ import { ensureTestEnv } from "./helpers.js";
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 const scratch = ensureTestEnv();
-const { getUser, setUser } = await import("../src/config/store.js");
+const { getUser, setUser, upsertChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const { mintGatewayCapability } = await import("../src/gateway/mcp-capability.js");
 
 // Allow-all approval stub: this file tests per-tool AUTHZ, not the A3 control-plane approval gate
@@ -63,57 +63,83 @@ async function withGateway(options, fn) {
   }
 }
 
+// A person's own settings change through the settings layer's tool door: in a conversation the
+// person may use, and a key only in their own direct message (src/gateway/settings/personal.ts).
+async function ownDirectMessage(author = "U_MCP_CALLER") {
+  const channelId = `D_MCP_${author}`, slug = `mcp-authz-dm-${author.toLowerCase()}`;
+  await setUser(author, { approved: true });
+  await upsertChannelEntry(channelId, { name: slug, type: "im", isDM: true });
+  await saveChannelMeta(slug, { channelId, name: slug, type: "im", isDM: true, dmUserId: author });
+  return mintGatewayCapability({ secret: "authz-test-secret", channelId, slug, authorId: author, threadKey: "1.000", origin: "slack_foreground", engine: "claude" });
+}
+
 function resultText(result) {
   return result.content?.map((item) => item.text || "").join("\n") || "";
 }
 
 test("every gateway tool call fails closed without an authentic capability", async () => {
   await withGateway({ capability: "forged.payload" }, async (client) => {
-    const result = await client.callTool({ name: "slack_channel_history", arguments: { limit: 1 } });
+    const result = await client.callTool({ name: "conversation_history", arguments: { limit: 1 } });
     assert.match(resultText(result), /Gateway capability rejected/i);
   });
 });
 
+// The signed conversation, with the caller allowed in it: the history and file tools re-check
+// that the requester may still use the conversation before they read anything.
+async function currentChannel(author = "U_MCP_CALLER") {
+  await setUser(author, { approved: true });
+  const entry = await upsertChannelEntry("C_MCP_CURRENT", { name: "mcp-authz-test", type: "channel", isDM: false });
+  await saveChannelMeta(entry.slug, { channelId: "C_MCP_CURRENT", name: "mcp-authz-test", type: "channel", isDM: false, access: "approved" });
+  assert.equal(entry.slug, "mcp-authz-test");
+}
+
 test("Slack history MCP exposes no foreign-channel input and remains pinned to the signed channel", async () => {
+  await currentChannel();
   await withGateway({}, async (client) => {
     const tools = await client.listTools();
-    const history = tools.tools.find((tool) => tool.name === "slack_channel_history");
+    const history = tools.tools.find((tool) => tool.name === "conversation_history");
     assert.ok(history);
-    assert.deepEqual(Object.keys(history.inputSchema.properties), ["limit"]);
+    assert.deepEqual(Object.keys(history.inputSchema.properties), ["thread", "limit"]);
 
-    const result = await client.callTool({
-      name: "slack_channel_history",
-      arguments: { channel_id: "C_FOREIGN", limit: 1 },
-    });
+    const result = await client.callTool({ name: "conversation_history", arguments: { channel_id: "C_FOREIGN", limit: 1 } });
     assert.match(resultText(result), /Slack bot token isn't configured/i);
     assert.doesNotMatch(resultText(result), /C_FOREIGN/);
+    // The older name is refused with the call to use now, and reads nothing.
+    const older = await client.callTool({ name: "slack_channel_history", arguments: { channel_id: "C_FOREIGN", limit: 1 } });
+    assert.equal(older.isError, true);
+    assert.match(resultText(older), /^`slack_channel_history` is not a gateway tool any more .* Call `conversation_history`\./);
+    assert.doesNotMatch(resultText(older), /C_FOREIGN/);
   });
 });
 
-test("slack_download_file takes only a file id, stays pinned to the signed channel, and never leaks a URL", async () => {
+test("conversation_download_file on Slack takes only a file reference, stays pinned to the signed channel, and never leaks a URL", async () => {
+  await currentChannel();
   await withGateway({}, async (client) => {
     const tools = await client.listTools();
-    const tool = tools.tools.find((entry) => entry.name === "slack_download_file");
+    const tool = tools.tools.find((entry) => entry.name === "conversation_download_file");
     assert.ok(tool, "the on-demand download tool is registered in the full toolset");
-    assert.deepEqual(Object.keys(tool.inputSchema.properties), ["file_id"]);
-    assert.match(tool.description, /THIS channel/);
+    assert.deepEqual(Object.keys(tool.inputSchema.properties), ["file", "message", "thread"]);
+    assert.match(tool.description, /THIS Slack conversation/);
 
     // No bot token in the test scratch: the refusal names the remedy and nothing else — no
     // channel id from the arguments, no private Slack URL.
-    const result = await client.callTool({
-      name: "slack_download_file",
-      arguments: { file_id: "F0BV4TU6T5L", channel_id: "C_FOREIGN" },
-    });
+    const result = await client.callTool({ name: "conversation_download_file", arguments: { file: "F0BV4TU6T5L", channel_id: "C_FOREIGN" } });
     assert.match(resultText(result), /Slack bot token isn't configured/i);
     assert.doesNotMatch(resultText(result), /C_FOREIGN|files\.slack\.com|url_private/);
+    // The older name is refused with the call to use now, and fetches nothing.
+    const older = await client.callTool({ name: "slack_download_file", arguments: { file_id: "F0BV4TU6T5L", channel_id: "C_FOREIGN" } });
+    assert.equal(older.isError, true);
+    assert.match(resultText(older), /Call `conversation_download_file`\. Pass `file_id` as `file`\./);
+    assert.doesNotMatch(resultText(older), /C_FOREIGN|F0BV4TU6T5L|files\.slack\.com|url_private/);
   });
 });
 
 test("admin-only MCP tools refuse a non-admin signed principal", async () => {
   await setUser("U_MCP_NONADMIN", { approved: true, isAdmin: false });
   await withGateway({ author: "U_MCP_NONADMIN" }, async (client) => {
-    const result = await client.callTool({ name: "set_channel_admin_mode", arguments: { enabled: true } });
-    assert.match(resultText(result), /Only admins/i);
+    const result = await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } });
+    // The gate refuses; the words are the settings layer's (src/gateway/settings/authority.ts).
+    assert.equal(resultText(result), "🚫 Only organization admins can change that. Nothing was changed.");
   });
 });
 
@@ -142,11 +168,12 @@ test("a capability naming an admin the gateway did not vouch for gets neither th
   ipcCalls.length = 0;
   await withGateway({ capability: apiCapability("U_MCP_API_SPOOF") }, async (client) => {
     const names = (await client.listTools()).tools.map((tool) => tool.name);
-    for (const name of ["list_folders", "set_channel_admin_mode", "set_channel_network", "set_my_composio_token", "add_my_skills", "create_schedule", "run_agent_in_background"]) {
+    for (const name of ["list_folders", "set_channel_admin_mode", "set_channel_network", "set_my_composio_token", "skill_grants", "schedules", "run_agent_in_background"]) {
       assert.ok(!names.includes(name), `${name} is not offered`);
       const result = await client.callTool({ name, arguments: {} }).catch((error) => ({ isError: true, content: [{ type: "text", text: String(error?.message || error) }] }));
       assert.equal(result.isError, true, name);
-      assert.match(resultText(result), /not found/i, name);
+      // A retired name is answered with its new name, which this session does not offer either.
+      assert.match(resultText(result), /not found|which this session does not offer/i, name);
     }
     assert.ok(names.includes("update_channel_memory") && names.includes("permission_prompt"), "the channel's own tools stay");
   });
@@ -163,15 +190,21 @@ test("an API run ranks as the admin API principal and has no personal scope", as
     assert.doesNotMatch(resultText(folders), /Only admins/i);
 
     // Control-plane changes still ask a human first, crediting the API principal.
-    await client.callTool({ name: "set_channel_admin_mode", arguments: { enabled: false } });
+    await client.callTool({ name: "change_setting", arguments: { key: "posture.mode", value: "admin" } });
     const asked = ipcCalls.find((call) => call.path === "/internal/approval");
     assert.ok(asked, "an admin-tier change still goes through its approval card");
     assert.equal(asked.body.authorId, "api");
 
     // No personal scope: nobody's tokens or skills can be written, including the named admin's.
-    const token = await client.callTool({ name: "set_my_composio_token", arguments: { token: "api-planted-token" } });
+    const token = await client.callTool({ name: "change_setting", arguments: { key: "personal.composioToken", value: "api-planted-token" } });
     assert.match(resultText(token), /No verified user context/i);
-    const mySkills = await client.callTool({ name: "add_my_skills", arguments: { slugs: ["anything"] } });
+    assert.doesNotMatch(resultText(token), /api-planted-token/);
+    // The older name is refused with the call to use now, saves nothing and never repeats the key.
+    const older = await client.callTool({ name: "set_my_composio_token", arguments: { token: "api-planted-token" } });
+    assert.equal(older.isError, true);
+    assert.match(resultText(older), /Call `change_setting` with key `personal\.composioToken`\. Pass `token` as `value`\./);
+    assert.doesNotMatch(resultText(older), /api-planted-token/);
+    const mySkills = await client.callTool({ name: "skill_grants", arguments: { action: "add", scope: "personal", slugs: ["anything"] } });
     assert.match(resultText(mySkills), /Only approved members have personal skill grants/i);
   });
   const spoofed = await getUser("U_MCP_API_SPOOF");
@@ -182,7 +215,7 @@ test("an API run ranks as the admin API principal and has no personal scope", as
 test("an API run's gateway tools work like a member's (no blanket refusal)", async () => {
   await withGateway({ capability: apiCapability() }, async (client) => {
     const tools = await client.listTools();
-    for (const name of ["search_channel_memory", "read_channel_memory", "update_channel_memory", "permission_prompt", "create_schedule", "run_agent_in_background", "list_skills"]) {
+    for (const name of ["search_channel_memory", "read_channel_memory", "update_channel_memory", "permission_prompt", "schedules", "run_agent_in_background", "skill_catalog"]) {
       assert.ok(tools.tools.some((tool) => tool.name === name), `${name} is exposed to an API run`);
     }
     const memory = await client.callTool({ name: "search_channel_memory", arguments: { query: "anything" } });
@@ -202,14 +235,14 @@ test("an API run's permission prompt asks on behalf of the API principal", async
   assert.equal(asked.body.authorId, "api");
 });
 
-test("set_my_composio_token writes only the signed principal's record", async () => {
+test("change_setting's personal Composio key writes only the signed principal's record", async () => {
   await setUser("U_MCP_CALLER", { name: "Caller", composioToken: "caller-old" });
   await setUser("U_MCP_OTHER", { name: "Other", composioToken: "other-unchanged" });
 
-  await withGateway({ author: "U_MCP_CALLER" }, async (client) => {
+  await withGateway({ capability: await ownDirectMessage() }, async (client) => {
     const result = await client.callTool({
-      name: "set_my_composio_token",
-      arguments: { token: "caller-new-secret" },
+      name: "change_setting",
+      arguments: { key: "personal.composioToken", value: "caller-new-secret" },
     });
     assert.match(resultText(result), /Saved your Composio token/i);
     assert.doesNotMatch(resultText(result), /caller-new-secret/);
@@ -217,21 +250,34 @@ test("set_my_composio_token writes only the signed principal's record", async ()
 
   assert.equal((await getUser("U_MCP_CALLER")).composioToken, "caller-new-secret");
   assert.equal((await getUser("U_MCP_OTHER")).composioToken, "other-unchanged");
+  // In a conversation others read, the key is refused and the person told to delete the message.
+  await setUser("U_MCP_CALLER", { approved: true, composioToken: "" });
+  await withGateway({ author: "U_MCP_CALLER" }, async (client) => {
+    const result = await client.callTool({ name: "change_setting", arguments: { key: "personal.composioToken", value: "caller-shared-secret" } });
+    assert.match(resultText(result), /DELETE the message that contained the token/);
+    assert.doesNotMatch(resultText(result), /caller-shared-secret/);
+  });
+  assert.equal((await getUser("U_MCP_CALLER")).composioToken, "");
 });
 
 test("reply mentions self-service only changes the verified person's preference", async () => {
   await setUser("U_MCP_CALLER", { replyMentions: false });
   await setUser("U_MCP_OTHER", { replyMentions: false });
-  await withGateway({ author: "U_MCP_CALLER" }, async (client) => {
-    const result = await client.callTool({ name: "set_my_reply_mentions", arguments: { enabled: true } });
+  const own = await ownDirectMessage();
+  await withGateway({ capability: own }, async (client) => {
+    const result = await client.callTool({ name: "change_setting", arguments: { key: "personal.replyMentions", value: "on" } });
     assert.match(resultText(result), /now on for you/);
-    const invalid = await client.callTool({ name: "set_my_reply_mentions", arguments: { enabled: "false" } });
+    const invalid = await client.callTool({ name: "change_setting", arguments: { key: "personal.replyMentions", value: "maybe" } });
     assert.equal(invalid.isError, true);
+    // The older name is refused and changes nothing.
+    const older = await client.callTool({ name: "set_my_reply_mentions", arguments: { enabled: false } });
+    assert.equal(older.isError, true);
+    assert.match(resultText(older), /Call `change_setting` with key `personal\.replyMentions`, value `off`\./);
   });
   assert.equal((await getUser("U_MCP_CALLER")).replyMentions, true);
   assert.equal((await getUser("U_MCP_OTHER")).replyMentions, false);
-  await withGateway({ author: "U_MCP_CALLER" }, async (client) => {
-    await client.callTool({ name: "set_my_reply_mentions", arguments: { enabled: false } });
+  await withGateway({ capability: own }, async (client) => {
+    assert.match(resultText(await client.callTool({ name: "change_setting", arguments: { key: "personal.replyMentions", value: "off" } })), /now off for you/);
   });
   assert.equal((await getUser("U_MCP_CALLER")).replyMentions, false);
 });
@@ -239,10 +285,10 @@ test("reply mentions self-service only changes the verified person's preference"
 test("voice auto-start self-service only changes the verified person's preference", async () => {
   await setUser("U_MCP_CALLER", { voiceAutoStart: false });
   await setUser("U_MCP_OTHER", { voiceAutoStart: false });
-  await withGateway({ author: "U_MCP_CALLER" }, async (client) => {
-    const result = await client.callTool({ name: "set_my_voice_auto_start", arguments: { enabled: true } });
+  await withGateway({ capability: await ownDirectMessage() }, async (client) => {
+    const result = await client.callTool({ name: "change_setting", arguments: { key: "personal.voiceAutoStart", value: "on" } });
     assert.match(resultText(result), /now on for you/);
-    const invalid = await client.callTool({ name: "set_my_voice_auto_start", arguments: { enabled: "false" } });
+    const invalid = await client.callTool({ name: "change_setting", arguments: { key: "personal.voiceAutoStart", value: "maybe" } });
     assert.equal(invalid.isError, true);
   });
   assert.equal((await getUser("U_MCP_CALLER")).voiceAutoStart, true);
@@ -251,8 +297,8 @@ test("voice auto-start self-service only changes the verified person's preferenc
     const capability = mintGatewayCapability({ secret: "authz-test-secret", channelId: "C_MCP_CURRENT", slug: "mcp-authz-test",
       authorId, principalTrusted, threadKey: "1.000", origin: "slack_foreground", engine: "claude" });
     await withGateway({ capability }, async (client) => {
-      const result = await client.callTool({ name: "set_my_voice_auto_start", arguments: { enabled: true } });
-      // The agent's handler refuses; a named person the gateway did not vouch for is not offered the tool.
+      const result = await client.callTool({ name: "change_setting", arguments: { key: "personal.voiceAutoStart", value: "on" } });
+      // The settings layer refuses; a named person the gateway did not vouch for is not offered the tool.
       assert.match(resultText(result), /No verified user context|not available|not allowed|denied|not found/i);
     });
   }
@@ -265,8 +311,12 @@ test("unvouched authors and agent principals cannot change personal reply mentio
     const capability = mintGatewayCapability({ secret: "authz-test-secret", channelId: "C_MCP_CURRENT", slug: "mcp-authz-test",
       authorId, principalTrusted, threadKey: "1.000", origin: "slack_foreground", engine: "claude" });
     await withGateway({ capability }, async (client) => {
-      const result = await client.callTool({ name: "set_my_reply_mentions", arguments: { enabled: true } });
+      const result = await client.callTool({ name: "change_setting", arguments: { key: "personal.replyMentions", value: "on" } });
       assert.match(resultText(result), /No verified user context|not available|not allowed|denied|not found/i);
+      // The older name is refused before anything reads who is asking.
+      const older = await client.callTool({ name: "set_my_reply_mentions", arguments: { enabled: true } });
+      assert.equal(older.isError, true);
+      assert.match(resultText(older), /^`set_my_reply_mentions` is not a gateway tool any more/);
     });
   }
   assert.equal((await getUser("U_MCP_OTHER")).replyMentions, false);

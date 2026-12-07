@@ -32,8 +32,9 @@ Pages are bounded to 64 KiB. Continue with the same query and returned offset.
 **Restrictions:** No messages, invitations, delegated runs or file transfers. Cached metadata
 narrows search but never authorizes a result. Channel metadata reconciles on startup and nightly
 at 03:00 host-local time without an engine turn; platform-purpose keyword updates may wait for
-that refresh. Curated profiles and shared skill changes participate immediately. See
-[set_channel_agent_profile](/docs/controls/conversation-settings/#set_channel_agent_profile).
+that refresh. Curated profiles and shared skill changes participate immediately. A conversation's
+own profile is the `directory.*` keys of
+[change_setting](/docs/controls/conversation-settings/#change_setting).
 
 ## search_channel_memory
 
