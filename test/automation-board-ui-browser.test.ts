@@ -182,7 +182,8 @@ test("Activity: the board and ROI for every owner — the range kept on the reco
     assert.equal(await page.locator(".ab-card").count(), 1);
     await page.locator(".ab-view", { hasText: "Everything" }).click();
     assert.equal(await page.locator(".ab-card").count(), 2);
-    assert.equal(await page.locator('.page-nav a[aria-current="page"]').textContent(), "Automations");
+    // The link's own name; the needs-attention badge inside it carries the count.
+    assert.equal(await page.locator('.page-nav a[aria-current="page"]').evaluate((link: any) => link.firstChild.textContent), "Automations");
     assert.match(await page.locator(".ab-headline").innerText(), /1 automation needs you/);
     assert.equal(await page.locator(".ab-seg .is-active").textContent(), "7d", `${owner}: the default range`);
     assert.equal(boardDays.at(-1), 7);

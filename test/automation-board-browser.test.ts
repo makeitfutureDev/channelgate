@@ -145,7 +145,7 @@ test("the release board's Settings tab saves a failure route: host only, fields 
 
   // The Key facts say where failures go, with the host only.
   await page.locator("#ab-root").getByRole("tab", { name: "Overview" }).click();
-  assert.match(await page.locator("#ab-root .ab-facts").innerText(), /failures posted to a webhook \(hooks\.example\.com\)/);
+  assert.match(await page.locator("#ab-root .ab-facts", { hasText: "Notifications" }).first().innerText(), /failures posted to a webhook \(hooks\.example\.com\)/);
   assert.deepEqual(await csp.violations(), []);
   assert.deepEqual(errors, []);
 });
