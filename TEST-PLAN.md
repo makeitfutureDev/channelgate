@@ -11,6 +11,34 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Background recovery ordering (0.7.1, 2026-12-05)
+
+- [x] `test/background-recovery-order.test.js`: a blocked continuation for an earlier interrupted
+  agent does not delay a later live container job's watcher or durable completion outcome. The
+  later job completes with its actual recorded exit code, delivers once, and is never rerun or
+  signalled after completion. Already-finished container jobs preserve exit 0 and nonzero exits;
+  a missing marker remains unknown. The regression failed against the preceding implementation.
+- [ ] Live, both Claude and Codex: before an authorized daemon restart, prepare an earlier job
+  whose recovery continuation takes longer than a later finite container shell. After restart,
+  verify the later shell is supervised and its completion is recorded while that continuation
+  is still running; confirm its original process, successful native completion, unchanged
+  container, no rerun, and cleanup. Also finish a container shell while the daemon is down and
+  verify its known outcome is preserved after boot. Ordinary restart-survival evidence alone
+  does not establish this ordering case.
+
+## Conversation template audit (0.7.1, 2026-12-05)
+
+- [x] Template audit route regression (`test/settings-template-audit.test.js`): successful saves
+  and restores emit one `conversation_template_changed` per changed channel/user/admin
+  template, naming only changed fields and the verified session actor; forged body identities
+  and values never appear. No-op, unrelated, invalid or stale saves emit no template mutation.
+  A later reconnect failure still leaves the committed change audited. Local-open saves use
+  the shared `admin-ui` actor.
+- [ ] Live `MODE-BASE-OPTIONS-01`, Claude and Codex: save and reopen the default template through
+  Conversations → Templates, restore it exactly, and verify both effective changes in Audit
+  with the correct template, changed field names and signed-in account; include desktop and
+  narrow-screen evidence. Unit coverage does not replace this live acceptance gate.
+
 ## Channel skills and voice wording on every chat system: admin route, call panel, load-safe tests (0.7.3, 2026-12-07)
 
 Automated:
@@ -21003,6 +21031,12 @@ structural invariants are automated; rendered navigation and feature claims also
       batching; an empty buffer is never flushed; the terminal stop carries only the still-buffered
       remainder (no duplicate text, no classic fallback); a helper that returns nothing from an
       append never arms the flush (`test/slack-progress.test.js`).
+- [x] Unit: back-to-back `onDelta` / `tool_use` callbacks send the complete buffered sentence
+      before the tool-row request, with one delta, several deltas, and a shared queue blocked by
+      a gated fake Slack API request. Assertions run before finalization or idle-clock advancement;
+      later idle time adds no duplicate or empty flush (`test/slack-progress.test.js`). These
+      server-order checks do not prove Slack's client text-reveal order; the live check below
+      remains required for both Claude and Codex.
 - [x] Unit: a progress card whose stream Slack ended first (`message_not_in_streaming_state` on an
       append, on the scheduled rollover, or on the terminal seal) is republished into a fresh stream
       carrying the complete toolbox — warning rows and rows that never reached the dead message
@@ -23884,6 +23918,18 @@ companion skill; every change is announced in the reply.
       suite and fails the run on any NEW entry, so a test file that forgets `ensureTestEnv()` and
       provisions folders in the operator's real home can no longer pass silently. Proven by removing
       the pin from one test file: the run fails and names the leaked paths.
+- [x] Runner guard (containers): after the suite, `scripts/run-tests.mjs` removes every gateway
+      container created during the run whose mounts sit only under suite scratch roots that no
+      longer exist (`scripts/test-containers.mjs`), and fails the run naming them; the `pretest`
+      sweeper removes such orphans from any earlier run. A leaked test container holds one kernel
+      session keyring of the shared container sub-uid (200 per uid, host-wide), so leaks used to
+      stop the serving daemon's channel containers from starting ("unable to create session key:
+      disk quota exceeded"). Selection logic: `test/test-containers.test.js`. Proven on the 0.7.3
+      line by reverting the session-carry resolver fix: the sudo-host recovery characterization
+      run fails and names `cg-…-slack-dm-u_rec_root`; with the fix it passes and leaves nothing.
+- [x] Unit (runtime seam): the session carry resolves the thread's previous side through the same
+      resolver as the turn's target (`setRuntimeResolver`), so a test's fake runtime is never mixed
+      with the real container backend (`test/runtime-integration-run.test.js` carry cases).
 
 ### Licensing — keys, tiers, and usage limits (`src/ee/`)
 
@@ -26609,6 +26655,19 @@ chat; the private Google Chat QA space on the HTTP endpoint connection.
   unchanged cards, modal and continuation.
 
 ## Attached videos point the engine at the built-in analyzer (ATT-01-VIDEO, 2026-12-05)
+
+- [x] Unit/regression: `test/video-analyzer.test.ts` invokes Python with fake Whisper segments
+  (no model, OpenCV, decoder or network). The analyzer requests word timestamps, maps the first
+  and last word onto `segments[].start/end`, trims text and keeps three-decimal precision. Sparse
+  speech beginning at 65.22/95.15 s must not inherit 38.03/67.34 s segment starts. Missing word
+  alignment retains segment bounds; a silent video produces an empty successful transcript.
+  Automated: `node scripts/run-tests.mjs test/video-analyzer.test.ts`.
+- [ ] Sparse-speech live retest, separately for Claude and Codex: attach a synthetic 150 s MP4
+  with four short spoken sentences at 5, 35, 65 and 95 s and long silence between them. Ask
+  "Describe the video and give the start time of each spoken sentence." Pass: the engine uses
+  the built-in analyzer and all four starts in its answer are within 1 s of the fixture's
+  verified speech onsets. Preserve the analyzer transcript alongside the reply. A local analyzer
+  run alone does not close this live gate; Teams and Google Chat remain on hold.
 
 - [x] Unit/regression: `test/attachment-note.test.ts` — the shared note (`src/gateway/attachment-note.ts`)
   adds the `gateway-usage` video-understanding hint (`references/video-understanding.md` +

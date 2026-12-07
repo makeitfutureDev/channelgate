@@ -3399,7 +3399,7 @@ test("failed stream fallback clears native processing after delivery", async () 
 // invisible for as long as the model paused afterwards — the "reply stops mid-word" report. These
 // fakes reproduce exactly that contract: `null` while buffering, a "flush" record when Slack is
 // actually called, the same forced flush on `chunks`.
-function bufferingStreamFakes(calls, { bufferSize = 256 } = {}) {
+function bufferingStreamFakes(calls, { bufferSize = 256, beforeFlush = null } = {}) {
   let seq = 0;
   const make = () => {
     const id = `stream-${++seq}`;
@@ -3409,6 +3409,7 @@ function bufferingStreamFakes(calls, { bufferSize = 256 } = {}) {
       append: async (payload) => {
         if (payload?.markdown_text) streamer.buffer += payload.markdown_text;
         if (streamer.buffer.length >= bufferSize || payload?.chunks) {
+          if (beforeFlush) await beforeFlush(payload);
           calls.push(["flush", id, { text: streamer.buffer, chunks: payload?.chunks ?? null }]);
           streamer.buffer = "";
           streamer.ts ||= `1720000000.0001${seq}`;
@@ -3503,6 +3504,61 @@ test("buffered answer text is delivered before a tool call's card row", async (t
   assert.equal(flushes(calls).filter((c) => c[2].text.length > 0).length, 1, "exactly one text flush");
   await progress.stop();
 });
+
+for (const scenario of [
+  { name: "one short delta", deltas: ["Let me check the logs first."] },
+  { name: "several short deltas", deltas: ["Let me ", "check the logs ", "first."] },
+  { name: "a slow API backlog", deltas: ["Let me ", "check the logs first."], backlog: true },
+]) {
+  test(`adjacent text/tool callbacks flush the answer before the tool row with ${scenario.name}`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const calls = [];
+    const gate = Promise.withResolvers();
+    let blocked = false;
+    const client = bufferingStreamFakes(calls, {
+      beforeFlush: scenario.backlog ? async () => {
+        if (blocked) return;
+        blocked = true;
+        await gate.promise;
+      } : null,
+    });
+    const progress = startProgress("stream", client, cardChannel(), "1720000000.000000", { authorId: "U123", teamId: "T123", dir: null });
+    t.after(async () => {
+      gate.resolve();
+      await progress.stop();
+    });
+    await cardReady();
+    if (scenario.backlog) {
+      progress.onEvent({ kind: "tool_use", name: "Bash", target: "initial request", id: "backlog" });
+      await cardReady();
+      assert.equal(blocked, true, "the first API request holds the shared queue");
+      assert.equal(flushes(calls).length, 0, "the slow request has not completed");
+    }
+
+    // Deliberately NO await between any delta and the tool callback: the queued append has
+    // not reported the SDK's buffering state when onEvent runs. The backlog case also keeps
+    // that append behind an in-flight API call until both callbacks have returned.
+    for (const delta of scenario.deltas) progress.onDelta(delta);
+    progress.onEvent({ kind: "tool_use", name: "Bash", target: "tail logs", id: "adjacent-tool" });
+    gate.resolve();
+    await cardReady();
+
+    // Inspect BEFORE stop/finalize or any idle-clock advance, which could mask a missed flush.
+    const sentence = scenario.deltas.join("");
+    const writes = flushes(calls);
+    const answerIndex = writes.findIndex((call) => call[2].text === sentence);
+    const toolIndex = writes.findIndex((call) => call[2].chunks?.some((chunk) =>
+      chunk.type === "task_update" && chunk.status === "in_progress" && chunk.title.includes("tail logs")));
+    assert.ok(toolIndex >= 0, "the adjacent tool row reaches Slack");
+    assert.ok(answerIndex >= 0, "the queued text is flushed without waiting for idle or finalization");
+    assert.ok(answerIndex < toolIndex, "the full sentence request precedes the tool row request");
+    assert.equal(writes.filter((call) => call[2].text).length, 1, "all deltas flush together exactly once");
+    assert.notEqual(writes[answerIndex][1], writes[toolIndex][1], "answer and toolbox use separate streams");
+    t.mock.timers.tick(5_000);
+    await cardReady();
+    assert.equal(flushes(calls).length, writes.length, "no duplicate or empty idle flush follows");
+  });
+}
 
 test("an actively streaming answer keeps batching — the idle flush waits for a real pause", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });

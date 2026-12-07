@@ -280,7 +280,9 @@ test("recovery: a sudo-host thread whose author is an organization admin", async
   const backends: string[] = [];
   setRuntimeResolver((slug: string, meta: Row, options: Row) => {
     const target = resolveRuntime(slug, meta, options);
-    backends.push(target.backend);
+    // A lookup naming its backend is the session carry reading the thread's previous (container)
+    // side through this same resolver — a fake, never the real backend. Only turn targets count.
+    if (!options?.backend) backends.push(target.backend);
     return target.backend === "host" ? { ...target, runtime: hostBackend } : fakeTarget(fakeBackend, slug, meta, options);
   });
   t.after(() => useFakeRuntime(fakeBackend));

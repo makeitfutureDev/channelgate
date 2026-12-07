@@ -70,6 +70,7 @@ test("aggregate test runner removes serving-runtime selectors and deployment con
   mkdirSync(path.join(fixture, "test"));
   copyFileSync(path.join(repoRoot, "scripts", "run-tests.mjs"), path.join(fixture, "scripts", "run-tests.mjs"));
   copyFileSync(path.join(repoRoot, "scripts", "test-env.mjs"), path.join(fixture, "scripts", "test-env.mjs"));
+  copyFileSync(path.join(repoRoot, "scripts", "test-containers.mjs"), path.join(fixture, "scripts", "test-containers.mjs"));
   writeFileSync(path.join(fixture, "package.json"), '{"type":"module"}');
   const evidence = path.join(fixture, "evidence.json");
   writeFileSync(path.join(fixture, "test", "fixture.test.js"), `
@@ -107,6 +108,7 @@ test("aggregate test runner detects a fixture left in ChannelGate Testing", () =
   mkdirSync(path.join(fixture, "test"));
   copyFileSync(path.join(repoRoot, "scripts", "run-tests.mjs"), path.join(fixture, "scripts", "run-tests.mjs"));
   copyFileSync(path.join(repoRoot, "scripts", "test-env.mjs"), path.join(fixture, "scripts", "test-env.mjs"));
+  copyFileSync(path.join(repoRoot, "scripts", "test-containers.mjs"), path.join(fixture, "scripts", "test-containers.mjs"));
   writeFileSync(path.join(fixture, "package.json"), '{"type":"module"}');
   writeFileSync(path.join(fixture, "test", "leak.test.js"), `
     import { mkdirSync } from 'node:fs';

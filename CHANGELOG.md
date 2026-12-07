@@ -160,6 +160,22 @@ opens (it applies only migrations newer than the stored version).
   later release. FEATURES.md "Antigravity (Beta) harness" lists every limit; TEST-PLAN.md carries
   the live acceptance set (AGY-01 to AGY-38).
 
+- Fixed: after a restart, a slow recovery reply for one background job no longer delays
+  monitoring the other running jobs. Container jobs that finished while the daemon was down keep
+  their recorded success or failure instead of being reported as an unknown result.
+- Fixed (audit): saving a changed new-channel, user DM or admin DM default under Conversations →
+  Templates now records the template, changed field names and signed-in administrator. Restores
+  are recorded too; unchanged or refused saves do not create a change event. Template values and
+  credentials are never included in these events.
+- Fixed (Slack): short answer text written immediately before a tool call is sent before its tool
+  row, even when both callbacks arrive together or Slack requests are backlogged.
+- Fixed: video analysis transcript timestamps follow the spoken words, correcting speech reported
+  tens of seconds early after long silent gaps.
+- Contributors: the test runner removes gateway containers a test run left behind under its
+  scratch roots and fails the run naming them (`scripts/test-containers.mjs`); the session carry
+  resolves the thread's previous side through the turn's own runtime resolver, so a test's fake
+  runtime never starts a real container.
+
 - Automations: `/automation` is now listed in `/help` and the manuals next to `/dashboard` and
   `/call`. Text after it that is not an automation's id (`/automation please`) answers how the
   command is used instead of "This automation no longer exists.". Over Google Chat Pub/Sub a

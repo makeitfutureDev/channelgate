@@ -13417,7 +13417,9 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   answer streams into a separate later message, so expanding “Thinking completed” can never split
   a sentence. A shared queue preserves creation order, each stream rolls independently before
   Slack's age limit, and answer footer/fallback behavior stays on the answer only. Text-only turns
-  keep their single-message shape. → TEST-PLAN: Observability (Slice 6).
+  keep their single-message shape. Short answer text preceding a tool call is flushed before its
+  tool row, including adjacent callbacks and queued Slack API requests; this orders server requests,
+  while Slack controls its client text animation. → TEST-PLAN: Observability (Slice 6).
 - Native Slack answer image previews: up to five unique image files referenced from the channel
   workspace with standard Markdown image syntax are realpath-confined and uploaded into the thread
   as native Slack files after the answer, giving them Slack's thumbnail, download and full-preview
@@ -14161,9 +14163,13 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   command to the daemon (which outlives the one-shot `claude -p` subprocess); on completion the
   daemon re-injects a turn into the same thread (same session resumes with full context) and posts
   the continuation — no lost work, no "I'll continue automatically" dead-ends. → TEST-PLAN: Automation.
-- Background jobs survive a daemon restart: each job is persisted in SQLite's `bg_jobs` table; on boot
-  a still-running job is watched to completion, and one that exited while the daemon was down gets a
-  forced "interrupted by restart" continuation — a thread never silently stalls.
+- Background jobs survive a daemon restart: each job is persisted in SQLite's `bg_jobs` table. On
+  boot, every still-running job is watched before recovery waits for a completion reply or model
+  continuation from another job. A container job that already exited keeps its recorded success
+  or failure from its wrapper's durable exit marker. Without that evidence, recovery reports an
+  unknown result; it never assumes success or reruns the job. Recovery deliveries retain their
+  ordering for already-finished jobs; live-job completion proceeds independently.
+  → TEST-PLAN: Background recovery ordering.
 - **Container-only runtime settings.** Settings expose the CLI, image, idle/container limits,
   resource caps and optional Full-access home mount. There is no host runtime switch or Claude
   subscription-token field. Boundary validation rejects invalid CLI argument values before save.
@@ -16665,7 +16671,10 @@ are retired, bullet by bullet; everything else stands.
   image includes `ffmpeg`/`ffprobe`, pinned `opencv-python-headless` + `faster-whisper`, and a
   root-owned pre-cached Whisper `small` model. The always-present `gateway-usage` skill owns the
   video workflow, sampling guidance, dependency diagnostics, and analyzer script, so it can extract representative frames, build contact sheets and transcribe timestamped
-  speech without a per-channel install or first-use model download. After successful analysis and
+  speech without a per-channel install or first-use model download. With word alignment,
+  transcript segments use the first and last word times on the original video
+  timeline, avoiding segment bounds stretched across silence; when word alignment is unavailable,
+  they retain the model's segment times. After successful analysis and
   any needed re-sampling, the workflow removes only gateway-downloaded regular video files beneath
   the channel's `uploads/` directory; failures and user-managed project files remain untouched.
   `npm run setup` builds the
@@ -16867,6 +16876,11 @@ are retired, bullet by bullet; everything else stands.
 - **Conversations → Templates** edits new-channel, user DM and admin DM defaults with a separate
   Save for each. **Skills → Organization** manages shared skills and connectors, **Skills →
   Templates** manages skill templates, and **Variables** manages deployment-wide variables.
+  A successful effective template change records `conversation_template_changed` with the
+  `channel`, `user` or `admin` template, changed field names and verified admin account (the
+  shared `admin-ui` principal for local-open or legacy sessions), never template values.
+  Restores count as changes; no-op, invalid and stale saves do not. The event precedes downstream
+  reconnect/sync work so a failure there does not conceal an already-persisted change.
 - A reusable **new-channel template** is copied into a channel's metadata only when the bot first
   registers it. It defaults to Autonomous mode with approved-domain network egress; edits affect
   future joins without silently changing existing channels.

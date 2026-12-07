@@ -257,6 +257,9 @@ export async function carryThreadHistory(ctx: AfterCredential): Promise<CarryFac
     try {
       carried = await (carrySession as Untyped)({
         engine, sessionId, cwd, storedRuntime: sessionRuntime, target, slug: entry.slug, threadKey, signal,
+        // The other side of the carry comes from the SAME resolver as this turn's target, so a test's
+        // fake runtime is never mixed with the real backend (which would start a real container).
+        resolveFor: seams.resolveRuntime,
         announce: (text: string) => {
           try { onEvent?.({ kind: "notice", scope: "gateway", text }); } catch { /* best-effort progress */ }
         },
