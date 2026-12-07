@@ -258,7 +258,10 @@ test("no document, the public documentation site included, says an older tool na
   const pages = [
     ...documents(),
     ...(readdirSync(path.join(REPO, site), { recursive: true }) as string[])
-      .filter((name) => /\.mdx?$/.test(name)).map((name) => path.posix.join(site, name.split(path.sep).join("/"))),
+      // `generated/` is the site build's gitignored copy of the repository's own documents
+      // (CHANGELOG history included): the sources are read above, never the copies.
+      .filter((name) => /\.mdx?$/.test(name)).map((name) => path.posix.join(site, name.split(path.sep).join("/")))
+      .filter((page) => !page.includes("/generated/")),
   ];
   assert.ok(pages.some((page) => page.startsWith(site)), "the documentation site pages were read");
   const claim = /\bstill\s+accepted\b|\bnames?\s+(?:are|is)\s+(?:still\s+)?accepted\s+in\s+0\.7\.3/i;
