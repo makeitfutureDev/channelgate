@@ -706,8 +706,9 @@
   `gemini-3.8-flash-low`) with only the gateway server under the memory-review toolset, the
   license's sign-in copied into its run home as for a turn, and its approval hook armed with the
   reviewer's own rules: reads and the memory save run, every other action (the shell, writes,
-  subagents, the web, any other tool) is refused without a card, whatever the conversation's mode.
-  A license that is not signed in skips the review (`no-container-agy-credential`). Contributors:
+  subagents, the web, any other tool, any read in its run home where the sign-in copy sits) is
+  refused without a card, whatever the conversation's mode. A review that fails before it starts
+  still releases the sign-in copy and the license's endpoints. A license that is not signed in skips the review (`no-container-agy-credential`). Contributors:
   `agyUtilityTurn` in `src/engines/utility-turn.ts`, `agyReviewerDecision` in
   `src/gateway/agy-tool-policy.ts`.
 - Contributors: the Activity Subscriptions browser test that left Make default busy under load

@@ -172,6 +172,14 @@ export function isManagedPath(target: string, paths: AgyPolicyPaths): boolean {
     || caps.includes(candidate));
 }
 
+// Whether `target` (relative to the workspace) lies in the run home, lexically or through links.
+function isInRunHome(target: string, paths: AgyPolicyPaths): boolean {
+  if (!paths.runHome) return false;
+  const lexical = path.resolve(paths.cwd || "/", target);
+  const homes = [paths.runHome, realish(paths.runHome)];
+  return [lexical, realish(lexical)].some((candidate) => homes.some((home) => inside(candidate, home)));
+}
+
 // The same names, looked for anywhere in a command or a script (a shell can spell a path many
 // ways; this refuses the plain spellings, and the home's own files are 0600 in a folder agy
 // snapshots at start, probe P9).
@@ -280,8 +288,11 @@ export function agyToolDecision({ posture, network, tool, args, allowRefs = [], 
 // channel switch (Auto, Admin, the shell grant, an admitted connection) widens it: a read, or the
 // one gateway save tool, is auto_approved; every other call — the shell, a write, a subagent, the
 // web, any other MCP tool — is denied, never asked (nobody can answer a card for a review, and a
-// hook deny lets the turn continue: probe P1/P3). The gateway's private run folder stays unreadable.
+// hook deny lets the turn continue: probe P1/P3). The gateway's private run folder and the rest
+// of the run home (the license's sign-in copy) stay unreadable.
 export const REVIEWER_DENY_REASON = "the memory reviewer may only read and save memory";
+/** The reviewer never needs its run home, which holds the license's sign-in copy (agy-login.ts). */
+export const REVIEWER_RUN_HOME_REASON = "the memory reviewer never reads its run home, which holds the license's sign-in";
 export const REVIEWER_READ_TOOLS: ReadonlySet<string> = new Set(["read_file", "list_resources", "read_resource"]);
 /** The one MCP tool the reviewer may call: the gateway server's memory save. */
 export const REVIEWER_MCP_TOOL = Object.freeze({ server: "gateway", tool: "update_channel_memory" });
@@ -293,6 +304,7 @@ export function agyReviewerDecision({ tool, args, paths }: Pick<AgyPolicyInput, 
   const { rememberKey, cardInput } = describe(name, a);
   const result = (decision: AgyDecision, reason: string): AgyPolicyResult => ({ decision, reason, rememberKey, cardInput });
   if (name === "read_file" && isPrivateRunFile(str(a.Path), paths)) return result("deny", PRIVATE_RUN_FILE_REASON);
+  if (name === "read_file" && isInRunHome(str(a.Path), paths)) return result("deny", REVIEWER_RUN_HOME_REASON);
   if (REVIEWER_READ_TOOLS.has(name)) return result("auto_approve", "the memory reviewer reads without a card");
   if (name === "call_mcp_tool" && str(a.ServerName) === REVIEWER_MCP_TOOL.server && str(a.ToolName) === REVIEWER_MCP_TOOL.tool) {
     return result("auto_approve", "the memory reviewer saves memory");

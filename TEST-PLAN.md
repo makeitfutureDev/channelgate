@@ -62,13 +62,16 @@ node scripts/run-tests.mjs test/memory-review-agy.test.ts test/agy-login.test.ts
 
 - [x] `test/memory-review-agy.test.ts`: the reviewer row set approves only reads and
   `gateway`/`update_channel_memory` and denies every other action (shell, writes, subagents, web,
-  other MCP tools, unknown tools, the private run folder); a hook armed from a `memory-review`
+  other MCP tools, unknown tools, the private run folder, any read in the run home that holds the
+  sign-in copy, also through a link); a hook armed from a `memory-review`
   capability uses those rows over an Auto + Admin + shell posture and never asks; a conversation
   approving only Antigravity is reviewed on the sign-in license through the fake `agy`: no
   `--conversation`, `mcp_config.json` with only `gateway` under the `memory-review` toolset, the
   default model, the shell denied in `--settings`, no channel secret, the sign-in copied in and the
   home swept; the model follows `memoryReviewAgyModel`; a signed-out license skips with
-  `no-container-agy-credential` and spawns nothing.
+  `no-container-agy-credential` and spawns nothing; a review that fails after the sign-in copy and
+  before its run (the lease refused) releases the license's held Google endpoints and sweeps the
+  home.
 - [ ] Live, Antigravity (not executed): on the testing gateway with a signed-in "Google sign-in
   (personal)" license, a private test channel whose approved harnesses are Antigravity only and
   Memory on (review every turn: `memoryReviewEvery` 1, notify on). Say "From now on, always answer

@@ -6,7 +6,7 @@
 // runs when the conversation approves only Antigravity and is skipped, with its reason, when the
 // license cannot sign in.
 import path from "node:path";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -36,6 +36,7 @@ const { effectiveWorkDir } = await import("../src/gateway/folders.js");
 const { runAgy } = await import("../src/engines/agy.ts");
 const { AGY_UTILITY_TURN, AGY_UTILITY_SETTINGS } = await import("../src/engines/utility-turn.ts");
 const review = await import("../src/gateway/memory-review.js") as Row;
+const { liveLicenseKindHosts } = await import("../src/gateway/egress/engine-hosts.js") as Row;
 const fakeTarget = fake.fakeTarget as (backend: unknown, slug: string, meta: Row) => Row;
 const runMemoryReview = review.runMemoryReview as (args: Row) => Promise<Row>;
 
@@ -96,6 +97,19 @@ test("the reviewer's row set approves reads and the one memory save, and denies 
   }
   // The gateway's private run folder stays unreadable to the reviewer as to any run.
   assert.deepEqual([decide("read_file", { Path: p.hookCapFile }).decision, decide("read_file", { Path: p.hookCapFile }).reason], ["deny", policy.PRIVATE_RUN_FILE_REASON]);
+  // The rest of the run home holds the license's sign-in copy: the reviewer never reads it, by
+  // its plain path, a path relative to the work folder, or a link that leads there.
+  const tokenPath = path.join(p.runHome, login.AGY_TOKEN_PATH);
+  for (const Path of [tokenPath, path.relative(p.cwd, tokenPath), p.runHome]) {
+    const result = decide("read_file", { Path });
+    assert.deepEqual([result.decision, result.reason], ["deny", policy.REVIEWER_RUN_HOME_REASON], Path);
+  }
+  const realHome = tempDir("cg-agy-review-home-");
+  mkdirSync(path.join(realHome, ".gemini/antigravity-cli"), { recursive: true });
+  writeFileSync(path.join(realHome, login.AGY_TOKEN_PATH), "{}");
+  symlinkSync(realHome, path.join(p.cwd, "home-link"));
+  const linked = policy.agyReviewerDecision({ tool: "read_file", args: { Path: `home-link/${login.AGY_TOKEN_PATH}` }, paths: { ...p, runHome: realHome } });
+  assert.deepEqual([linked.decision, linked.reason], ["deny", policy.REVIEWER_RUN_HOME_REASON]);
 });
 
 test("a run armed from a memory-review capability is decided by the reviewer rows, never by the channel's posture, and never asks", async () => {
@@ -124,12 +138,13 @@ test("a run armed from a memory-review capability is decided by the reviewer row
 
 const onFake = (slug: string, m: Row) => fakeTarget(backend, slug, m);
 
-async function reviewOnce(channelId: string, name: string, extra: Row = {}) {
+async function reviewOnce(channelId: string, name: string, { resolveTarget, ...extra }: Row = {}) {
   settings(extra);
+  extra.resolveTarget = resolveTarget;
   const { entry, meta } = await channel(channelId, name);
   const seen: Row = {};
   const out = await runMemoryReview({
-    channelId, slug: entry.slug, threadKey: "1800.001", authorId: AUTHOR, meta, resolveTarget: onFake,
+    channelId, slug: entry.slug, threadKey: "1800.001", authorId: AUTHOR, meta, resolveTarget: extra.resolveTarget || onFake,
     fetchTranscript: async () => "Alex: from now on keep replies short\nRobin: Understood.",
     run: async (options: Row) => {
       const launcher: string[] = options.launcher;
@@ -205,4 +220,22 @@ test("a review is skipped with its reason when the Antigravity license cannot si
   assert.equal(seen.options, undefined, "the runner was never reached");
   assert.equal(calls.spawn.length, spawns, "nothing was spawned");
   assert.equal(registry.utilityTurnOf("agy"), null, "the license-only template declares no utility turn of its own");
+});
+
+test("a review that fails before its run settles the sign-in copy: no host hold, no token left in a run home", async () => {
+  signIn();
+  let target: Row = {};
+  // A step between the sign-in copy and the run throws (here the environment's lease).
+  const plant = (slug: string, m: Row) => {
+    target = onFake(slug, m);
+    const runtime = target.runtime;
+    target = { ...target, runtime: { ...runtime, acquireLease: () => { throw new Error("lease refused"); } } };
+    return target;
+  };
+  await assert.rejects(reviewOnce("C_AGY_REVIEW_FAIL", "agy-review-fail", { resolveTarget: plant }), /lease refused/);
+  assert.ok(target.artifactDir);
+  assert.deepEqual(liveLicenseKindHosts(target), [], "the license's Google endpoints are no longer held for the channel");
+  const homes = path.join(target.artifactDir, "agy");
+  const left = existsSync(homes) ? readdirSync(homes) : [];
+  assert.deepEqual(left, [], "the run home is swept");
 });

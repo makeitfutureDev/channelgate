@@ -67,8 +67,8 @@ declares a restricted utility turn of its own (`agyUtilityTurn`, `src/engines/ut
 
 - a fresh Antigravity conversation (no `--conversation`), never the thread's; origin
   `memory_review`; never the admin bypass, never Lean, no channel secret;
-- one fixed model: the Settings key `memoryReviewAgyModel` (Settings → Agent), default
-  `gemini-3.8-flash-low`;
+- one fixed model: the Settings key `memoryReviewAgyModel` (set through `PUT /api/settings`; the
+  admin Agent page does not draw it yet), default `gemini-3.8-flash-low`;
 - the run's private home with an `mcp_config.json` holding only the gateway server, whose signed
   capability carries the `memory-review` toolset; the license's sign-in is copied in and settled
   back exactly as for a turn;
@@ -76,7 +76,8 @@ declares a restricted utility turn of its own (`agyUtilityTurn`, `src/engines/ut
   `src/gateway/agy-tool-policy.ts`): `read_file`, `list_resources`, `read_resource` and
   `call_mcp_tool` `gateway`/`update_channel_memory` are approved; everything else is denied with
   "the memory reviewer may only read and save memory", never asked, whatever the conversation's
-  mode. The capability's toolset alone arms these rows. An inline settings deny of the shell
+  mode. A read inside the run home (the license's sign-in copy) is denied too, so a transcript
+  cannot steer the reviewer into saving a token. The capability's toolset alone arms these rows. An inline settings deny of the shell
   (`command(*)`) sits under the hook.
 
 A license that is not signed in skips the review with `no-container-agy-credential` and starts
