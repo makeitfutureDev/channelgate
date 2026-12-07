@@ -14,7 +14,9 @@ before); a resource name or a bare id is used as given.
 - **Now delivered to Google Chat creators:** a conditional schedule's finding (`dm-on-match`;
   before, its run failed with "conditional schedule could not open or deliver the creator DM"),
   the "failed 3 runs in a row" notice of schedules and API runs, and an unacknowledged reminder's
-  escalation (`src/gateway/scheduler.js`, `src/gateway/api-runs.js`).
+  escalation (`src/gateway/scheduler.js`, `src/gateway/api-runs.js`). Every other direct message
+  addressed by the gateway's user id follows: the follow-up digest
+  (`src/gateway/platform-followups.ts`) and the notices sent through `postDirectMessage`.
 - **Unchanged recipients:** the admin sign-in and identity codes (`src/web/app.js`) and the
   passkey notice (`src/web/activity.js`) pass the person's id like every other caller instead of
   translating it themselves; they reach the same `users/NNN`, an administrator with none recorded

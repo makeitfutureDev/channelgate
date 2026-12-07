@@ -67,7 +67,14 @@ rollback to 0.7.0 leaves behind.
    and its image check does not yet run `agy --version`: that smoke applies from the update after
    this one. Nor does it check that Microsoft Teams and Google Chat reconnect or that the
    dashboards are served again: those checks also apply from the next update, so check both by
-   hand after this one.
+   hand after this one. It also ends with "Daemon updated; container image needs attention: built
+   image … does not match the requested toolchain digest … / bundle digest …" although the image
+   it built is the right one: the older runner compares the image with its own, older list of
+   bundled files. The image is correct when its `cg.image.bundle` label equals what the new code
+   expects (`podman image inspect channelgate/runtime:latest --format '{{index .Labels
+   "cg.image.bundle"}}'` against `node -e "import('./src/runtimes/container/image-bundle.js').then(m
+   => console.log(m.bundleDigest(process.cwd())))"` in the checkout); the daemon itself checks the
+   same at every run and names `npm run build:image` if it ever differs.
 9. **Database schema 65 → 71** (migrations 66 to 71), applied during the update's *provisioning*
    step, before the restart: `scripts/update-provision.sh` runs `scripts/migrate-workspace.mjs`,
    which opens the live database with the new code while the old daemon still serves. A card or
@@ -195,7 +202,9 @@ opens (it applies only migrations newer than the stored version).
   schedule's run failed with "could not open or deliver the creator DM"). The Google Chat
   connector now opens the direct message with the `users/NNN` it recorded for that person, and
   sends nothing to a person it has none for. The admin sign-in code and the passkey notice reach
-  the same people as before.
+  the same people as before. The same holds for every other direct message addressed by the
+  gateway's own user id, so a Google Chat person now also receives, for example, the follow-up
+  digest.
 - Fixed: after a restart, a slow recovery reply for one background job no longer delays
   monitoring the other running jobs. Container jobs that finished while the daemon was down keep
   their recorded success or failure instead of being reported as an unknown result.
