@@ -17,12 +17,14 @@ run the bot in this channel — the original author, another member, or an admin
 also decide the same card from the admin web UI without opening this conversation; you receive that
 exactly like a click, with `decided_by` reading `admin UI`.
 
-A decision can also arrive by **link**. Alongside the buttons, the gateway sends the person who
-raised the request a private message containing one signed, single-use URL per action. They open it,
-read a confirmation page, and press Confirm. This is how a surface without buttons (Microsoft Teams,
-Google Chat) answers at all, and it is the same decision by a different route — you receive it
-exactly like a click, with `decided_by` reading `link`. Nothing about your side of the protocol
-changes, and you never see or handle the links yourself.
+A decision can also arrive by **link**. Where a chat connection's cards deliver no clicks (Google
+Chat over its Pub/Sub connection), the gateway sends the person who raised the request a private
+message containing one signed, single-use URL per action instead, which is how such a connection
+answers at all. Slack, Microsoft Teams and Google Chat's HTTP connection decide on the card's own
+buttons (an operator may add links beside Slack's buttons for designated test accounts). The person
+opens the link, reads a confirmation page, and presses Confirm. It is the same decision by a
+different route — you receive it exactly like a click, with `decided_by` reading `link`. Nothing
+about your side of the protocol changes, and you never see or handle the links yourself.
 
 **Returns** JSON: `{ approved, feedback, decided_by }`.
 - `approved` — `true` if they clicked Approve, `false` on Deny, Comment, or timeout.

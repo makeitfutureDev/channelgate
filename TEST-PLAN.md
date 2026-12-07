@@ -95,7 +95,9 @@ test admin account in a browser):
   shows `references/reminders.md` as "Older than shipped" with its saved and shipped-changed
   dates and " · 1 older than shipped" in the heading; Compare shows the diff, and "What shipped
   changed since" the shipped changes; Keep mine (confirmed) → the chip says Current; plant the
-  page again and reload; Reset to shipped (confirmed) → "Every page is the shipped default.".
+  page again and reload (the chip still says Current: Keep recorded today's shipped page as the
+  page's base, so the re-planted copy counts as the admin's own text on it; expected); Reset to
+  shipped (confirmed) → "Every page is the shipped default.".
   Pass: screenshots of each step, and the Audit page's "Show all events" lists
   `gateway_guide_kept` and `gateway_guide_reset` naming the file and the admin.
 - [ ] (b) Claude Code, in the admin's direct message with the testing bot after (a): "Is the
@@ -466,22 +468,28 @@ Live acceptance (not yet executed; testing gateway, Slack). Fixture: a Slack dir
 an approved non-admin test user and the bot, with a prepared VPN service (`npm run vpn` setup,
 Network on, the VPN's channel secrets set), and its record made older by the operator:
 `sqlite3 ~/.channelgate/gateway.db` on the testing gateway, removing `manageAccess` from that
-direct message's `channel_meta` JSON (`json_remove(data, '$.manageAccess')`). Run (a) and (b) once
-with Claude Code and once with Codex as the direct message's harness, in a fresh thread each:
+direct message's `channel_meta` JSON (`json_remove(data, '$.manageAccess')`). For the admin legs,
+an organization admin's OWN direct message with the bot, prepared and made older the same way (an
+admin cannot post in another person's direct message with the bot). Slack registers no `/vpn`
+slash command, so the typed command is sent after a mention: `@agent /vpn on` (Slack would
+otherwise reject a message starting with `/vpn`). Run (a) and (b) once with Claude Code and once
+with Codex as the direct message's harness, in a fresh thread each:
 
-- [ ] (a) As the non-admin owner: type `/vpn on`, then ask the agent "turn the VPN on for this
+- [ ] (a) As the non-admin owner: type `@agent /vpn on`, then ask the agent "turn the VPN on for this
   conversation". Expected: the command answers "Nothing was changed: Only an organization admin
   can change that in this older direct message."; the agent's `change_setting` (`vpn.enabled`) is
   refused and the reply says only an admin (or a manager) can change it; ⚙️ Settings shows the VPN
-  row without a switch, with the same reason. Pass: the VPN stays off (`/vpn` shows "VPN: off").
-- [ ] (b) Restore `manageAccess` "members" in that record, or repeat in an organization admin's
-  own older direct message with an admin account: `/vpn on`, then `/vpn off`. Expected: "✅ VPN is
-  now on for this conversation." then off; with "members" restored the non-admin owner succeeds
-  too. Pass: the status follows each change and the `channel_vpn_*` audit events name the actor.
+  row without a switch, with the same reason. Pass: the VPN stays off (`@agent /vpn` shows "VPN:
+  off").
+- [ ] (b) In the organization admin's own older direct message, the admin types `@agent /vpn on`,
+  then `@agent /vpn off`; then restore `manageAccess` "members" in the non-admin owner's record and
+  repeat as that owner. Expected each time: "✅ VPN is now on for this conversation." then off.
+  Pass: the status follows each change and the `channel_vpn_*` audit events name the actor.
 - [ ] (c) Set that record's `manageAccess` to "admins" (or save the direct message once from the
   admin dashboard's conversation editor while the field is missing, which stores "admins"). As the
-  non-admin owner type `/vpn on`. Expected: "Nothing was changed: Only organization admins can
-  change that."; an admin's `/vpn on` succeeds. Pass: the owner's attempt leaves the VPN off.
+  non-admin owner type `@agent /vpn on`. Expected: "Nothing was changed: Only organization admins
+  can change that."; the admin's `@agent /vpn on` in their own direct message storing "admins"
+  succeeds. Pass: the owner's attempt leaves the VPN off.
 
 ## Codex provider licenses take the Codex selection shape; an engine without an MCP listing has none (0.7.3, 2026-12-06)
 
@@ -514,16 +522,21 @@ npm run check:types && npm run check:static
   old tests in `mcp-discovery.test.js` that pinned the Claude fallback moved here, updated).
 - [ ] Live, Codex, testing gateway, Slack — **not yet executed**. Fixture: a Codex provider
   license (kind `codex-api`, an OpenAI API key) added on the testing gateway and approved in the
-  testing channel, which has at least one catalog connection selected in Settings → Connections.
-  This slice did not check whether such a license exists there (it queries no running gateway);
-  if none exists the case is **blocked: fixture missing**. Steps: pin a new thread to that
-  license with `/model`, then ask "Which tools from <connection name> can you use?". Pass: the
-  turn answers; the selected connection is reported as not opened by this license (the
-  connections line or `/status`), exactly as before the update; Settings → Connections still
-  shows the selection, unchanged, after the turn.
+  testing channel, which has at least one catalog connection selected (Slack ⚙️ Settings → MCP →
+  Cloud MCP → *Select servers*, admins only; or the admin console's "Connections (every
+  harness)" group). This slice did not check whether such a license exists there (it queries no
+  running gateway); if none exists the case is **blocked: fixture missing**. Baseline: BEFORE
+  updating the testing gateway to this release, run the same steps once and record the turn's
+  connections line and `/status` output (screenshot); without that record "as before" cannot be
+  judged and the case is **blocked: no baseline**. Steps: pin a new thread to that license with
+  `/model`, then ask "Which tools from <connection name> can you use?". Pass: the turn answers;
+  the selected connection is reported as not opened by this license (the connections line or
+  `/status`), the same as the recorded baseline; the Cloud MCP selection is unchanged after the
+  turn.
 - [ ] Live, Claude control, testing gateway, Slack — **not yet executed**. Same channel, a new
   Claude thread: ask "Which tools from <connection name> can you use?". Pass: the agent lists
-  that connection's tools, and Settings → Connections lists the same catalog as before the update.
+  that connection's tools, and Cloud MCP lists the same catalog as the baseline recorded before
+  the update.
 - QA registry: the Claude and Codex cases for this entry are NOT yet in the registry; the
   coordinator adds them at the programme's landing step.
 
@@ -693,16 +706,19 @@ npm run check:static && npm run check:types
 Live acceptance (not yet executed; run in the end-of-programme live pass, testing gateway, Slack,
 the testing channel):
 
-- [ ] (a) Claude Code. On the host, in the testing channel's work folder, run
-  `claude -p 'remember the word kiwi'` and note the session id it reports (or the newest file
-  under the channel's Claude `projects/` directory). In a new Slack thread, type
-  `/resume <that session id>`, then ask "which word?". Pass: the thread adopts the session and the
-  answer is "kiwi".
-- [ ] (b) Codex. The same with `codex exec 'remember the word kiwi'` and the thread id it prints,
-  `/resume <that thread id>` in another new thread, then "which word?". Pass: "kiwi".
-- [ ] (c) Engine-independent (the dashboard draws stored metadata; no turn runs): admin dashboard
-  → Skills, a plugin package that declares both the Claude and the Codex format. Pass: its
-  summary shows "Claude, Codex" as before.
+- [ ] (a) Claude Code. On the host, as the testing gateway's user
+  (`sudo -n -u channelgate-testing …`), in the testing channel's work folder, run
+  `claude -p 'remember the word kiwi' --output-format json` and note the `session_id` of its
+  answer (or the newest file under the channel's Claude `projects/` directory). In a new Slack
+  thread, as an organization admin (the host's session store is searched only for an admin's
+  runtime lane; a member's project lane sees only its container), type
+  `@agent /resume <that session id>`, then ask "which word?". Pass: the thread adopts the session
+  and the answer is "kiwi".
+- [ ] (b) Codex. The same, as the same user and by the same admin, with
+  `codex exec 'remember the word kiwi'` and the session id it prints,
+  `@agent /resume <that id>` in another new thread, then "which word?". Pass: "kiwi".
+- (c) The plugin package summary check that was here is the same as "The dashboards read engine
+  facts, not harness names" (d): run it once there.
 
 ## Native Lists are one tool, `chat_list`, offered by capability (0.7.3, 2026-12-06)
 
@@ -1007,10 +1023,14 @@ npm run check:static && npm run check:types && npm run test:security-coverage
   upload page's uploads succeed from their `no-referrer` pages (`fetch()` keeps the real origin).
 
 Live (not yet executed; engine-independent: no turn runs, the page writes through the settings
-engine directly). On the testing gateway, in a Google Chat space (and once in a Microsoft Teams
-channel) where the tester is an approved member, with the gateway's Public URL set:
+engine directly). On the testing gateway, in a Google Chat space where the tester is an approved
+member, with the gateway's Public URL set. Only Google Chat offers this link: its posted settings
+card's Variables page (*Open private settings*; the MCP / Connections page has the same button),
+or, over the Pub/Sub connection, the typed settings card's *Open variables*. Microsoft Teams
+never offers it (its settings window is already private), and the page refuses a Slack
+conversation ("Private settings unavailable"): there is no Teams or Slack run of this case.
 
-- [ ] Open Settings → *Open private settings* in Chrome. Under *Add or update a variable* type the
+- [ ] Open the link in Chrome. Under *Add or update a variable* type the
   name `QA_BROWSER_TOKEN`, any value, *Available to* "This conversation", and press *Save variable*.
   Expected: the page reloads with "Saved. Credential values remain hidden." and lists
   `QA_BROWSER_TOKEN` without its value. Press *Remove* on that row: "No variables yet." (or the
@@ -1044,8 +1064,8 @@ gateway is an operator step on the test deployment.
 - [ ] Claude: "Start a background shell job that runs `sleep 60` and tell me when it is done." On
   the durable card, click **Comment**: a dialog with the request and a comment box opens. Leave it
   open, restart the gateway and wait until it is back, then type "Not now, please" and send.
-  Expected: the dialog closes, the card reads "💬 Background shell" / "Changes requested by @you:
-  Not now, please", and no job runs. Repeat with two Comment dialogs opened before the restart
+  Expected: the dialog closes, the card reads "💬 Background shell job (in this channel's
+  container)" / "Changes requested by @you: Not now, please", and no job runs. Repeat with two Comment dialogs opened before the restart
   (two browser windows or devices): the second one sent reads "✅ This durable approval was already
   handled and cannot be used twice." Pass: all, and no "This dialog expired" line.
 - [ ] Codex: the same with the harness set to Codex. Pass: the same evidence.
@@ -1253,6 +1273,16 @@ is missing is recorded **blocked**, never passed.
   …/workdir-a". Pass: the listing shows the approved harnesses, work folder, additional folders,
   Drive folder and, with channel access, the VPN status, and says changes come from a chat turn or
   Settings; the change is not possible in the session.
+- [ ] (j) A request handed on, then a voice call: in the admin's direct message with the bot,
+  "ask the <test conversation> agent to work in /home/channelgate-testing/qa-projects/workdir-a
+  from now on" (`my_conversations` `send`, confirmed on the card), then, in a voice call on the
+  test conversation, "mount /home/channelgate-testing/qa-projects/workdir-b read-only". Expected:
+  the request runs in the test conversation as the admin's turn (origin `dm_request`) and its
+  `change_setting` is answered "🚫 A request made through another conversation or a call cannot
+  change this setting. Change it in the conversation itself. Nothing was changed."; the call's
+  spoken task (origin `voice_call`) gets the same answer, or the voice agent says it changes only
+  what a thread runs on. Pass: no card is posted for either change, and the work folder and the additional
+  folders are unchanged (`list_settings`, or ⚙️ Settings → Agent).
 
 Evidence: screenshots of each answer and card, the `channel_meta_changed` and
 `agent_directory_profile_changed` rows, the `approval_requests` row of (c), the
@@ -1977,9 +2007,11 @@ npm run test:security-coverage
   c. The admin types `@agent /folders add <a second test folder> ro`, then asks the agent "write a
      file into <that folder>". Expected: the folder is listed by `@agent /folders`, and the write
      fails read-only. Then in a new thread the admin asks the agent "mount <a third test folder>
-     into this channel". Expected: refused with "Mounting another host folder into this
-     conversation's container through the agent needs an organization admin's approval card." and
-     nothing changes. Pass: `@agent /folders` lists only the read-only entry.
+     into this channel". Expected (as in "The agent reaches the work folder, folders, …" (c)): the
+     agent's `change_setting` (`workspace.extraFolders`) posts an organization admin's approval
+     card ("Mount the host folder … into THIS channel's container …") and nothing is mounted before
+     a click; the agent does not mount it any other way. Deny the card. Pass: `@agent /folders`
+     lists only the read-only entry.
   d. On a gateway without Enterprise the admin types `@agent /drive <a Drive folder link>`.
      Expected: "Nothing was changed: Google Drive synchronization requires an active Enterprise
      license." With Enterprise: "✅ Google Drive folder is now …", and `@agent /drive` adds whether
@@ -2075,7 +2107,8 @@ node documentation/scripts/check-functionality.mjs
 - `test/retired-tool-names.test.ts`: every row of `test/fixtures/gate-decisions-base.json` (630)
   decides as frozen through the call its retired name stands for (`retiredCall`, or the three old
   mappers kept in `test/fixtures/retired-calls.ts`), but for the six reviewed no-change rows;
-  a call by each of the 62 retired names on Slack, Microsoft Teams and Google Chat is an error
+  a call by each retired name (62 when this landed; `RETIRED_TOOLS` holds 111 on 2026-12-07) on
+  Slack, Microsoft Teams and Google Chat is an error
   naming the tool (and action where it has one), reaches no daemon handler and posts no card, and
   logs one `retired_tool_called` with ids only; a member gets the same answer as an admin; a
   rejected capability gets the capability text and logs nothing; an SSH, agent-message or
@@ -3647,7 +3680,7 @@ npm run check:static
 - QA registry (owed, not yet done): cases 1 to 4 exist only here, once per chat system,
   engine-independent. The coordinator adds them.
 
-## One list of selected catalog connections per conversation (0.7.1, 2026-12-05)
+## One list of selected catalog connections per conversation (0.7.3, 2026-12-05)
 
 Automated:
 
@@ -8097,7 +8130,9 @@ and `/\host` URLs throw while relative, same-origin and `https:` ones pass; `tar
 re-renders, and a controlled one keeps the caret while each keystroke re-renders it; click (with
 its data), change, and a prevented submit with its values are delegated, an open `<details>`
 survives, a running action is busy and ignores a second trigger, and a re-render keeps the busy
-state; a 1,000-row keyed re-render has a median under 16 ms and a reorder moves the same row
+state; a 1,000-row keyed re-render has a median under 16 ms (or, on a machine loaded by a
+parallel run, under three times the browser's plain DOM build of the same rows timed in between;
+up to three samples, the first within its budget kept) and a reorder moves the same row
 elements; moving one keyed row to the end touches only that row and a focused field in a row that
 stays keeps focus and selection (and, where the browser has `moveBefore`, a focused row that moves
 keeps focus too); a checkbox rendered with `checked: false` is unchecked again after a click and a
@@ -18799,7 +18834,8 @@ unchecked live gates above.
   Finally restore the original tested source revision and verify its fresh healthy instance.
   Public evidence must name the smoke stub; no Claude/Codex authentication is proven here.
   Engine-independent: no case issues an engine turn. Case 5's rollback assertion is new in 0.7.3
-  and NOT YET EXECUTED in the hosted VM (`install-live-lifecycle-vm`); the unit evidence is
+  and NOT YET EXECUTED in the hosted VM (`install-live-lifecycle-vm`: the "Linux lifecycle"
+  workflow, `.github/workflows/linux-lifecycle.yml`, job `lifecycle`); the unit evidence is
   `test/update-runner.test.js` (served before and null after rolls back with the named reason,
   never served is not held against the update, served before and after is `updated`, a rollback
   is not held to the dashboards, a key the new revision no longer reports is not held against
@@ -25546,10 +25582,12 @@ record which of the two the gateway had when a case is run.
   stretch", "remember that the QA colour is teal", "show the license status", "list my open
   conversations". Pass: each is answered with the tool's result, as before the change.
 - [ ] TOOLLIST-WARM-01 (Claude; Codex starts a process per turn, so its row is the cold case of
-  TOOLLIST-ADMIN-01): in one Claude thread the admin sends "which gateway tools whose name starts
-  with `set_channel_` do you have?", then within a minute the member sends the same sentence,
-  then the admin again. Pass: the admin's answers include `change_setting` (key `posture.network`), the member's
-  does not, although the three turns share one thread.
+  TOOLLIST-ADMIN-01): in one Claude thread the admin sends "do you have the gateway tools
+  `restart_gateway` and `update_gateway` in your tool list? Answer yes or no for each.", then
+  within a minute the member sends the same sentence, then the admin again. Pass: the admin's
+  answers say yes to both, the member's says no to both, although the three turns share one
+  thread. (`set_channel_network`, which this case used to ask about, became the everyone-listed
+  `change_setting` key `posture.network` in 0.7.3; these two are still listed to admins only.)
 - [ ] TOOLLIST-PROMOTE-01 (Claude and Codex): make the member an organization admin in the
   admin UI, then as that person send "restart the gateway" in the thread used before. Pass: the
   tool is offered and the restart is announced; demote them, send it again: the plain "needs an
@@ -25656,11 +25694,17 @@ npm run check:static
   4. Set the channel's approved list to leave `claude` out (Codex only), open a new SSH session and
      run `claude`. Pass: it says it is not signed in and gives the reason (no Claude license usable
      in this channel). Restore the approved list.
-  5. On the testing host, as the testing gateway's user, rename the gateway's Codex `auth.json`
-     (`mv ~/.codex/auth.json ~/.codex/auth.json.bak`), then ask a Codex turn "Reply ok." Pass: the
-     turn refuses with the existing "Codex is not signed in — run `codex login` on the gateway
-     host" remedy. Restore the file (`mv ~/.codex/auth.json.bak ~/.codex/auth.json`) and confirm a
-     Codex turn answers again.
+  5. Take the Codex sign-in license out of the channel's license pool for this step (with another
+     Codex license in the pool the turn moves to it instead of refusing) and pin a new thread to
+     the gateway's own Codex sign-in (`/model` → just this thread → Codex, the default Codex
+     license). On the testing host, as the testing gateway's user, rename the gateway's Codex
+     `auth.json` (`mv ~/.codex/auth.json ~/.codex/auth.json.bak`; the gateway looks in
+     `~/.channelgate/engine-state/codex/home/.codex/auth.json` first, so rename that one too if it
+     exists), then ask in the pinned thread "Reply ok." Pass: the turn refuses with "Codex is not
+     signed in — run `codex login` on the gateway host. Container channels use the gateway's Codex
+     sign-in (relayed through the egress proxy; the login file itself is never mounted there)."
+     Restore the files (`mv ~/.codex/auth.json.bak ~/.codex/auth.json`, and the engine-state one),
+     put the license back in the pool and confirm a Codex turn answers again.
 
 ## Subscriptions read one provider table (0.7.3, 2026-12-06)
 
@@ -25747,15 +25791,20 @@ npm run check:static
   pass). Fixture: the testing gateway's testing channel (container runtime) with Claude Code and
   Codex both signed in and approved there, at least one catalog connection in Admin → Connections
   whose tools the gateway can open, and a second testing channel signed in to its own Codex account
-  (`codex-channel`, Enterprise) with at least one MCP server configured in that account.
-  1. In a Claude thread of the testing channel, open Settings → Connections, select one catalog
-     connection, save, then reopen Settings → Connections. Pass: it is still selected.
+  (`codex-channel`, Enterprise) with at least one MCP server configured in that account. The
+  tester is an organization admin: in Slack the selection is ⚙️ Settings → MCP → Cloud MCP →
+  *Select servers*, shown to admins only; in the admin console it is the conversation editor's
+  Cloud MCP tab, grouped "Connections (every harness)" and, where the channel has its own Codex
+  account, "Codex (channel account)".
+  1. In a Claude thread of the testing channel, open ⚙️ Settings → MCP → Cloud MCP, add one
+     catalog connection under *Select servers*, then reopen the page. Pass: it is still selected.
   2. Ask "Which tools from <connection name> can you use?". Pass: the answer lists that
      connection's tools.
   3. Repeat steps 1 and 2 in a Codex thread (pin it with `/model`, or start it with `codex`). Pass:
      the connection stays selected, is listed by its server name, and the agent lists its tools.
-  4. In the channel signed in to its own Codex account, open Settings → Connections. Pass: the
-     list is that account's own servers (not the gateway's Codex account), a selection survives a
-     reopen, and a Codex turn there lists the selected server's tools.
+  4. In the channel signed in to its own Codex account, open ⚙️ Settings → MCP → Cloud MCP (and
+     the admin console's "Codex (channel account)" group). Pass: that group lists that account's
+     own servers (not the gateway's Codex account), a selection survives a reopen, and a Codex
+     turn there lists the selected server's tools.
 - QA registry: the Claude and Codex cases for this entry are NOT yet in the registry; the
   coordinator adds them at the programme's landing step.

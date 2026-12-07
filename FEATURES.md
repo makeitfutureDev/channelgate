@@ -830,7 +830,7 @@ system's card-model renderer), with Slack's wording:
   and reach the decision through `src/slack/ui-actions.ts`; a card posted before 0.7.3
   (`cg_busy_thread_*`) still works and reaches the same decision (those handlers are removed in
   the release after 0.7.3). The tester's private `thread_choice` links, the admin approvals API
-  (`POST /api/approvals/thread-choices/:id`, still validated against `BUSY_THREAD_CHOICES`) and
+  (`POST /api/approvals/thread-choice/:id`, still validated against `BUSY_THREAD_CHOICES`) and
   the `/approve` page keep their behaviour; they decide through the shared `applyThreadChoice`
   and import nothing from Slack. Their `slack_queue_choice` row names who decided: the admin
   API's principal (`admin: true`), or the sender spending their own link (`admin: false`). All
@@ -1375,7 +1375,8 @@ The gateway tools merged in 0.7.3 kept their older names as hidden aliases that 
 They no longer work (owner decision 2026-12-06): an older name is an error, so the agent learns the
 new one, and nothing is run, translated or mapped under it.
 
-- **The retired-name table** (`RETIRED_TOOLS` in `src/mcp/tool-names.ts`, 62 names, each
+- **The retired-name table** (`RETIRED_TOOLS` in `src/mcp/tool-names.ts`, 62 names when this
+  landed and 111 on 2026-12-07, each
   `retiredIn: "0.7.3"`): per older name the tool to call now, its routing fields (`action`,
   `type`, `scope`, `key`, and a `value` only when it is fixed or follows from an on/off argument),
   renamed fields (`key` → `id`, `host` → `allow_host`, `token` → `value`, `approved` → `value`,
@@ -2285,7 +2286,7 @@ the conversation's configuration ("This conversation"), not these.
   layer (above).
   → TEST-PLAN: Mode, Auto, Lean, network, access and the approved-harness lock through the settings layer.
 
-## One list of selected catalog connections per conversation (0.7.1, 2026-12-05)
+## One list of selected catalog connections per conversation (0.7.3, 2026-12-05)
 
 A conversation keeps ONE list of the catalog connections ("Cloud MCP") it has selected, whichever
 harness answers it. Before, Claude Code and Codex each had their own list (`allowedMcps` and

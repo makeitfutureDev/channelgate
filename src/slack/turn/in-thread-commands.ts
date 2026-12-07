@@ -437,7 +437,7 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
         return HANDLED;
       }
       await reply(
-        `🚀 Update transaction \`${started.transaction?.id}\` started. I’ll run preflight, snapshot, dependency audit/tests, restart, Slack + isolated Claude health checks, and automatic rollback if needed. I’ll report the final result here. Details: \`~/.channelgate/logs/update.log\`.`,
+        `🚀 Update transaction \`${started.transaction?.id}\` started. I’ll run preflight, snapshot, dependency audit/tests, restart, chat connection + isolated engine health checks, and automatic rollback if needed. I’ll report the final result here. Details: \`~/.channelgate/logs/update.log\`.`,
       );
     }
     return HANDLED;
