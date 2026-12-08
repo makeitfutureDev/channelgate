@@ -90,6 +90,13 @@ export function classifyScheduleResult(result = {}) {
 // The outcomes that ask for attention: everything but a reported success or healthy no-op.
 export const HEALTHY_OUTCOMES = new Set(["succeeded", "no-op"]);
 export const needsAttention = (status) => !HEALTHY_OUTCOMES.has(status || "unreported");
+// The finished-run outcomes that are a FAILURE of the run, announced where the automation's
+// failures go (scheduler.js announceReportedFailure): the agent's own `failed` report, and the
+// gateway's `failed` for an engine that errored without an answer. `blocked`, `unreported` and a
+// finished run's `interrupted` (a person's Stop among them) stay results that need attention,
+// filtered by the result policy alone; a run that THREW or a restart cut off is announced by the
+// scheduler's own failure paths.
+export const FAILED_OUTCOMES = new Set(["failed"]);
 
 // The ONE rule for "does this finished run post in chat?", for both triggers. A schedule states it
 // with `resultPolicy` + `failureNotify`; an API run's `visibility` maps onto the same policy
