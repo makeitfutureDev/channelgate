@@ -8476,6 +8476,10 @@ test/vscode-container.test.js`.
   record, is applied once when `member_left_channel` tells the same departure, and ignores an
   unknown conversation (`test/slack-bot-left-events.test.ts`; registration order in
   `test/fixtures/slack-app-registrations.json`).
+- [x] 0.7.3 (QA qa073, BOT-ARCHIVE-01 Codex leg): removed, re-invited and removed again within a
+  minute, the second removal archives and refuses configuration writes (409) exactly like the
+  first, both through `group_left` and, with no event delivered, through the next membership
+  sweep (`test/slack-bot-rearchive.test.ts`).
 - [ ] 0.7.3 live, after the Slack app's manifest is re-imported (BOT-ARCHIVE-01, Claude Code and
   Codex): remove the agent from a private fixture channel; within ten seconds the admin list
   shows Archived, a settings save answers 409 and the log holds `[slack] processed departure of
