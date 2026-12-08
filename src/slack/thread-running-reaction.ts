@@ -61,17 +61,7 @@ async function takeOff(client: Client, channel: string, thread: string, name: st
   }
 }
 
-// Saved BEFORE each attempt, under the emoji about to be sent: Slack may accept a write even
-// when the response is lost.
-async function putOn(client: Client, channel: string, thread: string, shown: ShownReaction, next: number): Promise<Outcome> {
-  try {
-    await addStatusReaction(client as Required<Client>, { channel, timestamp: thread }, STATE[shown],
-      name => saveSlackRunningReaction(channel, thread, next, shown, name));
-    return "ok";
-  } catch (error) {
-    return outcomeOf("add", error);
-  }
-}
+
 
 async function sync(client: Client | null, channel: string, thread: string) {
   const key = channel + ":" + thread;
@@ -107,7 +97,15 @@ async function sync(client: Client | null, channel: string, thread: string) {
     }
     saveSlackRunningReaction(channel, thread, next, wanted, statusReactionName(STATE[wanted]));
     if (!live) return;
-    const added = await putOn(live, channel, thread, wanted, next);
+    // Saved again BEFORE each attempt, under the emoji about to be sent: Slack may accept a
+    // write even when the response is lost.
+    let added: Outcome = "ok";
+    try {
+      await addStatusReaction(live as Required<Client>, { channel, timestamp: thread }, STATE[wanted],
+        name => saveSlackRunningReaction(channel, thread, next, wanted, name));
+    } catch (error) {
+      added = outcomeOf("add", error);
+    }
     if (added === "ok") settleSlackRunningReaction(channel, thread);
     else if (added === "gone") deleteSlackRunningReaction(channel, thread);
   } finally {

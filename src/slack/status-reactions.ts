@@ -40,23 +40,24 @@ export const reactionErrorCode = (error: unknown): string => {
  * called with the emoji before each attempt, for a caller that saves what it is about to write.
  */
 export async function addStatusReaction(client: ReactionClient, at: { channel: string; timestamp: string }, status: ThreadStatusReaction, record?: (name: string) => void): Promise<string> {
-  const name = statusReactionName(status);
-  const send = async (emoji: string) => {
-    record?.(emoji);
-    const result = await client.reactions.add({ ...at, name: emoji });
-    if (result?.ok === false) throw Object.assign(new Error("Unable to add a thread status reaction"), { code: result.error });
-  };
-  try {
-    await send(name);
-    return name;
-  } catch (error) {
-    const fallback = THREAD_STATUS_REACTION_DEFAULTS[status];
-    if (reactionErrorCode(error) !== "invalid_name" || name === fallback) throw error;
+  const chosen = statusReactionName(status);
+  const fallback = THREAD_STATUS_REACTION_DEFAULTS[status];
+  // One await between the caller and Slack: the order of a turn's Slack calls is recorded in tests.
+  for (const name of chosen === fallback ? [chosen] : [chosen, fallback]) {
+    record?.(name);
+    let failure: unknown;
+    try {
+      const result = await client.reactions.add({ ...at, name });
+      if (result?.ok !== false) return name;
+      failure = Object.assign(new Error("Unable to add a thread status reaction"), { code: result.error });
+    } catch (error) {
+      failure = error;
+    }
+    if (reactionErrorCode(failure) !== "invalid_name" || name === fallback) throw failure;
     if (!unknown.has(name)) console.error(`[slack] thread status reaction "${name}" is not an emoji of this workspace; using ${fallback}`);
     unknown.add(name);
-    await send(fallback);
-    return fallback;
   }
+  return fallback;
 }
 
 export type ThreadMarker = "status" | "done" | "later";
