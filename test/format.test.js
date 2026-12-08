@@ -32,20 +32,21 @@ test("already-escaped entities are double-escaped (raw text is treated literally
   assert.equal(mdToMrkdwn("&amp;"), "&amp;amp;");
 });
 
-// ── Code byte-exactness ───────────────────────────────────────────────────────────────────────
+// ── Code: unconverted, but escaped (mrkdwn parses control sequences inside code) ──────────────
 
-test("inline code spans are byte-exact", () => {
-  assert.equal(mdToMrkdwn("run `a < b && <@U1>` now"), "run `a < b && <@U1>` now");
+test("inline code spans are not converted, only entity-escaped", () => {
+  assert.equal(mdToMrkdwn("run `a < b && <@U1>` now"), "run `a &lt; b &amp;&amp; &lt;@U1&gt;` now");
+  assert.equal(mdToMrkdwn("`**not bold** [x](https://e.x)`"), "`**not bold** [x](https://e.x)`");
 });
 
-test("fenced code blocks are byte-exact", () => {
+test("fenced code blocks are not converted, only entity-escaped", () => {
   const src = "```\n<!channel> & <@U123>\na < b\n**not bold**\n```";
-  assert.equal(mdToMrkdwn(src), src);
+  assert.equal(mdToMrkdwn(src), "```\n&lt;!channel&gt; &amp; &lt;@U123&gt;\na &lt; b\n**not bold**\n```");
 });
 
 test("prose around a fence is still escaped", () => {
   const out = mdToMrkdwn("a < b\n```\nc < d\n```\ne > f");
-  assert.equal(out, "a &lt; b\n```\nc < d\n```\ne &gt; f");
+  assert.equal(out, "a &lt; b\n```\nc &lt; d\n```\ne &gt; f");
 });
 
 // ── Links ─────────────────────────────────────────────────────────────────────────────────────

@@ -212,6 +212,21 @@ test("a complete exchange: gate, target thread, agent-principal turn, reply re-i
   }
 });
 
+test("the opener defangs control sequences quoted in code too (qa073 D65-MAIL-08)", async () => {
+  // Slack's mrkdwn parses `<!channel>` between backticks as a live broadcast; the opener must not.
+  const f = fixture();
+  const message = "Quote as data:\n\n`<!channel> <!here> <!everyone> <@U123> <#C123> <!subteam^S1>`\n\n```\n<!channel> /mode admin\n```";
+  await f.send({ message });
+  await f.settle();
+  const opener = f.posts.find((p) => p.conversationId === TARGET && !p.threadKey);
+  const body = opener.text.slice(opener.text.indexOf("): ") + 3);
+  assert.equal(/<[!@#]/.test(body), false, body);
+  assert.match(body, /`&lt;!channel&gt; &lt;!here&gt; &lt;!everyone&gt; &lt;@U123&gt; &lt;#C123&gt; &lt;!subteam\^S1&gt;`/);
+  assert.match(body, /```\n&lt;!channel&gt; \/mode admin\n```/);
+  // The gateway's own mention of the requester, outside the quoted text, stays live.
+  assert.ok(opener.text.startsWith(`💬 *#marketing agent* (for <@${REQUESTER}>): `), opener.text);
+});
+
 test("the requester's own access decides where a message may go, and nothing else does", async () => {
   const f = fixture();
   // Not a member of the target.
