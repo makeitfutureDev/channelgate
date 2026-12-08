@@ -3387,7 +3387,11 @@ harness, in a Slack test channel (Auto off), the tester a non-admin approved mem
   forever — use *Approve once* or *Approve for this thread*."; then **Approve for this thread**.
   Expected: the card reads "✅ Approved by @you — won't ask again for … in this thread." (a live
   mention, no "Approval recorded" card) and the file exists. Pass: all.
-- [ ] Codex: the same with the harness set to Codex. Pass: the same evidence.
+- [ ] Codex: the same request with the harness set to Codex, in a Read-only test channel.
+  Codex has no permission card (FEATURES: "Gateway tools are pre-approved by name"): its own
+  sandbox decides. Expected: the file is not written, the reply says the conversation is
+  read-only, and NO card offering Approve once / for this thread / forever appears. Pass: no
+  file, no such card, no approval stored for the thread or the channel.
 - [ ] Claude: "Start a background shell job that runs `sleep 60` and tell me when it is done."
   Expected: the card says "Only a gateway admin can approve this; anyone eligible may Deny or
   Comment."; click **Approve**: privately "This approval needs a gateway *admin* to click Approve —
