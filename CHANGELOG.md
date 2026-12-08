@@ -202,6 +202,16 @@ opens (it applies only migrations newer than the stored version).
   conversation. Wording and throttling are unchanged, and Slack admins see no change. FEATURES.md
   "Admin alerts reach each admin on their own chat system".
 
+- Security, Slack: a broadcast or mention quoted inside code no longer goes live. Slack's mrkdwn
+  parses `<!channel>`, `<!here>`, `<@U…>`, `<#C…>` and `<!subteam^…>` even between backticks, so
+  an agent-mail opener that quoted `<!channel>` in an inline code span reached the target channel
+  as a live @channel broadcast (and any other mrkdwn post — a final reply, the run API's kickoff,
+  a recovered answer, a card's text — could do the same). Every mrkdwn post now entity-escapes
+  code spans, fenced blocks and table grids too; Slack shows `&lt;` inside code as a literal `<`,
+  so code still reads exactly as written. The gateway's own mentions (the requester tag, resolved
+  `@Name`s) stay live. The native streamed answer (`markdown_text`) is unchanged. FEATURES.md
+  "Slack mrkdwn escapes control sequences inside code".
+
 - Security: only a person's own message sends requests into their other conversations. The
   agent's `my_conversations` action `send` posts a request in the person's name with no card, so
   it now works only in a turn the person's own message started (on any chat system, also when

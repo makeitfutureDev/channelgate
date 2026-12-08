@@ -10,13 +10,16 @@
 //   ~~strike~~           → ~strike~
 //   --- / *** rules      → a divider line
 //   | pipe | tables |    → an aligned monospace code block (Slack never renders tables)
-// Content inside fenced ``` and inline `code` is left untouched (byte-exact).
+// Content inside fenced ``` and inline `code` is not converted (no emphasis, links or bullets),
+// only entity-escaped: it DISPLAYS exactly as written.
 //
 // SECURITY: model output is untrusted. Slack parses `&`, `<`, `>` as control characters in
 // message text — a raw `<@U…>` pings a user and `<!channel>` broadcasts for real, and a plain
-// "a < b" corrupts rendering. Every NON-code segment is entity-escaped here, so those sequences
-// render as literal text; the only live `<…|…>`/`<…>` links in the output are the ones this
-// converter generates itself (from markdown links, escaped inside).
+// "a < b" corrupts rendering. mrkdwn parses them INSIDE code too: a `<!channel>` between
+// backticks still becomes a live broadcast element (qa073 D65-MAIL-08), while `&lt;` inside
+// code is shown as a literal `<` (Slack's own client stores typed code that way). So EVERY
+// segment, code included, is entity-escaped here; the only live `<…|…>`/`<…>` links in the
+// output are the ones this converter generates itself (from markdown links, escaped inside).
 
 import { normalizeName } from "./directory.js";
 import { createMentionResolver } from "../platforms/format/mentions.js";
@@ -63,11 +66,12 @@ function transformInlineSegment(s) {
   return t.replace(/\u0000(\d+)\u0000/g, (_m, i) => stash[Number(i)]);
 }
 
-// Apply inline transforms but preserve `inline code` spans verbatim.
+// Apply inline transforms but keep `inline code` spans unconverted — escaped only, because
+// mrkdwn still parses a control sequence between backticks (see the header).
 function transformInline(line) {
   return line
     .split(/(`[^`]*`)/)
-    .map((p) => (p.startsWith("`") && p.endsWith("`") ? p : transformInlineSegment(p)))
+    .map((p) => (p.length > 1 && p.startsWith("`") && p.endsWith("`") ? escapeSlack(p) : transformInlineSegment(p)))
     .join("");
 }
 
@@ -108,7 +112,9 @@ function renderTable(rows) {
       .map((cell, c) => (cell || "").slice(0, MAX_CELL).padEnd(widths[c]))
       .join("  ")
       .replace(/\s+$/, "");
-  return ["```", fmt(header), ...data.map(fmt), "```"].join("\n");
+  // Cells are padded on their shown text, then escaped: the grid is a code block, and mrkdwn
+  // still parses a control sequence inside one.
+  return ["```", escapeSlack(fmt(header)), ...data.map((r) => escapeSlack(fmt(r))), "```"].join("\n");
 }
 
 export function mdToMrkdwn(text) {
@@ -122,13 +128,13 @@ export function mdToMrkdwn(text) {
     const line = src[i];
 
     if (/^\s*```/.test(line)) {
-      out.push(line);
+      out.push(escapeSlack(line));
       inFence = !inFence;
       i++;
       continue;
     }
     if (inFence) {
-      out.push(line);
+      out.push(escapeSlack(line)); // shown literally, never parsed (see the header)
       i++;
       continue;
     }
@@ -246,9 +252,12 @@ export function createMentionStream(dir) {
 // model-authored Slack control sequences (<!channel>, <@U…>, <#C…>) would render LIVE — a
 // prompt-injected broadcast in the highest-traffic path. Defang just the opening "<" of those
 // shapes in non-code text; the stream's own sanctioned mentions are inserted AFTERWARDS by
-// resolveMentions, so they stay live. Fenced blocks and code spans are left byte-exact — a renderer
-// shows an entity inside code literally — but only where code-regions.ts is CERTAIN the region is
-// code; anything doubtful is treated as prose.
+// resolveMentions, so they stay live. Fenced blocks and code spans are left byte-exact — the
+// markdown_text renderer shows an entity inside code literally (PL-02) — but only where
+// code-regions.ts is CERTAIN the region is code; anything doubtful is treated as prose.
+// mrkdwn is different: it parses control sequences inside code and decodes `&lt;` there, so
+// text bound for an mrkdwn field goes through mdToMrkdwn, which escapes code as well; applied
+// after it, this pass finds no raw control sequence left in code to keep.
 export function defangControlSeqs(text) {
   if (!text) return text || "";
   return splitCode(text).map((p) => (p.code ? p.text : escapeControlSeqs(p.text))).join("");

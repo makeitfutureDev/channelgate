@@ -202,8 +202,8 @@ export const slackConversationSurface = {
   openOwnedCount: (userId: string, options: Omit<BulkDoneOptions, "beforeWrite">) => openOwnedSlackThreads(userId, options).length,
   channelThreads,
   readThread,
-  // mrkdwn escapes every Slack control sequence in prose; the defang also covers what it leaves
-  // as code only where code-regions.ts is certain it is code.
+  // mrkdwn escapes every Slack control sequence, in prose and in code alike (mrkdwn still parses
+  // `<!channel>` between backticks); the defang after it is a second net for prose.
   format: (markdown: string) => defangControlSeqs(mdToMrkdwn(markdown)),
   parseId(id: string) {
     const match = /^([A-Z0-9_]{1,32}):(\d{1,13}\.\d{1,6})$/.exec(String(id || ""));

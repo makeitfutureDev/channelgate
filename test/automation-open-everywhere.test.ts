@@ -183,7 +183,10 @@ for (const c of CASES) {
     await ask(`/automation ${task.id}`, c.user, { threadKey: "", nativeThreadKey: "" });
     assert.match(s.privately.at(-1).text, GRANT);
     await ask("/automation open it please");
-    assert.equal(s.privately.at(-1).text.replace(/\\/g, ""), AUTOMATION_COMMAND_TEXT_USAGE.replace(/\\/g, ""));
+    // As each chat system shows it: Markdown escapes dropped, Slack's entities decoded (mrkdwn
+    // escapes code too, because it parses control sequences between backticks).
+    const shown = (text: string) => text.replace(/\\/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    assert.equal(shown(s.privately.at(-1).text), shown(AUTOMATION_COMMAND_TEXT_USAGE));
     await ask("/automation", c.user, { threadKey: "elsewhere" });
     assert.match(s.privately.at(-1).text, /Send `?\/automation`? in the thread/);
 

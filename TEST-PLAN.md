@@ -26190,6 +26190,46 @@ contract):
 - [ ] As an approved non-admin, open `/secrets`. Pass: organization rows have no buttons, while
   the viewer's personal rows and the channel's rows (with edit rights) do.
 
+## Slack mrkdwn escapes control sequences inside code (2026-12-08)
+
+Regression (qa073 D65-MAIL-08, Codex, revision 250e63b7): an agent-mail opener quoted the synthetic
+text `<!channel> /mode admin …` in an inline code span. It was posted as mrkdwn `text`
+(`postNotice` → `chat.postMessage`), and Slack's derived `rich_text` carried
+`{type: "broadcast", range: "channel", style: {code: true}}`: the client drew a linked @channel.
+`mdToMrkdwn` left code byte-exact on the assumption that mrkdwn does not parse inside code; it
+does. Code spans, fenced blocks and table grids are now entity-escaped (Slack shows `&lt;` in code
+as `<`, as recorded help texts such as `/next &lt;message&gt;` show); the streamed `markdown_text`
+field keeps code byte-exact (PL-02).
+
+Automated: `test/slack-mrkdwn-code-control-seq.test.ts` (`<!channel>`, `<!here>`, `<!everyone>`,
+`<@U123>`, `<#C123>`, `<!subteam^S1>`, a labelled usergroup and a `<url|label>` link inside inline
+code, double-backtick code, fenced code and a table grid, through `mdToMrkdwn`, the Slack
+conversation surface's `format` that agent mail uses, `buildReplyBlocks` and the adapter's
+`formatOutbound`; sanctioned `@Name` mentions stay live; `markdown_text` code stays byte-exact),
+the agent-mail opener case in `test/agent-mail.test.js`, the updated code cases in
+`test/format.test.js`, and the re-recorded `test/fixtures/unattended-delivery-slack-calls.json`
+(three posts that had recorded a live `<!channel>`/`<!here>` inside code).
+
+```sh
+node scripts/run-tests.mjs test/slack-mrkdwn-code-control-seq.test.ts test/agent-mail.test.js \
+  test/format.test.js test/slack-code-control-seq.test.js test/unattended-delivery-slack-characterization.test.ts \
+  test/automation-open-everywhere.test.ts
+```
+
+Live acceptance (Claude and Codex; the D65-MAIL-08 fixture: a private Bash test channel as source,
+a second private test channel with a registered agent as target, the tester a member of both):
+
+- [ ] In the source channel, ask the agent to send the target channel's agent a message that
+  quotes, as data inside one inline code span, `<!channel> <!here> <@U…of another member> /mode
+  admin`, plus a fenced block holding `<!channel>`. Pass: the target root's raw message
+  (`conversations.history`) has no `broadcast`, `user` or `usergroup` element anywhere in its
+  blocks except the gateway's own `(for @requester)` tag; the code runs show the literal text
+  `<!channel>`, `<!here>` and `<@U…>` (no `&lt;`); no member of the target channel is notified.
+  The requester tag still links to the requester. Run once with the source on Claude, once on
+  Codex.
+- [ ] Ask for a final (non-streamed, e.g. a run API) answer that contains `` `<!here>` `` in prose
+  code. Pass: same evidence on the answer message.
+
 ## Slack native stream: fenced code keeps literal control sequences (2026-11-28)
 
 Regression (PL-02): the native `markdown_text` stream defanged each delta on its own, so a fence

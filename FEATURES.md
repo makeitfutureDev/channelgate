@@ -1757,11 +1757,32 @@ kickoff and, at the end, the answer.
   not a Slack user's (`nativeStream: false`), the recovery's account and admission re-checks, the
   delegated, voice and question access re-checks, and the bot-membership hold (now read from the
   `botMembershipVerification` capability of the saved answer's chat system).
-- Slack's `format()` also defangs what `mdToMrkdwn` leaves as code without being certain it is code,
+- Slack's `format()` (`mdToMrkdwn`, then the defang) escapes every control sequence, in code too,
   for every text the core formats for Slack (agent mail's opener, the run API's kickoff and
-  failure alert, delegated and voice notices).
+  failure alert, delegated and voice notices); see "Slack mrkdwn escapes control sequences inside
+  code".
 - Engine-independent in code; the answer comes from either harness: Claude Code and Codex alike.
   → TEST-PLAN: API runs show their progress on every chat system.
+
+## Slack mrkdwn escapes control sequences inside code (0.7.3, 2026-12-08)
+
+Slack's mrkdwn parses control sequences inside code: a `<!channel>` between backticks in a
+message's `text` becomes a live broadcast element (`{type: "broadcast", style: {code: true}}`),
+and `<@U…>`, `<#C…>`, `<!subteam^…>` and `<url|label>` likewise. `mdToMrkdwn`
+(`src/slack/format.js`), which every Slack mrkdwn post goes through (agent mail's opener, final
+and chunked replies, the run API's kickoff, recovered answers, card text, the adapter's
+`formatOutbound`), used to leave inline code, fenced blocks and table grids byte-exact. It now
+entity-escapes them like prose (`&`, `<`, `>`) without converting them (no emphasis, links or
+bullets inside code). Slack decodes the entities inside code, so the code reads exactly as written
+and nothing in it can ping, broadcast or link. Mentions the gateway adds itself after the escape
+(the requester tag, resolved `@Name`s) stay live.
+
+- The native streamed answer (`markdown_text`) is a different field: its renderer shows `&lt;`
+  inside code literally (PL-02), so `defangControlSeqs` keeps code there byte-exact and defangs
+  prose only.
+- Microsoft Teams and Google Chat keep their own formatters' rules (inline code verbatim).
+- Engine-independent: the formatter runs on whatever either harness wrote; Claude Code and Codex
+  alike. → TEST-PLAN: Slack mrkdwn escapes control sequences inside code.
 
 ## Every settings screen offers what the settings layer accepts (0.7.3, 2026-12-06)
 
