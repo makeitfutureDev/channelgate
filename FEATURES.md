@@ -14550,6 +14550,20 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   Shutdown then performs its existing bounded drain and sweeps every tracked cold and warm process
   group (with a final hard-kill fallback). Completed rows are cleared before exit while genuinely
   interrupted rows remain recoverable on boot. → TEST-PLAN: Automation.
+- **A run that meets a shutdown waits for the restart.** The stop signal releases the control
+  socket and the egress proxy at once, before the bounded drain, so an engine process started
+  during the drain could reach neither the gateway's tools nor the network. From the moment a
+  shutdown begins, a run that reaches one of its starts (its first stage, the preparation of its
+  run environment, each attempt, a retry in place) therefore waits instead of starting, and a
+  turn that fails during the drain waits instead of failing (`src/gateway/run-start-gate.ts`,
+  `waitOutShutdown` in `src/gateway/shutdown.js`). Nothing is recorded or reported as the
+  engine's failure, no other license or harness is tried, and the process exits at the end of
+  the drain with the run's durable record in place: the next start recovers it exactly like a
+  run the exit interrupted mid-flight (a chat turn is replayed, an HTTP API job becomes
+  `interrupted` with the "not run again" notice, a scheduled run is "Interrupted by restart", a
+  background job gets its interrupted continuation). A person's Stop is an answer and is never
+  held; the final exit phase keeps its own handling. Same rule on every chat system and for
+  every harness. → TEST-PLAN: 0.7.3 (QA qa073, API-007).
 - Recurring cron weekday fields accept both `0` and `7` for Sunday, including lists, ranges and
   steps. Steps apply before Sunday normalization; matching and next-run previews agree.
 - Both `schedules` (action `list`) forms show the next nominal due time in the gateway timezone. Detail

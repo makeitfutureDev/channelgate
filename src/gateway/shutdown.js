@@ -19,6 +19,7 @@ const DEFAULT_DISCONNECT_MS = 1_000;
 let shuttingDown = false;
 let forceStopping = false;
 let shutdownPromise = null;
+let heldRuns = 0;
 
 function positiveMs(value, fallback) {
   const parsed = Number.parseInt(String(value ?? ""), 10);
@@ -37,6 +38,26 @@ export function isShuttingDown() {
 // the drain; anything interrupted after this flips keeps its row for boot recovery.
 export function isForceStopping() {
   return forceStopping;
+}
+
+// A run that reaches the start of an engine process after shutdown began WAITS instead of
+// starting. server.js releases the control socket and the egress proxy the moment the signal
+// arrives, so a process started during the drain could reach neither: its attempt failed on the
+// gateway's own exit, walked every license and harness on the same error, and was stored and
+// reported as the engine's failure, with the proxy's "switch egress to bridge" remedy (qa073
+// API-007: an API job admitted a second before SIGTERM). The promise never settles on purpose.
+// The process exits when the drain ends, and the run's durable record (an active-run row, a
+// running API job, a schedule run, a background job) is recovered by the next start exactly
+// like a run the exit interrupted mid-flight. Returns null while no shutdown is under way.
+export function waitOutShutdown({ shutting = shuttingDown, logger = console } = {}) {
+  if (!shutting) return null;
+  heldRuns += 1;
+  if (heldRuns === 1) logger.log("[gateway] a run reached its start during shutdown: held, and recovered after the restart like an interrupted run.");
+  return new Promise(() => {});
+}
+
+export function heldRunCount() {
+  return heldRuns;
 }
 
 export function runtimeActivity() {

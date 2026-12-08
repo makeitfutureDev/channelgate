@@ -173,7 +173,8 @@ export interface AttemptLoopState {
  * (./cooldowns.ts) and the run slot (../run-slots.ts) are imported directly.
  */
 export interface AttemptSeams {
-  assertRuntimeCanStart(): void;
+  /** The same gate as the stages': awaited before the environment, each attempt and a retry in place. */
+  assertRuntimeCanStart(): void | Promise<void>;
   /** Throws the runtime's own sentence when this license cannot authenticate in it. */
   assertRuntimeCredentials(target: RunTarget, engine: string): void;
   /** How long bringing the runtime up may stay silent before it announces itself. */

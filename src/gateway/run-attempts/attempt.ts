@@ -136,7 +136,7 @@ async function assemblePrompt(turn: AttemptLoopTurn, plan: AttemptPlan): Promise
 export async function runAttempt(turn: AttemptLoopTurn, plan: AttemptPlan): Promise<AttemptResult> {
   const { ctx, state, io, seams } = turn;
   const { entry, channelId, threadKey, channelMeta } = ctx;
-  seams.assertRuntimeCanStart();
+  await seams.assertRuntimeCanStart();
   await io.assertScheduledSudoAuthority();
   assertChannelEngineApproved((await getChannelMeta(entry.slug)) ?? channelMeta, plan.engine);
   // WHEN the prompt is assembled differs, and is kept: the turn's own attempt assembles it before

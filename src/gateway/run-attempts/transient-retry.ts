@@ -32,7 +32,7 @@ export async function resumeFromRetry(turn: AttemptLoopTurn): Promise<void> {
   const { signal, onEvent, origin, target } = ctx;
   state.releaseRunSlot = await acquireRunSlotWithStatus({ signal, onEvent, origin });
   if (signal?.aborted) throw Object.assign(new Error("Run aborted while queued"), { name: "AbortError" });
-  seams.assertRuntimeCanStart();
+  await seams.assertRuntimeCanStart();
   state.runtimeLease = target.runtime.acquireLease(target, { kind: "run", id: newRunId("run") });
   await bringRuntimeUp(turn);
 }

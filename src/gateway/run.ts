@@ -22,7 +22,7 @@ import { resolveContainerClaudeToken } from "./claude-token-relay.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
 import { isApiPrincipal } from "./modes.js";
 import { containerClaudeCredential } from "./egress/grants.js";
-import { isForceStopping } from "./shutdown.js";
+import { assertRuntimeCanStart, holdFailureDuringShutdown } from "./run-start-gate.ts";
 import { isBuiltinClaude } from "../engines/registry.js";
 import type { TurnRequest } from "./turn-request.ts";
 import type { RunSeams, RunTarget, Untyped } from "./run-stages/types.ts";
@@ -90,12 +90,6 @@ const RUNTIME_WARMUP_NOTICE_MS = 2_000;
 // in ONE place (contract.js, frozen) — a divergent copy here once meant an origin admitted by
 // this gate could still throw mid-turn at validateRunContext, after side effects.
 export { RUN_ORIGINS } from "../engines/contract.js";
-
-function assertRuntimeCanStart(): void {
-  if (isForceStopping()) {
-    throw Object.assign(new Error("Gateway is completing a forced shutdown"), { name: "AbortError" });
-  }
-}
 
 // Forms from schedules display in a Slack thread but resume the original per-fire session.
 // Serialize the source run and its answers, including restart recovery, before resolving state.
@@ -224,6 +218,9 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     // that order (run-attempts/after-answer.ts).
     return await finishOwnAnswer(turn, attempted.result, ready.mcpDropNote);
   } catch (error) {
+    // A failure during the shutdown drain is the gateway's own exit: the turn waits and is
+    // recovered by the next start; nothing is recorded as failed (run-start-gate.ts).
+    await holdFailureDuringShutdown(error, signal);
     // What a failed turn records, and no connection notice (run-attempts/turn-shell.ts).
     await failTurn(turn, error);
     throw error;

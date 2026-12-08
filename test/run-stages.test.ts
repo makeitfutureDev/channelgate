@@ -136,7 +136,7 @@ test("the steps before the first spawn run in their fixed order", () => {
   const steps = [
     "state.releaseRunSlot = await acquireRunSlotWithStatus({ signal, onEvent, origin });",
     "if (signal?.aborted) throw",
-    "seams.assertRuntimeCanStart();",
+    "await seams.assertRuntimeCanStart();",
     "seams.assertRuntimeCredentials(target, engine);",
     "if (credentialGateError && !poolEngines.length) throw credentialGateError;",
     "state.runtimeLease = target.runtime.acquireLease(",
@@ -171,7 +171,7 @@ test("the turn's shell opens before the run slot, mints after it, and sweeps in 
   assert.ok(opened > 0 && opened < prepared, "the turn is opened before the run slot is acquired");
   assert.ok(prepared < slot, "prepare.ts follows runMessageImpl in the orchestrator's source");
   assert.ok(slot < mint, "the capability is minted after the run slot, never while queued");
-  assert.match(body, /\} catch \(error\) \{\n(?:\s*\/\/[^\n]*\n)*\s*await failTurn\(turn, error\);\n\s*throw error;\n\s*\} finally \{\n(?:\s*\/\/[^\n]*\n)*\s*await closeTurn\(turn\);\n\s*\}\n\}\n/);
+  assert.match(body, /\} catch \(error\) \{\n(?:\s*\/\/[^\n]*\n)*\s*await holdFailureDuringShutdown\(error, signal\);\n(?:\s*\/\/[^\n]*\n)*\s*await failTurn\(turn, error\);\n\s*throw error;\n\s*\} finally \{\n(?:\s*\/\/[^\n]*\n)*\s*await closeTurn\(turn\);\n\s*\}\n\}\n/);
   const shell = code(read("src/gateway/run-attempts/turn-shell.ts"));
   const open = shell.slice(shell.indexOf("export function openTurn("));
   assert.match(open, /^export function openTurn\([^\n]*\{\n\s*requireProductLicenseAdmission\(ctx\);\n/, "no attempt is set up without the product license's admission");

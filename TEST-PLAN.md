@@ -8454,6 +8454,18 @@ test/vscode-container.test.js`.
   silent) and is as wide as the card it belongs to
   (`test/automation-board-ui-browser.test.ts`). Live, engine-independent: AUT-NOTIFY-SETTINGS-01.
 - [x] 0.7.3 (QA qa073, AUT-OWNER-01) The release Automations board's settings form has the Owner dropdown beside Name: an organization admin picks a person by name and the save sends `owner`; a host-access automation offers admins only; a member, a read-only form and a thread loop show it disabled with the reason under it. `test/ui-automation-board-failure.test.ts` (ownerField), `test/automation-board-ui-browser.test.ts` (the field in Chromium, the saved body).
+- [x] 0.7.3 (QA qa073, API-007): a run that starts or fails after the stop signal waits for the
+  restart instead of failing on the gateway's own exit. Unit: `test/shutdown-holds-runs.test.ts`
+  (nothing held without a shutdown; held and counted once one began; the start gate passes,
+  waits during the drain and throws in the exit phase; a failure during the drain is held while a
+  person's stop and the exit phase pass through; all four starts await the gate and the failure
+  is held before `failTurn` records it), `test/run-stages.test.ts` (the gate's place in the fixed
+  order). Live (Claude and Codex, registry case API-007): POST one waiting API job per harness,
+  restart the gateway as soon as the job reports `running`, poll the SAME job: it must end
+  `interrupted` with the plain "not run again" notice in its original thread, one job and one
+  root, no "egress proxy unavailable" text anywhere and no other license or harness named. Also
+  run the Codex lane with the restart sent within one second of the POST (the window that failed
+  on 250e63b7: job stored `failed`, error naming every license).
 - [x] 0.7.3 (QA qa073, MY-SETTINGS-03): `add_credential` (type `secret`) with a name containing
   "COMPOSIO" in a shared conversation, or in somebody else's direct message, saves nothing, writes
   no `user_env_set` event, never repeats the value and says to delete the message; another personal

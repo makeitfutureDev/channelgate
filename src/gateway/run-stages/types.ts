@@ -36,8 +36,8 @@ export type ClaudeRelay = Record<string, any> | null;
  * a stage calls is imported from its own module (./escalation.ts, ./overrides.ts, ...).
  */
 export interface RunSeams {
-  /** Throws an AbortError while the daemon completes a forced shutdown. */
-  assertRuntimeCanStart(): void;
+  /** Throws an AbortError in the final exit phase; waits out a shutdown that has begun (run-start-gate.ts). */
+  assertRuntimeCanStart(): void | Promise<void>;
   /** `resolveRuntime` of src/runtimes/resolve.js, or the fake a test installed. */
   resolveRuntime(slug: string, meta: Meta, options: { isAdminAuthor: boolean }): RunTarget;
   /** How a container run of this turn gets a license's Claude credential (see run.ts). */
