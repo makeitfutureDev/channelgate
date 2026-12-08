@@ -4,7 +4,7 @@
 // modal's root view. Moved out of src/slack/app.js (bf-app-settings-helpers); a read here only
 // decides what is shown, every write admits the clicker again (./save.ts and its neighbours).
 import { getUser, isApproved } from "../../config/store.js";
-import { getComposioMode, getComposioSdkApiKey, getDefaultModel, getEngine, getEnginePool, getOrgAccessGrants, getPublicUrl } from "../../config/settings.js";
+import { getComposioMode, getComposioSdkApiKey, getComposioSdkPolicy, getDefaultModel, getEngine, getEnginePool, getOrgAccessGrants, getPublicUrl } from "../../config/settings.js";
 import { listForChannel } from "../../config/schedules.js";
 import { listChannelEnv } from "../../config/channel-env.js";
 import { hasComposioSdkEntitlement } from "../../ee/composio-entitlement.js";
@@ -38,7 +38,7 @@ import { personalSkillPicker } from "../../gateway/user-settings.js";
 import { buildChannelSettingsView as buildChannelSettingsViewJs, maskedCredential, normalizeTab as normalizeSettingsTab } from "../channel-settings.js";
 import { settingsComposioCache } from "../composio-inventory-cache.js";
 import { lapsedComposioAccounts } from "../composio-inventory-view.js";
-import { createActivityGrantUrl } from "../../web/activity.js";
+import { createAccountActivityUrl } from "../../web/activity.js";
 import { ACTIVITY_CONNECTIONS_PATH } from "../../web/activity-launch.ts";
 import { secretScopeLists } from "../handlers/secrets.ts";
 import { choosable as choosableJs, harnessChoices as harnessChoicesJs, licenseChoices as licenseChoicesJs, selectionLabel as selectionLabelJs } from "../license-controls.js";
@@ -478,11 +478,16 @@ export async function settingsRootView(entry: SettingsEntry, meta: Loose, state:
     if (settingsComposioCache.key(current) !== inventoryIdentity) snapshot.composioInventory = undefined;
   }
   // An expired account of the viewer's own is reconnected on their Activity page: the You page
-  // carries their own sign-in link there. This view is private to its owner (like App Home, which
-  // carries the same kind of link); nothing is minted while no account needs it.
-  if (page === "you" && lapsedComposioAccounts(snapshot.composioInventory)) {
-    snapshot.connectionsUrl = createActivityGrantUrl({ ownerId: state.ownerId, teamId: process.env.CG_SLACK_TEAM_ID || "",
-      baseUrl: getPublicUrl(), next: ACTIVITY_CONNECTIONS_PATH });
+  // carries their own sign-in link there, minted for the account this view belongs to and only
+  // while that account is an approved user (createAccountActivityUrl). This view is private to
+  // its owner, like App Home, which carries the same kind of link; nothing is minted while no
+  // account needs it.
+  if (page === "you") {
+    const allowedApps = getComposioSdkPolicy().allowedApps ?? null;
+    snapshot.connectionsAllowedApps = allowedApps;
+    if (lapsedComposioAccounts(snapshot.composioInventory, { allowedApps })) {
+      snapshot.connectionsUrl = await createAccountActivityUrl({ platform: "slack", userId: state.ownerId, baseUrl: getPublicUrl(), next: ACTIVITY_CONNECTIONS_PATH }).catch(() => "");
+    }
   }
   return buildChannelSettingsView({ ...snapshot, vpn: vpn ?? unconfiguredChannelVpnStatus(meta) }, { ...state, tab }, {
     channelName: entry.name,

@@ -196,8 +196,8 @@ async function load(page: SettingsPage, returnTo: ConnectionApp | null = null): 
     try {
       const settled = await page.api.post<SettledReconnects>("/api/connections/reconnects", {});
       const replaced = isRecord(settled) ? Number(settled.replaced) || 0 : 0;
-      reconnectNotice = (isRecord(settled) ? text(settled.notice) : "")
-        || (replaced ? `Reconnected. The new sign-in replaced ${replaced === 1 ? "the expired connection" : `${replaced} expired connections`}.` : "");
+      reconnectNotice = [replaced ? `Reconnected. The new sign-in replaced ${replaced === 1 ? "the expired connection" : `${replaced} expired connections`}.` : "",
+        isRecord(settled) ? text(settled.notice) : ""].filter(Boolean).join(" ");
       if (generation !== listGeneration) return;
       inventory = readInventory(await page.api.get("/api/connections"));
     } catch (error) {
@@ -345,7 +345,7 @@ function accountRow(s: ConnectionsState, account: ConnectionAccount, busy: boole
   const replacing = Boolean(text(account.replaces));
   const title = replacing ? (text(account.account) || "New sign-in") : text(account.alias) || text(account.account) || "Connected account";
   const details = [!replacing && account.account && account.account !== account.alias ? account.account : "", statusWord(account),
-    replacing ? "Takes the place of the expired connection once its sign-in is finished" : "",
+    replacing ? "New sign-in for an expired connection" : "",
     account.canReconnect === true ? "Needs a new sign-in" : "", account.isDefault ? "Default account" : ""].filter(Boolean);
   const deletable = account.canDelete === true && Boolean(account.id);
   const reconnectable = account.canReconnect === true && Boolean(account.id);

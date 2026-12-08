@@ -7,7 +7,7 @@ import express from "express";
 import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
-const { isReconnectable, planReconnects, reconnectAlias, replacedAccountId, unfinishedAttempts } = await import("../src/gateway/connection-reconnect.ts");
+const { isReconnectable, offersReconnect, planReconnects, reconnectAlias, replacedAccountId, unfinishedAttempts } = await import("../src/gateway/connection-reconnect.ts");
 const { activityConnectionInventory, createActivityConnection, reconnectActivityConnection, settleActivityReconnects, ActivityConnectionsError } = await import("../src/gateway/activity-connections.js");
 const { registerActivityConnectionRoutes } = await import("../src/web/activity-connections.js");
 const { composioInventoryBlocks, lapsedComposioAccounts } = await import("../src/slack/composio-inventory-view.js");
@@ -56,17 +56,30 @@ test("the rule: which accounts can be reconnected and how one names the account 
   for (const alias of ["work", "reconnect-", "reconnect-has space", "Reconnect-ca_1", "my-reconnect-ca_1", null]) assert.equal(replacedAccountId(alias), "", String(alias));
 });
 
+test("the rule: Reconnect is never offered on a new sign-in that was itself started for another account", () => {
+  assert.equal(offersReconnect({ id: "ca_old", status: "EXPIRED", alias: "work" }), true);
+  assert.equal(offersReconnect({ id: "ca_old", status: "FAILED", alias: "" }), true);
+  assert.equal(offersReconnect({ id: "ca_new", status: "FAILED", alias: "reconnect-ca_old" }), false, "an abandoned or failed new sign-in is started again from the account it was for");
+  assert.equal(offersReconnect({ id: "ca_new", status: "EXPIRED", alias: "reconnect-ca_old" }), false);
+  assert.equal(offersReconnect({ id: "ca_ok", status: "ACTIVE", alias: "work" }), false);
+  assert.equal(offersReconnect({ id: "not an id", status: "EXPIRED", alias: "" }), false);
+});
+
 test("the rule: only an active new sign-in replaces, and only a lapsed account of the same application", () => {
   const lapsed = { id: "ca_old", app: "gmail", status: "EXPIRED", alias: "work" };
   const fresh = { id: "ca_new", app: "gmail", status: "ACTIVE", alias: "reconnect-ca_old" };
   assert.deepEqual(planReconnects([lapsed, fresh]), [{ fresh, old: lapsed, alias: "work" }]);
   // Not finished yet: nothing is replaced.
   assert.deepEqual(planReconnects([lapsed, { ...fresh, status: "INITIATED" }]), []);
-  // The account it names works again, or belongs to another application: it is left alone.
-  assert.deepEqual(planReconnects([{ ...lapsed, status: "ACTIVE" }, fresh]), []);
+  // The account it names belongs to another application, or is in a state that is neither lapsed
+  // nor working (disabled, still being set up): no plan, so nothing asks for a settle.
   assert.deepEqual(planReconnects([{ ...lapsed, app: "slack" }, fresh]), []);
-  // The lapsed account is already gone: the new one only gives up its marker.
+  for (const status of ["INITIALIZING", "INITIATED", "DISABLED", "UNKNOWN", ""]) assert.deepEqual(planReconnects([{ ...lapsed, status }, fresh]), [], status);
+  // The lapsed account is already gone, or works again: nothing is replaced and the new one only
+  // gives up its marker, so a working account is never left under a marker that could replace
+  // its target later without a click.
   assert.deepEqual(planReconnects([fresh]), [{ fresh, old: null, alias: "" }]);
+  assert.deepEqual(planReconnects([{ ...lapsed, status: "ACTIVE" }, fresh]), [{ fresh, old: null, alias: "" }]);
   // A marker is never carried over as the kept alias, and an account never replaces itself.
   assert.equal(planReconnects([{ ...lapsed, alias: "reconnect-ca_gone" }, fresh])[0].alias, "");
   assert.deepEqual(planReconnects([{ id: "ca_self", app: "gmail", status: "ACTIVE", alias: "reconnect-ca_self" }]), []);
@@ -107,6 +120,32 @@ test("reconnect removes an earlier sign-in that was never finished before it sta
   await reconnectActivityConnection(who({ sessionId: "session", connectionId: "ca_old", callbackUrl: CALLBACK }), p.options);
   assert.deepEqual(p.deleted(), ["ca_stale"]);
   assert.equal(p.authorized.length, 1);
+});
+
+test("reconnect: an earlier sign-in that finished in the meantime is never removed, and a failed new sign-in is not itself reconnected", async () => {
+  // Listed as unfinished, active by the time it is read again by id: left for the settle.
+  const p = provider([raw("ca_old", "EXPIRED", "work"), raw("ca_stale", "INITIATED", "reconnect-ca_old")]);
+  const fetch = p.options.fetch;
+  p.options.fetch = async (input: URL | string, init: Loose = {}) =>
+    String(input).endsWith("/ca_stale") && !init.method ? api(raw("ca_stale", "ACTIVE", "reconnect-ca_old")) : fetch(input, init);
+  await assert.rejects(reconnectActivityConnection(who({ sessionId: "session", connectionId: "ca_old", callbackUrl: CALLBACK }), p.options),
+    (error: Loose) => error.status === 409 && /just finished/.test(error.message));
+  assert.deepEqual(p.deleted(), []); assert.equal(p.authorized.length, 0);
+  // Read again as another person's, or under another alias: skipped, never removed.
+  for (const changed of [raw("ca_stale", "INITIATED", "reconnect-ca_old", { user_id: "slack:TTEAM:user:UOTHER" }), raw("ca_stale", "INITIATED", "renamed")]) {
+    const q = provider([raw("ca_old", "EXPIRED", "work"), raw("ca_stale", "INITIATED", "reconnect-ca_old")]);
+    const read = q.options.fetch;
+    q.options.fetch = async (input: URL | string, init: Loose = {}) => String(input).endsWith("/ca_stale") && !init.method ? api(changed) : read(input, init);
+    await reconnectActivityConnection(who({ sessionId: "session", connectionId: "ca_old", callbackUrl: CALLBACK }), q.options);
+    assert.deepEqual(q.deleted(), []);
+  }
+  // The failed new sign-in has no Reconnect of its own; the account it was for still has.
+  const failed = provider([raw("ca_old", "EXPIRED", "work"), raw("ca_try", "FAILED", "reconnect-ca_old")]);
+  const inventory = await activityConnectionInventory(who(), { ...failed.options, inventory: async () => ({ mode: "sdk", state: "ready", accounts: [
+    { id: "ca_old", app: "gmail", alias: "work", status: "EXPIRED" }, { id: "ca_try", app: "gmail", alias: "reconnect-ca_old", status: "FAILED" }] }) });
+  assert.deepEqual(inventory.accounts.map((account: Loose) => [account.id, account.canReconnect]), [["ca_old", true], ["ca_try", false]]);
+  await assert.rejects(reconnectActivityConnection(who({ sessionId: "session", connectionId: "ca_try", callbackUrl: CALLBACK }), failed.options), (error: Loose) => error.status === 404);
+  assert.equal(failed.authorized.length, 0);
 });
 
 test("reconnect refuses an account that works, is not the person's own, or an application the policy leaves out", async () => {
@@ -159,9 +198,30 @@ test("settle: nothing is touched while the sign-in is unfinished, and an account
 });
 
 test("settle: a lapsed account that is already gone only frees the marker, and a failed rename is said", async () => {
-  const gone = provider([raw("ca_new", "ACTIVE", "reconnect-ca_old")]);
-  assert.deepEqual(await settleActivityReconnects(who(), gone.options), { replaced: 1 });
-  assert.deepEqual(gone.deleted(), []); assert.deepEqual(gone.renamed, [{ id: "ca_new", alias: "" }]);
+  // Nothing to replace (the lapsed account is gone, as after a settle that removed it and then
+  // could not rename; or it works again): no "replaced", the marker goes, and the person is told
+  // the account has no alias.
+  for (const accounts of [[raw("ca_new", "ACTIVE", "reconnect-ca_old")], [raw("ca_old", "ACTIVE", "work"), raw("ca_new", "ACTIVE", "reconnect-ca_old")]]) {
+    const gone = provider(accounts);
+    const answer = await settleActivityReconnects(who(), gone.options);
+    assert.equal(answer?.replaced, 0); assert.match(String(answer?.notice), /without an alias/);
+    assert.deepEqual(gone.deleted(), [], "a working account is never removed"); assert.deepEqual(gone.renamed, [{ id: "ca_new", alias: "" }]);
+  }
+  // A lapsed account that is neither lapsed nor working when listed: nothing is planned, so the
+  // inventory does not announce a settle either (no request the page would repeat for nothing).
+  const disabled = provider([raw("ca_old", "INITIALIZING", "work"), raw("ca_new", "ACTIVE", "reconnect-ca_old")]);
+  assert.equal((await activityConnectionInventory(who(), { ...disabled.options, inventory: async () => ({ mode: "sdk", state: "ready", accounts: [
+    { id: "ca_old", app: "gmail", alias: "work", status: "INITIALIZING" }, { id: "ca_new", app: "gmail", alias: "reconnect-ca_old", status: "ACTIVE" }] }) })).reconnectPending, false);
+  assert.deepEqual(await settleActivityReconnects(who(), disabled.options), { replaced: 0 });
+  assert.deepEqual(disabled.deleted(), []); assert.deepEqual(disabled.renamed, []);
+  // Read again by id as another person's or a shared account: never removed.
+  for (const changed of [raw("ca_old", "EXPIRED", "work", { user_id: "slack:TTEAM:user:UOTHER" }), raw("ca_old", "EXPIRED", "work", { experimental: { account_type: "SHARED" } })]) {
+    const q = provider([raw("ca_old", "EXPIRED", "work"), raw("ca_new", "ACTIVE", "reconnect-ca_old")]);
+    const read = q.options.fetch;
+    q.options.fetch = async (input: URL | string, init: Loose = {}) => String(input).endsWith("/ca_old") && !init.method ? api(changed) : read(input, init);
+    assert.deepEqual(await settleActivityReconnects(who(), q.options), { replaced: 0 });
+    assert.deepEqual(q.deleted(), []); assert.deepEqual(q.renamed, []);
+  }
   const p = provider([raw("ca_old", "EXPIRED", "work"), raw("ca_new", "ACTIVE", "reconnect-ca_old")]);
   const noRename = { ...p.options, sdkClient: { ...p.options.sdkClient, connectedAccounts: { update: async () => { throw new Error("alias taken"); } } } };
   const result = await settleActivityReconnects(who(), noRename);
@@ -224,6 +284,13 @@ test("Slack Settings → You: an expired account reads as one, and the Reconnect
   const text = (blocks: Loose[]) => blocks.map((block) => block.text?.text || "").join("\n");
   const blocks = composioInventoryBlocks(mine, { reconnectUrl: url });
   assert.equal(lapsedComposioAccounts(mine), 1);
+  // Counted only where the Activity page offers Reconnect: not a shared account, not a new
+  // sign-in that was started for another account, not an application the policy leaves out.
+  const wider = { ...mine, accounts: [...mine.accounts, { ...account("s", "EXPIRED"), accountType: "SHARED" }, { ...account("m", "FAILED"), alias: "reconnect-b" }, { ...account("h", "EXPIRED"), app: "hubspot" }] };
+  assert.equal(lapsedComposioAccounts(wider), 2);
+  assert.equal(lapsedComposioAccounts(wider, { allowedApps: ["gmail"] }), 1);
+  assert.equal(lapsedComposioAccounts(wider, { allowedApps: ["slack"] }), 0);
+  assert.equal(buttons(composioInventoryBlocks(wider, { reconnectUrl: url, allowedApps: ["slack"] })).some((button) => button.url), false);
   assert.match(text(blocks), /gmail — mail-b · b@example\.test\nExpired · needs a new sign-in/);
   assert.match(text(blocks), /Sign-in not finished/);
   assert.match(text(blocks), /One connection needs a new sign-in\. Your agent cannot use it until you reconnect\./);

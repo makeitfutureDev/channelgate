@@ -13,7 +13,11 @@
 /** One account of the signed-in person, as the provider reports it. */
 export interface OwnedAccount { id: string; app: string; status: string; alias: string }
 
-/** A new account that is ready to take a lapsed one's place. `old` is null when that one is already gone. */
+/**
+ * What to do with an active new sign-in. `old` set: it takes that lapsed account's place and its
+ * alias. `old` null: there is nothing left to replace (the account it names is gone, or works
+ * again), so it only gives up its marker.
+ */
 export interface ReconnectPlan { fresh: OwnedAccount; old: OwnedAccount | null; alias: string }
 
 /** The provider's words for an account whose sign-in no longer works and that a new sign-in can replace. */
@@ -26,6 +30,15 @@ const upper = (value: unknown): string => (typeof value === "string" ? value.tri
 
 export function isReconnectable(status: unknown): boolean {
   return RECONNECTABLE_STATUSES.includes(upper(status));
+}
+
+/**
+ * Whether Reconnect is offered on an account: its sign-in lapsed, and it is not itself the new
+ * sign-in for another account (an unfinished or failed one is started again from the account it
+ * was for, never from itself).
+ */
+export function offersReconnect(account: { id?: unknown; status?: unknown; alias?: unknown }): boolean {
+  return isReconnectable(account.status) && !replacedAccountId(account.alias) && Boolean(reconnectAlias(account.id));
 }
 
 /** The alias a replacement is started under, or "" for an id that cannot be named in one. */
@@ -41,9 +54,13 @@ export function replacedAccountId(alias: unknown): string {
 }
 
 /**
- * What can be completed now: every ACTIVE account that carries a marker alias, with the account it
- * replaces. An account that is ACTIVE is never replaced, an account of another application never
- * matches, and a marker whose account is already gone only gives its alias back (to nothing).
+ * What can be completed now, one plan per ACTIVE account that carries a marker alias:
+ * - the account it names is the person's, of the same application and lapsed: it is replaced;
+ * - that account is gone, or works again: nothing is replaced and the marker is given up;
+ * - anything else (disabled, another application, a state the provider is still settling): no
+ *   plan, the marker stays until one of the above holds.
+ * settleActivityReconnects() carries out exactly these, and the inventory's `reconnectPending`
+ * is "there is a plan", so the page never asks for a settle that has nothing to do.
  */
 export function planReconnects(accounts: readonly OwnedAccount[]): ReconnectPlan[] {
   const plans: ReconnectPlan[] = [];
@@ -51,8 +68,9 @@ export function planReconnects(accounts: readonly OwnedAccount[]): ReconnectPlan
     const replaced = replacedAccountId(fresh.alias);
     if (!replaced || upper(fresh.status) !== "ACTIVE" || replaced === fresh.id) continue;
     const old = accounts.find((account) => account.id === replaced) ?? null;
-    if (old && (old.app !== fresh.app || upper(old.status) === "ACTIVE")) continue;
-    plans.push({ fresh, old, alias: old && !replacedAccountId(old.alias) ? old.alias : "" });
+    if (!old || (old.app === fresh.app && upper(old.status) === "ACTIVE")) { plans.push({ fresh, old: null, alias: "" }); continue; }
+    if (old.app !== fresh.app || !isReconnectable(old.status)) continue;
+    plans.push({ fresh, old, alias: replacedAccountId(old.alias) ? "" : old.alias });
   }
   return plans;
 }

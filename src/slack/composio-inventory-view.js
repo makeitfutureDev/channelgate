@@ -1,6 +1,6 @@
 // Pure Block Kit view of the public, read-only inventory. Account metadata is always plain text:
 // provider aliases and owner names must never become Slack mentions, links, or formatting.
-import { isReconnectable } from "../gateway/connection-reconnect.ts";
+import { offersReconnect } from "../gateway/connection-reconnect.ts";
 
 export const COMPOSIO_INVENTORY_ACTION_ID = "cg_channel_settings_composio_inventory";
 export const COMPOSIO_INVENTORY_PAGE_SIZE = 6;
@@ -52,15 +52,28 @@ function defaultCommand(operation, extra = {}) {
   return JSON.stringify({ o: operation, ...extra });
 }
 
-/** How many of the listed accounts need a new sign-in (the person's own SDK accounts only). */
-export function lapsedComposioAccounts(inventory) {
+/**
+ * How many of the listed accounts the Activity page offers Reconnect on, as far as this list can
+ * tell: the viewer's own SDK list, a lapsed sign-in, not a shared account, not itself a new
+ * sign-in for another account, and an application the gateway's policy allows (`allowedApps`:
+ * null for every application).
+ * @param {any} inventory
+ * @param {{ allowedApps?: string[] | null }} [options]
+ */
+export function lapsedComposioAccounts(inventory, { allowedApps = null } = {}) {
   if (inventory?.source !== "sdk-user" || !Array.isArray(inventory.accounts)) return 0;
-  return inventory.accounts.filter((account) => isReconnectable(account?.status)).length;
+  return inventory.accounts.filter((account) => offersReconnect(account || {})
+    && String(account?.accountType || "").toUpperCase() !== "SHARED"
+    && (!Array.isArray(allowedApps) || allowedApps.includes(account?.app))).length;
 }
 
-// `reconnectUrl`: the viewer's own sign-in link to Activity → Settings → Connections, where an
-// expired account is reconnected. Given only for the viewer's own list, in their own private view.
-export function composioInventoryBlocks(inventory, { page = 0, command = defaultCommand, reconnectUrl = "" } = {}) {
+/**
+ * `reconnectUrl`: the viewer's own sign-in link to Activity → Settings → Connections, where an
+ * expired account is reconnected. Given only for the viewer's own list, in their own private view.
+ * @param {any} inventory
+ * @param {{ page?: number, command?: Function, reconnectUrl?: string, allowedApps?: string[] | null }} [options]
+ */
+export function composioInventoryBlocks(inventory, { page = 0, command = defaultCommand, reconnectUrl = "", allowedApps = null } = {}) {
   const loading = inventory == null;
   const state = loading ? "loading" : inventory.state;
   const accounts = Array.isArray(inventory?.accounts) ? inventory.accounts : [];
@@ -83,7 +96,7 @@ export function composioInventoryBlocks(inventory, { page = 0, command = default
     blocks.push({ type: "section", text: plain(accountText(account)) });
   }
 
-  const lapsed = lapsedComposioAccounts(inventory);
+  const lapsed = lapsedComposioAccounts(inventory, { allowedApps });
   if (lapsed && typeof reconnectUrl === "string" && /^https:\/\//.test(reconnectUrl)) {
     blocks.push({ type: "section",
       text: plain(`${lapsed === 1 ? "One connection needs" : `${lapsed} connections need`} a new sign-in. Your agent cannot use ${lapsed === 1 ? "it" : "them"} until you reconnect.`),

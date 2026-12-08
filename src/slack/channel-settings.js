@@ -1165,6 +1165,7 @@ function connectionRows(snapshot, state, scope, opts) {
     command: (operation, extra = {}) => actionValue(operation, { c: state.channelId, s: state.slug, u: state.ownerId, ...extra }),
     // The viewer's own list only (the You page): where an expired account is reconnected.
     reconnectUrl: scope === "c" ? "" : snapshot.connectionsUrl || "",
+    allowedApps: snapshot.connectionsAllowedApps ?? null,
   }));
   // Make toolbox (a conversation's only)
   if (scope === "c") {

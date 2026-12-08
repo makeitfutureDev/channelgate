@@ -11,7 +11,7 @@ import { loadComposioInventory } from "./composio-inventory.js";
 import { connectRemoteClient } from "../mcp/remote-relay.js";
 import { publicPinnedFetch } from "../mcp/public-fetch.js";
 import { composioUrl } from "./mcp-catalog.js";
-import { isReconnectable, planReconnects, reconnectAlias, replacedAccountId, unfinishedAttempts } from "./connection-reconnect.ts";
+import { isReconnectable, offersReconnect, planReconnects, reconnectAlias, replacedAccountId, unfinishedAttempts } from "./connection-reconnect.ts";
 
 const API = "https://backend.composio.dev/api/v3.1/toolkits";
 const ACCOUNTS_API = "https://backend.composio.dev/api/v3.1/connected_accounts";
@@ -81,8 +81,8 @@ export async function activityConnectionInventory({ ownerId, teamId }, options =
   const policyAllows = app => !config || config.policy.allowedApps === null || config.policy.allowedApps.includes(app);
   return { ...inventory, accounts: (inventory.accounts || []).map(account => ({ ...account,
     canDelete: owned.get(account.id) === account.app,
-    canReconnect: owned.get(account.id) === account.app && isReconnectable(details.get(account.id)?.status)
-      && Boolean(reconnectAlias(account.id)) && policyAllows(account.app),
+    canReconnect: owned.get(account.id) === account.app && Boolean(details.get(account.id)) && offersReconnect(details.get(account.id))
+      && policyAllows(account.app),
     ...(replacedAccountId(account.alias) && owned.get(account.id) === account.app ? { replaces: replacedAccountId(account.alias) } : {}) })),
     reconnectPending: planReconnects([...details.values()]).length > 0,
     deleteMessage: inventory.mode === "personal"
@@ -392,7 +392,8 @@ export async function reconnectActivityConnection({ ownerId, teamId, sessionId, 
   if (typeof connectionId !== "string" || !ACCOUNT_ID.test(connectionId) || !reconnectAlias(connectionId)) fail("Choose a valid connection.");
   const config = sdkConfig(options);
   const key = `${teamId}:${ownerId}`;
-  if (creating.has(key)) fail("A connection request is already in progress. Wait for it to finish.", 409);
+  // One change to the person's accounts at a time: a settle in another tab finishes first.
+  if (creating.has(key) || settling.has(key)) fail("A connection request is already in progress. Wait for it to finish.", 409);
   creating.add(key);
   try {
     const checkAccess = async () => {
@@ -401,16 +402,25 @@ export async function reconnectActivityConnection({ ownerId, teamId, sessionId, 
     };
     await checkAccess();
     const accounts = await ownedSdkAccountDetails(config, { ownerId, teamId }, options);
+    const owner = await ownerIdentity({ ownerId, teamId }, options);
+    const identity = composioIdentity({ workspaceId: owner.workspaceId, kind: "user", id: owner.id });
     const lapsed = accounts.get(connectionId);
-    if (!lapsed || !isReconnectable(lapsed.status)) fail(RECONNECT_UNAVAILABLE, 404);
+    if (!lapsed || !offersReconnect(lapsed)) fail(RECONNECT_UNAVAILABLE, 404);
     if (config.policy.allowedApps !== null && !config.policy.allowedApps.includes(lapsed.app)) fail("This app is not available under the gateway's connection policy.", 409);
     await checkAccess(); checkCurrent(config, options);
     // A sign-in for this account that was started earlier and never finished still holds the
-    // marker alias, and aliases are unique: remove it first. Only the person's own verified
-    // PRIVATE accounts are in `accounts`, and only ones that are not active are removed.
+    // marker alias, and aliases are unique: remove it first. Each is read again by id, exactly as
+    // a deletion is: removed only while it is still the person's own private account, still
+    // under the marker and still not active (the person may have just finished it elsewhere, in
+    // which case it is left for the settle and this request is refused).
     const signal = AbortSignal.timeout(Math.max(10, Math.min(20_000, options.timeoutMs || 20_000)));
     for (const attempt of unfinishedAttempts([...accounts.values()], connectionId)) {
-      const removed = await accountRequest(config, `${ACCOUNTS_API}/${encodeURIComponent(attempt.id)}`, { method: "DELETE" }, options, signal);
+      const url = `${ACCOUNTS_API}/${encodeURIComponent(attempt.id)}`;
+      const current = await accountRequest(config, url, {}, options, signal);
+      if (current?.id !== attempt.id || !privateOwner(current, identity) || clean(current.alias, 512) !== reconnectAlias(connectionId)) continue;
+      if (statusOf(current) === "ACTIVE") fail("A new sign-in for this connection has just finished. Refresh your connections.", 409);
+      await checkAccess(); checkCurrent(config, options);
+      const removed = await accountRequest(config, url, { method: "DELETE" }, options, signal);
       if (removed?.success !== true) throw new Error("unfinished sign-in not removed");
       await checkAccess(); checkCurrent(config, options);
     }
@@ -422,15 +432,16 @@ export async function reconnectActivityConnection({ ownerId, teamId, sessionId, 
 }
 
 /**
- * Completes the person's reconnects whose new account is active: the lapsed account is removed
- * (the connection only, never an upstream revocation) and the new one takes its alias. An account
- * that is active is never removed. Safe to call at any time; with nothing to complete it changes
- * nothing.
+ * Completes the person's reconnects whose new account is active (planReconnects): the lapsed
+ * account is removed (the connection only, never an upstream revocation) and the new one takes
+ * its alias; a new account whose lapsed account is gone or works again only gives up its marker.
+ * An account that is active is never removed. Safe to call at any time; with nothing to complete
+ * it changes nothing.
  */
 export async function settleActivityReconnects({ ownerId, teamId, authorize }, options = {}) {
   const config = sdkConfig(options);
   const key = `${teamId}:${ownerId}`;
-  if (settling.has(key)) return { replaced: 0 };
+  if (settling.has(key) || creating.has(key)) return { replaced: 0 };
   settling.add(key);
   try {
     const checkAccess = async () => {
@@ -443,7 +454,7 @@ export async function settleActivityReconnects({ ownerId, teamId, authorize }, o
     const identity = composioIdentity({ workspaceId: owner.workspaceId, kind: "user", id: owner.id });
     const signal = AbortSignal.timeout(Math.max(10, Math.min(30_000, options.timeoutMs || 30_000)));
     const client = sdkClientFor(config, options);
-    let replaced = 0, aliasKept = true;
+    let replaced = 0, unnamed = 0, aliasKept = true;
     for (const plan of planReconnects([...accounts.values()])) {
       await checkAccess(); checkCurrent(config, options);
       if (plan.old) {
@@ -454,13 +465,16 @@ export async function settleActivityReconnects({ ownerId, teamId, authorize }, o
         if (current?.id !== plan.old.id || !privateOwner(current, identity) || !isReconnectable(statusOf(current))) continue;
         const removed = await accountRequest(config, url, { method: "DELETE" }, options, signal);
         if (removed?.success !== true) throw new Error("lapsed account not removed");
-      }
-      replaced += 1;
-      // The alias is free now. A failure here leaves a working account under its marker alias.
+        replaced += 1;
+      } else unnamed += 1;
+      // The alias is free now. A failure here leaves a working account under its marker alias,
+      // which the next settle clears (the alias it should have had is then no longer known).
       try { await client.connectedAccounts.update(plan.fresh.id, { alias: plan.alias }, { signal, maxRetries: 0 }); }
       catch { aliasKept = false; }
     }
-    return { replaced, ...(aliasKept ? {} : { notice: "Reconnected. The account's alias could not be restored; it works under its new name." }) };
+    const notice = !aliasKept ? "Reconnected. The account's alias could not be restored yet; it works, and you can refresh to finish."
+      : unnamed ? "A new sign-in is in place without an alias: the connection it was started for is no longer there to replace, or works again." : "";
+    return { replaced, ...(notice ? { notice } : {}) };
   } catch (error) {
     if (error instanceof ActivityConnectionsError) throw error;
     fail("The reconnected account could not be put in place. Refresh your connections and try again.", 503);

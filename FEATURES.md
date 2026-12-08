@@ -9611,14 +9611,25 @@ the rule, `src/gateway/activity-connections.js` the provider calls):
    alias, not a saved id.
 The marker alias is the whole record of a reconnect in progress: nothing is stored on the gateway,
 a restart loses nothing, an abandoned sign-in leaves the expired account untouched, and an account
-that works again in the meantime is never removed. A new connection cannot be given a marker alias
-by hand. Where the organization's account limit refuses a second account of the application, the
+that works again in the meantime is never removed (the new sign-in then stays beside it as a
+second account, gives up its marker and has no alias, which the page says). Reconnect is never
+offered on a new sign-in that was itself started for another account: a failed or abandoned one is
+started again from the account it was for, and the earlier attempt is read again by id and removed
+only while it is still the person's own, still under the marker and still not active. Because
+nothing is stored, the alias is restored on a best effort: if the expired account was removed and
+the rename then failed, the page says the alias could not be restored, and a later visit clears
+the marker and says the account has no alias. Until the person is back on the Connections page
+(or opens it again), the expired account and the new sign-in are both listed, in Slack and to the
+agent. A new connection cannot be given a marker alias by hand. Where the organization's account limit refuses a second account of the application, the
 refusal says to delete the expired connection and connect the application again. Access, ownership
 and the configuration are checked before and after every provider call, as for deletion.
 The page is the same for a person of any chat system (Slack, Microsoft Teams, Google Chat).
-Slack's Settings → You, the one chat surface that lists these accounts, shows the same wording and
-a Reconnect button that opens the viewer's own Connections page through their sign-in link (a
-link the launch rules admit for that one fixed page, `ACTIVITY_CONNECTIONS_PATH`); the Teams and
+Slack's Settings → You, the one chat surface that lists these accounts, shows the same wording and,
+while the list holds an account the Activity page would offer Reconnect on (not a shared account,
+not an application the policy leaves out), a Reconnect button that opens the viewer's own
+Connections page through their sign-in link (minted only for an approved account, for the one
+fixed page the launch rules admit, `ACTIVITY_CONNECTIONS_PATH`; valid ten minutes like every such
+link, so a Settings view left open longer is opened again); the Teams and
 Google Chat settings cards list no accounts, so there is nothing to put a button on there, and
 their people reconnect on the same Activity page. Limits: Composio SDK mode only (an account of a
 personal Composio token is reconnected in Composio), and a channel's shared accounts are not
