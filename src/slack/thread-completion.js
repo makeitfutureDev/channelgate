@@ -5,6 +5,7 @@ import { isCompletionReaction } from "../gateway/completion-reactions.js";
 import { accessContext } from "./home-threads.js";
 import { onConfigChange } from "../config/change-events.js";
 import { syncThreadDoneMarker } from "./thread-done-marker.js";
+import { addStatusReaction } from "./status-reactions.ts";
 let accessVersion = 0;
 onConfigChange(() => { accessVersion++; });
 
@@ -73,8 +74,7 @@ async function changeThreadFromFeedback({ client, body, parsed }, verdict) {
   const messageTs = body?.message?.ts || body?.container?.message_ts;
   if (changed && verdict === "up" && messageTs && messageTs !== threadTs && getSlackThread(channelId, threadTs)?.completion_mirror_user) {
     try {
-      const result = await client.reactions.add({ channel: channelId, timestamp: messageTs, name: "white_check_mark" });
-      if (result?.ok === false) throw Object.assign(new Error("Unable to mark liked answer"), { code: result.error });
+      await addStatusReaction(client, { channel: channelId, timestamp: messageTs }, "done");
     } catch (error) {
       const code = error.data?.error || error.code;
       if (code !== "already_reacted") console.error("[slack] liked answer marker failed:", code || "slack_unavailable");

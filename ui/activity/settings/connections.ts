@@ -16,7 +16,7 @@
 //   application's initials.
 // - A session refused on any of these routes ends the section: nothing of the person's accounts
 //   stays on screen.
-import type { ConnectionAccount, ConnectionApp, ConnectionApps, ConnectionInventory, CreatedConnection } from "../../contracts/connections.ts";
+import type { ConnectionAccount, ConnectionApp, ConnectionApps, ConnectionInventory, CreatedConnection, RenamedConnection, SettledReconnects } from "../../contracts/connections.ts";
 import { ApiError } from "../../kit/api.ts";
 import { type Child, h } from "../../kit/dom.ts";
 import { SESSION_ENDED } from "../chrome.ts";
@@ -37,7 +37,8 @@ export interface ConnectionsState {
   failed: string;
   // A connections route refused the session: the section shows nothing more.
   ended: boolean;
-  tab: "connected" | "all";
+  // "lapsed": only the applications with an account that needs a new sign-in.
+  tab: "connected" | "lapsed" | "all";
   // What is typed into the search field, as typed.
   search: string;
   page: number;
@@ -52,11 +53,21 @@ export interface ConnectionsState {
   detail: ConnectionApp | null;
   // The application a new account is being connected to, and the answer's authorization link.
   connecting: ConnectionApp | null;
-  authorize: { href: string; name: string } | null;
+  authorize: { href: string; name: string; replaces?: boolean } | null;
   connectError: string;
   // The account whose deletion is being confirmed ("" for none).
   confirming: string;
   deleteError: string;
+  // The account whose new sign-in could not be started, and why ("" for none).
+  reconnectFailed: string;
+  reconnectError: string;
+  // The account whose alias is being changed ("" for none), and why a change was refused.
+  renaming: string;
+  renameError: string;
+  // The alias last sent for it, so a refused change keeps what the person typed.
+  renameDraft: string;
+  // What the last load did about reconnected accounts ("" for nothing to say).
+  reconnectNotice: string;
   // A change is being sent: every control of the section is locked.
   posting: boolean;
   // Logos that failed to load, shown as initials.
@@ -67,7 +78,8 @@ export function initialConnections(connectionsNew: boolean): ConnectionsState {
   return {
     inventory: null, loading: false, failed: "", ended: false, tab: connectionsNew ? "all" : "connected", search: "",
     page: 0, cursors: [null], apps: [], nextCursor: null, appsLoading: false, appsFailed: "", pageLoaded: false,
-    detail: null, connecting: null, authorize: null, connectError: "", confirming: "", deleteError: "", posting: false, brokenLogos: [],
+    detail: null, connecting: null, authorize: null, connectError: "", confirming: "", deleteError: "",
+    reconnectFailed: "", reconnectError: "", renaming: "", renameError: "", renameDraft: "", reconnectNotice: "", posting: false, brokenLogos: [],
   };
 }
 
@@ -136,6 +148,7 @@ function readInventory(answer: unknown): ConnectionInventory {
     mode: text(answer.mode), state: text(answer.state), message: text(answer.message),
     accounts: list<ConnectionAccount>(answer.accounts).filter(account => typeof account.app === "string"),
     canAdd: answer.canAdd === true,
+    reconnectPending: answer.reconnectPending === true,
     ...(policy ? { policy: { multiAccount: policy.multiAccount !== false, maxAccountsPerToolkit: Number(policy.maxAccountsPerToolkit) || 0 } } : {}),
   };
 }
@@ -154,10 +167,11 @@ function end(page: SettingsPage): void {
 
 const accountsOf = (s: ConnectionsState, slug: string) => (s.inventory?.accounts ?? []).filter(account => account.app === slug);
 
-// The applications the person has accounts on, matching the search, by name.
+// The applications the person has accounts on, matching the search, by name; under the "lapsed"
+// filter only those with an account that needs a new sign-in.
 function connectedApps(s: ConnectionsState): ConnectionApp[] {
   const query = s.search.trim().toLowerCase();
-  const slugs = [...new Set((s.inventory?.accounts ?? []).map(account => account.app))];
+  const slugs = [...new Set((s.inventory?.accounts ?? []).filter(account => s.tab !== "lapsed" || account.canReconnect === true).map(account => account.app))];
   return slugs.map(slug => ({ slug, name: appName(slug) }))
     .filter(app => `${app.name} ${app.slug}`.toLowerCase().includes(query))
     .sort((left, right) => left.name.localeCompare(right.name));
@@ -171,7 +185,7 @@ async function load(page: SettingsPage, returnTo: ConnectionApp | null = null): 
   const generation = ++listGeneration;
   catalogGeneration++;
   clearTimeout(searchTimer);
-  set(page, { inventory: null, loading: true, failed: "", detail: null, connecting: null, authorize: null, connectError: "", confirming: "", deleteError: "", appsLoading: false, appsFailed: "", ...resetPages() });
+  set(page, { inventory: null, loading: true, failed: "", detail: null, connecting: null, authorize: null, connectError: "", confirming: "", deleteError: "", reconnectFailed: "", reconnectError: "", reconnectNotice: "", appsLoading: false, appsFailed: "", ...resetPages() });
   let inventory: ConnectionInventory;
   try {
     inventory = readInventory(await page.api.get("/api/connections"));
@@ -182,8 +196,28 @@ async function load(page: SettingsPage, returnTo: ConnectionApp | null = null): 
     return;
   }
   if (generation !== listGeneration) return;
+  // A reconnected account whose new sign-in is active takes its lapsed account's place now: the
+  // server swaps them, and the list is read again so it shows one account, not two.
+  let reconnectNotice = "";
+  if (inventory.reconnectPending) {
+    try {
+      const settled = await page.api.post<SettledReconnects>("/api/connections/reconnects", {});
+      const replaced = isRecord(settled) ? Number(settled.replaced) || 0 : 0;
+      reconnectNotice = [replaced ? `Reconnected. The new sign-in replaced ${replaced === 1 ? "the expired connection" : `${replaced} expired connections`}.` : "",
+        isRecord(settled) ? text(settled.notice) : ""].filter(Boolean).join(" ");
+      if (generation !== listGeneration) return;
+      inventory = readInventory(await page.api.get("/api/connections"));
+    } catch (error) {
+      if (generation !== listGeneration) return;
+      if (ended(error)) { end(page); return; }
+      reconnectNotice = reason(error, "The reconnected account could not be put in place yet. Refresh to try again.");
+    }
+    if (generation !== listGeneration) return;
+  }
   const usable = !UNUSABLE.has(inventory.state);
-  set(page, s => ({ inventory, loading: false, detail: returnTo && usable ? returnTo : null, tab: inventory.mode === "sdk" ? s.tab : "connected" }));
+  // A filter with nothing left to show (the last expired account was reconnected) gives way to the list.
+  set(page, s => ({ inventory, reconnectNotice, loading: false, detail: returnTo && usable ? returnTo : null,
+    tab: inventory.mode !== "sdk" || (s.tab === "lapsed" && !lapsedCount(inventory)) ? "connected" : s.tab }));
   if (usable && !returnTo && state(page).tab === "all") await loadApps(page, 0);
 }
 
@@ -232,7 +266,7 @@ function overview(page: SettingsPage, fields: Partial<ConnectionsState> = {}): P
   const s = state(page);
   if (s.posting || s.ended) return undefined;
   settleCatalog(page);
-  set(page, { detail: null, connecting: null, authorize: null, connectError: "", confirming: "", deleteError: "", ...fields });
+  set(page, { detail: null, connecting: null, authorize: null, connectError: "", confirming: "", deleteError: "", renaming: "", renameError: "", ...fields });
   const next = state(page);
   if (next.inventory && !UNUSABLE.has(next.inventory.state) && next.tab === "all" && !next.pageLoaded) return loadApps(page, next.page);
   return undefined;
@@ -262,9 +296,11 @@ function catalogView(s: ConnectionsState, inventory: ConnectionInventory, busy: 
   const visible = all ? s.apps : connected.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   const sdk = inventory.mode === "sdk";
   const connectedCount = new Set(inventory.accounts.map(account => account.app)).size;
+  const lapsedApps = new Set(inventory.accounts.filter(account => account.canReconnect === true).map(account => account.app)).size;
   const tab = (id: ConnectionsState["tab"], label: string) => h("button", { attrs: { type: "button", disabled: busy }, aria: { pressed: s.tab === id }, dataset: { action: "connections-tab", tab: id } }, label);
   const toolbar = h("div", { class: "connections-toolbar" },
-    h("div", { class: "connections-tabs", aria: { label: "Application views" } }, tab("connected", `Connected (${connectedCount})`), sdk ? tab("all", "All apps") : null),
+    h("div", { class: "connections-tabs", aria: { label: "Application views" } }, tab("connected", `Connected (${connectedCount})`),
+      lapsedApps || s.tab === "lapsed" ? tab("lapsed", `Reconnect required (${lapsedApps})`) : null, sdk ? tab("all", "All apps") : null),
     h("input", { class: "settings-input connections-search", attrs: { type: "search", placeholder: "Search applications", value: s.search, maxlength: 120, autocomplete: "off", disabled: busy },
       aria: { label: "Search applications" }, dataset: { action: "connections-search", key: `search:${s.tab}` } }));
   const status = h("p", { class: "settings-copy", attrs: { role: "status" }, aria: { live: "polite" } },
@@ -273,16 +309,17 @@ function catalogView(s: ConnectionsState, inventory: ConnectionInventory, busy: 
   const cards = visible.map(app => {
     const name = nameOf(app), accounts = accountsOf(s, app.slug);
     const active = accounts.filter(account => String(account.status).toUpperCase() === "ACTIVE").length;
+    const lapsed = accounts.filter(account => account.canReconnect === true).length;
     return h("button", { class: "connection-app-card", attrs: { type: "button", disabled: busy }, aria: { label: `View ${name} connections` }, dataset: { action: "connections-open", slug: app.slug, key: `app:${app.slug}` } },
       icon(app, name, s.brokenLogos),
       h("span", { class: "connection-app-text" },
         h("span", { class: "connection-app-name" }, name),
-        h("span", { class: "connection-app-status" }, accounts.length ? `${accounts.length} ${accounts.length === 1 ? "account" : "accounts"} · ${active} active` : "Not connected")));
+        h("span", { class: "connection-app-status" }, accounts.length ? `${accounts.length} ${accounts.length === 1 ? "account" : "accounts"} · ${active} active${lapsed ? ` · ${lapsed} ${lapsed === 1 ? "needs" : "need"} a new sign-in` : ""}` : "Not connected")));
   });
   const emptyText = visible.length || s.appsLoading || s.appsFailed || (all && !s.pageLoaded) ? ""
     : all && (s.page || s.nextCursor) ? "No applications on this page."
       : s.search.trim() ? "No applications match your search."
-        : all ? "No applications are available." : "No applications are connected to your account yet.";
+        : all ? "No applications are available." : s.tab === "lapsed" ? "No connection needs a new sign-in." : "No applications are connected to your account yet.";
   const hidden = all ? !s.page && !s.nextCursor && !s.appsLoading : connected.length <= PAGE_SIZE;
   const pager = h("div", { class: "connections-pagination", attrs: { hidden }, aria: { label: "Applications pagination" } },
     button("Previous", "connections-page", { data: { step: "-1" }, disabled: busy || s.appsLoading || page === 0 }),
@@ -297,6 +334,8 @@ function overviewView(s: ConnectionsState, inventory: ConnectionInventory, base:
     inventory.mode === "sdk" && inventory.canAdd && !connectionsNew ? h("a", { class: "settings-button primary", attrs: { href: `${base}/settings/connections/new` } }, "Add connection") : null,
   ])];
   if (inventory.message) out.push(h("p", { class: inventory.state === "error" ? "settings-error" : "settings-copy" }, inventory.message));
+  if (s.reconnectNotice) out.push(h("p", { class: "settings-copy", attrs: { role: "status" } }, s.reconnectNotice));
+  if (lapsedCount(inventory)) out.push(h("p", { class: "settings-copy" }, `${lapsedCount(inventory) === 1 ? "One connection needs" : `${lapsedCount(inventory)} connections need`} a new sign-in. Open the application and choose Reconnect.`));
   if (inventory.mode === "personal") out.push(h("p", { class: "settings-copy" }, "Your personal Composio token provides these applications. Add applications in Composio, then refresh this page. Open an app to manage its connected accounts."));
   if (inventory.state === "unconfigured") {
     if (!inventory.message) out.push(h("p", { class: "settings-copy" }, inventory.mode === "personal" ? "Add your personal Composio token below to show connected applications." : "Composio SDK is not configured. Ask an administrator to finish setup."));
@@ -306,18 +345,47 @@ function overviewView(s: ConnectionsState, inventory: ConnectionInventory, base:
   return [...out, ...catalogView(s, inventory, busy)];
 }
 
+// The provider's word for an account's state, as a person reads it.
+const STATUS_WORDS: Record<string, string> = { ACTIVE: "Active", EXPIRED: "Expired", FAILED: "Sign-in failed", INACTIVE: "Inactive", REVOKED: "Access revoked",
+  INITIATED: "Sign-in not finished", INITIALIZING: "Sign-in not finished", DISABLED: "Disabled" };
+const statusWord = (account: ConnectionAccount): string => STATUS_WORDS[String(account.status).toUpperCase()] ?? (text(account.status) || "Unknown status");
+const lapsedCount = (inventory: ConnectionInventory): number => inventory.accounts.filter(account => account.canReconnect === true).length;
+
 function accountRow(s: ConnectionsState, account: ConnectionAccount, busy: boolean): Child[] {
-  const title = text(account.alias) || text(account.account) || "Connected account";
-  const details = [account.account && account.account !== account.alias ? account.account : "", text(account.status) || "Unknown status", account.isDefault ? "Default account" : ""].filter(Boolean);
+  // An account that is the new sign-in for another one carries a marker alias until it takes that
+  // account's place: shown by what it is, never by the marker.
+  const replacing = Boolean(text(account.replaces));
+  const title = replacing ? (text(account.account) || "New sign-in") : text(account.alias) || text(account.account) || "Connected account";
+  const details = [!replacing && account.account && account.account !== account.alias ? account.account : "", statusWord(account),
+    replacing ? "New sign-in for an expired connection" : "",
+    account.canReconnect === true ? "Needs a new sign-in" : "", account.isDefault ? "Default account" : ""].filter(Boolean);
   const deletable = account.canDelete === true && Boolean(account.id);
+  const reconnectable = account.canReconnect === true && Boolean(account.id);
+  const renamable = account.canRename === true && Boolean(account.id) && !replacing;
+  const renaming = renamable && s.renaming === account.id;
   const confirming = deletable && s.confirming === account.id;
   return [
     h("div", { class: "settings-row connection-account-row", dataset: { key: `account:${account.id}` } },
       h("div", { class: "settings-row-text" }, h("div", { class: "settings-row-title" }, title), h("div", { class: "settings-row-meta" }, details.join(" · "))),
-      deletable ? h("div", { class: "connection-account-actions" }, button("Delete connection", "connections-delete", { data: { id: account.id }, disabled: busy })) : null),
+      deletable || reconnectable || renamable ? h("div", { class: "connection-account-actions" },
+        reconnectable ? button("Reconnect", "connections-reconnect", { kind: "primary", data: { id: account.id }, disabled: busy }) : null,
+        renamable ? button("Rename", "connections-rename", { data: { id: account.id }, disabled: busy }) : null,
+        deletable ? button("Delete connection", "connections-delete", { data: { id: account.id }, disabled: busy }) : null) : null),
+    reconnectable ? h("div", { class: "connection-delete-confirm", dataset: { key: `reconnect:${account.id}` } },
+      s.reconnectFailed === account.id ? h("p", { class: "settings-error", attrs: { role: "alert" } }, s.reconnectError) : null) : null,
+    renamable ? h("div", { class: "connection-rename", dataset: { key: `rename:${account.id}` } },
+      renaming ? h("form", { class: "settings-form", attrs: { novalidate: true }, dataset: { action: "connections-rename-save", id: account.id } },
+        h("label", { class: "settings-field" },
+          h("span", { class: "settings-label" }, "Account alias"),
+          h("input", { class: "settings-input", attrs: { type: "text", name: "alias", value: s.renameDraft, maxlength: 80, autocomplete: "off", required: true, disabled: busy } }),
+          h("span", { class: "settings-hint" }, "Your agent chooses this account by its alias. Saved instructions that name the old alias will no longer find it.")),
+        h("p", { class: "settings-error", attrs: { role: "alert" } }, s.renameError),
+        h("div", { class: "settings-form-actions" },
+          button("Cancel", "connections-rename-cancel", { disabled: busy }),
+          h("button", { class: "settings-button primary", attrs: { type: "submit", disabled: busy } }, "Save alias"))) : null) : null,
     deletable ? h("div", { class: "connection-delete-confirm", dataset: { key: `confirm:${account.id}` } },
       confirming ? [
-        h("p", { class: "settings-copy" }, `Delete ${text(account.alias) || text(account.account) || "this connection"}? Your agent will lose access through this connection.`),
+        h("p", { class: "settings-copy" }, `Delete ${replacing ? "this sign-in" : text(account.alias) || text(account.account) || "this connection"}? Your agent will lose access through this connection.`),
         h("p", { class: "settings-error", attrs: { role: "alert" } }, s.deleteError),
         button("Cancel deletion", "connections-delete-cancel", { disabled: busy }),
         button("Confirm deletion", "connections-delete-confirm", { kind: "danger", data: { id: account.id }, disabled: busy }),
@@ -328,7 +396,9 @@ function accountRow(s: ConnectionsState, account: ConnectionAccount, busy: boole
 function selectionView(s: ConnectionsState, inventory: ConnectionInventory, base: string, busy: boolean): Child {
   if (s.authorize) {
     return [
-      h("p", { class: "settings-copy" }, "Open the authorization page to sign in and approve access. Return to your connections when finished."),
+      h("p", { class: "settings-copy" }, s.authorize.replaces
+        ? "Open the authorization page and sign in with the same account. When you return to your connections, the new sign-in takes the expired connection's place and keeps its alias."
+        : "Open the authorization page to sign in and approve access. Return to your connections when finished."),
       h("a", { class: "settings-button primary", attrs: { href: s.authorize.href, target: "_blank" } }, `Continue to ${s.authorize.name}`),
       h("a", { class: "settings-button", attrs: { href: `${base}/settings/connections` } }, "View your connections"),
     ];
@@ -356,6 +426,7 @@ function detailView(s: ConnectionsState, inventory: ConnectionInventory, app: Co
     heading([icon(app, name, s.brokenLogos), name], text(app.description) || `Manage your connected accounts for ${name}.`,
       inventory.mode === "sdk" && inventory.canAdd ? [button("Connect new", "connections-connect", { kind: "primary", data: { slug: app.slug }, disabled: busy || !canConnect })] : [], "connection-detail"),
     app.reason ? h("p", { class: "settings-copy" }, app.reason) : null,
+    s.reconnectNotice ? h("p", { class: "settings-copy", attrs: { role: "status" } }, s.reconnectNotice) : null,
     h("h3", null, "Your connected accounts"),
     h("div", { class: "connections-accounts" },
       accounts.flatMap(account => accountRow(s, account, busy)),
@@ -428,7 +499,7 @@ export const connections: Section = {
     "connections-load": page => { void load(page); },
     "connections-retry-apps": page => { void loadApps(page, state(page).page); },
     "connections-tab": (page, action) => {
-      const tab = action.data.tab === "all" ? "all" : "connected";
+      const tab = action.data.tab === "all" ? "all" : action.data.tab === "lapsed" ? "lapsed" : "connected";
       if (!state(page).posting && !state(page).ended) void overview(page, { tab, search: "", ...resetPages() });
     },
     "connections-search": (page, action) => {
@@ -455,7 +526,7 @@ export const connections: Section = {
       const app = appBySlug(s, action.data.slug ?? "");
       if (!app || s.posting || s.ended) return;
       settleCatalog(page);
-      set(page, { detail: app, connecting: null, authorize: null, connectError: "", confirming: "", deleteError: "" });
+      set(page, { detail: app, connecting: null, authorize: null, connectError: "", confirming: "", deleteError: "", renaming: "", renameError: "" });
     },
     "connections-back": page => { void overview(page); },
     "connections-connect": page => {
@@ -487,9 +558,58 @@ export const connections: Section = {
         return false;
       }
     },
+    // A new sign-in for an account whose sign-in lapsed. Nothing changes on that account here.
+    "connections-reconnect": async (page, action) => {
+      const s = state(page);
+      const id = action.data.id ?? "";
+      const app = s.detail;
+      if (s.posting || s.ended || !id || !app) return;
+      const generation = listGeneration;
+      set(page, { posting: true, reconnectFailed: "", reconnectError: "", confirming: "", deleteError: "", connecting: null, connectError: "" });
+      try {
+        const answer = await page.api.post<CreatedConnection>(`/api/connections/${encodeURIComponent(id)}/reconnect`, {});
+        if (generation !== listGeneration || state(page).detail !== app) return;
+        const href = authorizationLink(isRecord(answer) ? answer.redirectUrl : "");
+        set(page, { posting: false, authorize: { href, name: nameOf(app), replaces: true } });
+      } catch (error) {
+        if (generation !== listGeneration) return;
+        if (ended(error)) { end(page); return; }
+        set(page, { posting: false, reconnectFailed: id, reconnectError: reason(error, "The sign-in link could not be created. Please try again.") });
+      }
+    },
+    // A new alias for one account: the account and its sign-in stay as they are.
+    "connections-rename": (page, action) => {
+      if (state(page).posting || state(page).ended) return;
+      const id = action.data.id ?? "";
+      set(page, { renaming: id, renameError: "", renameDraft: text(state(page).inventory?.accounts.find(account => account.id === id)?.alias), confirming: "", deleteError: "" });
+      // The alias field, once it is on the page.
+      setTimeout(() => { const field = document.querySelector<HTMLInputElement>('.connection-rename input[name="alias"]'); field?.focus(); field?.select(); }, 0);
+    },
+    "connections-rename-cancel": page => { if (!state(page).posting) set(page, { renaming: "", renameError: "" }); },
+    "connections-rename-save": async (page, action) => {
+      const s = state(page);
+      const id = s.renaming;
+      if (s.posting || s.ended || !id) return;
+      const alias = value(action, "alias").trim();
+      // A refused change answers false, so the form keeps what the person typed.
+      if (!alias) { set(page, { renameError: "Enter an account alias.", renameDraft: "" }); return false; }
+      const generation = listGeneration;
+      set(page, { posting: true, renameError: "", renameDraft: alias });
+      try {
+        await page.api.put<RenamedConnection>(`/api/connections/${encodeURIComponent(id)}/alias`, { alias });
+      } catch (error) {
+        if (generation !== listGeneration) return;
+        if (ended(error)) { end(page); return; }
+        set(page, { posting: false, renameError: reason(error, "The alias could not be changed. Please try again.") });
+        return false;
+      }
+      if (generation !== listGeneration) return;
+      set(page, { posting: false, renaming: "", renameError: "" });
+      await load(page, s.detail);
+    },
     "connections-delete": (page, action) => {
       if (state(page).posting || state(page).ended) return;
-      set(page, { confirming: action.data.id ?? "", deleteError: "" });
+      set(page, { confirming: action.data.id ?? "", deleteError: "", renaming: "", renameError: "" });
     },
     "connections-delete-cancel": page => { if (!state(page).posting) set(page, { confirming: "", deleteError: "" }); },
     "connections-delete-confirm": async (page, action) => {

@@ -245,7 +245,7 @@ test("thread markers: Later and Done mirror the stored choice and a failed write
     // Resumed: the clock comes off and its flag with it.
     db.prepare("UPDATE slack_threads SET later_ms=0 WHERE thread_ts='10.1'").run();
     await syncThreadDoneMarker(client, "CMARK", "10.1");
-    assert.deepEqual(calls.splice(0), [["remove", "10.1", "clock3"]]);
+    assert.deepEqual(calls.splice(0), [["remove", "10.1", "clock3"], ["add", "10.1", "large_orange_circle"]], "open again: the root says it waits for its person");
     assert.equal(row("10.1").later_marker, 0);
     // Done: the bot's identity is saved before the check mark is sent, then the retry is cleared.
     thread("20.1", { done_ms: 9, completion_marker_retry_ms: 77 });

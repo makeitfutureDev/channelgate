@@ -36,6 +36,7 @@ import { teamsActivationFingerprint } from "./chat-config/teams-reactions.ts";
 import { googleChatConnection, googleChatConfigured, googleChatConfigProblem, googleChatInteractive, googleChatConnectionSummary } from "./chat-config/googlechat-connection.ts";
 import { readMeetingTranscriptSettings } from "./chat-config/teams-meeting-transcripts.ts";
 import { mentionReactionsFromSettings } from "./mention-reactions.ts";
+import { threadStatusReactionsFromSettings } from "./status-reactions.ts";
 // The settings table (dependency-free): the environment map and the pure validation patterns.
 import { AI_TESTING_USER_ID_RE, GATEWAY_SETTINGS_FIELDS, GATEWAY_SETTINGS_LISTING_ORDER, gatewaySettingListing, gatewaySettingsEnvMap } from "./gateway-settings.ts";
 export { AI_TESTING_USER_ID_RE, CONTAINER_CPUS_RE, CONTAINER_IMAGE_RE, CONTAINER_MEMORY_RE } from "./gateway-settings.ts";
@@ -1289,6 +1290,10 @@ export function getFollowupTimeZone() {
   const v = getSettings().followupTimeZone;
   return typeof v === "string" && v.trim() ? v.trim() : "Europe/Bucharest";
 }
+// The reaction shown on a thread's first message for each state (working, waiting, done, later).
+export function getThreadStatusReactions() {
+  return threadStatusReactionsFromSettings(getSettings());
+}
 // Reactions that mark a thread "done" (clears it from your follow-ups). Default ✅ and ✔️.
 export function getFollowupDoneReactions() {
   const v = getSettings().followupDoneReactions;
@@ -1422,6 +1427,7 @@ export const GATEWAY_SETTING_READERS = Object.freeze({
   appleAppIds: () => getAppleAppIds().join(", "),
   trustProxy: () => getTrustProxy(),
   mentionReactions: () => getMentionReactions(),
+  threadStatusReactions: () => getThreadStatusReactions(),
   teamsMentionReactions: () => getMentionReactions("msteams"),
   googleChatMentionReactions: () => getMentionReactions("googlechat"),
   approvalLinks: () => getApprovalLinks(),

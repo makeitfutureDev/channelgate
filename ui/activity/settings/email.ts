@@ -1,5 +1,6 @@
-// Settings → Email accounts (listed only when the gateway has them on): mailboxes only the
-// person's runs read and send from. Saving logs in to IMAP and SMTP first; passwords are never
+// Email accounts (listed only when the gateway has them on): mailboxes only the person's runs
+// read and send from (Settings → Email accounts), or the ones every run in one conversation uses
+// (Channels → Connections; the same section with that conversation's list and words). Saving logs in to IMAP and SMTP first; passwords are never
 // shown again (their fields are write-only).
 import type { EmailAccount } from "../../contracts/settings.ts";
 import { h } from "../../kit/dom.ts";
@@ -7,10 +8,19 @@ import { button, card, drafted, empty, field, form, input, row, type Section, te
 
 const FIELDS = ["address", "displayName", "imapHost", "imapPort", "imapUser", "imapPassword", "smtpHost", "smtpPort", "smtpUser", "smtpPassword"] as const;
 
-export const email: Section = {
+export interface EmailWords { title: string; copy: string; readOnly?: string }
+const YOURS: EmailWords = { title: "Email accounts", copy: "Mailboxes only your runs read and send from. Saving logs in to IMAP and SMTP first; passwords are never shown again." };
+
+export const emailSection = (words: EmailWords): Section => ({
   view({ data, state, locked }) {
     const accounts = Array.isArray(data.connections?.email) ? data.connections.email : [];
-    const list = card("Email accounts", "Mailboxes only your runs read and send from. Saving logs in to IMAP and SMTP first; passwords are never shown again.",
+    if (words.readOnly) {
+      return [card(words.title, words.copy,
+        accounts.map(account => row(`${account.name} · ${account.address}`, `IMAP ${text(account.imap?.host)}:${text(account.imap?.port)} · SMTP ${text(account.smtp?.host)}:${text(account.smtp?.port)}`, [], `email:${account.name}`)),
+        accounts.length ? null : empty("No email accounts."),
+        h("p", { class: "settings-copy" }, words.readOnly))];
+    }
+    const list = card(words.title, words.copy,
       accounts.map(account => row(`${account.name} · ${account.address}`,
         `IMAP ${text(account.imap?.host)}:${text(account.imap?.port)} · SMTP ${text(account.smtp?.host)}:${text(account.smtp?.port)}${account.sendEnabled ? "" : " · sending off"}`,
         [button("Edit", "email-edit", { data: { name: account.name }, disabled: locked }),
@@ -51,5 +61,6 @@ export const email: Section = {
       return page.send({ action: "email.save", ...(editing?.kind === "email" ? { name: editing.name } : { name: value(action, "name") }), ...fields }, action);
     },
   },
-};
+});
 
+export const email: Section = emailSection(YOURS);

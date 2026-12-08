@@ -92,9 +92,13 @@ function validAutomationNext(next: string): boolean {
   return activityAutomationPath(key.slice(0, slash), key.slice(slash + 1), match[2]) === next;
 }
 
-/** True only for a destination activityCallPath() or activityAutomationPath() itself would produce right now. */
+// The person's own application connections (Settings → Connections): one fixed page, no parameter.
+export const ACTIVITY_CONNECTIONS_PATH = "/settings/connections";
+
+/** True only for the connections page, or a destination activityCallPath() or activityAutomationPath() itself would produce right now. */
 export function validActivityNext(next: unknown): boolean {
   if (typeof next !== "string" || next.length > 4 * MAX_ID_CHARS) return false;
+  if (next === ACTIVITY_CONNECTIONS_PATH) return true;
   if (next.startsWith(AUTOMATION_PREFIX)) return validAutomationNext(next);
   if (!next.startsWith("?call=")) return false;
   let params: URLSearchParams;

@@ -23,7 +23,7 @@
     "src/web/activity-page.js": {
       "sha256": "e575b738998db0e420ea068002f05dd7cdff1c8e0d4b1f477fe3a5fe35e34e6d",
       "page": "ui/activity/pages/activity.ts",
-      "reason": "The older server-rendered Activity page, served only when no release can be served; every Activity view has a release page (activity, automations, calls, roi, settings, skills, subscriptions)."
+      "reason": "The older server-rendered Activity page, served only when no release can be served; every Activity view has a release page (activity, automations, calls, channels, roi, settings, subscriptions); Skills is a part of Channels and of Settings."
     },
     "src/web/activity-settings-panel.ts": {
       "sha256": "09ca14498478f8f0801ce8bfbd9c631f5df137743a14e75eebdb61aed41a85fa",
@@ -47,8 +47,8 @@
     },
     "src/web/skills-page.js": {
       "sha256": "870f34e1568b3bc11f8a4adf84bc1c352366f7d667181827a779e83bc2fa2575",
-      "page": "ui/activity/pages/skills.ts",
-      "reason": "The older Activity Skills page; imported only by src/web/activity-page.js."
+      "page": "ui/activity/skill-picker.ts",
+      "reason": "The older Activity Skills page; imported only by src/web/activity-page.js. The release draws the picker inside Channels (a conversation's skills) and Settings (the person's own)."
     }
   }
 }

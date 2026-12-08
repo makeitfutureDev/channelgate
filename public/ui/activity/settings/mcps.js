@@ -1,19 +1,27 @@
 // Generated from ui/activity/settings/mcps.ts by npm run build:ui.
-import { button, card, drafted, empty, field, form, input, row, select, text, value } from "./parts.js";
+import { button, card, copy, drafted, empty, field, form, input, row, select, text, value } from "./parts.js";
 const AUTH_CHOICES = { bearer: "Bearer token", composio: "Composio consumer key" };
-export const mcps = {
+const YOURS = {
+    title: "Your MCP servers",
+    copy: limit => `Remote MCP servers only your runs connect to, as my-<name>. Up to ${limit}. Tokens are write-only.`,
+    reach: "The URL must be public HTTPS. Its tools reach your next run.",
+};
+export const mcpsSection = (words) => ({
     view({ data, state, platforms, locked }) {
         const m = data.mcps ?? { limit: 0, servers: [] };
         const servers = Array.isArray(m.servers) ? m.servers : [];
         const native = platforms.labelsWith("nativePersonalSettings");
         const auth = { ...AUTH_CHOICES, custom: native ? `Custom headers (edit in ${native} Settings)` : "Custom headers" };
-        const list = card("Your MCP servers", `Remote MCP servers only your runs connect to, as my-<name>. Up to ${m.limit}. Tokens are write-only.`, servers.map(server => row(server.serverName, `${text(server.url).replace(/^https:\/\//, "")} · ${auth[server.authType] ?? "Bearer token"}${server.tokenLast4 ? ` · ••${server.tokenLast4}` : ""}`, [button("Edit", "mcp-edit", { data: { name: server.name }, disabled: locked }),
+        if (words.readOnly) {
+            return [card(words.title, words.copy(m.limit), servers.map(server => row(server.serverName, `${text(server.url).replace(/^https:\/\//, "")} · ${auth[server.authType] ?? "Bearer token"}`, [], `mcp:${server.name}`)), servers.length ? null : empty("No MCP servers yet."), copy(words.readOnly))];
+        }
+        const list = card(words.title, words.copy(m.limit), servers.map(server => row(server.serverName, `${text(server.url).replace(/^https:\/\//, "")} · ${auth[server.authType] ?? "Bearer token"}${server.tokenLast4 ? ` · ••${server.tokenLast4}` : ""}`, [button("Edit", "mcp-edit", { data: { name: server.name }, disabled: locked }),
             button("Remove", "mcp-remove", { kind: "danger", data: { name: server.name, server: server.serverName }, disabled: locked })], `mcp:${server.name}`)), servers.length ? null : empty("No MCP servers yet."));
         const current = state.editing?.kind === "mcp" ? servers.find(server => server.name === state.editing.name) ?? null : null;
         const id = current ? "mcp-edit" : "mcp-add";
         const at = (name, fallback) => drafted(state, id, name, fallback);
         const custom = current?.authType === "custom";
-        const add = card(current ? `Edit ${current.serverName}` : "Add a server", current ? "Leave the token blank to keep the stored one." : "The URL must be public HTTPS. Its tools reach your next run.", form(id, current?.name ?? "", [
+        const add = card(current ? `Edit ${current.serverName}` : "Add a server", current ? "Leave the token blank to keep the stored one." : words.reach, form(id, current?.name ?? "", [
             current ? null : field("Name", input("name", { value: at("name", ""), max: 40, placeholder: "notion", disabled: locked }), "Lowercase letters, digits and dashes."),
             field("URL", input("url", { type: "url", value: at("url", text(current?.url)), max: 2048, placeholder: "https://mcp.example.com/mcp", disabled: locked })),
             custom ? null : field("Authentication", select("authType", ["bearer", "composio"], at("authType", current?.authType || "bearer"), AUTH_CHOICES, { disabled: locked })),
@@ -36,4 +44,5 @@ export const mcps = {
                 ...(token ? { token } : {}), ...(current?.authType === "custom" ? {} : { authType: value(action, "authType") }) }, action);
         },
     },
-};
+});
+export const mcps = mcpsSection(YOURS);

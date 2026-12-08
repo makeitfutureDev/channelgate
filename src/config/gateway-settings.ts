@@ -320,6 +320,9 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "mentionReactions", type: "list", default: Object.freeze(["robot_face"]), writer: "form", write: custom, authority: admin, applies: "live", section: "messaging" },
   { name: "teamsMentionReactions", type: "list", writer: "form", write: custom, authority: admin, applies: "live", section: "messaging" },
   { name: "googleChatMentionReactions", type: "list", default: Object.freeze(["🤖"]), writer: "form", write: custom, authority: admin, applies: "live", section: "messaging" },
+  // The reactions that show a thread's state on its first message (./status-reactions.ts holds
+  // the built-in ones and the rules): only the states an administrator changed are stored.
+  { name: "threadStatusReactions", type: "record", writer: "form", write: custom, authority: admin, applies: "live", section: "messaging" },
   { name: "approvalLinks", type: "string", default: "auto", writer: "form", write: { kind: "choice", values: ["auto", "always", "off"], wrongType: "ignore" }, authority: admin, applies: "live", section: "messaging" },
   { name: "aiTestingUsers", type: "list", writer: "form", write: { kind: "list", of: "string", trim: true, pattern: AI_TESTING_USER_ID_RE, unique: true, wrongType: "refuse", message: "Testing with AI must be a list of Slack user IDs" }, authority: admin, applies: "live", section: "messaging" },
   { name: "showMessageCost", type: "boolean", default: true, writer: "form", write: flag, authority: admin, applies: "next-turn", section: "messaging" },
@@ -539,7 +542,7 @@ export const GATEWAY_SETTINGS_LISTING_ORDER: readonly string[] = Object.freeze([
   "tokens.hasSigningSecret", "tokens.hasAdminUserToken", "tokens.adminUserTokenLast4",
   "sessionKeepalive", "composioMode", "composioSdkPolicy", "hasComposioSdkApiKey", "composioSdkApiKeyLast4",
   "composioMcpUrl", "publicUrl", "appleAppIds", "logoColor", "trustProxy", "approvalLinks", "aiTestingUsers",
-  "progressView", "mentionReactions", "teamsMentionReactions", "googleChatMentionReactions", "trustedBotApps",
+  "progressView", "mentionReactions", "teamsMentionReactions", "googleChatMentionReactions", "threadStatusReactions", "trustedBotApps",
   "defaultChannelAccess", "hasSkillsGithubToken", "skillsGithubTokenLast4", "hasSkillsPublishGithubToken",
   "skillsPublishGithubTokenLast4", "skillsSyncIntervalMinutes", "skillsContextWarnTokens", "skillsPublishRepo",
   "skillsPublishBranch", "skillsPublishSubpath", "skillsPublishMode", "hasSkillsWebhookSecret", "skillsWebhookSecretLast4",

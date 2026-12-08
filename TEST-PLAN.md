@@ -8505,7 +8505,110 @@ test/vscode-container.test.js`.
   root, no "egress proxy unavailable" text anywhere and no other license or harness named. Also
   run the Codex lane with the restart sent within one second of the POST (the window that failed
   on 250e63b7: job stored `failed`, error naming every license).
-- [x] 0.7.3 (QA qa073, MY-SETTINGS-03): `add_credential` (type `secret`) with a name containing
+- [ ] 0.7.3 (QA qa073, ACT-CHANNELS-01..08): Activity Channels page and regrouped Settings.
+  Unit (`test/activity-channels.test.ts`): the list is the person's own conversations on every
+  chat system they hold an account on, own direct messages first, a private conversation they are
+  not in and another person's direct message left out; every route answers a non-participant with
+  the dashboard's one refusal; a public channel the person has not joined, whose own rules would
+  admit and let them manage, is neither listed (one read of the account's channel listing) nor
+  opened nor changed on any route, the Skills and API tokens parts' own rows, read, save and
+  minting included, opens
+  once they join and closes before the next write once they leave; an access that cannot answer
+  the membership question admits nobody; the run API's own channel has no setup for an organization admin either; a member
+  who does not manage a conversation gets only the names its lists already hold, with no
+  approval or admin flags; the setup shows names and last
+  characters and no value; a participant adds, replaces and removes a variable, a write without
+  `X-CG-CSRF` is 403; servers and mailboxes need a manager, catalog connections and the Make
+  toolbox an organization admin, a short token is refused; a conversation sharing another's work
+  folder answers 409 naming it and nothing is written; the settings layer at conversation scope
+  stores a default model with one `channel_meta_changed` row, refuses a stale plan with 409 and
+  shows access read-only to a member; a Teams manager names members from that conversation's
+  roster; an account no longer approved reads and changes nothing. `test/activity-shell.test.ts`:
+  `/skills` redirects to `/channels` only for a session that may open it, and without a release
+  the older Skills page answers. Browser (`npm run test:browser`,
+  `test/activity-channels-ui-browser.test.ts`, for a Slack person with a linked Teams account, a
+  Teams-only and a Google-Chat-only person): Channels is in the top navigation before Settings and
+  Skills is not; the list shows the conversation with its skill count and the requests waiting;
+  opening it shows Skills, Connections, Models, Access, Variables and API tokens with the
+  conversation and part in the URL; the organization's skill is on and locked, the request note is
+  text, a skill is saved with the CSRF token, a dismissed question keeps unsaved ticks; a variable
+  is listed by its last four characters and its value is nowhere in the page or the answer; a
+  model is chosen from the server's choices and stored as the conversation's default; a member
+  sees Access as text with no Save and an organization admin changes it, sending only what moved;
+  a token is shown once in a dialog and is gone with it; `/skills#<conversation>` opens it here and
+  `/skills#me` opens Settings → Skills; a 401 on the list ends the page; no sideways scroll at
+  390 px, zero policy violations, no page error. `test/activity-settings-ui-browser.test.ts`: the
+  sections in their groups ("Your settings", "Channel settings"), the person's own skills saved
+  in place, `/settings#api` opening Channels. Live (registry, engine-independent except 05):
+  ACT-CHANNELS-01 open Channels from the dashboard and find your direct messages and a channel;
+  ACT-CHANNELS-02 add and remove a variable in a channel and confirm a run there sees the name;
+  ACT-CHANNELS-03 a member who is not a manager sees Access and the mode switches as text;
+  ACT-CHANNELS-04 an older Skills link and bookmark open the right place; ACT-CHANNELS-05 change
+  a channel's default model on the page and confirm the next new thread runs on it (Claude and
+  Codex); ACT-CHANNELS-06 Settings shows your own connections, variables, skills and SSH keys
+  under "Your settings" and a skill ticked there loads in a run you start elsewhere;
+  ACT-CHANNELS-07 a manager adds an MCP server on Connections and Claude and Codex reach it in
+  that conversation only; ACT-CHANNELS-08 a conversation sharing another's work folder says so
+  and is changed there.
+- [ ] 0.7.3 (QA qa073, CONN-RENAME-01, CONN-FILTER-01): renaming a connection and the Reconnect
+  required filter. Unit: `test/connection-rename.test.ts` (the alias alone is sent, an expired
+  account can be renamed, the same alias sends nothing; an empty, long, control-character or
+  marker alias and one another account of the application has are refused; another person's, a
+  shared or a missing account, an account that changed owner by the time it is read again, a new
+  sign-in under its marker and personal-token mode are refused; an ended session, a changed
+  configuration and a provider failure in words; the inventory offers Rename only on the person's
+  own private account; the route takes the alias and nothing else, with the CSRF token). Browser:
+  `test/activity-connections-ui-browser.test.ts` (Slack, Teams and Google Chat owners: Rename on
+  own accounts only, the field starts with the current alias, Cancel changes nothing, a refusal is
+  shown and the typed alias kept, a saved alias is shown as text; the filter lists only the
+  application with an expired account, its card says how many need a sign-in, and it is gone once
+  nothing needs one). Live (registry): CONN-RENAME-01 rename an active account, then a Claude and a
+  Codex turn in the person's direct message each use it by the new alias; CONN-FILTER-01 the
+  filter with a really expired account.
+- [ ] 0.7.3 (QA qa073, CONN-CLEANUP-01): an agent cleaning up application connections. Unit:
+  `test/app-connection-tools.test.ts` (which states are of no use; the cleanup rule: a started
+  sign-in counts as abandoned only after an hour and never at unknown age, and the account a
+  Reconnect is replacing is left alone until the unfinished attempt is gone; the list is the
+  person's own private accounts with a removable mark; a removal reads the account by id right
+  before it, removes an expired, failed, revoked, inactive or long unfinished one and nothing
+  upstream, and refuses a working, disabled, unknown-state, foreign, shared or missing account,
+  a recent sign-in, both halves of a Reconnect in progress and an unconfirmed removal; the
+  daemon handler needs a vouched, approved person and SDK mode, asks again whether the person
+  started the turn, and writes `app_connection_removed` without the alias; the tool's wording
+  with an alias as plain text, on Slack, Teams and Google Chat conversations; a removal is
+  refused from a schedule, loop, background agent, continuation, recovery, relayed, voice, SSH
+  and memory-review run and from another chat system's foreground origin, while listing still
+  works; an API, agent or unvouched principal is answered that there is no such person; through
+  the registered tools from a signed capability: the signed author, conversation, thread, origin
+  and toolset reach the daemon whatever a body says, the strict argument check, `add_credential`
+  refusing the type by name, and a list of every type leaving the section out where it does not
+  apply). `test/gateway-tool-listing-base.test.ts`
+  holds the two tools' new descriptions and the type lists (`add_credential` does not offer the
+  type). Live (registry, Claude and Codex): CONN-CLEANUP-01 in the person's direct message ask
+  the agent to list and remove a sign-in left unfinished for over an hour and an expired
+  connection, and to remove a working one and a sign-in started a minute ago (both refused);
+  then the same removal asked from a scheduled run (refused).
+- [ ] 0.7.3 (QA qa073, CONN-RECONNECT-01..03): Reconnect for an expired application account.
+  Unit: `test/connection-reconnect.test.ts` (which statuses can be reconnected and the marker
+  alias; only an active new sign-in replaces, only a lapsed account of the same application, an
+  account that works again is never removed; the inventory offers Reconnect only on the person's
+  own lapsed account and announces a finished sign-in; the start changes nothing on the expired
+  account, removes an unfinished earlier sign-in, refuses an active, shared, foreign or missing
+  account, a policy-excluded application and personal-token mode, and answers a provider failure
+  in words; settling removes the expired account and restores the alias, stops on an ended
+  session or a changed configuration, and reports a failed rename; a marker alias cannot be
+  chosen by hand; both routes need the CSRF token and take no input; Slack's You page wording and
+  link; the launch rule admits the connections page only). Browser:
+  `test/activity-connections-ui-browser.test.ts` (Slack, Teams and Google Chat owners: the
+  button on the person's own expired account only, the request, the provider link, the return
+  that settles, one account under its alias afterwards, no policy violation). Live (registry
+  cases; they need a real expired Composio account, so a person runs them): CONN-RECONNECT-01
+  reconnect an expired account from the Activity page and confirm one active account under the
+  old alias, then a Claude and a Codex turn in the person's direct message each use it;
+  CONN-RECONNECT-02 start a reconnect, close the provider page, confirm the expired account is
+  unchanged and Reconnect still works; CONN-RECONNECT-03 Slack Settings → You shows "Expired ·
+  needs a new sign-in" and its Reconnect button opens the Connections page signed in.
+
   "COMPOSIO" in a shared conversation, or in somebody else's direct message, saves nothing, writes
   no `user_env_set` event, never repeats the value and says to delete the message; another personal
   secret is still saved there, and the person's own direct message keeps the name
@@ -9965,7 +10068,7 @@ conversation, and the pages are the same for a Slack, Microsoft Teams or Google 
 session.
 
 Automated: `npm run test:browser -- test/activity-connections-ui-browser.test.ts
-test/activity-skills-ui-browser.test.ts test/activity-settings-ui-browser.test.ts
+test/activity-channels-ui-browser.test.ts test/activity-settings-ui-browser.test.ts
 test/activity-subscriptions-ui-browser.test.ts test/activity-shell-browser.test.ts`, then
 `node scripts/run-tests.mjs test/activity-shell.test.ts test/ui-build.test.ts
 test/ui-assets.test.ts test/ui-boundary-static.test.ts test/ui-headers.test.ts
@@ -9992,22 +10095,18 @@ A Connect new refused with 503 shows the refusal and keeps the typed alias, and 
 (a 409 `ui_reload_required`) then shows the blocking banner without reloading the tab; a Connect
 new refused with 403 ("Refresh your Activity session and try again.") ends only the Connections
 section with "Your session has ended…" and no card, and the Variables section still loads.
-Skills is served from the checkout's own release (`ui/activity/pages/skills.page.json`): its
-entry loads from `/ui/<revision>/`; the Settings sections show Skills current, the header shows
-Settings current and has no Skills entry; "Only me" is first; the person's
-conversation lists its count and the requests waiting for approval; search and the On filter
-narrow the list; ticking a skill under "Only me" shows "1 to add", Save posts `{selected}` with
-`X-CG-CSRF`, the server stores it, the picker's count follows and it is still ticked after a
-reload; in the conversation the organization skill is on and locked, the waiting requests show
-who decides each (an organization admin, and for the Slack conversation also its own members by
-request number) with the note `<b>Tighten</b> the wording` as text; a dismissed question keeps
-unsaved ticks; a 401 on the list ends the page and no row stays; zero policy violations and no
-page error for every owner. (A skill can be scoped only to a conversation id of letters, digits,
-`_` and `-`, which a Teams or Google Chat id is not, so the members-decide request is covered for
-the Slack conversation only.)
+Skills (2026-12-08): the standalone Skills page was replaced by the Skills part of a
+conversation on the Channels page and the Skills section of Settings; the checks that were here
+(the picker's rows, search and filter, the organization skill locked, the waiting requests with
+who decides each and the note as text, the save with `X-CG-CSRF`, the dismissed question, the end
+of the session, zero policy violations for every owner) now run in
+`test/activity-channels-ui-browser.test.ts` and `test/activity-settings-ui-browser.test.ts` (see
+"Activity Channels page and regrouped Settings"). (A skill can be scoped only to a conversation
+id of letters, digits, `_` and `-`, which a Teams or Google Chat id is not, so the members-decide
+request is covered for the Slack conversation only.)
 
-`test/activity-shell.test.ts` checks that a release page of the Skills view adds no top
-navigation entry and leaves Settings current.
+`test/activity-shell.test.ts` checks that `/skills` redirects to `/channels` for a session that
+may open it and that the older Skills view still adds no top navigation entry.
 
 Live, on the testing gateway (not yet executed; the QA registry cases for these steps are still
 to be added, which this change could not do):
@@ -11468,8 +11567,11 @@ Live, on the testing gateway (not yet executed):
 
 ## Running Slack thread reaction
 
-- Automated coverage in `test/thread-running-reaction.test.ts` checks the root target, overlap and terminal cleanup, delayed requests, transient errors and restart reconciliation.
-- Live acceptance for each of Claude and Codex in a private Slack test channel: ask for a 30-second task in a thread. Observe ▶️ on its root from the channel view. Queue a second turn, let it finish, and verify the agent’s reaction clears. Repeat and press Stop during the run. A human’s own ▶️ reaction should remain. No completion reaction should appear automatically. Capture the thread link and root reactions before, during and after each test.
+- Automated coverage in `test/thread-running-reaction.test.ts` checks the root target, overlap and terminal cleanup, delayed requests, transient errors and restart reconciliation; and for the waiting marker (0.7.3): ▶️ comes off and 🟠 goes on when the last turn ends in a thread a person started, the next turn swaps them back, a bot-authored or unindexed root gets none, Done and Later take 🟠 off and Reopen and Resume put it back, a restart turns an interrupted ▶️ into 🟠 and asks Slack nothing about a settled 🟠, a refused write is retried and given up on when the root is gone, a marker owed while Slack is disconnected is written on reconnect, and while a background job launched from the thread still works the root keeps ▶️ (in the agent's own thread too), a pass asks Slack nothing, the 🟠 follows within a pass of the job's delivery, and a row an earlier build kept without a marker gets the ▶️. `test/chat-web-stores.test.ts` holds the row store (`shown`), `test/home-threads.test.js`, `test/activity.test.js` and `test/sql-behind-stores-characterization.test.ts` the Done/Later/Reopen/Resume sequences with the marker.
+- Live acceptance for each of Claude and Codex in a private Slack test channel: ask for a 30-second task in a thread. Observe ▶️ on its root from the channel view. Queue a second turn, let it finish, and verify ▶️ is replaced by 🟠 and stays. Reply in the thread: 🟠 gives way to ▶️, and returns when the turn ends. Repeat and press Stop during the run: 🟠 again. A human’s own ▶️ or 🟠 reaction should remain. No completion reaction (✅) should appear automatically. Capture the thread link and root reactions before, during and after each test.
+- Chosen reactions (0.7.3): `test/thread-status-reactions.test.ts` holds the setting's rules (an emoji name with or without colons, only changed states stored, a state left out keeps its choice, duplicates, check marks, stop reactions, activation and follow-up done reactions refused, a hand-edited set that breaks the rules not used), its way through `PUT /api/settings` (stored, listed, a bad set refused whole, reset by blanks) and the markers: Working and Waiting go on with the chosen emoji and a changed one is swapped on the next pass, an emoji the workspace does not have falls back to the built-in one once, Done and Later use the chosen emoji and come off under the emoji they went on with, a thread marked before the setting loses the built-in emoji, an emoji a newer setting gave to another marker of the thread is left to that marker, a refused name is tried again after a settings save. `test/thread-status-reactions-browser.test.ts` drives the Settings → Messages card in a real browser (placeholders, save and repaint, the refusal in words, reset, phone width); `test/gateway-settings-characterization.test.ts` holds the listing and the write matrix row; `test/chat-web-stores.test.ts` the row's `name` and the pass that finds a marker under another emoji.
+- [ ] 0.7.3 (QA qa073, SLACK-STATUS-EMOJI-01..03, engine-independent: no engine output is read): SLACK-STATUS-EMOJI-01 an admin sets a standard emoji for Waiting and a workspace custom emoji for Working, saves, and the next finished turn and the next running turn show them, with a thread already waiting swapped within a few minutes; SLACK-STATUS-EMOJI-02 Done and Later set to other emoji appear on the next Done and Later, a thread marked earlier keeps its emoji until reopened or resumed, and a person's ✅ still marks a thread Done; SLACK-STATUS-EMOJI-03 the same emoji for two states, a check mark for Waiting and "two words" are each refused with a sentence, a mistyped custom emoji leaves the built-in marker on threads, and blank boxes restore the built-in emoji.
+- [ ] 0.7.3 (QA qa073, SLACK-WAITING-MARK-01..03): the waiting marker. Engine-independent for 02 and 03 (no engine output is read); 01 on Claude and on Codex. SLACK-WAITING-MARK-01 a finished turn leaves 🟠 in place of ▶️ and the next message swaps them; SLACK-WAITING-MARK-02 Done from the answer's button, from Activity and by a ✅ on the root each remove 🟠, Later shows 🕒 without 🟠, Reopen and Resume bring 🟠 back; SLACK-WAITING-MARK-03 a scheduled report posted by the agent gets no 🟠, and after a gateway restart during a run the root ends on 🟠, not on a stale ▶️; SLACK-WAITING-MARK-04 (Claude and Codex) a thread whose turn launched a background agent keeps ▶️ while the agent works and gets 🟠 after the agent's result has been answered.
 
 ## 0.7.1 shared chat feature dispatch
 

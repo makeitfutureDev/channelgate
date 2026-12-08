@@ -1674,4 +1674,28 @@ export const migrations = [
       `);
     },
   },
+  {
+    version: 73,
+    up(db) {
+      // Which status reaction a Slack thread root carries: "running" while the agent works (every
+      // row written before this), "pending" once it finished and the thread waits for a person
+      // (src/slack/thread-running-reaction.ts).
+      db.exec("ALTER TABLE slack_running_reactions ADD COLUMN shown TEXT NOT NULL DEFAULT 'running'");
+    },
+  },
+  {
+    version: 74,
+    up(db) {
+      // The emoji each marker on a Slack thread root was written with, now that an administrator
+      // may choose them (src/config/status-reactions.ts): a marker is taken off under the name it
+      // went on with, whatever the setting says by then. Rows and threads written before this
+      // carry the built-in emoji; '' on a thread means exactly that.
+      db.exec(`
+        ALTER TABLE slack_running_reactions ADD COLUMN name TEXT NOT NULL DEFAULT '';
+        UPDATE slack_running_reactions SET name = CASE shown WHEN 'pending' THEN 'large_orange_circle' WHEN 'running' THEN 'arrow_forward' ELSE '' END;
+        ALTER TABLE slack_threads ADD COLUMN done_marker_name TEXT NOT NULL DEFAULT '';
+        ALTER TABLE slack_threads ADD COLUMN later_marker_name TEXT NOT NULL DEFAULT '';
+      `);
+    },
+  },
 ];

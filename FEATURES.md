@@ -23,6 +23,83 @@ affected.
   are unchanged. Codex's argv is unchanged.
   → TEST-PLAN: Claude Code lists and searches files in Read mode again.
 
+## Activity → Channels: a conversation's setup in one page, and Settings regrouped (0.7.3, 2026-12-08)
+
+The Activity dashboard has a page for conversations, and what was spread over Settings is split
+by whose it is. It is the same on Slack, Microsoft Teams and Google Chat and does not depend on
+the engine: nothing on the page runs a turn.
+
+- **Channels** (`/activity/<session>/channels`, release page `ui/activity/pages/channels.ts` +
+  `channels.page.json`, view `channels`, in the top navigation between Subscriptions and Settings).
+  The page lists the conversations the person can set up: their own direct messages first, then
+  every channel and group conversation they take part in, on every chat system they hold an
+  account on, each with its skill count, whether they manage it, whether it shares another
+  conversation's setup and the skill requests waiting for approval there (a search box appears
+  past six). Opening one shows its parts beside each other, with the conversation and the part in
+  the URL (`#<conversation>[/<part>]`) and a picker to move to another conversation:
+  - **Skills**: the conversation's skills, with the picker the Skills page had (search, All / On /
+    Off, organization skills on and locked, the requests waiting with who decides each, a save
+    bar).
+  - **Connections**: the catalog connections switched on for the conversation (an organization
+    admin's switch, as in every other door), the conversation's own MCP servers by URL and token
+    (write-only), the shared app account (the conversation's Composio token, `composio-agent`;
+    with Composio SDK mode the shared accounts are listed read-only), the Make toolbox and, where
+    the gateway has email accounts on, the conversation's mailboxes.
+  - **Models**: the default harness, license, model and effort and, in a second card, mode, Auto,
+    Lean, network and skill model swap. Every row is read from and written through the settings
+    layer at conversation scope (`/api/channels/<id>/settings…`, door `activity`), so the choices
+    offered, who may change each and the refusal words are the layer's; a row the person may not
+    change is shown as text with the reason.
+  - **Access** (channels and groups only): who can use the agent, named and excluded members
+    (ticked from the conversation's current members, read through its chat system's member
+    roster), who can manage it and the named managers, through the same layer.
+  - **Variables**: the conversation's environment variables, write-only: name, last four
+    characters, who set it and when; a value never comes back.
+  - **API tokens**: the conversation's run API tokens (moved here from Settings).
+  Every route (`src/web/activity-channels.ts`, mounted at `/:id/api/channels`) checks the
+  conversation the way the rest of the dashboard does and, on top of it, that the account is in
+  the conversation's LIVE member list, whatever kind of conversation it is (`isLiveMember` in
+  `src/gateway/dashboard-viewers.ts`: the access's `member`, or its `membersOnly` fact where the
+  chat system's rule is the roster already): the dashboard's own rule admits a public Slack
+  channel on the gateway's policy alone, which is enough to show a thread and not to change
+  what every run there receives, so a public channel the person has not joined is neither
+  listed nor opened here (the list reads the account's own channel listing once; one
+  conversation asks its members). The Skills and API tokens parts' own routes (`/api/skills`,
+  `/api/api-tokens`: the rows, the read, the save, minting and revoking) open a conversation
+  through `setupConversation` (`src/gateway/automations-view.js`) and follow the same rule; the
+  run API's own channel stays an organization admin's there.
+  A conversation the person is not in, another person's direct messages and the run API's own
+  channel are refused in the dashboard's one sentence, whatever the route; a write needs the
+  session's `X-CG-CSRF`; who may change what is the rule the other doors already use (a
+  participant for variables and the default model, a manager for servers, mailboxes and access, an
+  organization admin for catalog connections, the Make toolbox and mode switches). Answers carry
+  names and last characters only (`src/gateway/channels-view.ts`, contract
+  `ui/contracts/channels.ts`). The member list tells a manager who is a ChannelGate user and who
+  an admin; anyone else gets only the names of the people the stored lists already name. A change made here writes the same audit rows as elsewhere and
+  posts nothing in the conversation.
+- **A conversation that shares another's setup** (the same work folder) says which one and is
+  changed there: its connections, variables and skills are shown locked, and a write is refused
+  with 409 naming the other conversation.
+- **Settings is regrouped.** General and Voice calls first; then **Your settings**: Connections,
+  Email accounts (where on), MCP servers, Variables, Skills and SSH keys, all the person's own and
+  following them into every conversation; then **Channel settings**, a link to the Channels page.
+  **Skills** is now a section of Settings in place (`/settings#skills`,
+  `ui/activity/settings/skills.ts`) holding only the person's own skills; a conversation's skills
+  are on Channels. The picker is one module for both (`ui/activity/skill-picker.ts`).
+- **The standalone Skills page is gone.** `/activity/<session>/skills` redirects to `/channels`
+  (`movedPagePath` in `src/web/activity-boot.ts`); a link that named a conversation
+  (`/skills#<id>`) opens that conversation's Skills there, `/skills#me` opens Settings → Skills,
+  and `/settings#api` opens Channels. A gateway that cannot serve a dashboard release still
+  serves the older server-rendered Skills page at `/skills`.
+
+Limits, stated: shared Composio SDK accounts are listed here but connected and removed in the
+conversation's own chat Settings or the admin dashboard; an MCP server with custom headers is
+edited where it was created (the page adds Bearer-token and open servers); naming members needs a
+chat system whose connector reads a member list, and says so where it cannot; a direct message
+has no Access part; a conversation's instructions, work folder and agent profile stay in chat and
+the admin dashboard.
+→ TEST-PLAN: Activity Channels page and regrouped Settings.
+
 ## Admin alerts reach each admin on their own chat system (0.7.3, 2026-12-07)
 
 The gateway's unattended alerts for "the admins" went only through the default chat system's
@@ -6765,19 +6842,12 @@ service) ends only the Connections section, which says the same and keeps nothin
 on screen, while the other Settings sections stay usable, as on the server's own page. A refused
 Connect new keeps the alias and counts as unsaved, like every other refused Settings form.
 
-**Skills** is a release page (`ui/activity/pages/skills.ts` + `skills.page.json`, view `skills`,
-path `skills`) that ports the server's own Skills page through the existing `/activity/<session>/api/skills`
-routes: the Settings sections beside it (Skills current), the conversations ("Only me" first, then
-the person's own direct message and the conversations they can reach, each with its skill count
-and the requests waiting for approval), search and the All / On / Off filter, organization skills
-on and locked, the save bar (Discard, Save skills; a refused save stays unsaved), the requests
-waiting in a conversation with who decides each and the request's note as text, a question before
-unsaved ticks are left, and the end of the session. Skills stays a section of Settings in the
-navigation: the dashboard's top navigation leaves a hidden view out (`NAV_HIDDEN` in
-`src/web/activity-boot.ts`) for a release page as well as for the server's own page, and shows
-Settings as the current page. That check is a full-path change that ships first; the page itself
-is then a dashboard-only update. A gateway whose served release lacks the page (a rollback) serves
-the server's own Skills page again.
+**Skills** was a release page of its own (`skills.page.json`, path `skills`) until 2026-12-08;
+since then the same picker (`ui/activity/skill-picker.ts`, over the unchanged
+`/activity/<session>/api/skills` routes) is the Skills part of a conversation on the Channels
+page and the Skills section of Settings for the person's own, and `/skills` redirects (see
+"Activity → Channels" above). A gateway whose served release lacks the pages (a rollback, or no
+release at all) serves the server's own Skills page again.
 
 Both are the same on Slack, Microsoft Teams and Google Chat and do not depend on the engine.
 → TEST-PLAN: Activity Connections and Skills on the dashboard release.
@@ -7677,9 +7747,80 @@ reveal re-check and the request an unchanged form sends (nothing) stay the same.
 The same on Slack, Microsoft Teams and Google Chat. Engine-independent: no engine turn runs and no
 engine output is read. → TEST-PLAN: Admin Settings part 4, every section on declared fields.
 
-## Running Slack threads
+## Running and waiting Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.
+
+**Waiting for a person (0.7.3, 2026-12-08).** When that last turn ends, the ▶️ is replaced by 🟠
+(`large_orange_circle`): the agent has finished and the thread waits for its person. The root
+carries one status marker at a time, and which one is a function of the thread's stored state
+(`src/slack/thread-running-reaction.ts`): ▶️ while a turn or job holds the thread or background
+work launched from it is undelivered, otherwise 🟠
+when a person started the thread and has neither marked it Done nor put it off, otherwise none.
+So a new turn takes the 🟠 off and puts ▶️ on; Done (✅) and Later (🕒) take it off; Reopen and
+Resume put it back (the Done/Later marker sync brings the status marker in line after its own
+write, `src/slack/thread-done-marker.js`). A root nobody can mark Done never gets it: the agent's
+own post (a scheduled report) and a root the gateway never indexed have no starter. Direct
+messages are threads like any other: each request there carries the marker until its person
+marks it Done, as it stays open on the Activity dashboard until then. A thread hidden from
+Activity keeps it too. Nothing sweeps the threads that finished before this release: one gets
+the marker at the end of its next turn, when it is reopened or resumed, or when the gateway
+re-reads its root's Done marker and finds it still open. `slack_running_reactions` (migration 73, column `shown`)
+records which marker a root carries: the other marker comes off before the wanted one goes on,
+each write is saved before it is sent and retried every minute. An answer no retry changes
+drops the row: for a marker to put on, the root is gone, the bot has left the conversation, it
+is archived or the message takes no more reactions; for a marker to take off, only a root or
+conversation that no longer exists (an archived conversation can come back, and the row is what
+remembers the marker on it), and a restart re-examines only "running" rows: an interrupted ▶️ becomes 🟠
+with no run to replay, a settled 🟠 costs no Slack call. A turn that waits on an approval or a
+question inside a run still shows ▶️. While a background job or agent launched from the thread
+still works between turns, the root keeps the ▶️ (owner decision, 2026-12-08: the agent is
+working there, so the thread shows working; an earlier build of this release showed neither
+marker): the marker pass looks every minute, without a Slack call, at each root whose ▶️ no
+turn holds, so the 🟠 follows the job's continuation turn, or comes within a minute of a
+delivery that no turn follows. This holds in every thread, the agent's own included (there
+the ▶️ simply comes off). A job started while the 🟠 is up brings the ▶️ back at the thread's
+next change (`slackThreadHasBackgroundWork`, `src/gateway/slack-threads.js`).
+
+Slack only, like the Done and Later markers (`completionMark: "reaction"`): the gateway's
+Microsoft Teams and Google Chat connectors cannot place a reaction as the bot (Teams offers a bot
+no reaction write; a Google Chat app reacts only with a person's own sign-in). The Activity
+dashboard shows the same state on every chat system (Working, Waiting, Idle, Later, Done).
+Engine-independent: the marker follows the turn queue and the stored Done/Later choice, never
+engine output. → TEST-PLAN: Running Slack thread reaction.
+
+**Chosen by an administrator (0.7.3, 2026-12-08).** Settings → Messages → *Slack thread status
+reactions* has one box per state: Working (▶️ `arrow_forward`), Waiting for a person (🟠
+`large_orange_circle`), Done (✅ `white_check_mark`) and Later (🕒 `clock3`). A box takes an
+emoji's Slack name, with or without its colons, a workspace's custom emoji included; a blank box
+is the built-in one. The setting is one record, `threadStatusReactions`, holding only the states
+that differ from the built-in emoji (`src/config/status-reactions.ts` has the defaults and the
+rules, `getThreadStatusReactions()` the four in effect). A save is refused in words, and stores
+nothing, when a value is not one emoji name, when two states would share an emoji, when
+Working, Waiting or Later would be a check mark (a check mark is how people mark a thread Done),
+or when a marker would be an emoji that gives the bot an order when a person adds it: a stop
+reaction, an activation reaction or (Done excepted) a follow-up done reaction. People click a
+reaction that is already on a message, so the last rule is asked on the settings as they would
+be stored whichever of the three lists a save moves. A settings file edited by hand into a set
+the page would refuse is not used: the built-in four apply.
+The choice changes what the BOT shows: people still mark a thread Done with ✅ or ✔️, and a
+Done emoji that is not a check mark is never read as someone's Done.
+
+A marker comes off under the emoji it went on with, whatever the setting says by then: the
+status row's `name`, and `done_marker_name` / `later_marker_name` on the thread (migration 74;
+'' is the built-in emoji of a thread marked before it). A Working or Waiting marker already in
+place is swapped to a newly chosen emoji by the marker pass, twenty threads a minute, with no
+restart. A Done or Later marker keeps its emoji until that thread next changes state (Reopen,
+Resume, or another Done), so the ✅ on threads closed earlier stay as they are. A name Slack does
+not know (`invalid_name`: a mistyped or deleted custom emoji) is set aside for the built-in
+emoji until the settings are next saved or the gateway restarts (the emoji may have been added
+since), logged once, so a wrong setting leaves no thread unmarked and no write retried for ever
+(`src/slack/status-reactions.ts`, the one place every marker write goes through); taking off a
+marker whose emoji the workspace no longer has counts as off. The bot holds one reaction per
+emoji on a message: while a changed setting is still reaching the threads, a marker that comes
+off under an emoji another marker of the same thread is now recorded with leaves the reaction
+to that marker (`heldByAnotherMarker`). Slack only, as the markers are; engine-independent. → TEST-PLAN: Running Slack thread
+reaction.
 
 ## Claude native compaction preserves the thread session (2026-11-26)
 
@@ -9612,6 +9753,111 @@ status; SDK users can connect another account from that detail view. It uses the
 agent runs. Personal-token mode shows the apps Composio publishes for that token, identifies
 partial/unavailable results, and retains the token editor; adding apps in this dashboard requires
 SDK mode. Saving or removing a token immediately refreshes its account list.
+
+**Reconnecting an expired connection (0.7.3).** An account whose sign-in no longer works (the
+provider's `EXPIRED`, `FAILED`, `INACTIVE` or `REVOKED`) is shown as such in words ("Expired ·
+Needs a new sign-in"), the overview says how many need one, and each such account that is
+verified as the person's own private account carries a **Reconnect** button (Composio SDK mode,
+application allowed by the gateway's policy). The provider has no "sign in again" for an existing
+account, so a reconnect replaces it, in three steps (`src/gateway/connection-reconnect.ts` holds
+the rule, `src/gateway/activity-connections.js` the provider calls):
+1. `POST /activity/<id>/api/connections/<accountId>/reconnect` (CSRF token, no input) starts a new
+   sign-in for the same application under a marker alias that names the account it replaces
+   (`reconnect-<account id>`) and answers with the provider's hosted sign-in page. Nothing is
+   changed on the expired account; an earlier sign-in for it that was never finished is removed
+   first, because aliases are unique.
+2. The person signs in at the provider, which sends them back to their Connections page.
+3. The page sees a finished sign-in waiting (`reconnectPending`) and asks
+   `POST /activity/<id>/api/connections/reconnects`: the expired account is read again by id and
+   removed only while it is still the person's own private account and still not active (the
+   connection alone, never an upstream revocation), then the new account takes its alias. The
+   list is read again and shows one account. A new account id results, so an agent uses the
+   alias, not a saved id.
+The marker alias is the whole record of a reconnect in progress: nothing is stored on the gateway,
+a restart loses nothing, an abandoned sign-in leaves the expired account untouched, and an account
+that works again in the meantime is never removed (the new sign-in then stays beside it as a
+second account, gives up its marker and has no alias, which the page says). Reconnect is never
+offered on a new sign-in that was itself started for another account: a failed or abandoned one is
+started again from the account it was for, and the earlier attempt is read again by id and removed
+only while it is still the person's own, still under the marker and still not active. Because
+nothing is stored, the alias is restored on a best effort: if the expired account was removed and
+the rename then failed, the page says the alias could not be restored, and a later visit clears
+the marker and says the account has no alias. Until the person is back on the Connections page
+(or opens it again), the expired account and the new sign-in are both listed, in Slack and to the
+agent. A new connection cannot be given a marker alias by hand. Where the organization's account limit refuses a second account of the application, the
+refusal says to delete the expired connection and connect the application again. Access, ownership
+and the configuration are checked before and after every provider call, as for deletion.
+The page is the same for a person of any chat system (Slack, Microsoft Teams, Google Chat).
+Slack's Settings → You, the one chat surface that lists these accounts, shows the same wording and,
+while the list holds an account the Activity page would offer Reconnect on (not a shared account,
+not an application the policy leaves out), a Reconnect button that opens the viewer's own
+Connections page through their sign-in link (minted only for an approved account, for the one
+fixed page the launch rules admit, `ACTIVITY_CONNECTIONS_PATH`; valid ten minutes like every such
+link, so a Settings view left open longer is opened again); the Teams and
+Google Chat settings cards list no accounts, so there is nothing to put a button on there, and
+their people reconnect on the same Activity page. Limits: Composio SDK mode only (an account of a
+personal Composio token is reconnected in Composio), and a channel's shared accounts are not
+reconnected here. The agent's manual tells it to call such an account expired and to point to
+Reconnect (`gateway-usage` SKILL.md, connection discovery, point 5). → TEST-PLAN: 0.7.3 (QA
+qa073, CONN-RECONNECT-01).
+
+**Renaming a connection and the Reconnect required filter (0.7.3).** Each of the person's own
+verified private accounts (Composio SDK mode) carries **Rename**: a form with the alias it has,
+saved with `PUT /activity/<id>/api/connections/<accountId>/alias` (CSRF token, body `{ alias }`
+and nothing else). The alias is changed in place at the provider (`renameActivityConnection` in
+`src/gateway/activity-connections.js`): the account, its sign-in, its status and its id are
+untouched, so nothing is reconnected and an expired account can be renamed too. An alias is 1 to
+80 characters without control, zero-width or text-reordering characters and never a reconnect marker; one another account of the
+same application already has (compared without case) is refused in words before the provider is
+asked, a refusal keeps what was typed, and ownership is read again by id before the change as for
+a deletion. A shared account, another person's account, a new sign-in still under its marker and
+personal-token mode have no Rename. An agent chooses an account by its alias, which the form says:
+saved instructions that name the old alias no longer find the account. The toolbar's third view,
+**Reconnect required (N)**, lists only the applications with an account the page offers Reconnect
+on (N counts applications, like Connected); it is shown only while there is one, falls back to
+Connected when the last one is reconnected, and every application card names how many of its
+accounts need a new sign-in. Both are the Activity page's, so they are the same for a person of
+any chat system. → TEST-PLAN: 0.7.3 (QA qa073, CONN-RENAME-01).
+
+**An agent cleaning up application connections (0.7.3).** `list_credentials` and
+`remove_credential` take the type `app_connection` (`src/mcp/tools/app-connections.ts`): the
+requester's OWN private application connections in Composio SDK mode. The list gives each one's
+application, alias, state in words and id and marks the ones the tool may remove. A removal is
+accepted only when the account is of no use as it is (`cleanupRefusal` in
+`src/gateway/connection-reconnect.ts`): the provider's `EXPIRED`, `FAILED`, `INACTIVE` or
+`REVOKED`, or a sign-in that was started at least an hour ago and never finished (`INITIATED` or
+`INITIALIZING`, by the provider's `created_at`; one of unknown age counts as recent). A working
+account, one an administrator disabled, a shared account and anyone else's are refused, and the
+refusal for a working one says where its owner deletes it. Two more are left alone because a
+sign-in may be under way: a started sign-in younger than an hour, and the expired account a
+**Reconnect** is replacing (another account of the person's is under its `reconnect-<id>`
+marker), whose alias the new sign-in is about to take over; once the unfinished attempt is an
+hour old the agent can remove it, and then the old account. Nothing is removed while the
+person's own connect, reconnect or settle is running, and those wait for a removal. The account
+is read again by id right before the removal and must then still be the person's own private
+account and still removable; only the connection is removed, never an upstream revocation
+(`removeUnusableConnection` in `src/gateway/activity-connections.js`). Who may ask: listing, any
+run with a vouched author; removing, only a turn the person started by writing in that
+conversation (the same rule as minting a token, `isPersonForegroundTurn`), so a schedule, a loop,
+a background agent, a follow-up, an API run, a voice or relayed request and an SSH session remove
+nothing. The run's API principal, another conversation's agent and an unvouched run are answered
+that there is no such person. The provider calls run in the daemon (IPC `app-connections`,
+`src/gateway/app-connection-tools.ts`; the organization's SDK key never reaches the tool's
+process). The tool's transport stamps the run's signed author, conversation, thread, origin and
+toolset on each request, and the daemon decides from those: an approved user, and for a removal
+the same "turn the person started" question asked again. It writes the audit event
+`app_connection_removed` (author, conversation, application, state; never the alias). The
+control-plane gate answers the removal without a card: the person's own message is the approval,
+and a working connection cannot be removed this way. In a Lean conversation, where gateway tools
+ask first, an administrator's earlier "approve forever" for `remove_credential` covers this type
+too. In a list of every credential type the section is left out where it does not apply
+(personal-token mode, a run without a vouched person). There is no `add_credential` for this type and an agent never
+renames or reconnects: a sign-in is the person's own to give. Works the same on Slack, Microsoft
+Teams and Google Chat and with every harness. Limits: Composio SDK mode only; the
+conversation's own shared accounts are not cleaned up here; a Slack person is named to the
+provider by the gateway's connected workspace. The agent's manual
+(`gateway-usage` SKILL.md, connection discovery, point 5; `references/administration.md`) says
+when to offer it. → TEST-PLAN: 0.7.3 (QA qa073, CONN-CLEANUP-01).
 
 SDK users can open Add connection, search and page through native and user-visible custom apps,
 choose an alias and continue to Composio's hosted authorization page. The gateway's app allowlist,

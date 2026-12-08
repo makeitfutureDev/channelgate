@@ -11,6 +11,12 @@
 //     gets a link to the provider's authorization page only, in a new tab, with the CSRF token;
 //   - with a personal token the catalog is not offered and the token is set here, named by the
 //     person's own chat systems where it is also shown;
+//   - an expired account offers Reconnect: its click asks for a new sign-in for that account only
+//     and shows the provider's link; on the return the finished sign-in is put in the expired
+//     account's place and the list shows one account;
+//   - Rename on the person's own account changes its alias in place (a refusal is shown and the
+//     typed alias kept); "Reconnect required" filters the applications to those with an account
+//     that needs a new sign-in and is offered only while there is one;
 //   - a session refused on a connections route ends the page;
 //   - no policy violation, no page error.
 // Needs a browser: CG_BROWSER_MODULE=<playwright index.mjs>.
@@ -40,8 +46,11 @@ interface Provider {
   catalog: { owner: string; query: string; cursor: string }[];
   created: { owner: string; app: string; alias: string; callbackUrl: string }[];
   deleted: { owner: string; id: string }[];
+  reconnected: { owner: string; id: string; callbackUrl: string }[];
+  settled: string[];
+  renamed: { owner: string; id: string; alias: string }[];
 }
-const provider: Provider = { mode: "sdk", accounts: [], refuseDelete: false, catalog: [], created: [], deleted: [] };
+const provider: Provider = { mode: "sdk", accounts: [], refuseDelete: false, catalog: [], created: [], deleted: [], reconnected: [], settled: [], renamed: [] };
 const FIRST_PAGE = [
   { slug: "gmail", name: "Gmail", description: "Connect your email account", logo: "https://logos.composio.dev/api/gmail", canConnect: true },
   { slug: "slack", name: "Slack", canConnect: true },
@@ -51,7 +60,35 @@ const SECOND_PAGE = [{ slug: "linear", name: "Linear", canConnect: true }];
 const connectionServices = {
   inventory: async () => ({
     mode: provider.mode, state: "ready", accounts: provider.accounts, canAdd: provider.mode === "sdk", policy: { multiAccount: true, maxAccountsPerToolkit: 5 },
+    reconnectPending: provider.accounts.some(account => account.status === "ACTIVE" && typeof account.replaces === "string"),
   }),
+  // The provider side of a reconnect: the new sign-in appears beside the expired account, and
+  // settling puts it in that account's place under its alias.
+  reconnect: async ({ ownerId, connectionId, callbackUrl, authorize }: { ownerId: string; connectionId: string; callbackUrl: string; authorize: () => Promise<void> }) => {
+    await authorize();
+    provider.reconnected.push({ owner: ownerId, id: connectionId, callbackUrl });
+    return { redirectUrl: "https://connect.composio.dev/link/reconnect-fixture" };
+  },
+  rename: async ({ ownerId, connectionId, alias, authorize }: { ownerId: string; connectionId: string; alias: string; authorize: () => Promise<void> }) => {
+    await authorize();
+    provider.renamed.push({ owner: ownerId, id: connectionId, alias });
+    const account = provider.accounts.find(other => other.id === connectionId);
+    if (provider.accounts.some(other => other !== account && other.app === account?.app && other.alias === alias.trim())) {
+      throw new ActivityConnectionsError("Another of your accounts of this application already has this alias. Choose a different one.", 409);
+    }
+    if (account) account.alias = alias.trim();
+    return { alias: alias.trim() };
+  },
+  settle: async ({ ownerId }: { ownerId: string }) => {
+    provider.settled.push(ownerId);
+    const fresh = provider.accounts.filter(account => account.status === "ACTIVE" && typeof account.replaces === "string");
+    for (const account of fresh) {
+      const old = provider.accounts.find(other => other.id === account.replaces);
+      provider.accounts = provider.accounts.filter(other => other !== old);
+      Object.assign(account, { alias: old?.alias ?? "", replaces: undefined });
+    }
+    return { replaced: fresh.length };
+  },
   apps: async ({ query, cursor, ownerId }: { query: string; cursor: string; ownerId: string }) => {
     provider.catalog.push({ owner: ownerId, query, cursor });
     if (query) return { apps: FIRST_PAGE.filter(app => app.name.toLowerCase().includes(query.toLowerCase())), nextCursor: null };
@@ -76,7 +113,7 @@ beforeEach(() => {
     try { getDb().exec(`DELETE FROM ${table}`); } catch { /* a table this schema does not have */ }
   }
   saveSettings({ composioMode: "sdk" });
-  Object.assign(provider, { mode: "sdk", accounts: [], refuseDelete: false, catalog: [], created: [], deleted: [] });
+  Object.assign(provider, { mode: "sdk", accounts: [], refuseDelete: false, catalog: [], created: [], deleted: [], reconnected: [], settled: [], renamed: [] });
 });
 
 async function signedIn(browser: any, f: Awaited<ReturnType<typeof activityApp>>, owner: Owner) {
@@ -328,5 +365,132 @@ test("a refused new account keeps its alias unsaved, and a 403 on a connections 
       assert.deepEqual(errors, [], owner);
       await context.close();
     }
+  }
+});
+
+test("an expired account is reconnected for every owner: one click asks for a new sign-in, and the return puts it in the expired account's place", { skip: !process.env.CG_BROWSER_MODULE, timeout: 180_000 }, async (t) => {
+  const f = await activityApp(t, { source: overlaySource(), options: { connectionServices } });
+  const browser = await launchBrowser(t);
+  for (const owner of OWNER_LIST) {
+    saveSettings({ composioMode: "sdk" });
+    Object.assign(provider, { mode: "sdk", reconnected: [], settled: [], deleted: [], accounts: [
+      { id: "ca_ok", app: "gmail", alias: "personal", account: "me@example.test", status: "ACTIVE", isDefault: true, canDelete: true, canReconnect: false },
+      { id: "ca_old", app: "gmail", alias: "work", account: "work@example.test", status: "EXPIRED", isDefault: false, canDelete: true, canReconnect: true },
+      { id: "ca_shared", app: "gmail", alias: "Team shared", account: "shared@example.test", status: "EXPIRED", isDefault: false, canDelete: false, canReconnect: false },
+    ] });
+    const { context, page, errors, csp, home } = await signedIn(browser, f, owner);
+    await page.goto(`${home}/settings/connections`);
+    const csrf = (await bootOf(page)).csrf;
+    await page.getByText("One connection needs a new sign-in. Open the application and choose Reconnect.", { exact: true }).waitFor();
+    assert.equal(provider.settled.length, 0, `${owner}: nothing is settled while no sign-in is finished`);
+    await appCard(page, "Gmail").click();
+    await page.getByText("work@example.test · Expired · Needs a new sign-in", { exact: true }).waitFor();
+    assert.equal(await page.getByText("me@example.test · Active · Default account", { exact: true }).count(), 1);
+    assert.equal(await page.getByRole("button", { name: "Reconnect", exact: true }).count(), 1, `${owner}: only the person's own expired account`);
+
+    const [asked] = await Promise.all([
+      page.waitForResponse((r: any) => r.request().method() === "POST" && /\/api\/connections\/ca_old\/reconnect$/.test(r.url())),
+      page.getByRole("button", { name: "Reconnect", exact: true }).click(),
+    ]);
+    assert.equal(asked.status(), 200);
+    assert.equal(asked.request().headers()["x-cg-csrf"], csrf, `${owner}: with the CSRF token`);
+    assert.equal(asked.request().postData() || "{}", "{}", "the request names the account in its path and nothing else");
+    assert.deepEqual(provider.reconnected.map(entry => entry.id), ["ca_old"]);
+    assert.match(provider.reconnected[0].callbackUrl, /\/activity\/[A-Za-z0-9_-]{16}\/settings\/connections$/);
+    const link = page.getByRole("link", { name: "Continue to Gmail", exact: true });
+    await link.waitFor();
+    assert.equal(await link.getAttribute("href"), "https://connect.composio.dev/link/reconnect-fixture");
+    assert.equal(await link.getAttribute("target"), "_blank");
+    await page.getByText(/sign in with the same account/).waitFor();
+    assert.equal(provider.accounts.length, 3, "nothing changed on the expired account");
+
+    // The person signed in at the provider: the new account is active under its marker, and the
+    // provider sends them back to their connections.
+    provider.accounts.push({ id: "ca_new", app: "gmail", alias: "reconnect-ca_old", account: "work@example.test", status: "ACTIVE", isDefault: false, canDelete: true, canReconnect: false, replaces: "ca_old" });
+    const [settled] = await Promise.all([
+      page.waitForResponse((r: any) => r.request().method() === "POST" && /\/api\/connections\/reconnects$/.test(r.url())),
+      page.goto(`${home}/settings/connections?status=success`),
+    ]);
+    assert.equal(settled.status(), 200);
+    assert.equal(settled.request().headers()["x-cg-csrf"], (await bootOf(page)).csrf);
+    await page.getByText("Reconnected. The new sign-in replaced the expired connection.", { exact: true }).waitFor();
+    assert.deepEqual(provider.accounts.map(account => [account.id, account.alias]), [["ca_ok", "personal"], ["ca_shared", "Team shared"], ["ca_new", "work"]]);
+    await appCard(page, "Gmail").click();
+    await page.getByText("work@example.test · Active", { exact: true }).waitFor();
+    assert.equal(await page.getByText("reconnect-ca_old").count(), 0, `${owner}: the marker is never shown`);
+    assert.equal(await page.getByRole("button", { name: "Reconnect", exact: true }).count(), 0);
+    assert.deepEqual(errors, [], `${owner}: no page error`);
+    assert.deepEqual(await csp.violations(), [], `${owner}: no policy violation`);
+    await context.close();
+  }
+});
+
+test("an account is renamed in place and the Reconnect required filter lists only what needs a sign-in, for every owner", { skip: !process.env.CG_BROWSER_MODULE, timeout: 180_000 }, async (t) => {
+  const f = await activityApp(t, { source: overlaySource(), options: { connectionServices } });
+  const browser = await launchBrowser(t);
+  for (const owner of OWNER_LIST) {
+    saveSettings({ composioMode: "sdk" });
+    Object.assign(provider, { mode: "sdk", renamed: [], reconnected: [], settled: [], deleted: [], accounts: [
+      { id: "ca_work", app: "gmail", alias: "work", account: "work@example.test", status: "ACTIVE", isDefault: true, canDelete: true, canRename: true },
+      { id: "ca_home", app: "gmail", alias: "home", account: "home@example.test", status: "EXPIRED", isDefault: false, canDelete: true, canRename: true, canReconnect: true },
+      { id: "ca_shared", app: "gmail", alias: "Team shared", account: "shared@example.test", status: "ACTIVE", isDefault: false, canDelete: false, canRename: false },
+      { id: "ca_hub", app: "hubspot", alias: "crm", account: "Sales", status: "ACTIVE", isDefault: false, canDelete: true, canRename: true },
+    ] });
+    const { context, page, errors, csp, home } = await signedIn(browser, f, owner);
+    await page.goto(`${home}/settings/connections`);
+    const csrf = (await bootOf(page)).csrf;
+
+    // The filter: offered while an account needs a sign-in, and it lists that application only.
+    await page.getByRole("button", { name: "Connected (2)", exact: true }).waitFor();
+    assert.match(await appCard(page, "Gmail").innerText(), /3 accounts · 2 active · 1 needs a new sign-in/);
+    assert.doesNotMatch(await appCard(page, "HubSpot").innerText(), /sign-in/);
+    await page.getByRole("button", { name: "Reconnect required (1)", exact: true }).click();
+    await appCard(page, "Gmail").waitFor();
+    assert.equal(await appCard(page, "HubSpot").count(), 0, `${owner}: an application with nothing expired is filtered out`);
+    assert.equal(await page.getByRole("button", { name: "Reconnect required (1)", exact: true }).getAttribute("aria-pressed"), "true");
+
+    // Rename: only on the person's own accounts; the field starts with the alias it has.
+    await appCard(page, "Gmail").click();
+    await page.getByText("work@example.test · Active · Default account", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Rename", exact: true }).count(), 2, `${owner}: a shared account has no Rename`);
+    await page.getByRole("button", { name: "Rename", exact: true }).first().click();
+    const field = page.getByLabel("Account alias");
+    await field.waitFor();
+    assert.equal(await field.inputValue(), "work");
+    await page.getByText("Your agent chooses this account by its alias.", { exact: false }).waitFor();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    assert.equal(await field.count(), 0);
+    assert.equal(provider.renamed.length, 0);
+
+    // A refusal is shown and what was typed stays; then a free alias is saved.
+    await page.getByRole("button", { name: "Rename", exact: true }).first().click();
+    await field.fill("home");
+    const [refused] = await Promise.all([
+      page.waitForResponse((r: any) => r.request().method() === "PUT" && /\/api\/connections\/ca_work\/alias$/.test(r.url())),
+      page.getByRole("button", { name: "Save alias", exact: true }).click(),
+    ]);
+    assert.equal(refused.status(), 409);
+    assert.equal(refused.request().headers()["x-cg-csrf"], csrf, `${owner}: with the CSRF token`);
+    assert.deepEqual(JSON.parse(refused.request().postData() || "{}"), { alias: "home" });
+    await page.getByText("Another of your accounts of this application already has this alias. Choose a different one.", { exact: true }).waitFor();
+    assert.equal(await field.inputValue(), "home", "the typed alias is kept");
+    await field.fill("  Work mail <b>  ");
+    await page.getByRole("button", { name: "Save alias", exact: true }).click();
+    await page.getByText("Work mail <b>", { exact: true }).waitFor();
+    assert.equal(await page.locator(".connections-accounts b").count(), 0, "an alias is text");
+    assert.equal(await field.count(), 0, "the form closes once saved");
+    assert.deepEqual(provider.accounts.map(account => [account.id, account.alias]), [["ca_work", "Work mail <b>"], ["ca_home", "home"], ["ca_shared", "Team shared"], ["ca_hub", "crm"]]);
+    assert.equal(provider.deleted.length + provider.reconnected.length, 0, "nothing but the alias changed");
+
+    // With nothing left to reconnect the filter is gone and the list is the connected one.
+    provider.accounts[1] = { ...provider.accounts[1], status: "ACTIVE", canReconnect: false };
+    await page.getByRole("button", { name: "Back to apps", exact: true }).click();
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await appCard(page, "HubSpot").waitFor();
+    assert.equal(await page.getByRole("button", { name: /^Reconnect required/ }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Connected (2)", exact: true }).getAttribute("aria-pressed"), "true");
+    assert.deepEqual(errors, [], `${owner}: no page error`);
+    assert.deepEqual(await csp.violations(), [], `${owner}: no policy violation`);
+    await context.close();
   }
 });

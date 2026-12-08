@@ -141,7 +141,7 @@ rollback to 0.7.0 leaves behind.
 
 *Rolling back to 0.7.0*
 
-A rollback restores the code, not runtime data: the database stays at schema 72, which 0.7.0
+A rollback restores the code, not runtime data: the database stays at schema 74, which 0.7.0
 opens (it applies only migrations newer than the stored version).
 
 - Migrations 66 to 69 add tables 0.7.0 does not read (Slack running reactions, thread turn owners
@@ -155,6 +155,13 @@ opens (it applies only migrations newer than the stored version).
   dropped (grant them again).
 - Migration 72 adds `platform_own_messages` (the Microsoft Teams and Google Chat messages the
   gateway posted, which `/delete` may remove), which 0.7.0 does not read: no effect.
+- Migration 73 records which status marker a Slack thread's first message carries, which 0.7.0
+  does not read. The ▶️ and 🟠 reactions the bot had placed stay on their messages, because
+  0.7.0 has neither marker: remove them by hand where they are in the way.
+- Migration 74 records the emoji each Slack thread marker was written with, and the
+  `threadStatusReactions` setting holds an administrator's choice of them; 0.7.0 reads neither.
+  A Done or Later marker written with a chosen emoji stays on its message after a rollback (0.7.0
+  takes off only ✅ and 🕒): remove it by hand where it is in the way.
 - Not a migration, also kept: the named-member cleanup of step 3, and the one list of catalog
   connections a conversation is stored with once 0.7.3 writes it (0.7.0 reads a separate Codex
   list, so such a conversation's Codex turns have no catalog connections on 0.7.0 until they are
@@ -330,6 +337,64 @@ opens (it applies only migrations newer than the stored version).
   stop and the safe restart, which keep those services up while they drain, are unchanged.
   FEATURES.md "A run that meets a shutdown waits for the restart".
 
+- Added: **Reconnect** for an application account whose sign-in has expired. Activity → Settings →
+  Connections now says in plain words which accounts need a new sign-in ("Expired · Needs a new
+  sign-in" instead of the provider's `EXPIRED`) and puts a Reconnect button on each of the
+  person's own. One click opens the provider's sign-in page; back on the Connections page the new
+  sign-in takes the expired account's place and its alias, so the list shows one account, not two.
+  Nothing changes on the expired account until the new sign-in is active, and an abandoned
+  sign-in leaves it as it was. Slack's Settings → You shows the same wording and a Reconnect
+  button that opens the person's own Connections page. Composio SDK mode; a personal-token
+  account is still reconnected in Composio. The agent is told to call such an account expired
+  and point to Reconnect instead of reporting it "not connected". FEATURES.md "Reconnecting an
+  expired connection".
+
+- Added: **Rename** on an application account in Activity → Settings → Connections. It changes
+  the account's alias in place: the account, its sign-in and its id stay as they are, nothing is
+  reconnected. Offered on the person's own private accounts (Composio SDK mode); an alias another
+  account of the same application already has is refused in words. The form says what a rename
+  means for agents, which choose an account by its alias. FEATURES.md "Renaming a connection".
+- Added: a **Reconnect required** filter beside Connected and All apps on the same page. It lists
+  only the applications that have an account needing a new sign-in, is offered only while there
+  is one, and every application card now says how many of its accounts need one.
+
+- Added: an agent can clean up a person's dead application connections. `list_credentials` and
+  `remove_credential` take a new type `app_connection`: the list shows the requester's own
+  connections with their state in words, and a removal is accepted only for one that is of no use
+  as it is (its sign-in expired, failed or was revoked, or was started at least an hour ago and
+  never finished), only for the requester's own private account, and only in a turn that person
+  started by writing in the conversation. A working connection is refused and stays its owner's
+  to delete on their Connections page; a sign-in that may still be in progress and the account a
+  Reconnect is replacing are left alone. Composio SDK mode; every chat system and harness. FEATURES.md "An agent
+  cleaning up application connections".
+
+- Added: the Activity dashboard has a **Channels** page. Pick one of your conversations (your
+  direct messages first) and set it up in one place: its skills, its connections (catalog
+  connections, its own MCP servers, the shared app account, the Make toolbox, mailboxes), its
+  default model and mode, who can use and manage it, its variables and its API tokens. Who may
+  change what is unchanged; a part you may not change is shown with the reason.
+- Changed: Activity → Settings is grouped. General and Voice calls, then "Your settings"
+  (Connections, Email accounts, MCP servers, Variables, Skills, SSH keys: yours alone, in every
+  conversation), then a link to Channels. Skills in Settings now holds only your own skills; a
+  conversation's skills and API tokens moved to the Channels page. The separate Skills page is
+  gone: its address and older links open the matching place.
+- Added: on Slack, a thread the agent has finished working in shows 🟠 on its first message in
+  place of the ▶️: it is waiting for you. The 🟠 goes when you send the next message (▶️ again),
+  mark the thread Done (✅) or move it to Later (🕒), and comes back when you reopen or resume it.
+  Only threads a person started get it, from their next finished turn on. While a background
+  agent or job started in the thread is still working, the thread keeps the ▶️; the 🟠 follows
+  when that work has reported back. Direct messages are marked like any other thread.
+- Added: an administrator chooses the reactions Slack threads are marked with. Settings →
+  Messages → Slack thread status reactions has a box for Working (▶️), Waiting for a person
+  (🟠), Done (✅) and Later (🕒): type any emoji's Slack name, one of your workspace's custom
+  emoji included, or leave a box blank for the built-in one. Working and Waiting markers already
+  on threads change within a few minutes; a Done or Later marker changes when its thread next
+  changes state. A mistyped emoji falls back to the built-in one. People still mark a thread
+  Done with ✅.
+- Fixed: on the Activity dashboard, a conversation's skills and API tokens could be read and
+  changed by an approved person who had not joined it when it was a public Slack channel. They,
+  like everything on the Channels page, now need the person to be a member of the conversation
+  right now.
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
   answered "<Harness> has no license this conversation can use." It now gives the sentence every
   other door gives: the harness is not approved here, what is approved, and who can change it.

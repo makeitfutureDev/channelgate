@@ -114,7 +114,7 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   after their own authority check).
 - `src/db/` — `index.js` (the one lazy `node:sqlite` connection: WAL, `busy_timeout`,
   `foreign_keys`, migrations on open, the one-time legacy JSON import behind `_meta` flags),
-  `migrations.js` (versioned on `PRAGMA user_version`, currently 72 — append, never edit), the
+  `migrations.js` (versioned on `PRAGMA user_version`, currently 74 — append, never edit), the
   data rewrites a numbered migration calls (`*-migration.ts`; `retired-tool-cards-migration.ts` is
   the one-time pass that translates or closes approval cards saved under a retired gateway tool
   name and removes "approve forever" grants of one), `import-legacy.js`, `fts.js` (the optional
@@ -270,7 +270,11 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   (`src/web/activity-thread-settings.ts` mounts the JSON routes under the page's own session,
   conversation and thread checks and acts as the account the person holds on the conversation's
   chat system; `src/web/activity-settings-panel.ts` is the browser side; the thread or, behind
-  its "Change" choice, the conversation's default) and the Gemini voice's
+  its "Change" choice, the conversation's default), the Activity Channels page
+  (`src/web/activity-channels.ts`: the same routes at conversation scope under
+  `/activity/<session>/api/channels/<id>/settings`, beside that page's own routes for a
+  conversation's variables, servers, shared connections and mailboxes;
+  `ui/activity/pages/channels.ts` is the browser side) and the Gemini voice's
   `read_settings` / `change_setting` (`src/gateway/voice/settings-tools.ts`, the voice door:
   the thread the call is in or, with `scope`, the default of the conversation it is in, as the
   account the conversation service admitted), the admin

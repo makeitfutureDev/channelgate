@@ -7,6 +7,7 @@
 import type { App } from "@slack/bolt";
 import { getChannelEntry, getUser } from "../../config/store.js";
 import { getFollowupDoneReactions, getMentionReactions } from "../../config/settings.js";
+import { STOP_REACTION_NAMES } from "../../config/status-reactions.ts";
 import { deleteAck, findAckByMessage } from "../../config/acks.js";
 import { isCompletionReaction } from "../../gateway/completion-reactions.js";
 import { applyDigestDoneReaction, clearDone, markDone, removeDigestDoneReaction } from "../../gateway/followups.js";
@@ -61,10 +62,7 @@ export interface ReactionDeps {
 
 // Emoji reactions that cancel an in-flight run (works in the assistant DM where the composer is
 // locked while the bot is responding — you can still react to a message).
-const STOP_REACTIONS = new Set([
-  "octagonal_sign", "stop_sign", "x", "no_entry", "no_entry_sign",
-  "raised_hand", "hand", "raised_back_of_hand", "palm_up_hand", "no_good",
-]);
+const STOP_REACTIONS = new Set(STOP_REACTION_NAMES);
 
 // A 🤖 reaction needs the thread-ownership check below only when it lands on a REPLY inside a
 // thread. A thread's root message carries `thread_ts === ts` once it has replies, but it is still

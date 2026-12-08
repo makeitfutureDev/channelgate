@@ -9,7 +9,7 @@ ensureTestEnv();
 const { getDb } = await import("../src/db/index.js");
 const { setUser } = await import("../src/config/store.js");
 const { activityShellCsp, bootJson } = await import("../src/web/activity-shell.ts");
-const { activityNav } = await import("../src/web/activity-boot.ts");
+const { activityNav, movedPagePath } = await import("../src/web/activity-boot.ts");
 const { createUiAssets } = await import("../src/web/ui-assets.ts");
 const { activityApp, harnessOverlay, overlaySource, OWNERS, workingTreeUi } = await import("./ui-browser-fixture.ts");
 
@@ -95,7 +95,7 @@ test("a view the release lacks is the legacy page with the same navigation; rese
   const session = await f.signIn("slack");
   // A view the checkout's own release provides is that release's page; every other is legacy.
   const claimed = new Set(f.store.current()!.manifest.activity.pages.flatMap((page) => page.paths.map((path) => (path ? `/${path}` : ""))));
-  for (const path of ["", "/calls", "/automations", "/subscriptions", "/settings", "/settings/email", "/skills"].filter((path) => !claimed.has(path))) {
+  for (const path of ["", "/calls", "/automations", "/subscriptions", "/settings", "/settings/email"].filter((path) => !claimed.has(path))) {
     const response = await f.get(session, path);
     assert.equal(response.status, 200, path || "/");
     const html = await response.text();
@@ -108,11 +108,21 @@ test("a view the release lacks is the legacy page with the same navigation; rese
     const response = await f.get(session, path);
     assert.equal(response.status, 404, path);
   }
-  // Without a release every view is the legacy page.
+  // Skills moved into Channels: an older link opens the page that took over (the browser keeps
+  // the link's own `#…`), for a signed-in session only.
+  assert.ok(claimed.has("/channels") && !claimed.has("/skills"), "the release has Channels and no Skills page");
+  const moved = await f.get(session, "/skills");
+  assert.equal(moved.status, 302);
+  assert.equal(moved.headers.get("location"), `${session.url}/channels`);
+  assert.equal((await f.get(session, "/channels")).status, 200);
+  // Without a release every view is the legacy page, Skills included.
   const none = await activityApp(t, { ui: createUiAssets({ anchorSource: { current: () => ({ anchor: "none", files: new Map() }), previous: () => [] } }) });
   const plain = await none.signIn("slack");
   assert.equal(plain.status, 200);
   assert.match(plain.html, /<style nonce=/);
+  const olderSkills = await none.get(plain, "/skills");
+  assert.equal(olderSkills.status, 200, "the older Skills page still answers when no release can be served");
+  assert.match(olderSkills.headers.get("content-security-policy") || "", /'nonce-/);
   assert.equal((await none.get(plain, "/harness")).status, 404);
 });
 
@@ -133,6 +143,15 @@ test("a page that requires admin is refused for a member, re-checked on every re
   const after = await (await f.get(session, "/api/boot?view=ops")).json() as { pages: { view: string }[]; view: string };
   assert.equal(after.view, "", "an unadmitted view is not echoed");
   assert.ok(!after.pages.some(page => page.view === "ops"));
+});
+
+test("a page that moved is found only among the pages the session may open", () => {
+  const page = (view: string) => ({ view, label: view, order: 1, paths: [view], requires: [], entry: `activity/pages/${view}.js`, styles: [] });
+  assert.equal(movedPagePath("skills", [page("channels"), page("settings")]), "channels");
+  assert.equal(movedPagePath("skills", [page("settings")]), undefined, "a release without Channels keeps the older page");
+  assert.equal(movedPagePath("skills", [page("skills"), page("channels")]), undefined, "a release that still has the page serves it");
+  assert.equal(movedPagePath("settings", [page("channels"), page("settings")]), undefined);
+  assert.equal(movedPagePath("constructor", [page("channels")]), undefined);
 });
 
 test("a view the navigation hides stays hidden when a release page provides it", () => {

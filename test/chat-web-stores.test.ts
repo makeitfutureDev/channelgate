@@ -219,23 +219,34 @@ test("Teams file launcher rows are inserted once, read by id, deleted by id and 
 
 test("Slack running-reaction rows track a pending write, its settlement and what is due", async () => {
   const store = await import("../src/gateway/slack-running-reaction-store.ts");
+  const NAMES = { running: "arrow_forward", pending: "large_orange_circle" };
   db.prepare("DELETE FROM slack_running_reactions").run();
   assert.equal(store.slackRunningReaction("CRUN", "1.1"), undefined);
   store.saveSlackRunningReaction("CRUN", "1.1", 500);
-  assert.deepEqual(plain(store.slackRunningReaction("CRUN", "1.1")), { retry_ms: 500 });
+  assert.deepEqual(plain(store.slackRunningReaction("CRUN", "1.1")), { retry_ms: 500, shown: "running", name: "" });
   store.saveSlackRunningReaction("CRUN", "1.1", 0);
-  assert.deepEqual(plain(store.slackRunningReaction("CRUN", "1.1")), { retry_ms: 0 }, "saving again replaces the row");
+  assert.deepEqual(plain(store.slackRunningReaction("CRUN", "1.1")), { retry_ms: 0, shown: "running", name: "" }, "saving again replaces the row");
   store.settleSlackRunningReaction("CRUN", "1.1");
-  assert.deepEqual(plain(store.slackRunningReaction("CRUN", "1.1")), { retry_ms: null });
+  assert.deepEqual(plain(store.slackRunningReaction("CRUN", "1.1")), { retry_ms: null, shown: "running", name: "" });
+  // The marker of a finished thread that waits for a person: settled, and a restart leaves it so.
+  store.saveSlackRunningReaction("CRUN", "0.9", 400, "pending", "large_orange_circle");
+  assert.deepEqual(plain(store.slackRunningReaction("CRUN", "0.9")), { retry_ms: 400, shown: "pending", name: "large_orange_circle" });
+  store.settleSlackRunningReaction("CRUN", "0.9");
   store.saveSlackRunningReaction("CRUN", "2.2", 700);
   store.saveSlackRunningReaction("CRUN", "3.3", 300);
-  assert.deepEqual(store.dueSlackRunningReactions(699).map(plain), [{ channel_id: "CRUN", thread_ts: "3.3" }], "a settled row is never due");
-  assert.deepEqual(store.dueSlackRunningReactions(700).map((row) => row.thread_ts), ["3.3", "2.2"]);
+  assert.deepEqual(store.dueSlackRunningReactions(699, NAMES).map(plain), [{ channel_id: "CRUN", thread_ts: "3.3" }], "a settled row is never due");
+  assert.deepEqual(store.dueSlackRunningReactions(700, NAMES).map((row) => row.thread_ts), ["3.3", "2.2"]);
+  // A settled marker written with another emoji than the one in effect now is looked at again.
+  assert.deepEqual(store.dueSlackRunningReactions(0, { ...NAMES, pending: "hourglass" }).map((row) => row.thread_ts), ["0.9"]);
+  assert.deepEqual(store.dueSlackRunningReactions(0, NAMES), []);
+  // The working markers in place: the pass asks of each whether background work still holds it.
+  assert.deepEqual(store.settledRunningSlackReactions().map(plain), [{ channel_id: "CRUN", thread_ts: "1.1" }]);
   store.queueAllSlackRunningReactions();
   assert.deepEqual(all("SELECT thread_ts, retry_ms FROM slack_running_reactions ORDER BY thread_ts"),
-    [{ thread_ts: "1.1", retry_ms: 0 }, { thread_ts: "2.2", retry_ms: 0 }, { thread_ts: "3.3", retry_ms: 0 }]);
+    [{ thread_ts: "0.9", retry_ms: null }, { thread_ts: "1.1", retry_ms: 0 }, { thread_ts: "2.2", retry_ms: 0 }, { thread_ts: "3.3", retry_ms: 0 }],
+    "a restart looks again at every running marker and at no settled pending one");
   for (let i = 0; i < 25; i++) store.saveSlackRunningReaction("CBULK", `${i}.0`, i);
-  assert.equal(store.dueSlackRunningReactions(1000).length, 20, "at most twenty at a time");
+  assert.equal(store.dueSlackRunningReactions(1000, NAMES).length, 20, "at most twenty at a time");
   store.deleteSlackRunningReaction("CRUN", "1.1");
   store.deleteSlackRunningReaction("CRUN", "never");
   assert.equal(store.slackRunningReaction("CRUN", "1.1"), undefined);

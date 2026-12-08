@@ -32,6 +32,13 @@ who may talk in the conversation, and the link is always sent privately; the das
 conversation under its own chat system's access rule. Its **Automations** page shows a red badge
 with the number of automations that need your attention.
 
+Two pages hold setup. **Channels** lists your conversations, your direct messages first; open one
+to set its skills, connections, default model and mode, who can use and manage it, its variables
+and its API tokens. You see every part; a part you may not change is shown with the reason, and a
+conversation that shares another's setup is changed in that one. **Settings** holds what is yours
+alone and follows you into every conversation: General and Voice calls, then your own
+connections, MCP servers, variables, skills and SSH keys.
+
 The private launch link can be opened repeatedly for ten minutes after creation. Reopening never
 extends that deadline. Each successful open starts a browser session that can keep loading and
 refreshing for up to twelve hours. The dashboard page can be reloaded during that session even
