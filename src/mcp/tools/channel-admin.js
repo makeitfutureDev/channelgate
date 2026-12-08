@@ -242,7 +242,9 @@ export function register(server, ctx) {
         "Use only for behavior across tasks in this conversation, after classifying the scope. " +
         "Always/from-now-on wording alone is not enough: reusable task procedures belong in their " +
         "relevant skill; changes to one automation belong in its existing schedule instructions. " +
-        "Never use this tool as a fallback for missing skill/schedule access. `text` is appended " +
+        "Never use this tool as a fallback for missing skill, schedule or setting access: a work " +
+        "folder, mode or any other setting is changed with change_setting, and when the requester " +
+        "may not change it, say who can instead of writing a rule. `text` is appended " +
         "below the existing content as-is (write it as a ready " +
         "instruction, e.g. '- Always reply in German.'). Durable per-channel FACTS still belong in " +
         "MEMORY.md — this file is for RULES about how to behave. An append is saved for approval by " +

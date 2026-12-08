@@ -9849,6 +9849,11 @@ personal Composio token is reconnected in Composio), and a channel's shared acco
 reconnected here. The agent's manual tells it to call such an account expired and to point to
 Reconnect (`gateway-usage` SKILL.md, connection discovery, point 5). → TEST-PLAN: 0.7.3 (QA
 qa073, CONN-RECONNECT-01).
+Since 2026-12-08 the manual also tells the agent to read the person's own connections with
+`list_credentials` type `app_connection` before it answers, where that type is offered (Composio
+SDK mode): the list states each connection's state in words, so the answer names the account by
+its alias and says its sign-in expired instead of inferring it from an absent tool. The tool's
+own description no longer steers the agent away from it for that question.
 
 **Renaming a connection and the Reconnect required filter (0.7.3).** Each of the person's own
 verified private accounts (Composio SDK mode) carries **Rename**: a form with the alias it has,
@@ -18775,6 +18780,12 @@ upgrade the daemon.
 ## Agent-proposed bulk thread forks
 
 Foreground Slack agents can propose 1–10 titled discussion forks with exact opening prompts. One durable requester/admin approval card is mandatory even in Auto mode; the full proposal must fit its 2400-character preview. After approval, the daemon queues behind the source turn, creates independent native sessions from the same context, indexes each in Activity, and posts child/source links. Normal access, engine, license and run-slot gates apply. Sudo and code-channel sources are refused. Pending proposals deduplicate, clicks execute once, and partial creations retain their IDs; interrupted execution fails closed without automatically recreating threads.
+
+A proposal over the preview limit is refused before anything is stored, and the refusal states
+the proposal's own size (0.7.3, 2026-12-08). The agent is told, in the refusal and in its manual,
+not to shorten, reword or split the person's titles and prompts on its own: it tells the person
+and proposes smaller batches only when they agree. (Found live: an agent answered the old
+"Shorten the proposal" refusal by shortening a prompt the person had asked to keep word for word.)
 
 Slack and Google Chat share the fork settings resolver and batch execution. Each child inherits
 the selected license pool, model, effort and Lean posture in one transaction. Each batch checks

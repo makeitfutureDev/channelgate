@@ -175,6 +175,13 @@ opens (it applies only migrations newer than the stored version).
   until a key was added or removed or the gateway restarted. The suite now runs with the SSH access
   directory pointed at a path that does not exist, and the test runner fails a run during which
   the host's key list changed.
+- Fixed: three tool texts that steered agents the wrong way. A bulk fork proposal over the card's
+  2,400 characters is refused with its own size and the instruction not to shorten, reword or
+  split the person's text without asking (the old refusal said "Shorten the proposal"). The
+  standing-instructions tool says it is not a substitute for a setting the requester may not
+  change. The agent's manual and the connections list tell the agent to read the person's own
+  connections before saying why an expected account is missing, so an expired sign-in is named
+  as expired.
 - Fixed: in a Read-only conversation Claude Code can list and search the work folder again. Its
   current CLI leaves the Glob and Grep tools out unless the launch asks for them, so a Read-only
   turn (no shell) had only Read and answered that it could not list files. Every Claude Code
