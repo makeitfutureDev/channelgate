@@ -466,6 +466,16 @@ export function slackThreadIsLive(channelId, threadTs) {
   return slackThreadRuntime().has(`${channelId}::${threadTs}`);
 }
 
+// True while a background job or agent launched from this thread has not been delivered: the
+// agent still works there, between turns.
+export function slackThreadHasBackgroundWork(channelId, threadTs) {
+  for (const row of getDb().prepare("SELECT data FROM bg_jobs").all()) {
+    const rec = fromJson(row.data, {}) || {};
+    if (rec.channelId === channelId && slackThreadFor(rec.slackThreadTs || rec.threadKey || rec.threadTs) === threadTs) return true;
+  }
+  return false;
+}
+
 // Live-only discovery: an accepted/queued turn can precede the ordinary root index write.
 // Shell jobs and historical sessions must not turn unrelated conversations into agent threads.
 export function liveSlackThreadCandidates() {

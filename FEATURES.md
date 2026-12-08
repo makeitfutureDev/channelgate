@@ -7749,7 +7749,12 @@ is archived or the message takes no more reactions; for a marker to take off, on
 conversation that no longer exists (an archived conversation can come back, and the row is what
 remembers the marker on it), and a restart re-examines only "running" rows: an interrupted ▶️ becomes 🟠
 with no run to replay, a settled 🟠 costs no Slack call. A turn that waits on an approval or a
-question inside a run still shows ▶️.
+question inside a run still shows ▶️. While a background job or agent launched from the thread
+still works between turns, the root carries neither marker (the ▶️ follows turns, as before, and
+it is not the person's turn yet): the row is kept as "none" and looked at again every minute
+without a Slack call, so the 🟠 goes on after the job's continuation turn, or within a minute of
+a delivery that no turn follows. A job started while the 🟠 is up takes it off at the thread's
+next change (`slackThreadHasBackgroundWork`, `src/gateway/slack-threads.js`).
 
 Slack only, like the Done and Later markers (`completionMark: "reaction"`): the gateway's
 Microsoft Teams and Google Chat connectors cannot place a reaction as the bot (Teams offers a bot

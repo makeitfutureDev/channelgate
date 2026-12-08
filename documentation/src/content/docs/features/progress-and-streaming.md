@@ -5,7 +5,7 @@ description: Follow stages, tools, thinking activity, and agent work while an an
 
 ChannelGate makes active work visible in Slack. Depending on the engine's events, you can see a live progress card, tool activity, agent activity, and a separate streamed answer.
 
-On Slack, look for ▶️ on the thread’s root message to see which conversations are running. When the last active turn finishes or stops, ChannelGate replaces it with 🟠: the agent is done and the thread is waiting for you. The 🟠 stays until the next message starts a turn (▶️ again), or until you mark the thread Done (✅) or move it to Later (🕒); reopening or resuming the thread brings it back. It appears on threads a person started, never on the agent’s own posts such as a scheduled report.
+On Slack, look for ▶️ on the thread’s root message to see which conversations are running. When the last active turn finishes or stops, ChannelGate replaces it with 🟠: the agent is done and the thread is waiting for you. The 🟠 stays until the next message starts a turn (▶️ again), or until you mark the thread Done (✅) or move it to Later (🕒); reopening or resuming the thread brings it back. It appears on threads a person started, never on the agent’s own posts such as a scheduled report, and only once background agents or jobs started in the thread have reported back.
 
 ## Read the progress surface
 
