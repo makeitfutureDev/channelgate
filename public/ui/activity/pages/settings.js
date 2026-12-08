@@ -4,13 +4,14 @@ import { h } from "../../kit/dom.js";
 import { activitySurface, definePage, mountPage } from "../../kit/page.js";
 import { platformCopy } from "../../kit/platform-copy.js";
 import { mountChrome, SESSION_ENDED } from "../chrome.js";
-import { apiTokens } from "../settings/api-tokens.js";
+import { DISCARD_SKILLS, emptySkillPicker, skillsDirty } from "../skill-picker.js";
 import { connections, initialConnections, stopConnections } from "../settings/connections.js";
 import { email } from "../settings/email.js";
 import { currentTheme, general } from "../settings/general.js";
 import { mcps } from "../settings/mcps.js";
-import { initialSection, pageSections, sectionById, settingsSections } from "../settings/nav.js";
+import { initialSection, MOVED_SECTIONS, pageSections, SECTION_GROUPS, sectionById, settingsSections } from "../settings/nav.js";
 import { clearSecrets, empty, formOf, isRecord, text } from "../settings/parts.js";
+import { skills } from "../settings/skills.js";
 import { ssh } from "../settings/ssh.js";
 import { variables } from "../settings/variables.js";
 import { voice } from "../settings/voice.js";
@@ -47,8 +48,10 @@ const api = {
     del: (path, body, options) => request("DELETE", path, body, options),
 };
 const watched = { kind: surface.kind, release: surface.release, boot: surface.boot, api, listen: surface.listen };
-const SECTIONS = { general, voice, connections, email, mcps, variables, ssh, api: apiTokens };
+const SECTIONS = { general, voice, connections, email, mcps, variables, skills, ssh };
 const sectionOf = (id) => SECTIONS[id] ?? general;
+// Unsaved skill ticks are thrown away only when the person agrees.
+const leaveOk = (state) => state.section !== "skills" || !skillsDirty(state.skills) || !globalThis.confirm || globalThis.confirm(DISCARD_SKILLS);
 const platforms = platformCopy(boot.platforms);
 const LOAD_FAILED = "Settings couldn’t load. Refresh the page to try again.";
 const NOT_SAVED = "That change couldn’t be saved. Please try again.";
@@ -113,6 +116,9 @@ function open(ctx, id) {
     const section = sectionById(boot.features, id);
     if (!section)
         return;
+    // Keep the section shown when the person keeps their unsaved ticks.
+    if (section.id !== ctx.state.section && !leaveOk(ctx.state))
+        return void ctx.set({});
     ctx.set({ section: section.id, editing: null, notice: "", noticeKind: "", formError: null, draft: null });
     globalThis.history?.replaceState?.(null, "", boot.base + section.path);
     const entered = sectionOf(section.id).enter?.(settingsPage(ctx));
@@ -137,11 +143,17 @@ function status(state) {
 }
 function view(state) {
     const current = state.section;
-    const nav = h("nav", { class: "settings-nav", attrs: { id: "settings-nav" }, aria: { label: "Settings sections" } }, settingsSections(boot.features).map(section => h("a", {
-        class: "settings-tab", attrs: { href: boot.base + section.path },
-        aria: section.id === current ? { current: "page" } : undefined,
-        dataset: { section: section.id, key: section.id, ...(section.page ? {} : { action: "section" }) },
-    }, section.label)));
+    const listed = settingsSections(boot.features);
+    const nav = h("nav", { class: "settings-nav", attrs: { id: "settings-nav" }, aria: { label: "Settings sections" } }, SECTION_GROUPS.map(group => {
+        const sections = listed.filter(section => section.group === group.id);
+        if (!sections.length)
+            return null;
+        return h("div", { class: "settings-nav-group", attrs: { role: "group" }, aria: group.label ? { label: group.label } : undefined, dataset: { key: `group:${group.id}`, group: group.id } }, group.label ? h("p", { class: "settings-nav-heading" }, group.label) : null, sections.map(section => h("a", {
+            class: "settings-tab", attrs: { href: boot.base + section.path },
+            aria: section.id === current ? { current: "page" } : undefined,
+            dataset: { section: section.id, key: section.id, ...(section.page ? {} : { action: "section" }) },
+        }, section.label)));
+    }));
     const locked = state.busy || state.ended;
     let body = [];
     if (state.ended)
@@ -150,7 +162,7 @@ function view(state) {
         body = [empty(state.loadFailed ? "" : "Loading your settings…")];
     else
         body = sectionOf(current).view({ state, data: state.settings, boot, platforms, locked });
-    return h("section", { class: "settings-page", aria: { label: "Settings" } }, h("div", { class: "settings-head" }, h("h1", null, "Settings"), h("p", { class: "settings-copy" }, "Your own preferences and connections. They follow you into every conversation; nobody else's runs use them.")), status(state), h("div", { class: "settings-layout" }, nav, h("div", { class: "settings-panel", attrs: { id: "settings-panel" }, aria: { busy: state.busy }, dataset: { section: current } }, body)));
+    return h("section", { class: "settings-page", aria: { label: "Settings" } }, h("div", { class: "settings-head" }, h("h1", null, "Settings"), h("p", { class: "settings-copy" }, "Your own preferences and connections. They follow you into every conversation; nobody else's runs use them. A conversation's own setup is on the Channels page.")), status(state), h("div", { class: "settings-layout" }, nav, h("div", { class: "settings-panel", attrs: { id: "settings-panel" }, aria: { busy: state.busy }, dataset: { section: current } }, body)));
 }
 // Every section's actions, by name, plus the page's own.
 const sectionActions = {};
@@ -172,6 +184,7 @@ function run(ctx, handler, action) {
     });
 }
 let hashListener = null;
+let unloadGuard = null;
 let themeWatch = null;
 const page = definePage({
     id: "settings",
@@ -182,6 +195,7 @@ const page = definePage({
         theme: currentTheme(),
         tokens: { channels: null, channelId: "", list: null, loading: false, message: "" },
         connections: initialConnections(boot.sub.connectionsNew),
+        skills: emptySkillPicker(),
     },
     view: ctx => view(ctx.state),
     actions: {
@@ -191,9 +205,22 @@ const page = definePage({
         "cancel-edit": ctx => ctx.set({ editing: null, formError: null, draft: null }),
     },
     enter(ctx) {
+        // A section that moved to another page: an older link opens it there.
+        const named = String(location.hash || "").replace(/^#/, "");
+        if (Object.hasOwn(MOVED_SECTIONS, named)) {
+            location.replace(boot.base + MOVED_SECTIONS[named]);
+            return undefined;
+        }
+        unloadGuard = event => { if (!ctx.state.ended && ctx.state.section === "skills" && skillsDirty(ctx.state.skills)) {
+            event.preventDefault();
+            event.returnValue = "";
+        } };
+        globalThis.addEventListener("beforeunload", unloadGuard);
         // Back/forward and edited links change only the hash: follow them without a reload.
         hashListener = () => {
             const next = String(location.hash || "").replace(/^#/, "");
+            if (Object.hasOwn(MOVED_SECTIONS, next))
+                return void location.replace(boot.base + MOVED_SECTIONS[next]);
             if (next !== ctx.state.section && pageSections(boot.features).some(section => section.id === next))
                 open(ctx, next);
         };
@@ -210,6 +237,8 @@ const page = definePage({
     leave() {
         if (hashListener)
             globalThis.removeEventListener("hashchange", hashListener);
+        if (unloadGuard)
+            globalThis.removeEventListener("beforeunload", unloadGuard);
         themeWatch?.disconnect();
     },
 });
@@ -218,7 +247,7 @@ const mounted = mountPage(chrome.main, page, watched);
 chrome.onEnd(() => {
     stopConnections();
     mounted.ctx.set({ ended: true, busy: false, settings: null, editing: null, draft: null, formError: null,
-        tokens: { channels: null, channelId: "", list: null, loading: false, message: "" }, connections: initialConnections(false) });
+        tokens: { channels: null, channelId: "", list: null, loading: false, message: "" }, connections: initialConnections(false), skills: emptySkillPicker() });
     // The page's own dialogs only: the kit's release messages stay.
     for (const dialog of Array.from(document.querySelectorAll("dialog[open]:not([data-cg-kit])")))
         dialog.close();

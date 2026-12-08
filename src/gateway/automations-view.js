@@ -19,7 +19,7 @@ import { activityChannelName } from "./activity-names.ts";
 import { isPlatformId, DEFAULT_PLATFORM } from "../platforms/registry.js";
 import { isApiPrincipal } from "../config/api-principal.js";
 import { apiSourcesForChannel, apiSourceVisible, isApiSource, API_MAX_INFLIGHT } from "./api-run-history.js";
-import { conversationViewers } from "./dashboard-viewers.ts";
+import { conversationViewers, isLiveMember } from "./dashboard-viewers.ts";
 import { getPlatformThread, platformThreadUrl } from "./platform-threads.js";
 import { parseConversationId, platformOfConversation } from "../platforms/ids.js";
 import { conversationSurface, hasConversationSurface } from "../platforms/conversation-surface.ts";
@@ -174,6 +174,17 @@ export async function checkedConversation(access, userId, channelId, { viewers }
     if (meta?.dmUserId && meta.dmUserId !== viewer.userId) throw denied();
   }
   return { entry, access: viewer.access, userId: viewer.userId };
+}
+
+// A conversation opened for its SETUP (its skills, its API tokens): the rule above, then the
+// account in the conversation's live member list. The rule alone admits a conversation anyone in
+// the workspace can join, which shows a thread and must not change what the conversation runs
+// with or who can start runs in it. The run API's own channel has no members and stays an
+// organization admin's.
+export async function setupConversation(access, userId, channelId, options) {
+  const opened = await checkedConversation(access, userId, channelId, options);
+  if (!opened.entry.synthetic && !await isLiveMember(opened.access, opened.entry)) throw Object.assign(new Error("Conversation denied"), { status: 403 });
+  return opened;
 }
 
 // The conversation alone, for a caller that decides nothing more inside it.

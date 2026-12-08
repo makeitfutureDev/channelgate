@@ -10,7 +10,7 @@ A skill is a reusable workflow package with a `SKILL.md` entry point and optiona
 
 ## Add the right skills
 
-Open **Settings → Skills** in Slack or the conversation's **Skills** page in the admin UI. Choose individual catalog skills or follow a skill template. Templates are maintained centrally and followed live: changing a template updates the conversations that use it while preserving their own additional grants.
+Open **Settings → Skills** in Slack, the conversation's **Skills** page in the admin UI, or your Activity dashboard: **Channels**, the conversation, **Skills** (your own skills, which load in every conversation, are under **Settings → Skills** there). Choose individual catalog skills or follow a skill template. Templates are maintained centrally and followed live: changing a template updates the conversations that use it while preserving their own additional grants.
 
 You can also ask the agent:
 

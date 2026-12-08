@@ -1,6 +1,8 @@
-// Settings → Variables: environment variables only the person's runs receive, in every
-// conversation. Values are write-only: the list shows the last four characters at most, the value
-// field is never filled in and is emptied as soon as its form is sent, whatever the answer.
+// Variables: environment variables only the person's runs receive, in every conversation
+// (Settings → Variables), or the ones every run in one conversation receives (Channels →
+// Variables; the same section with that conversation's list and words). Values are write-only:
+// the list shows the last four characters at most, the value field is never filled in and is
+// emptied as soon as its form is sent, whatever the answer.
 import type { UserVariable } from "../../contracts/settings.ts";
 import { h } from "../../kit/dom.ts";
 import { button, card, checked, drafted, empty, field, form, input, row, type Section, value, when } from "./parts.ts";
@@ -11,10 +13,16 @@ function kindOf(variable: UserVariable): string {
   return `Hidden · ${hosts.length ? hosts.join(", ") : "servers approved by an admin"}`;
 }
 
-export const variables: Section = {
+export interface VariableWords { title: string; copy: string }
+const YOURS: VariableWords = {
+  title: "Your variables",
+  copy: "Environment variables only your runs receive, in every conversation. Values are write-only: nobody can read them back here.",
+};
+
+export const variablesSection = (words: VariableWords): Section => ({
   view({ data, state, locked }) {
     const items = Array.isArray(data.variables) ? data.variables : [];
-    const list = card("Your variables", "Environment variables only your runs receive, in every conversation. Values are write-only: nobody can read them back here.",
+    const list = card(words.title, words.copy,
       items.map(variable => {
         const set = when(variable.setAt);
         return row(variable.name, `${kindOf(variable)}${variable.last4 ? ` · ••${variable.last4}` : ""}${set ? ` · ${set}` : ""}`,
@@ -49,4 +57,6 @@ export const variables: Section = {
         ...(replacing ? {} : { readable: checked(action, "readable") }) }, action);
     },
   },
-};
+});
+
+export const variables: Section = variablesSection(YOURS);

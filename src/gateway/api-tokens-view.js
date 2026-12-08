@@ -3,7 +3,7 @@
 //
 // Access is the dashboard's own rule (accessContext().allows — the viewer is authorized there by
 // isAuthorized and, for a private conversation, still a member), re-checked on every request by
-// checkedConversation; a DM is only ever the viewer's own. A conversation on another chat system is
+// setupConversation (its live members only); a DM is only ever the viewer's own. A conversation on another chat system is
 // opened by the account the viewer holds there (dashboard-viewers.ts), and it is that account that
 // holds, mints and revokes tokens in it. Inside a conversation the decision is the one
 // every surface shares (src/gateway/api-tokens.js): your own tokens, or every token for a channel
@@ -11,8 +11,8 @@
 // the SESSION owner, or the account an administrator linked to it — never a browser-named one.
 import { listChannels, getChannelMeta, getUser } from "../config/store.js";
 import { canManage } from "./modes.js";
-import { checkedConversation } from "./automations-view.js";
-import { conversationViewers } from "./dashboard-viewers.ts";
+import { setupConversation } from "./automations-view.js";
+import { conversationViewers, isLiveMember } from "./dashboard-viewers.ts";
 import { conversationTokensFor, createApiToken, curlExample, revokeConversationToken } from "./api-tokens.js";
 import { activityChannelName } from "./activity-names.ts";
 import { getPublicUrl } from "../config/settings.js";
@@ -38,7 +38,8 @@ export async function apiTokenChannels(access, userId, { viewers } = {}) {
   for (let i = 0; i < entries.length; i += 8) {
     const batch = await Promise.all(entries.slice(i, i + 8).map(async (entry) => {
       const viewer = await who.in(entry, { list: true });
-      if (!viewer) return null;
+      // A conversation's tokens are its members': the live member list, whatever its kind.
+      if (!viewer || !await isLiveMember(viewer.access, entry, { list: true })) return null;
       const dm = isDM(entry);
       if (dm) {
         const meta = await getChannelMeta(entry.slug);
@@ -55,7 +56,7 @@ export async function apiTokenChannels(access, userId, { viewers } = {}) {
 }
 
 export async function apiTokenChannelView(signedIn, signedInId, channelId, { viewers } = {}) {
-  const { entry, access, userId } = await checkedConversation(signedIn, signedInId, channelId, { viewers });
+  const { entry, access, userId } = await setupConversation(signedIn, signedInId, channelId, { viewers });
   const manager = await managerHere(access, userId, entry);
   return {
     manager,
@@ -70,7 +71,7 @@ export async function apiTokenChannelView(signedIn, signedInId, channelId, { vie
 // → { token, record, example }. `token` is the only time the value exists in clear; the caller
 // returns it in this one response and nowhere else.
 export async function createDashboardApiToken(signedIn, signedInId, channelId, name, { authorize = async () => {}, viewers } = {}) {
-  const { entry, userId } = await checkedConversation(signedIn, signedInId, channelId, { viewers });
+  const { entry, userId } = await setupConversation(signedIn, signedInId, channelId, { viewers });
   await authorize();
   const minted = createApiToken({ name, channelId: entry.channelId, slug: entry.slug, createdBy: userId });
   await logEvent("api_token_created", { channel: entry.channelId, slug: entry.slug, id: minted.record.id, name: minted.record.name, author: userId, via: "dashboard" });
@@ -78,7 +79,7 @@ export async function createDashboardApiToken(signedIn, signedInId, channelId, n
 }
 
 export async function revokeDashboardApiToken(signedIn, signedInId, channelId, id, { authorize = async () => {}, viewers } = {}) {
-  const { entry, access, userId } = await checkedConversation(signedIn, signedInId, channelId, { viewers });
+  const { entry, access, userId } = await setupConversation(signedIn, signedInId, channelId, { viewers });
   const manager = await managerHere(access, userId, entry);
   await authorize();
   const token = revokeConversationToken({ id, channelId: entry.channelId, userId, manager });

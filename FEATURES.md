@@ -1,5 +1,82 @@
 # ChannelGate — Features
 
+## Activity → Channels: a conversation's setup in one page, and Settings regrouped (0.7.3, 2026-12-08)
+
+The Activity dashboard has a page for conversations, and what was spread over Settings is split
+by whose it is. It is the same on Slack, Microsoft Teams and Google Chat and does not depend on
+the engine: nothing on the page runs a turn.
+
+- **Channels** (`/activity/<session>/channels`, release page `ui/activity/pages/channels.ts` +
+  `channels.page.json`, view `channels`, in the top navigation between Subscriptions and Settings).
+  The page lists the conversations the person can set up: their own direct messages first, then
+  every channel and group conversation they take part in, on every chat system they hold an
+  account on, each with its skill count, whether they manage it, whether it shares another
+  conversation's setup and the skill requests waiting for approval there (a search box appears
+  past six). Opening one shows its parts beside each other, with the conversation and the part in
+  the URL (`#<conversation>[/<part>]`) and a picker to move to another conversation:
+  - **Skills**: the conversation's skills, with the picker the Skills page had (search, All / On /
+    Off, organization skills on and locked, the requests waiting with who decides each, a save
+    bar).
+  - **Connections**: the catalog connections switched on for the conversation (an organization
+    admin's switch, as in every other door), the conversation's own MCP servers by URL and token
+    (write-only), the shared app account (the conversation's Composio token, `composio-agent`;
+    with Composio SDK mode the shared accounts are listed read-only), the Make toolbox and, where
+    the gateway has email accounts on, the conversation's mailboxes.
+  - **Models**: the default harness, license, model and effort and, in a second card, mode, Auto,
+    Lean, network and skill model swap. Every row is read from and written through the settings
+    layer at conversation scope (`/api/channels/<id>/settings…`, door `activity`), so the choices
+    offered, who may change each and the refusal words are the layer's; a row the person may not
+    change is shown as text with the reason.
+  - **Access** (channels and groups only): who can use the agent, named and excluded members
+    (ticked from the conversation's current members, read through its chat system's member
+    roster), who can manage it and the named managers, through the same layer.
+  - **Variables**: the conversation's environment variables, write-only: name, last four
+    characters, who set it and when; a value never comes back.
+  - **API tokens**: the conversation's run API tokens (moved here from Settings).
+  Every route (`src/web/activity-channels.ts`, mounted at `/:id/api/channels`) checks the
+  conversation the way the rest of the dashboard does and, on top of it, that the account is in
+  the conversation's LIVE member list, whatever kind of conversation it is (`isLiveMember` in
+  `src/gateway/dashboard-viewers.ts`: the access's `member`, or its `membersOnly` fact where the
+  chat system's rule is the roster already): the dashboard's own rule admits a public Slack
+  channel on the gateway's policy alone, which is enough to show a thread and not to change
+  what every run there receives, so a public channel the person has not joined is neither
+  listed nor opened here (the list reads the account's own channel listing once; one
+  conversation asks its members). The Skills and API tokens parts' own routes (`/api/skills`,
+  `/api/api-tokens`: the rows, the read, the save, minting and revoking) open a conversation
+  through `setupConversation` (`src/gateway/automations-view.js`) and follow the same rule; the
+  run API's own channel stays an organization admin's there.
+  A conversation the person is not in, another person's direct messages and the run API's own
+  channel are refused in the dashboard's one sentence, whatever the route; a write needs the
+  session's `X-CG-CSRF`; who may change what is the rule the other doors already use (a
+  participant for variables and the default model, a manager for servers, mailboxes and access, an
+  organization admin for catalog connections, the Make toolbox and mode switches). Answers carry
+  names and last characters only (`src/gateway/channels-view.ts`, contract
+  `ui/contracts/channels.ts`). The member list tells a manager who is a ChannelGate user and who
+  an admin; anyone else gets only the names of the people the stored lists already name. A change made here writes the same audit rows as elsewhere and
+  posts nothing in the conversation.
+- **A conversation that shares another's setup** (the same work folder) says which one and is
+  changed there: its connections, variables and skills are shown locked, and a write is refused
+  with 409 naming the other conversation.
+- **Settings is regrouped.** General and Voice calls first; then **Your settings**: Connections,
+  Email accounts (where on), MCP servers, Variables, Skills and SSH keys, all the person's own and
+  following them into every conversation; then **Channel settings**, a link to the Channels page.
+  **Skills** is now a section of Settings in place (`/settings#skills`,
+  `ui/activity/settings/skills.ts`) holding only the person's own skills; a conversation's skills
+  are on Channels. The picker is one module for both (`ui/activity/skill-picker.ts`).
+- **The standalone Skills page is gone.** `/activity/<session>/skills` redirects to `/channels`
+  (`movedPagePath` in `src/web/activity-boot.ts`); a link that named a conversation
+  (`/skills#<id>`) opens that conversation's Skills there, `/skills#me` opens Settings → Skills,
+  and `/settings#api` opens Channels. A gateway that cannot serve a dashboard release still
+  serves the older server-rendered Skills page at `/skills`.
+
+Limits, stated: shared Composio SDK accounts are listed here but connected and removed in the
+conversation's own chat Settings or the admin dashboard; an MCP server with custom headers is
+edited where it was created (the page adds Bearer-token and open servers); naming members needs a
+chat system whose connector reads a member list, and says so where it cannot; a direct message
+has no Access part; a conversation's instructions, work folder and agent profile stay in chat and
+the admin dashboard.
+→ TEST-PLAN: Activity Channels page and regrouped Settings.
+
 ## Admin alerts reach each admin on their own chat system (0.7.3, 2026-12-07)
 
 The gateway's unattended alerts for "the admins" went only through the default chat system's
@@ -6742,19 +6819,12 @@ service) ends only the Connections section, which says the same and keeps nothin
 on screen, while the other Settings sections stay usable, as on the server's own page. A refused
 Connect new keeps the alias and counts as unsaved, like every other refused Settings form.
 
-**Skills** is a release page (`ui/activity/pages/skills.ts` + `skills.page.json`, view `skills`,
-path `skills`) that ports the server's own Skills page through the existing `/activity/<session>/api/skills`
-routes: the Settings sections beside it (Skills current), the conversations ("Only me" first, then
-the person's own direct message and the conversations they can reach, each with its skill count
-and the requests waiting for approval), search and the All / On / Off filter, organization skills
-on and locked, the save bar (Discard, Save skills; a refused save stays unsaved), the requests
-waiting in a conversation with who decides each and the request's note as text, a question before
-unsaved ticks are left, and the end of the session. Skills stays a section of Settings in the
-navigation: the dashboard's top navigation leaves a hidden view out (`NAV_HIDDEN` in
-`src/web/activity-boot.ts`) for a release page as well as for the server's own page, and shows
-Settings as the current page. That check is a full-path change that ships first; the page itself
-is then a dashboard-only update. A gateway whose served release lacks the page (a rollback) serves
-the server's own Skills page again.
+**Skills** was a release page of its own (`skills.page.json`, path `skills`) until 2026-12-08;
+since then the same picker (`ui/activity/skill-picker.ts`, over the unchanged
+`/activity/<session>/api/skills` routes) is the Skills part of a conversation on the Channels
+page and the Skills section of Settings for the person's own, and `/skills` redirects (see
+"Activity → Channels" above). A gateway whose served release lacks the pages (a rollback, or no
+release at all) serves the server's own Skills page again.
 
 Both are the same on Slack, Microsoft Teams and Google Chat and do not depend on the engine.
 → TEST-PLAN: Activity Connections and Skills on the dashboard release.

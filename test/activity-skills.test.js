@@ -28,7 +28,8 @@ await patchChannelMeta(team.slug, { channelId: "CSKILL1", skills: [] });
 await patchChannelMeta(dm.slug, { channelId: "DSKILL1", isDM: true, dmUserId: "U_ME", template: "custom", skills: [] });
 await patchChannelMeta(otherDm.slug, { channelId: "DSKILL2", isDM: true, dmUserId: "U_OTHER" });
 const allowed = new Set(["CSKILL1", "DSKILL1", "DSKILL2"]);
-const access = { user: { isAdmin: false }, allows: async (e) => allowed.has(e.channelId) };
+// The conversations the person may open are, here, the ones they are a member of.
+const access = { user: { isAdmin: false }, allows: async (e) => allowed.has(e.channelId), member: async (e) => allowed.has(e.channelId) };
 
 test("the picker lists Only me, the viewer's own DM and only the channels they can access", async () => {
   const channels = await view.skillChannels(access, "U_ME");
@@ -38,6 +39,21 @@ test("the picker lists Only me, the viewer's own DM and only the channels they c
   await assert.rejects(view.saveSkillSelection(access, "U_ME", "CSKILL2", ["deploy-helper"]), { status: 403 });
   await assert.rejects(view.saveSkillSelection(access, "U_ME", "DSKILL2", ["deploy-helper"]), { status: 403 });
   await assert.rejects(view.saveSkillSelection(access, "U_ME", "bogus id", []), { status: 403 });
+});
+
+test("a conversation the dashboard admits is set up only by an account in its live member list", async () => {
+  // The dashboard's rule says yes (a public channel anyone approved may talk in); the account
+  // has not joined it. An access that cannot answer the membership question admits nobody.
+  const notJoined = { ...access, member: async () => false };
+  const noAnswer = { user: access.user, allows: access.allows };
+  for (const candidate of [notJoined, noAnswer]) {
+    assert.deepEqual((await view.skillChannels(candidate, "U_ME")).map((c) => c.channelId), ["me"]);
+    await assert.rejects(view.skillsConversation(candidate, "U_ME", "CSKILL1"), { status: 403 });
+    await assert.rejects(view.saveSkillSelection(candidate, "U_ME", "CSKILL1", ["deploy-helper"]), { status: 403 });
+  }
+  assert.deepEqual((await getChannelMeta(team.slug)).skills || [], []);
+  // An access whose own rule is membership has already answered.
+  assert.equal((await view.skillsConversation({ user: access.user, allows: access.allows, membersOnly: true }, "U_ME", "CSKILL1")).entry.channelId, "CSKILL1");
 });
 
 test("a channel's rows: organization skills locked on, personal skills never offered, saves add and remove", async () => {

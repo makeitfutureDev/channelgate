@@ -36,9 +36,10 @@ const SLACK_CHANNEL = "CVIEW1", TEAMS_CHANNEL = "teams:19:view@thread.tacv2";
 
 // The signed-in (Slack) account's own rule, scripted. It says yes to everything it is asked, so a
 // Teams conversation that shows up can only have been admitted by the Teams account's own check.
+// It is a member of every conversation of its own chat system (what a setup page asks on top).
 function slackAccess({ isAdmin = false } = {}) {
   const asked: string[] = [];
-  return { asked, user: { approved: true, isAdmin }, allows: async (entry: any) => { asked.push(entry.channelId); return true; } };
+  return { asked, user: { approved: true, isAdmin }, allows: async (entry: any) => { asked.push(entry.channelId); return true; }, member: async () => true };
 }
 
 let roster: string[] = [];

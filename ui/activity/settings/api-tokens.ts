@@ -1,6 +1,7 @@
-// Settings → API tokens: a token lets an automation start runs in one conversation over the HTTP
+// Channels → API tokens: a token lets an automation start runs in one conversation over the HTTP
 // run API, acting as the person. Its own routes, per conversation; the server decides access on
-// every request.
+// every request. The page that draws it names the conversation (`tokens.channelId`); with
+// `picker` the section lists the person's conversations and lets them choose one.
 //
 // A minted token is shown once, in a dialog: its value lives only in that dialog's local
 // variables and nodes, never in the page's state, and closing the dialog removes it for good.
@@ -84,11 +85,29 @@ function showToken(minted: MintedApiToken): void {
   dialog.showModal();
 }
 
-export const apiTokens: Section = {
-  enter: page => loadChannels(page),
+const INTRO = "A token lets an automation (Make.com, a script, a CI job) start runs in this conversation over the HTTP run API. Runs act as you, with your current access here, and stop working when you revoke the token or lose access.";
+
+export const apiTokensSection = ({ picker }: { picker: boolean }): Section => {
+  const reload = picker ? loadChannels : loadList;
+  return {
+  enter: page => reload(page),
   view({ state, locked }) {
     const tok = state.tokens;
     const busy = locked || tok.loading;
+    if (!picker) {
+      const listed = card("API tokens", INTRO,
+        tok.message ? h("p", { class: "settings-error" }, tok.message) : null,
+        !tok.list ? (tok.message ? null : empty("Loading tokens…"))
+          : tok.list.tokens.length
+            ? tok.list.tokens.map(t => row(t.name,
+              `${t.prefix}…${t.last4} · ${t.mine ? "yours" : `created by ${t.createdByName || t.createdBy}`} · created ${when(t.createdAt)} · ${t.lastUsedAt ? `last used ${when(t.lastUsedAt)}` : "never used"}`,
+              [button("Revoke", "token-revoke", { kind: "danger", data: { id: t.id, name: t.name }, disabled: busy })], `token:${t.id}`))
+            : empty(tok.list.manager ? "No tokens in this conversation." : "You have no tokens in this conversation."));
+      const add = card("Create a token", "Give it a name that says where it is used. It is shown once, right after you create it.",
+        form("token-create", tok.channelId, [field("Name", h("input", { class: "settings-input", attrs: { type: "text", name: "name", maxlength: 80, placeholder: "Make.com invoice flow", autocomplete: "off", spellcheck: "false", disabled: busy } }))],
+          "Create token", "token-create", { locked: busy, state }));
+      return [listed, add];
+    }
     const intro = card("API tokens", "A token lets an automation (Make.com, a script, a CI job) start runs in one conversation over the HTTP run API. Runs act as you, with your current access there, and stop working when you revoke the token or lose access. Channel managers and admins also see everyone’s tokens in their conversations.");
     if (!tok.channels) { intro.append(empty("Loading your conversations…")); return [intro]; }
     if (!tok.channels.length) { intro.append(empty(tok.message || "There is no conversation you can create a token in yet.")); return [intro]; }
@@ -121,7 +140,7 @@ export const apiTokens: Section = {
         await page.api.post(path(channelId, action.data.id ?? "", "revoke"), {});
         page.set({ notice: `Revoked “${name}”.`, noticeKind: "ok" });
         tokens(page, { loading: false });
-        await loadChannels(page);
+        await reload(page);
       } catch (error) {
         tokens(page, { loading: false, message: refusal(error) });
       }
@@ -146,7 +165,9 @@ export const apiTokens: Section = {
       page.set({ notice: `Token “${text(minted.record.name)}” created.`, noticeKind: "ok" });
       showToken(minted);
       minted = null;
-      await loadChannels(page);
+      await reload(page);
     },
   },
+  };
 };
+

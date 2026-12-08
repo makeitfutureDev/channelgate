@@ -7,7 +7,7 @@ import { acquireKeyedLock } from "../util/keyed-lock.js";
 import { isAuthorized } from "../gateway/modes.js";
 import { getThreadSudo } from "../gateway/thread-engine.js";
 import { platformOfConversation } from "../platforms/ids.js";
-import { cachedConversationMemberIds } from "./members.js";
+import { cachedConversationMemberIds, listJoinedPublicChannelIds } from "./members.js";
 import { listPendingApprovals } from "../gateway/approvals.ts";
 import { clearDone, markDone } from "../gateway/followups.js";
 import { syncThreadDoneMarker } from "./thread-done-marker.js";
@@ -54,6 +54,12 @@ export async function accessContext(client, userId) {
     }
     return membership.get(channelId);
   };
+  // The public channels this account is in, from one listing; null when it could not be read.
+  let joined = null;
+  const joinedPublic = () => {
+    if (!joined) joined = listJoinedPublicChannelIds(client, userId).catch(() => null);
+    return joined;
+  };
   return {
     user,
     get unavailable() { return unavailable; },
@@ -80,6 +86,18 @@ export async function accessContext(client, userId) {
       }
       if (threadTs && !user.isAdmin && await getThreadSudo(entry.slug, threadTs)) return false;
       return true;
+    },
+    // In the conversation's live member list right now, whatever its kind: what a page that
+    // shows or changes a conversation's setup asks on top of `allows`, which admits a public
+    // channel on the gateway's own rule alone. A list asks about many channels at once and reads
+    // the account's own listing; one conversation, or a listing that failed, asks the channel.
+    async member(entry, { list = false } = {}) {
+      if (!entry || platformOfConversation(entry.channelId) !== "slack") return false;
+      if (list && ["channel", "C"].includes(entry.type)) {
+        const ids = await joinedPublic();
+        if (ids) return ids.has(entry.channelId);
+      }
+      return (await members(entry.channelId)).includes(userId);
     },
   };
 }
