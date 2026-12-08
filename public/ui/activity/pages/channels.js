@@ -224,10 +224,11 @@ async function loadSetup(ctx, channelId) {
         const tab = tabsOf(setup).some(item => item.id === ctx.state.tab) ? ctx.state.tab : "skills";
         const moved = tab !== ctx.state.tab;
         ctx.set({ setup, setupFailed: "", tab });
-        if (moved) {
+        if (moved)
             globalThis.history?.replaceState?.(null, "", hrefOf(channelId, tab));
+        // Connections reads the shared accounts of the conversation it now knows.
+        if (moved || tab === "connections")
             enterTab(ctx);
-        }
     }
     catch (error) {
         if (error?.name === "AbortError" || chrome.ended || turn !== opening || ctx.state.channelId !== channelId)

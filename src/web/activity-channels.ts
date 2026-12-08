@@ -32,7 +32,7 @@ import { assertValidEnvName, assertValidEnvValue, listChannelEnv, patchChannelEn
 import type { ChannelSettings } from "../config/channel-settings.ts";
 import { getEmailAccountsEnabled } from "../config/settings.js";
 import { getChannelMeta, getUsers } from "../config/store.js";
-import { channelSetupView, setupChannels, type OpenedConversation } from "../gateway/channels-view.ts";
+import { channelSetupView, isLiveMember, rolesOf, setupChannels, type OpenedConversation } from "../gateway/channels-view.ts";
 import { loadComposioInventory } from "../gateway/composio-inventory.js";
 import { oneConnectionList } from "../gateway/connection-selection.ts";
 import { removeChannelCustomMcp, saveChannelCustomMcp as saveChannelCustomMcpJs } from "../gateway/custom-mcp-store.js";
@@ -117,13 +117,17 @@ export function activityChannels(page: ActivityChannelsPage, deps: ActivityChann
   });
   const inventory = deps.inventory || (loadComposioInventory as NonNullable<ActivityChannelsDeps["inventory"]>);
 
+  // Only a stored conversation has a setup (the run API's own channel is not one), and only an
+  // account in its live member list sees or changes it, whatever kind of conversation it is.
+  const admitted = async (opened: OpenedConversation): Promise<OpenedConversation> => {
+    if ((opened.entry as { synthetic?: unknown }).synthetic || !await isLiveMember(opened.access, opened.entry)) throw Object.assign(new Error("Conversation denied"), { status: 403 });
+    return opened;
+  };
   // The session, then the conversation as the account the person holds there. Every read starts
   // here; a write starts here and proves it again before it stores anything.
   const open = async (req: Request) => {
     const { session, client } = await page.context(req);
-    const opened = await page.conversation(await page.access(session, client), session.ownerId, String(req.params.channelId || ""));
-    // Only a stored conversation has a setup: the run API's own channel is not one.
-    if ((opened.entry as { synthetic?: unknown }).synthetic) throw Object.assign(new Error("Conversation denied"), { status: 403 });
+    const opened = await admitted(await page.conversation(await page.access(session, client), session.ownerId, String(req.params.channelId || "")));
     return { session, opened };
   };
   // The same session and the same account in the same conversation, asked again from nothing.
@@ -131,7 +135,7 @@ export function activityChannels(page: ActivityChannelsPage, deps: ActivityChann
     try {
       const now = await page.context(req);
       if (now.session !== session) throw new Error("Activity session changed");
-      const fresh = await page.conversation(await page.access(now.session, now.client), now.session.ownerId, opened.entry.channelId);
+      const fresh = await admitted(await page.conversation(await page.access(now.session, now.client), now.session.ownerId, opened.entry.channelId));
       if (fresh.userId !== opened.userId || fresh.entry.slug !== opened.entry.slug) throw new Error("Conversation changed");
       return fresh;
     } catch { throw Object.assign(new Error(NO_ACCESS), { status: 403 }); }
@@ -202,12 +206,20 @@ export function activityChannels(page: ActivityChannelsPage, deps: ActivityChann
       }
       const users = await getUsers() as Record<string, { approved?: boolean; isAdmin?: boolean }>;
       await page.context(req);
+      // Who is a ChannelGate user and who an admin is for the person who picks from the list: a
+      // manager. Anyone else gets the names of the people the stored lists already name to them.
+      const manager = canManage(meta || {}, await rolesOf(opened.userId));
+      const named = new Set<string>(["allowedUsers", "excludedUsers", "managers"].flatMap((key) => {
+        const list = (meta as Record<string, unknown> | null)?.[key];
+        return Array.isArray(list) ? list.map(String) : [];
+      }));
       // A row that is not selectable (a group, a member the gateway cannot match yet) never
       // carries approval flags: its id is not a gateway identity.
-      const known = (member: Record<string, any>) => (member.selectable !== false ? users[member.id] : null);
+      const known = (member: Record<string, any>) => (manager && member.selectable !== false ? users[member.id] : null);
       res.json({
-        complete: listed.complete !== false, notes: Array.isArray(listed.notes) ? listed.notes : [],
-        members: listed.members.map((member) => ({ id: String(member.id), name: String(member.name || member.id), selectable: member.selectable !== false, note: String(member.note || ""),
+        complete: listed.complete !== false, notes: manager && Array.isArray(listed.notes) ? listed.notes : [],
+        members: listed.members.filter((member) => manager || named.has(String(member.id))).map((member) => ({ id: String(member.id), name: String(member.name || member.id),
+          selectable: member.selectable !== false, note: manager ? String(member.note || "") : "",
           approved: Boolean(known(member)?.approved || known(member)?.isAdmin), admin: Boolean(known(member)?.isAdmin) })),
       });
     } catch (error) { fail(res, error); }
@@ -255,11 +267,15 @@ export function activityChannels(page: ActivityChannelsPage, deps: ActivityChann
         try { name = assertValidEnvName(body.name) as string; } catch (error) { refuse((error as Error).message, "name"); }
         if (typeof body.value !== "string" || !body.value) refuse("Enter a value.", "value");
         try { assertValidEnvValue(body.value); } catch (error) { refuse((error as Error).message, "value"); }
-        const exists = (listChannelEnv(ctx.meta) as { name: string }[]).some((entry) => entry.name === name);
         // A replaced value keeps its type and allowed servers; a new one is hidden unless the
         // person says it must be readable (a password or connection string used outside HTTPS).
-        const set = exists ? { name, value: body.value } : { name, value: body.value, exposure: body.readable === true ? "readable" : "hidden" };
-        await ctx.patch((current) => ({ env: patchChannelEnv(current.env, { set, actor }) }));
+        // Decided on the record the write stores over, so a variable added meanwhile keeps its own.
+        let exists = false;
+        await ctx.patch((current) => {
+          exists = (listChannelEnv(current) as { name: string }[]).some((entry) => entry.name === name);
+          const set = exists ? { name, value: body.value } : { name, value: body.value, exposure: body.readable === true ? "readable" : "hidden" };
+          return { env: patchChannelEnv(current.env, { set, actor }) };
+        });
         await record("channel_env_set", { name });
         return exists ? `Replaced ${name}. The old value stops working now.` : `Added ${name}. It reaches the next run here.`;
       }

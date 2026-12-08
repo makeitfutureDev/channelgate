@@ -34,13 +34,20 @@ the engine: nothing on the page runs a turn.
     characters, who set it and when; a value never comes back.
   - **API tokens**: the conversation's run API tokens (moved here from Settings).
   Every route (`src/web/activity-channels.ts`, mounted at `/:id/api/channels`) checks the
-  conversation the same way the rest of the dashboard does: a conversation the person does not
-  take part in is refused in the dashboard's one sentence, whatever the route; a write needs the
+  conversation the way the rest of the dashboard does and, on top of it, that the account is in
+  the conversation's LIVE member list, whatever kind of conversation it is (`isLiveMember`, the
+  access's `member`): the dashboard's own rule admits a public Slack channel on the gateway's
+  policy alone, which is enough to show a thread and not to change what every run there
+  receives, so a public channel the person has not joined is neither listed nor opened here
+  (the list reads the account's own channel listing once; one conversation asks its members).
+  A conversation the person is not in, another person's direct messages and the run API's own
+  channel are refused in the dashboard's one sentence, whatever the route; a write needs the
   session's `X-CG-CSRF`; who may change what is the rule the other doors already use (a
   participant for variables and the default model, a manager for servers, mailboxes and access, an
   organization admin for catalog connections, the Make toolbox and mode switches). Answers carry
   names and last characters only (`src/gateway/channels-view.ts`, contract
-  `ui/contracts/channels.ts`). A change made here writes the same audit rows as elsewhere and
+  `ui/contracts/channels.ts`). The member list tells a manager who is a ChannelGate user and who
+  an admin; anyone else gets only the names of the people the stored lists already name. A change made here writes the same audit rows as elsewhere and
   posts nothing in the conversation.
 - **A conversation that shares another's setup** (the same work folder) says which one and is
   changed there: its connections, variables and skills are shown locked, and a write is refused

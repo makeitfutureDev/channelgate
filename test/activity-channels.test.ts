@@ -23,6 +23,7 @@ const { registerTransport, resetTransports } = await load("../src/platforms/live
 const { forgetListMemberships } = await import("../src/gateway/dashboard-viewers.ts");
 const { createActivityRouter, createActivityGrantUrl, resetActivityStateForTests } = await load("../src/web/activity.js");
 const { patchChannelEnv } = await load("../src/config/channel-env.js");
+const { invalidateConversationMembers } = await load("../src/slack/members.js");
 const { workspaceFolder } = await load("../src/config/paths.js");
 const { tempDir } = await load("./helpers.js");
 const { mkdirSync, realpathSync } = await import("node:fs");
@@ -35,13 +36,15 @@ type Loose = Record<string, any>;
 saveSettings({ fsRoots: [ROOT], engineLicenses: [], engine: "claude", enginePool: "", engineEnabled: { claude: true, codex: true }, engineFallback: true, defaultClaudeModel: "sonnet", defaultCodexModel: "gpt-6-sol" });
 
 const SLACK = "U0CHAN", OTHER = "U0OTHER", TEAMS = "29:chan", TEAMS_OTHER = "29:colleague", TEAMS_GUEST = "29:guest";
-const GENERAL = "CCHAN1", PRIVATE = "CCHAN2", LINKED = "CCHAN3", DM = "DCHAN1", OTHERS_DM = "DCHAN2", TEAMS_CHANNEL = "teams:19:chan@thread.tacv2";
+const GENERAL = "CCHAN1", PRIVATE = "CCHAN2", LINKED = "CCHAN3", OPEN = "CCHAN4", DM = "DCHAN1", OTHERS_DM = "DCHAN2", TEAMS_CHANNEL = "teams:19:chan@thread.tacv2";
 const UNAVAILABLE = { error: "Activity is unavailable. Open a new dashboard link from your chat with the agent." };
 const SECRET_VALUE = "sk-live-0123456789abcdefWXYZ", MCP_TOKEN = "mcp-token-0123456789-QRST", SHARED_TOKEN = "composio-shared-0123456789-LMNO";
 
 let roster: string[] = [];
 // Who Slack reports in each channel; the person is in none they are not listed in.
 const slackMembers: Record<string, string[]> = {};
+// How often the account's own listing of public channels was read, when the client offers it.
+let listings = 0;
 
 async function fixture({ admin = false, manage = "admins" }: { admin?: boolean; manage?: string } = {}) {
   await setUser(SLACK, { approved: true, isAdmin: admin, name: "Ana Pop" });
@@ -52,11 +55,12 @@ async function fixture({ admin = false, manage = "admins" }: { admin?: boolean; 
   await upsertChannelEntry(GENERAL, { name: "general", type: "channel" });
   await upsertChannelEntry(PRIVATE, { name: "leadership", type: "group" });
   await upsertChannelEntry(LINKED, { name: "general-two", type: "channel" });
+  await upsertChannelEntry(OPEN, { name: "announcements", type: "channel" });
   await upsertChannelEntry(DM, { name: "Ana Pop", type: "im" });
   await upsertChannelEntry(OTHERS_DM, { name: "Other Person", type: "im" });
   await upsertChannelEntry(TEAMS_CHANNEL, { name: "finance", type: "channel" });
   const entries: Loose = {};
-  for (const [key, id] of Object.entries({ general: GENERAL, leadership: PRIVATE, linked: LINKED, dm: DM, othersDm: OTHERS_DM, teams: TEAMS_CHANNEL })) entries[key] = await getChannelEntry(id);
+  for (const [key, id] of Object.entries({ general: GENERAL, leadership: PRIVATE, linked: LINKED, open: OPEN, dm: DM, othersDm: OTHERS_DM, teams: TEAMS_CHANNEL })) entries[key] = await getChannelEntry(id);
   await saveChannelMeta(entries.general.slug, {
     access: "approved", manageAccess: manage,
     env: patchChannelEnv({}, { set: { name: "STRIPE_KEY", value: SECRET_VALUE, exposure: "hidden" }, actor: OTHER }),
@@ -64,6 +68,9 @@ async function fixture({ admin = false, manage = "admins" }: { admin?: boolean; 
     composioToken: SHARED_TOKEN, composioTokenLabel: "Team account",
   });
   await saveChannelMeta(entries.leadership.slug, { access: "approved" });
+  // A public channel every approved account may talk in and, by its own rule, manage: the person
+  // has not joined it.
+  await saveChannelMeta(entries.open.slug, { access: "approved", manageAccess: "members" });
   // A conversation that works in another's folder shares that conversation's setup.
   const shared = workspaceFolder(entries.general.slug, "slack");
   mkdirSync(shared, { recursive: true });
@@ -71,8 +78,9 @@ async function fixture({ admin = false, manage = "admins" }: { admin?: boolean; 
   await saveChannelMeta(entries.dm.slug, { isDM: true, dmUserId: SLACK });
   await saveChannelMeta(entries.othersDm.slug, { isDM: true, dmUserId: OTHER });
   await saveChannelMeta(entries.teams.slug, { access: "approved", manageAccess: manage });
-  // A public channel is open to every approved account; a private one and a direct message need
-  // the chat system's own membership.
+  // A conversation's setup is its members': the chat system's own member list decides, for a
+  // public channel as for a private one and a direct message.
+  slackMembers[GENERAL] = [SLACK, OTHER]; slackMembers[LINKED] = [SLACK]; slackMembers[OPEN] = [OTHER];
   slackMembers[PRIVATE] = [OTHER]; slackMembers[DM] = [SLACK]; slackMembers[OTHERS_DM] = [OTHER];
   const named = (id: string) => ({ id, name: id === TEAMS ? "Ana Pop" : id === TEAMS_OTHER ? "Colleague" : "Guest" });
   const connector = { platform: "msteams", ready: () => true, post: async () => ({ messageId: "1" }),
@@ -86,15 +94,18 @@ async function fixture({ admin = false, manage = "admins" }: { admin?: boolean; 
 beforeEach(() => {
   for (const table of ["channels", "channel_meta", "users", "thread_overrides", "events", "activity_sessions"]) getDb().exec(`DELETE FROM ${table}`);
   resetTransports(); forgetListMemberships(); resetActivityStateForTests();
-  roster = [];
+  roster = []; listings = 0; invalidateConversationMembers();
   for (const key of Object.keys(slackMembers)) delete slackMembers[key];
 });
 
 /** One signed-in dashboard session of the Slack account over HTTP. */
-async function dashboard(t: any) {
+async function dashboard(t: any, { listing = false }: { listing?: boolean } = {}) {
   let base = "";
-  const client = { auth: { test: async () => ({ user_id: "B_GATEWAY" }) },
+  const client: Loose = { auth: { test: async () => ({ user_id: "B_GATEWAY" }) },
     conversations: { members: async ({ channel }: { channel: string }) => ({ members: slackMembers[channel] || [] }) } };
+  // The account's own listing of the public channels it joined, where the chat system offers it.
+  if (listing) client.users = { conversations: async ({ user }: { user: string }) => { listings++;
+    return { channels: Object.entries(slackMembers).filter(([id, members]) => id.startsWith("C") && members.includes(user)).map(([id]) => ({ id })) }; } };
   const app = express();
   app.use("/activity", createActivityRouter({ getClient: () => client, getTeamId: () => "T_WORK", getBaseUrl: () => base, voiceAvailable: () => false,
     incoming: { start() {}, stop() {} }, readSubscriptions: async () => ({ subscriptions: [] }) }));
@@ -145,7 +156,7 @@ test("the list is the person's own conversations, on every chat system they hold
 test("a conversation the person does not take part in is refused the same way on every route", async (t) => {
   await fixture();
   const page = await dashboard(t);
-  for (const channelId of [PRIVATE, OTHERS_DM, "CNOTSTORED", "api"]) {
+  for (const channelId of [PRIVATE, OPEN, OTHERS_DM, "CNOTSTORED", "api"]) {
     for (const rest of ["", "/members", "/apps"]) assert.deepEqual(await page.get(channelId, rest), { status: 403, body: UNAVAILABLE, raw: JSON.stringify(UNAVAILABLE) }, `${channelId}${rest}`);
     for (const rest of ["", "/options", "/shown"]) assert.equal((await page.settings(channelId, rest, { key: "runtime.model" })).status, 403, `${channelId} settings${rest}`);
     assert.equal((await page.change(channelId, { action: "variable.save", name: "X_KEY", value: "v-0123456789" })).status, 403, channelId);
@@ -155,6 +166,45 @@ test("a conversation the person does not take part in is refused the same way on
   // A signed-out request reads nothing.
   const signedOut = await fetch(`${page.base}${page.url}/api/channels`);
   assert.equal(signedOut.status, 401);
+});
+
+test("a public channel the person has not joined is neither listed nor changed, though its own rules would admit them", async (t) => {
+  const entries = await fixture();
+  // The account's own listing decides the list in one read; one conversation asks its members.
+  const page = await dashboard(t, { listing: true });
+  const listed = await page.list();
+  assert.equal(listed.status, 200);
+  assert.ok(!listed.body.channels.some((channel: Loose) => channel.channelId === OPEN), "not in the list");
+  assert.ok(listed.body.channels.some((channel: Loose) => channel.channelId === GENERAL), "a joined public channel is");
+  assert.equal(listings, 1, "one listing for the whole list");
+  for (const body of [
+    { action: "variable.save", name: "X_KEY", value: "v-0123456789" },
+    { action: "mcp.save", name: "notes", url: "https://mcp.example.com/mcp", authType: "none" },
+    { action: "connections.save", composioToken: "composio-0123456789" },
+  ]) assert.deepEqual(await page.change(OPEN, body), { status: 403, body: UNAVAILABLE, raw: JSON.stringify(UNAVAILABLE) }, body.action);
+  assert.equal((await page.save(OPEN, { scope: "channel", changes: [{ key: "access.who", value: "admins" }] })).status, 403);
+  const untouched = await metaOf(entries.open);
+  assert.equal(untouched.env, undefined);
+  assert.equal(untouched.customMcps, undefined);
+  assert.equal(untouched.composioToken, undefined);
+  assert.equal(untouched.access, "approved");
+  // Joining it is what opens it; leaving it closes it again before the next write.
+  slackMembers[OPEN] = [OTHER, SLACK];
+  invalidateConversationMembers(OPEN);
+  assert.equal((await page.get(OPEN)).status, 200);
+  slackMembers[OPEN] = [OTHER];
+  invalidateConversationMembers(OPEN);
+  assert.equal((await page.change(OPEN, { action: "variable.save", name: "X_KEY", value: "v-0123456789" })).status, 403);
+  assert.equal((await metaOf(entries.open)).env, undefined);
+});
+
+test("the run API's own channel has no setup, for an organization admin too", async (t) => {
+  await fixture({ admin: true });
+  const page = await dashboard(t);
+  for (const rest of ["", "/members", "/apps"]) assert.equal((await page.get("api", rest)).status, 403, rest);
+  assert.equal((await page.settings("api", "", { key: "runtime.model" })).status, 403);
+  assert.equal((await page.change("api", { action: "variable.save", name: "X_KEY", value: "v-0123456789" })).status, 403);
+  assert.ok(!(await page.list()).body.channels.some((channel: Loose) => channel.channelId === "api"));
 });
 
 test("the setup shows names and last characters, never a secret's value", async (t) => {
@@ -334,6 +384,18 @@ test("a manager on another chat system names members from that conversation's ow
   assert.equal((await page.get(TEAMS_CHANNEL)).status, 403);
   assert.equal((await page.save(TEAMS_CHANNEL, { scope: "channel", changes: [{ key: "access.who", value: "approved" }] })).status, 403);
   assert.equal((await metaOf(entries.teams)).access, "none");
+});
+
+test("someone who does not manage a conversation gets the names its lists already hold, and nobody's standing", async (t) => {
+  const entries = await fixture({ manage: "admins" });
+  await saveChannelMeta(entries.teams.slug, { allowedUsers: [TEAMS_OTHER] });
+  const page = await dashboard(t);
+  assert.equal((await page.get(TEAMS_CHANNEL)).body.channel.can.manage, false);
+  const members = await page.get(TEAMS_CHANNEL, "/members");
+  assert.equal(members.status, 200, members.raw);
+  assert.deepEqual(members.body.members, [{ id: TEAMS_OTHER, name: "Colleague", selectable: true, note: "", approved: false, admin: false }],
+    "the named member by name only: no list of everyone, no approval or admin flags");
+  assert.deepEqual(members.body.notes, []);
 });
 
 test("an account that is no longer approved reads and changes nothing", async (t) => {

@@ -264,7 +264,9 @@ async function loadSetup(ctx: Ctx, channelId: string): Promise<void> {
     const tab = tabsOf(setup).some(item => item.id === ctx.state.tab) ? ctx.state.tab : "skills";
     const moved = tab !== ctx.state.tab;
     ctx.set({ setup, setupFailed: "", tab });
-    if (moved) { globalThis.history?.replaceState?.(null, "", hrefOf(channelId, tab)); enterTab(ctx); }
+    if (moved) globalThis.history?.replaceState?.(null, "", hrefOf(channelId, tab));
+    // Connections reads the shared accounts of the conversation it now knows.
+    if (moved || tab === "connections") enterTab(ctx);
   } catch (error) {
     if ((error as Error)?.name === "AbortError" || chrome.ended || turn !== opening || ctx.state.channelId !== channelId) return;
     ctx.set({ setupFailed: error instanceof ApiError && (error.status === 403 || error.status === 404) ? NO_ACCESS : "This conversation’s setup couldn’t load. Refresh the page to try again." });

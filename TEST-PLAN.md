@@ -8467,11 +8467,16 @@ test/vscode-container.test.js`.
   root, no "egress proxy unavailable" text anywhere and no other license or harness named. Also
   run the Codex lane with the restart sent within one second of the POST (the window that failed
   on 250e63b7: job stored `failed`, error naming every license).
-- [ ] 0.7.3 (QA qa073, ACT-CHANNELS-01..06): Activity Channels page and regrouped Settings.
+- [ ] 0.7.3 (QA qa073, ACT-CHANNELS-01..08): Activity Channels page and regrouped Settings.
   Unit (`test/activity-channels.test.ts`): the list is the person's own conversations on every
   chat system they hold an account on, own direct messages first, a private conversation they are
   not in and another person's direct message left out; every route answers a non-participant with
-  the dashboard's one refusal, the run API's own channel included; the setup shows names and last
+  the dashboard's one refusal; a public channel the person has not joined, whose own rules would
+  admit and let them manage, is neither listed (one read of the account's channel listing) nor
+  opened nor changed on any route, opens once they join and closes before the next write once
+  they leave; the run API's own channel has no setup for an organization admin either; a member
+  who does not manage a conversation gets only the names its lists already hold, with no
+  approval or admin flags; the setup shows names and last
   characters and no value; a participant adds, replaces and removes a variable, a write without
   `X-CG-CSRF` is 403; servers and mailboxes need a manager, catalog connections and the Make
   toolbox an organization admin, a short token is refused; a conversation sharing another's work
@@ -8501,7 +8506,10 @@ test/vscode-container.test.js`.
   ACT-CHANNELS-04 an older Skills link and bookmark open the right place; ACT-CHANNELS-05 change
   a channel's default model on the page and confirm the next new thread runs on it (Claude and
   Codex); ACT-CHANNELS-06 Settings shows your own connections, variables, skills and SSH keys
-  under "Your settings" and a skill ticked there loads in a run you start elsewhere.
+  under "Your settings" and a skill ticked there loads in a run you start elsewhere;
+  ACT-CHANNELS-07 a manager adds an MCP server on Connections and Claude and Codex reach it in
+  that conversation only; ACT-CHANNELS-08 a conversation sharing another's work folder says so
+  and is changed there.
 - [ ] 0.7.3 (QA qa073, CONN-RENAME-01, CONN-FILTER-01): renaming a connection and the Reconnect
   required filter. Unit: `test/connection-rename.test.ts` (the alias alone is sent, an expired
   account can be renamed, the same alias sends nothing; an empty, long, control-character or

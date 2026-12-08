@@ -11,7 +11,7 @@
 //
 // Nothing here returns a secret's value: a variable is its name, kind and last four characters, a
 // server its address and the last four characters of its token, a mailbox its hosts.
-import { listChannelEnv } from "../config/channel-env.js";
+import { listChannelEnv, MAX_CHANNEL_ENV_VARS } from "../config/channel-env.js";
 import type { ChannelSettings } from "../config/channel-settings.ts";
 import { getComposioMode, getEmailAccountsEnabled, getOrgAccessGrants } from "../config/settings.js";
 import { getChannelMeta, isAdmin, isApproved, listChannels } from "../config/store.js";
@@ -57,7 +57,8 @@ export interface ChannelSummary {
 }
 
 /** The account's standing, from the gateway's own user records as they are now. */
-async function rolesOf(userId: string): Promise<Roles> {
+/** The account's live standing, as the authority checks read it. */
+export async function rolesOf(userId: string): Promise<Roles> {
   return { authorId: userId, isAdminUser: Boolean(await isAdmin(userId)), isApprovedUser: Boolean(await isApproved(userId)) };
 }
 
@@ -68,6 +69,14 @@ function abilities(meta: Meta, roles: Roles): ChannelAbilities {
 async function nameOf(entry: Entry, suffix = ""): Promise<string> {
   const dm = isActivityDM(entry);
   return `${dm ? "Your direct messages" : `#${String(await activityChannelName(entry)).replace(/^#+/, "")}`}${suffix}`;
+}
+
+/** A conversation's setup is shown to, and changed by, an account in its live member list only:
+ *  the dashboard's own rule admits a conversation anyone in the workspace can join without that
+ *  read, which is enough to list a thread and not enough to change what every run there gets. */
+export async function isLiveMember(access: PersonAccess, entry: { channelId: string; [field: string]: unknown }, options: { list?: boolean } = {}): Promise<boolean> {
+  if (typeof access.member !== "function") return false;
+  try { return (await access.member(entry, options)) === true; } catch { return false; }
 }
 
 /** Every conversation the person may set up: their own direct messages first, then by name. */
@@ -81,7 +90,7 @@ export async function setupChannels(access: PersonAccess, userId: string, { view
   for (let i = 0; i < entries.length; i += 8) {
     const batch = await Promise.all(entries.slice(i, i + 8).map(async (entry): Promise<ChannelSummary | null> => {
       const viewer = await who.in(entry, { list: true });
-      if (!viewer) return null;
+      if (!viewer || !await isLiveMember(viewer.access, entry, { list: true })) return null;
       const meta = ((await getChannelMeta(entry.slug)) || {}) as Meta;
       const dm = isActivityDM(entry);
       if (dm && meta.dmUserId && meta.dmUserId !== viewer.userId) return null; // only the viewer's OWN direct messages
@@ -155,7 +164,7 @@ export async function channelSetupView(opened: OpenedConversation): Promise<Chan
     followsDefault: Boolean(dm && !link && ["user", "admin"].includes(String(meta.template || ""))),
     variables: (listChannelEnv(meta) as Record<string, any>[]).map((item) => ({ name: String(item.name), exposure: String(item.exposure || ""), hosts: Array.isArray(item.hosts) ? item.hosts.map(String) : [],
       last4: String(item.last4 || ""), provider: String(item.provider || ""), setAt: item.setAt || 0 })),
-    variableLimit: 32,
+    variableLimit: MAX_CHANNEL_ENV_VARS,
     mcps: {
       limit: CUSTOM_MCP_LIMIT,
       servers: (listCustomMcps(meta.customMcps, "channel") as Record<string, any>[]).map((item) => ({ name: String(item.name), serverName: String(item.serverName), url: String(item.url), authType: String(item.authType),

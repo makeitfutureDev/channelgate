@@ -81,10 +81,7 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
       })());
       return rosters.get(entry.channelId)!;
     };
-    return {
-      user,
-      get unavailable() { return unavailable; },
-      async allows(entry: any, threadKey = "") {
+    const allows = async (entry: any, threadKey = ""): Promise<boolean> => {
         if (!entry?.slug || platformOfConversation(entry.channelId) !== platform || entry.disabled || entry.archived || entry.deleted) return false;
         if (!metas.has(entry.slug)) metas.set(entry.slug, getChannelMeta(entry.slug));
         const meta = await metas.get(entry.slug);
@@ -95,7 +92,13 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
         if (!context) return false;
         if (threadKey && !context.userIsAdmin && await getThreadSudo(entry.slug, threadKey)) return false;
         return true;
-      },
+    };
+    return {
+      user,
+      get unavailable() { return unavailable; },
+      allows,
+      // `allows` already reads the conversation's roster for every kind of conversation here.
+      member: (entry: any) => allows(entry, ""),
     };
   }
 
