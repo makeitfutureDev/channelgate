@@ -13038,6 +13038,22 @@ so agents can finish independent work without occupying a waiting turn. Clarific
 the existing approval mechanism. The bundled guide teaches both engines when to use the tool and
 falls back to ordinary questions when it is unavailable. Live acceptance gates: `TEST-PLAN.md`.
 
+**Under Slack rate limiting (2026-12-08).** Opening, paging and submitting a form is checked
+against the person's live conversation membership on every click, inside Slack's three-second
+interaction window. Those trigger-bound steps — the access check (both people's roster reads when
+an organization admin answers on someone's behalf), opening and paging the modal, a submitted
+view's check and an admin submission's recheck — run on the gateway's dedicated interactive Slack
+client, the one the Settings, Files and Variables menu buttons use, never on the listener client
+that run streaming and background reads share. `@slack/web-api` pauses a client's whole queue for
+a 429's Retry-After (10 s), so a rate-limited call anywhere else used to park the roster read past
+the 1.5-second access budget and refuse a member with "Access verification took too long. Please
+try again." The rule is unchanged: a removed member is still refused, a roster the interactive
+client cannot read (its own 429 fails at once) answers "Conversation membership could not be
+confirmed right now" and grants nothing, and the continuation turn itself stays on the listener
+client. Microsoft Teams and Google Chat forms go through the shared core with their own
+connectors, which have no shared paused queue, and are unchanged. Regression:
+`test/question-interactive-client.test.ts`.
+
 ### Question forms on Microsoft Teams and Google Chat (RC-1, RC-6, 2026-12-05)
 
 `ask_questions` is registered by capability, not by chat system: wherever a question form can be
