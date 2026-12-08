@@ -173,8 +173,8 @@ opens (it applies only migrations newer than the stored version).
   exported SSH key list. A test that registered a key in its scratch database rewrote the serving
   gateway's `authorized_keys` from it, and every developer lost SSH access to their containers
   until a key was added or removed or the gateway restarted. The suite now runs with the SSH access
-  directory pointed at a path that does not exist, and the test runner fails a run during which
-  the host's key list changed.
+  directory pointed at a path that does not exist, and the test runner fails a run after which
+  the host's key list holds none of the keys it held before.
 - Fixed: three tool texts that steered agents the wrong way. A bulk fork proposal over the card's
   2,400 characters is refused with its own size and the instruction not to shorten, reword or
   split the person's text without asking (the old refusal said "Shorten the proposal"). The
@@ -189,9 +189,6 @@ opens (it applies only migrations newer than the stored version).
   (no second download); a follow-up on the same harness is not told again. Microsoft Teams and
   Google Chat do not carry earlier files into a later turn and are unchanged. FEATURES.md "A
   harness new to a thread is told where the thread's earlier files are".
-
-  directory pointed at a path that does not exist, and the test runner fails a run after which
-  the host's key list holds none of the keys it held before.
 - Fixed (Slack): a person who clicks an approval button they may not use is told why again. The
   private refusal ("You're not allowed to approve actions for this run", "Only this channel's
   managers (or an admin) can approve a tool forever", "This approval needs … to click Approve")
