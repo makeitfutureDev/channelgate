@@ -169,6 +169,11 @@ opens (it applies only migrations newer than the stored version).
 - A rollback onto 0.7.0 is verified as 0.7.0 verifies it: Slack and the health endpoint only.
   Check Microsoft Teams, Google Chat and the dashboards by hand afterwards.
 
+- Fixed: the message after a request stopped before its session was saved no longer fails with
+  "Claude did not finish this turn (error_during_execution)" on a license that keeps a warm Claude
+  Code process; it starts a fresh session with the thread's history, as it already did elsewhere.
+- Fixed: the terminal command offered for a Codex session is `codex resume <id>`. The earlier
+  `codex exec resume <id>` only printed "No prompt provided" when pasted in a terminal.
 - Fixed: running the test suite on a host that serves SSH access no longer empties the gateway's
   exported SSH key list. A test that registered a key in its scratch database rewrote the serving
   gateway's `authorized_keys` from it, and every developer lost SSH access to their containers

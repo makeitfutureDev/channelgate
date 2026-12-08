@@ -270,9 +270,9 @@ test("resumeCommandFor wraps the engine's own command in the runtime's", () => {
   );
   assert.equal(
     resumeCommandFor("codex", "xyz", { target }),
-    "podman exec -it -w /work/rt-channel cg-test-channel codex exec resume xyz",
+    "podman exec -it -w /work/rt-channel cg-test-channel codex resume xyz",
   );
-  assert.equal(resumeCommandFor("codex", "xyz", { target: localRuntimeTarget("/work") }), "codex exec resume xyz", "the local spawner wraps nothing");
+  assert.equal(resumeCommandFor("codex", "xyz", { target: localRuntimeTarget("/work") }), "codex resume xyz", "the local spawner wraps nothing");
 });
 
 test("no target = the daemon's own local spawner, which is not a channel runtime", () => {

@@ -21,6 +21,15 @@ function parseJsonLine(line) {
   }
 }
 
+// The CLI's own words for "the session you asked me to resume does not exist", from a terminal
+// result line: its `startup_failure_reason`, or the sentence in `errors`. "" when it says neither.
+export function resumeTargetMissing(result) {
+  const errors = Array.isArray(result?.errors) ? result.errors.filter((entry) => typeof entry === "string") : [];
+  const said = errors.find((entry) => /no conversation found/i.test(entry)) || "";
+  if (said) return said;
+  return result?.startup_failure_reason === "resume_target_not_found" ? "No conversation found with this session ID" : "";
+}
+
 export class PersistentClaudeSession {
   constructor({ cwd, args, env = null, idleMs = 10 * 60 * 1000, target = null, runId = "" }) {
     this.cwd = cwd;
@@ -290,6 +299,17 @@ export class PersistentClaudeSession {
       // (_die evicts it from the pool); the retry spawns afresh, exactly as on the cold path.
       if (engineError && t.providerError && !t.interrupted) {
         this._die(new Error(t.providerError.message));
+        return;
+      }
+      // A resume whose session the CLI does not hold (a turn stopped before its session was first
+      // saved, a history that lives on the other runtime). Print mode exits 1 with "No
+      // conversation found with session ID: …" on stderr and the cold runner rejects with it; a
+      // long-lived process says the same in an is_error result before any turn ran. Reject the
+      // same way, so the orchestrator starts a fresh session (isSessionNotFound) instead of
+      // reporting a turn that did not finish. The process is retired with the turn.
+      const missingSession = engineError && !t.interrupted && t.stream.toolUseCount === 0 ? resumeTargetMissing(p) : "";
+      if (missingSession) {
+        this._die(new Error(missingSession));
         return;
       }
       t.resolve({

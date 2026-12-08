@@ -102,6 +102,8 @@ test("a pasted resume command survives Slack escaping, smart quotes, and backtic
   assert.deepEqual(adopt.parseResumeRequest("`claude -r " + SESSION + "`"), { sessionId: SESSION, cwd: "", engine: "claude" });
   assert.deepEqual(adopt.parseResumeRequest(` ${SESSION} `), { sessionId: SESSION, cwd: "", engine: "" });
   assert.deepEqual(adopt.parseResumeRequest("cd /srv/app && codex exec resume abc12345"), { sessionId: "abc12345", cwd: "/srv/app", engine: "codex" });
+  // The command the gateway offers since 2026-12-09 (the interactive form); the older one above still reads.
+  assert.deepEqual(adopt.parseResumeRequest("cd /srv/app && codex resume abc12345"), { sessionId: "abc12345", cwd: "/srv/app", engine: "codex" });
 });
 
 test("nonsense arguments never produce a session id", () => {

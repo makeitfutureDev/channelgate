@@ -250,6 +250,20 @@ carries the thread's history); only the offered id was wrong.
 - **The stored id is not cleared.** The lookup cannot see into a stopped container without
   starting it, so the gateway does not delete a session row on its answer: a wrong "no session"
   would throw away a real conversation. The next message replaces the id as it already did.
+- **The next message really does start fresh on a warm Claude process (2026-12-09).** Found live
+  on the rerun: on the license that keeps a long-lived Claude Code process, the message after an
+  early stop answered "Claude did not finish this turn (error_during_execution)". Print mode exits
+  1 with "No conversation found with session ID: …" and was already retried as a fresh session;
+  a long-lived process says the same in an error result (`errors`, `startup_failure_reason:
+  "resume_target_not_found"`) without a turn having run, and that result was read as an unfinished
+  turn. The warm runner now rejects it with the CLI's sentence (`resumeTargetMissing`,
+  `src/engines/persistent-session.js`), so the same recovery starts the fresh session.
+- **The Codex terminal command is the interactive one (2026-12-09).** Every resume control showed
+  `codex exec resume <id>` for a Codex session. That is the non-interactive form the gateway's own
+  turns use; pasted in a terminal without a prompt it prints "No prompt provided" and exits. The
+  command offered is now `codex resume <id>` (with the license's `CODEX_HOME` where it has one),
+  which opens a chat-started session by its id. A pasted command of either form is still read by
+  `/resume <command>`.
 - Engine-dependent (Claude Code and Codex save their sessions at different moments). Tests
   `test/resume-unsaved-session.test.ts`.
   → TEST-PLAN: `/resume` offers no session a stopped request never saved.

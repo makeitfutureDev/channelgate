@@ -170,7 +170,9 @@ organization admin, Claude Code and Codex each.
   is no session to open yet: this thread's last request stopped before <harness> saved its
   session. …", with no session id and no command. Then `@agent say hi` (Pass: an answer), then
   `@agent /resume` again (Pass: the terminal command with a session id, which opens that session
-  in the server terminal).
+  in the server terminal: `claude --resume <id>` for Claude Code, `codex resume <id>` for Codex,
+  each run as offered in a real terminal). Run the Claude Code leg on a license a person may open
+  in a terminal, once where the gateway keeps a warm process for it.
 - [ ] Regression: in a thread with one answered request, `@agent /resume`. Pass: the terminal
   command, exactly as before.
 

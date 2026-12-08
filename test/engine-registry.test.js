@@ -73,7 +73,7 @@ test("session identity and MCP transport are per-engine facts, not Codex special
 
 test("resume commands come from one place, not three copies", () => {
   assert.equal(resumeCommandFor("claude", "abc"), "claude --resume abc");
-  assert.equal(resumeCommandFor("codex", "abc"), "codex exec resume abc");
+  assert.equal(resumeCommandFor("codex", "abc"), "codex resume abc");
 });
 
 test("model ownership keeps a model off the wrong harness", () => {

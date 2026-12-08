@@ -366,7 +366,10 @@ const codex = validateEngineAdapter({
   mcpSelection: "inventory",
   supports: { nativeFork: true, warmPool: false, interruptSteer: false, permissionPrompt: false, compact: false, realCost: false, usageLimitFallback: true, userSkillOverlay: true, networkModes: FULL_NETWORK_MODES },
   modelBelongs: (m) => /^(?:gpt-|o[0-9]|codex)/.test(m),
-  resumeCommand: (id) => `codex exec resume ${id}`,
+  // The INTERACTIVE resume: a person pastes this in a terminal. `codex exec resume <id>` is the
+  // non-interactive form the gateway's own turns use (codex-args.ts); without a prompt it only
+  // prints "No prompt provided" and exits.
+  resumeCommand: (id) => `codex resume ${id}`,
   sessionState: Object.freeze({
     channelHistory: true,
     // A direct `/sudo` turn uses the daemon account's native CODEX_HOME.

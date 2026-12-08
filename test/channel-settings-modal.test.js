@@ -511,12 +511,12 @@ test("the Diagnostics page renders the live session resolved from the store, in 
   assert.equal(resume.runtimeScope, "project");
   // The shell form is the engine's own line in the channel folder — what a shell inside the
   // container runs; the host form, when the runtime wraps it, is the recommended `command`.
-  assert.equal(resume.shellCommand, `cd ${JSON.stringify(resume.workDir)} && codex exec resume resume-session-id`);
+  assert.equal(resume.shellCommand, `cd ${JSON.stringify(resume.workDir)} && codex resume resume-session-id`);
   assert.ok(resume.command === resume.shellCommand ? resume.hostCommand === "" : resume.hostCommand === resume.command, "hostCommand is the wrapped form or empty");
   const view = rendered(buildChannelSettingsView({ ...snapshot, resume }, state, { tab: "diagnostics" }));
   assert.match(view, /resume-session-id/);
   assert.match(view, /Resume this thread/);
-  assert.match(view, /codex exec resume resume-session-id/);
+  assert.match(view, /codex resume resume-session-id/);
 
   // A cleared session leaves no command behind, and no thread means nothing to resume at all.
   await clearSession(entry.slug, "1700000000.000100");
