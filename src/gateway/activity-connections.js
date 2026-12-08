@@ -11,6 +11,7 @@ import { loadComposioInventory } from "./composio-inventory.js";
 import { connectRemoteClient } from "../mcp/remote-relay.js";
 import { publicPinnedFetch } from "../mcp/public-fetch.js";
 import { composioUrl } from "./mcp-catalog.js";
+import { isReconnectable, planReconnects, reconnectAlias, replacedAccountId, unfinishedAttempts } from "./connection-reconnect.ts";
 
 const API = "https://backend.composio.dev/api/v3.1/toolkits";
 const ACCOUNTS_API = "https://backend.composio.dev/api/v3.1/connected_accounts";
@@ -19,6 +20,7 @@ const ACCOUNT_ID = /^[A-Za-z0-9_-]{1,160}$/;
 const CATALOG_PAGE_SIZE = 24;
 const creating = new Set();
 const deleting = new Set();
+const settling = new Set();
 const clean = (v, max = 256) => typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
 export class ActivityConnectionsError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -59,9 +61,14 @@ export async function activityConnectionInventory({ ownerId, teamId }, options =
   // Visibility is not ownership: SDK list() drops user_id in some versions, and shared
   // accounts may be visible. Join a bounded raw PRIVATE-owner inventory before offering Delete.
   let owned = new Map();
+  // The same verified list says which of them a new sign-in can replace, and whether one is waiting
+  // to take a lapsed account's place (connection-reconnect.ts).
+  let details = new Map();
   if (config && inventory.mode === "sdk" && inventory.accounts?.length) {
-    try { owned = await ownedSdkAccounts(config, { ownerId, teamId }, options); checkCurrent(config, options); }
-    catch { owned = new Map(); /* The read still works; an unverified account must never offer deletion. */ }
+    try {
+      details = await ownedSdkAccountDetails(config, { ownerId, teamId }, options); checkCurrent(config, options);
+      owned = new Map([...details].map(([id, account]) => [id, account.app]));
+    } catch { owned = new Map(); details = new Map(); /* The read still works; an unverified account must never offer deletion. */ }
   } else if (inventory.mode === "personal" && record?.composioToken && inventory.accounts?.length) {
     try {
       await personalClient(record.composioToken, options, async () => {});
@@ -71,8 +78,13 @@ export async function activityConnectionInventory({ ownerId, teamId }, options =
       }
     } catch { /* Consumer endpoints without exact-ID removal remain read-only. */ }
   }
+  const policyAllows = app => !config || config.policy.allowedApps === null || config.policy.allowedApps.includes(app);
   return { ...inventory, accounts: (inventory.accounts || []).map(account => ({ ...account,
-    canDelete: owned.get(account.id) === account.app })),
+    canDelete: owned.get(account.id) === account.app,
+    canReconnect: owned.get(account.id) === account.app && isReconnectable(details.get(account.id)?.status)
+      && Boolean(reconnectAlias(account.id)) && policyAllows(account.app),
+    ...(replacedAccountId(account.alias) && owned.get(account.id) === account.app ? { replaces: replacedAccountId(account.alias) } : {}) })),
+    reconnectPending: planReconnects([...details.values()]).length > 0,
     deleteMessage: inventory.mode === "personal"
       ? "Only your verified private accounts can be deleted. Other accounts can be managed in Composio."
       : "Only your verified private accounts can be deleted.",
@@ -186,7 +198,13 @@ async function accountRequest(config, path, init, options, signal) {
 }
 const privateOwner = (account, identity) => account?.user_id === identity
   && account?.experimental?.account_type === "PRIVATE";
-async function ownedSdkAccounts(config, { ownerId, teamId }, options) {
+const statusOf = (item) => item?.is_disabled === true ? "DISABLED" : clean(item?.status, 40).toUpperCase() || "UNKNOWN";
+const accountFacts = (item) => ({ id: item.id, app: item.toolkit.slug, status: statusOf(item), alias: clean(item.alias, 512) });
+async function ownedSdkAccounts(config, who, options) {
+  return new Map([...await ownedSdkAccountDetails(config, who, options)].map(([id, account]) => [id, account.app]));
+}
+// id → { id, app, status, alias } of the person's verified PRIVATE accounts.
+async function ownedSdkAccountDetails(config, { ownerId, teamId }, options) {
   const owner = await ownerIdentity({ ownerId, teamId }, options);
   const identity = composioIdentity({ workspaceId: owner.workspaceId, kind: "user", id: owner.id });
   const signal = AbortSignal.timeout(Math.max(10, Math.min(20_000, options.timeoutMs || 20_000)));
@@ -199,7 +217,7 @@ async function ownedSdkAccounts(config, { ownerId, teamId }, options) {
     if (!Array.isArray(result?.items) || result.items.length > 200) throw new Error("invalid account page");
     for (const item of result.items) {
       if (privateOwner(item, identity) && typeof item.id === "string" && ACCOUNT_ID.test(item.id)
-        && typeof item.toolkit?.slug === "string" && SLUG.test(item.toolkit.slug)) owned.set(item.id, item.toolkit.slug);
+        && typeof item.toolkit?.slug === "string" && SLUG.test(item.toolkit.slug)) owned.set(item.id, accountFacts(item));
       if (owned.size > 10_000) throw new Error("account limit");
     }
     cursor = result.next_cursor;
@@ -314,8 +332,37 @@ export async function activityConnectionApps(input, options = {}) {
   }
 }
 
+const sdkClientFor = (config, options) => options.sdkClient
+  || new Composio({ apiKey: config.sdkApiKey, userApiKey: null, orgApiKey: null, allowTracking: false });
+// The provider's hosted sign-in page for one new PRIVATE account of the signed-in person.
+async function authorizationLink(config, { ownerId, teamId, sessionId, app, alias, callbackUrl, checkAccess }, options) {
+  const client = sdkClientFor(config, options);
+  const requestOptions = { signal: AbortSignal.timeout(Math.max(10, Math.min(30_000, options.timeoutMs || 30_000))), maxRetries: 0 };
+  const boundedClient = { sessions: {
+    create: (id, policy) => client.sessions.create(id, policy, requestOptions),
+    use: async (id, opts) => {
+      const remote = await client.sessions.use(id, opts, requestOptions);
+      return { sessionId: remote.sessionId, mcp: remote.mcp, update: policy => remote.update(policy, requestOptions) };
+    },
+  } };
+  const owner = await ownerIdentity({ ownerId, teamId }, options);
+  const endpoint = await (options.resolveSession || resolveSdkSession)({ workspaceId: owner.workspaceId, kind: "user", id: owner.id,
+    threadKey: `activity-connections:${sessionId}`, accessKind: "owner", manageConnections: true, client: boundedClient });
+  const session = await client.sessions.use(endpoint.sessionId, undefined, requestOptions);
+  await checkAccess(); checkCurrent(config, options);
+  // The provider enforces the session's multi-account limits and alias uniqueness. Omit
+  // experimental account/ACL options: self-service connections are PRIVATE by default.
+  const request = await session.authorize(app, { ...(alias ? { alias } : {}), callbackUrl }, requestOptions);
+  await checkAccess(); checkCurrent(config, options);
+  const redirect = new URL(request.redirectUrl);
+  if (redirect.protocol !== "https:" || redirect.hostname !== "connect.composio.dev" || redirect.port || redirect.username || redirect.password) throw new Error("invalid authorization link");
+  return redirect.href;
+}
+
 export async function createActivityConnection({ ownerId, teamId, sessionId, callbackUrl, app, alias = "", authorize }, options = {}) {
   if (typeof app !== "string" || !SLUG.test(app) || typeof alias !== "string" || alias.length > 80 || /[\u0000-\u001f\u007f]/.test(alias)) fail("Choose an app and an alias of up to 80 characters.");
+  // That name is how an account being reconnected is told from the one it replaces.
+  if (replacedAccountId(alias.trim())) fail("Choose another alias: names that start with \"reconnect-\" are used while an account is being reconnected.");
   const config = sdkConfig(options);
   if (config.policy.allowedApps !== null && !config.policy.allowedApps.includes(app)) fail("This app is not available under the gateway's connection policy.", 409);
   const key = `${teamId}:${ownerId}`;
@@ -327,29 +374,95 @@ export async function createActivityConnection({ ownerId, teamId, sessionId, cal
       catch (error) { fail("Your Activity session has ended.", error.status === 401 ? 401 : 403); }
     };
     await checkAccess();
-    const client = options.sdkClient || new Composio({ apiKey: config.sdkApiKey, userApiKey: null, orgApiKey: null, allowTracking: false });
-    const requestOptions = { signal: AbortSignal.timeout(Math.max(10, Math.min(30_000, options.timeoutMs || 30_000))), maxRetries: 0 };
-    const boundedClient = { sessions: {
-      create: (id, policy) => client.sessions.create(id, policy, requestOptions),
-      use: async (id, opts) => {
-        const remote = await client.sessions.use(id, opts, requestOptions);
-        return { sessionId: remote.sessionId, mcp: remote.mcp, update: policy => remote.update(policy, requestOptions) };
-      },
-    } };
-    const owner = await ownerIdentity({ ownerId, teamId }, options);
-    const endpoint = await (options.resolveSession || resolveSdkSession)({ workspaceId: owner.workspaceId, kind: "user", id: owner.id,
-      threadKey: `activity-connections:${sessionId}`, accessKind: "owner", manageConnections: true, client: boundedClient });
-    const session = await client.sessions.use(endpoint.sessionId, undefined, requestOptions);
-    await checkAccess(); checkCurrent(config, options);
-    // The provider enforces the session's multi-account limits and alias uniqueness. Omit
-    // experimental account/ACL options: self-service connections are PRIVATE by default.
-    const request = await session.authorize(app, { ...(alias.trim() ? { alias: alias.trim() } : {}), callbackUrl }, requestOptions);
-    await checkAccess(); checkCurrent(config, options);
-    const redirect = new URL(request.redirectUrl);
-    if (redirect.protocol !== "https:" || redirect.hostname !== "connect.composio.dev" || redirect.port || redirect.username || redirect.password) throw new Error("invalid authorization link");
-    return { redirectUrl: redirect.href };
+    return { redirectUrl: await authorizationLink(config, { ownerId, teamId, sessionId, app, alias: alias.trim(), callbackUrl, checkAccess }, options) };
   } catch (error) {
     if (error instanceof ActivityConnectionsError) throw error;
     fail("The connection link could not be created. Check the alias and account limit, refresh your connections, then try again.", 503);
   } finally { creating.delete(key); }
+}
+
+const RECONNECT_UNAVAILABLE = "This connection is unavailable, is not your private account, or does not need a new sign-in.";
+
+/**
+ * Starts a new sign-in that will take a lapsed account's place. Nothing changes on the lapsed
+ * account here: the new account is created under a marker alias that names it, and
+ * settleActivityReconnects() swaps the two once the new one is active.
+ */
+export async function reconnectActivityConnection({ ownerId, teamId, sessionId, connectionId, callbackUrl, authorize }, options = {}) {
+  if (typeof connectionId !== "string" || !ACCOUNT_ID.test(connectionId) || !reconnectAlias(connectionId)) fail("Choose a valid connection.");
+  const config = sdkConfig(options);
+  const key = `${teamId}:${ownerId}`;
+  if (creating.has(key)) fail("A connection request is already in progress. Wait for it to finish.", 409);
+  creating.add(key);
+  try {
+    const checkAccess = async () => {
+      try { await authorize(); }
+      catch (error) { fail("Your Activity session has ended.", error.status === 401 ? 401 : 403); }
+    };
+    await checkAccess();
+    const accounts = await ownedSdkAccountDetails(config, { ownerId, teamId }, options);
+    const lapsed = accounts.get(connectionId);
+    if (!lapsed || !isReconnectable(lapsed.status)) fail(RECONNECT_UNAVAILABLE, 404);
+    if (config.policy.allowedApps !== null && !config.policy.allowedApps.includes(lapsed.app)) fail("This app is not available under the gateway's connection policy.", 409);
+    await checkAccess(); checkCurrent(config, options);
+    // A sign-in for this account that was started earlier and never finished still holds the
+    // marker alias, and aliases are unique: remove it first. Only the person's own verified
+    // PRIVATE accounts are in `accounts`, and only ones that are not active are removed.
+    const signal = AbortSignal.timeout(Math.max(10, Math.min(20_000, options.timeoutMs || 20_000)));
+    for (const attempt of unfinishedAttempts([...accounts.values()], connectionId)) {
+      const removed = await accountRequest(config, `${ACCOUNTS_API}/${encodeURIComponent(attempt.id)}`, { method: "DELETE" }, options, signal);
+      if (removed?.success !== true) throw new Error("unfinished sign-in not removed");
+      await checkAccess(); checkCurrent(config, options);
+    }
+    return { redirectUrl: await authorizationLink(config, { ownerId, teamId, sessionId, app: lapsed.app, alias: reconnectAlias(connectionId), callbackUrl, checkAccess }, options) };
+  } catch (error) {
+    if (error instanceof ActivityConnectionsError) throw error;
+    fail("The sign-in link could not be created. If your organization limits the accounts per application, delete this connection and connect the application again.", 503);
+  } finally { creating.delete(key); }
+}
+
+/**
+ * Completes the person's reconnects whose new account is active: the lapsed account is removed
+ * (the connection only, never an upstream revocation) and the new one takes its alias. An account
+ * that is active is never removed. Safe to call at any time; with nothing to complete it changes
+ * nothing.
+ */
+export async function settleActivityReconnects({ ownerId, teamId, authorize }, options = {}) {
+  const config = sdkConfig(options);
+  const key = `${teamId}:${ownerId}`;
+  if (settling.has(key)) return { replaced: 0 };
+  settling.add(key);
+  try {
+    const checkAccess = async () => {
+      try { await authorize(); }
+      catch (error) { fail("Your Activity session has ended.", error.status === 401 ? 401 : 403); }
+    };
+    await checkAccess();
+    const accounts = await ownedSdkAccountDetails(config, { ownerId, teamId }, options);
+    const owner = await ownerIdentity({ ownerId, teamId }, options);
+    const identity = composioIdentity({ workspaceId: owner.workspaceId, kind: "user", id: owner.id });
+    const signal = AbortSignal.timeout(Math.max(10, Math.min(30_000, options.timeoutMs || 30_000)));
+    const client = sdkClientFor(config, options);
+    let replaced = 0, aliasKept = true;
+    for (const plan of planReconnects([...accounts.values()])) {
+      await checkAccess(); checkCurrent(config, options);
+      if (plan.old) {
+        // Read the lapsed account again by id: it is removed only while it is still the person's
+        // own private account and still not active.
+        const url = `${ACCOUNTS_API}/${encodeURIComponent(plan.old.id)}`;
+        const current = await accountRequest(config, url, {}, options, signal);
+        if (current?.id !== plan.old.id || !privateOwner(current, identity) || !isReconnectable(statusOf(current))) continue;
+        const removed = await accountRequest(config, url, { method: "DELETE" }, options, signal);
+        if (removed?.success !== true) throw new Error("lapsed account not removed");
+      }
+      replaced += 1;
+      // The alias is free now. A failure here leaves a working account under its marker alias.
+      try { await client.connectedAccounts.update(plan.fresh.id, { alias: plan.alias }, { signal, maxRetries: 0 }); }
+      catch { aliasKept = false; }
+    }
+    return { replaced, ...(aliasKept ? {} : { notice: "Reconnected. The account's alias could not be restored; it works under its new name." }) };
+  } catch (error) {
+    if (error instanceof ActivityConnectionsError) throw error;
+    fail("The reconnected account could not be put in place. Refresh your connections and try again.", 503);
+  } finally { settling.delete(key); }
 }

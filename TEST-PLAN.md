@@ -8467,7 +8467,27 @@ test/vscode-container.test.js`.
   root, no "egress proxy unavailable" text anywhere and no other license or harness named. Also
   run the Codex lane with the restart sent within one second of the POST (the window that failed
   on 250e63b7: job stored `failed`, error naming every license).
-- [x] 0.7.3 (QA qa073, MY-SETTINGS-03): `add_credential` (type `secret`) with a name containing
+- [ ] 0.7.3 (QA qa073, CONN-RECONNECT-01..03): Reconnect for an expired application account.
+  Unit: `test/connection-reconnect.test.ts` (which statuses can be reconnected and the marker
+  alias; only an active new sign-in replaces, only a lapsed account of the same application, an
+  account that works again is never removed; the inventory offers Reconnect only on the person's
+  own lapsed account and announces a finished sign-in; the start changes nothing on the expired
+  account, removes an unfinished earlier sign-in, refuses an active, shared, foreign or missing
+  account, a policy-excluded application and personal-token mode, and answers a provider failure
+  in words; settling removes the expired account and restores the alias, stops on an ended
+  session or a changed configuration, and reports a failed rename; a marker alias cannot be
+  chosen by hand; both routes need the CSRF token and take no input; Slack's You page wording and
+  link; the launch rule admits the connections page only). Browser:
+  `test/activity-connections-ui-browser.test.ts` (Slack, Teams and Google Chat owners: the
+  button on the person's own expired account only, the request, the provider link, the return
+  that settles, one account under its alias afterwards, no policy violation). Live (registry
+  cases; they need a real expired Composio account, so a person runs them): CONN-RECONNECT-01
+  reconnect an expired account from the Activity page and confirm one active account under the
+  old alias, then a Claude and a Codex turn in the person's direct message each use it;
+  CONN-RECONNECT-02 start a reconnect, close the provider page, confirm the expired account is
+  unchanged and Reconnect still works; CONN-RECONNECT-03 Slack Settings → You shows "Expired ·
+  needs a new sign-in" and its Reconnect button opens the Connections page signed in.
+
   "COMPOSIO" in a shared conversation, or in somebody else's direct message, saves nothing, writes
   no `user_env_set` event, never repeats the value and says to delete the message; another personal
   secret is still saved there, and the person's own direct message keeps the name

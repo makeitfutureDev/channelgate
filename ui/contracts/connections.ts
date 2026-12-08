@@ -6,6 +6,8 @@
 //   GET    /activity/<id>/api/connections/apps?query=&cursor=  ConnectionApps (SDK mode only)
 //   POST   /activity/<id>/api/connections {app, alias}         CreatedConnection (with X-CG-CSRF)
 //   DELETE /activity/<id>/api/connections/<accountId>          DeletedConnection (with X-CG-CSRF)
+//   POST   /activity/<id>/api/connections/<accountId>/reconnect CreatedConnection (with X-CG-CSRF)
+//   POST   /activity/<id>/api/connections/reconnects           SettledReconnects (with X-CG-CSRF)
 //
 // A refusal is `{ error }` in words for the person. Nothing here is a secret: an account is named by
 // its alias and its provider's display name or address. Every field a page reads is checked again
@@ -31,6 +33,10 @@ export interface ConnectionAccount {
   accountType?: string;
   /** Only an account verified as the person's own private one may be deleted here. */
   canDelete?: boolean;
+  /** Its sign-in has lapsed and a new one can take its place (the person's own private account, SDK mode). */
+  canReconnect?: boolean;
+  /** This account is the new sign-in for the account with that id, until it takes its place. */
+  replaces?: string;
 }
 
 export interface ConnectionInventory {
@@ -41,6 +47,8 @@ export interface ConnectionInventory {
   deleteMessage?: string;
   /** New accounts can be connected from this page (SDK mode, configured and licensed). */
   canAdd?: boolean;
+  /** A reconnected account is active and waits to take its lapsed account's place: ask for SettledReconnects. */
+  reconnectPending?: boolean;
   policy?: { multiAccount: boolean; maxAccountsPerToolkit: number };
 }
 
@@ -63,3 +71,6 @@ export interface ConnectionApps { apps: ConnectionApp[]; nextCursor: string | nu
 export interface CreatedConnection { redirectUrl: string }
 
 export interface DeletedConnection { deleted: true }
+
+/** How many lapsed accounts were replaced by their new sign-in; `notice` when something is worth saying. */
+export interface SettledReconnects { replaced: number; notice?: string }

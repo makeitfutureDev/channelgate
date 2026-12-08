@@ -1163,6 +1163,8 @@ function connectionRows(snapshot, state, scope, opts) {
   if (!state.form) blocks.push(...composioInventoryBlocks(snapshot.composioInventory, {
     page: state.composioPage || 0,
     command: (operation, extra = {}) => actionValue(operation, { c: state.channelId, s: state.slug, u: state.ownerId, ...extra }),
+    // The viewer's own list only (the You page): where an expired account is reconnected.
+    reconnectUrl: scope === "c" ? "" : snapshot.connectionsUrl || "",
   }));
   // Make toolbox (a conversation's only)
   if (scope === "c") {

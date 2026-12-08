@@ -19,8 +19,9 @@ test("inventory renders applications, aliases, owner identities, status, default
   ]));
   assert.match(text(blocks), /2 applications · 3 accounts/);
   assert.match(text(blocks), /Personal connections/);
-  assert.match(rows(blocks)[0], /gmail — mail-first · first@example\.test\nACTIVE · Default · oauth/);
-  assert.match(rows(blocks)[1], /EXPIRED/);
+  // The provider's status word is shown as a person reads it (0.7.3); an unknown word stays as given.
+  assert.match(rows(blocks)[0], /gmail — mail-first · first@example\.test\nActive · Default · oauth/);
+  assert.match(rows(blocks)[1], /Expired · needs a new sign-in/);
   assert.match(rows(blocks)[2], /slack — id-only/);
   assert.match(text(blocks), /may omit inactive or unpublished/);
   assert.deepEqual(buttons(blocks).map((button) => JSON.parse(button.value)), [{ o: "composio_refresh" }]);
