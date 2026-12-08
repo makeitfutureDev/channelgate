@@ -239,6 +239,8 @@ test("Slack running-reaction rows track a pending write, its settlement and what
   // A settled marker written with another emoji than the one in effect now is looked at again.
   assert.deepEqual(store.dueSlackRunningReactions(0, { ...NAMES, pending: "hourglass" }).map((row) => row.thread_ts), ["0.9"]);
   assert.deepEqual(store.dueSlackRunningReactions(0, NAMES), []);
+  // The working markers in place: the pass asks of each whether background work still holds it.
+  assert.deepEqual(store.settledRunningSlackReactions().map(plain), [{ channel_id: "CRUN", thread_ts: "1.1" }]);
   store.queueAllSlackRunningReactions();
   assert.deepEqual(all("SELECT thread_ts, retry_ms FROM slack_running_reactions ORDER BY thread_ts"),
     [{ thread_ts: "0.9", retry_ms: null }, { thread_ts: "1.1", retry_ms: 0 }, { thread_ts: "2.2", retry_ms: 0 }, { thread_ts: "3.3", retry_ms: 0 }],

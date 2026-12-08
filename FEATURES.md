@@ -7731,7 +7731,8 @@ Slack shows the agent’s ▶️ reaction on the thread root while it processes 
 **Waiting for a person (0.7.3, 2026-12-08).** When that last turn ends, the ▶️ is replaced by 🟠
 (`large_orange_circle`): the agent has finished and the thread waits for its person. The root
 carries one status marker at a time, and which one is a function of the thread's stored state
-(`src/slack/thread-running-reaction.ts`): ▶️ while a turn or job holds the thread, otherwise 🟠
+(`src/slack/thread-running-reaction.ts`): ▶️ while a turn or job holds the thread or background
+work launched from it is undelivered, otherwise 🟠
 when a person started the thread and has neither marked it Done nor put it off, otherwise none.
 So a new turn takes the 🟠 off and puts ▶️ on; Done (✅) and Later (🕒) take it off; Reopen and
 Resume put it back (the Done/Later marker sync brings the status marker in line after its own
@@ -7750,10 +7751,12 @@ conversation that no longer exists (an archived conversation can come back, and 
 remembers the marker on it), and a restart re-examines only "running" rows: an interrupted ▶️ becomes 🟠
 with no run to replay, a settled 🟠 costs no Slack call. A turn that waits on an approval or a
 question inside a run still shows ▶️. While a background job or agent launched from the thread
-still works between turns, the root carries neither marker (the ▶️ follows turns, as before, and
-it is not the person's turn yet): the row is kept as "none" and looked at again every minute
-without a Slack call, so the 🟠 goes on after the job's continuation turn, or within a minute of
-a delivery that no turn follows. A job started while the 🟠 is up takes it off at the thread's
+still works between turns, the root keeps the ▶️ (owner decision, 2026-12-08: the agent is
+working there, so the thread shows working; an earlier build of this release showed neither
+marker): the marker pass looks every minute, without a Slack call, at each root whose ▶️ no
+turn holds, so the 🟠 follows the job's continuation turn, or comes within a minute of a
+delivery that no turn follows. This holds in every thread, the agent's own included (there
+the ▶️ simply comes off). A job started while the 🟠 is up brings the ▶️ back at the thread's
 next change (`slackThreadHasBackgroundWork`, `src/gateway/slack-threads.js`).
 
 Slack only, like the Done and Later markers (`completionMark: "reaction"`): the gateway's

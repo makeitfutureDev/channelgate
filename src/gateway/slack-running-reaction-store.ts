@@ -42,6 +42,12 @@ export function queueAllSlackRunningReactions(): void {
   getDb().prepare("UPDATE slack_running_reactions SET retry_ms=0 WHERE shown='running'").run();
 }
 
+/** The roots whose working marker is in place (up to 200): a turn holds it, or background work does. */
+export function settledRunningSlackReactions(): { channel_id: string; thread_ts: string }[] {
+  return getDb().prepare("SELECT channel_id, thread_ts FROM slack_running_reactions WHERE shown='running' AND retry_ms IS NULL LIMIT 200")
+    .all() as { channel_id: string; thread_ts: string }[];
+}
+
 /**
  * Up to 20 thread roots to look at: those whose write is due, the longest overdue first, then
  * those whose marker is in place under another emoji than `names` says it has now.

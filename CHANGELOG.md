@@ -374,8 +374,9 @@ opens (it applies only migrations newer than the stored version).
 - Added: on Slack, a thread the agent has finished working in shows 🟠 on its first message in
   place of the ▶️: it is waiting for you. The 🟠 goes when you send the next message (▶️ again),
   mark the thread Done (✅) or move it to Later (🕒), and comes back when you reopen or resume it.
-  Only threads a person started get it, from their next finished turn on, and not while a
-  background agent or job started in the thread is still working.
+  Only threads a person started get it, from their next finished turn on. While a background
+  agent or job started in the thread is still working, the thread keeps the ▶️; the 🟠 follows
+  when that work has reported back. Direct messages are marked like any other thread.
 - Added: an administrator chooses the reactions Slack threads are marked with. Settings →
   Messages → Slack thread status reactions has a box for Working (▶️), Waiting for a person
   (🟠), Done (✅) and Later (🕒): type any emoji's Slack name, one of your workspace's custom
