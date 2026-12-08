@@ -10029,7 +10029,7 @@ conversation, and the pages are the same for a Slack, Microsoft Teams or Google 
 session.
 
 Automated: `npm run test:browser -- test/activity-connections-ui-browser.test.ts
-test/activity-skills-ui-browser.test.ts test/activity-settings-ui-browser.test.ts
+test/activity-channels-ui-browser.test.ts test/activity-settings-ui-browser.test.ts
 test/activity-subscriptions-ui-browser.test.ts test/activity-shell-browser.test.ts`, then
 `node scripts/run-tests.mjs test/activity-shell.test.ts test/ui-build.test.ts
 test/ui-assets.test.ts test/ui-boundary-static.test.ts test/ui-headers.test.ts
