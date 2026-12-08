@@ -20,8 +20,6 @@ import { canManageChannelConnections } from "./channel-connections.ts";
 import { connectionListRows, oneConnectionList } from "./connection-selection.ts";
 import { CUSTOM_MCP_LIMIT, listCustomMcps } from "./custom-mcps.js";
 import { conversationViewers, isLiveMember, type ConversationViewers } from "./dashboard-viewers.ts";
-
-export { isLiveMember };
 import { effectiveMeta as effectiveMetaJs } from "./effective-meta.js";
 import { EMAIL_ACCOUNT_LIMIT, listEmailAccounts } from "./email-accounts.js";
 import { canManage as canManageJs } from "./modes.js";
@@ -72,6 +70,8 @@ async function nameOf(entry: Entry, suffix = ""): Promise<string> {
   const dm = isActivityDM(entry);
   return `${dm ? "Your direct messages" : `#${String(await activityChannelName(entry)).replace(/^#+/, "")}`}${suffix}`;
 }
+
+export { isLiveMember };
 
 /** Every conversation the person may set up: their own direct messages first, then by name. */
 export async function setupChannels(access: PersonAccess, userId: string, { viewers }: { viewers?: ConversationViewers } = {}): Promise<ChannelSummary[]> {

@@ -143,6 +143,9 @@ test("dashboard: conversations follow dashboard access, own DM only; tokens are 
 
   await assert.rejects(view.revokeDashboardApiToken(member, "U_TUI_MEMBER", main.channelId, peer.record.id), { status: 403 });
   assert.equal((await view.revokeDashboardApiToken(admin, "U_TUI_ADMIN", main.channelId, peer.record.id)).revoked, true);
+  // Out of the conversation a person revokes nothing there, their own token included.
+  await assert.rejects(view.revokeDashboardApiToken(notJoined, "U_TUI_MEMBER", main.channelId, minted.record.id), { status: 403 });
+  assert.ok(tokens.resolveApiToken(minted.token), "still valid");
   assert.equal((await view.revokeDashboardApiToken(member, "U_TUI_MEMBER", main.channelId, minted.record.id)).revoked, true);
   assert.equal(tokens.resolveApiToken(minted.token), null);
 });
