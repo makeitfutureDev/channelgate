@@ -141,7 +141,7 @@ rollback to 0.7.0 leaves behind.
 
 *Rolling back to 0.7.0*
 
-A rollback restores the code, not runtime data: the database stays at schema 72, which 0.7.0
+A rollback restores the code, not runtime data: the database stays at schema 73, which 0.7.0
 opens (it applies only migrations newer than the stored version).
 
 - Migrations 66 to 69 add tables 0.7.0 does not read (Slack running reactions, thread turn owners
@@ -155,6 +155,9 @@ opens (it applies only migrations newer than the stored version).
   dropped (grant them again).
 - Migration 72 adds `platform_own_messages` (the Microsoft Teams and Google Chat messages the
   gateway posted, which `/delete` may remove), which 0.7.0 does not read: no effect.
+- Migration 73 records which status marker a Slack thread's first message carries, which 0.7.0
+  does not read. The ▶️ and 🟠 reactions the bot had placed stay on their messages, because
+  0.7.0 has neither marker: remove them by hand where they are in the way.
 - Not a migration, also kept: the named-member cleanup of step 3, and the one list of catalog
   connections a conversation is stored with once 0.7.3 writes it (0.7.0 reads a separate Codex
   list, so such a conversation's Codex turns have no catalog connections on 0.7.0 until they are

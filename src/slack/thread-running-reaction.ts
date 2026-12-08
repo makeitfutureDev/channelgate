@@ -19,9 +19,15 @@ type Client = { reactions?: { add: ReactionMethod; remove: ReactionMethod } };
 const owners = new Map<string, number>();
 const retryMs = 60_000;
 export const STATUS_REACTIONS: Readonly<Record<ShownReaction, string>> = Object.freeze({ running: "arrow_forward", pending: "large_orange_circle" });
-// Slack's answers that no later attempt changes: the root, or the bot's place in the
-// conversation, is gone, or the message holds as many reactions as it can.
-const FINAL = new Set(["message_not_found", "channel_not_found", "not_in_channel", "is_archived", "too_many_reactions", "too_many_emoji"]);
+// Slack's answers that no later attempt changes. A marker cannot be put on a root that is gone,
+// in a conversation the bot has left or that is archived, or on a message that takes no more
+// reactions. One that is already there is given up on only when its root or conversation no
+// longer exists: an archived conversation can be restored and the bot invited back, and the
+// row is what remembers that its marker is still on the message.
+const FINAL: Readonly<Record<"add" | "remove", ReadonlySet<string>>> = {
+  add: new Set(["message_not_found", "channel_not_found", "not_in_channel", "is_archived", "not_reactable", "too_many_reactions", "too_many_emoji"]),
+  remove: new Set(["message_not_found", "channel_not_found"]),
+};
 
 // A thread a person started and has neither marked Done nor put off: once the agent stops
 // working in it, it is that person's turn.
@@ -40,7 +46,7 @@ async function write(client: Client, verb: "add" | "remove", channel: string, th
     const apiError = error as { data?: { error?: string }; code?: string } | null;
     const code = apiError?.data?.error || apiError?.code || "";
     if (code === (verb === "add" ? "already_reacted" : "no_reaction")) return "ok";
-    return FINAL.has(code) ? "gone" : "retry";
+    return FINAL[verb].has(code) ? "gone" : "retry";
   }
 }
 

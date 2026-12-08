@@ -7736,13 +7736,18 @@ when a person started the thread and has neither marked it Done nor put it off, 
 So a new turn takes the 🟠 off and puts ▶️ on; Done (✅) and Later (🕒) take it off; Reopen and
 Resume put it back (the Done/Later marker sync brings the status marker in line after its own
 write, `src/slack/thread-done-marker.js`). A root nobody can mark Done never gets it: the agent's
-own post (a scheduled report) and a root the gateway never indexed have no starter. Threads that
-finished before this release are not marked afterwards; a thread gets the marker at the end of
-its next turn, or when it is reopened. `slack_running_reactions` (migration 73, column `shown`)
+own post (a scheduled report) and a root the gateway never indexed have no starter. Direct
+messages are threads like any other: each request there carries the marker until its person
+marks it Done, as it stays open on the Activity dashboard until then. A thread hidden from
+Activity keeps it too. Nothing sweeps the threads that finished before this release: one gets
+the marker at the end of its next turn, when it is reopened or resumed, or when the gateway
+re-reads its root's Done marker and finds it still open. `slack_running_reactions` (migration 73, column `shown`)
 records which marker a root carries: the other marker comes off before the wanted one goes on,
-each write is saved before it is sent and retried every minute, an answer no retry changes (the
-root or the bot's place in the conversation is gone, the message holds as many reactions as it
-can) drops the row, and a restart re-examines only "running" rows: an interrupted ▶️ becomes 🟠
+each write is saved before it is sent and retried every minute. An answer no retry changes
+drops the row: for a marker to put on, the root is gone, the bot has left the conversation, it
+is archived or the message takes no more reactions; for a marker to take off, only a root or
+conversation that no longer exists (an archived conversation can come back, and the row is what
+remembers the marker on it), and a restart re-examines only "running" rows: an interrupted ▶️ becomes 🟠
 with no run to replay, a settled 🟠 costs no Slack call. A turn that waits on an approval or a
 question inside a run still shows ▶️.
 

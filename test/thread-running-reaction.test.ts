@@ -248,3 +248,80 @@ test("without a connection the marker is owed, and written once Slack is back", 
   assert.deepEqual(calls, [["add", { ...at, name: PENDING }]]);
   assert.equal(rowOf(at.channel)!.retry_ms, null);
 });
+
+test("a swap whose removal Slack refuses keeps the old marker's row and converges on the retry", async () => {
+  const { client, calls } = fakeSlack();
+  let refuse = "ratelimited";
+  const remove = client.reactions.remove;
+  client.reactions.remove = async args => { await remove(args); return args.name === PENDING && refuse ? { ok: false, error: refuse } : { ok: true }; };
+  const at = personThread("CPEND9", "309.000100");
+  startRunningReaction(client, at.channel, at.timestamp)();
+  await turn();
+  assert.deepEqual({ ...rowOf(at.channel) }, { thread_ts: at.timestamp, retry_ms: null, shown: "pending" });
+  const stop = startRunningReaction(client, at.channel, at.timestamp);
+  await turn();
+  assert.deepEqual(names(calls), [`add ${PENDING}`, `remove ${PENDING}`], "no arrow beside a pending marker that is still there");
+  assert.equal(rowOf(at.channel)!.shown, "pending", "the row still names the marker on the message");
+  assert.ok(rowOf(at.channel)!.retry_ms! > Date.now());
+  // An archived conversation can come back: its marker is not forgotten.
+  refuse = "is_archived";
+  await retryRunningReactions(client, Date.now() + 120_000);
+  assert.equal(rowOf(at.channel)!.shown, "pending");
+  refuse = "";
+  await retryRunningReactions(client, Date.now() + 240_000);
+  assert.deepEqual(names(calls).slice(-2), [`remove ${PENDING}`, `add ${RUNNING}`]);
+  assert.deepEqual({ ...rowOf(at.channel) }, { thread_ts: at.timestamp, retry_ms: null, shown: "running" });
+  stop();
+  await turn();
+});
+
+test("a swap on a root that is gone drops the row and adds nothing", async () => {
+  const { client, calls } = fakeSlack();
+  const remove = client.reactions.remove;
+  client.reactions.remove = async args => { await remove(args); return { ok: false, error: "message_not_found" }; };
+  const at = personThread("CPEND10", "310.000100");
+  startRunningReaction(client, at.channel, at.timestamp)();
+  await turn();
+  const stop = startRunningReaction(client, at.channel, at.timestamp);
+  await turn();
+  assert.deepEqual(names(calls), [`add ${PENDING}`, `remove ${PENDING}`]);
+  assert.equal(rowOf(at.channel), undefined);
+  stop();
+  await turn();
+});
+
+test("a marker to take off while Slack is disconnected stays owed under its own name", async () => {
+  const { client, calls } = fakeSlack();
+  const at = personThread("CPEND11", "311.000100");
+  startRunningReaction(client, at.channel, at.timestamp)();
+  await turn();
+  setSlackThreadDone(at.channel, at.timestamp, "UPENDING", true);
+  await syncThreadStatusReaction(null, at.channel, at.timestamp);
+  assert.deepEqual({ ...rowOf(at.channel) }, { thread_ts: at.timestamp, retry_ms: 0, shown: "pending" });
+  await retryRunningReactions(client);
+  assert.deepEqual(names(calls), [`add ${PENDING}`, `remove ${PENDING}`]);
+  assert.equal(rowOf(at.channel), undefined);
+});
+
+test("a turn that starts while the pending marker is being written ends on the arrow", async () => {
+  const { client, calls } = fakeSlack();
+  let held: (() => void) | null = null;
+  const add = client.reactions.add;
+  client.reactions.add = async args => {
+    if (args.name === PENDING) await new Promise<void>(resolve => { held = resolve; });
+    return add(args);
+  };
+  const at = personThread("CPEND12", "312.000100");
+  const first = startRunningReaction(client, at.channel, at.timestamp);
+  await turn();
+  first();
+  await turn();
+  assert.ok(held, "the pending marker's write is in flight");
+  const second = startRunningReaction(client, at.channel, at.timestamp);
+  held!();
+  await turn();
+  assert.deepEqual(names(calls), [`add ${RUNNING}`, `remove ${RUNNING}`, `add ${PENDING}`, `remove ${PENDING}`, `add ${RUNNING}`]);
+  assert.deepEqual({ ...rowOf(at.channel) }, { thread_ts: at.timestamp, retry_ms: null, shown: "running" });
+  second();
+  await turn();
+});
