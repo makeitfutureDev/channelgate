@@ -169,6 +169,9 @@ opens (it applies only migrations newer than the stored version).
 - A rollback onto 0.7.0 is verified as 0.7.0 verifies it: Slack and the health endpoint only.
   Check Microsoft Teams, Google Chat and the dashboards by hand afterwards.
 
+- Hardened: an admin API request refused for a missing or invalid session (401, 403) now carries
+  `Cache-Control: no-store`, like the answers of the routes behind the session check, so no browser
+  or cache in front of the gateway can keep a refusal and show it after sign-in.
 - Fixed: running the test suite on a host that serves SSH access no longer empties the gateway's
   exported SSH key list. A test that registered a key in its scratch database rewrote the serving
   gateway's `authorized_keys` from it, and every developer lost SSH access to their containers

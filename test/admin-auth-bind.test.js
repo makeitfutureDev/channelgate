@@ -18,7 +18,8 @@ const { noPasswordLockdown, authMiddleware, isAuthenticated, handleLogin, NO_PAS
 // harden.js gives new installs one on first boot (passwordless = legacy or half-configured).
 
 function fakeRes() {
-  const res = { statusCode: 200, body: null, redirectedTo: "" };
+  const res = { statusCode: 200, body: null, redirectedTo: "", headers: {} };
+  res.set = (name, value) => { res.headers[String(name).toLowerCase()] = value; return res; };
   res.status = (code) => { res.statusCode = code; return res; };
   res.json = (payload) => { res.body = payload; return res; };
   res.redirect = (to) => { res.redirectedTo = to; return res; };
@@ -91,6 +92,7 @@ test("with a password configured the lockdown steps aside and the session gate t
   const { res, passed } = call(authMiddleware, { path: "/api/settings" });
   assert.equal(passed, false, "…and an unauthenticated caller is then refused by the session gate");
   assert.equal(res.statusCode, 401);
+  assert.equal(res.headers["cache-control"], "no-store", "a refusal is never kept by a cache");
 
   saveSettings({ adminPassword: "" });
 });
