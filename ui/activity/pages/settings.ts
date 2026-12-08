@@ -1,7 +1,9 @@
 // Activity → Settings: the person's own preferences and connections, which follow them into every
 // conversation (nobody else's runs use them). Served at settings, settings/email and
-// settings/connections(/new); the sections are listed once in ../settings/nav.ts and each is its
-// own module.
+// settings/connections(/new); the sections are listed once, in their groups, in
+// ../settings/nav.ts and each is its own module. What belongs to one conversation (its skills,
+// connections, models, access, variables and API tokens) is on the Channels page, which the
+// navigation links to.
 //
 // - Everything comes from GET /api/settings and goes back as ONE change per POST (with the
 //   session's CSRF token, through the kit's API client); the answer's settings replace the page's.
@@ -22,13 +24,14 @@ import { type Child, h } from "../../kit/dom.ts";
 import { activitySurface, definePage, mountPage, type PageContext, type Surface } from "../../kit/page.ts";
 import { platformCopy } from "../../kit/platform-copy.ts";
 import { mountChrome, SESSION_ENDED } from "../chrome.ts";
-import { apiTokens } from "../settings/api-tokens.ts";
+import { DISCARD_SKILLS, emptySkillPicker, skillsDirty } from "../skill-picker.ts";
 import { connections, initialConnections, stopConnections } from "../settings/connections.ts";
 import { email } from "../settings/email.ts";
 import { currentTheme, general } from "../settings/general.ts";
 import { mcps } from "../settings/mcps.ts";
-import { initialSection, pageSections, sectionById, settingsSections, type SectionId } from "../settings/nav.ts";
+import { initialSection, MOVED_SECTIONS, pageSections, SECTION_GROUPS, sectionById, settingsSections, type SectionId } from "../settings/nav.ts";
 import { clearSecrets, empty, formOf, isRecord, type Section, type SectionAction, type SettingsPage, type SettingsState, text } from "../settings/parts.ts";
+import { skills } from "../settings/skills.ts";
 import { ssh } from "../settings/ssh.ts";
 import { variables } from "../settings/variables.ts";
 import { voice } from "../settings/voice.ts";
@@ -65,8 +68,10 @@ const api: Api = {
 };
 const watched: Surface = { kind: surface.kind, release: surface.release, boot: surface.boot, api, listen: surface.listen };
 
-const SECTIONS: Readonly<Record<Exclude<SectionId, "skills">, Section>> = { general, voice, connections, email, mcps, variables, ssh, api: apiTokens };
-const sectionOf = (id: SectionId): Section => SECTIONS[id as Exclude<SectionId, "skills">] ?? general;
+const SECTIONS: Readonly<Record<Exclude<SectionId, "channels">, Section>> = { general, voice, connections, email, mcps, variables, skills, ssh };
+const sectionOf = (id: SectionId): Section => SECTIONS[id as Exclude<SectionId, "channels">] ?? general;
+// Unsaved skill ticks are thrown away only when the person agrees.
+const leaveOk = (state: SettingsState): boolean => state.section !== "skills" || !skillsDirty(state.skills) || !globalThis.confirm || globalThis.confirm(DISCARD_SKILLS);
 const platforms = platformCopy(boot.platforms);
 const LOAD_FAILED = "Settings couldn’t load. Refresh the page to try again.";
 const NOT_SAVED = "That change couldn’t be saved. Please try again.";
@@ -131,6 +136,8 @@ function settingsPage(ctx: Ctx): SettingsPage {
 function open(ctx: Ctx, id: SectionId): void {
   const section = sectionById(boot.features, id);
   if (!section) return;
+  // Keep the section shown when the person keeps their unsaved ticks.
+  if (section.id !== ctx.state.section && !leaveOk(ctx.state)) return void ctx.set({});
   ctx.set({ section: section.id, editing: null, notice: "", noticeKind: "", formError: null, draft: null });
   globalThis.history?.replaceState?.(null, "", boot.base + section.path);
   const entered = sectionOf(section.id).enter?.(settingsPage(ctx));
@@ -157,12 +164,19 @@ function status(state: SettingsState): Child {
 
 function view(state: SettingsState): Child {
   const current = state.section;
+  const listed = settingsSections(boot.features);
   const nav = h("nav", { class: "settings-nav", attrs: { id: "settings-nav" }, aria: { label: "Settings sections" } },
-    settingsSections(boot.features).map(section => h("a", {
-      class: "settings-tab", attrs: { href: boot.base + section.path },
-      aria: section.id === current ? { current: "page" } : undefined,
-      dataset: { section: section.id, key: section.id, ...(section.page ? {} : { action: "section" }) },
-    }, section.label)));
+    SECTION_GROUPS.map(group => {
+      const sections = listed.filter(section => section.group === group.id);
+      if (!sections.length) return null;
+      return h("div", { class: "settings-nav-group", attrs: { role: "group" }, aria: group.label ? { label: group.label } : undefined, dataset: { key: `group:${group.id}`, group: group.id } },
+        group.label ? h("p", { class: "settings-nav-heading" }, group.label) : null,
+        sections.map(section => h("a", {
+          class: "settings-tab", attrs: { href: boot.base + section.path },
+          aria: section.id === current ? { current: "page" } : undefined,
+          dataset: { section: section.id, key: section.id, ...(section.page ? {} : { action: "section" }) },
+        }, section.label)));
+    }));
   const locked = state.busy || state.ended;
   let body: Child[] = [];
   if (state.ended) body = [];
@@ -171,7 +185,7 @@ function view(state: SettingsState): Child {
   return h("section", { class: "settings-page", aria: { label: "Settings" } },
     h("div", { class: "settings-head" },
       h("h1", null, "Settings"),
-      h("p", { class: "settings-copy" }, "Your own preferences and connections. They follow you into every conversation; nobody else's runs use them.")),
+      h("p", { class: "settings-copy" }, "Your own preferences and connections. They follow you into every conversation; nobody else's runs use them. A conversation's own setup is on the Channels page.")),
     status(state),
     h("div", { class: "settings-layout" },
       nav,
@@ -196,6 +210,7 @@ function run(ctx: Ctx, handler: SectionAction, action: ActionEvent): unknown {
 }
 
 let hashListener: (() => void) | null = null;
+let unloadGuard: ((event: BeforeUnloadEvent) => void) | null = null;
 let themeWatch: MutationObserver | null = null;
 const page = definePage<SettingsState, Record<string, never>>({
   id: "settings",
@@ -206,6 +221,7 @@ const page = definePage<SettingsState, Record<string, never>>({
     theme: currentTheme(),
     tokens: { channels: null, channelId: "", list: null, loading: false, message: "" },
     connections: initialConnections(boot.sub.connectionsNew),
+    skills: emptySkillPicker(),
   },
   view: ctx => view(ctx.state),
   actions: {
@@ -214,9 +230,15 @@ const page = definePage<SettingsState, Record<string, never>>({
     "cancel-edit": ctx => ctx.set({ editing: null, formError: null, draft: null }),
   },
   enter(ctx) {
+    // A section that moved to another page: an older link opens it there.
+    const named = String(location.hash || "").replace(/^#/, "");
+    if (Object.hasOwn(MOVED_SECTIONS, named)) { location.replace(boot.base + MOVED_SECTIONS[named]); return undefined; }
+    unloadGuard = event => { if (!ctx.state.ended && ctx.state.section === "skills" && skillsDirty(ctx.state.skills)) { event.preventDefault(); event.returnValue = ""; } };
+    globalThis.addEventListener("beforeunload", unloadGuard);
     // Back/forward and edited links change only the hash: follow them without a reload.
     hashListener = () => {
       const next = String(location.hash || "").replace(/^#/, "");
+      if (Object.hasOwn(MOVED_SECTIONS, next)) return void location.replace(boot.base + MOVED_SECTIONS[next]);
       if (next !== ctx.state.section && pageSections(boot.features).some(section => section.id === next)) open(ctx, next as SectionId);
     };
     globalThis.addEventListener("hashchange", hashListener);
@@ -229,6 +251,7 @@ const page = definePage<SettingsState, Record<string, never>>({
   },
   leave() {
     if (hashListener) globalThis.removeEventListener("hashchange", hashListener);
+    if (unloadGuard) globalThis.removeEventListener("beforeunload", unloadGuard);
     themeWatch?.disconnect();
   },
 });
@@ -238,7 +261,7 @@ const mounted = mountPage(chrome.main, page, watched);
 chrome.onEnd(() => {
   stopConnections();
   mounted.ctx.set({ ended: true, busy: false, settings: null, editing: null, draft: null, formError: null,
-    tokens: { channels: null, channelId: "", list: null, loading: false, message: "" }, connections: initialConnections(false) });
+    tokens: { channels: null, channelId: "", list: null, loading: false, message: "" }, connections: initialConnections(false), skills: emptySkillPicker() });
   // The page's own dialogs only: the kit's release messages stay.
   for (const dialog of Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]:not([data-cg-kit])"))) dialog.close();
 });

@@ -19,7 +19,7 @@ Conversation members can add or deactivate their conversation's skills without a
 Add the project-report skill to this conversation. Explain any dependencies and context warnings.
 ```
 
-Use **Slack Settings → Skills**, the conversation's Skills controls in the admin UI, or the `skill_grants` tool (actions `add` and `remove`, scope `channel`). Changes take effect on the next message. The same actions with scope `personal` affect only the verified requesting person; HTTP API runs have no personal catalog.
+Use **Slack Settings → Skills**, the conversation's Skills controls in the admin UI, the Activity dashboard's **Channels** page, or the `skill_grants` tool (actions `add` and `remove`, scope `channel`). Changes take effect on the next message. The same actions with scope `personal` affect only the verified requesting person; HTTP API runs have no personal catalog.
 
 ## Understand removal
 

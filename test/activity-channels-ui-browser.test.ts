@@ -1,0 +1,319 @@
+// Activity → Channels built on the dashboard kit (ui/activity/pages/channels.ts and
+// ui/activity/channels/), in a real Chromium under the shell's exact policy, for a Slack person
+// with a linked Teams account, a Teams-only and a Google-Chat-only person, each signed in through
+// the real link exchange, against the real routes, served from the checkout's own release
+// (ui/activity/pages/channels.page.json):
+//   - Channels is a page of the top navigation; the list shows the person's conversation with its
+//     skill count and the skill requests waiting there;
+//   - opening it shows its parts (Skills, Connections, Models, Access, Variables, API tokens) with
+//     the conversation and the part in the URL;
+//   - Skills: the organization's skill on and locked, the requests waiting with who decides each
+//     (the note as text, never markup), search and the On/Off filter, a save with the CSRF token,
+//     and unsaved ticks asked about before another part opens;
+//   - Variables: a value is saved with the CSRF token and listed by its last four characters only;
+//   - Models: the default model is chosen from the server's own choices and saved;
+//   - Access: a member reads it with the reason they cannot change it; an organization admin
+//     changes who can use the agent;
+//   - Connections: the catalog, the conversation's servers and its shared connections;
+//   - API tokens: a token is shown once, in a dialog, and is gone with it; revoking works;
+//   - an older link to the Skills page opens the same conversation here, and "Only me" opens
+//     Settings → Skills;
+//   - a session refused on the list ends the page;
+//   - no sideways scroll on a phone, no policy violation, no page error.
+// Needs a browser: CG_BROWSER_MODULE=<playwright index.mjs>.
+import assert from "node:assert/strict";
+import test, { beforeEach } from "node:test";
+import { ensureTestEnv } from "./helpers.js";
+
+ensureTestEnv();
+const { getDb } = await import("../src/db/index.js");
+const { saveChannelMeta, getChannelMeta, setUser, upsertChannelEntry } = await import("../src/config/store.js");
+const { saveSettings } = await import("../src/config/settings.js");
+// The catalog modules are JavaScript whose inferred parameter types are narrower than their use.
+const catalog: any = await import("../src/gateway/skills/catalog.js");
+const authoring: any = await import("../src/gateway/skills/authoring.js");
+const { forgetListMemberships } = await import("../src/gateway/dashboard-viewers.ts");
+const { activityApp, cspCollector, launchBrowser, OWNERS, overlaySource } = await import("./ui-browser-fixture.ts");
+
+type Owner = "slack" | "teams" | "gchat";
+const OWNER_LIST: Owner[] = ["slack", "teams", "gchat"];
+const OWNER_IDS: Record<Owner, string> = { slack: OWNERS.slack, teams: OWNERS.teams, gchat: OWNERS.gchat };
+const CHANNELS: Record<Owner, [string, string]> = { slack: ["CSKILLSUI", "slack"], teams: ["teams:19:skills@thread.tacv2", "msteams"], gchat: ["gchat:spaces/SKILLSUI", "googlechat"] };
+const PARTS = ["Skills", "Connections", "Models", "Access", "Variables", "API tokens"];
+const SESSION_ENDED = "Your session has ended. Sign in with a passkey or open the Dashboard again from your chat with the agent.";
+
+const md = (name: string, description: string) => ({ path: "SKILL.md", content: `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n` });
+catalog.putSkillRevision({ files: [md("Deploy Helper", "ships the app to production")], ownerKind: "local", createdBy: "U_ADMIN" });
+catalog.putSkillRevision({ files: [md("Release Notes", "writes the changelog")], ownerKind: "local", createdBy: "U_ADMIN" });
+catalog.putSkillRevision({ files: [md("Org Policy", "always on")], ownerKind: "local", createdBy: "U_ADMIN" });
+
+const slugs: Record<Owner, string> = { slack: "", teams: "", gchat: "" };
+beforeEach(async () => {
+  for (const table of ["users", "activity_sessions", "channels", "channel_meta", "api_tokens"]) {
+    try { getDb().exec(`DELETE FROM ${table}`); } catch { /* a table this schema does not have */ }
+  }
+  try { getDb().exec("DELETE FROM skill_proposals"); } catch { /* none */ }
+  forgetListMemberships();
+  saveSettings({ accessGrants: { skills: ["org-policy"] } });
+  await setUser("U_OTHER", { name: "Other", approved: true, isAdmin: false, skills: [] });
+  for (const owner of OWNER_LIST) {
+    const [channelId, platform] = CHANNELS[owner];
+    const entry = await upsertChannelEntry(channelId, { name: "skills-room", type: "channel", isDM: false, platform });
+    await saveChannelMeta(entry.slug, { channelId, name: "skills-room", type: "channel", isDM: false, access: "approved", skills: [] });
+    slugs[owner] = entry.slug;
+  }
+});
+
+// The requests waiting in the owner's conversation: an edit of the organization's skill (an
+// organization admin decides) and one of the conversation's own skill (its members decide), on
+// every chat system.
+function pendingFor(owner: Owner): { admin: number; here: number | null } {
+  const [channelId] = CHANNELS[owner];
+  const admin = catalog.createProposal({ slug: "org-policy", kind: "change", files: [md("Org Policy", "stricter")], note: "<b>Tighten</b> the wording", proposedBy: "U_OTHER", channelSlug: slugs[owner] });
+  const own = `runbook-${owner}`;
+  catalog.putSkillRevision({ slug: own, files: [md("Team Runbook", "steps")], ownerKind: "local", createdBy: "U_ADMIN" });
+  catalog.setSkillChannelScope(own, channelId);
+  const { proposal } = authoring.proposeSkillChange({ skill: own, kind: "change", files: [md("Team Runbook", "better steps")], note: "Fix step 3", proposedBy: "U_OTHER", channelSlug: "elsewhere" });
+  return { admin: admin.id, here: proposal.id };
+}
+
+async function signedIn(browser: any, f: Awaited<ReturnType<typeof activityApp>>, owner: Owner) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error: Error) => errors.push(error.message));
+  // Every question the page asks is accepted unless the test says otherwise.
+  const answers = { accept: true };
+  page.on("dialog", (dialog: any) => (answers.accept ? dialog.accept() : dialog.dismiss()));
+  const scripts: string[] = [];
+  page.on("request", (request: any) => { if (request.resourceType() === "script") scripts.push(new URL(request.url()).pathname); });
+  const csp = await cspCollector(page);
+  await page.goto(await f.link(owner));
+  await page.waitForURL(/\/activity\/[A-Za-z0-9_-]{16}$/);
+  return { context, page, errors, csp, scripts, answers, home: page.url() };
+}
+
+const row = (page: any, name: string) => page.locator(".skills-row", { hasText: name });
+const shownRows = (page: any) => page.locator(".skills-row:not([hidden])");
+const firstCard = (page: any) => page.locator("#channels-panel .settings-card h2").first();
+// Everything the page holds: its markup and the live values of its fields.
+const pageHolds = (page: any) => page.evaluate(() => [globalThis.document.documentElement.outerHTML,
+  ...Array.from(globalThis.document.querySelectorAll("input, textarea")).map((field: any) => String(field.value))].join("\n"));
+async function openPart(page: any, label: string, id: string) {
+  await page.locator("#channels-nav a", { hasText: label }).click();
+  await page.locator(`#channels-panel[data-section="${id}"]`).waitFor();
+}
+
+test("Channels on the kit for every owner: the list, a conversation's parts, skills, variables, models, access, connections, API tokens, older links, the end of the session, and no violation", { skip: !process.env.CG_BROWSER_MODULE, timeout: 240_000 }, async (t) => {
+  const f = await activityApp(t, { source: overlaySource() });
+  const rev = f.store.current()!.revision;
+  assert.ok(f.store.current()!.manifest.activity.pages.some(page => page.view === "channels"), "the release declares the page");
+  const browser = await launchBrowser(t);
+  for (const owner of OWNER_LIST) {
+    const ids = pendingFor(owner);
+    const [channelId] = CHANNELS[owner];
+    const { context, page, errors, csp, scripts, answers, home } = await signedIn(browser, f, owner);
+    scripts.length = 0;
+    const response = await page.goto(`${home}/channels`);
+    assert.equal(response.status(), 200);
+    assert.match(response.headers()["content-security-policy"], new RegExp(`script-src [^;]*/ui/${rev}/;`), `${owner}: the release's policy`);
+    const listed = page.locator(`.channel-row[data-channel="${channelId}"]`);
+    await listed.waitFor();
+    assert.ok(scripts.includes(`/ui/${rev}/activity/pages/channels.js`), `${owner}: the entry: ${scripts.join(", ")}`);
+    assert.deepEqual(scripts.filter(path => !path.startsWith(`/ui/${rev}/`)), [], `${owner}: nothing from outside the release`);
+    assert.equal(await page.title(), "Channels · ChannelGate");
+    const boot = await page.evaluate(() => JSON.parse(globalThis.document.getElementById("cg-boot")!.textContent!));
+
+    // A page of the top navigation, before Settings; Skills is no longer one.
+    assert.equal(await page.locator('.page-nav a[aria-current="page"]').textContent(), "Channels");
+    assert.deepEqual((await page.locator(".page-nav a").allTextContents()).filter((label: string) => ["Channels", "Settings", "Skills"].includes(label)), ["Channels", "Settings"]);
+
+    // The list: the conversation, its skills and what waits there.
+    const waiting = ids.here === null ? 1 : 2;
+    const waits = `${waiting} skill ${waiting === 1 ? "request" : "requests"} waiting for approval`;
+    await listed.locator(".channel-row-meta", { hasText: waits }).waitFor();
+    assert.match(await listed.locator(".channel-row-name").textContent(), /^#skills-room/);
+    assert.match(await listed.locator(".channel-row-meta").textContent(), /\d+ skills?/);
+    assert.equal(await listed.getAttribute("href"), `${new URL(home).pathname}/channels#${encodeURIComponent(channelId)}`);
+
+    // Opening it: its parts, Skills first, the conversation in the URL.
+    await listed.click();
+    await page.locator("#channels-nav").waitFor();
+    assert.deepEqual(await page.locator("#channels-nav a").allTextContents(), PARTS, `${owner}: the parts`);
+    assert.equal(await page.locator('#channels-nav a[aria-current="page"]').textContent(), "Skills");
+    assert.equal(decodeURIComponent(new URL(page.url()).hash.slice(1)), channelId, `${owner}: the URL keeps the conversation`);
+    assert.match(await page.locator(".channels-title h1").textContent(), /^#skills-room/);
+
+    // Skills: the requests waiting there, and the organization's skill on and locked.
+    const box = page.locator("#skills-pending");
+    await box.locator("li").first().waitFor();
+    const text = await box.innerText();
+    assert.match(text, new RegExp(`Waiting for approval · ${waiting}`));
+    assert.match(text, /Org Policy/);
+    assert.match(text, /Decided by an organization admin\./);
+    if (ids.here !== null) assert.match(text, new RegExp(`Members of this conversation decide it: ask the agent here to approve or reject request #${ids.here}\\.`));
+    assert.match(text, new RegExp(`Request #${ids.admin} · by Other · `));
+    assert.match(text, /<b>Tighten<\/b> the wording/, "the note is text, never markup");
+    assert.equal(await box.locator("b").count(), 0);
+    const policy = row(page, "org-policy");
+    assert.equal(await policy.locator("input").isChecked(), true);
+    assert.equal(await policy.locator("input").isDisabled(), true);
+    assert.match(await policy.innerText(), /Always on for the whole organization\./);
+    assert.match(await page.locator("#skills-info").innerText(), /load for everyone’s runs in this conversation/);
+
+    // Search and the On/Off filter.
+    await page.locator("#skills-search").fill("release");
+    await page.waitForFunction(() => globalThis.document.querySelectorAll(".skills-row:not([hidden])").length === 1);
+    assert.match(await shownRows(page).innerText(), /release-notes/);
+    await page.locator("#skills-search").fill("");
+    await page.getByRole("button", { name: "Off", exact: true }).click();
+    await page.waitForFunction(() => !Array.from(globalThis.document.querySelectorAll(".skills-row:not([hidden])")).some(node => node.textContent!.includes("org-policy")));
+    await page.getByRole("button", { name: "All", exact: true }).click();
+
+    // A skill is ticked and saved for the conversation, with the CSRF token.
+    await row(page, "deploy-helper").locator("input").check();
+    assert.equal(await page.locator("#skills-savebar-text").textContent(), "1 to add");
+    const [saved] = await Promise.all([
+      page.waitForResponse((r: any) => r.url().endsWith(`/api/skills/${encodeURIComponent(channelId)}`) && r.request().method() === "POST"),
+      page.getByRole("button", { name: "Save skills", exact: true }).click(),
+    ]);
+    assert.equal(saved.status(), 200, `${owner}: saved: ${await saved.text()}`);
+    assert.equal(saved.request().headers()["x-cg-csrf"], boot.csrf, `${owner}: with the CSRF token`);
+    assert.deepEqual(JSON.parse(saved.request().postData()).selected, ["deploy-helper"]);
+    await page.waitForFunction(() => globalThis.document.getElementById("skills-savebar")!.hidden === true);
+    assert.deepEqual(((await getChannelMeta(slugs[owner])) as any).skills, ["deploy-helper"], `${owner}: the server keeps it`);
+
+    // Unsaved ticks are asked about before another part opens.
+    await row(page, "release-notes").locator("input").check();
+    answers.accept = false;
+    await page.locator("#channels-nav a", { hasText: "Variables" }).click();
+    await page.waitForFunction(() => globalThis.document.querySelector('#channels-nav a[aria-current="page"]')!.textContent === "Skills");
+    assert.equal(await row(page, "release-notes").locator("input").isChecked(), true, `${owner}: the ticks stay`);
+    answers.accept = true;
+
+    // Variables: saved with the CSRF token, listed by its last four characters only.
+    await openPart(page, "Variables", "variables");
+    assert.equal(new URL(page.url()).hash, `#${encodeURIComponent(channelId)}/variables`, `${owner}: the URL keeps the part`);
+    assert.equal(await firstCard(page).textContent(), "This conversation’s variables");
+    const VALUE = `channel-secret-${owner}-9f8e7d6c5b4a`;
+    await page.locator('input[name="name"]').fill("ROOM_API_KEY");
+    await page.locator('textarea[name="value"]').fill(VALUE);
+    const [added] = await Promise.all([
+      page.waitForResponse((r: any) => r.url().endsWith(`/api/channels/${encodeURIComponent(channelId)}`) && r.request().method() === "POST"),
+      page.getByRole("button", { name: "Add variable" }).click(),
+    ]);
+    assert.equal(added.status(), 200, `${owner}: ${await added.text()}`);
+    assert.equal(added.request().headers()["x-cg-csrf"], boot.csrf);
+    assert.ok(!(await added.text()).includes(VALUE), `${owner}: the answer holds no value`);
+    const variable = page.locator(".settings-row", { hasText: "ROOM_API_KEY" });
+    await variable.waitFor();
+    assert.match(await variable.innerText(), new RegExp(VALUE.slice(-4)));
+    assert.ok(!(await pageHolds(page)).includes(VALUE), `${owner}: the value is nowhere in the page`);
+    assert.equal(await page.locator("#channels-status").textContent(), "Added ROOM_API_KEY. It reaches the next run here.");
+    const unsigned = await page.evaluate(async ([base, id]: string[]) => (await fetch(`${base}/api/channels/${encodeURIComponent(id)}`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "variable.remove", name: "ROOM_API_KEY" }) })).status, [boot.base, channelId]);
+    assert.equal(unsigned, 403, `${owner}: no CSRF token, no write`);
+
+    // Models: the server's own choices; a model is chosen and saved as the conversation's default.
+    await openPart(page, "Models", "models");
+    await page.locator("#channel-models select, #channel-models output").first().waitFor();
+    assert.equal(await firstCard(page).textContent(), "Default model");
+    assert.deepEqual(await page.locator("#channel-models .settings-label").allTextContents().then((labels: string[]) => labels.length >= 3), true, `${owner}: harness, model and effort`);
+    const model = page.locator("#channel-setting-runtime-model");
+    const choice = await model.locator("option").evaluateAll((options: any[]) => options.map(option => option.value).find(value => value) || "");
+    assert.ok(choice, `${owner}: a model is offered`);
+    assert.equal(await page.locator("#channel-models-save").isDisabled(), true, "nothing moved yet");
+    await model.selectOption(choice);
+    await page.waitForFunction(() => (globalThis.document.getElementById("channel-models-save") as HTMLButtonElement).disabled === false);
+    const [stored] = await Promise.all([
+      page.waitForResponse((r: any) => /\/settings\?/.test(r.url()) && r.request().method() === "POST"),
+      page.locator("#channel-models-save").click(),
+    ]);
+    assert.equal(stored.status(), 200, `${owner}: ${await stored.text()}`);
+    assert.equal(stored.request().headers()["x-cg-csrf"], boot.csrf);
+    await page.waitForFunction(() => globalThis.document.getElementById("channel-models-status")?.textContent?.startsWith("Saved"));
+    assert.equal(((await getChannelMeta(slugs[owner])) as any).model, choice, `${owner}: the conversation's default`);
+    assert.match(await page.locator("#channels-panel").innerText(), /Mode and options/);
+
+    // Access: a member reads it, with the reason they cannot change it.
+    await openPart(page, "Access", "access");
+    await page.locator("#channel-setting-access-who").waitFor();
+    assert.equal(await page.locator("output#channel-setting-access-who").count(), 1, `${owner}: shown, not offered`);
+    assert.equal(await page.locator("#channel-access-save").count(), 0);
+    // An organization admin changes who can use the agent.
+    await setUser(OWNER_IDS[owner], { isAdmin: true });
+    await page.reload();
+    await page.locator("select#channel-setting-access-who").waitFor();
+    await page.locator("select#channel-setting-access-who").selectOption("admins");
+    const [access] = await Promise.all([
+      page.waitForResponse((r: any) => /\/settings\?/.test(r.url()) && r.request().method() === "POST"),
+      page.locator("#channel-access-save").click(),
+    ]);
+    assert.equal(access.status(), 200, `${owner}: ${await access.text()}`);
+    assert.deepEqual(JSON.parse(access.request().postData()).changes, [{ key: "access.who", value: "admins" }], "only what moved");
+    await page.waitForFunction(() => globalThis.document.getElementById("channel-access-status")?.textContent?.startsWith("Saved"));
+    assert.equal(((await getChannelMeta(slugs[owner])) as any).access, "admins");
+
+    // Connections: the catalog, the conversation's servers and its shared connections.
+    await openPart(page, "Connections", "connections");
+    await page.locator("#channels-panel .settings-card h2", { hasText: "Make toolbox" }).waitFor();
+    const cards = await page.locator("#channels-panel .settings-card h2").allTextContents();
+    for (const title of ["Connections from the catalog", "This conversation’s MCP servers", "Make toolbox"]) assert.ok(cards.includes(title), `${owner}: ${title} in ${cards.join(", ")}`);
+    assert.equal(await page.locator('form[data-form="shared-make"]').count(), 1, `${owner}: an admin may set the toolbox`);
+
+    // API tokens: minted once into a dialog, gone with it; revoke.
+    await openPart(page, "API tokens", "tokens");
+    await page.getByText(/You have no tokens in this conversation\.|No tokens in this conversation\./).waitFor();
+    await page.locator('form[data-form="token-create"] input[name="name"]').fill("Nightly export");
+    const [minted] = await Promise.all([
+      page.waitForResponse((r: any) => /\/api\/api-tokens\/[^/]+$/.test(r.url()) && r.request().method() === "POST"),
+      page.getByRole("button", { name: "Create token" }).click(),
+    ]);
+    assert.equal(minted.status(), 200, `${owner}: a token is minted`);
+    assert.equal(minted.request().headers()["x-cg-csrf"], boot.csrf);
+    const dialog = page.locator("dialog.settings-token-dialog[open]");
+    await dialog.waitFor();
+    const token = await dialog.locator("input").inputValue();
+    assert.ok(token.length > 20, `${owner}: the token is shown`);
+    const tokenRow = page.locator(".settings-row", { hasText: "Nightly export" });
+    await tokenRow.waitFor();
+    assert.ok(!(await tokenRow.innerText()).includes(token), "the list shows the token's prefix and last four only");
+    await dialog.getByRole("button", { name: "I’ve copied it" }).click();
+    await page.locator("dialog.settings-token-dialog").waitFor({ state: "detached" });
+    assert.ok(!(await pageHolds(page)).includes(token), `${owner}: the token is gone with the dialog`);
+    const [revoked] = await Promise.all([
+      page.waitForResponse((r: any) => r.url().endsWith("/revoke") && r.request().method() === "POST"),
+      tokenRow.getByRole("button", { name: "Revoke" }).click(),
+    ]);
+    assert.equal(revoked.status(), 200, `${owner}: revoke`);
+    await tokenRow.waitFor({ state: "detached" });
+
+    // No sideways scroll on a phone.
+    await page.setViewportSize({ width: 390, height: 800 });
+    assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true, `${owner}: no sideways scroll at phone width`);
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // An older link to the Skills page opens the same conversation here; "Only me" opens Settings.
+    await page.goto(`${home}/skills#${encodeURIComponent(channelId)}`);
+    await page.waitForURL((url: URL) => url.pathname.endsWith("/channels"));
+    assert.equal(decodeURIComponent(new URL(page.url()).hash.slice(1)), channelId, `${owner}: the link's own conversation`);
+    await row(page, "deploy-helper").waitFor();
+    assert.equal(await row(page, "deploy-helper").locator("input").isChecked(), true);
+    await page.goto(`${home}/skills#me`);
+    await page.waitForURL((url: URL) => url.pathname.endsWith("/settings") && url.hash === "#skills");
+    await page.locator('#settings-panel[data-section="skills"]').waitFor();
+
+    // The session is gone when the list is asked for again.
+    await page.route("**/api/channels", (route: any) => route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "Activity is unavailable." }) }));
+    await page.goto(`${home}/channels`);
+    await page.waitForFunction((expected: string) => globalThis.document.getElementById("channels-status")?.textContent?.startsWith(expected), SESSION_ENDED);
+    assert.equal(await page.locator("#channels-status a").getAttribute("href"), "/activity/login");
+    assert.equal(await page.locator(".channel-row").count(), 0, `${owner}: nothing of the conversations stays on screen`);
+
+    assert.deepEqual(await csp.violations(), [], `${owner}: no violation`);
+    assert.deepEqual(csp.console, [], `${owner}: no policy message`);
+    assert.deepEqual(errors, [], owner);
+    await context.close();
+  }
+});

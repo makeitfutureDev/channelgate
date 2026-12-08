@@ -7,7 +7,7 @@ The HTTP run API starts agent work without an incoming chat message. Use it from
 
 ## Configure authentication
 
-In the conversation where runs should appear, ask the agent to create an API token. You can also create one in the Activity dashboard under **Settings → API tokens**. Copy it into your automation’s credential store when it is shown. The admin **API** page lists tokens and request examples.
+In the conversation where runs should appear, ask the agent to create an API token. You can also create one in the Activity dashboard: open **Channels**, pick the conversation, then **API tokens**. Copy it into your automation’s credential store when it is shown. The admin **API** page lists tokens and request examples.
 
 Send the token in either the `X-API-Key` or `Authorization: Bearer` header. Runs use the token owner’s current permissions in that conversation. If a deprecated organization-wide key exists, admins can find it under **API**.
 

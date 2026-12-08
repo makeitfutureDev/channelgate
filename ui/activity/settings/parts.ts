@@ -9,6 +9,7 @@ import type { Api } from "../../kit/api.ts";
 import { type Child, h } from "../../kit/dom.ts";
 import { formatDate } from "../../kit/format.ts";
 import type { platformCopy } from "../../kit/platform-copy.ts";
+import type { SkillPickerState } from "../skill-picker.ts";
 import type { ConnectionsState } from "./connections.ts";
 import type { SectionId } from "./nav.ts";
 
@@ -45,6 +46,8 @@ export interface SettingsState {
   theme: Theme;
   tokens: TokenState;
   connections: ConnectionsState;
+  // The person's own skills (Settings → Skills), or a conversation's on the Channels page.
+  skills: SkillPickerState;
 }
 
 // What a section's actions may do. The page implements it.

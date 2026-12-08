@@ -47,7 +47,7 @@ import { conversationViewers } from "../gateway/dashboard-viewers.ts";
 import { apiTokenChannels, apiTokenChannelView, createDashboardApiToken, revokeDashboardApiToken } from "../gateway/api-tokens-view.js";
 import { ApiTokenError } from "../gateway/api-tokens.js";
 import { getEmailAccountsEnabled, voiceCallsAvailable } from "../config/settings.js";
-import { activityBoot, activityNav, activityPlatforms, admittedPages, feedPlatformFacts, legacyView, LEGACY_VIEWS } from "./activity-boot.ts";
+import { activityBoot, activityNav, activityPlatforms, admittedPages, feedPlatformFacts, legacyView, LEGACY_VIEWS, movedPagePath } from "./activity-boot.ts";
 import { activityShell } from "./activity-shell.ts";
 import { uiAssets } from "./ui-assets.ts";
 import { epochGate, releaseEvents, releaseHeaders } from "./ui-headers.ts";
@@ -60,6 +60,7 @@ import { accountPlatform, personIdentities } from '../gateway/person-identities.
 import { accountBinding, activityAutomationPath, activityCallPath, bindingPlatform, callTarget as parseCallTarget, validActivityNext } from './activity-launch.ts';
 import { gatewayIndexesThreads, platformActivityThread, platformActivitySnapshot } from './activity-platforms.js';
 import { activityThreadSettings } from './activity-thread-settings.ts';
+import { activityChannels } from './activity-channels.ts';
 import { listPlatformThreadsForUser, isPlatformThreadParticipant, platformThreadUrl, platformThreadIsLive } from '../gateway/platform-threads.js';
 
 // The list of a person's own conversations is the one a voice call and the direct-message
@@ -321,7 +322,7 @@ export function createActivityRouter({
   // Settings carries a variable value (up to 16 KB) or an email account; everything else is tiny.
   // A ChatGPT call's WebRTC offer (SDP) is a few kilobytes and can pass 8 KB with many candidates.
   const smallJson = express.json({ limit: "8kb" }), settingsJson = express.json({ limit: "48kb" }), offerJson = express.json({ limit: "96kb" });
-  router.use((req, res, next) => (req.method === "POST" && /^\/[^/]+\/api\/(?:settings|automations\/[^/]+\/[^/]+\/update)$/.test(req.path) ? settingsJson
+  router.use((req, res, next) => (req.method === "POST" && /^\/[^/]+\/api\/(?:settings|channels\/[^/]+|automations\/[^/]+\/[^/]+\/update)$/.test(req.path) ? settingsJson
     : req.method === "POST" && /^\/[^/]+\/call\/[^/]+\/offer$/.test(req.path) ? offerJson : smallJson)(req, res, next));
   // The release headers go only on a JSON answer to a request context() authorized (ui-headers.ts);
   // a tab running a revoked release is refused before any route runs. Its stream is told so by
@@ -625,6 +626,9 @@ export function createActivityRouter({
       const features = await featuresOf(session);
       const admitted = admittedPages(release, features);
       const page = claimed && admitted.includes(claimed) ? claimed : null;
+      // A page that moved inside the release: the link's own `#…` travels with the redirect.
+      const moved = movedPagePath(pagePath, admitted);
+      if (moved !== undefined) return res.redirect(302, `/activity/${encodeURIComponent(req.params.id)}/${moved}`);
       if (!page && !view) return notFound(res);
       if (page) {
         const boot = await bootFor(req, { session, client, release, view: page.view, features, pagePath, callTarget: launchTarget(req, page.view, features.voiceCalls) });
@@ -895,6 +899,13 @@ export function createActivityRouter({
     context, csrfOk, unavailable, thread: recheckParticipant,
     conversation: async (session, client, channelId) => checkedConversation(await homeAccess(session, client), session.ownerId, channelId),
   }, settingsService));
+  // Channels: one conversation's setup (activity-channels.ts). The page supplies its own checks
+  // and nothing else: this session, and the conversation as the account the person holds on its
+  // chat system. Every rule about who may change what is the settings layer's and the stores'.
+  router.use("/:id/api/channels", activityChannels({
+    context, csrfOk, unavailable, access: homeAccess,
+    conversation: (access, ownerId, channelId) => checkedConversation(access, ownerId, channelId),
+  }, { service: settingsService }));
   // Skills: the same access rule as Automations, re-derived from the session owner on every
   // request; a channel id from the browser only narrows what that access already allows.
   router.get("/:id/api/skills", async (req, res) => {

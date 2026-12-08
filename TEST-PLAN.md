@@ -8467,6 +8467,41 @@ test/vscode-container.test.js`.
   root, no "egress proxy unavailable" text anywhere and no other license or harness named. Also
   run the Codex lane with the restart sent within one second of the POST (the window that failed
   on 250e63b7: job stored `failed`, error naming every license).
+- [ ] 0.7.3 (QA qa073, ACT-CHANNELS-01..06): Activity Channels page and regrouped Settings.
+  Unit (`test/activity-channels.test.ts`): the list is the person's own conversations on every
+  chat system they hold an account on, own direct messages first, a private conversation they are
+  not in and another person's direct message left out; every route answers a non-participant with
+  the dashboard's one refusal, the run API's own channel included; the setup shows names and last
+  characters and no value; a participant adds, replaces and removes a variable, a write without
+  `X-CG-CSRF` is 403; servers and mailboxes need a manager, catalog connections and the Make
+  toolbox an organization admin, a short token is refused; a conversation sharing another's work
+  folder answers 409 naming it and nothing is written; the settings layer at conversation scope
+  stores a default model with one `channel_meta_changed` row, refuses a stale plan with 409 and
+  shows access read-only to a member; a Teams manager names members from that conversation's
+  roster; an account no longer approved reads and changes nothing. `test/activity-shell.test.ts`:
+  `/skills` redirects to `/channels` only for a session that may open it, and without a release
+  the older Skills page answers. Browser (`npm run test:browser`,
+  `test/activity-channels-ui-browser.test.ts`, for a Slack person with a linked Teams account, a
+  Teams-only and a Google-Chat-only person): Channels is in the top navigation before Settings and
+  Skills is not; the list shows the conversation with its skill count and the requests waiting;
+  opening it shows Skills, Connections, Models, Access, Variables and API tokens with the
+  conversation and part in the URL; the organization's skill is on and locked, the request note is
+  text, a skill is saved with the CSRF token, a dismissed question keeps unsaved ticks; a variable
+  is listed by its last four characters and its value is nowhere in the page or the answer; a
+  model is chosen from the server's choices and stored as the conversation's default; a member
+  sees Access as text with no Save and an organization admin changes it, sending only what moved;
+  a token is shown once in a dialog and is gone with it; `/skills#<conversation>` opens it here and
+  `/skills#me` opens Settings → Skills; a 401 on the list ends the page; no sideways scroll at
+  390 px, zero policy violations, no page error. `test/activity-settings-ui-browser.test.ts`: the
+  sections in their groups ("Your settings", "Channel settings"), the person's own skills saved
+  in place, `/settings#api` opening Channels. Live (registry, engine-independent except 05):
+  ACT-CHANNELS-01 open Channels from the dashboard and find your direct messages and a channel;
+  ACT-CHANNELS-02 add and remove a variable in a channel and confirm a run there sees the name;
+  ACT-CHANNELS-03 a member who is not a manager sees Access and the mode switches as text;
+  ACT-CHANNELS-04 an older Skills link and bookmark open the right place; ACT-CHANNELS-05 change
+  a channel's default model on the page and confirm the next new thread runs on it (Claude and
+  Codex); ACT-CHANNELS-06 Settings shows your own connections, variables, skills and SSH keys
+  under "Your settings" and a skill ticked there loads in a run you start elsewhere.
 - [ ] 0.7.3 (QA qa073, CONN-RENAME-01, CONN-FILTER-01): renaming a connection and the Reconnect
   required filter. Unit: `test/connection-rename.test.ts` (the alias alone is sent, an expired
   account can be renamed, the same alias sends nothing; an empty, long, control-character or
@@ -10012,22 +10047,18 @@ A Connect new refused with 503 shows the refusal and keeps the typed alias, and 
 (a 409 `ui_reload_required`) then shows the blocking banner without reloading the tab; a Connect
 new refused with 403 ("Refresh your Activity session and try again.") ends only the Connections
 section with "Your session has ended…" and no card, and the Variables section still loads.
-Skills is served from the checkout's own release (`ui/activity/pages/skills.page.json`): its
-entry loads from `/ui/<revision>/`; the Settings sections show Skills current, the header shows
-Settings current and has no Skills entry; "Only me" is first; the person's
-conversation lists its count and the requests waiting for approval; search and the On filter
-narrow the list; ticking a skill under "Only me" shows "1 to add", Save posts `{selected}` with
-`X-CG-CSRF`, the server stores it, the picker's count follows and it is still ticked after a
-reload; in the conversation the organization skill is on and locked, the waiting requests show
-who decides each (an organization admin, and for the Slack conversation also its own members by
-request number) with the note `<b>Tighten</b> the wording` as text; a dismissed question keeps
-unsaved ticks; a 401 on the list ends the page and no row stays; zero policy violations and no
-page error for every owner. (A skill can be scoped only to a conversation id of letters, digits,
-`_` and `-`, which a Teams or Google Chat id is not, so the members-decide request is covered for
-the Slack conversation only.)
+Skills (2026-12-08): the standalone Skills page was replaced by the Skills part of a
+conversation on the Channels page and the Skills section of Settings; the checks that were here
+(the picker's rows, search and filter, the organization skill locked, the waiting requests with
+who decides each and the note as text, the save with `X-CG-CSRF`, the dismissed question, the end
+of the session, zero policy violations for every owner) now run in
+`test/activity-channels-ui-browser.test.ts` and `test/activity-settings-ui-browser.test.ts` (see
+"Activity Channels page and regrouped Settings"). (A skill can be scoped only to a conversation
+id of letters, digits, `_` and `-`, which a Teams or Google Chat id is not, so the members-decide
+request is covered for the Slack conversation only.)
 
-`test/activity-shell.test.ts` checks that a release page of the Skills view adds no top
-navigation entry and leaves Settings current.
+`test/activity-shell.test.ts` checks that `/skills` redirects to `/channels` for a session that
+may open it and that the older Skills view still adds no top navigation entry.
 
 Live, on the testing gateway (not yet executed; the QA registry cases for these steps are still
 to be added, which this change could not do):

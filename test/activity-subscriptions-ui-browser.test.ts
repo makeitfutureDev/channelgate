@@ -24,7 +24,7 @@ const { uiReleaseFiles } = await import("./ui-release-fixture.ts");
 
 type Owner = "slack" | "teams" | "gchat";
 const OWNER_IDS: Record<Owner, string> = { slack: OWNERS.slack, teams: OWNERS.teams, gchat: OWNERS.gchat };
-const NAV = ["Activity", "Calls", "Automations", "ROI", "Subscriptions", "Settings"];
+const NAV = ["Activity", "Calls", "Automations", "ROI", "Subscriptions", "Channels", "Settings"];
 const COPY = "Account-wide usage · refreshes every 10 minutes.";
 const CHANGED_COPY = "Account-wide usage · refreshes every 10 minutes · second release.";
 

@@ -270,7 +270,11 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   (`src/web/activity-thread-settings.ts` mounts the JSON routes under the page's own session,
   conversation and thread checks and acts as the account the person holds on the conversation's
   chat system; `src/web/activity-settings-panel.ts` is the browser side; the thread or, behind
-  its "Change" choice, the conversation's default) and the Gemini voice's
+  its "Change" choice, the conversation's default), the Activity Channels page
+  (`src/web/activity-channels.ts`: the same routes at conversation scope under
+  `/activity/<session>/api/channels/<id>/settings`, beside that page's own routes for a
+  conversation's variables, servers, shared connections and mailboxes;
+  `ui/activity/pages/channels.ts` is the browser side) and the Gemini voice's
   `read_settings` / `change_setting` (`src/gateway/voice/settings-tools.ts`, the voice door:
   the thread the call is in or, with `scope`, the default of the conversation it is in, as the
   account the conversation service admitted), the admin

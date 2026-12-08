@@ -6,7 +6,9 @@
 //     the gateway has them on, for everyone alike);
 //   - a variable is saved with the CSRF token and listed by its last four characters only: its
 //     value is in no later answer and nowhere in the page;
-//   - an API token is shown once, in a dialog, and is gone with it; revoking works;
+//   - the sections come in groups (the person's own under "Your settings", then the link to a
+//     conversation's setup on the Channels page); the person's own skills are picked in place and
+//     saved with the CSRF token; an older link to API tokens opens Channels;
 //   - a 401 in the middle of the session, or a change refused for the session (a 403 naming no
 //     field), ends the page with the sign-in prompt, closing the page's own dialogs only;
 //   - a refused form keeps the tab from reloading under it when the release is revoked;
@@ -25,7 +27,10 @@ import type { RouteAnswer } from "./ui-browser-fixture.ts";
 
 ensureTestEnv();
 const { getDb } = await import("../src/db/index.js");
-const { saveChannelMeta, upsertChannelEntry } = await import("../src/config/store.js");
+const { saveChannelMeta, upsertChannelEntry, getUser } = await import("../src/config/store.js");
+// The catalog modules are JavaScript whose inferred parameter types are narrower than their use.
+const skillCatalog: any = await import("../src/gateway/skills/catalog.js");
+skillCatalog.putSkillRevision({ files: [{ path: "SKILL.md", content: "---\nname: Settings Helper\ndescription: helps with settings\n---\n\n# Settings Helper\n" }], ownerKind: "local", createdBy: "U_ADMIN" });
 const { saveSettings } = await import("../src/config/settings.js");
 const { forgetListMemberships } = await import("../src/gateway/dashboard-viewers.ts");
 const { saveUserCustomMcp } = await import("../src/gateway/custom-mcp-store.js");
@@ -34,12 +39,14 @@ const { activityApp, cspCollector, launchBrowser, OWNERS, overlaySource, steadyR
 
 type Owner = "slack" | "teams" | "gchat";
 const OWNER_LIST: Owner[] = ["slack", "teams", "gchat"];
-const SECTIONS = ["General", "Voice calls", "Connections", "MCP servers", "Variables", "Skills", "SSH keys", "API tokens"];
-const WITH_EMAIL = ["General", "Voice calls", "Connections", "Email accounts", "MCP servers", "Variables", "Skills", "SSH keys", "API tokens"];
+const SECTIONS = ["General", "Voice calls", "Connections", "MCP servers", "Variables", "Skills", "SSH keys", "Channels"];
+const WITH_EMAIL = ["General", "Voice calls", "Connections", "Email accounts", "MCP servers", "Variables", "Skills", "SSH keys", "Channels"];
+// The groups of the section navigation: what is the person's own, then the link to a conversation's setup.
+const GROUPS = [["", ["General", "Voice calls"]], ["Your settings", ["Connections", "MCP servers", "Variables", "Skills", "SSH keys"]], ["Channel settings", ["Channels"]]];
 // The first card of each section switched in place.
 const FIRST_CARD: Record<string, string> = {
   general: "Account", voice: "How the agent talks to you on a call", connections: "Connections", email: "Email accounts",
-  mcps: "Your MCP servers", variables: "Your variables", ssh: "Your SSH keys", api: "API tokens",
+  mcps: "Your MCP servers", variables: "Your variables", skills: "Your skills", ssh: "Your SSH keys",
 };
 // Where starting on voice clips works for each owner: their own chat systems, by declared label.
 const REACH: Record<Owner, string> = { slack: "Works on Slack and Microsoft Teams.", teams: "Works on Microsoft Teams.", gchat: "Works on Google Chat." };
@@ -92,7 +99,7 @@ async function openSection(page: any, label: string, id: string) {
   await page.waitForFunction((expected: string) => globalThis.document.querySelector("#settings-panel .settings-card h2")?.textContent === expected, FIRST_CARD[id]);
 }
 
-test("Settings is a release page for every owner: the same sections, each rendered, the voice-clip card with the person's own chat systems, a write-only variable, a once-shown API token, revoke, and no violation", { skip: !process.env.CG_BROWSER_MODULE, timeout: 180_000 }, async (t) => {
+test("Settings is a release page for every owner: the same sections, each rendered, the voice-clip card with the person's own chat systems, a write-only variable, the person's own skills, and no violation", { skip: !process.env.CG_BROWSER_MODULE, timeout: 180_000 }, async (t) => {
   const f = await activityApp(t, { source: overlaySource() });
   const rev = f.store.current()!.revision;
   assert.ok(f.store.current()!.manifest.activity.pages.some(page => page.view === "settings"), "the release declares the page");
@@ -112,10 +119,15 @@ test("Settings is a release page for every owner: the same sections, each render
     assert.equal(await page.title(), "Settings · ChannelGate");
     const boot = await bootOf(page);
 
-    // The same sections for every owner; Skills is its own page.
+    // The same sections for every owner, in their groups: the person's own skills are a section
+    // here, and a conversation's setup is the Channels page.
     assert.deepEqual(await page.locator("#settings-nav a").allTextContents(), SECTIONS, `${owner}: the sections`);
     assert.equal(await page.locator('#settings-nav a[aria-current="page"]').textContent(), "General");
-    assert.equal(await page.locator('#settings-nav a[data-section="skills"]').getAttribute("href"), `${new URL(home).pathname}/skills`);
+    assert.deepEqual(await page.locator("#settings-nav .settings-nav-group").evaluateAll((groups: any[]) => groups.map(group =>
+      [group.querySelector(".settings-nav-heading")?.textContent ?? "", Array.from(group.querySelectorAll("a")).map((link: any) => link.textContent)])), GROUPS, `${owner}: the groups`);
+    assert.equal(await page.locator('#settings-nav a[data-section="skills"]').getAttribute("href"), `${new URL(home).pathname}/settings#skills`);
+    assert.equal(await page.locator('#settings-nav a[data-section="channels"]').getAttribute("href"), `${new URL(home).pathname}/channels`);
+    assert.deepEqual(await page.locator(".page-nav a").allTextContents().then((labels: string[]) => labels.filter(label => ["Channels", "Settings", "Skills"].includes(label))), ["Channels", "Settings"], `${owner}: Channels is a page of its own, before Settings`);
 
     // General: the account, the voice-clip card naming the person's own chat systems, the passkeys
     // page, and no chat system the person does not have.
@@ -187,39 +199,35 @@ test("Settings is a release page for every owner: the same sections, each render
     const refused = await page.evaluate(async (base: string) => (await fetch(`${base}/api/settings`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "nudges", enabled: true }) })).status, boot.base);
     assert.equal(refused, 403, `${owner}: no CSRF token, no write`);
 
-    // API tokens: minted once into a dialog, gone with it; revoke.
-    await openSection(page, "API tokens", "api");
-    await page.locator('select[name="conversation"]').waitFor();
-    const channelId = await page.locator('select[name="conversation"]').inputValue();
-    assert.ok(channelId, `${owner}: a conversation to make a token in`);
-    await page.getByText(/You have no tokens in this conversation\.|No tokens in this conversation\./).waitFor();
-    await page.locator('form[data-form="token-create"] input[name="name"]').fill("Nightly export");
-    const [minted] = await Promise.all([
-      page.waitForResponse((r: any) => /\/api\/api-tokens\/[^/]+$/.test(r.url()) && r.request().method() === "POST"),
-      page.getByRole("button", { name: "Create token" }).click(),
+    // Skills: the person's own, picked in place and saved with the CSRF token.
+    await openSection(page, "Skills", "skills");
+    const skill = page.locator(".skills-row", { hasText: "settings-helper" });
+    await skill.waitFor();
+    assert.match(await page.locator("#skills-info").innerText(), /load into every run you start/);
+    await skill.locator("input").check();
+    assert.equal(await page.locator("#skills-savebar-text").textContent(), "1 to add");
+    const [picked] = await Promise.all([
+      page.waitForResponse((r: any) => r.url().endsWith("/api/skills/me") && r.request().method() === "POST"),
+      page.getByRole("button", { name: "Save skills", exact: true }).click(),
     ]);
-    assert.equal(minted.status(), 200, `${owner}: a token is minted`);
-    assert.equal(minted.request().headers()["x-cg-csrf"], boot.csrf);
-    const dialog = page.locator("dialog.settings-token-dialog[open]");
-    await dialog.waitFor();
-    const token = await dialog.locator("input").inputValue();
-    assert.ok(token.length > 20, `${owner}: the token is shown`);
-    const row = page.locator(".settings-row", { hasText: "Nightly export" });
-    await row.waitFor();
-    assert.ok(!(await row.innerText()).includes(token), "the list shows the token's prefix and last four only");
-    assert.match(await row.locator(".settings-row-meta").textContent(), new RegExp(`…${token.slice(-4)} · yours`));
-    await dialog.getByRole("button", { name: "I’ve copied it" }).click();
-    await page.locator("dialog.settings-token-dialog").waitFor({ state: "detached" });
-    assert.ok(!(await pageHolds(page)).includes(token), `${owner}: the token is gone with the dialog`);
-    const listedTokens = await page.evaluate(async ([base, id]: string[]) => (await fetch(`${base}/api/api-tokens/${encodeURIComponent(id)}`, { cache: "no-store" })).text(), [boot.base, channelId]);
-    assert.ok(listedTokens.includes("Nightly export") && !listedTokens.includes(token), `${owner}: a later list holds no token value`);
-    const [revoked] = await Promise.all([
-      page.waitForResponse((r: any) => r.url().endsWith("/revoke") && r.request().method() === "POST"),
-      row.getByRole("button", { name: "Revoke" }).click(),
-    ]);
-    assert.equal(revoked.status(), 200, `${owner}: revoke`);
-    await row.waitFor({ state: "detached" });
-    await page.waitForFunction(() => globalThis.document.getElementById("settings-status")!.textContent === "Revoked “Nightly export”.");
+    assert.equal(picked.status(), 200, `${owner}: saved: ${await picked.text()}`);
+    assert.equal(picked.request().headers()["x-cg-csrf"], boot.csrf, `${owner}: with the CSRF token`);
+    assert.deepEqual(JSON.parse(picked.request().postData()).selected, ["settings-helper"]);
+    await page.waitForFunction(() => globalThis.document.getElementById("skills-status")!.textContent === "Skills saved. They apply to the next run.");
+    assert.deepEqual((await getUser(OWNER_IDS[owner]))?.skills, ["settings-helper"], `${owner}: the server keeps it`);
+    await page.reload();
+    await page.locator('#settings-panel[data-section="skills"]').waitFor();
+    await skill.waitFor();
+    assert.equal(await skill.locator("input").isChecked(), true, `${owner}: still ticked after a reload`);
+    assert.equal(await skill.locator(".skills-badge").textContent(), "Only me");
+    // Unsaved ticks are asked about before another section opens (this test accepts the question).
+    await skill.locator("input").uncheck();
+    await openSection(page, "Variables", "variables");
+
+    // API tokens moved to the conversation they belong to: an older link opens Channels.
+    await page.goto(`${home}/settings#api`);
+    await page.waitForURL(/\/channels$/);
+    await page.locator(".channels-page h1", { hasText: "Channels" }).waitFor();
 
     assert.deepEqual(await csp.violations(), [], `${owner}: no violation`);
     assert.deepEqual(csp.console, [], `${owner}: no policy message`);
@@ -310,19 +318,14 @@ test("Email accounts is a section for every owner while the gateway has it on, a
   }
 });
 
-test("a 401 in the middle of the session ends Settings with the sign-in prompt, and a refused conversation does not, for every owner", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+test("a 401 in the middle of the session ends Settings with the sign-in prompt, for every owner", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
   const f = await activityApp(t, { source: overlaySource() });
   const browser = await launchBrowser(t);
   for (const owner of OWNER_LIST) {
     const { context, page, errors, csp, home } = await signedIn(browser, f, owner);
-    // A conversation's tokens refused is about that conversation: the session goes on.
-    const answers = await steadyRoutes(page, {
-      "**/api/api-tokens/*": { status: 403, contentType: "application/json", body: JSON.stringify({ error: "Activity is unavailable." }) } as RouteAnswer,
-      "**/api/settings": null as RouteAnswer,
-    });
-    await page.goto(`${home}/settings#api`);
-    await page.getByText("You no longer have access to that conversation.").waitFor();
-    answers["**/api/api-tokens/*"] = null;
+    const answers = await steadyRoutes(page, { "**/api/settings": null as RouteAnswer });
+    await page.goto(`${home}/settings`);
+    await firstCard(page).waitFor();
     await openSection(page, "Variables", "variables");
     assert.equal(await page.locator("#settings-status").isHidden(), true, `${owner}: the session goes on`);
     await page.locator('input[name="name"]').fill("CG_ENDED");

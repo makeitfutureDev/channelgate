@@ -32,7 +32,7 @@ const OWNER_LIST: Owner[] = ["slack", "teams", "gchat"];
 const OWNER_IDS: Record<Owner, string> = { slack: OWNERS.slack, teams: OWNERS.teams, gchat: OWNERS.gchat };
 // What a session of each owner is bound to (the call history's team column).
 const BINDING: Record<Owner, string> = { slack: "T_WORK", teams: accountBinding("msteams"), gchat: accountBinding("googlechat") };
-const NAV = ["Activity", "Calls", "Automations", "ROI", "Subscriptions", "Settings"];
+const NAV = ["Activity", "Calls", "Automations", "ROI", "Subscriptions", "Channels", "Settings"];
 const EMPTY = "No calls recorded yet. Calls completed after this update will appear here.";
 const SESSION_ENDED = "Your session has ended. Sign in with a passkey or open the Dashboard again from your chat with the agent.";
 const UNAVAILABLE = "Call history is unavailable right now: your chat system may be briefly disconnected, or your access may have changed. Please try again in a moment.";
