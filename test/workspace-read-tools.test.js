@@ -36,6 +36,7 @@ async function withGateway(engine, fn, { toolset = "full" } = {}) {
       CG_TEST_SCRATCH: scratch,
       CHANNELGATE_DIR: scratch,
       CHANNELGATE_DB: path.join(scratch, "gateway.db"),
+      CHANNELGATE_SSH_DIR: process.env.CHANNELGATE_SSH_DIR, // never the host's own SSH access directory
       // The daemon signs the toolset into the grant and sets the same value in the environment
       // (src/gateway/mcp.js); the signed claim is the one that decides.
       CG_GATEWAY_CAPABILITY: mintGatewayCapability({ secret, channelId, slug, authorId: "U_WORKSPACE_READ", threadKey: `${engine}.1`, origin: "slack_foreground", engine, toolset: toolset === "full" ? "" : toolset }),

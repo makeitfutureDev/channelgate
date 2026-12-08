@@ -25,6 +25,7 @@ function gatewayClient({ progressReport }) {
       CG_TEST_SCRATCH: scratch,
       CHANNELGATE_DIR: scratch,
       CHANNELGATE_DB: path.join(scratch, "gateway.db"),
+      CHANNELGATE_SSH_DIR: process.env.CHANNELGATE_SSH_DIR, // never the host's own SSH access directory
       CG_GATEWAY_CAPABILITY: mintGatewayCapability({ secret, channelId: "C_PROGRESS_REPORT_TEST", slug: "progress-report-test", authorId: "U_PROGRESS_REPORT_TEST", threadKey: "1.000", origin: "slack_foreground", engine: "claude" }),
       CG_APPROVAL_SECRET: secret,
       CG_PORT: String(daemonStub.port),

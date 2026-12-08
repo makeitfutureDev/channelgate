@@ -10,7 +10,8 @@
 // Given test files, only those run (all of them); otherwise every test/*.test.{js,ts} runs.
 // `--coverage` expands to the coverage flags with the enforced floors below; any other flags are
 // passed to the spawned `node` in front of `--test`.
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import os from "node:os";
@@ -101,6 +102,18 @@ function homeSnapshot() {
   return seen;
 }
 
+// ── Host SSH key list guard ───────────────────────────────────────────────────────────────────
+// The serving gateway's exported authorized_keys lives outside the home, under the daemon's SSH
+// access directory. Its content before and after the run must be the same.
+const HOST_SSH_KEYS = "/var/lib/channelgate-ssh/authorized_keys";
+function hostSshKeys() {
+  try {
+    return createHash("sha256").update(readFileSync(HOST_SSH_KEYS)).digest("hex");
+  } catch {
+    return null; // not set up on this host, or not readable by this account: nothing to guard
+  }
+}
+
 // npm test may be invoked by the live updater, whose environment points at the serving DB.
 // Do not let those production selectors override fixtures that exercise legacy aliases. Each
 // test supplies its own runtime through helpers or explicit subprocess env; direct `node --test`
@@ -124,6 +137,7 @@ const leakCli = containerCli();
 // in the before/after leak guard so a missed cleanup fails the suite.
 mkdirSync(path.join(os.homedir(), "ChannelGate Testing"), { recursive: true, mode: 0o700 });
 const before = homeSnapshot();
+const hostSshKeysBefore = hostSshKeys();
 const result = spawnSync(process.execPath, [...nodeFlags, "--test", ...files], {
   cwd: repoRoot,
   stdio: "inherit",
@@ -136,6 +150,15 @@ removeTestContainers(leakedContainers, { cli: leakCli });
 
 if (result.error) {
   console.error(result.error.message);
+  process.exit(1);
+}
+if (hostSshKeysBefore !== null && hostSshKeys() !== hostSshKeysBefore) {
+  console.error(`\n✖ The host's SSH key list changed during the test run: ${HOST_SSH_KEYS}`);
+  console.error("  A test must never reach the serving gateway's SSH access directory. Tests run with");
+  console.error("  CHANNELGATE_SSH_DIR pointing at a missing path (scripts/test-env.mjs); one about SSH");
+  console.error("  access sets its own scratch directory. If a person registered or removed a key on the");
+  console.error("  running gateway during the run, this is that change: run the suite again.");
+  console.error("  When the list was emptied, restart the gateway or change a key to write it again.");
   process.exit(1);
 }
 if (leaked.length) {
