@@ -163,15 +163,15 @@ function claudeCredentialResolver({ target, isolatedRuntime, channelId }: Parame
 // The orchestrator's own helpers the stages call. Handed over instead of imported there, so no
 // stage file imports this module.
 // `resolveRuntime` is read when the runtime stage calls it, not when the turn starts.
-const runSeams = (): RunSeams => ({
-  assertRuntimeCanStart, resolveRuntime: (...args) => runtimeResolver(...args),
+const runSeams = (signal: AbortSignal | null): RunSeams => ({
+  assertRuntimeCanStart: () => assertRuntimeCanStart(signal), resolveRuntime: (...args) => runtimeResolver(...args),
   claudeCredentialResolver, warmupNoticeMs: RUNTIME_WARMUP_NOTICE_MS,
 });
 
 // The same for the attempt loop (run-attempts/types.ts `AttemptSeams`). The classifiers, the
 // cooldowns and the run slot are imported there directly.
-const attemptSeams = (): AttemptSeams => ({
-  assertRuntimeCanStart, assertRuntimeCredentials,
+const attemptSeams = (signal: AbortSignal | null): AttemptSeams => ({
+  assertRuntimeCanStart: () => assertRuntimeCanStart(signal), assertRuntimeCredentials,
   warmupNoticeMs: RUNTIME_WARMUP_NOTICE_MS,
 });
 
@@ -186,7 +186,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     onRuntimeResolved, onForkSessionResolved, presetSessionId, forkSourceSessionId, getForkFallbackContext, overrides,
     getFallbackContext, preferCold, progressReport, untrustedPrincipal, origin, fallbackPolicy, sudoSourceThreadKey,
     sudoScheduleId, questionThreadKey, scheduledQuestion, toolset, settingsThreadKey,
-    seams: runSeams(),
+    seams: runSeams(signal),
   });
   if ("refused" in prepared) return prepared.refused;
   const ctx = prepared.context;
@@ -196,7 +196,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // (run-attempts/prepare.ts).
   const turn = openTurn(ctx, {
     channelId, authorId, threadKey, attachments, signal, onDelta, onEvent, onForkSessionResolved, getFallbackContext,
-    progressReport, sudoScheduleId, seams: attemptSeams(),
+    progressReport, sudoScheduleId, seams: attemptSeams(signal),
   });
 
   try {

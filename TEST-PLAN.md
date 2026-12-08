@@ -8458,8 +8458,9 @@ test/vscode-container.test.js`.
   restart instead of failing on the gateway's own exit. Unit: `test/shutdown-holds-runs.test.ts`
   (nothing held without a shutdown; held and counted once one began; the start gate passes,
   waits during the drain and throws in the exit phase; a failure during the drain is held while a
-  person's stop and the exit phase pass through; all four starts await the gate and the failure
-  is held before `failTurn` records it), `test/run-stages.test.ts` (the gate's place in the fixed
+  person's stop and the exit phase pass through; a stop that arrives during the wait ends it;
+  only a shutdown that released the runtime services holds; all four starts await the gate and
+  the failure is held before `failTurn` records it), `test/run-stages.test.ts` (the gate's place in the fixed
   order). Live (Claude and Codex, registry case API-007): POST one waiting API job per harness,
   restart the gateway as soon as the job reports `running`, poll the SAME job: it must end
   `interrupted` with the plain "not run again" notice in its original thread, one job and one

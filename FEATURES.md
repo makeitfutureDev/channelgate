@@ -14550,20 +14550,25 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   Shutdown then performs its existing bounded drain and sweeps every tracked cold and warm process
   group (with a final hard-kill fallback). Completed rows are cleared before exit while genuinely
   interrupted rows remain recoverable on boot. → TEST-PLAN: Automation.
-- **A run that meets a shutdown waits for the restart.** The stop signal releases the control
-  socket and the egress proxy at once, before the bounded drain, so an engine process started
-  during the drain could reach neither the gateway's tools nor the network. From the moment a
-  shutdown begins, a run that reaches one of its starts (its first stage, the preparation of its
-  run environment, each attempt, a retry in place) therefore waits instead of starting, and a
-  turn that fails during the drain waits instead of failing (`src/gateway/run-start-gate.ts`,
-  `waitOutShutdown` in `src/gateway/shutdown.js`). Nothing is recorded or reported as the
-  engine's failure, no other license or harness is tried, and the process exits at the end of
-  the drain with the run's durable record in place: the next start recovers it exactly like a
-  run the exit interrupted mid-flight (a chat turn is replayed, an HTTP API job becomes
-  `interrupted` with the "not run again" notice, a scheduled run is "Interrupted by restart", a
-  background job gets its interrupted continuation). A person's Stop is an answer and is never
-  held; the final exit phase keeps its own handling. Same rule on every chat system and for
-  every harness. → TEST-PLAN: 0.7.3 (QA qa073, API-007).
+- **A run that meets a shutdown waits for the restart.** A stop signal (a service restart, an
+  update) releases the control socket and the egress proxy at once, before the bounded drain, so
+  an engine process started during the drain could reach neither the gateway's tools nor the
+  network. From that moment a run that reaches one of its starts (its first stage, the
+  preparation of its run environment, each attempt, a retry in place) therefore waits instead of
+  starting, and a turn that fails during the drain waits instead of failing
+  (`src/gateway/run-start-gate.ts`, `waitOutShutdown` in `src/gateway/shutdown.js`). Nothing is
+  recorded or reported as the engine's failure, and no attempt starts on another license or
+  harness. The process exits at the end of the drain (which then runs its full bound while a
+  chat turn or API job waits) with the run's durable record in place: the next start recovers
+  it exactly like a run the exit interrupted mid-flight (a chat turn is replayed, an HTTP API job
+  becomes `interrupted` with the "not run again" notice, a scheduled run is "Interrupted by
+  restart" and its schedule is paused with the existing notice, a background job gets its
+  interrupted continuation). As with any interrupted run, usage of an attempt that failed during
+  the drain is not banked. A person's Stop is an answer: it is never held, and one that arrives
+  while the run waits ends it as a stop. The final exit phase keeps its own handling. An admin's
+  stop from the console and the safe restart begin their drain with those services still up, so
+  nothing is held there. Same rule on every chat system and for every harness.
+  → TEST-PLAN: 0.7.3 (QA qa073, API-007).
 - Recurring cron weekday fields accept both `0` and `7` for Sunday, including lists, ranges and
   steps. Steps apply before Sunday normalization; matching and next-run previews agree.
 - Both `schedules` (action `list`) forms show the next nominal due time in the gateway timezone. Detail

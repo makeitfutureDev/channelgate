@@ -289,7 +289,7 @@ test("the stages import their helpers; the orchestrator hands over only its own 
   for (const name of ["mayEscalate", "adminUnattendedTier", "homeGuardRequired", "applyRunOverrides", "decideThreadEngine"]) {
     assert.equal((stages as Record<string, unknown>)[name], run[name], `${name} is exported by ${STAGE_DIR}/index.ts`);
   }
-  const seams = /const runSeams = \(\): RunSeams => \(\{([\s\S]*?)\}\);/.exec(code(runSource));
+  const seams = /const runSeams = \(signal: AbortSignal \| null\): RunSeams => \(\{([\s\S]*?)\}\);/.exec(code(runSource));
   assert.ok(seams, "run.ts still builds runSeams");
   const keys = seams[1].split(",").map((part) => /^\s*([A-Za-z]+)/.exec(part)?.[1]).filter(Boolean).sort();
   assert.deepEqual(keys, ["assertRuntimeCanStart", "claudeCredentialResolver", "resolveRuntime", "warmupNoticeMs"]);

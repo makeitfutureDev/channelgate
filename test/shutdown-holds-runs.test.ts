@@ -24,7 +24,7 @@ test("no shutdown: nothing is held", async () => {
   assert.equal(isShuttingDown(), false);
   assert.equal(waitOutShutdown(), null);
   assert.equal(heldRunCount(), 0);
-  assert.equal(await settles(assertRuntimeCanStart()), "settled");
+  assert.equal(await settles(assertRuntimeCanStart(null)), "settled");
   assert.equal(await settles(holdFailureDuringShutdown(new Error("engine failed"))), "settled");
 });
 
@@ -41,9 +41,35 @@ test("once shutdown began a run is held until the process exits, and counted", a
 });
 
 test("the start gate: passes while running, waits during the drain, throws in the exit phase", async () => {
-  assert.equal(await settles(assertRuntimeCanStart(running)), "settled");
-  assert.equal(await settles(assertRuntimeCanStart(draining)), "pending");
-  await assert.rejects(assertRuntimeCanStart(exiting), (error: Error) => error.name === "AbortError" && /forced shutdown/.test(error.message));
+  assert.equal(await settles(assertRuntimeCanStart(null, running)), "settled");
+  assert.equal(await settles(assertRuntimeCanStart(null, draining)), "pending");
+  await assert.rejects(assertRuntimeCanStart(null, exiting), (error: Error) => error.name === "AbortError" && /forced shutdown/.test(error.message));
+});
+
+test("a stop ends the wait: at the gate the run ends as a stop, before and during the hold", async () => {
+  const stopped = new AbortController();
+  const waiting = assertRuntimeCanStart(stopped.signal, draining);
+  assert.equal(await settles(waiting), "pending");
+  stopped.abort();
+  await assert.rejects(waiting, (error: Error) => error.name === "AbortError" && /stopped while the gateway was shutting down/.test(error.message));
+  await assert.rejects(assertRuntimeCanStart(stopped.signal, draining), (error: Error) => error.name === "AbortError");
+  // A held failure is released by the stop, so the caller settles the turn as stopped.
+  const late = new AbortController();
+  const held = holdFailureDuringShutdown(new Error("engine failed"), late.signal, draining);
+  assert.equal(await settles(held), "pending");
+  late.abort();
+  assert.equal(await settles(held), "settled");
+});
+
+test("only a shutdown that released the runtime services holds runs", async () => {
+  // An admin's stop and the safe restart begin a shutdown with the control socket and the egress
+  // proxy still up: nothing is held there. Neither flag is set in this process, so nothing is.
+  assert.equal(waitOutShutdown(), null);
+  const shutdown = fs.readFileSync(new URL("../src/gateway/shutdown.js", import.meta.url), "utf8");
+  assert.match(shutdown, /export function waitOutShutdown\(\{ shutting = shuttingDown && servicesReleased,/);
+  const server = fs.readFileSync(new URL("../src/server.js", import.meta.url), "utf8");
+  const body = server.slice(server.indexOf("async function stopRuntimeServices(reason) {"));
+  assert.ok(body.indexOf("noteRuntimeServicesReleased();") > 0 && body.indexOf("noteRuntimeServicesReleased();") < body.indexOf("await stopMcpSocketServer();"), "said before the first service is released");
 });
 
 test("a failure during the drain is held; a person's stop and the exit phase pass through", async () => {

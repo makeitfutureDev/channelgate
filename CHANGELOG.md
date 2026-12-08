@@ -318,8 +318,10 @@ opens (it applies only migrations newer than the stored version).
   stored as failed: an HTTP API job with no interruption notice, a chat turn with that error as
   its answer. Such a run now waits for the exit and is recovered by the next start like any run
   a restart interrupts: a chat turn is run again, an API job becomes `interrupted` with its
-  "not run again" notice, a scheduled run reads "Interrupted by restart". A person's Stop is
-  still a stop. FEATURES.md "A run that meets a shutdown waits for the restart".
+  "not run again" notice, a scheduled run reads "Interrupted by restart" and its schedule is
+  paused with the usual notice. A person's Stop still stops it, also while it waits. An admin's
+  stop and the safe restart, which keep those services up while they drain, are unchanged.
+  FEATURES.md "A run that meets a shutdown waits for the restart".
 
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
   answered "<Harness> has no license this conversation can use." It now gives the sentence every

@@ -20,6 +20,7 @@ let shuttingDown = false;
 let forceStopping = false;
 let shutdownPromise = null;
 let heldRuns = 0;
+let servicesReleased = false;
 
 function positiveMs(value, fallback) {
   const parsed = Number.parseInt(String(value ?? ""), 10);
@@ -40,16 +41,23 @@ export function isForceStopping() {
   return forceStopping;
 }
 
-// A run that reaches the start of an engine process after shutdown began WAITS instead of
-// starting. server.js releases the control socket and the egress proxy the moment the signal
-// arrives, so a process started during the drain could reach neither: its attempt failed on the
-// gateway's own exit, walked every license and harness on the same error, and was stored and
-// reported as the engine's failure, with the proxy's "switch egress to bridge" remedy (qa073
-// API-007: an API job admitted a second before SIGTERM). The promise never settles on purpose.
-// The process exits when the drain ends, and the run's durable record (an active-run row, a
-// running API job, a schedule run, a background job) is recovered by the next start exactly
-// like a run the exit interrupted mid-flight. Returns null while no shutdown is under way.
-export function waitOutShutdown({ shutting = shuttingDown, logger = console } = {}) {
+// The signal handler in server.js releases the control socket and the egress proxy BEFORE the
+// drain and says so here. (An admin's stop and the safe restart begin a shutdown with those
+// services still up: runs finishing or starting in their drain work as before.)
+export function noteRuntimeServicesReleased() {
+  servicesReleased = true;
+}
+
+// A run that reaches the start of an engine process once the gateway has released its runtime
+// services for a shutdown WAITS instead of starting: a process started now could reach neither
+// the gateway's tools nor the network. Its attempt failed on the gateway's own exit, walked
+// every license and harness on the same error, and was stored and reported as the engine's
+// failure, with the proxy's "switch egress to bridge" remedy (qa073 API-007: an API job admitted
+// a second before SIGTERM). The promise never settles on purpose. The process exits when the
+// drain ends, and the run's durable record (an active-run row, a running API job, a schedule
+// run, a background job) is recovered by the next start exactly like a run the exit interrupted
+// mid-flight. Returns null while that is not the case.
+export function waitOutShutdown({ shutting = shuttingDown && servicesReleased, logger = console } = {}) {
   if (!shutting) return null;
   heldRuns += 1;
   if (heldRuns === 1) logger.log("[gateway] a run reached its start during shutdown: held, and recovered after the restart like an interrupted run.");
