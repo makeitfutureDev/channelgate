@@ -98,12 +98,14 @@ test("Activity title bar follows theme across views and stays usable in a tab or
           return { safe: { x: safe.x, width: safe.width, height: safe.height }, drag: css.webkitAppRegion,
             left: parseFloat(css.paddingLeft), right: globalThis.innerWidth - parseFloat(css.paddingRight), height: header.getBoundingClientRect().height,
             overflow: globalThis.document.documentElement.scrollWidth > globalThis.innerWidth,
-            controls: [...header.querySelectorAll("a,button")].map((el) => ({ drag: globalThis.getComputedStyle(el).webkitAppRegion, x: el.getBoundingClientRect().x, right: el.getBoundingClientRect().right })) };
+            // A control that is not drawn (hidden, so it has no box) is in nobody's way: measure the drawn ones.
+            controls: [...header.querySelectorAll("a,button")].filter((el) => el.getClientRects().length > 0).map((el) => ({ drag: globalThis.getComputedStyle(el).webkitAppRegion, x: el.getBoundingClientRect().x, right: el.getBoundingClientRect().right })) };
         });
         assert.equal(geometry.drag, "drag");
         assert.equal(geometry.overflow, false);
         assert.ok(geometry.left >= geometry.safe.x && geometry.right <= geometry.safe.x + geometry.safe.width);
         assert.ok(geometry.height >= geometry.safe.height);
+        assert.ok(geometry.controls.length >= 3, "the header's drawn controls are measured");
         for (const button of geometry.controls) {
           assert.equal(button.drag, "no-drag");
           assert.ok(button.x >= geometry.left && button.right <= geometry.right + 1, JSON.stringify({ width, view, geometry }));
