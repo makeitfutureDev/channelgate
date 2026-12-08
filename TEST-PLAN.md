@@ -17144,6 +17144,32 @@ Engine-independent: none of this is reachable from an engine turn.
   test/qwen-provider-settings-browser.test.js` — disposable admin API and real Chromium;
   save/reload/clear distinct Claude, Codex and Qwen EU efforts without changing production settings.
 
+## Slack question forms open under background rate limits (2026-12-08)
+
+- [x] Automated: `node --test test/question-interactive-client.test.ts test/question-interactions.test.js
+  test/question-admin-access.test.js`. With every listener-client call hanging (a paused queue):
+  Answer questions on a six-question form opens the modal on the interactive client in under
+  1.5 s with one live roster read; an admin opening another person's form reads both rosters
+  there; a paged Next is acknowledged inside the budget and saves the page; an admin's submit is
+  rechecked on the interactive client while the continuation turn receives the listener client;
+  the registered handlers hand the interactive client to every click and view, and fall back to
+  the listener client before Slack starts. A member no longer in the roster is refused ("Only
+  current conversation members…") and the modal never opens; a 429 on the interactive client's
+  roster read refuses with "Conversation membership could not be confirmed" — never a grant.
+- [ ] Live QST-05 under rate limiting, Claude (cg-qa-bash, C0BTKPCCH0R) and Codex
+  (cg-qa-private-bash, C0BTGG56HU3) — the open itself is engine-independent, the continuation is
+  not, so run both. Keep the QA load that produced the original failure running (several agent
+  threads streaming in the cg-qa host fixtures plus App Home Activity open for both QA users) until
+  `~/.channelgate/logs/systemd.log` shows fresh `API Call failed due to rate limiting. Will retry
+  in 10 seconds.` lines. Within that window, in each fixture Apps asks the agent for a
+  six-question form (`ask_questions`, modal presentation), then clicks **Answer questions**.
+  PASS: the modal opens within about 2 s on each click (repeat three times per lane, at least one
+  click within 10 s of a fresh rate-limit line); no ephemeral "Access verification took too long"
+  appears; answering all six and submitting resumes the same thread once on the lane's harness.
+  Then remove a non-admin QA member who owns a pending form from the channel and have them click
+  **Answer questions**: PASS when they get "Only current conversation members can answer these
+  questions." and no modal opens. Re-invite them afterwards.
+
 ## Slack menu modals open under background rate limits (2026-11-29)
 
 - [x] Automated: `node --test test/admin-menu-controls.test.js`. The Settings, Files and Variables

@@ -337,7 +337,8 @@ export async function connectAndWire(app) {
   explorerHandlers.registerForms(app);
   for (const a of APPROVAL_ACTIONS) app.action(a, handleApprovalClick);
   registerBusyThreadChoiceActions(app);
-  registerQuestionActions(app, processMessageEvent, { botUserId, teamId });
+  // A question form's access check and modal run on the interactive client, as the menu buttons do.
+  registerQuestionActions(app, processMessageEvent, { botUserId, teamId }, { interactiveClient: () => interactiveClient });
   // Harness-switch cards posted before the shared card (their 15-minute life spans the upgrade).
   registerEngineSwitchChoiceActions(app, processMessageEvent);
   // Slack's native Stop button, session renames, 👍/👎 answer feedback and the ack-only URL

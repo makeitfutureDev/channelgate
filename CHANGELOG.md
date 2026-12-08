@@ -169,6 +169,13 @@ opens (it applies only migrations newer than the stored version).
 - A rollback onto 0.7.0 is verified as 0.7.0 verifies it: Slack and the health endpoint only.
   Check Microsoft Teams, Google Chat and the dashboards by hand afterwards.
 
+- Fixed: on Slack, **Answer questions** no longer refuses a conversation member with "Access
+  verification took too long" while Slack is rate-limiting another call. The form's access check
+  and its modal run on the same dedicated client as the Settings, Files and Variables buttons, so
+  another call's 429 pause (10 s) no longer holds them past the click's deadline. Membership is
+  still read live on every click, and a removed member is still refused. FEATURES.md "Interactive
+  Slack clarification questions".
+
 - Fixed: in a Read-only conversation Claude Code can list and search the work folder again. Its
   current CLI leaves the Glob and Grep tools out unless the launch asks for them, so a Read-only
   turn (no shell) had only Read and answered that it could not list files. Every Claude Code

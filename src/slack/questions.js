@@ -78,7 +78,9 @@ async function ownQuestion(metadata, body, { modal = false, allowStale = false }
   return record;
 }
 
-// The rule itself is the core's (gateway/question-access.js), shared with every chat system.
+// The rule itself is the core's (gateway/question-access.js), shared with every chat system. Every
+// caller hands it the INTERACTIVE client (`interactive` below): the roster read must not wait behind
+// the listener client's paused queue.
 const assertResponderAccess = (record, responderId, client) => assertQuestionResponderAccess(record, responderId, client, { timeoutMs: 1500 });
 const auditAdminAction = auditQuestionAdminAction;
 
@@ -91,14 +93,16 @@ const submitting = new Set();
 // Queue a synthetic human answer through the normal authorization, licensing and session path.
 // Nothing executes on selection. The atomic callback alone makes submission terminal. Keep the
 // promise observed, but never make Slack wait for an engine turn to finish before acknowledging.
-export function startQuestionContinuation(record, client, processMessage, { onError = () => {}, responderId = record.authorId } = {}) {
+// `accessClient` is the client the admin's recheck reads the roster on (the interactive one); the
+// turn itself, its card refresh and its notices stay on `client`, the listener client.
+export function startQuestionContinuation(record, client, processMessage, { onError = () => {}, responderId = record.authorId, accessClient = client } = {}) {
   if (submitting.has(record.id)) return false;
   submitting.add(record.id);
   let accepted = false;
   const promise = Promise.resolve().then(async () => {
     // Keep the original execution identity and its personal credentials. Admin form access is
     // permission to supply answers, never permission to promote the requester's runtime lane.
-    if (responderId !== record.authorId) await assertResponderAccess(record, responderId, client);
+    if (responderId !== record.authorId) await assertResponderAccess(record, responderId, accessClient);
     // Saved with the submission and told to the turn: who answered, and on whose behalf.
     const behalf = await questionBehalfFacts(record, responderId);
     const event = {
@@ -126,7 +130,14 @@ export function startQuestionContinuation(record, client, processMessage, { onEr
   return promise;
 }
 
-export async function handleQuestionAction({ ack, body, action, client }, { processMessage }) {
+// A form's trigger-bound steps — the access check, opening and paging the modal — run on
+// `interactive`, the dedicated client src/slack/app.js builds for trigger-bound opens
+// (createInteractiveSlackClient). @slack/web-api pauses a client's WHOLE queue for a 429's
+// Retry-After (10 s), and the listener `client` is shared with run streaming and background reads:
+// one rate-limited call there parked the roster read past the 1.5 s access budget ("Access
+// verification took too long") and views.open past the trigger's three seconds. The interactive
+// client fails its own 429 at once, which the access check reads as "not confirmed", never a yes.
+export async function handleQuestionAction({ ack, body, action, client, interactive = client }, { processMessage }) {
   await ack();
   let record;
   try {
@@ -134,13 +145,13 @@ export async function handleQuestionAction({ ack, body, action, client }, { proc
     const inModal = Boolean(body.view);
     record = await ownQuestion(metadata, body, { modal: inModal, allowStale: true });
     // Leave time within Slack's three-second interaction window to acknowledge errors/open views.
-    await assertResponderAccess(record, body.user.id, client);
+    await assertResponderAccess(record, body.user.id, interactive);
     const actionId = action.action_id;
     // Opening is read-only and also repairs a card whose last Slack update failed. Stale writes
     // are never applied; their catch path refreshes the visible controls from the durable draft.
     if (record.revision !== metadata.revision && actionId !== "cg_question_open" && !actionId.startsWith("cg_question_custom:")) throw new Error("These answers changed. The card has been refreshed; please try again.");
     if (actionId === "cg_question_open") {
-      await client.views.open({ trigger_id: body.trigger_id, view: buildQuestionModal(record) });
+      await interactive.views.open({ trigger_id: body.trigger_id, view: buildQuestionModal(record) });
       await auditAdminAction(record, body.user.id, "open");
       return;
     }
@@ -148,10 +159,10 @@ export async function handleQuestionAction({ ack, body, action, client }, { proc
       const page = metadata.page;
       if (!inModal || !(page > 0) || body.view.callback_id !== QUESTION_FORM_CALLBACK) throw new Error("Invalid question page.");
       record = saveQuestionAnswers(record.id, record.revision, parseQuestionPageAnswers(record, page, body.view.state?.values));
-      await client.views.update({ view_id: body.view.id, hash: body.view.hash, view: buildQuestionModal(record, page - 1) });
+      await interactive.views.update({ view_id: body.view.id, hash: body.view.hash, view: buildQuestionModal(record, page - 1) });
     } else if (actionId.startsWith("cg_question_custom:")) {
       const qid = actionId.slice("cg_question_custom:".length);
-      await client.views.open({ trigger_id: body.trigger_id, view: buildCustomAnswerModal(record, qid) });
+      await interactive.views.open({ trigger_id: body.trigger_id, view: buildCustomAnswerModal(record, qid) });
       await auditAdminAction(record, body.user.id, "custom_open");
       return;
     } else if (actionId.startsWith("cg_question_choose:")) {
@@ -168,7 +179,7 @@ export async function handleQuestionAction({ ack, body, action, client }, { proc
       record = updateQuestion(record.id, record.revision, { status: "cancelled", ...await questionBehalfFacts(record, body.user.id) });
     } else if (actionId === "cg_question_submit") {
       if (missingQuestionAnswers(record).length) throw new Error("Please answer every required question before submitting.");
-      startQuestionContinuation(record, client, processMessage, { responderId: body.user.id });
+      startQuestionContinuation(record, client, processMessage, { responderId: body.user.id, accessClient: interactive });
       return;
     } else throw new Error("Unknown question action.");
     await auditAdminAction(record, body.user.id, actionId === "cg_question_cancel" ? "cancel" : "save");
@@ -180,14 +191,16 @@ export async function handleQuestionAction({ ack, body, action, client }, { proc
   }
 }
 
-export async function handleQuestionView({ ack, body, view = body?.view, client }, { processMessage }) {
+// A view submission must be acknowledged within three seconds: its access check runs on
+// `interactive` too (see handleQuestionAction).
+export async function handleQuestionView({ ack, body, view = body?.view, client, interactive = client }, { processMessage }) {
   let acknowledged = false;
   const respond = async (value) => { acknowledged = true; await ack(value); };
   let record;
   try {
     const metadata = parseQuestionMetadata(view?.private_metadata);
     record = await ownQuestion(metadata, body, { modal: true });
-    await assertResponderAccess(record, body.user.id, client);
+    await assertResponderAccess(record, body.user.id, interactive);
     if (view.callback_id === QUESTION_CUSTOM_CALLBACK) {
       const qid = metadata.questionId;
       const q = record.questions.find((q) => q.id === qid);
@@ -216,7 +229,7 @@ export async function handleQuestionView({ ack, body, view = body?.view, client 
         await respond({ response_action: "update", view: buildQuestionModal(record, Math.floor(first / 3)) });
       } else {
         await respond();
-        startQuestionContinuation(record, client, processMessage, { responderId: body.user.id });
+        startQuestionContinuation(record, client, processMessage, { responderId: body.user.id, accessClient: interactive });
       }
     } else throw new Error("Unknown question form.");
     await refreshQuestionCard(getQuestion(record.id), client);
@@ -228,11 +241,14 @@ export async function handleQuestionView({ ack, body, view = body?.view, client 
   }
 }
 
-export function registerQuestionActions(app, processMessage, context = {}) {
+// `interactiveClient()` returns the connection's interactive client (null before Slack starts: the
+// listener client is used then).
+export function registerQuestionActions(app, processMessage, context = {}, { interactiveClient = () => null } = {}) {
   // The live connection owns bot/workspace identity; the synthetic answer must retain it for
   // mention hydration and Slack's recipient_team_id on streamed channel replies.
   const continuation = (event, client, options) => processMessage(event, client, { ...context, ...options });
-  app.action(/^cg_question_/, (payload) => handleQuestionAction(payload, { processMessage: continuation }));
-  app.view(QUESTION_FORM_CALLBACK, (payload) => handleQuestionView(payload, { processMessage: continuation }));
-  app.view(QUESTION_CUSTOM_CALLBACK, (payload) => handleQuestionView(payload, { processMessage: continuation }));
+  const withInteractive = (payload) => ({ ...payload, interactive: interactiveClient() || payload.client });
+  app.action(/^cg_question_/, (payload) => handleQuestionAction(withInteractive(payload), { processMessage: continuation }));
+  app.view(QUESTION_FORM_CALLBACK, (payload) => handleQuestionView(withInteractive(payload), { processMessage: continuation }));
+  app.view(QUESTION_CUSTOM_CALLBACK, (payload) => handleQuestionView(withInteractive(payload), { processMessage: continuation }));
 }
