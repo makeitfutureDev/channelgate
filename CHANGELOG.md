@@ -216,6 +216,13 @@ opens (it applies only migrations newer than the stored version).
   and `my follow-ups` on Slack: they are ordinary requests now. Use `/pending` (or the plain word
   `pending` on Slack) for the same list of threads waiting on you; the follow-up digest, nudges
   and ✅ dismissal are unchanged.
+- Fixed: a bare `/resume` no longer offers a session that a stopped request never saved. A
+  request stopped while its engine was still starting left a session id behind that Claude Code
+  or Codex had not written yet, and `/resume` printed it as the session to open in a terminal,
+  where it was refused. `/resume` now looks for the session first and, when it is not there, says
+  that the stopped request saved no session yet and that the next message starts a fresh one with
+  the thread's history. When the gateway cannot look, it answers as before. FEATURES.md
+  "`/resume` offers no session a stopped request never saved".
 - Fixed: on Microsoft Teams and Google Chat the `/menu` sentence names exactly the buttons the
   menu carries (Call only while voice calls are available), and `/resume <id>` checks once more,
   right before it writes, that no request has started in the session meanwhile.

@@ -113,6 +113,36 @@ account (also an admin) is linked on the Users page.
   `https://api.slack.com/apps`; a second reconnect with the same scope missing sends nothing.
   Restore the scope and reinstall afterwards.
 
+## `/resume` offers no session a stopped request never saved (0.7.3, 2026-12-08)
+
+Feature (FEATURES.md, same heading). Automated:
+
+```sh
+node scripts/run-tests.mjs test/resume-unsaved-session.test.ts test/slack-resume-clean.test.js test/menu.test.js test/typed-commands-xplat.test.ts test/session-adopt.test.js test/session-picker-facts.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/resume-unsaved-session.test.ts`: for Claude Code and Codex, a thread whose session id
+  was saved by the run stage with nothing written in the conversation's container answers a bare
+  `/resume` with the shared sentence and no id; with the session written there the id and command
+  are offered as before; with the container not readable (the menu's check, which starts nothing),
+  a container that fails, or a request of the session still running, the id is offered as
+  before; a `/sudo` (host-stamped) session is looked for in the gateway's own stores; the lookup
+  answers through the locator table for both harnesses and says "unknown" for an engine without
+  one or an id the lookups refuse.
+
+Live (not yet executed). Fixture: the Slack development test channel of the QA registry, an
+organization admin, Claude Code and Codex each.
+
+- [ ] In a new thread, `@agent write a 500-word story about a lighthouse`, and stop it with the
+  stop reaction within about 5 seconds, before any text appears. Then `@agent /resume`. Pass: "There
+  is no session to open yet: this thread's last request stopped before <harness> saved its
+  session. …", with no session id and no command. Then `@agent say hi` (Pass: an answer), then
+  `@agent /resume` again (Pass: the terminal command with a session id, which opens that session
+  in the server terminal).
+- [ ] Regression: in a thread with one answered request, `@agent /resume`. Pass: the terminal
+  command, exactly as before.
+
 ## `/resume`, `/menu` and `/clean` on every chat system; the typed `/update` is gone (0.7.3, 2026-12-07)
 
 Feature (FEATURES.md, same heading). Automated:

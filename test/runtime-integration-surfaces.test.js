@@ -98,8 +98,9 @@ test("/resume prints the command that actually reopens the session where it live
 
   // A session minted inside a container does not exist on the host, so the backend supplies the
   // form that reopens it — and the redundant `cd` is gone with it.
-  const contained = buildResumeCommand(cwd, "sess-1", "claude", fakeTarget(backend, "rt-resume", { platform: "slack" }));
-  assert.equal(contained, `docker exec -it ${FAKE_CONTAINER} claude --resume sess-1`);
+  const containedTarget = fakeTarget(backend, "rt-resume", { platform: "slack" });
+  const contained = buildResumeCommand(cwd, "sess-1", "claude", containedTarget);
+  assert.equal(contained, `docker exec -it -w ${containedTarget.cwd} ${FAKE_CONTAINER} claude --resume sess-1`);
   assert.equal(buildResumeCommand("", "sess-1", "claude"), "", "no cwd, nothing to resume");
 });
 

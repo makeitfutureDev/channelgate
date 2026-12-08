@@ -176,6 +176,45 @@ Slack connected told nobody. They now go through one core helper, `alertAdmins`
   `test/admin-alerts-slack-characterization.test.ts`.
   → TEST-PLAN: Admin alerts reach each admin on their own chat system.
 
+## `/resume` offers no session a stopped request never saved (0.7.3, 2026-12-08)
+
+A new thread's session id is saved before the engine runs, and the harness writes its own session
+only once the turn really starts: Claude Code writes its transcript then, and Codex reports a
+session id of its own even later. A request stopped during startup (by the stop reaction, `/stop`
+or the stop card a few seconds in) therefore left a stored id that names no session, and a bare
+`/resume` offered it as the session to open in a terminal, where the harness refused it. The next
+ordinary message already recovered on its own (a missing session is retried as a fresh one that
+carries the thread's history); only the offered id was wrong.
+
+- **What `/resume` answers now.** Before it offers the stored id, a bare `/resume` looks for the
+  session in the harness's own store, through the same per-harness lookup `/resume <id>` adoption
+  uses (`probeSession` over `SESSION_LOCATORS`, `src/gateway/session-adopt.js`): every license of
+  that harness the conversation may run on, in the lane the session was minted in (the admin or
+  the project container, through its HOME volume or the container itself; a `/sudo` thread's
+  session in the gateway's own stores). When every place answered and none holds it, the answer is
+  one sentence on every chat system (`unsavedSessionReply`, `src/gateway/resume-command.ts`):
+  "There is no session to open yet: this thread's last request stopped before Claude Code saved
+  its session. Your next message here starts a fresh session that carries the thread's history,
+  and `/resume` then shows the command for it." No id is offered.
+- **It never guesses.** Anything the lookup cannot see keeps the old answer (the stored id and its
+  command): a container that cannot be read, a store that fails, a harness without a locator, a
+  session row from before runtime stamps, a container session in a conversation that no longer
+  resolves to a container, and a request of this session still running (its transcript may not
+  be written yet). A typed
+  `/resume` may start the conversation's stopped container to look inside it, as `/resume <id>`
+  already does.
+- **The other resume controls** (Slack's `/menu` Resume and Settings → Diagnostics, the Teams and
+  Google Chat Settings → Resume pages) read the same resolution (`resolveResumeSession`,
+  `src/gateway/resume-session.ts`) but never start a container inside a click's deadline: they
+  show the same sentence when the gateway can read the session store without starting anything
+  (a `/sudo` thread, a readable HOME volume) and the stored id otherwise.
+- **The stored id is not cleared.** The lookup cannot see into a stopped container without
+  starting it, so the gateway does not delete a session row on its answer: a wrong "no session"
+  would throw away a real conversation. The next message replaces the id as it already did.
+- Engine-dependent (Claude Code and Codex save their sessions at different moments). Tests
+  `test/resume-unsaved-session.test.ts`.
+  → TEST-PLAN: `/resume` offers no session a stopped request never saved.
+
 ## `/resume`, `/menu` and `/clean` on every chat system; the typed `/update` is gone (0.7.3, 2026-12-07)
 
 Three typed commands that were Slack's own are declared once in the command registry

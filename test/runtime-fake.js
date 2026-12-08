@@ -179,8 +179,9 @@ export function createFakeRuntimeBackend({
       };
     },
 
+    // The real backend's form: the exec names the folder the session runs in (`-w`).
     resumeCommand(target, { baseCommand }) {
-      return isolated ? `docker exec -it ${FAKE_CONTAINER} ${baseCommand}` : baseCommand;
+      return isolated ? `docker exec -it${target?.cwd ? ` -w ${target.cwd}` : ""} ${FAKE_CONTAINER} ${baseCommand}` : baseCommand;
     },
 
     helperCommand(target, name) {
@@ -226,7 +227,13 @@ export function fakeTarget(backend, slug, meta = {}, options = {}) {
 // test can assert on its recorded calls. Undo with `await useFakeRuntime(null)`.
 export async function useFakeRuntime(backend = createFakeRuntimeBackend()) {
   const { setRuntimeResolver } = await import("../src/gateway/run.js");
-  setRuntimeResolver(backend ? (slug, meta, options) => fakeTarget(backend, slug, meta, options) : null);
+  // The resume controls resolve the conversation's runtime on their own to look for a thread's
+  // native session (src/gateway/resume-session.ts): the same fake, or a bare `/resume` would
+  // start a real container to look inside it.
+  const { setResumeRuntimeResolver } = await import("../src/gateway/resume-session.ts");
+  const resolver = backend ? (slug, meta, options) => fakeTarget(backend, slug, meta, options) : null;
+  setRuntimeResolver(resolver);
+  setResumeRuntimeResolver(resolver);
   return backend;
 }
 
