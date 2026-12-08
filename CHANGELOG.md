@@ -190,6 +190,8 @@ opens (it applies only migrations newer than the stored version).
   Google Chat do not carry earlier files into a later turn and are unchanged. FEATURES.md "A
   harness new to a thread is told where the thread's earlier files are".
 
+  directory pointed at a path that does not exist, and the test runner fails a run after which
+  the host's key list holds none of the keys it held before.
 - Fixed: in a Read-only conversation Claude Code can list and search the work folder again. Its
   current CLI leaves the Glob and Grep tools out unless the launch asks for them, so a Read-only
   turn (no shell) had only Read and answered that it could not list files. Every Claude Code

@@ -11,7 +11,6 @@
 // `--coverage` expands to the coverage flags with the enforced floors below; any other flags are
 // passed to the spawned `node` in front of `--test`.
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import os from "node:os";
@@ -106,12 +105,22 @@ function homeSnapshot() {
 // The serving gateway's exported authorized_keys lives outside the home, under the daemon's SSH
 // access directory. Its content before and after the run must be the same.
 const HOST_SSH_KEYS = "/var/lib/channelgate-ssh/authorized_keys";
+// The key lines of the list, or null where there is nothing to guard (not set up on this host,
+// or not readable by this account).
 function hostSshKeys() {
   try {
-    return createHash("sha256").update(readFileSync(HOST_SSH_KEYS)).digest("hex");
+    return new Set(readFileSync(HOST_SSH_KEYS, "utf8").split("\n").filter((line) => line.startsWith("restrict,")));
   } catch {
-    return null; // not set up on this host, or not readable by this account: nothing to guard
+    return null;
   }
+}
+// A test that reaches the directory writes the key list of its SCRATCH database: none of the
+// serving gateway's keys is in it. A person who adds or removes a key on the running gateway
+// during the run changes one line and keeps the others, which is not a failure.
+function hostSshKeysLost(before, after) {
+  if (!before || !before.size) return false;
+  if (!after) return true;
+  return ![...before].some((line) => after.has(line));
 }
 
 // npm test may be invoked by the live updater, whose environment points at the serving DB.
@@ -152,13 +161,13 @@ if (result.error) {
   console.error(result.error.message);
   process.exit(1);
 }
-if (hostSshKeysBefore !== null && hostSshKeys() !== hostSshKeysBefore) {
-  console.error(`\n✖ The host's SSH key list changed during the test run: ${HOST_SSH_KEYS}`);
+if (hostSshKeysLost(hostSshKeysBefore, hostSshKeys())) {
+  console.error(`\n✖ The host's SSH key list lost every key it held during the test run: ${HOST_SSH_KEYS}`);
   console.error("  A test must never reach the serving gateway's SSH access directory. Tests run with");
   console.error("  CHANNELGATE_SSH_DIR pointing at a missing path (scripts/test-env.mjs); one about SSH");
-  console.error("  access sets its own scratch directory. If a person registered or removed a key on the");
-  console.error("  running gateway during the run, this is that change: run the suite again.");
-  console.error("  When the list was emptied, restart the gateway or change a key to write it again.");
+  console.error("  access sets its own scratch directory, and a test that starts a gateway process with");
+  console.error("  a hand-built environment passes CHANNELGATE_SSH_DIR on.");
+  console.error("  Restart the gateway, or add or remove a key, to write the list again.");
   process.exit(1);
 }
 if (leaked.length) {
