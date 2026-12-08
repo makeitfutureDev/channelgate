@@ -218,6 +218,10 @@ export function authMiddleware(req, res, next) {
   // every privileged route, so what falls through here is the static shell and the login page.
   if (!authEnabled()) return next();
   if (OPEN_PATHS.has(req.path)) return next();
+  // An API answer depends on who asks: the refusals below must never be kept by a browser or a
+  // cache in front of the gateway and shown to the person who signs in next. A route that
+  // answers sets its own policy afterwards; this only covers what is refused here.
+  if (isApiPath(req.path)) res.set("Cache-Control", "no-store");
 
   const s = adminSession(req);
   if (s) {

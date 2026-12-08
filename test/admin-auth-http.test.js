@@ -37,8 +37,10 @@ test("HTTP authentication gates remain closed through bootstrap, invitations and
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     return { response, body: await response.json() };
   }
-  for (const route of ["/api/settings", "/api/auth/me", "/api/auth/accounts"]) {
-    assert.equal((await request(route)).response.status, 401);
+  for (const route of ["/api/settings", "/api/auth/me", "/api/auth/accounts", "/api/users/U1/composio-connections", "/api/channels/C1/composio-connections"]) {
+    const refused = await request(route);
+    assert.equal(refused.response.status, 401);
+    assert.equal(refused.response.headers.get("cache-control"), "no-store", `${route}: a refusal is never cached`);
   }
   const initial = await request("/api/auth/status");
   assert.equal(initial.body.bootstrapAvailable, true);
