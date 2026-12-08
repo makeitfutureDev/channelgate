@@ -6,7 +6,7 @@
 // carries neither: it is not the person's turn yet.
 import {
   deleteSlackRunningReaction, dueSlackRunningReactions, queueAllSlackRunningReactions, saveSlackRunningReaction,
-  settleSlackRunningReaction, slackRunningReaction, type ShownReaction,
+  settleSlackRunningReaction, settledRunningSlackReactions, slackRunningReaction, type ShownReaction,
 } from "../gateway/slack-running-reaction-store.ts";
 import { getSlackThread, slackThreadHasBackgroundWork, slackThreadIsDone } from "../gateway/slack-threads.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
@@ -61,24 +61,22 @@ async function takeOff(client: Client, channel: string, thread: string, name: st
   }
 }
 
-
-
 async function sync(client: Client | null, channel: string, thread: string) {
   const key = channel + ":" + thread;
   const release = await acquireKeyedLock("running-reaction", key);
   try {
     const held = owners.has(key);
-    // Background work between turns: the pending marker waits until it has been delivered. No
-    // event says when, so the row stays due and the next pass looks again.
-    const owed = !held && awaitsPerson(channel, thread);
-    const working = owed && slackThreadHasBackgroundWork(channel, thread);
-    const wanted: ShownReaction | null = held ? "running" : owed && !working ? "pending" : null;
+    // Background work launched from the thread keeps the agent working there between turns: the
+    // working marker stays, and the waiting one follows once it has been delivered. No event
+    // says when, so the marker pass looks at such a root again (`retryRunningReactions`).
+    const working = held || slackThreadHasBackgroundWork(channel, thread);
+    const wanted: ShownReaction | null = working ? "running" : awaitsPerson(channel, thread) ? "pending" : null;
     const row = slackRunningReaction(channel, thread);
     const on = row && row.shown !== "none" ? row.shown : null;
     // The emoji the marker went on with: the setting may have changed since.
     const onName = on ? row!.name || STATUS_REACTIONS[on] : "";
     const inPlace = Boolean(wanted) && on === wanted && onName === statusReactionName(STATE[wanted!]);
-    if (wanted ? inPlace && row!.retry_ms === null : !row && !working) return;
+    if (wanted ? inPlace && row!.retry_ms === null : !row) return;
     const live = client?.reactions ? client : null;
     const next = live ? Date.now() + retryMs : 0;
     if (on && !inPlace) {
@@ -90,11 +88,7 @@ async function sync(client: Client | null, channel: string, thread: string) {
       if (removed === "retry") return;
       if (removed === "gone") { deleteSlackRunningReaction(channel, thread); return; }
     }
-    if (!wanted) {
-      if (working) saveSlackRunningReaction(channel, thread, Date.now() + retryMs, "none");
-      else deleteSlackRunningReaction(channel, thread);
-      return;
-    }
+    if (!wanted) { deleteSlackRunningReaction(channel, thread); return; }
     saveSlackRunningReaction(channel, thread, next, wanted, statusReactionName(STATE[wanted]));
     if (!live) return;
     // Saved again BEFORE each attempt, under the emoji about to be sent: Slack may accept a
@@ -175,5 +169,12 @@ export function queueRunningReactionsForRecovery() {
 
 export async function retryRunningReactions(client: Client, now = Date.now()) {
   const rows = dueSlackRunningReactions(now, currentNames());
+  // A working marker no turn holds is there for background work: has it been delivered? (No
+  // Slack call while it has not.)
+  const due = new Set(rows.map((row) => row.channel_id + ":" + row.thread_ts));
+  for (const row of settledRunningSlackReactions()) {
+    const key = row.channel_id + ":" + row.thread_ts;
+    if (!owners.has(key) && !due.has(key)) { due.add(key); rows.push(row); }
+  }
   await Promise.all(rows.map((row) => sync(client, row.channel_id, row.thread_ts)));
 }

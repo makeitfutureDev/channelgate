@@ -326,7 +326,7 @@ test("a turn that starts while the pending marker is being written ends on the a
   await turn();
 });
 
-test("while a background job launched from the thread still works, the root waits for neither marker", async () => {
+test("while a background job launched from the thread still works, the root keeps the working marker", async () => {
   const { toJson } = await import("../src/db/index.js");
   const { client, calls } = fakeSlack();
   const at = personThread("CPEND13", "313.000100");
@@ -338,35 +338,51 @@ test("while a background job launched from the thread still works, the root wait
   job("job-elsewhere", "999.000100");
   stop();
   await turn();
-  assert.deepEqual(names(calls), [`add ${RUNNING}`, `remove ${RUNNING}`], "the arrow comes off; it is not the person's turn yet");
-  assert.equal(rowOf(at.channel)!.shown, "none");
-  assert.ok(rowOf(at.channel)!.retry_ms! > Date.now(), "due another look");
-  // A pass while the job runs asks Slack nothing; a restart leaves the row to that pass.
+  assert.deepEqual(names(calls), [`add ${RUNNING}`], "the turn ended, the agent still works here: the arrow stays");
+  assert.deepEqual({ shown: rowOf(at.channel)!.shown, retry_ms: rowOf(at.channel)!.retry_ms }, { shown: "running", retry_ms: null });
+  // A pass while the job runs asks Slack nothing.
+  await retryRunningReactions(client, Date.now() + 120_000);
+  assert.equal(calls.length, 1);
+  // After a restart the arrow is confirmed once and stays.
   queueRunningReactionsForRecovery();
   await retryRunningReactions(client, Date.now() + 120_000);
-  assert.equal(calls.length, 2);
-  assert.equal(rowOf(at.channel)!.shown, "none");
-  // Delivered with no turn to follow (its author may no longer use the conversation): the next pass marks it.
+  assert.deepEqual(names(calls).slice(1), [`add ${RUNNING}`]);
+  assert.equal(rowOf(at.channel)!.shown, "running");
+  // Delivered with no turn to follow (its author may no longer use the conversation): the next
+  // pass swaps the arrow for the waiting marker.
   getDb().prepare("DELETE FROM bg_jobs WHERE id='job-pend-13'").run();
   await retryRunningReactions(client, Date.now() + 240_000);
-  assert.deepEqual(names(calls).slice(2), [`add ${PENDING}`]);
-  assert.deepEqual({ ...rowOf(at.channel) }, { thread_ts: at.timestamp, retry_ms: null, shown: "pending" });
-  // A job started while the pending marker is up takes it off at the next change, and its
-  // continuation turn goes straight to the arrow.
+  assert.deepEqual(names(calls).slice(2), [`remove ${RUNNING}`, `add ${PENDING}`]);
+  assert.equal(rowOf(at.channel)!.shown, "pending");
+  assert.equal(rowOf(at.channel)!.retry_ms, null);
+  // A job started while the waiting marker is up brings the arrow back at the thread's next
+  // change, and its continuation turn keeps it.
   job("job-pend-13b", at.timestamp);
   await syncThreadStatusReaction(client, at.channel, at.timestamp);
-  assert.deepEqual(names(calls).slice(3), [`remove ${PENDING}`]);
-  assert.equal(rowOf(at.channel)!.shown, "none");
+  assert.deepEqual(names(calls).slice(4), [`remove ${PENDING}`, `add ${RUNNING}`]);
   const continuation = startRunningReaction(client, at.channel, at.timestamp);
   await turn();
-  assert.deepEqual(names(calls).slice(4), [`add ${RUNNING}`]);
+  assert.equal(calls.length, 6, "the arrow is already there");
   getDb().prepare("DELETE FROM bg_jobs").run();
   continuation();
   await turn();
-  assert.deepEqual(names(calls).slice(5), [`remove ${RUNNING}`, `add ${PENDING}`]);
+  assert.deepEqual(names(calls).slice(6), [`remove ${RUNNING}`, `add ${PENDING}`]);
 });
 
-test("a background job in the agent's own thread leaves no row behind", async () => {
+test("a row kept without a marker by an earlier build gets the working marker while its job runs", async () => {
+  const { toJson } = await import("../src/db/index.js");
+  const { client, calls } = fakeSlack();
+  const at = personThread("CPEND15", "315.000100");
+  getDb().prepare("INSERT INTO bg_jobs(id,data) VALUES(?,?)").run("job-pend-15", toJson({ id: "job-pend-15", channelId: at.channel, threadKey: at.timestamp }));
+  getDb().prepare("INSERT INTO slack_running_reactions(channel_id, thread_ts, retry_ms, shown, name) VALUES(?,?,?,'none','')").run(at.channel, at.timestamp, 1);
+  await retryRunningReactions(client);
+  assert.deepEqual(names(calls), [`add ${RUNNING}`]);
+  getDb().prepare("DELETE FROM bg_jobs").run();
+  await retryRunningReactions(client);
+  assert.deepEqual(names(calls).slice(1), [`remove ${RUNNING}`, `add ${PENDING}`]);
+});
+
+test("a background job in the agent's own thread keeps the working marker, and nothing follows it", async () => {
   const { toJson } = await import("../src/db/index.js");
   const { client, calls } = fakeSlack();
   getDb().prepare("INSERT INTO bg_jobs(id,data) VALUES(?,?)").run("job-bot-root", toJson({ id: "job-bot-root", channelId: "CPEND14", threadKey: "314.000100" }));
@@ -374,7 +390,9 @@ test("a background job in the agent's own thread leaves no row behind", async ()
   await turn();
   stop();
   await turn();
-  assert.deepEqual(names(calls), [`add ${RUNNING}`, `remove ${RUNNING}`]);
-  assert.equal(rowOf("CPEND14"), undefined);
+  assert.deepEqual(names(calls), [`add ${RUNNING}`]);
   getDb().prepare("DELETE FROM bg_jobs").run();
+  await retryRunningReactions(client);
+  assert.deepEqual(names(calls).slice(1), [`remove ${RUNNING}`]);
+  assert.equal(rowOf("CPEND14"), undefined);
 });
