@@ -2,11 +2,13 @@
 // once its last turn there finished, failed or stopped, 🟠 for as long as the thread waits for a
 // person: its starter has neither marked it Done (✅) nor put it off (🕒). One of the two at
 // most; a new turn, Done or Later takes the pending marker off, Reopen or Resume puts it back.
+// While a background job or agent launched from the thread still works, between turns, the root
+// carries neither: it is not the person's turn yet.
 import {
   deleteSlackRunningReaction, dueSlackRunningReactions, queueAllSlackRunningReactions, saveSlackRunningReaction,
   settleSlackRunningReaction, slackRunningReaction, type ShownReaction,
 } from "../gateway/slack-running-reaction-store.ts";
-import { getSlackThread, slackThreadIsDone } from "../gateway/slack-threads.js";
+import { getSlackThread, slackThreadHasBackgroundWork, slackThreadIsDone } from "../gateway/slack-threads.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
 import { runQueue } from "../gateway/thread-turn-owner.ts";
 import type { ThreadSnapshot } from "../gateway/thread-turn-queue.ts";
@@ -54,21 +56,31 @@ async function sync(client: Client | null, channel: string, thread: string) {
   const key = channel + ":" + thread;
   const release = await acquireKeyedLock("running-reaction", key);
   try {
-    const wanted: ShownReaction | null = owners.has(key) ? "running" : awaitsPerson(channel, thread) ? "pending" : null;
+    const held = owners.has(key);
+    // Background work between turns: the pending marker waits until it has been delivered. No
+    // event says when, so the row stays due and the next pass looks again.
+    const owed = !held && awaitsPerson(channel, thread);
+    const working = owed && slackThreadHasBackgroundWork(channel, thread);
+    const wanted: ShownReaction | null = held ? "running" : owed && !working ? "pending" : null;
     const row = slackRunningReaction(channel, thread);
-    if (row ? row.shown === wanted && row.retry_ms === null : !wanted) return;
+    if (wanted ? row?.shown === wanted && row.retry_ms === null : !row && !working) return;
     const live = client?.reactions ? client : null;
     const next = live ? Date.now() + retryMs : 0;
-    if (row && row.shown !== wanted) {
+    const on = row && row.shown !== "none" ? row.shown : null;
+    if (on && on !== wanted) {
       // The other marker comes off first. Persist BEFORE the write: Slack may accept it even
       // when the response is lost.
-      saveSlackRunningReaction(channel, thread, next, row.shown);
+      saveSlackRunningReaction(channel, thread, next, on);
       if (!live) return;
-      const removed = await write(live, "remove", channel, thread, row.shown);
+      const removed = await write(live, "remove", channel, thread, on);
       if (removed === "retry") return;
-      if (removed === "gone" || !wanted) { deleteSlackRunningReaction(channel, thread); return; }
+      if (removed === "gone") { deleteSlackRunningReaction(channel, thread); return; }
     }
-    if (!wanted) return;
+    if (!wanted) {
+      if (working) saveSlackRunningReaction(channel, thread, Date.now() + retryMs, "none");
+      else deleteSlackRunningReaction(channel, thread);
+      return;
+    }
     saveSlackRunningReaction(channel, thread, next, wanted);
     if (!live) return;
     const added = await write(live, "add", channel, thread, wanted);
