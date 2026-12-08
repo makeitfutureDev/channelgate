@@ -6,7 +6,9 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 const { getDb } = await import("../src/db/index.js");
 const { startProgress } = await import("../src/slack/progress.js");
-const { startRunningReaction, queueRunningReactionsForRecovery, retryRunningReactions } = await import("../src/slack/thread-running-reaction.ts");
+const { startRunningReaction, queueRunningReactionsForRecovery, retryRunningReactions, syncThreadStatusReaction, STATUS_REACTIONS } = await import("../src/slack/thread-running-reaction.ts");
+const { indexSlackThread, setSlackThreadDone, setSlackThreadLater } = await import("../src/gateway/slack-threads.js");
+const { syncThreadDoneMarker } = await import("../src/slack/thread-done-marker.js");
 
 type Reaction = { name: string; timestamp: string; channel: string };
 
@@ -75,7 +77,7 @@ test("a failed removal retries; boot clears an interrupted marker even without a
   await retryRunningReactions(client, Date.now() + 120_000);
   assert.equal(calls.filter(([verb]) => verb === "remove").length, 2);
   assert.equal(db.prepare("SELECT count(*) n FROM slack_running_reactions").get().n, 0);
-  db.prepare("INSERT INTO slack_running_reactions VALUES('C4', '61.2', NULL)").run();
+  db.prepare("INSERT INTO slack_running_reactions(channel_id, thread_ts, retry_ms) VALUES('C4', '61.2', NULL)").run();
   queueRunningReactionsForRecovery();
   await retryRunningReactions(client);
   assert.deepEqual(calls.at(-1), ["remove", { channel: "C4", timestamp: "61.2", name: "arrow_forward" }]);
@@ -113,4 +115,213 @@ test("native reconnect marks the active voice turn and a queued handoff keeps it
   connected = true;
   await retryRunningReactions(client);
   assert.deepEqual(calls, [["add", args], ["remove", args]]);
+});
+
+// A thread a person started, as the intake indexes it.
+function personThread(channelId: string, ts: string, user = "UPENDING") {
+  indexSlackThread({ channelId, slug: `slug-${channelId}`, root: { ts, user, text: "Please look at this" }, agentEngaged: true });
+  return { channel: channelId, timestamp: ts };
+}
+const rowOf = (channel: string) => getDb().prepare("SELECT thread_ts, retry_ms, shown FROM slack_running_reactions WHERE channel_id=?").get(channel) as { thread_ts: string; retry_ms: number | null; shown: string } | undefined;
+const names = (calls: Array<[string, Reaction]>) => calls.map(([verb, args]) => `${verb} ${args.name}`);
+const RUNNING = STATUS_REACTIONS.running, PENDING = STATUS_REACTIONS.pending;
+
+test("a finished thread a person started carries the pending marker until its next turn", async () => {
+  assert.equal(PENDING, "large_orange_circle");
+  const { client, calls } = fakeSlack();
+  const at = personThread("CPEND1", "300.000100");
+  const stop = startRunningReaction(client, at.channel, at.timestamp);
+  await turn();
+  assert.deepEqual(names(calls), [`add ${RUNNING}`]);
+  stop();
+  await turn();
+  assert.deepEqual(names(calls), [`add ${RUNNING}`, `remove ${RUNNING}`, `add ${PENDING}`], "the arrow comes off, then the pending marker goes on");
+  assert.deepEqual(calls.at(-1)![1], { ...at, name: PENDING });
+  assert.deepEqual({ ...rowOf(at.channel) }, { thread_ts: at.timestamp, retry_ms: null, shown: "pending" });
+  // The next turn in the thread: one marker at a time.
+  const again = startRunningReaction(client, at.channel, at.timestamp);
+  await turn();
+  assert.deepEqual(names(calls).slice(3), [`remove ${PENDING}`, `add ${RUNNING}`]);
+  assert.equal(rowOf(at.channel)!.shown, "running");
+  again();
+  await turn();
+  assert.deepEqual(names(calls).slice(5), [`remove ${RUNNING}`, `add ${PENDING}`]);
+});
+
+test("a thread nobody can mark Done gets no pending marker: the agent's own post, a root the gateway never indexed", async () => {
+  const { client, calls } = fakeSlack();
+  // A bot-authored root (a schedule's post) has no starter.
+  assert.equal(indexSlackThread({ channelId: "CPEND2", slug: "slug-CPEND2", root: { ts: "301.000100", bot_id: "B1", text: "Daily report" } }), null);
+  for (const ts of ["301.000100", "302.000100"]) {
+    const stop = startRunningReaction(client, "CPEND2", ts);
+    await turn();
+    stop();
+    await turn();
+  }
+  assert.deepEqual(names(calls), [`add ${RUNNING}`, `remove ${RUNNING}`, `add ${RUNNING}`, `remove ${RUNNING}`]);
+  assert.equal(rowOf("CPEND2"), undefined);
+});
+
+test("Done and Later take the pending marker off; Reopen and Resume put it back", async () => {
+  const { client, calls } = fakeSlack();
+  (client as any).auth = { test: async () => ({ ok: true, user_id: "UBOT" }) };
+  const at = personThread("CPEND3", "303.000100");
+  startRunningReaction(client, at.channel, at.timestamp)();
+  await turn();
+  assert.equal(rowOf(at.channel)!.shown, "pending");
+  calls.length = 0;
+
+  assert.equal(setSlackThreadDone(at.channel, at.timestamp, "UPENDING", true), true);
+  await syncThreadDoneMarker(client, at.channel, at.timestamp);
+  assert.deepEqual(names(calls), ["add white_check_mark", `remove ${PENDING}`]);
+  assert.equal(rowOf(at.channel), undefined);
+  // A turn that ends in a thread marked Done leaves no pending marker behind.
+  calls.length = 0;
+  await syncThreadStatusReaction(client, at.channel, at.timestamp);
+  assert.deepEqual(calls, []);
+
+  assert.equal(setSlackThreadDone(at.channel, at.timestamp, "UPENDING", false), true);
+  await syncThreadDoneMarker(client, at.channel, at.timestamp);
+  assert.deepEqual(names(calls), ["remove white_check_mark", `add ${PENDING}`]);
+  assert.equal(rowOf(at.channel)!.retry_ms, null);
+
+  calls.length = 0;
+  assert.equal(setSlackThreadLater(at.channel, at.timestamp, "UPENDING", true), true);
+  await syncThreadDoneMarker(client, at.channel, at.timestamp);
+  // (The completion marker's own mirror cleanup is not this test's subject.)
+  const own = () => names(calls).filter(name => !name.endsWith("white_check_mark"));
+  assert.deepEqual(own(), ["add clock3", `remove ${PENDING}`]);
+  assert.equal(rowOf(at.channel), undefined);
+  calls.length = 0;
+  assert.equal(setSlackThreadLater(at.channel, at.timestamp, "UPENDING", false), true);
+  await syncThreadDoneMarker(client, at.channel, at.timestamp);
+  assert.deepEqual(own(), ["remove clock3", `add ${PENDING}`]);
+});
+
+test("a restart turns an interrupted arrow into the pending marker and leaves settled pending markers alone", async () => {
+  const { client, calls } = fakeSlack();
+  const settled = personThread("CPEND4", "304.000100");
+  startRunningReaction(client, settled.channel, settled.timestamp)();
+  await turn();
+  const interrupted = personThread("CPEND5", "305.000100");
+  getDb().prepare("INSERT INTO slack_running_reactions(channel_id, thread_ts, retry_ms) VALUES(?,?,NULL)").run(interrupted.channel, interrupted.timestamp);
+  calls.length = 0;
+  queueRunningReactionsForRecovery();
+  assert.equal(rowOf(settled.channel)!.retry_ms, null, "nothing to ask Slack again about");
+  await retryRunningReactions(client);
+  assert.deepEqual(calls, [["remove", { ...interrupted, name: RUNNING }], ["add", { ...interrupted, name: PENDING }]]);
+  assert.deepEqual({ ...rowOf(interrupted.channel) }, { thread_ts: interrupted.timestamp, retry_ms: null, shown: "pending" });
+});
+
+test("a pending marker Slack cannot take is retried, and given up on when the root is gone", async () => {
+  const { client, calls } = fakeSlack();
+  let answer: { ok: boolean; error?: string } = { ok: false, error: "ratelimited" };
+  const add = client.reactions.add;
+  client.reactions.add = async args => { await add(args); return args.name === PENDING ? answer : { ok: true }; };
+  const at = personThread("CPEND6", "306.000100");
+  const stop = startRunningReaction(client, at.channel, at.timestamp);
+  await turn();
+  stop();
+  await turn();
+  assert.equal(rowOf(at.channel)!.shown, "pending");
+  assert.ok(rowOf(at.channel)!.retry_ms! > Date.now(), "due again later");
+  await retryRunningReactions(client, Date.now() + 120_000);
+  assert.equal(names(calls).filter(name => name === `add ${PENDING}`).length, 2);
+  assert.equal(names(calls).filter(name => name === `remove ${RUNNING}`).length, 1, "the arrow is not removed twice");
+  answer = { ok: false, error: "message_not_found" };
+  await retryRunningReactions(client, Date.now() + 240_000);
+  assert.equal(rowOf(at.channel), undefined);
+  // Already there counts as in place.
+  const other = personThread("CPEND7", "307.000100");
+  answer = { ok: false, error: "already_reacted" };
+  startRunningReaction(client, other.channel, other.timestamp)();
+  await turn();
+  assert.equal(rowOf(other.channel)!.retry_ms, null);
+});
+
+test("without a connection the marker is owed, and written once Slack is back", async () => {
+  const { client, calls } = fakeSlack();
+  const at = personThread("CPEND8", "308.000100");
+  await syncThreadStatusReaction(null, at.channel, at.timestamp);
+  assert.deepEqual({ ...rowOf(at.channel) }, { thread_ts: at.timestamp, retry_ms: 0, shown: "pending" });
+  await retryRunningReactions(client);
+  assert.deepEqual(calls, [["add", { ...at, name: PENDING }]]);
+  assert.equal(rowOf(at.channel)!.retry_ms, null);
+});
+
+test("a swap whose removal Slack refuses keeps the old marker's row and converges on the retry", async () => {
+  const { client, calls } = fakeSlack();
+  let refuse = "ratelimited";
+  const remove = client.reactions.remove;
+  client.reactions.remove = async args => { await remove(args); return args.name === PENDING && refuse ? { ok: false, error: refuse } : { ok: true }; };
+  const at = personThread("CPEND9", "309.000100");
+  startRunningReaction(client, at.channel, at.timestamp)();
+  await turn();
+  assert.deepEqual({ ...rowOf(at.channel) }, { thread_ts: at.timestamp, retry_ms: null, shown: "pending" });
+  const stop = startRunningReaction(client, at.channel, at.timestamp);
+  await turn();
+  assert.deepEqual(names(calls), [`add ${PENDING}`, `remove ${PENDING}`], "no arrow beside a pending marker that is still there");
+  assert.equal(rowOf(at.channel)!.shown, "pending", "the row still names the marker on the message");
+  assert.ok(rowOf(at.channel)!.retry_ms! > Date.now());
+  // An archived conversation can come back: its marker is not forgotten.
+  refuse = "is_archived";
+  await retryRunningReactions(client, Date.now() + 120_000);
+  assert.equal(rowOf(at.channel)!.shown, "pending");
+  refuse = "";
+  await retryRunningReactions(client, Date.now() + 240_000);
+  assert.deepEqual(names(calls).slice(-2), [`remove ${PENDING}`, `add ${RUNNING}`]);
+  assert.deepEqual({ ...rowOf(at.channel) }, { thread_ts: at.timestamp, retry_ms: null, shown: "running" });
+  stop();
+  await turn();
+});
+
+test("a swap on a root that is gone drops the row and adds nothing", async () => {
+  const { client, calls } = fakeSlack();
+  const remove = client.reactions.remove;
+  client.reactions.remove = async args => { await remove(args); return { ok: false, error: "message_not_found" }; };
+  const at = personThread("CPEND10", "310.000100");
+  startRunningReaction(client, at.channel, at.timestamp)();
+  await turn();
+  const stop = startRunningReaction(client, at.channel, at.timestamp);
+  await turn();
+  assert.deepEqual(names(calls), [`add ${PENDING}`, `remove ${PENDING}`]);
+  assert.equal(rowOf(at.channel), undefined);
+  stop();
+  await turn();
+});
+
+test("a marker to take off while Slack is disconnected stays owed under its own name", async () => {
+  const { client, calls } = fakeSlack();
+  const at = personThread("CPEND11", "311.000100");
+  startRunningReaction(client, at.channel, at.timestamp)();
+  await turn();
+  setSlackThreadDone(at.channel, at.timestamp, "UPENDING", true);
+  await syncThreadStatusReaction(null, at.channel, at.timestamp);
+  assert.deepEqual({ ...rowOf(at.channel) }, { thread_ts: at.timestamp, retry_ms: 0, shown: "pending" });
+  await retryRunningReactions(client);
+  assert.deepEqual(names(calls), [`add ${PENDING}`, `remove ${PENDING}`]);
+  assert.equal(rowOf(at.channel), undefined);
+});
+
+test("a turn that starts while the pending marker is being written ends on the arrow", async () => {
+  const { client, calls } = fakeSlack();
+  const held: Array<() => void> = [];
+  const add = client.reactions.add;
+  client.reactions.add = async args => {
+    if (args.name === PENDING) await new Promise<void>(resolve => { held.push(resolve); });
+    return add(args);
+  };
+  const at = personThread("CPEND12", "312.000100");
+  const first = startRunningReaction(client, at.channel, at.timestamp);
+  await turn();
+  first();
+  await turn();
+  assert.equal(held.length, 1, "the pending marker's write is in flight");
+  const second = startRunningReaction(client, at.channel, at.timestamp);
+  held[0]();
+  await turn();
+  assert.deepEqual(names(calls), [`add ${RUNNING}`, `remove ${RUNNING}`, `add ${PENDING}`, `remove ${PENDING}`, `add ${RUNNING}`]);
+  assert.deepEqual({ ...rowOf(at.channel) }, { thread_ts: at.timestamp, retry_ms: null, shown: "running" });
+  second();
+  await turn();
 });

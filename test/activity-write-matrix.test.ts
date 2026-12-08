@@ -46,10 +46,11 @@ const SYSTEMS: System[] = [
 const slackOf = SYSTEMS[0];
 
 // Recorded against the write code before it moved behind the conversation surfaces; never re-recorded.
+const WAITING = "large_orange_circle";
 const EXPECTED: Record<string, Record<Role, Json>> = JSON.parse(readFileSync(new URL("./fixtures/activity-write-matrix.json", import.meta.url), "utf8"));
 
 test("Activity write matrix: chat system x action x viewer is unchanged", { timeout: 90_000 }, async (t) => {
-  for (const table of ["platform_thread_messages", "platform_thread_participants", "platform_threads", "slack_threads", "slack_thread_participants", "channels", "channel_meta", "thread_overrides", "followup_done"]) getDb().exec(`DELETE FROM ${table}`);
+  for (const table of ["platform_thread_messages", "platform_thread_participants", "platform_threads", "slack_threads", "slack_running_reactions", "slack_thread_participants", "channels", "channel_meta", "thread_overrides", "followup_done"]) getDb().exec(`DELETE FROM ${table}`);
   const rosters = new Map<string, string[]>();
   const connectors: Record<string, Json> = {};
   for (const s of SYSTEMS.slice(1)) {
@@ -90,8 +91,10 @@ test("Activity write matrix: chat system x action x viewer is unchanged", { time
       members: async ({ channel }: Json) => ({ members: slackMembers[channel] || [] }),
     },
     reactions: {
-      add: async ({ name }: Json) => { reactions.push(`+${name}`); return { ok: true }; },
-      remove: async ({ name }: Json) => { reactions.push(`-${name}`); return { ok: true }; },
+      // The table records the Done and Later markers. The root's "waiting for a person" marker
+      // came later and follows them (test/thread-running-reaction.test.ts holds its rule).
+      add: async ({ name }: Json) => { if (name !== WAITING) reactions.push(`+${name}`); return { ok: true }; },
+      remove: async ({ name }: Json) => { if (name !== WAITING) reactions.push(`-${name}`); return { ok: true }; },
     },
     chat: { getPermalink: async ({ channel, message_ts }: Json) => ({ permalink: `https://example.slack.com/archives/${channel}/p${String(message_ts).replace(".", "")}` }) } };
   let base = "";

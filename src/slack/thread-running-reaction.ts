@@ -1,7 +1,12 @@
+// The bot's status reaction on a Slack thread root: ▶️ while the agent works in the thread, and
+// once its last turn there finished, failed or stopped, 🟠 for as long as the thread waits for a
+// person: its starter has neither marked it Done (✅) nor put it off (🕒). One of the two at
+// most; a new turn, Done or Later takes the pending marker off, Reopen or Resume puts it back.
 import {
   deleteSlackRunningReaction, dueSlackRunningReactions, queueAllSlackRunningReactions, saveSlackRunningReaction,
-  settleSlackRunningReaction, slackRunningReaction,
+  settleSlackRunningReaction, slackRunningReaction, type ShownReaction,
 } from "../gateway/slack-running-reaction-store.ts";
+import { getSlackThread, slackThreadIsDone } from "../gateway/slack-threads.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
 import { runQueue } from "../gateway/thread-turn-owner.ts";
 import type { ThreadSnapshot } from "../gateway/thread-turn-queue.ts";
@@ -13,33 +18,71 @@ type ReactionMethod = (args: ReactionArgs) => Promise<{ ok?: boolean; error?: st
 type Client = { reactions?: { add: ReactionMethod; remove: ReactionMethod } };
 const owners = new Map<string, number>();
 const retryMs = 60_000;
+export const STATUS_REACTIONS: Readonly<Record<ShownReaction, string>> = Object.freeze({ running: "arrow_forward", pending: "large_orange_circle" });
+// Slack's answers that no later attempt changes. A marker cannot be put on a root that is gone,
+// in a conversation the bot has left or that is archived, or on a message that takes no more
+// reactions. One that is already there is given up on only when its root or conversation no
+// longer exists: an archived conversation can be restored and the bot invited back, and the
+// row is what remembers that its marker is still on the message.
+const FINAL: Readonly<Record<"add" | "remove", ReadonlySet<string>>> = {
+  add: new Set(["message_not_found", "channel_not_found", "not_in_channel", "is_archived", "not_reactable", "too_many_reactions", "too_many_emoji"]),
+  remove: new Set(["message_not_found", "channel_not_found"]),
+};
+
+// A thread a person started and has neither marked Done nor put off: once the agent stops
+// working in it, it is that person's turn.
+function awaitsPerson(channel: string, thread: string): boolean {
+  const row = getSlackThread(channel, thread) as { starter_id?: string; later_ms?: number } | null;
+  return Boolean(row?.starter_id && !slackThreadIsDone(row) && !(Number(row.later_ms) > 0));
+}
+
+type Outcome = "ok" | "gone" | "retry";
+async function write(client: Client, verb: "add" | "remove", channel: string, thread: string, shown: ShownReaction): Promise<Outcome> {
+  try {
+    const result = await client.reactions![verb]({ channel, timestamp: thread, name: STATUS_REACTIONS[shown] });
+    if (result?.ok === false) throw Object.assign(new Error(), { code: result.error });
+    return "ok";
+  } catch (error) {
+    const apiError = error as { data?: { error?: string }; code?: string } | null;
+    const code = apiError?.data?.error || apiError?.code || "";
+    if (code === (verb === "add" ? "already_reacted" : "no_reaction")) return "ok";
+    return FINAL[verb].has(code) ? "gone" : "retry";
+  }
+}
 
 async function sync(client: Client | null, channel: string, thread: string) {
   const key = channel + ":" + thread;
   const release = await acquireKeyedLock("running-reaction", key);
   try {
-    const wanted = owners.has(key);
+    const wanted: ShownReaction | null = owners.has(key) ? "running" : awaitsPerson(channel, thread) ? "pending" : null;
     const row = slackRunningReaction(channel, thread);
-    if (wanted ? row?.retry_ms === null : !row) return;
-    // Persist BEFORE the write. Slack may accept it even when the response is lost.
-    saveSlackRunningReaction(channel, thread, client?.reactions ? Date.now() + retryMs : 0);
-    if (!client?.reactions) return;
-    try {
-      const result = await client.reactions[wanted ? "add" : "remove"]({ channel, timestamp: thread, name: "arrow_forward" });
-      if (result?.ok === false) throw Object.assign(new Error(), { code: result.error });
-    } catch (error) {
-      const apiError = error as { data?: { error?: string }; code?: string } | null;
-      const code = apiError?.data?.error || apiError?.code;
-      if (wanted ? code !== "already_reacted" : code !== "no_reaction" && code !== "message_not_found") return;
+    if (row ? row.shown === wanted && row.retry_ms === null : !wanted) return;
+    const live = client?.reactions ? client : null;
+    const next = live ? Date.now() + retryMs : 0;
+    if (row && row.shown !== wanted) {
+      // The other marker comes off first. Persist BEFORE the write: Slack may accept it even
+      // when the response is lost.
+      saveSlackRunningReaction(channel, thread, next, row.shown);
+      if (!live) return;
+      const removed = await write(live, "remove", channel, thread, row.shown);
+      if (removed === "retry") return;
+      if (removed === "gone" || !wanted) { deleteSlackRunningReaction(channel, thread); return; }
     }
-    if (wanted) {
-      settleSlackRunningReaction(channel, thread);
-    } else {
-      deleteSlackRunningReaction(channel, thread);
-    }
+    if (!wanted) return;
+    saveSlackRunningReaction(channel, thread, next, wanted);
+    if (!live) return;
+    const added = await write(live, "add", channel, thread, wanted);
+    if (added === "ok") settleSlackRunningReaction(channel, thread);
+    else if (added === "gone") deleteSlackRunningReaction(channel, thread);
   } finally {
     release();
   }
+}
+
+/** Brings one root's status reaction in line after its thread was marked Done or Later, reopened or resumed. */
+export async function syncThreadStatusReaction(client: Client | null, channel: string, threadKey: string | null): Promise<void> {
+  const thread = slackThreadFor(threadKey);
+  if (thread && channel) await sync(client, channel, thread);
 }
 
 // Several producers can work in one thread. Only the last release clears the bot's reaction.

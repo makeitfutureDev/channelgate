@@ -141,7 +141,7 @@ rollback to 0.7.0 leaves behind.
 
 *Rolling back to 0.7.0*
 
-A rollback restores the code, not runtime data: the database stays at schema 72, which 0.7.0
+A rollback restores the code, not runtime data: the database stays at schema 73, which 0.7.0
 opens (it applies only migrations newer than the stored version).
 
 - Migrations 66 to 69 add tables 0.7.0 does not read (Slack running reactions, thread turn owners
@@ -155,6 +155,9 @@ opens (it applies only migrations newer than the stored version).
   dropped (grant them again).
 - Migration 72 adds `platform_own_messages` (the Microsoft Teams and Google Chat messages the
   gateway posted, which `/delete` may remove), which 0.7.0 does not read: no effect.
+- Migration 73 records which status marker a Slack thread's first message carries, which 0.7.0
+  does not read. The ▶️ and 🟠 reactions the bot had placed stay on their messages, because
+  0.7.0 has neither marker: remove them by hand where they are in the way.
 - Not a migration, also kept: the named-member cleanup of step 3, and the one list of catalog
   connections a conversation is stored with once 0.7.3 writes it (0.7.0 reads a separate Codex
   list, so such a conversation's Codex turns have no catalog connections on 0.7.0 until they are
@@ -364,6 +367,10 @@ opens (it applies only migrations newer than the stored version).
   conversation), then a link to Channels. Skills in Settings now holds only your own skills; a
   conversation's skills and API tokens moved to the Channels page. The separate Skills page is
   gone: its address and older links open the matching place.
+- Added: on Slack, a thread the agent has finished working in shows 🟠 on its first message in
+  place of the ▶️: it is waiting for you. The 🟠 goes when you send the next message (▶️ again),
+  mark the thread Done (✅) or move it to Later (🕒), and comes back when you reopen or resume it.
+  Only threads a person started get it, from their next finished turn on.
 - Fixed: on the Activity dashboard, a conversation's skills and API tokens could be read and
   changed by an approved person who had not joined it when it was a public Slack channel. They,
   like everything on the Channels page, now need the person to be a member of the conversation

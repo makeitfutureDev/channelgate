@@ -1674,4 +1674,13 @@ export const migrations = [
       `);
     },
   },
+  {
+    version: 73,
+    up(db) {
+      // Which status reaction a Slack thread root carries: "running" while the agent works (every
+      // row written before this), "pending" once it finished and the thread waits for a person
+      // (src/slack/thread-running-reaction.ts).
+      db.exec("ALTER TABLE slack_running_reactions ADD COLUMN shown TEXT NOT NULL DEFAULT 'running'");
+    },
+  },
 ];

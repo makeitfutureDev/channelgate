@@ -222,18 +222,23 @@ test("Slack running-reaction rows track a pending write, its settlement and what
   db.prepare("DELETE FROM slack_running_reactions").run();
   assert.equal(store.slackRunningReaction("CRUN", "1.1"), undefined);
   store.saveSlackRunningReaction("CRUN", "1.1", 500);
-  assert.deepEqual(plain(store.slackRunningReaction("CRUN", "1.1")), { retry_ms: 500 });
+  assert.deepEqual(plain(store.slackRunningReaction("CRUN", "1.1")), { retry_ms: 500, shown: "running" });
   store.saveSlackRunningReaction("CRUN", "1.1", 0);
-  assert.deepEqual(plain(store.slackRunningReaction("CRUN", "1.1")), { retry_ms: 0 }, "saving again replaces the row");
+  assert.deepEqual(plain(store.slackRunningReaction("CRUN", "1.1")), { retry_ms: 0, shown: "running" }, "saving again replaces the row");
   store.settleSlackRunningReaction("CRUN", "1.1");
-  assert.deepEqual(plain(store.slackRunningReaction("CRUN", "1.1")), { retry_ms: null });
+  assert.deepEqual(plain(store.slackRunningReaction("CRUN", "1.1")), { retry_ms: null, shown: "running" });
+  // The marker of a finished thread that waits for a person: settled, and a restart leaves it so.
+  store.saveSlackRunningReaction("CRUN", "0.9", 400, "pending");
+  assert.deepEqual(plain(store.slackRunningReaction("CRUN", "0.9")), { retry_ms: 400, shown: "pending" });
+  store.settleSlackRunningReaction("CRUN", "0.9");
   store.saveSlackRunningReaction("CRUN", "2.2", 700);
   store.saveSlackRunningReaction("CRUN", "3.3", 300);
   assert.deepEqual(store.dueSlackRunningReactions(699).map(plain), [{ channel_id: "CRUN", thread_ts: "3.3" }], "a settled row is never due");
   assert.deepEqual(store.dueSlackRunningReactions(700).map((row) => row.thread_ts), ["3.3", "2.2"]);
   store.queueAllSlackRunningReactions();
   assert.deepEqual(all("SELECT thread_ts, retry_ms FROM slack_running_reactions ORDER BY thread_ts"),
-    [{ thread_ts: "1.1", retry_ms: 0 }, { thread_ts: "2.2", retry_ms: 0 }, { thread_ts: "3.3", retry_ms: 0 }]);
+    [{ thread_ts: "0.9", retry_ms: null }, { thread_ts: "1.1", retry_ms: 0 }, { thread_ts: "2.2", retry_ms: 0 }, { thread_ts: "3.3", retry_ms: 0 }],
+    "a restart looks again at every running marker and at no settled pending one");
   for (let i = 0; i < 25; i++) store.saveSlackRunningReaction("CBULK", `${i}.0`, i);
   assert.equal(store.dueSlackRunningReactions(1000).length, 20, "at most twenty at a time");
   store.deleteSlackRunningReaction("CRUN", "1.1");
