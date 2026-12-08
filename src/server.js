@@ -37,6 +37,7 @@ import { startAgentDirectoryRefresh } from "./gateway/agent-directory-refresh.js
 import { handleCodeChannelIpc } from "./slack/code-channel-kickoff.js";
 import { requestSkillSwap } from "./gateway/skill-runtime.js";
 import { CREDENTIAL_NOTICE_IPC, postCredentialNotice } from "./gateway/credential-tools.ts";
+import { APP_CONNECTIONS_IPC, handleAppConnections } from "./gateway/app-connection-tools.ts";
 import { BackgroundJobs, setActiveBackgroundJobs } from "./gateway/background.js";
 import { replaceApprovalCard, requestApproval, setDurableApprovalExecutor } from "./gateway/approvals.ts";
 import { executeInstructionApproval, INSTRUCTION_ACTION } from "./gateway/instruction-approvals.js";
@@ -515,6 +516,8 @@ async function main() {
     conversations: handleDmConversations,
     // The thread notice for a token a person just created for themselves (credential-tools.ts).
     [CREDENTIAL_NOTICE_IPC]: (body) => postCredentialNotice(body),
+    // The author's own application connections, listed or one dead one removed (app-connection-tools.ts).
+    [APP_CONNECTIONS_IPC]: (body) => handleAppConnections(body),
   });
   const app = createWebApp({ slack, transports, backgroundJobs, restartCoordinator, containerRuntimeStatus: containerRuntimeHealth, sendAgentMail, dmConversations: handleDmConversations });
   const server = app.listen(PORT, HOST);

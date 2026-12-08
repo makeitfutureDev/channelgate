@@ -321,6 +321,11 @@ export const GATEWAY_TOOL_NAMES = [
   //                       off unless an operator enabled public links. secret "gateway-gated": the
   //                       gate's entry per scope (an organization secret is an admin's), the
   //                       personal scope the verified author's own; never a card with the value.
+  //                       app_connection "own-scope": the author's own application connections
+  //                       (list: application, alias, state, id; remove: one of them, only when
+  //                       its sign-in lapsed or was left unfinished for an hour, only in the
+  //                       author's own foreground turn, which the daemon checks again from the
+  //                       signed facts; the provider calls run in the daemon).
   //   remove_credential — api_token, skill_token, ssh_key "own-scope": revokes or removes the
   //                       caller's own; another person's API token only for a channel manager or
   //                       admin. public_link "narrowing": ends one of this channel's own links;

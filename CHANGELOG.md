@@ -344,6 +344,16 @@ opens (it applies only migrations newer than the stored version).
   only the applications that have an account needing a new sign-in, is offered only while there
   is one, and every application card now says how many of its accounts need one.
 
+- Added: an agent can clean up a person's dead application connections. `list_credentials` and
+  `remove_credential` take a new type `app_connection`: the list shows the requester's own
+  connections with their state in words, and a removal is accepted only for one that is of no use
+  as it is (its sign-in expired, failed or was revoked, or was started at least an hour ago and
+  never finished), only for the requester's own private account, and only in a turn that person
+  started by writing in the conversation. A working connection is refused and stays its owner's
+  to delete on their Connections page; a sign-in that may still be in progress and the account a
+  Reconnect is replacing are left alone. Composio SDK mode; every chat system and harness. FEATURES.md "An agent
+  cleaning up application connections".
+
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
   answered "<Harness> has no license this conversation can use." It now gives the sentence every
   other door gives: the harness is not approved here, what is approved, and who can change it.

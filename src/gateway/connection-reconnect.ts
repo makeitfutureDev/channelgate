@@ -32,6 +32,45 @@ export function isReconnectable(status: unknown): boolean {
   return RECONNECTABLE_STATUSES.includes(upper(status));
 }
 
+/** A sign-in that was started and never finished: the account never worked. */
+export const UNFINISHED_STATUSES: readonly string[] = ["INITIATED", "INITIALIZING"];
+
+/**
+ * Whether an account is of no use as it is: its sign-in lapsed, or was never finished. Only such
+ * an account may be removed by an agent's tool (a working one, and one an administrator
+ * disabled, are the person's to remove on their Connections page).
+ */
+export function isUnusable(status: unknown): boolean {
+  return isReconnectable(status) || UNFINISHED_STATUSES.includes(upper(status));
+}
+
+/** How long a started sign-in is left alone before it counts as abandoned: its owner may still be on the application's sign-in page. */
+export const ABANDONED_AFTER_MS = 60 * 60_000;
+
+export type CleanupRefusal = "" | "working" | "disabled" | "other" | "reconnecting" | "recent";
+
+/**
+ * Why an agent may not remove this account of the person's, or "" when it may. Removable: a
+ * lapsed account, and a sign-in that was started at least ABANDONED_AFTER_MS ago and never
+ * finished (one of unknown age counts as recent). Never: a working or disabled account, one in
+ * a state this build does not know, and the lapsed account a Reconnect is replacing right now
+ * (another account of the person's is under its marker): removing that one would lose the alias
+ * the new sign-in is about to take over.
+ */
+export function cleanupRefusal(account: OwnedAccount & { startedAt?: number | null }, accounts: readonly OwnedAccount[], now: number): CleanupRefusal {
+  const status = upper(account.status);
+  if (status === "ACTIVE") return "working";
+  if (status === "DISABLED") return "disabled";
+  if (!isUnusable(status)) return "other";
+  const marker = reconnectAlias(account.id);
+  if (marker && accounts.some((other) => other.id !== account.id && other.alias === marker)) return "reconnecting";
+  if (UNFINISHED_STATUSES.includes(status)) {
+    const started = account.startedAt;
+    if (typeof started !== "number" || !Number.isFinite(started) || now - started < ABANDONED_AFTER_MS) return "recent";
+  }
+  return "";
+}
+
 /**
  * Whether Reconnect is offered on an account: its sign-in lapsed, and it is not itself the new
  * sign-in for another account (an unfinished or failed one is started again from the account it

@@ -9655,6 +9655,46 @@ Connected when the last one is reconnected, and every application card names how
 accounts need a new sign-in. Both are the Activity page's, so they are the same for a person of
 any chat system. → TEST-PLAN: 0.7.3 (QA qa073, CONN-RENAME-01).
 
+**An agent cleaning up application connections (0.7.3).** `list_credentials` and
+`remove_credential` take the type `app_connection` (`src/mcp/tools/app-connections.ts`): the
+requester's OWN private application connections in Composio SDK mode. The list gives each one's
+application, alias, state in words and id and marks the ones the tool may remove. A removal is
+accepted only when the account is of no use as it is (`cleanupRefusal` in
+`src/gateway/connection-reconnect.ts`): the provider's `EXPIRED`, `FAILED`, `INACTIVE` or
+`REVOKED`, or a sign-in that was started at least an hour ago and never finished (`INITIATED` or
+`INITIALIZING`, by the provider's `created_at`; one of unknown age counts as recent). A working
+account, one an administrator disabled, a shared account and anyone else's are refused, and the
+refusal for a working one says where its owner deletes it. Two more are left alone because a
+sign-in may be under way: a started sign-in younger than an hour, and the expired account a
+**Reconnect** is replacing (another account of the person's is under its `reconnect-<id>`
+marker), whose alias the new sign-in is about to take over; once the unfinished attempt is an
+hour old the agent can remove it, and then the old account. Nothing is removed while the
+person's own connect, reconnect or settle is running, and those wait for a removal. The account
+is read again by id right before the removal and must then still be the person's own private
+account and still removable; only the connection is removed, never an upstream revocation
+(`removeUnusableConnection` in `src/gateway/activity-connections.js`). Who may ask: listing, any
+run with a vouched author; removing, only a turn the person started by writing in that
+conversation (the same rule as minting a token, `isPersonForegroundTurn`), so a schedule, a loop,
+a background agent, a follow-up, an API run, a voice or relayed request and an SSH session remove
+nothing. The run's API principal, another conversation's agent and an unvouched run are answered
+that there is no such person. The provider calls run in the daemon (IPC `app-connections`,
+`src/gateway/app-connection-tools.ts`; the organization's SDK key never reaches the tool's
+process). The tool's transport stamps the run's signed author, conversation, thread, origin and
+toolset on each request, and the daemon decides from those: an approved user, and for a removal
+the same "turn the person started" question asked again. It writes the audit event
+`app_connection_removed` (author, conversation, application, state; never the alias). The
+control-plane gate answers the removal without a card: the person's own message is the approval,
+and a working connection cannot be removed this way. In a Lean conversation, where gateway tools
+ask first, an administrator's earlier "approve forever" for `remove_credential` covers this type
+too. In a list of every credential type the section is left out where it does not apply
+(personal-token mode, a run without a vouched person). There is no `add_credential` for this type and an agent never
+renames or reconnects: a sign-in is the person's own to give. Works the same on Slack, Microsoft
+Teams and Google Chat and with every harness. Limits: Composio SDK mode only; the
+conversation's own shared accounts are not cleaned up here; a Slack person is named to the
+provider by the gateway's connected workspace. The agent's manual
+(`gateway-usage` SKILL.md, connection discovery, point 5; `references/administration.md`) says
+when to offer it. → TEST-PLAN: 0.7.3 (QA qa073, CONN-CLEANUP-01).
+
 SDK users can open Add connection, search and page through native and user-visible custom apps,
 choose an alias and continue to Composio's hosted authorization page. The gateway's app allowlist,
 account limits and Enterprise entitlement apply. No-auth apps need no connection. New connections
