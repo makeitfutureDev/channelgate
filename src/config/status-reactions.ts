@@ -19,7 +19,45 @@ export const THREAD_STATUS_REACTIONS = Object.freeze(Object.keys(THREAD_STATUS_R
 const LABELS: ThreadStatusReactions = { working: "Working", waiting: "Waiting for a person", done: "Done", later: "Later" };
 // A check mark on a thread is how a person marks it Done: no other state may look like one.
 const CHECK_MARKS: readonly string[] = ["white_check_mark", "heavy_check_mark"];
-const NAME = /^[a-z0-9_+'-]{1,100}(?:::skin-tone-[2-6])?$/;
+const NAME = /^[a-z0-9_+-]{1,100}(?:::skin-tone-[2-6])?$/;
+// A reaction with one of these stops a running turn (the reaction handler reads this list).
+export const STOP_REACTION_NAMES: readonly string[] = Object.freeze([
+  "octagonal_sign", "stop_sign", "x", "no_entry", "no_entry_sign",
+  "raised_hand", "hand", "raised_back_of_hand", "palm_up_hand", "no_good",
+]);
+
+// The rules a set of four must keep whatever else is configured, as the sentence an
+// administrator reads, or "" when it keeps them. People click a reaction that is already on a
+// message, so a marker must never be an emoji that means something when a person adds it.
+function brokenRule(effective: ThreadStatusReactions): string {
+  for (const status of THREAD_STATUS_REACTIONS) {
+    const name = effective[status];
+    const base = name.split("::")[0];
+    if (status !== "done" && CHECK_MARKS.includes(base))
+      return `${LABELS[status]} reaction: a check mark is how people mark a thread Done; choose another emoji`;
+    if (STOP_REACTION_NAMES.includes(base))
+      return `${LABELS[status]} reaction: ${name} stops a running turn when someone reacts with it; choose another emoji`;
+    const twin = THREAD_STATUS_REACTIONS.find(other => other !== status && effective[other] === name);
+    if (twin) return `${LABELS[status]} and ${LABELS[twin]} cannot use the same reaction (${name})`;
+  }
+  return "";
+}
+
+/**
+ * A thread status reaction that is also one of the reactions people give the bot an order with:
+ * `activation` starts a turn, `followupDone` clears a follow-up (Done may be one of those). The
+ * sentence to refuse a save with, or "". Asked whenever any of the three settings changes.
+ */
+export function threadStatusReactionConflict(effective: ThreadStatusReactions, others: { activation?: readonly string[]; followupDone?: readonly string[] }): string {
+  for (const status of THREAD_STATUS_REACTIONS) {
+    const name = effective[status];
+    if (others.activation?.includes(name))
+      return `The ${LABELS[status]} thread status reaction (${name}) is also an activation reaction, which starts a turn when someone reacts with it; choose different emoji`;
+    if (status !== "done" && others.followupDone?.includes(name))
+      return `The ${LABELS[status]} thread status reaction (${name}) is also a follow-up done reaction; choose different emoji`;
+  }
+  return "";
+}
 
 /** An emoji name as typed (":name:", "name", any case) → the stored form, or "" when it is not one. */
 export function reactionName(value: unknown): string {
@@ -28,7 +66,10 @@ export function reactionName(value: unknown): string {
   return NAME.test(name) ? name : "";
 }
 
-/** The four reactions in effect: the stored choice where it is a usable name, else the built-in one. */
+/**
+ * The four reactions in effect: the stored choice where it is a usable name, else the built-in
+ * one. A stored set that breaks the rules (a hand-edited settings file) is not used at all.
+ */
 export function threadStatusReactionsFromSettings(settings: { threadStatusReactions?: unknown } | null | undefined): ThreadStatusReactions {
   const stored = settings?.threadStatusReactions;
   const own = stored && typeof stored === "object" && !Array.isArray(stored) ? stored as Record<string, unknown> : {};
@@ -37,7 +78,7 @@ export function threadStatusReactionsFromSettings(settings: { threadStatusReacti
     const name = Object.hasOwn(own, status) ? reactionName(own[status]) : "";
     if (name) result[status] = name;
   }
-  return result;
+  return brokenRule(result) ? { ...THREAD_STATUS_REACTION_DEFAULTS } : result;
 }
 
 /**
@@ -60,11 +101,7 @@ export function validateThreadStatusReactions(value: unknown, current?: { thread
     effective[status] = name;
     if (name !== THREAD_STATUS_REACTION_DEFAULTS[status]) stored[status] = name;
   }
-  for (const status of THREAD_STATUS_REACTIONS) {
-    if (status !== "done" && CHECK_MARKS.includes(effective[status].split("::")[0]))
-      throw new Error(`${LABELS[status]} reaction: a check mark is how people mark a thread Done; choose another emoji`);
-    const twin = THREAD_STATUS_REACTIONS.find(other => other !== status && effective[other] === effective[status]);
-    if (twin) throw new Error(`${LABELS[status]} and ${LABELS[twin]} cannot use the same reaction (${effective[status]})`);
-  }
+  const broken = brokenRule(effective);
+  if (broken) throw new Error(broken);
   return stored;
 }

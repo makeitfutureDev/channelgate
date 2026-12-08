@@ -53,6 +53,7 @@ import {
   resolveTeamsConfig,
   validateTeamsFileDriveIds,
   validateMentionReactions,
+  mentionReactionsFromSettings,
   CONTAINER_CLIS,
   CONTAINER_IMAGE_RE,
   CONTAINER_MEMORY_RE,
@@ -86,7 +87,7 @@ import { engineLabel, engineUiManifest, gatewayDefaultHarnessRefusal, isGatewayW
 import { QWEN_PROVIDERS } from "../../engines/qwen.js";
 import { gatewayCodexLoginStatus, startGatewayCodexLogin, cancelGatewayCodexLogin } from "../../gateway/channel-codex-login.js";
 import { normalizeLicensePool } from "../../gateway/license-pool.js";
-import { validateThreadStatusReactions } from "../../config/status-reactions.ts";
+import { threadStatusReactionConflict, threadStatusReactionsFromSettings, validateThreadStatusReactions } from "../../config/status-reactions.ts";
 
 // Caller-supplied labels that go into an audit row (a rejected reveal's scope/field/id). Names,
 // never values — and bounded, so a padded request body cannot inflate the events table.
@@ -592,6 +593,14 @@ export function createSettingsRouter({
       if (body.followupDoneReactions !== undefined) {
         const arr = Array.isArray(body.followupDoneReactions) ? body.followupDoneReactions : String(body.followupDoneReactions).split(/[\s,]+/);
         patch.followupDoneReactions = arr.map((s) => String(s).trim().replace(/^:|:$/g, "").toLowerCase()).filter(Boolean);
+      }
+      // A thread status reaction is never an emoji that gives the bot an order when a person
+      // adds it. Asked on the settings as they would be stored, whichever of the three moved.
+      if (["threadStatusReactions", "mentionReactions", "followupDoneReactions"].some((key) => Object.hasOwn(patch, key))) {
+        const next = { ...getSettings(), ...patch };
+        const followupDone = Array.isArray(next.followupDoneReactions) ? next.followupDoneReactions : [];
+        const conflict = threadStatusReactionConflict(threadStatusReactionsFromSettings(next), { activation: mentionReactionsFromSettings(next, "slack"), followupDone });
+        if (conflict) return res.status(400).json({ error: conflict });
       }
       // Session possession alone cannot authorize replacing the password used by secret reveal.
       const setPassword = typeof body.adminPassword === "string" && body.adminPassword.length > 0;

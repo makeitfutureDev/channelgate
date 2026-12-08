@@ -7770,8 +7770,13 @@ emoji's Slack name, with or without its colons, a workspace's custom emoji inclu
 is the built-in one. The setting is one record, `threadStatusReactions`, holding only the states
 that differ from the built-in emoji (`src/config/status-reactions.ts` has the defaults and the
 rules, `getThreadStatusReactions()` the four in effect). A save is refused in words, and stores
-nothing, when a value is not one emoji name, when two states would share an emoji, or when
-Working, Waiting or Later would be a check mark (a check mark is how people mark a thread Done).
+nothing, when a value is not one emoji name, when two states would share an emoji, when
+Working, Waiting or Later would be a check mark (a check mark is how people mark a thread Done),
+or when a marker would be an emoji that gives the bot an order when a person adds it: a stop
+reaction, an activation reaction or (Done excepted) a follow-up done reaction. People click a
+reaction that is already on a message, so the last rule is asked on the settings as they would
+be stored whichever of the three lists a save moves. A settings file edited by hand into a set
+the page would refuse is not used: the built-in four apply.
 The choice changes what the BOT shows: people still mark a thread Done with ✅ or ✔️, and a
 Done emoji that is not a check mark is never read as someone's Done.
 
@@ -7782,10 +7787,13 @@ place is swapped to a newly chosen emoji by the marker pass, twenty threads a mi
 restart. A Done or Later marker keeps its emoji until that thread next changes state (Reopen,
 Resume, or another Done), so the ✅ on threads closed earlier stay as they are. A name Slack does
 not know (`invalid_name`: a mistyped or deleted custom emoji) is set aside for the built-in
-emoji for the rest of the process's life, logged once, so a wrong setting leaves no thread
-unmarked and no write retried for ever (`src/slack/status-reactions.ts`, the one place every
-marker write goes through); taking off a marker whose emoji the workspace no longer has counts
-as off. Slack only, as the markers are; engine-independent. → TEST-PLAN: Running Slack thread
+emoji until the settings are next saved or the gateway restarts (the emoji may have been added
+since), logged once, so a wrong setting leaves no thread unmarked and no write retried for ever
+(`src/slack/status-reactions.ts`, the one place every marker write goes through); taking off a
+marker whose emoji the workspace no longer has counts as off. The bot holds one reaction per
+emoji on a message: while a changed setting is still reaching the threads, a marker that comes
+off under an emoji another marker of the same thread is now recorded with leaves the reaction
+to that marker (`heldByAnotherMarker`). Slack only, as the markers are; engine-independent. → TEST-PLAN: Running Slack thread
 reaction.
 
 ## Claude native compaction preserves the thread session (2026-11-26)

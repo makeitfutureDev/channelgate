@@ -10,7 +10,7 @@ import {
 } from "../gateway/slack-running-reaction-store.ts";
 import { getSlackThread, slackThreadHasBackgroundWork, slackThreadIsDone } from "../gateway/slack-threads.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
-import { addStatusReaction, reactionErrorCode, statusReactionName } from "./status-reactions.ts";
+import { addStatusReaction, heldByAnotherMarker, reactionErrorCode, statusReactionName } from "./status-reactions.ts";
 import { runQueue } from "../gateway/thread-turn-owner.ts";
 import type { ThreadSnapshot } from "../gateway/thread-turn-queue.ts";
 import { platformOfConversation } from "../platforms/ids.js";
@@ -51,6 +51,7 @@ const outcomeOf = (verb: "add" | "remove", error: unknown): Outcome => {
 };
 
 async function takeOff(client: Client, channel: string, thread: string, name: string): Promise<Outcome> {
+  if (heldByAnotherMarker(channel, thread, name, "status")) return "ok";
   try {
     const result = await client.reactions!.remove({ channel, timestamp: thread, name });
     if (result?.ok === false) throw Object.assign(new Error(), { code: result.error });
