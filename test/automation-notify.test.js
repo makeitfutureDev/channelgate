@@ -164,7 +164,7 @@ beforeEach(() => {
   posts = [];
   timer = scheduler.startScheduler({ immediate: false, slack: { snapshot: () => ({ connected: true }), getClient: () => ({ chat: {
     postMessage: async (payload) => { posts.push(payload); return { ts: `1788771600.00000${posts.length}`, ok: true }; },
-  } }) } });
+  }, conversations: { open: async ({ users }) => ({ ok: true, channel: { id: `D_${users}` } }) } }) } });
 });
 afterEach(() => clearInterval(timer));
 
@@ -233,4 +233,60 @@ test("failures set to nowhere post nothing; the legacy switch still works", asyn
   failingTask({ failureNotify: false });
   await scheduler.tick(base, boom);
   assert.equal(posts.filter((p) => /Scheduled run failed/.test(p.text || "")).length, 0);
+});
+
+// ── a run that finishes and REPORTS failed ───────────────────────────────────────────────────
+// The run completes normally; its automation-result says `failed`. That failure goes where the
+// automation's failures go, once, like a run that threw (QA AUT-OPEN-BUTTON-01).
+const reportBlock = (status, summary) => `Tried the sync.\n\n\`\`\`automation-result\n${JSON.stringify({ status, summary, connections: [] })}\n\`\`\``;
+const reportsFailed = { runner: async () => ({ engine: "claude", content: reportBlock("failed", "exit 1 from the sync script") }) };
+const failureNotices = () => posts.filter((p) => /Scheduled task “Nightly sync” failed: exit 1 from the sync script/.test(p.text || ""));
+const resultPosts = () => posts.filter((p) => /Tried the sync/.test(JSON.stringify(p)));
+
+test("an agent-reported failure posts one top-level notice when failures go to a new message", async () => {
+  failingTask({ failureDelivery: "channel", failurePing: "owner" });
+  await scheduler.tick(base, reportsFailed);
+  assert.equal(resultPosts().length, 1, "the result itself is still delivered");
+  const notices = failureNotices();
+  assert.equal(notices.length, 1, JSON.stringify(posts.map((p) => p.text)));
+  assert.equal(notices[0].channel, "C_FAILNOTIFY");
+  assert.equal(notices[0].thread_ts, undefined, "a new message, not a reply in the run's thread");
+  assert.equal(notices[0].text, "<@U_FAIL_OWNER> ⏰ Scheduled task “Nightly sync” failed: exit 1 from the sync script");
+});
+
+test("an agent-reported failure reaches the owner's DM once", async () => {
+  failingTask({ failureDelivery: "dm" });
+  await scheduler.tick(base, reportsFailed);
+  const notices = failureNotices();
+  assert.equal(notices.length, 1, JSON.stringify(posts.map((p) => [p.channel, p.text])));
+  assert.equal(notices[0].channel, "D_U_FAIL_OWNER");
+});
+
+test("an agent-reported failure calls the webhook (and falls back once when it is unreachable)", async () => {
+  const webhookCalls = () => getDb().prepare("SELECT COUNT(*) AS n FROM events WHERE event IN ('schedule_failure_webhook', 'schedule_failure_webhook_error')").get().n;
+  const before = webhookCalls();
+  failingTask({ failureDelivery: "webhook", failureWebhook: "http://127.0.0.1:9/hook" });
+  await scheduler.tick(base, reportsFailed);
+  const notices = failureNotices();
+  assert.equal(notices.length, 1, JSON.stringify(posts.map((p) => p.text)));
+  assert.match(notices[0].text, /failure webhook \(127\.0\.0\.1:9\) was not reached/);
+  assert.equal(webhookCalls() - before, 1, "the webhook was tried exactly once");
+});
+
+test("an agent-reported failure posts nothing more in the run thread, nothing at all when failures go nowhere, and nothing for a success", async () => {
+  failingTask({ failureDelivery: "run-thread" });
+  await scheduler.tick(base, reportsFailed);
+  assert.equal(resultPosts().length, 1);
+  assert.equal(failureNotices().length, 0, "the result in the run thread is the notice");
+
+  posts.length = 0; getDb().exec("DELETE FROM schedules"); scheduler.resetSchedulerState();
+  failingTask({ failureDelivery: "none" });
+  await scheduler.tick(base, reportsFailed);
+  assert.deepEqual(posts.map((p) => p.text), ["⏰ *Running:* Nightly sync"], "only the start announcement: no result, no notice");
+
+  posts.length = 0; getDb().exec("DELETE FROM schedules"); scheduler.resetSchedulerState();
+  failingTask({ failureDelivery: "channel", failurePing: "owner" });
+  await scheduler.tick(base, { runner: async () => ({ engine: "claude", content: reportBlock("succeeded", "synced") }) });
+  assert.ok(posts.some((p) => /Tried the sync/.test(JSON.stringify(p))), "the result is delivered");
+  assert.equal(posts.filter((p) => /failed/i.test(p.text || "")).length, 0, "no failure notice for a success");
 });

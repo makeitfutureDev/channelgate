@@ -1519,6 +1519,10 @@ that answers 500).
    name (no ID box). Pick M, save, Run now. Pass: the "Running" post pings M.
 3. Set *Post the failure* = As a new message, *Ping about the failure* = The owner, save, Run now.
    Pass: the failure is a top-level message that @mentions M, not a reply in the run's thread.
+   T's run finishes and its agent REPORTS failed (since 2026-12-08 that is announced like a run
+   that errored): exactly one "⏰ Scheduled task “T” failed: …" notice, carrying the report's
+   summary, besides T's answer in its own thread. Set *Post the failure* back to the run's own
+   thread and Run now. Pass: the answer in the thread is the only post about the failure.
 4. *Post the failure* = To a webhook, URL E, save. Pass: the page then shows only E's host
    ("Saved: host"); Run now; E receives one JSON POST with `event: "automation.failed"` and an
    `idempotency-key` header. Change E to a host that answers 500, Run now. Pass: the failure is

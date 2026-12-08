@@ -11,7 +11,7 @@ import { cronMatches, elapsedMinutes } from "../util/cron.js";
 import { runMessage as defaultRunMessage } from "./run.js";
 import { applyLoopWakeup, consumeTick, isLoopRow, stopThreadLoops, threadLoops } from "./loops.js";
 import { logEvent } from "../util/logger.js";
-import { automationPrompt, classifyScheduleResult, suppressScheduleResult, stripAutomationResult } from "./schedule-outcome.js";
+import { FAILED_OUTCOMES, automationPrompt, classifyScheduleResult, suppressScheduleResult, stripAutomationResult } from "./schedule-outcome.js";
 import { createScheduleRun, getScheduleRun, updateScheduleRun, appendScheduleRunEvent } from "./schedule-runs.js";
 import { recordTaskOutcome, recordRunEvent, alertFailureStreak } from "./automation-run-recorder.js";
 import { redactLogValue } from "../util/redact.js";
@@ -28,7 +28,7 @@ import { uiCard, uiLinkButton } from "../platforms/ui-intent.ts";
 import { notifyMention, noticeWithMention, plainSlackControls, slackNotifyMarkup } from "../platforms/notify-mentions.ts";
 import { rememberOwnPost } from "../platforms/own-posts.ts";
 import { storedAuthorRefused } from "./stored-author.ts";
-import { deliverAutomationFailure, publicWebhookPoster, resultPing } from "./automation-notify.ts";
+import { deliverAutomationFailure, failureDestination, publicWebhookPoster, resultPing } from "./automation-notify.ts";
 
 const MAX_CONCURRENT_SCHED = 5; // most schedules allowed to run at once (runaway fan-out backstop)
 // How many times a one-time schedule may actually EXECUTE before we stop retrying it. Only a real
@@ -160,6 +160,7 @@ async function deliverScheduledResult(client, sched, result, threadTs, deliver, 
       if (!sent) throw new Error("conditional schedule could not open or deliver the creator DM");
     }
     updateScheduleRun(sched.activeRunId, { deliveryStatus: isQuietMatch(sched, result) ? "delivered" : "suppressed" });
+    await announceReportedFailure(client, sched, result, threadTs, false);
     return;
   }
   // A silent daily-thread schedule creates its day's thread only once useful output exists.
@@ -182,6 +183,27 @@ async function deliverScheduledResult(client, sched, result, threadTs, deliver, 
   }
   updateScheduleRun(sched.activeRunId, { deliveryStatus: "delivered", deliveryThread: threadTs || "" });
   appendScheduleRunEvent(sched.activeRunId, { kind: "delivered" });
+  await announceReportedFailure(client, sched, result, threadTs, true);
+}
+
+// A run that FINISHED with a failed outcome (FAILED_OUTCOMES: the agent reported `failed`, or the
+// gateway classified an engine error without an answer) is announced where the automation's
+// failures go, exactly as a run that threw: a new message, an existing thread, the owner's DM or
+// the webhook, with the failure ping. When the result was posted in the conversation and failures
+// go to the run's own thread, that result already is the notice, so nothing more is posted. "Don't
+// post" never reaches here: resultPosts suppressed the result before delivery. Called once, after
+// the result's delivery succeeded, so a delivery retry announces it once and a delivery failure
+// is announced by runSchedule's own catch instead.
+async function announceReportedFailure(client, sched, result, threadTs, resultPosted) {
+  const outcome = result?.automationOutcome;
+  if (!FAILED_OUTCOMES.has(outcome?.status)) return;
+  if (resultPosted && failureDestination(sched) === "run-thread") return;
+  const name = String(sched.description || sched.prompt || sched.id || "Scheduled task").trim().slice(0, 200);
+  const summary = String(outcome.summary || "").trim() || "The run reported a failure.";
+  // One plain text for every destination (a DM gets it as written): no emphasis markup that one
+  // surface would show literally, and no Slack control sequence from the saved name or the report.
+  const text = `⏰ Scheduled task “${plainSlackControls(name)}” failed: ${plainSlackControls(summary)}`;
+  await postAutomationFailure(client, sched, { runThread: threadTs || "", runId: sched.activeRunId, error: summary, slack: text });
 }
 
 export function nextIntervalRun(sched, now = Date.now()) {

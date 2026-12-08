@@ -364,6 +364,13 @@ opens (it applies only migrations newer than the stored version).
   start" checkbox, "Who gets pinged" under its own Notifications heading and a form narrower than
   the card above it. It now shows Delivery as three dropdowns side by side (Where the result
   goes, Announce the start, Who gets pinged) at the card's width. What is saved is unchanged.
+- Fixed: when an automation's agent finishes and reports that the task failed, the failure now
+  reaches the place chosen under *Post the failure* (a new message in the conversation, an
+  existing thread, the owner's direct message or the webhook, with the chosen ping), as a run that
+  errored already did. Before, such a failure only appeared as the answer in the run's own thread.
+  The answer is still posted as the result; when failures go to the run's own thread that answer
+  is the notice and nothing more is posted, and *Don't post* still posts neither. A blocked task
+  or a missing report remains a result that follows *Which results post*.
 - Fixed: the Automations page has the Owner field again. The settings form of the current page showed a name and no owner, so an organization admin could change who owns an automation only through the API or by asking the agent. The owner is a dropdown of people beside the name (admins only for a host-access automation); members and thread loops see it read-only.
 - Fixed: a run caught by a restart or update in its first second is no longer reported as a
   failed engine. The gateway releases its control socket and egress proxy the moment the stop

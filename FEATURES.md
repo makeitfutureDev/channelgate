@@ -1224,7 +1224,9 @@ turn and no harness takes part. → TEST-PLAN: A shorter workspace skill pass at
 - **Two kinds of failure, labelled apart** on a task's Settings tab, on both boards: *Which
   results post → Only when the answer reports a problem* filters a finished run's answer; **When a
   run fails** covers a run that could not finish (it errored, timed out or was interrupted by a
-  restart). The note under the **When a run fails** section says so.
+  restart) and, since 2026-12-08, a finished run whose agent reported `failed` (see "Automation
+  delivery, failure notices and owner" below). The note under the **When a run fails** section
+  says so on the release board; the frozen legacy board still shows the older note.
 - **The run strip is labelled.** The two-row strip of recent runs (on each automation card and
   in an automation's detail, on the legacy board in `src/web/automation-board.js` and the release
   board in `ui/views/automation-board.ts`) names its rows: **Run** (the run itself: succeeded,
@@ -1275,6 +1277,22 @@ console, the `schedules` tool (`create` / `update`)) and for the scheduler that 
   0.7.3 keep working (nothing records who set them); the boards show each one's host for review.
   The three-failures-in-a-row DM to the owner is unchanged (off when failures post
   nowhere).
+- **An agent-reported failure reaches the failure destination** (0.7.3, 2026-12-08). A run that
+  finishes normally but whose `automation-result` reports `failed` (or that the gateway classifies
+  `failed` because the engine errored without an answer) is announced under *Post the failure* /
+  *Ping about the failure* exactly like a run that threw: one notice ("⏰ Scheduled task “name”
+  failed: summary", the report's summary as the error and the webhook's `error`) through the same
+  `deliverAutomationFailure` path, so a new message, an existing thread, the owner's DM or the
+  webhook (with its fallback to the conversation) on Slack, Microsoft Teams and Google Chat. The
+  answer itself is still delivered where results go; when failures go to the run's own thread
+  that answer is the notice and nothing more is posted; *Don't post* suppresses both. The notice
+  is sent once, after the result was delivered (a saved result's delivery retry announces it then;
+  a delivery that fails is announced by the scheduler's existing failure path instead). A "DM on
+  match" task announces it only when its failure destination was chosen explicitly, as for every
+  other failure. Only `failed` counts: `blocked`, a missing or invalid report and a finished run's
+  `interrupted` stay results that need attention and follow *Which results post*. Before, an
+  agent-reported failure was posted only in the run's thread whatever the setting. Regression:
+  `test/automation-notify.test.js` (new message, DM, webhook, run thread, nowhere, success).
 - **Owner**: an organization admin can change who owns an automation (the Owner dropdown beside the name on the Automations page, legacy and release board alike; admin PUT
   `owner`, the `schedules` tool (`create` / `update`) `owner`). The automation then runs as that
   person, with their accounts. The new owner must be an approved user (or admin) of the same chat

@@ -71,13 +71,13 @@ export const SIMPLE_FAILURE_LABEL = "Post a notice in the conversation when a ru
 export const REMINDER_FAILURE_HINT = "A reminder always posts this notice; only thread loops can turn it off.";
 
 export const FAILURE_WEBHOOK_HINT = "Receives a JSON POST for every failure. If it can’t be reached, the failure is posted in the conversation instead (with the ping below).";
-export const FAILURE_NOTE = "For a run that could not finish: it errored, timed out or was interrupted by a restart. A finished run whose answer reports a problem is a result and follows “Which results post”. Failures are always kept in the run history. The owner also gets a direct message after three failures in a row, unless failures are set to “Don’t post”.";
+export const FAILURE_NOTE = "For a run that could not finish (it errored, timed out or was interrupted by a restart) and for a finished run whose agent reported it failed; that run’s answer is still posted as its result, so in the run’s own thread the answer is the notice. Other problems an answer reports (blocked, no report) are results and follow “Which results post”. Failures are always kept in the run history. The owner also gets a direct message after three failures in a row, unless failures are set to “Don’t post”.";
 /** "Announce the start": the stored execution visibility as the two choices a person reads. */
 export const START_CHOICES: ReadonlyArray<readonly [string, string]> = [
   ["visible", "Yes, post “Running…” when it starts"],
   ["silent", "No, silent start (only the result posts)"],
 ];
-export const RESULT_POLICY_HINT = "Filters the agent's answer of a run that finished. A run that could not finish is handled below.";
+export const RESULT_POLICY_HINT = "Filters the agent's answer of a run that finished. A run that could not finish, or whose agent reported it failed, is also announced as set below.";
 
 /** The webhook field's placeholder: the saved host (never the URL), or an example. */
 export function failureWebhookPlaceholder(host: string): string {
