@@ -22,7 +22,7 @@ import { resolveContainerClaudeToken } from "./claude-token-relay.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
 import { isApiPrincipal } from "./modes.js";
 import { containerClaudeCredential } from "./egress/grants.js";
-import { isForceStopping } from "./shutdown.js";
+import { assertRuntimeCanStart, holdFailureDuringShutdown } from "./run-start-gate.ts";
 import { isBuiltinClaude } from "../engines/registry.js";
 import type { TurnRequest } from "./turn-request.ts";
 import type { RunSeams, RunTarget, Untyped } from "./run-stages/types.ts";
@@ -90,12 +90,6 @@ const RUNTIME_WARMUP_NOTICE_MS = 2_000;
 // in ONE place (contract.js, frozen) — a divergent copy here once meant an origin admitted by
 // this gate could still throw mid-turn at validateRunContext, after side effects.
 export { RUN_ORIGINS } from "../engines/contract.js";
-
-function assertRuntimeCanStart(): void {
-  if (isForceStopping()) {
-    throw Object.assign(new Error("Gateway is completing a forced shutdown"), { name: "AbortError" });
-  }
-}
 
 // Forms from schedules display in a Slack thread but resume the original per-fire session.
 // Serialize the source run and its answers, including restart recovery, before resolving state.
@@ -169,15 +163,15 @@ function claudeCredentialResolver({ target, isolatedRuntime, channelId }: Parame
 // The orchestrator's own helpers the stages call. Handed over instead of imported there, so no
 // stage file imports this module.
 // `resolveRuntime` is read when the runtime stage calls it, not when the turn starts.
-const runSeams = (): RunSeams => ({
-  assertRuntimeCanStart, resolveRuntime: (...args) => runtimeResolver(...args),
+const runSeams = (signal: AbortSignal | null): RunSeams => ({
+  assertRuntimeCanStart: () => assertRuntimeCanStart(signal), resolveRuntime: (...args) => runtimeResolver(...args),
   claudeCredentialResolver, warmupNoticeMs: RUNTIME_WARMUP_NOTICE_MS,
 });
 
 // The same for the attempt loop (run-attempts/types.ts `AttemptSeams`). The classifiers, the
 // cooldowns and the run slot are imported there directly.
-const attemptSeams = (): AttemptSeams => ({
-  assertRuntimeCanStart, assertRuntimeCredentials,
+const attemptSeams = (signal: AbortSignal | null): AttemptSeams => ({
+  assertRuntimeCanStart: () => assertRuntimeCanStart(signal), assertRuntimeCredentials,
   warmupNoticeMs: RUNTIME_WARMUP_NOTICE_MS,
 });
 
@@ -192,7 +186,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     onRuntimeResolved, onForkSessionResolved, presetSessionId, forkSourceSessionId, getForkFallbackContext, overrides,
     getFallbackContext, preferCold, progressReport, untrustedPrincipal, origin, fallbackPolicy, sudoSourceThreadKey,
     sudoScheduleId, questionThreadKey, scheduledQuestion, toolset, settingsThreadKey,
-    seams: runSeams(),
+    seams: runSeams(signal),
   });
   if ("refused" in prepared) return prepared.refused;
   const ctx = prepared.context;
@@ -202,7 +196,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   // (run-attempts/prepare.ts).
   const turn = openTurn(ctx, {
     channelId, authorId, threadKey, attachments, signal, onDelta, onEvent, onForkSessionResolved, getFallbackContext,
-    progressReport, sudoScheduleId, seams: attemptSeams(),
+    progressReport, sudoScheduleId, seams: attemptSeams(signal),
   });
 
   try {
@@ -224,6 +218,9 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     // that order (run-attempts/after-answer.ts).
     return await finishOwnAnswer(turn, attempted.result, ready.mcpDropNote);
   } catch (error) {
+    // A failure during the shutdown drain is the gateway's own exit: the turn waits and is
+    // recovered by the next start; nothing is recorded as failed (run-start-gate.ts).
+    await holdFailureDuringShutdown(error, signal);
     // What a failed turn records, and no connection notice (run-attempts/turn-shell.ts).
     await failTurn(turn, error);
     throw error;

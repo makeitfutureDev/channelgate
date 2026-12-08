@@ -310,6 +310,19 @@ opens (it applies only migrations newer than the stored version).
   the card above it. It now shows Delivery as three dropdowns side by side (Where the result
   goes, Announce the start, Who gets pinged) at the card's width. What is saved is unchanged.
 - Fixed: the Automations page has the Owner field again. The settings form of the current page showed a name and no owner, so an organization admin could change who owns an automation only through the API or by asking the agent. The owner is a dropdown of people beside the name (admins only for a host-access automation); members and thread loops see it read-only.
+- Fixed: a run caught by a restart or update in its first second is no longer reported as a
+  failed engine. The gateway releases its control socket and egress proxy the moment the stop
+  signal arrives and then waits up to thirty seconds for running turns; a run that was only just
+  starting (or that failed during that wait) met the gateway's own exit, failed on every license
+  and harness of its selection with "egress proxy unavailable … set Egress to bridge", and was
+  stored as failed: an HTTP API job with no interruption notice, a chat turn with that error as
+  its answer. Such a run now waits for the exit and is recovered by the next start like any run
+  a restart interrupts: a chat turn is run again, an API job becomes `interrupted` with its
+  "not run again" notice, a scheduled run reads "Interrupted by restart" and its schedule is
+  paused with the usual notice. A person's Stop still stops it, also while it waits. An admin's
+  stop and the safe restart, which keep those services up while they drain, are unchanged.
+  FEATURES.md "A run that meets a shutdown waits for the restart".
+
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
   answered "<Harness> has no license this conversation can use." It now gives the sentence every
   other door gives: the harness is not approved here, what is approved, and who can change it.

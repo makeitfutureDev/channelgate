@@ -31,7 +31,7 @@ export async function resolvePrincipal(ctx: AfterOriginGate): Promise<PrincipalF
   const apiKeyPrincipal = isApiPrincipal(authorId);
   const rankUntrusted = Boolean(untrustedPrincipal) && !apiKeyPrincipal;
   if (apiKeyPrincipal) untrustedPrincipal = true;
-  seams.assertRuntimeCanStart();
+  await seams.assertRuntimeCanStart();
   const entry = await getChannelEntry(channelId) as ChannelEntry | null;
   if (!entry) throw new Error(`channel ${channelId} is not registered`);
 

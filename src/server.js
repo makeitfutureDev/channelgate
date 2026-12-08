@@ -70,7 +70,7 @@ import { ensureAgentSshIdentity } from "./config/agent-ssh.js";
 import { acquireSingletonLock } from "./util/singleton.js";
 import { getDb } from "./db/index.js";
 import { retiredToolCardsAfterUpgrade } from "./db/retired-tool-cards-migration.ts";
-import { requestShutdown, restartExitCode } from "./gateway/shutdown.js";
+import { noteRuntimeServicesReleased, requestShutdown, restartExitCode } from "./gateway/shutdown.js";
 import { RestartCoordinator } from "./gateway/restart.js";
 import { randomUUID, randomBytes } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -185,6 +185,8 @@ let afterMembershipVerified = () => {};
 let egressRestoreWaiting = false;
 
 async function stopRuntimeServices(reason) {
+  // From here on a run that starts or fails waits for the exit (gateway/run-start-gate.ts).
+  noteRuntimeServicesReleased();
   stopTurnAnswerRecovery?.();
   membershipRecovery?.stop();
   membershipHold?.stop();

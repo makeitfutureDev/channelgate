@@ -40,7 +40,7 @@ export async function prepareOwnAttempt(turn: ShellTurn): Promise<PreparedOwnAtt
   // A stop that landed while this turn was parked on the semaphore must win BEFORE any side
   // effects — the caller already marked the handle aborted and posted "🛑 Stopped.".
   if (signal?.aborted) throw Object.assign(new Error("Run aborted while queued"), { name: "AbortError" });
-  seams.assertRuntimeCanStart();
+  await seams.assertRuntimeCanStart();
 
   // ── Make the run environment ready ────────────────────────────────────────────────────────
   // Credentials first: a container with no engine token can never answer, and warming one up to
