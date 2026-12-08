@@ -434,7 +434,8 @@ const slackPosted = (client: Json) => { const args = client.of("chat.postMessage
 const slackButton = (card: Json, label: string) => card.blocks.find((block: Json) => block.type === "actions").elements.find((element: Json) => element.text.text === label);
 const slackClick = (client: any, card: Json, label: string, user: string, at: Json = {}) => handleSlackUiAction({
   ack: async () => {}, client, body: { type: "block_actions", user: { id: user }, channel: { id: at.channel || SLACK }, trigger_id: "T0TRIGGER",
-    container: { type: "message", channel_id: at.channel || SLACK, message_ts: at.ts || card.ts }, message: { ts: at.ts || card.ts },
+    container: { type: "message", channel_id: at.channel || SLACK, message_ts: at.ts || card.ts, ...(at.thread ? { thread_ts: at.thread } : {}) },
+    message: { ts: at.ts || card.ts, ...(at.thread ? { thread_ts: at.thread } : {}) },
     actions: [{ action_id: slackButton(card, label).action_id, value: slackButton(card, label).value }] } });
 const slackAsk = (threadKey: string, ask: Json) => requestApproval(null, { channelId: SLACK, slug: SLACK_SLUG, authorId: S_AUTHOR, threadKey, ...ask } as any);
 
@@ -449,8 +450,11 @@ test("Slack: the card is posted with the core's line; its buttons decide through
   const whispers = () => client.of("chat.postEphemeral").map((args: Json) => args.text);
 
   // Someone who may not decide, a forever click by a member, and the card's id on another message: Slack's words.
-  await slackClick(client, card, "Approve once", S_STRANGER);
-  await slackClick(client, card, "Approve forever", S_MEMBER);
+  // The card is a reply in the run's thread: Slack's click names that thread, and a refusal is
+  // addressed to it (an ephemeral message addressed to a reply's own timestamp is shown to nobody).
+  assert.equal(card.thread_ts, "1765.100", "the card is posted in the run's thread");
+  await slackClick(client, card, "Approve once", S_STRANGER, { thread: card.thread_ts });
+  await slackClick(client, card, "Approve forever", S_MEMBER, { thread: card.thread_ts });
   await slackClick(client, card, "Approve once", S_ADMIN, { ts: "1765000000.999999" });
   assert.deepEqual(whispers(), [
     "You're not allowed to approve actions for this run.",
@@ -458,7 +462,8 @@ test("Slack: the card is posted with the core's line; its buttons decide through
     "This button is not on the card this approval was posted as, so it decides nothing. Use the approval card in the conversation where it was requested.",
   ]);
   assert.deepEqual(client.of("chat.postEphemeral").map((args: Json) => [args.user, args.thread_ts]),
-    [[S_STRANGER, card.ts], [S_MEMBER, card.ts], [S_ADMIN, "1765000000.999999"]], "each told privately, under the card it clicked");
+    [[S_STRANGER, "1765.100"], [S_MEMBER, "1765.100"], [S_ADMIN, "1765000000.999999"]],
+    "each told privately in the thread the clicked card is in; a top-level card is its own thread");
   assert.equal(client.of("chat.update").length, 0, "a refusal never repaints the card");
   const audited = (getDb().prepare("SELECT data FROM events WHERE event = 'approval_click_mismatch'").all() as Json[]).map((row) => JSON.parse(row.data).user);
   assert.ok(audited.includes(S_ADMIN), "the stray click is an audit row");

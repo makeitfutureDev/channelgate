@@ -2408,6 +2408,14 @@ for a click it refuses; the core hands it the card (`ApprovalCardRenderer`: `pos
   must be allowed to talk in the conversation. The user approval card stays admin-only.
 - The Comment dialog left open across a gateway restart still decides (see "A card's dialog still
   decides after a gateway restart").
+- **A refusal is shown in the card's thread (2026-12-08).** Slack's private words for a click
+  that decides nothing (not allowed for this run, a tier the clicker lacks, "forever" by someone
+  who is not a manager, a button on another message) are addressed to the THREAD the card is in
+  (`whisper` in `src/slack/approvals.js`, the click's `threadTs`, as `answerPrivately` does for
+  every other card); a card that is itself a top-level message is its own thread. Before, they
+  were addressed to the card's own timestamp: Slack shows an ephemeral message in a thread only
+  under the thread's first message, so for a card inside a thread nobody saw the refusal.
+  Regression: `test/approval-card.test.ts`.
 
 ## The approval card is defined once; Teams and Google Chat show the requester, who may approve and one button per scope (0.7.3, 2026-12-06)
 

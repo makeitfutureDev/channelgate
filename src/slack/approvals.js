@@ -83,9 +83,13 @@ setApprovalCardRenderer({
 // the card. The router's handler (handlePlatformApproval) checks all of it again and decides.
 
 // The clicker alone sees it. Best effort: no ephemeral scope, or not a conversation the bot can post in.
-async function whisper(client, { channel, userId, messageTs }, text) {
+// Addressed to the THREAD the card is in, as every other card's private answer is (ui-actions.ts
+// answerPrivately): Slack shows an ephemeral message in a thread only under the thread's first
+// message, so one addressed to the card's own timestamp (a reply) was shown to nobody and the
+// button looked dead. A card that is itself a top-level message is its own thread.
+async function whisper(client, { channel, userId, messageTs, threadTs }, text) {
   try {
-    await client.chat.postEphemeral({ channel, user: userId, thread_ts: messageTs, text });
+    await client.chat.postEphemeral({ channel, user: userId, thread_ts: threadTs || messageTs, text });
   } catch {
     /* no ephemeral scope — ignore */
   }
