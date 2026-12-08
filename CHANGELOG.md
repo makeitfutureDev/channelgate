@@ -364,6 +364,10 @@ opens (it applies only migrations newer than the stored version).
   conversation), then a link to Channels. Skills in Settings now holds only your own skills; a
   conversation's skills and API tokens moved to the Channels page. The separate Skills page is
   gone: its address and older links open the matching place.
+- Added: on Slack, a thread the agent has finished working in shows 🟠 on its first message in
+  place of the ▶️: it is waiting for you. The 🟠 goes when you send the next message (▶️ again),
+  mark the thread Done (✅) or move it to Later (🕒), and comes back when you reopen or resume it.
+  Only threads a person started get it, from their next finished turn on.
 - Fixed: on the Activity dashboard, a conversation's skills and API tokens could be read and
   changed by an approved person who had not joined it when it was a public Slack channel. They,
   like everything on the Channels page, now need the person to be a member of the conversation
