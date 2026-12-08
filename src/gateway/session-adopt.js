@@ -398,6 +398,61 @@ export async function locateSession(engine, sessionId, options = {}) {
   return null;
 }
 
+/**
+ * Does a thread's STORED session id have a native session behind it? A new thread's id is saved
+ * before the engine runs, and Claude Code writes its transcript only once the turn really starts
+ * (Codex reports an id of its own even later), so a request stopped during startup leaves a row
+ * that names nothing. The resume controls ask this before they offer the id to a person.
+ *
+ * Answers "found", "missing" or "unknown", and says "missing" ONLY when every place a session of
+ * this harness could live for this conversation was searched and answered: every license of the
+ * harness the conversation may run on (the stamped one first), each of its stores read without an
+ * error. A store that could not be read, a container store skipped because `allowStart` is off (a
+ * stopped container is only readable by starting it), an engine with no locator or an id the
+ * lookups refuse all make it "unknown" — and a caller keeps its old behaviour on "unknown".
+ *
+ * @param {string} engine   the license stamped on the session row
+ * @param {string} sessionId
+ * @param {object} [options]
+ * @param {object} [options.target]      the RuntimeTarget of the lane the session was minted in
+ * @param {object} [options.meta]        the conversation's metadata (which licenses it may run on)
+ * @param {boolean} [options.allowStart] whether the channel's container may be asked (it is started)
+ * @param {object} [options.dirs]        daemon-side state dir overrides (tests)
+ * @param {Function} [options.log]
+ * @returns {Promise<"found"|"missing"|"unknown">}
+ */
+export async function probeSession(engine, sessionId, { target = null, meta = {}, allowStart = false, dirs = {}, log = () => {} } = {}) {
+  const id = String(sessionId || "");
+  const harness = harnessOf(engine);
+  if (!SESSION_ID_RE.test(id) || !ADOPTABLE.has(harness)) return "unknown";
+  const licenses = licenseCandidates(harness, { threadEngine: engine, meta });
+  if (!licenses.length) return "unknown";
+  const searched = new Set();
+  let complete = true;
+  for (const license of licenses) {
+    const identity = storeIdentity(license, { dirs, target });
+    if (searched.has(identity)) continue;
+    searched.add(identity);
+    const stores = await storesFor(license, { dirs, target });
+    // The container side must have been searched too wherever this license keeps state there.
+    if (containerStateDir(license, target) && !stores.some((store) => store.kind !== "host")) complete = false;
+    if (!stores.length) complete = false;
+    for (const store of stores) {
+      if (store.kind === "container" && !allowStart) {
+        complete = false;
+        continue;
+      }
+      try {
+        if (await SESSION_LOCATORS[harness](id, store)) return "found";
+      } catch (error) {
+        complete = false;
+        log(`[gateway] could not read ${license} sessions from the ${store.kind} store: ${error?.message || error}`);
+      }
+    }
+  }
+  return complete ? "missing" : "unknown";
+}
+
 // The licenses of `harness` whose stores are searched, likeliest first: the thread's own license,
 // then every license of that harness this conversation may run on (switched on, admitted by the
 // channel's approved list), and the harness's own sign-in last — a session it wrote before the

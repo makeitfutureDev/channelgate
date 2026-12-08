@@ -31,6 +31,16 @@ export function buildResumeCommand(cwd: string | null | undefined, sessionId: st
   return `cd ${JSON.stringify(cwd)} && ${base}`;
 }
 
+// What every resume control says when the thread holds a session id the harness never saved: a
+// request stopped while its engine was still starting. The next message starts over on its own
+// (a missing session is retried as a fresh one that carries the thread's history), so the person
+// only needs to know that there is nothing to open yet. One wording for every chat system.
+export function unsavedSessionReply(engine: string): string {
+  const name = adapterOf(engine) ? displayName(engine) : "the engine";
+  return `There is no session to open yet: this thread's last request stopped before ${name} saved its session. ` +
+    "Your next message here starts a fresh session that carries the thread's history, and `/resume` then shows the command for it.";
+}
+
 // What `/resume` with no argument answers. A license whose credential stays with the gateway has no
 // terminal form: its command only prints why, and names no session. The thread's id is then given
 // by itself, because `/resume <id>` in another thread of the channel is the one way left to carry

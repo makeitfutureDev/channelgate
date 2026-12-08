@@ -20,6 +20,7 @@ import { logEvent } from '../../util/logger.js';
 import { nextCronRun } from '../../util/cron.js';
 import { zonedStamp, daemonTimeZone } from '../../util/timezone.js';
 import { resolveResumeSession } from '../../gateway/resume-session.ts';
+import { unsavedSessionReply } from '../../gateway/resume-command.ts';
 import { effectiveMeta as effectiveMetaJs } from '../../gateway/run.js';
 import { describeSelectionText as describeSelectionTextJs } from '../../gateway/license-pool.js';
 import { redactSecretValues } from '../../util/redact.js';
@@ -145,7 +146,8 @@ export async function resumePage(ctx: SettingsContext, ui: SettingsCardUi, part?
   if (part === 'commands') return resumeCommands(ctx, ui);
   const current = await resolveResumeSession({ entry: ctx.entry, meta: effectiveMeta(ctx.meta), isAdminAuthor: Boolean(ctx.userIsAdmin) && !ctx.isShared }, ctx.sessionKey);
   const body = [ui.heading('Resume Session')];
-  if (!current.command) body.push(ui.text(current.sessionId && ctx.isShared
+  if (current.unsaved) body.push(ui.text(unsavedSessionReply(current.engine)));
+  else if (!current.command) body.push(ui.text(current.sessionId && ctx.isShared
     ? 'This session has a private administrator runtime. Open Resume in authenticated settings.'
     : current.inThread ? 'This session has not run a turn yet.' : 'Open settings from the session you want to resume.'));
   else body.push(ui.text(`Harness: ${ranOn(ctx, current.engine)}`), ui.text(`Session: ${current.sessionId}`), ui.text(`Folder: ${current.workDir}`),
@@ -160,6 +162,7 @@ async function resumeCommands(ctx: SettingsContext, ui: SettingsCardUi): Promise
   const current = await resolveResumeSession({ entry: ctx.entry, meta: effectiveMeta(ctx.meta), isAdminAuthor: Boolean(ctx.userIsAdmin) && !ctx.isShared }, ctx.sessionKey);
   const body = [ui.heading('Resume this thread')];
   if (!current.inThread) body.push(ui.text('Open settings from the session you want to resume in a terminal.'));
+  else if (current.unsaved) body.push(ui.text(unsavedSessionReply(current.engine)));
   else if (!current.sessionId) body.push(ui.text('This session has not run a turn yet. Send it a message first, then open Diagnostics again.'));
   else {
     body.push(ui.text(`Harness: ${ranOn(ctx, current.engine) || 'unknown'} · Session: ${current.sessionId}${current.runtimeScope ? ` · ${current.runtimeScope} runtime` : ''}`), ui.text(`Folder: ${current.workDir || '—'}`));

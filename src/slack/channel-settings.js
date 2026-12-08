@@ -18,6 +18,7 @@ import { getEmailAccountsEnabled } from "../config/settings.js";
 import { nextCronRun } from "../util/cron.js";
 import { daemonTimeZone, zonedStamp } from "../util/timezone.js";
 import { composioInventoryBlocks } from "./composio-inventory-view.js";
+import { unsavedSessionReply } from "../gateway/resume-command.ts";
 
 export const CHANNEL_SETTINGS_MODE_PREFIX = "cg_channel_settings_mode_";
 export const CHANNEL_SETTINGS_OPTION_PREFIX = "cg_channel_settings_option_";
@@ -1043,6 +1044,7 @@ const PICKER_NOTE = "The native pickers do not list sessions started from chat: 
 function diagnosticsPage(snapshot) {
   const resume = snapshot.resume || {};
   if (!resume.inThread) return [header("Resume this thread"), context("Open Settings from a reply inside a thread to see how to resume its session in a terminal.")];
+  if (resume.unsaved) return [header("Resume this thread"), context(escapeMrkdwn(unsavedSessionReply(resume.engine || "")))];
   if (!resume.sessionId) return [header("Resume this thread"), context("This thread has no session yet. Send it a message first, then open Diagnostics again.")];
   const scope = resume.runtimeScope ? ` · ${escapeMrkdwn(resume.runtimeScope)} runtime` : "";
   const facts = [

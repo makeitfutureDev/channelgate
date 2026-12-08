@@ -60,7 +60,11 @@ export async function runResumeCommand(context: CommandContext, lane: SessionLan
   const { slug, sessionKey, meta, isAdmin } = context;
   if (!arg) {
     // It applies the session's `/clean` flag, so a clean session's command names the clean workspace.
-    await emit({ kind: "said", text: await resumeReplyForThread({ entry: { slug }, meta, isAdminAuthor: isAdmin }, sessionKey) });
+    // The stored id is checked against the harness's own store first (a request stopped during
+    // startup saves an id the harness never wrote). Not while a turn of this session is running:
+    // its transcript may simply not be written yet, so the id is offered as it always was.
+    const native = lane && lane.work().active.length > 0 ? "none" : "full";
+    await emit({ kind: "said", text: await resumeReplyForThread({ entry: { slug }, meta, isAdminAuthor: isAdmin, native }, sessionKey) });
     return;
   }
   // Repointing the session mid-run would leave the running turn writing to the session it was
