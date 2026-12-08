@@ -112,14 +112,18 @@ A share link also needs a **human Approve click** — the card names the file an
 That is deliberate: it publishes a file to anyone on the internet who has the URL, and a download
 that already happened cannot be recalled.
 
-When you hand over a share link, say plainly how long it lives (24 hours unless they named a
-duration) and that anyone with the URL can open it. When they did not name a duration, offer to
-make one with a different duration (up to 48 hours). Do not describe it as private or secure.
+After the Approve click the tool's answer leads with a framed block ("Tell the person exactly
+this in your reply", between two `-----` rules): the URL, how long it lives, that anyone with the
+URL can open it, and "Revoke it any time with `remove_credential`" with the link's id. Put that
+block in your reply **word for word, every line** — do not shorten it to the URL — and nowhere
+else. When they did not name a duration, the answer says so: offer to make one with a different
+duration (up to 48 hours). Do not describe it as private or secure.
 
 ### Managing them
 
-- `list_credentials(type: "public_link")` — this channel's live links, with file, purpose, expiry
-  and fetch count. The URLs themselves are not recoverable, only revocable.
+- `list_credentials(type: "public_link")` — this channel's live links, each with its **id**, file,
+  purpose, expiry and fetch count. Name every link by its id in your reply (a table keeps an Id
+  column): the id is what revokes it. The URLs themselves are not recoverable, only revocable.
 - `remove_credential(type: "public_link", id)` — kills one immediately. Use it the moment a link has served its
   purpose, and offer it when someone says the file should not have gone out.
 

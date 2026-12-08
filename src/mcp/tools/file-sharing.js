@@ -39,6 +39,7 @@ import {
 import { getComposioToken } from "../../config/store.js";
 import { getPublicFileLinksEnabled, getPublicUrl } from "../../config/settings.js";
 import { formatBytes } from "../../util/bounded-bytes.js";
+import { relayToPerson } from "../../gateway/credential-tools.ts";
 import { logEvent } from "../../util/logger.js";
 import { platformOfConversation } from "../../platforms/ids.js";
 import { platformOr } from "../../platforms/registry.js";
@@ -272,15 +273,24 @@ export function publicLinkHandlers(ctx) {
       });
 
       const expiry = new Date(link.expiresAt).toISOString();
-      return text(
-        `Public link for \`${opened.relative}\` (${formatBytes(size)}), live ${describeDuration(ttlMinutes)} — until ${expiry}.\n` +
-        `${url}\n\n` +
-        (purpose === "upload"
-          ? `Hand this to the API that needs it and do not post it in the conversation. It stops working after ` +
-            `${UPLOAD_LINK_MAX_DOWNLOADS} fetches or at the expiry above, whichever comes first.`
-          : "Anyone with this URL can download the file until it expires, with no login. Revoke it early with " +
-            `remove_credential (type \`public_link\`, id \`${link.id}\`).`),
-      );
+      const lifetime = describeDuration(ttlMinutes);
+      if (purpose === "upload") {
+        return text(
+          `Public link for \`${opened.relative}\` (${formatBytes(size)}), live ${lifetime} — until ${expiry}.\n` +
+          `${url}\n\n` +
+          `Hand this to the API that needs it and do not post it in the conversation. It stops working after ` +
+          `${UPLOAD_LINK_MAX_DOWNLOADS} fetches or at the expiry above, whichever comes first.`,
+        );
+      }
+      // A share link is for the person: the reply must carry the URL, its lifetime, who can open
+      // it and how to revoke it (gateway/credential-tools.ts relayToPerson).
+      return text(relayToPerson(
+        `Public link \`${link.id}\` for \`${opened.relative}\` (${formatBytes(size)}), live ${lifetime} — until ${expiry}.` +
+        (minutes === undefined ? ` The person named no duration: after the text below, offer to make one with a different duration (at most ${describeDuration(SHARE_LINK_MAX_MINUTES)}).` : ""),
+        `Public link to \`${opened.relative}\`: ${url}\n` +
+        `It lives ${lifetime}, until ${expiry}. Anyone with this URL can download the file until it expires, with no login.\n` +
+        `Revoke it any time with \`remove_credential\` (type \`public_link\`, id \`${link.id}\`).`,
+      ));
     } catch (error) {
       return text(`Public link refused: ${clean(error)}`);
     } finally {
@@ -292,11 +302,16 @@ export function publicLinkHandlers(ctx) {
     try {
       const links = listPublicFileLinks(channelId);
       if (!links.length) return text("No live public file links in this channel.");
+      // Each link is named by its id — the one handle that revokes it — first on its line, so a
+      // summary of this list keeps it; the URL is never stored and so never listed.
       const lines = links.map((l) => {
         const cap = l.maxDownloads ? `${l.downloads}/${l.maxDownloads}` : `${l.downloads}`;
-        return `${l.id}\t${l.purpose}\t${l.relative}\tfetched ${cap}\texpires ${new Date(l.expiresAt).toISOString()}`;
+        return `• Link id \`${l.id}\` — \`${l.relative}\` (${l.purpose}), expires ${new Date(l.expiresAt).toISOString()}, fetched ${cap}`;
       });
-      return text(`${links.length} live link(s) — the URLs themselves are not recoverable, only revocable:\n${lines.join("\n")}`);
+      return text(
+        `${links.length} live link(s). In your reply, name each link by its id (the id revokes it: remove_credential, type \`public_link\`); ` +
+        `a link's URL is not recoverable and is never listed:\n${lines.join("\n")}`,
+      );
     } catch (error) {
       return text(`Couldn't list public file links: ${clean(error)}`);
     }

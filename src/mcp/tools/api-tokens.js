@@ -14,7 +14,7 @@
 // The tools are `add_credential`, `list_credentials` and `remove_credential` with type `api_token`
 // (./credentials.ts); this module holds their handlers.
 import { ApiTokenError, conversationTokensFor, createApiToken, curlExample, getApiToken, revokeConversationToken } from "../../gateway/api-tokens.js";
-import { announceCredential, credentialOriginRefusal, CREDENTIAL_NOTICE_MISSING } from "../../gateway/credential-tools.ts";
+import { announceCredential, credentialOriginRefusal, CREDENTIAL_NOTICE_MISSING, relayToPerson } from "../../gateway/credential-tools.ts";
 import { getSettings } from "../../config/settings.js";
 import { logEvent } from "../../util/logger.js";
 
@@ -46,14 +46,15 @@ export function apiTokenHandlers(ctx) {
     await logEvent("api_token_created", { channel: channelId, slug, id: minted.record.id, name: minted.record.name, author: createdBy });
     const announced = await announceCredential(ctx, { kind: "api_token", name: minted.record.name, id: minted.record.id });
     const base = String(getSettings().publicUrl || "").trim();
-    return text(
-      `✅ Token \`${minted.record.name}\` (#${minted.record.id}) created for this conversation, acting as <@${createdBy}>.\n\n` +
+    return text(relayToPerson(
+      `✅ Token \`${minted.record.name}\` (#${minted.record.id}) created for this conversation, acting as <@${createdBy}>. ` +
+      (announced ? "The gateway announced it in the thread by name and id, never the value." : CREDENTIAL_NOTICE_MISSING.trim()),
+      `Your API token \`${minted.record.name}\` (#${minted.record.id}) for this conversation. ` +
       `Copy it now — it is shown only this once and the gateway keeps no copy:\n\`${minted.token}\`\n\n` +
       "Example:\n```\n" + curlExample(base, minted.token) + "\n```\n" +
-      "Runs it starts are posted in this channel as threads. Revoke it any time with `remove_credential` (type `api_token`)." +
-      (base ? "" : "\n(No public URL is configured in Settings; replace <your-gateway> with the gateway's address.)") +
-      (announced ? "" : CREDENTIAL_NOTICE_MISSING),
-    );
+      (base ? "" : "No public URL is configured in Settings: replace <your-gateway> with the gateway's address.\n") +
+      "Runs it starts are posted in this channel as threads. Revoke it any time with `remove_credential` (type `api_token`).",
+    ));
   };
 
   const list = async () => {

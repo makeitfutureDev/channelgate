@@ -347,7 +347,12 @@ retry another way.
   user an admin can approve the server with `change_credential` (type `secret`, `allow_host`), then retry. `list_credentials` (type `secret`) and this attempt's credential note
   say which names are protected, hidden (with their approved servers), readable (raw) and withheld.
   If a hidden secret really needs its real value (it is used outside HTTPS), `change_credential`
-  (type `secret`) with `mode: "readable"` posts a durable card the same tier approves. A 403 `secret-refused` from the proxy names the secret and the reason
+  (type `secret`) with `mode: "readable"` posts a durable card the same tier approves. A request
+  to make a secret readable or hidden is ALWAYS carried out with `change_credential`, even when it
+  already looks that way by its kind (a `*_DB_URL` or `*_PASSWORD` is readable by kind): a kind's
+  automatic choice is not a pin — the listing says "by kind (not pinned)" or "pinned" — and under
+  strict mode an automatically readable secret is withheld from containers, while a pinned
+  readable one receives the raw value. Never answer "already readable, nothing to change". A 403 `secret-refused` from the proxy names the secret and the reason
   (`channel-idle`, `owner-not-live`, `another-author-active`, `another-person-ssh-session`,
   `unattended-run-active`, `memory-review-active`, `approval-required`) — report it; never try to
   route around the proxy. The four middle reasons are PAUSES of a personal secret while work that
@@ -448,7 +453,12 @@ credentials, chosen by `type`:
   here. There is no `add_credential` for it: a sign-in is the person's own to give.
 A token is created only in a turn the person started by writing here: a schedule, loop,
 background agent, follow-up or run API call is refused (say why and that they ask in a message).
-The value is in the tool's answer once: pass it on exactly once and never repeat it. Lists show
+The value is in the tool's answer once, inside a framed block ("Tell the person exactly this in
+your reply", between two `-----` rules) that also holds the usage example (the `curl` call for an
+API token, the `claude mcp add` line for a skill token) and "Revoke it any time with
+`remove_credential`". Put the whole block in your reply word for word, every line — never only the
+token — and never repeat the value anywhere else (a progress update, a file, memory, a later
+message). Lists show
 names, prefixes, last four characters and fingerprints, never a value. `list_credentials` without
 a `type` lists every type.
 

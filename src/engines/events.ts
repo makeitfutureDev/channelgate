@@ -10,7 +10,7 @@
 // A consumer narrows on `kind`. A new kind is added here first, so the one status reducer
 // (gateway/turn-status.ts) and every typed consumer see it.
 
-/** A tool call started. `target` is a short readable argument; Codex rows carry the name only. */
+/** A tool call started. `target` is a short readable argument (Codex: its MCP calls only; a shell row is the command). */
 export interface ToolUseEvent {
   kind: "tool_use";
   id?: string;

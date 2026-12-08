@@ -11,6 +11,40 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Credential answers carry what the person must read (0.7.3, 2026-12-08)
+
+Change (FEATURES.md, same heading). Automated:
+
+```sh
+node scripts/run-tests.mjs test/credential-tools.test.ts test/file-sharing-tools.test.js test/secrets-tool.test.js test/turn-status-surfaces.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/credential-tools.test.ts`: the API token answer frames the token, the `curl` example
+  and "Revoke it any time with `remove_credential`" between the two rules, and the token appears
+  only there (twice: alone and in the example); Codex `mcp_tool_call` items (arguments as an
+  object or a JSON string) give `tool_use`/`tool_result` the target `api_token QA flow`, equal to
+  Claude Code's `toolTarget`, kept for a completed item without arguments; a `secret` call's label
+  is `secret LS_KEY` and holds no value.
+- [x] `test/file-sharing-tools.test.js`: a 2-hour share answer's block holds the URL, "It lives 2
+  hours", "Anyone with this URL can download the file" and the revoke line with the id; only a
+  share with no named duration asks to offer another; the list leads each line with
+  "• Link id `<id>`" and asks for links by id, never a URL.
+- [x] `test/secrets-tool.test.js`: under strict mode an automatic DB-style secret lists
+  "readable by kind (not pinned) … pinning it readable with change_credential injects it" and a
+  pinned one "[pinned readable]".
+- [x] `test/turn-status-surfaces.test.js`: the recorded status texts were regenerated on purpose
+  (`UPDATE_TURN_STATUS_TEXTS=1`): the Codex fixture's `search_channel_memory` row now reads
+  `gateway · search_channel_memory(deploy steps)`, as Claude's does.
+- [x] `test/gateway-tool-listing-base.test.ts`: the frozen listing was regenerated on purpose
+  (`WRITE_GATEWAY_TOOL_LISTING_BASE=1`); the diff is the `change_credential` description only.
+- [ ] Live, Claude Code and Codex, Slack (Teams and Google Chat when resumed): QA registry cases
+  CREDENTIAL-TOOLS-01 (reply has the token, the `curl` example and "Revoke it any time with
+  `remove_credential`"; progress `api_token QA flow` on both), CREDENTIAL-LINKS-SECRETS-01 (reply
+  has URL, "2 hours", anyone-can-open and `remove_credential`; the list names the link by id) and
+  CREDENTIAL-LINKS-SECRETS-03 ("make QA_<run>_DB_URL readable" calls `change_credential` and posts
+  the durable card). Not yet executed.
+
 ## Admin alerts reach each admin on their own chat system (0.7.3, 2026-12-07)
 
 Change (FEATURES.md, same heading). Automated:

@@ -209,6 +209,19 @@ opens (it applies only migrations newer than the stored version).
   conversation. Wording and throttling are unchanged, and Slack admins see no change. FEATURES.md
   "Admin alerts reach each admin on their own chat system".
 
+- Credential answers carry what the person must read. The answer of `add_credential` for an API
+  token, a skill token and a share link now leads with the exact text for the reply (between two
+  `-----` rules): the token or the URL, the usage example (`curl`, `claude mcp add`), how long a
+  link lives and that anyone with it can open it, and "Revoke it any time with
+  `remove_credential`", where agents had dropped the revoke line or the example. `list_credentials`
+  (type `public_link`) leads each line with the link's id. `list_credentials` (type `secret`) tells
+  a secret readable or hidden only by its kind ("by kind (not pinned)") from a pinned one, and
+  `change_credential` is always called for a request to make a secret readable or hidden (under
+  strict mode only a pinned readable secret reaches a container; making one readable posts its
+  card). On Codex a gateway tool's progress line now shows its arguments as on Claude Code
+  (`add_credential(api_token QA flow)`; never a value). FEATURES.md "Credential answers carry what
+  the person must read".
+
 - Security, Slack: a broadcast or mention quoted inside code no longer goes live. Slack's mrkdwn
   parses `<!channel>`, `<!here>`, `<@U…>`, `<#C…>` and `<!subteam^…>` even between backticks, so
   an agent-mail opener that quoted `<!channel>` in an inline code span reached the target channel

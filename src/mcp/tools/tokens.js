@@ -40,12 +40,15 @@ const COMPOSIO_KEY_NOT_HERE =
 function egressNote(v, { bridge = false, strict = false } = {}) {
   if (v.approval === true) {
     const hosts = (v.hosts || []).join(", ");
-    return ` — hidden (placeholder); approved servers: ${hosts || "none yet — the first use on a server asks an admin"}${v.exposureChoice === "hidden" ? " [set hidden]" : ""}`;
+    return ` — hidden (placeholder); approved servers: ${hosts || "none yet — the first use on a server asks an admin"}${v.exposureChoice === "hidden" ? " [pinned hidden]" : " [hidden by kind (not pinned)]"}`;
   }
   if (v.protected === true) return ` — protected via egress proxy (${(v.hosts || []).join(", ")})`;
   if (v.protected === false) {
-    const withheld = strict && !bridge && v.exposureChoice !== "readable";
-    return ` — readable (${withheld ? "withheld by strict mode" : "raw"})${v.exposureChoice === "readable" ? " [set readable]" : " [auto: used outside HTTPS]"}`;
+    // A kind's automatic choice is not a pin: under strict mode only a PINNED readable secret
+    // reaches a container (egress/grants.js), so the two are told apart in every listing.
+    const pinned = v.exposureChoice === "readable";
+    const withheld = strict && !bridge && !pinned;
+    return ` — readable (${withheld ? "withheld by strict mode" : "raw"})${pinned ? " [pinned readable]" : ` [readable by kind (not pinned): used outside HTTPS${withheld ? "; pinning it readable with change_credential injects it" : ""}]`}`;
   }
   return "";
 }
@@ -128,7 +131,11 @@ export const SECRET_LINES = Object.freeze({
     "admin approves the first time it is used there); readable = containers get the raw value — needed when it is " +
     "used outside an HTTPS request (a mail or database password, a connection string, a signing key). auto = let " +
     "the gateway decide from the name and value (the default). Making one readable needs a human Approve click; " +
-    "the value is not touched. " +
+    "the value is not touched. A secret that is readable or hidden only BY ITS KIND (listed \"by kind (not pinned)\") is " +
+    "not pinned, and the pin is a different state: under strict mode an automatically readable secret is withheld from " +
+    "containers and only a pinned readable one receives the raw value. So a request to make a secret readable or hidden " +
+    "is ALWAYS carried out with this call, even when it already looks that way by its kind — never answered with \"already " +
+    "readable, nothing to change\". " +
     "`allow_host`: approve a server for a HIDDEN secret without waiting for its first-use card — for work that posted no card " +
     "(an SSH session or a background job with no chat thread): run it from this conversation's chat. The request " +
     "is saved as a durable card the secret's tier approves (an admin for the organization's, anyone working here " +

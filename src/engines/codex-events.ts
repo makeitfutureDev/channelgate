@@ -10,7 +10,7 @@ import { conciseProcessDiagnostic, embeddedJsonObject, plainFailureText } from "
 import { isProgressReportTool, normalizeProgressReport } from "./progress-report.js";
 import { isReplyBlocksTool } from "../platforms/reply-blocks.ts";
 import { normalizeReplyBlocks } from "../platforms/slack.js";
-import { thinkingSummary } from "./stream.js";
+import { thinkingSummary, toolTarget } from "./stream.js";
 import type { AgentActivityEvent, EndedStatus, ReplyBlocksEvent, ReportProgressEvent, ToolResultEvent, ToolUseEvent, TurnEvent } from "./events.ts";
 
 // ── The Codex JSONL shapes read here ───────────────────────────────────────────
@@ -132,6 +132,8 @@ export interface CodexProgress {
 export interface CodexProgressState {
   messageItemId: string;
   messageTail: string;
+  /** An MCP tool call's readable target by item id, kept from its start until its completion. */
+  toolTargets?: Map<string, string>;
 }
 
 const MODEL_REJECTION_RE = /(?:\bmodel\b[^\n]{0,180}\b(?:not supported|unsupported|not available|unavailable|does not exist|not found|requires (?:a )?newer version|invalid)\b|\b(?:unsupported|invalid)\s+model\b)/i;
@@ -539,7 +541,24 @@ function codexCollabToolEvent(item: CodexItem, completed: boolean): { event: Too
 // Per-run state for progressFromCodexEvent: which message item is currently writing, and the last
 // characters it wrote. Only the answer-segment separation needs it; every other mapping is pure.
 export function createCodexProgressState(): CodexProgressState {
-  return { messageItemId: "", messageTail: "" };
+  return { messageItemId: "", messageTail: "", toolTargets: new Map() };
+}
+
+// An MCP tool call's short readable target, read from its arguments by the SAME function that
+// reads Claude Code's tool input (stream.js toolTarget), so both harnesses show one label for one
+// call (a credential tool: "<type> <name|id>", never a value). The completed item may omit the
+// arguments; the target its start computed is kept by item id until then.
+function codexMcpTarget(name: string, item: CodexItem, state: CodexProgressState | null, phase: "start" | "end"): string {
+  const id = item.id ? String(item.id) : "";
+  const fromArgs = String(toolTarget(name, codexToolArguments(item.arguments)) || "");
+  const targets = state?.toolTargets;
+  if (phase === "start") {
+    if (id && targets && fromArgs) targets.set(id, fromArgs);
+    return fromArgs;
+  }
+  const kept = id && targets ? targets.get(id) || "" : "";
+  if (id && targets) targets.delete(id);
+  return fromArgs || kept;
 }
 
 // Codex reports each assistant message as its OWN completed item — a stage narration, then the
@@ -622,7 +641,8 @@ export function progressFromCodexEvent(p: CodexStreamEvent | null | undefined, s
         if (event) return { event };
         return null;
       }
-      return { event: { kind: "tool_use", ...(item.id ? { id: String(item.id) } : {}), name } };
+      const target = codexMcpTarget(name, item, state, "start");
+      return { event: { kind: "tool_use", ...(item.id ? { id: String(item.id) } : {}), name, ...(target ? { target } : {}) } };
     }
     if (normalizedItemType === "commandexecution") {
       return {
@@ -639,11 +659,13 @@ export function progressFromCodexEvent(p: CodexStreamEvent | null | undefined, s
     if (normalizedItemType === "mcptoolcall") {
       const name = codexMcpToolName(item);
       if (isProgressReportTool(name) || isReplyBlocksTool(name)) return null;
+      const target = codexMcpTarget(name, item, state, "end");
       return {
         event: {
           kind: "tool_result",
           ...(item.id ? { id: String(item.id) } : {}),
           name,
+          ...(target ? { target } : {}),
           status: item.error ? "failed" : codexAgentStatus(item.status, "completed"),
         },
       };

@@ -257,7 +257,16 @@ test("a share link defaults to 24 hours, uses a named duration as given, and 48 
 
   const named = await t.get("public_link.add")({ path: "work/PROPOSAL.pdf", purpose: "share", minutes: 120 });
   assert.match(named, /live 2 hours/);
-  assert.match(named, /remove_credential \(type `public_link`, id `[^`]+`\)/);
+  assert.match(named, /remove_credential` \(type `public_link`, id `[^`]+`\)/);
+  // The reply's text is framed and carries the URL, the lifetime, who can open it and how to
+  // revoke it (live QA CREDENTIAL-LINKS-SECRETS-01); a named duration needs no offer of another.
+  const relayed = /Tell the person exactly this in your reply[^\n]*\n-----\n([\s\S]*)\n-----$/.exec(named)?.[1] || "";
+  assert.match(relayed, /https:\/\/gw\.example\.test\/f\/[A-Za-z0-9_-]{40,}/);
+  assert.match(relayed, /It lives 2 hours/);
+  assert.match(relayed, /Anyone with this URL can download the file/);
+  assert.match(relayed, /Revoke it any time with `remove_credential` \(type `public_link`, id `[^`]+`\)/);
+  assert.doesNotMatch(named, /offer to make one with a different duration/);
+  assert.match(noDuration, /offer to make one with a different duration/);
 });
 
 test("the share tool text tells the model to mint for 24 hours without asking first", () => {
@@ -293,6 +302,10 @@ test("links are listed and revoked within the channel only", async () => {
   assert.ok(!/\/f\/[A-Za-z0-9_-]{40,}/.test(listed));
 
   const id = listPublicFileLinks(CHANNEL)[0].id;
+  // Each link leads its line with its id, and the list asks the reply to name links by id
+  // (live QA CREDENTIAL-LINKS-SECRETS-01: a summary dropped the id).
+  assert.match(listed, new RegExp(`• Link id \`${id}\` — \`work/PROPOSAL\\.pdf\``));
+  assert.match(listed, /name each link by its id/);
   assert.match(await t.get("public_link.remove")({ id }), /Revoked `work\/PROPOSAL\.pdf`/);
   assert.match(await t.get("public_link.remove")({ id: "00000000-0000-0000-0000-000000000000" }), /No such link in this channel/);
 });

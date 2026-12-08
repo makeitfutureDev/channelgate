@@ -279,8 +279,11 @@ test("change_credential (type secret) mode reports automatic password withholdin
     await scoped.patchUserEnv(DEV, { set: { name: "QA_MODE_PASSWORD", value: "fixture-mode-password-123", exposure: "readable" } });
     const automatic = await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "QA_MODE_PASSWORD", mode: "auto" });
     assert.match(automatic, /withheld by strict mode/);
+    // A kind's automatic choice is told apart from a pin, so "already readable" is never the answer.
+    assert.match(automatic, /readable by kind \(not pinned\).*pinning it readable with change_credential injects it/);
+    assert.doesNotMatch(automatic, /pinned readable\]/);
     const readable = await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "QA_MODE_PASSWORD", mode: "readable" });
-    assert.match(readable, /readable \(raw\).*set readable/);
+    assert.match(readable, /readable \(raw\).*pinned readable/);
   } finally {
     await scoped.patchUserEnv(DEV, { remove: "QA_MODE_PASSWORD" });
     saveSettings({ containerEgressSecretsStrict: previous });

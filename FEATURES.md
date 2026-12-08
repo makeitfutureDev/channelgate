@@ -1,5 +1,40 @@
 # ChannelGate — Features
 
+## Credential answers carry what the person must read (0.7.3, 2026-12-08)
+
+Live QA graded three credential cases "answer quality" on Claude Code and Codex: the gateway did
+the right thing, but the reply left out what the person needed. The fixes are in the tool answers
+and the manual, the same for every chat system and harness.
+
+- **A create answer leads with the text for the reply.** `add_credential` with type `api_token`,
+  `skill_token` or (after the Approve click) a `share` `public_link` answers with the gateway's
+  facts, then "Tell the person exactly this in your reply …" and the block between two `-----`
+  rules (`relayToPerson`, `src/gateway/credential-tools.ts`): the token with the `curl` example (an
+  API token) or the `claude mcp add` line (a skill token), or the URL with "It lives <duration>,
+  until <time>. Anyone with this URL can download the file until it expires, with no login."; and
+  "Revoke it any time with `remove_credential` (type …)" (a link's id included). A share link
+  minted with no named duration adds, outside the block, the instruction to offer another
+  duration. The value is still in this one answer only; an upload link's answer is unchanged (not
+  for the person). The `gateway-usage` pages `sharing-files.md` and `administration.md` tell the
+  agent to put the block in the reply word for word. The reply is still the model's: the block
+  makes the required lines explicit, it does not post them itself.
+- **Public links are listed by id.** `list_credentials` (type `public_link`) prints each link as
+  "• Link id `<id>` — `<file>` (<purpose>), expires …, fetched …" and asks the reply to name each
+  link by its id; never a URL.
+- **Readable or hidden by kind is not a pin.** The `secret` listing and the `change_credential`
+  answer mark "[pinned readable]" / "[pinned hidden]" versus "[readable by kind (not pinned) …]" /
+  "[hidden by kind (not pinned)]", and under strict mode an automatically readable secret says
+  that pinning it readable injects it. The `change_credential` description and
+  `administration.md` say a request to make a secret readable or hidden is always carried out with
+  the tool (a `*_DB_URL` is readable by kind, yet withheld under strict mode until pinned; making
+  it readable posts the durable card), never answered "already readable".
+- **Codex progress lines show a tool's arguments.** A Codex MCP tool call's target is read from
+  its arguments by the same function as Claude Code's (`toolTarget`, `src/engines/stream.js`;
+  `src/engines/codex-events.ts`), kept from the call's start to its completion, so
+  `gateway · add_credential(api_token QA flow)` reads the same on both harnesses and a credential's
+  value is never in it.
+  → TEST-PLAN: Credential answers carry what the person must read.
+
 ## Activity → Channels: a conversation's setup in one page, and Settings regrouped (0.7.3, 2026-12-08)
 
 The Activity dashboard has a page for conversations, and what was spread over Settings is split

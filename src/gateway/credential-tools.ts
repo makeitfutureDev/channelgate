@@ -152,3 +152,17 @@ export async function announceCredential(ctx: CredentialRunContext, { kind, name
 
 /** What a create tool appends to its result when the thread notice could not be posted. */
 export const CREDENTIAL_NOTICE_MISSING = "\n\n⚠️ The gateway could not post its notice about this token in the thread (logged for the admins). Say in your reply that you created it, with its name and id.";
+
+// What the person must read in the reply that answers a credential tool. A model summarizes a
+// tool result; left to it, the revoke line, the example or the lifetime were dropped on both
+// harnesses (live QA, 0.7.3). So a create result leads with the exact text for the reply, framed
+// so it is unmistakably the reply's and not the model's notes. A value inside it (a token, a
+// share link's URL) is the one place that value is ever shown: the frame says never anywhere else.
+export const RELAY_OPEN = "Tell the person exactly this in your reply: every line between the two rules, word for word, nothing left out, shortened or summarized. "
+  + "It is the only place this is ever shown: never repeat a token or a link in a progress update, a file, memory or a later message.";
+export const RELAY_RULE = "-----";
+
+/** A create result: the gateway's own facts first, then the framed text the reply must carry. */
+export function relayToPerson(facts: string, block: string): string {
+  return `${facts}\n\n${RELAY_OPEN}\n${RELAY_RULE}\n${block}\n${RELAY_RULE}`;
+}

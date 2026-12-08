@@ -17,7 +17,7 @@ import { getUser, isApproved, getChannelMeta, getChannelEntry } from "../../conf
 import { isAdminAuthorNow } from "../../gateway/principal.ts";
 import { getOrgAccessGrants, getSkillsContextWarnTokens, getSkillsPublish, getEngine, getPublicUrl } from "../../config/settings.js";
 import { createUserAccessToken, listUserAccessTokens, revokeUserAccessToken } from "../../gateway/skills/tokens.js";
-import { announceCredential, credentialOriginRefusal, CREDENTIAL_NOTICE_MISSING } from "../../gateway/credential-tools.ts";
+import { announceCredential, credentialOriginRefusal, CREDENTIAL_NOTICE_MISSING, relayToPerson } from "../../gateway/credential-tools.ts";
 import { isForeignPersonalSkill, resolveAccessGrants, resolveRunAccessGrants } from "../../gateway/access-grants.js";
 import { getSkill, listSkills, listCategories, skillBundle, revisionFile, listProposals, getProposal, listSources, addSource, updateSource, removeSource, excludeSkill, restoreSkill, effectiveRevisionFor, listRevisions, usageCountsBySlug, setSkillDiscoverable, getTemplate, SOURCE_KINDS, SOURCE_MODES } from "../../gateway/skills/catalog.js";
 import { resolveSkillProfile, checkCompatibility, skillGrantContextChange } from "../../gateway/skills/resolve.js";
@@ -1128,13 +1128,17 @@ export function skillTokenHandlers(ctx) {
       const { token, record } = createUserAccessToken({ ownerId: createdBy, name });
       await logEvent("skill_token_created", { token: record.id, kind: "user", scopes: record.scopes, author: createdBy });
       const announced = await announceCredential(ctx, { kind: "skill_token", name: record.name, id: record.id });
-      return text(`🔑 Personal skill token **${record.name}** (id ${record.id}) — copy it now, it is not shown again:
+      return text(relayToPerson(
+        `✅ Personal skill token **${record.name}** (id ${record.id}) created. ` +
+        (announced ? "The gateway announced it in the thread by name and id, never the value." : CREDENTIAL_NOTICE_MISSING.trim()),
+        `🔑 Personal skill token **${record.name}** (id ${record.id}) — copy it now, it is not shown again:
 \`${token}\`
 
 Use it with any MCP client, e.g. Claude Code:
 \`claude mcp add --transport http channelgate-skills ${tokenEndpoint()} --header "Authorization: Bearer ${token}"\`
 
-It acts as you: organization skills, the skills of channels that admit you, your personal skills; edits follow the same rules as here. Revoke it any time with remove_credential (type skill_token).${announced ? "" : CREDENTIAL_NOTICE_MISSING}`);
+It acts as you: organization skills, the skills of channels that admit you, your personal skills; edits follow the same rules as here. Revoke it any time with remove_credential (type skill_token).`,
+      ));
     } catch (err) {
       return text(`🚫 ${err?.message || err}`);
     }
