@@ -6,7 +6,7 @@ import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 
 const { startProgress } = await import("../src/slack/app.js");
-const { continueOverflowFence, continueOverflowForSlack } = await import("../src/slack/progress.js");
+const { continueOverflowFence, continueOverflowForSlack, fencesForMrkdwn } = await import("../src/slack/progress.js");
 const { MAX_SLACK_CHARS } = await import("../src/slack/util.js");
 
 // A streamed Slack answer stops at MAX_SLACK_CHARS on a whole-delta boundary; the rest is posted
@@ -224,10 +224,66 @@ for (const [label, split] of [
       tail.push(shown.blocks.join("\n"));
     }
     assert.ok(followUps.at(-1).includes("Done."), "the prose after the block stays prose at the end");
-    const headCode = headBlocks.blocks.join("").replace(NOTE, "");
+    assert.ok(!headBlocks.blocks.join("\n").includes("continued below"), "the note is not a line of the code block");
+    assert.ok(head.endsWith(`\n\`\`\`${NOTE}`), "the block is closed first, then the note, and nothing after it");
+    const headCode = headBlocks.blocks.join("");
     assert.equal(headCode + tail.join("\n"), code, "no code character is lost or repeated");
   });
 }
+
+// One delta larger than the whole streamed budget, with nothing streamed before it: the way Codex
+// hands over an answer it did not narrate. The first message is the answer's first part.
+test("an answer that arrives as one oversized delta starts its first message with its code block", async () => {
+  const code = jsonAnswer();
+  const original = `\`\`\`json\n${code}\n\`\`\`\n\nDone.`;
+  const { head, followUps } = await streamAnswer([original]);
+  assert.ok(head.startsWith("```json\n"), "the opening fence is the first thing in the message, on its own line");
+  assert.equal(head.split("continued below").length, 2, "one note, under the first part");
+  const headBlocks = markdownBlocks(head);
+  assert.equal(headBlocks.open, null);
+  assert.ok(!headBlocks.blocks.join("\n").includes("continued below"));
+  const tail = [];
+  for (const text of followUps) {
+    const shown = mrkdwnBlocks(text);
+    assert.equal(shown.open, false, "every follow-up balances its fences");
+    tail.push(shown.blocks.join("\n"));
+  }
+  assert.equal(headBlocks.blocks.join("\n") + "\n" + tail.join("\n"), code, "no code character is lost or repeated");
+});
+
+// A narrated head, then the whole answer as one oversized delta that is not a continuation of it:
+// the full answer is posted below, and a ~~~ block holding ``` lines stays ONE block there.
+test("a full answer posted below a narrated head keeps a ~~~ block with inner ``` fences as one block", async () => {
+  const inner = jsonAnswer(20_000);
+  const nested = `Example:\n\`\`\`json\n${inner}\n\`\`\`\nend of example`;
+  const answer = `~~~markdown\n${nested}\n~~~\nThat is all.`;
+  const fake = makeClient();
+  const progress = startProgress("stream", fake.client, "C_FENCE", "111.000", { isDM: true, teamId: "T1", dir: null });
+  progress.onDelta("Let me write that out.");
+  progress.onDelta(answer);
+  await progress.finalize({ content: answer, durationMs: 5, usage: {} });
+  const followUps = fake.posts.map((p) => p.text || "").filter((t) => t.includes("```") || t.includes("That is all."));
+  assert.ok(followUps.length >= 2);
+  assert.ok(!followUps.join("\n").includes("~~~"), "no tilde fence is left for mrkdwn to show as text");
+  const tail = [];
+  for (const text of followUps) {
+    const shown = mrkdwnBlocks(text);
+    assert.equal(shown.open, false, "every follow-up balances its ``` blocks");
+    tail.push(shown.blocks.join("\n"));
+  }
+  assert.equal(tail.join("\n").replace(ZWSP, ""), nested, "the example is code throughout, its inner fences as text");
+  const last = followUps.at(-1);
+  assert.equal(mrkdwnBlocks(last.slice(0, last.lastIndexOf("That is all."))).open, false, "the closing prose is outside any block");
+});
+
+test("fencesForMrkdwn rewrites only the blocks mrkdwn would misread", () => {
+  const plain = "Before\n\n```js\nconst a = 1;\n```\n\nAfter";
+  assert.equal(fencesForMrkdwn(plain), plain);
+  assert.equal(fencesForMrkdwn("~~~json\n{}\n~~~\nend"), "```json\n{}\n```\nend");
+  assert.equal(fencesForMrkdwn("````md\n```js\nx\n```\n````"), "```md\n`\u200b`\u200b`js\nx\n`\u200b`\u200b`\n```");
+  assert.equal(fencesForMrkdwn("a\n~~~\nopen to the end"), "a\n```\nopen to the end", "a block the text ends inside stays open");
+  assert.equal(fencesForMrkdwn("```one``` is inline, not a block"), "```one``` is inline, not a block");
+});
 
 // A ~~~ block and a ``` block nested in ~~~, streamed for real: what Slack is sent below the head
 // balances its ``` blocks, keeps the code (inner ``` runs only gain zero-width spaces) and leaves

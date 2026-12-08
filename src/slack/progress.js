@@ -203,24 +203,36 @@ export function continueOverflowFence(head, tail) {
 const MRKDWN_FENCE = "```";
 const defuseFences = (line) => line.replaceAll(MRKDWN_FENCE, "`​`​`");
 
-export function continueOverflowForSlack(head, tail) {
-  const { text, fence } = reopenOverflowFence(head, tail);
-  if (!fence) return text;
-  const lines = text.split("\n");
-  const closes = (line) => {
-    const match = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
-    return Boolean(match) && match[1][0] === fence.marker[0] && match[1].length >= fence.marker.length;
+// Every fenced block of `markdown` that mrkdwn would misread (see above), rewritten for it. Text
+// outside the blocks and plain ``` blocks are returned as they are; a block the text ends inside
+// stays open, for the caller's chunking to close.
+export function fencesForMrkdwn(markdown) {
+  const out = [];
+  let open = null;
+  const emit = (block, closer) => {
+    const plain = block.marker === MRKDWN_FENCE && !block.body.some((line) => line.includes(MRKDWN_FENCE));
+    if (plain) out.push(block.line, ...block.body, ...(closer === null ? [] : [closer]));
+    else out.push(MRKDWN_FENCE + defuseFences(block.info), ...block.body.map(defuseFences), ...(closer === null ? [] : [MRKDWN_FENCE]));
   };
-  const found = lines.findIndex((line, i) => i > 0 && closes(line));
-  const end = found === -1 ? lines.length : found;
-  const body = lines.slice(1, end);
-  if (fence.marker === MRKDWN_FENCE && !body.some((line) => line.includes(MRKDWN_FENCE))) return text;
-  const info = lines[0].replace(/^ {0,3}(?:`{3,}|~{3,})/, "");
-  return [
-    MRKDWN_FENCE + defuseFences(info),
-    ...body.map(defuseFences),
-    ...(found === -1 ? [] : [MRKDWN_FENCE, ...lines.slice(end + 1)]),
-  ].join("\n");
+  for (const line of String(markdown || "").replace(/\r\n/g, "\n").split("\n")) {
+    const match = /^( {0,3})(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!open) {
+      // The same opener rule as activeMarkdownFence: a backtick fence's info string holds no backtick.
+      if (match && !(match[2][0] === "`" && match[3].includes("`"))) open = { marker: match[2], info: match[3], line, body: [] };
+      else out.push(line);
+    } else if (match && match[2][0] === open.marker[0] && match[2].length >= open.marker.length && !match[3].trim()) {
+      emit(open, line);
+      open = null;
+    } else {
+      open.body.push(line);
+    }
+  }
+  if (open) emit(open, null);
+  return out.join("\n");
+}
+
+export function continueOverflowForSlack(head, tail) {
+  return fencesForMrkdwn(reopenOverflowFence(head, tail).text);
 }
 
 // Drives ONLY the native Slack assistant status animation (the shimmering line) while a run is
@@ -1246,7 +1258,24 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
         // final content; everything past it is delivered by finalize() as chunked follow-ups —
         // nothing is silently dropped, and the reader sees a marker instead of a dead stop.
         truncated = true;
-        enqueueText("\n\n…_(long answer — continued below)_");
+        // Nothing has streamed yet (one delta larger than the whole budget, the way Codex hands
+        // over its answer): finalize() delivers the first part itself and says "continued below"
+        // there. A note written now would sit in front of that part on the same line, and its
+        // opening code fence would be shown as text with the code under it as prose.
+        if (rawLen === 0) return;
+        // A "@name" still held back belongs to the text above the note.
+        const held = mentionStream.flush();
+        if (held) enqueueText(held);
+        // A head cut inside a code block closes the block BEFORE the note, so the note reads as a
+        // sentence under the code and not as the block's last line. Judged when the note is
+        // written, on what the message then holds (as finalize() judges its own closing fence).
+        queuedText += 1;
+        enqueue(() => {
+          const fence = activeMarkdownFence(streamMarkdown);
+          const write = appendCurrent({ markdown_text: `${fence ? `\n${fence.marker}` : ""}\n\n…_(long answer — continued below)_` });
+          write.then(() => { queuedText -= 1; }, () => { queuedText -= 1; });
+          return write;
+        });
         return;
       }
       rawLen += t.length;
@@ -1401,7 +1430,9 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
         let overflow = "";
         if (rawLen === 0) {
           // Fence-safe split (a raw slice could cut mid-line/mid-``` and corrupt everything after).
-          const parts = chunkMrkdwn(full, MAX_SLACK_CHARS);
+          // An answer that needs more than one message is cut with mrkdwn's rules, so its fences
+          // are made mrkdwn's first (a ~~~ block, or one holding ``` lines, would be cut wrongly).
+          const parts = chunkMrkdwn(full.length > MAX_SLACK_CHARS ? fencesForMrkdwn(full) : full, MAX_SLACK_CHARS);
           oneShot = parts[0] || (prefaceParts.length ? "" : "_(empty response)_");
           overflow = parts.slice(1).join("\n");
           if (overflow) oneShot += "\n\n…_(continued below)_";
@@ -1410,7 +1441,7 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
           // an authoritative notice, which must survive even when the live stream stayed below
           // its cap. Use the existing chunked follow-up path so mentions, long notices and terminal
           // delivery retries retain the same handling as overflow; never repeat ordinary answers.
-          overflow = pending;
+          overflow = fencesForMrkdwn(pending);
         } else if (truncated) {
           // The slice is only valid when the final content really is the concatenation of the
           // streamed deltas (true for Claude; Codex deltas are best-effort and the limit-fallback
@@ -1419,7 +1450,7 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
           // A head cut inside a code block closed it; the remainder reopens it.
           overflow = pending.startsWith(streamed)
             ? continueOverflowForSlack(streamed, pending.slice(streamed.length))
-            : "_(the live stream above was truncated — full answer:)_\n\n" + pending;
+            : "_(the live stream above was truncated — full answer:)_\n\n" + fencesForMrkdwn(pending);
         }
         // The requester @-mention rides the LAST message of the reply so they get a notification even
         // in a channel thread they aren't watching (requesterTag is "" in a DM / author-less post, so
