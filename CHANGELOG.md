@@ -783,6 +783,11 @@ opens (it applies only migrations newer than the stored version).
   reads as prose and the block's closing fence no longer opens a stray code block running to the
   end. A reopened ~~~ block, including one holding a ``` block, is posted as one Slack code block.
   The same for Claude Code and Codex; the length at which the stream stops is unchanged.
+- Fixed (Slack): a long answer posted below a streamed message keeps its code block in every
+  message. Slack cuts a posted text longer than about 4,000 characters into several messages
+  without regard for code fences, so the later pieces showed JSON as plain text. Posted answers
+  are now sent in messages of at most 3,800 characters, each closing and reopening the code
+  block itself.
 - Changed: Teams and Google Chat queued-message cards gain Added to queue and use Slack's wording.
   A message sent to a busy thread shows the same card on Slack, Microsoft Teams and Google Chat
   ("⏳ Your message is queued (position N).", Added to queue, Steer Conversation, Cancel Request);

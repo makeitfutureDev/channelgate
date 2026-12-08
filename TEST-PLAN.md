@@ -2741,8 +2741,12 @@ once on Claude Code and once on Codex:
   "…(long answer — continued below)" and closes its code block; the message below it starts as a
   code block (no JSON shown as plain text), continues the JSON where the stream stopped, and ends
   the block before any closing sentence, which shows as ordinary text. Pass: no part of the JSON
-  outside a code block in either message, no code block running past the JSON's end, and the
-  stats/menu under the last message.
+  outside a code block in ANY message below the streamed one (a long remainder takes several,
+  each at most about 3,800 characters, each opening and closing its own code block), no code
+  block running past the JSON's end, and the stats/menu under the last message. Read the
+  messages in the Slack client, not only through the API: Slack itself cuts a posted text
+  longer than about 4,000 characters into several messages, and a JSON line shown as plain text
+  in any of them fails the case.
 - [ ] "Show me, as a Markdown example inside one ~~~markdown block, a short heading followed by
   a ```json code block holding a JSON array of 120 made-up products (id, name, description, price,
   tags), about 15,000 characters in total, then one closing sentence outside the block."

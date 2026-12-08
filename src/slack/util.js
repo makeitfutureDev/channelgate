@@ -3,8 +3,15 @@
 // neutralization (H5), /model validation, and the shared chunked-reply poster (M9).
 import { chunkMrkdwn } from "./format.js";
 
-// One Slack message's practical mrkdwn budget (well under the 40k hard limit so blocks/footers fit).
+// One STREAMED Slack message's practical budget (well under the 40k hard limit so blocks/footers
+// fit). The streaming API stores a message of this size whole.
 export const MAX_SLACK_CHARS = 11_900;
+// One POSTED message's budget. Slack stores the `text` of chat.postMessage in pieces of about
+// 4,000 characters: a longer text becomes several messages, cut by Slack with no regard for code
+// fences, so everything after its first piece loses the code block. The poster therefore never
+// hands Slack more than this, and makes every cut itself (fence closed on one side, reopened on
+// the next).
+export const MAX_SLACK_POST_CHARS = 3_800;
 
 // Slack's Node SDK wraps API validation failures in WebAPIPlatformError (`data.error`), while
 // lightweight callers/tests may expose only `error` or the rendered message. Keep classification
@@ -20,16 +27,20 @@ export function isSlackInvalidBlocksError(error) {
 // hard-truncated; the stats footer rides on the last part. Bounded so a pathological answer can't
 // flood the thread. Used by the interactive path AND the unattended ones (scheduler, background
 // jobs) so every model-output post gets the same escaping + chunking treatment.
-const MAX_REPLY_CHUNKS = 6;
+// The bound is on the answer's total size (about 68,000 characters, as before the per-post budget
+// was lowered), not on how many messages that takes.
+const MAX_REPLY_CHUNKS = 18;
 // Slack's hard limit on one section block's text. A chunk longer than this cannot carry the footer
 // in the same message and keeps the separate trailer below it.
 const MAX_SECTION_CHARS = 3000;
+// The size above which Slack cuts a posted text into more than one message.
+const SLACK_STORED_TEXT_CHARS = 4000;
 /** @param {object | Array<object | null> | null} buttonOrButtons */
 export async function postChunkedReply(client, channel, threadTs, md, footer = "", buttonOrButtons = null, { footerBlocks = null, answerBlocks = null } = {}) {
   const thread = threadTs ? { thread_ts: threadTs } : {};
   const buttons = (Array.isArray(buttonOrButtons) ? buttonOrButtons : [buttonOrButtons]).filter(Boolean);
   let previews = (Array.isArray(answerBlocks) ? answerBlocks : []).filter(Boolean);
-  let chunks = chunkMrkdwn(md || "", MAX_SLACK_CHARS).filter((c) => c.trim());
+  let chunks = chunkMrkdwn(md || "", MAX_SLACK_POST_CHARS).filter((c) => c.trim());
   if (!chunks.length) chunks = ["_(no output)_"];
   if (chunks.length > MAX_REPLY_CHUNKS) {
     chunks = chunks.slice(0, MAX_REPLY_CHUNKS);
@@ -68,11 +79,15 @@ export async function postChunkedReply(client, channel, threadTs, md, footer = "
         previews = [];
       }
     }
-    await client.chat.postMessage({
-      channel,
-      ...thread,
-      text: last && footer && !buttons.length ? `${chunks[i]}\n\n${footer}` : chunks[i],
-    });
+    // The stats line rides the last chunk only while the two together stay one stored message.
+    const withFooter = last && footer && !buttons.length;
+    const together = withFooter ? `${chunks[i]}\n\n${footer}` : chunks[i];
+    if (withFooter && together.length > SLACK_STORED_TEXT_CHARS) {
+      await client.chat.postMessage({ channel, ...thread, text: chunks[i] });
+      await client.chat.postMessage({ channel, ...thread, text: footer });
+      continue;
+    }
+    await client.chat.postMessage({ channel, ...thread, text: together });
   }
   // A long final chunk cannot become a section block (Slack caps one at 3,000 characters). Keep
   // the answer as ordinary unfurled text, then attach its native previews in one compact message.
