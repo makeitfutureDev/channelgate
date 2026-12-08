@@ -179,10 +179,10 @@ const attemptSeams = (signal: AbortSignal | null): AttemptSeams => ({
 // and the origin gate, the first stage, refuses anything that is not a known origin.
 type TurnImplRequest = Omit<TurnRequest, "origin"> & { origin?: string };
 
-async function runMessageImpl({ channelId, authorId, workspaceId = "", text, threadKey, admissionThreadKey = threadKey, attachments = [], signal = null, onDelta, onEvent, onRuntimeResolved, onForkSessionResolved, sessionId: presetSessionId = "", forkSourceSessionId = "", getForkFallbackContext = null, overrides = null, getFallbackContext = null, preferCold = false, progressReport = false, untrustedPrincipal = false, origin = "", fallbackPolicy = "", sudoSourceThreadKey = "", sudoScheduleId = "", questionThreadKey, scheduledQuestion = null, toolset = "", settingsThreadKey = "" }: TurnImplRequest) {
+async function runMessageImpl({ channelId, authorId, workspaceId = "", text, threadKey, admissionThreadKey = threadKey, attachments = [], earlierAttachments = [], signal = null, onDelta, onEvent, onRuntimeResolved, onForkSessionResolved, sessionId: presetSessionId = "", forkSourceSessionId = "", getForkFallbackContext = null, overrides = null, getFallbackContext = null, preferCold = false, progressReport = false, untrustedPrincipal = false, origin = "", fallbackPolicy = "", sudoSourceThreadKey = "", sudoScheduleId = "", questionThreadKey, scheduledQuestion = null, toolset = "", settingsThreadKey = "" }: TurnImplRequest) {
   // Everything before the first attempt: PRE_ATTEMPT_STAGES (run-stages/order.ts), in that order.
   const prepared = await runPreAttemptStages(PRE_ATTEMPT_STAGES, {
-    channelId, authorId, workspaceId, text, threadKey, admissionThreadKey, attachments, signal, onDelta, onEvent,
+    channelId, authorId, workspaceId, text, threadKey, admissionThreadKey, attachments, earlierAttachments, signal, onDelta, onEvent,
     onRuntimeResolved, onForkSessionResolved, presetSessionId, forkSourceSessionId, getForkFallbackContext, overrides,
     getFallbackContext, preferCold, progressReport, untrustedPrincipal, origin, fallbackPolicy, sudoSourceThreadKey,
     sudoScheduleId, questionThreadKey, scheduledQuestion, toolset, settingsThreadKey,

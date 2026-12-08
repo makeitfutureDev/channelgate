@@ -17,6 +17,7 @@ import { getChannelMeta } from "../../config/store.js";
 import { isEngineEnabled } from "../../config/settings.js";
 import { validateRunContext } from "../../engines/contract.js";
 import { buildAttemptContext } from "../attempt-context.ts";
+import { earlierAttachmentNote } from "../attachment-note.ts";
 import { assertChannelBudget } from "../channel-budget.js";
 import { assertChannelEngineApproved } from "../channel-engines.js";
 import { codeChannelPreamble } from "../code-channels.js";
@@ -121,7 +122,9 @@ async function assemblePrompt(turn: AttemptLoopTurn, plan: AttemptPlan): Promise
   const { clean, meta, dangerouslySkip } = ctx;
   if (plan.compact) return plan.request;
   // One rule for every attempt: a fresh session leads with the memory catalog, unless it forks
-  // natively and so continues a source session that has the catalog already.
+  // natively and so continues a source session that has the catalog already. The same session is
+  // the one told where the thread's earlier files are: it has not seen them, while a resumed
+  // session was told when they arrived and is not told again.
   const memoryCatalog = plan.session.fresh && !plan.forkSourceSessionId;
   return (memoryCatalog ? ctx.memoryPrefix : "") + ctx.composioIdentityPrefix + (clean ? "" : await io.composioScriptPrefix()) + ctx.channelCredentialsPrefix + ctx.linkedGuidePrefix + ctx.displacedSkillPrefix
     + threadLoopPreamble(ctx.channelId, ctx.threadKey)
@@ -130,6 +133,7 @@ async function assemblePrompt(turn: AttemptLoopTurn, plan: AttemptPlan): Promise
     + (perplexityResearchPreamble as Untyped)(plan.target, { clean })
     + codeChannelPreamble(meta)
     + (plan.kind === "takeover" && plan.handOver ? handOverPreamble(plan.handOver) : "")
+    + (memoryCatalog ? earlierAttachmentNote(ctx.earlierAttachments) : "")
     + plan.request;
 }
 

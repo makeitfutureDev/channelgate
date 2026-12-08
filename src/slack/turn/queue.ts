@@ -31,6 +31,7 @@ import { postQueuedMessageControls, retireQueuedMessageControls } from "../busy-
 import { retireQuestionCards } from "./prepare-run.ts";
 import type { ShortcutRuntimeOverrides } from "./runtime-selection.ts";
 import type { SlackHistoryClient } from "./thread-context.ts";
+import type { AttachmentNoteFile } from "../../gateway/attachment-note.ts";
 
 type SlackMessage = { channel: string; thread_ts?: string; text?: string; [key: string]: unknown };
 /** The Slack Web API calls a turn makes (the pipeline's Bolt client); the rest go through JavaScript helpers. */
@@ -94,7 +95,11 @@ export type SlackTurn = {
 };
 
 /** The attachment stage's output (./attachments.ts) the queue and the run read. */
-export type SlackQueueInput = { promptForClaude: string; attachmentPaths: string[]; provenance: string };
+/**
+ * `earlierAttachments`: files earlier thread messages already saved (slack/turn/attachments.ts),
+ * named only to a session that starts fresh.
+ */
+export type SlackQueueInput = { promptForClaude: string; attachmentPaths: string[]; provenance: string; earlierAttachments?: AttachmentNoteFile[] };
 
 /** This turn's queue handle: the run queue's own fields plus what Slack's stop and steer read. */
 export type SlackTurnHandle = TurnHandle & {

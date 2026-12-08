@@ -55,6 +55,8 @@ export interface TurnStart {
   threadKey: string;
   admissionThreadKey: string;
   attachments: string[];
+  /** Files earlier messages of the thread saved, for a session that starts fresh (turn-request.ts). */
+  earlierAttachments: Array<{ path: string; mimetype?: string | null; name?: string | null }>;
   signal: AbortSignal | null;
   onDelta: ((text: string) => unknown) | undefined;
   onEvent: ((event: TurnEvent) => unknown) | undefined;

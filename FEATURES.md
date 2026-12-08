@@ -1,5 +1,44 @@
 # ChannelGate — Features
 
+## A harness new to a thread is told where the thread's earlier files are (0.7.3, 2026-12-08)
+
+Live QA (ENG-DIRECTIVE-FILES-01) found that a Slack thread whose ROOT message carried a file lost
+that file when a later reply switched the thread to the other harness with a `claude` / `codex`
+directive. The root turn had downloaded the file into `uploads/<thread>/` and told its own
+session; the reply carried the root file in again as a retry, but the retry rule drops a file
+whose bytes are already on disk — a rule that assumes the answering session saw the file, which a
+session new to the harness never did. The replayed thread named the root message as text only.
+Claude asked which file was meant; Codex found it only by searching the uploads folder.
+
+- **The rule, in the core** (`src/gateway/run-attempts/attempt.ts`, the one prompt chain): a turn
+  may carry `earlierAttachments` (`TurnRequest`, `src/gateway/turn-request.ts`) — files earlier
+  messages of the thread already saved, which the turn does not deliver itself. They are named,
+  with their EXISTING paths and the shared wording and video hint (`earlierAttachmentNote`,
+  `src/gateway/attachment-note.ts`), only to an attempt whose session starts fresh and does not
+  fork: a harness switched to by a directive, the harness-switch card or the `/model` wizard's
+  thread scope, a session started again after a lane change, a takeover by another license or
+  harness. A session that resumes was told when the file arrived and is not told again, so a
+  same-harness follow-up carries no repeated note. Same Claude Code and Codex.
+- **What Slack hands it** (`src/slack/turn/attachments.ts`, `src/slack/turn/prepare-run.ts`):
+  the thread-root file a reply carries whose bytes are on disk (no second download, no duplicate
+  file — `classifyCarriedRootFiles` now returns it as `onDisk` instead of dropping it), and, when
+  the thread is replayed (first time in the thread, or a switched harness), every earlier
+  message's file already in the thread's folder, from the same history read
+  (`fetchThreadReplay`) — so a file on a middle message is named too. Audio is never listed (an
+  engine gets transcripts, not raw audio); a `/clean` thread gets no note. A carried root file
+  whose bytes are missing is retried exactly as before, and a file delivered earlier but cleaned
+  up still gets the `conversation_download_file` hint.
+- **Microsoft Teams and Google Chat (recorded limit, unchanged):** these surfaces never carry an
+  earlier message's file into a later turn — a reply's turn receives only its own attachments, on
+  any harness — so they hand the core no `earlierAttachments`. After a switch the new session gets
+  the thread excerpt (`src/platforms/thread-hydration.js`), which names earlier files as
+  `[file: name]` and points to `conversation_history`, but not their saved paths. Carrying earlier
+  files there would be a new feature for those surfaces, not this fix; the core seam is ready for
+  it. Not covered either, on any surface: a turn recovered after a restart does not re-read
+  `earlierAttachments` (it resumes the session the interrupted turn started), and a session reset
+  by `/clear` or a lane change without a thread replay is told only the carried root file.
+  → TEST-PLAN: A harness new to a thread is told where the thread's earlier files are.
+
 ## Claude Code lists and searches files in Read mode again (0.7.3, 2026-12-08)
 
 Claude Code 2.1.x (the image pins 2.1.337) folds file search into its shell tool and leaves the
@@ -14223,7 +14262,10 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   also carries a thread ROOT's attachments into a later reply marked `carriedFrom:"root"`, and the
   pipeline downloads such a file only while it is missing from the folder and its declared size
   fits the cap — a retry of a delivery that never happened, not a re-attachment on every reply;
-  files behind intervening text elsewhere in the thread are still never reached. The
+  files behind intervening text elsewhere in the thread are still never downloaded. A carried
+  root file already on disk, and on a replay any earlier file already on disk, is named by its
+  existing path to a session new to the harness (0.7.3, see "A harness new to a thread is told
+  where the thread's earlier files are"). The
   `gateway-usage` reading reference tells agents to download rather than ask for a re-upload.
   → TEST-PLAN: Slack gateway (Slice 4).
   Current-channel history/thread tools expose only safe file id/name/MIME/size metadata—never

@@ -54,6 +54,14 @@ export interface TurnRequest {
   workspaceId?: string;
   /** Paths of the files saved for this turn, handed to the harness as attachments. Default none. */
   attachments?: string[];
+  /**
+   * Files EARLIER messages of this thread saved into the channel folder, which this turn does not
+   * carry itself (a thread root's file already on disk, say). Told only to a session that starts
+   * fresh on this turn's attempt — a switched harness, a lane change, a takeover — never to one
+   * that resumes and so has seen them already (gateway/attachment-note.ts `earlierAttachmentNote`).
+   * Default none.
+   */
+  earlierAttachments?: Array<{ path: string; mimetype?: string | null; name?: string | null }>;
 
   // ── Thread keys beside the session's own ───────────────────────────────────────────────────
   /** The thread the product license counts this turn under. Default `threadKey`. */
