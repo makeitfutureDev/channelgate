@@ -8467,6 +8467,21 @@ test/vscode-container.test.js`.
   root, no "egress proxy unavailable" text anywhere and no other license or harness named. Also
   run the Codex lane with the restart sent within one second of the POST (the window that failed
   on 250e63b7: job stored `failed`, error naming every license).
+- [ ] 0.7.3 (QA qa073, CONN-RENAME-01, CONN-FILTER-01): renaming a connection and the Reconnect
+  required filter. Unit: `test/connection-rename.test.ts` (the alias alone is sent, an expired
+  account can be renamed, the same alias sends nothing; an empty, long, control-character or
+  marker alias and one another account of the application has are refused; another person's, a
+  shared or a missing account, an account that changed owner by the time it is read again, a new
+  sign-in under its marker and personal-token mode are refused; an ended session, a changed
+  configuration and a provider failure in words; the inventory offers Rename only on the person's
+  own private account; the route takes the alias and nothing else, with the CSRF token). Browser:
+  `test/activity-connections-ui-browser.test.ts` (Slack, Teams and Google Chat owners: Rename on
+  own accounts only, the field starts with the current alias, Cancel changes nothing, a refusal is
+  shown and the typed alias kept, a saved alias is shown as text; the filter lists only the
+  application with an expired account, its card says how many need a sign-in, and it is gone once
+  nothing needs one). Live (registry): CONN-RENAME-01 rename an active account, then a Claude and a
+  Codex turn in the person's direct message each use it by the new alias; CONN-FILTER-01 the
+  filter with a really expired account.
 - [ ] 0.7.3 (QA qa073, CONN-RECONNECT-01..03): Reconnect for an expired application account.
   Unit: `test/connection-reconnect.test.ts` (which statuses can be reconnected and the marker
   alias; only an active new sign-in replaces, only a lapsed account of the same application, an

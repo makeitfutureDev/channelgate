@@ -1,6 +1,6 @@
 // Cookie-authenticated Activity endpoints. The Activity context owns the person/workspace;
 // callers never select another user's identity or an OAuth callback.
-import { activityConnectionInventory, activityConnectionApps, createActivityConnection, deleteActivityConnection, reconnectActivityConnection, settleActivityReconnects, ActivityConnectionsError } from "../gateway/activity-connections.js";
+import { activityConnectionInventory, activityConnectionApps, createActivityConnection, deleteActivityConnection, reconnectActivityConnection, renameActivityConnection, settleActivityReconnects, ActivityConnectionsError } from "../gateway/activity-connections.js";
 
 export function registerActivityConnectionRoutes(router, { context, csrfOk, services = {} }) {
   const inventory = services.inventory || activityConnectionInventory;
@@ -9,6 +9,7 @@ export function registerActivityConnectionRoutes(router, { context, csrfOk, serv
   const remove = services.remove || deleteActivityConnection;
   const reconnect = services.reconnect || reconnectActivityConnection;
   const settle = services.settle || settleActivityReconnects;
+  const rename = services.rename || renameActivityConnection;
   const sameSession = (req, session) => async () => { const current = await context(req); if (current.session !== session) throw Object.assign(new Error("Activity session changed"), { status: 401 }); };
   const emptyBody = (req) => !Object.keys(req.query).length && (!req.body || (typeof req.body === "object" && !Array.isArray(req.body) && !Object.keys(req.body).length));
   const errorReply = (res, error) => {
@@ -67,6 +68,21 @@ export function registerActivityConnectionRoutes(router, { context, csrfOk, serv
       if (!csrfOk(req, session) || !req.headers["x-cg-csrf"]) return res.status(403).json({ error: "Refresh your Activity session and try again." });
       if (!emptyBody(req)) return res.status(400).json({ error: "This request takes no input." });
       const result = await settle({ ownerId: session.ownerId, teamId: session.teamId, authorize: sameSession(req, session) });
+      await context(req);
+      return res.json(result);
+    } catch (error) { return errorReply(res, error); }
+  });
+  // A new alias for one of the person's own accounts. The account comes from the path, the alias
+  // from the body, and nothing else is accepted.
+  router.put("/:id/api/connections/:connectionId/alias", async (req, res) => {
+    try {
+      const { session } = await context(req);
+      if (!csrfOk(req, session) || !req.headers["x-cg-csrf"]) return res.status(403).json({ error: "Refresh your Activity session and try again." });
+      const body = req.body;
+      if (Object.keys(req.query).length || !body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== 1 || typeof body.alias !== "string") {
+        return res.status(400).json({ error: "Send the new alias and nothing else." });
+      }
+      const result = await rename({ ownerId: session.ownerId, teamId: session.teamId, connectionId: req.params.connectionId, alias: body.alias, authorize: sameSession(req, session) });
       await context(req);
       return res.json(result);
     } catch (error) { return errorReply(res, error); }

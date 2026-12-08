@@ -9637,6 +9637,24 @@ reconnected here. The agent's manual tells it to call such an account expired an
 Reconnect (`gateway-usage` SKILL.md, connection discovery, point 5). → TEST-PLAN: 0.7.3 (QA
 qa073, CONN-RECONNECT-01).
 
+**Renaming a connection and the Reconnect required filter (0.7.3).** Each of the person's own
+verified private accounts (Composio SDK mode) carries **Rename**: a form with the alias it has,
+saved with `PUT /activity/<id>/api/connections/<accountId>/alias` (CSRF token, body `{ alias }`
+and nothing else). The alias is changed in place at the provider (`renameActivityConnection` in
+`src/gateway/activity-connections.js`): the account, its sign-in, its status and its id are
+untouched, so nothing is reconnected and an expired account can be renamed too. An alias is 1 to
+80 characters without control, zero-width or text-reordering characters and never a reconnect marker; one another account of the
+same application already has (compared without case) is refused in words before the provider is
+asked, a refusal keeps what was typed, and ownership is read again by id before the change as for
+a deletion. A shared account, another person's account, a new sign-in still under its marker and
+personal-token mode have no Rename. An agent chooses an account by its alias, which the form says:
+saved instructions that name the old alias no longer find the account. The toolbar's third view,
+**Reconnect required (N)**, lists only the applications with an account the page offers Reconnect
+on (N counts applications, like Connected); it is shown only while there is one, falls back to
+Connected when the last one is reconnected, and every application card names how many of its
+accounts need a new sign-in. Both are the Activity page's, so they are the same for a person of
+any chat system. → TEST-PLAN: 0.7.3 (QA qa073, CONN-RENAME-01).
+
 SDK users can open Add connection, search and page through native and user-visible custom apps,
 choose an alias and continue to Composio's hosted authorization page. The gateway's app allowlist,
 account limits and Enterprise entitlement apply. No-auth apps need no connection. New connections

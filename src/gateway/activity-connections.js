@@ -21,6 +21,8 @@ const CATALOG_PAGE_SIZE = 24;
 const creating = new Set();
 const deleting = new Set();
 const settling = new Set();
+// Control characters, zero-width characters and the marks that reorder text.
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/;
 const clean = (v, max = 256) => typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
 export class ActivityConnectionsError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -83,6 +85,9 @@ export async function activityConnectionInventory({ ownerId, teamId }, options =
     canDelete: owned.get(account.id) === account.app,
     canReconnect: owned.get(account.id) === account.app && Boolean(details.get(account.id)) && offersReconnect(details.get(account.id))
       && policyAllows(account.app),
+    // The alias can be changed: the person's own verified private account (SDK mode), and not a
+    // new sign-in that still carries the marker of the account it replaces.
+    canRename: owned.get(account.id) === account.app && details.has(account.id) && !replacedAccountId(details.get(account.id).alias),
     ...(replacedAccountId(account.alias) && owned.get(account.id) === account.app ? { replaces: replacedAccountId(account.alias) } : {}) })),
     reconnectPending: planReconnects([...details.values()]).length > 0,
     deleteMessage: inventory.mode === "personal"
@@ -381,6 +386,53 @@ export async function createActivityConnection({ ownerId, teamId, sessionId, cal
   } finally { creating.delete(key); }
 }
 
+const RENAME_UNAVAILABLE = "This connection is unavailable or is not your private account.";
+/**
+ * Changes the alias of one of the person's own private accounts (Composio SDK mode). The account,
+ * its sign-in and its id stay as they are; only the name an agent and the person choose it by
+ * changes. Ownership is read again by id before the change, as for a deletion; an alias another
+ * account of the same application already has is refused here, before the provider is asked.
+ */
+export async function renameActivityConnection({ ownerId, teamId, connectionId, alias, authorize }, options = {}) {
+  if (typeof connectionId !== "string" || !ACCOUNT_ID.test(connectionId)) fail("Choose a valid connection.");
+  if (typeof alias !== "string" || !alias.trim() || alias.trim().length > 80) fail("Enter an alias of 1 to 80 characters.");
+  // An agent picks an account by this name: nothing in it may be invisible or change how it reads.
+  if (UNSEEN.test(alias)) fail("Enter an alias of 1 to 80 characters, without control or invisible characters.");
+  const next = alias.trim();
+  if (replacedAccountId(next)) fail("Choose another alias: names that start with \"reconnect-\" are used while an account is being reconnected.");
+  const config = sdkConfig(options);
+  const key = `${teamId}:${ownerId}`;
+  // One change to the person's accounts at a time (a new connection, a reconnect, a settle).
+  if (creating.has(key) || settling.has(key)) fail("A connection request is already in progress. Wait for it to finish.", 409);
+  creating.add(key);
+  try {
+    const checkAccess = async () => {
+      try { await authorize(); }
+      catch (error) { fail("Your Activity session has ended.", error.status === 401 ? 401 : 403); }
+    };
+    await checkAccess();
+    const accounts = await ownedSdkAccountDetails(config, { ownerId, teamId }, options);
+    const account = accounts.get(connectionId);
+    if (!account || replacedAccountId(account.alias)) fail(RENAME_UNAVAILABLE, 404);
+    if (account.alias === next) return { alias: next };
+    // Aliases are unique per person and application at the provider; say so in words first.
+    const taken = [...accounts.values()].some((other) => other.id !== connectionId && other.app === account.app && other.alias.toLowerCase() === next.toLowerCase());
+    if (taken) fail("Another of your accounts of this application already has this alias. Choose a different one.", 409);
+    const owner = await ownerIdentity({ ownerId, teamId }, options);
+    const identity = composioIdentity({ workspaceId: owner.workspaceId, kind: "user", id: owner.id });
+    const signal = AbortSignal.timeout(Math.max(10, Math.min(20_000, options.timeoutMs || 20_000)));
+    const current = await accountRequest(config, `${ACCOUNTS_API}/${encodeURIComponent(connectionId)}`, {}, options, signal);
+    if (current?.id !== connectionId || !privateOwner(current, identity) || replacedAccountId(clean(current.alias, 512))) fail(RENAME_UNAVAILABLE, 404);
+    await checkAccess(); checkCurrent(config, options);
+    await sdkClientFor(config, options).connectedAccounts.update(connectionId, { alias: next }, { signal, maxRetries: 0 });
+    await checkAccess(); checkCurrent(config, options);
+    return { alias: next };
+  } catch (error) {
+    if (error instanceof ActivityConnectionsError) throw error;
+    fail("The alias could not be changed. Refresh your connections and try again.", 503);
+  } finally { creating.delete(key); }
+}
+
 const RECONNECT_UNAVAILABLE = "This connection is unavailable, is not your private account, or does not need a new sign-in.";
 
 /**
@@ -473,7 +525,7 @@ export async function settleActivityReconnects({ ownerId, teamId, authorize }, o
       catch { aliasKept = false; }
     }
     const notice = !aliasKept ? "Reconnected. The account's alias could not be restored yet; it works, and you can refresh to finish."
-      : unnamed ? "A new sign-in is in place without an alias: the connection it was started for is no longer there to replace, or works again." : "";
+      : unnamed ? "A new sign-in is in place without an alias: the connection it was started for is no longer there to replace, or works again. Give it an alias with Rename." : "";
     return { replaced, ...(notice ? { notice } : {}) };
   } catch (error) {
     if (error instanceof ActivityConnectionsError) throw error;
