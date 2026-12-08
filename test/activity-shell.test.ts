@@ -83,7 +83,9 @@ test("the boot block holds only allowlisted keys, no secret and no '<'", async (
     else if (value && typeof value === "object") for (const [k, v] of Object.entries(value)) walk(v, k);
   };
   walk(served);
-  for (const entry of values) assert.doesNotMatch(entry, SECRET_SHAPED, entry);
+  // A link inside the page carries this session's own path: its random id is not a secret the
+  // block leaks, and by chance it can look like one ("…SK-v…"), so it is taken out first.
+  for (const entry of values) assert.doesNotMatch(entry.replaceAll(session.url, ""), SECRET_SHAPED, entry);
   assert.ok(!JSON.stringify(served).includes(session.cookie.split("=")[1]), "never the session cookie");
   assert.ok(!JSON.stringify(served).includes(session.csrf), "never the CSRF token");
   // The escaping holds for any value.
