@@ -100,6 +100,19 @@ export const LEGACY_VIEWS: readonly { view: string; label: string; paths: readon
 const NAV_HIDDEN = new Set(["skills"]);
 const NAV_OWNER: Readonly<Record<string, string>> = { skills: "settings" };
 
+// Pages that moved inside the release: an older link (a bookmark, a line in a chat) opens the page
+// that took over, which reads the link's `#…` as it always was written. Skills became a part of
+// Channels (a conversation's skills) and of Settings (the person's own). The older server-rendered
+// page still answers when no release that has the new page can be served.
+const MOVED_PAGES: Readonly<Record<string, string>> = { skills: "channels" };
+
+// Where `pagePath` moved to among the pages this session may open, or undefined.
+export function movedPagePath(pagePath: string, admitted: readonly UiPage[]): string | undefined {
+  const target = Object.hasOwn(MOVED_PAGES, pagePath) ? MOVED_PAGES[pagePath] : undefined;
+  if (target === undefined || admitted.some(page => page.paths.includes(pagePath))) return undefined;
+  return admitted.some(page => page.paths.includes(target)) ? target : undefined;
+}
+
 // The legacy view that answers `pagePath`, or undefined.
 export function legacyView(pagePath: string) {
   return LEGACY_VIEWS.find(entry => entry.paths.includes(pagePath))?.view;

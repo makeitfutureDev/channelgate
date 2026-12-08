@@ -84,6 +84,25 @@
         ]
       },
       {
+        "view": "channels",
+        "label": "Channels",
+        "order": 55,
+        "paths": [
+          "channels"
+        ],
+        "requires": [],
+        "entry": "activity/pages/channels.js",
+        "styles": [
+          "kit/kit.css",
+          "activity/settings/parts.css",
+          "activity/chrome.css",
+          "activity/settings/api-tokens.css",
+          "activity/settings/connections.css",
+          "activity/skill-picker.css",
+          "activity/pages/channels.css"
+        ]
+      },
+      {
         "view": "settings",
         "label": "Settings",
         "order": 60,
@@ -98,24 +117,10 @@
         "styles": [
           "kit/kit.css",
           "activity/chrome.css",
+          "activity/skill-picker.css",
           "activity/settings/parts.css",
-          "activity/settings/api-tokens.css",
-          "activity/settings/connections.css"
-        ]
-      },
-      {
-        "view": "skills",
-        "label": "Skills",
-        "order": 61,
-        "paths": [
-          "skills"
-        ],
-        "requires": [],
-        "entry": "activity/pages/skills.js",
-        "styles": [
-          "kit/kit.css",
-          "activity/chrome.css",
-          "activity/pages/skills.css"
+          "activity/settings/connections.css",
+          "activity/settings/nav.css"
         ]
       }
     ]
@@ -291,6 +296,10 @@
     "activity/call-overlay.css": "c6a076297a939136408f8ace19c98ffa22a9942b73b963a0c106b05237e1bd3a",
     "activity/call-overlay.js": "036b0d5b379b5f6ac58de98e095ae606f7507c94b0b6cb5e8f3c4170bd545801",
     "activity/call-worklet.js": "52cd1c681e63056b2b3617222fc29d6203d9854e88818004a995ade27e9ecf7d",
+    "activity/channels/access.js": "ee328d6ab3550be89f8c0f29a7ce5ca8c56fc1d9499eb6cfcca00292bd6cd88c",
+    "activity/channels/connections.js": "bce5d547ba47ff5e50b0c9509885f5bb2878107345d74ac66b900b66e4a5c59d",
+    "activity/channels/layer.js": "03836182bfd7d625dcafcee403ca4f6a496e0e5386a6088fd0ac1d5d747b75cb",
+    "activity/channels/models.js": "4cd2b73d88013df32aa5cf5426805bad6ce8e0071c22f6a7a87a6070acb3f205",
     "activity/chrome.css": "2ab76dfdc18a49f4ba0daced05b5563478a0dc7290a1795f2c7b79691c89e63e",
     "activity/chrome.js": "ad126af312bd66614d8678a0ada21b2c5e2abd244357d6b361f948b8e630c2ed",
     "activity/feed/columns.js": "1629efeeea68175dbaf676fa7a603dde77e043eb0a83b5db044a086ff3670a9d",
@@ -314,24 +323,28 @@
     "activity/pages/automations.js": "4be9d446a3549a81bb6c2845fb798d4d9eb4ac0cabe0ff10d165e479e8f0006f",
     "activity/pages/calls.css": "0dc86345489a9d0a8e28364c0a31ef67d7ac8eaf090f9773120273a22b0bd518",
     "activity/pages/calls.js": "43e177471a3e59a846bf84c037ba3a7a221a91c9829edb60286dd5b5ea43f372",
+    "activity/pages/channels.css": "e698021e0fda959c83a441bee985d6e8d2a8255b7b4d1c4a9f3ec337b094e5f9",
+    "activity/pages/channels.js": "7e254c8809002dd61f92c0d26cbdff65d2f9a13084a73acb4b33008404d4c37d",
     "activity/pages/roi.js": "7dff98e8e84c81c090e787045f823437cb6fa91acb752fdf3ea6a566c0fbd7d8",
-    "activity/pages/settings.js": "5f8f99e68877021754c6a8ccc4e6a408dbfb4a321abe2018cbb3fb0f2570c46c",
-    "activity/pages/skills.css": "c1a0f43342184b881fe2eb04108798be59c4989bbc34941765f3e5faf41da6cc",
-    "activity/pages/skills.js": "c343f95a4cbb9c074fd528447a44f7dc15ba7cef98361c144cba50e4ab0f63e6",
+    "activity/pages/settings.js": "1cffc8895272ccb6e0d8a8855d779510ef855b11749589de721c4a164723e124",
     "activity/pages/subscriptions.js": "ad2d2fa0f658d7a6797112759c9072b8cf99d4fa58ce5d6bcf4ae02738e05b94",
     "activity/settings/api-tokens.css": "82412651b52d9570cdb2d6948d921ff93b96045426cdf0e5a1fb2dc45cbb045d",
-    "activity/settings/api-tokens.js": "d941026ede6329e95927a4bc512643d8456e357ed74d858555bc2e1d2f9ee43d",
+    "activity/settings/api-tokens.js": "33e601373249031f1851101b33f1809222a63b4649eb5d621d9adb512be00dff",
     "activity/settings/connections.css": "a80a64143a6c3f1dfaab526f23771b86b408d985c4990d5f9b9724bce5a5b984",
     "activity/settings/connections.js": "2649f2b973e459035305f149eb9303729a1a4d71046ca0ac08ed507796b834a1",
-    "activity/settings/email.js": "41ba49929bfa23df4f95ca4b3fd64d2de37bc4a520381ec299c278fc194529cf",
+    "activity/settings/email.js": "6628e6a8d6788a4b21be0fc50066f620f654e8ecc42679bfc9c25a0ec90bc8fa",
     "activity/settings/general.js": "5a962e8da4c3541ed363b90bcc5fbebab426dbf5ae00aa766979edd65d4b0b7b",
-    "activity/settings/mcps.js": "98a1c020e907f662b22503f2ff726866184113a082c1adcae1acdb248f56852e",
-    "activity/settings/nav.js": "1ce05c7264a39a0bff2849733cccb90a6070ff61ab812d84d23b0d0f6652b460",
+    "activity/settings/mcps.js": "8ca13a315192ed73ba2a4f045cf0b42b46583c3830b2edf7a9c1794c0114ef03",
+    "activity/settings/nav.css": "c6a0a394ead86bb50f131504d3591da5da1fe2c0bed83859d33d5a835bfb6fdf",
+    "activity/settings/nav.js": "1fc9afda37351cc7f94d65fc8038cb2dba16921497906ad043d5a7346800c39f",
     "activity/settings/parts.css": "be3381b5d8752c0860ff3a82706a26b0fcf922f9e3a963cf9e3414dcdc576151",
     "activity/settings/parts.js": "dbe6b604fe45efbe2726638d2ae87e44544287859c12b3188f7d838097330ee6",
+    "activity/settings/skills.js": "cf316125e04133eaaf0429e87f7662c5ead3803b3042e5ece5a0cd6ee04180b2",
     "activity/settings/ssh.js": "b30dd3bcaeff2ca12680d170b056e1939c190d8bbbdcbf8c10466ac329ea2d74",
-    "activity/settings/variables.js": "75dffbca155cd5baf3e7a26250218391c934ecd81bb92eb05f6d55d27019f78b",
+    "activity/settings/variables.js": "ee81ac567356e172438407cbde25bf557cd028242f18a8b12505a36d8f0fbfb6",
     "activity/settings/voice.js": "91fc0a3b7397659acf4702d488ee1e78e38054051a8ff46ce82a6c0447120604",
+    "activity/skill-picker.css": "c1a0f43342184b881fe2eb04108798be59c4989bbc34941765f3e5faf41da6cc",
+    "activity/skill-picker.js": "a896a49a3a0d82e82d89f9cf243df865e98b1ef6823d0ebb454b163f93e08c9a",
     "activity/theme.css": "29702b488e16a3b2bdd0ea3e61b7e259f6d3928c9f7f1fa044e410611fc22381",
     "admin-pages/api.js": "0708319edd7855229ddf24edfc2e53dd6a25ab7702ffe7108ae1c9de60d25232",
     "admin-pages/api/reference.js": "4fb21932f60eb179d36eb8c473a835986651ba5d8b67514de593453d5d4c7762",
@@ -400,12 +413,13 @@
     "contracts/automations.js": "1a13feb4d52850731eccf077d5ea4244496bb9508be2caa8a0b80c6c39d39d6c",
     "contracts/boot.js": "f35f2ad8da44190f14abd6162bb5655f4c2ba2e27dc18c6c5677bc460f9faa5a",
     "contracts/calls.js": "35aaf93ff77e12656d07a9adcbcd529e1ff103426fab06c4ec5f773e2eff6560",
+    "contracts/channels.js": "72797ada3916bb876f52a9870ea3cf3d00d99e22514782f6aedbd06b285f2383",
     "contracts/connections.js": "b95fa33be6eff1f3b89c508b0434aa4beb5252a5792d59a58c42c98699875604",
     "contracts/dashboard.js": "36fb2b7a911a5bd752dcd9b49676dd1b1fc5f2c6d1c655f16060b8677c3185f2",
     "contracts/feed.js": "453bf44c2c38ca3fb401781d6dc5f63f6e3f4ab4ce8abc2edd25a8caeba69aaa",
     "contracts/gateway-guide.js": "2487e2190e868b3060ce432aa61f34e61267ce04ec7d02ee9639d89cab82f26a",
     "contracts/settings.js": "d17bd1f766393ad8ff307016874d4b76f846117aa479f5f0e4bac576d42c263b",
-    "contracts/skills.js": "1650a84d3dfda15a6883b1987d7ceaa4399eab6ea5c4e9e88f27d4bd915c1d10",
+    "contracts/skills.js": "ecbc1bae24950e95be9bda3396268b2964cb957fbc66f664dce2e7262b8600b5",
     "contracts/subscriptions.js": "f1b1d2a85268e6dd28c0cb9a72df1236d5a03776e98ab4f0a1513cee7dc11644",
     "contracts/system-health.js": "4ac737b6990289ef61793caa279a4b1a56b13bdd5351bdcafb0c136bc180d255",
     "contracts/thread-settings.js": "10c33deb42e908e5e1c8fb79da88077fa11b3bad79f1edcfaa22b73d3918d487",

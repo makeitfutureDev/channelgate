@@ -354,6 +354,20 @@ opens (it applies only migrations newer than the stored version).
   Reconnect is replacing are left alone. Composio SDK mode; every chat system and harness. FEATURES.md "An agent
   cleaning up application connections".
 
+- Added: the Activity dashboard has a **Channels** page. Pick one of your conversations (your
+  direct messages first) and set it up in one place: its skills, its connections (catalog
+  connections, its own MCP servers, the shared app account, the Make toolbox, mailboxes), its
+  default model and mode, who can use and manage it, its variables and its API tokens. Who may
+  change what is unchanged; a part you may not change is shown with the reason.
+- Changed: Activity → Settings is grouped. General and Voice calls, then "Your settings"
+  (Connections, Email accounts, MCP servers, Variables, Skills, SSH keys: yours alone, in every
+  conversation), then a link to Channels. Skills in Settings now holds only your own skills; a
+  conversation's skills and API tokens moved to the Channels page. The separate Skills page is
+  gone: its address and older links open the matching place.
+- Fixed: on the Activity dashboard, a conversation's skills and API tokens could be read and
+  changed by an approved person who had not joined it when it was a public Slack channel. They,
+  like everything on the Channels page, now need the person to be a member of the conversation
+  right now.
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
   answered "<Harness> has no license this conversation can use." It now gives the sentence every
   other door gives: the harness is not approved here, what is approved, and who can change it.

@@ -7,10 +7,14 @@ function kindOf(variable) {
     const hosts = Array.isArray(variable.hosts) ? variable.hosts : [];
     return `Hidden · ${hosts.length ? hosts.join(", ") : "servers approved by an admin"}`;
 }
-export const variables = {
+const YOURS = {
+    title: "Your variables",
+    copy: "Environment variables only your runs receive, in every conversation. Values are write-only: nobody can read them back here.",
+};
+export const variablesSection = (words) => ({
     view({ data, state, locked }) {
         const items = Array.isArray(data.variables) ? data.variables : [];
-        const list = card("Your variables", "Environment variables only your runs receive, in every conversation. Values are write-only: nobody can read them back here.", items.map(variable => {
+        const list = card(words.title, words.copy, items.map(variable => {
             const set = when(variable.setAt);
             return row(variable.name, `${kindOf(variable)}${variable.last4 ? ` · ••${variable.last4}` : ""}${set ? ` · ${set}` : ""}`, [button("Replace", "variable-edit", { data: { name: variable.name }, disabled: locked }),
                 button("Remove", "variable-remove", { kind: "danger", data: { name: variable.name }, disabled: locked })], `variable:${variable.name}`);
@@ -39,4 +43,5 @@ export const variables = {
                 ...(replacing ? {} : { readable: checked(action, "readable") }) }, action);
         },
     },
-};
+});
+export const variables = variablesSection(YOURS);

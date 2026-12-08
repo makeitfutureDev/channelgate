@@ -96,6 +96,25 @@ export async function cachedConversationMemberIds(client, channelId, { now = Dat
 
 const MEMBER_PAGE_SIZE = 200;
 const USER_LOOKUP_BATCH = 8;
+const JOINED_PAGE_LIMIT = 25;
+
+// The public channels one account is a member of, from the account's own listing: one paged
+// read where asking every channel for its members would be one read per channel. A listing
+// that cannot be read, or is longer than the page limit, throws: the caller then asks each
+// channel itself, so a partial list never stands for "not a member".
+export async function listJoinedPublicChannelIds(client, userId) {
+  if (typeof client?.users?.conversations !== "function") throw new Error("Membership listing unavailable");
+  const ids = new Set();
+  let cursor = "";
+  for (let page = 0; page < JOINED_PAGE_LIMIT; page++) {
+    const response = await client.users.conversations({ user: userId, types: "public_channel", exclude_archived: true, limit: MEMBER_PAGE_SIZE, ...(cursor ? { cursor } : {}) });
+    if (response?.ok === false) throw new Error("Membership listing unavailable");
+    for (const channel of response?.channels ?? []) if (channel?.id) ids.add(channel.id);
+    cursor = response?.response_metadata?.next_cursor || "";
+    if (!cursor) return ids;
+  }
+  throw new Error("Membership listing too long");
+}
 
 export async function listConversationMemberIds(client, channelId) {
   const ids = [];

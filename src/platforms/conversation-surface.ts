@@ -27,6 +27,15 @@ export interface PersonAccess {
   unavailable?: boolean;
   /** True when this person may open the conversation (and, when given, that thread) right now. */
   allows(entry: { channelId: string; [field: string]: unknown } | null | undefined, threadKey?: string): Promise<boolean> | boolean;
+  /** True when `allows` itself admits only an account in the conversation's LIVE member list,
+   *  for every kind of conversation: a page that needs membership then asks nothing more. */
+  membersOnly?: boolean;
+  /** Where `allows` may admit a conversation anyone in the workspace can join on the gateway's
+   *  own rule alone: true when this account is in the conversation's live member list right
+   *  now, whatever its kind. A page that shows or changes a conversation's setup asks this as
+   *  well (`list` says many conversations are being asked at once). An access with neither this
+   *  nor `membersOnly` admits nobody to such a page. */
+  member?(entry: { channelId: string; [field: string]: unknown } | null | undefined, options?: { list?: boolean }): Promise<boolean> | boolean;
 }
 
 /** Who asks the Activity page's question of a chat system: `ownerId` is the signed-in account (any

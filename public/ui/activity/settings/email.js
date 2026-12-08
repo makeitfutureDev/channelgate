@@ -2,10 +2,14 @@
 import { h } from "../../kit/dom.js";
 import { button, card, drafted, empty, field, form, input, row, text, value } from "./parts.js";
 const FIELDS = ["address", "displayName", "imapHost", "imapPort", "imapUser", "imapPassword", "smtpHost", "smtpPort", "smtpUser", "smtpPassword"];
-export const email = {
+const YOURS = { title: "Email accounts", copy: "Mailboxes only your runs read and send from. Saving logs in to IMAP and SMTP first; passwords are never shown again." };
+export const emailSection = (words) => ({
     view({ data, state, locked }) {
         const accounts = Array.isArray(data.connections?.email) ? data.connections.email : [];
-        const list = card("Email accounts", "Mailboxes only your runs read and send from. Saving logs in to IMAP and SMTP first; passwords are never shown again.", accounts.map(account => row(`${account.name} · ${account.address}`, `IMAP ${text(account.imap?.host)}:${text(account.imap?.port)} · SMTP ${text(account.smtp?.host)}:${text(account.smtp?.port)}${account.sendEnabled ? "" : " · sending off"}`, [button("Edit", "email-edit", { data: { name: account.name }, disabled: locked }),
+        if (words.readOnly) {
+            return [card(words.title, words.copy, accounts.map(account => row(`${account.name} · ${account.address}`, `IMAP ${text(account.imap?.host)}:${text(account.imap?.port)} · SMTP ${text(account.smtp?.host)}:${text(account.smtp?.port)}`, [], `email:${account.name}`)), accounts.length ? null : empty("No email accounts."), h("p", { class: "settings-copy" }, words.readOnly))];
+        }
+        const list = card(words.title, words.copy, accounts.map(account => row(`${account.name} · ${account.address}`, `IMAP ${text(account.imap?.host)}:${text(account.imap?.port)} · SMTP ${text(account.smtp?.host)}:${text(account.smtp?.port)}${account.sendEnabled ? "" : " · sending off"}`, [button("Edit", "email-edit", { data: { name: account.name }, disabled: locked }),
             button("Remove", "email-remove", { kind: "danger", data: { name: account.name }, disabled: locked })], `email:${account.name}`)), accounts.length ? null : empty("No email accounts."));
         const current = state.editing?.kind === "email" ? accounts.find(account => account.name === state.editing.name) ?? null : null;
         const id = current ? "email-edit" : "email-add";
@@ -41,4 +45,5 @@ export const email = {
             return page.send({ action: "email.save", ...(editing?.kind === "email" ? { name: editing.name } : { name: value(action, "name") }), ...fields }, action);
         },
     },
-};
+});
+export const email = emailSection(YOURS);
