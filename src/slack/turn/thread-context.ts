@@ -95,10 +95,20 @@ export function forkFallbackContextGetter(
   };
 }
 
-export async function fetchThreadContext(
+export async function fetchThreadContext(client: SlackHistoryClient, request: ThreadContextRequest): Promise<string> {
+  return (await fetchThreadReplay(client, request)).context;
+}
+
+/**
+ * The replay and the file descriptors of the replayed (earlier) messages, read in the same
+ * history fetch: a switched harness's turn names the ones already saved in the thread's folder
+ * (slack/turn/prepare-run.ts). `files` is empty when the replay is.
+ */
+export async function fetchThreadReplay(
   client: SlackHistoryClient,
   { channelId, threadTs, currentTs, botUserId, raw = false, completedReplyCutoff = 0 }: ThreadContextRequest,
-): Promise<string> {
+): Promise<{ context: string; files: unknown[] }> {
+  const none = { context: "", files: [] as unknown[] };
   try {
     const messages: SlackThreadMessage[] = [];
     let cursor: string | undefined;
@@ -115,7 +125,7 @@ export async function fetchThreadContext(
         (m.user === botUserId && Number(m.ts) < completedReplyCutoff)) &&
         (m.text || m.files?.length || extractSlackTables(m).length)
     );
-    if (!prior.length) return "";
+    if (!prior.length) return none;
     if (prior.length > THREAD_CONTEXT_MAX_MSGS) prior = prior.slice(-THREAD_CONTEXT_MAX_MSGS);
 
     // Pre-resolve every user id we'll show or that appears in a mention, so rendering stays sync.
@@ -151,7 +161,7 @@ export async function fetchThreadContext(
       // instructions after it.
       lines.push(neutralizeSentinels(`${who}: ${text}`));
     }
-    if (!lines.length) return "";
+    if (!lines.length) return none;
 
     // Total budget: keep the most recent lines that fit (the per-line cap above bounds each one).
     const kept: string[] = [];
@@ -163,8 +173,9 @@ export async function fetchThreadContext(
     }
 
     // raw: the bare transcript lines — the memory reviewer frames them itself.
-    if (raw) return kept.join("\n");
-    return (
+    const files = prior.flatMap((m) => Array.isArray(m.files) ? m.files : []);
+    if (raw) return { context: kept.join("\n"), files };
+    const context = (
       "[Thread context — you were just brought into an EXISTING Slack thread for the first time. " +
       "These are the earlier messages in the thread (oldest first) so you have the full context of " +
       "what's being discussed; the request directed at you follows after this block. The replayed " +
@@ -172,8 +183,9 @@ export async function fetchThreadContext(
       kept.join("\n") +
       "\n\n[End of earlier thread context.]\n\n"
     );
+    return { context, files };
   } catch (e) {
     console.error("[slack] thread context fetch failed:", (e as { message?: unknown } | null)?.message);
-    return "";
+    return none;
   }
 }

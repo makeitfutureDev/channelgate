@@ -16,10 +16,11 @@ import { logEvent } from "../../util/logger.js";
 import { removeRegularFileWithin } from "../../gateway/safe-fs.js";
 import { composeVoicePrompt as composeVoicePromptJs, isAudioFile, resolveAudioTranscripts as resolveAudioTranscriptsJs } from "../../gateway/transcribe.js";
 import { attachmentNote } from "../../gateway/attachment-note.ts";
+import type { AttachmentNoteFile } from "../../gateway/attachment-note.ts";
 import { WHISPER_REPAIR_HINT, whisperStatus, whisperUnavailableReason } from "../../gateway/whisper-status.ts";
 import { resolveSlackConfig } from "../../config/settings.js";
 import { ATTACHMENT_MAX_BYTES } from "../../util/bounded-bytes.js";
-import { downloadSlackFiles, formatBytes, isAttachmentOnDisk, shouldAnnounceDownload, uploadsSubFor, wasAttachmentDelivered } from "../download.js";
+import { attachmentPath, downloadSlackFiles, formatBytes, isAttachmentOnDisk, shouldAnnounceDownload, uploadsSubFor, wasAttachmentDelivered } from "../download.js";
 import { postVoiceTranscripts } from "../voice-transcripts.js";
 import { formatSlackTables } from "../block-content.js";
 import { neutralizeSentinels } from "../util.js";
@@ -70,6 +71,11 @@ export type SlackAttachmentTurn = {
 export type PreparedSlackAttachments = {
   promptForClaude: string;
   attachmentPaths: string[];
+  /**
+   * Thread-root files this turn carried whose bytes an earlier turn already saved: not downloaded
+   * again, and named to the engine only when its session starts fresh (gateway/run-attempts/attempt.ts).
+   */
+  earlierAttachments: AttachmentNoteFile[];
   provenance: string;
   started: { files: number; carried: number };
 };
@@ -82,20 +88,40 @@ export type PreparedSlackAttachments = {
 // It is never re-attempted when Slack's declared size is still
 // over the cap: that refusal was already reported at the root, and repeating it on every reply
 // would turn one oversize file into a nag. Files attached to the reply itself always go through.
+// A carried file whose bytes ARE on disk is returned in `onDisk`: no second download, but a
+// session new to this harness (a switched thread) has never been told its path, so the run core
+// names it to a fresh session (`earlierAttachments`), never to one that resumes.
 export async function classifyCarriedRootFiles<T extends SlackFile>(
   files: T[],
   { root, sub, maxBytes = ATTACHMENT_MAX_BYTES }: AttachmentDest = {} as AttachmentDest,
-): Promise<{ wantedFiles: T[]; previouslyDeliveredMissing: T[] }> {
+): Promise<{ wantedFiles: T[]; previouslyDeliveredMissing: T[]; onDisk: T[] }> {
   const wantedFiles: T[] = [];
   const previouslyDeliveredMissing: T[] = [];
+  const onDisk: T[] = [];
   for (const f of files) {
     if (f?.carriedFrom !== "root") { wantedFiles.push(f); continue; }
     if (f.size && f.size > maxBytes) continue;
-    if (await isAttachmentOnDisk(root, sub, f)) continue;
+    if (await isAttachmentOnDisk(root, sub, f)) { onDisk.push(f); continue; }
     if (await wasAttachmentDelivered(root, sub, f)) { previouslyDeliveredMissing.push(f); continue; }
     wantedFiles.push(f);
   }
-  return { wantedFiles, previouslyDeliveredMissing };
+  return { wantedFiles, previouslyDeliveredMissing, onDisk };
+}
+
+/**
+ * The files of earlier thread messages whose bytes are in this thread's uploads folder, as the
+ * note lists them: their EXISTING paths, nothing downloaded. Audio is left out (an engine gets a
+ * transcript, never raw audio), and so is anything not a regular, non-empty file at its own path.
+ */
+export async function savedThreadFiles(files: unknown[], { root, sub }: AttachmentDest): Promise<AttachmentNoteFile[]> {
+  const saved: AttachmentNoteFile[] = [];
+  for (const file of files as SlackFile[]) {
+    if (!file || typeof file !== "object" || !file.id || isAudioFile(file)) continue;
+    if (!(await isAttachmentOnDisk(root, sub, file))) continue;
+    const mimetype = typeof file.mimetype === "string" ? file.mimetype : null;
+    saved.push({ path: attachmentPath(root, sub, file), mimetype, name: typeof file.name === "string" ? file.name : null });
+  }
+  return saved;
 }
 
 export async function filterCarriedRootFiles<T extends SlackFile>(files: T[], dest: AttachmentDest): Promise<T[]> {
@@ -130,9 +156,11 @@ export async function prepareSlackAttachments({
   if (compactPassthrough && files.length) {
     await client.chat.postMessage({ channel: event.channel, ...threadOpts, text: "Attachments are ignored for `/compact`." });
   }
-  const { wantedFiles, previouslyDeliveredMissing } = !compactPassthrough && files.length
+  const { wantedFiles, previouslyDeliveredMissing, onDisk } = !compactPassthrough && files.length
     ? await classifyCarriedRootFiles(files, dest)
-    : { wantedFiles: [], previouslyDeliveredMissing: [] };
+    : { wantedFiles: [], previouslyDeliveredMissing: [], onDisk: [] };
+  // A clean thread is the message and nothing the gateway adds, so no earlier-file note either.
+  const earlierAttachments = threadClean ? [] : await savedThreadFiles(onDisk, dest);
   // Commands/selectors have already been recognized from native text. Resolve only the
   // actual request, before it is saved in the durable queue or used to create automation.
   const namedPrompt = compactPassthrough ? prompt : await renderInboundMentions(prompt,
@@ -292,6 +320,6 @@ export async function prepareSlackAttachments({
   // difference visible — how many of the event's files were carried in from the root.
   const carriedFromRoot = files.filter((f) => f?.carriedFrom === "root").length;
   const started = { files: wantedFiles.length, carried: carriedFromRoot };
-  const prepared: PreparedSlackAttachments = { promptForClaude, attachmentPaths, provenance, started };
+  const prepared: PreparedSlackAttachments = { promptForClaude, attachmentPaths, earlierAttachments, provenance, started };
   return prepared;
 }

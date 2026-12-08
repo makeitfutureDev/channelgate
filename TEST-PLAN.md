@@ -11,6 +11,37 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A harness new to a thread is told where the thread's earlier files are (0.7.3, 2026-12-08)
+
+Fix (FEATURES.md, same heading). Root cause: a carried thread-root file already on disk was
+dropped before the turn, so a session new to the harness after a directive switch never learned
+its path. Automated:
+
+```sh
+node scripts/run-tests.mjs test/switched-harness-files.test.ts test/engine-directive-files.test.ts test/slack-attachment-recovery.test.js test/attachment-note.test.ts test/turn-request.test.ts test/run-path-function-sizes.test.ts test/run-failover-paths.test.ts
+```
+
+- [x] `test/switched-harness-files.test.ts`: the root file already in `uploads/<thread>/`, the
+  thread on Codex then a `claude` directive, and on Claude then a `codex` directive — the switched
+  harness's spawned prompt holds the existing path exactly once, no second copy is written, and a
+  same-harness follow-up (resumed session) does not repeat it; a middle message's file on disk is
+  named to the switched harness; a carried root file whose bytes are missing is still retried;
+  audio is never listed; the note lists a path once and keeps the video hint.
+- [x] The test fails with the core note removed (three of five cases).
+
+Live (not yet executed). Setup: a Slack test channel the agent is in, approved tester, both
+harnesses enabled and approved; a small text file whose content holds a sentinel word.
+
+- [ ] ENG-DIRECTIVE-FILES-01 (Codex → Claude Code): post the file as a thread root with "@agent
+  codex: what is this file about?", wait for the answer, then reply "@agent claude: quote the
+  sentinel word from the file". Expected: Claude Code answers with the sentinel without asking
+  which file and without searching the uploads folder. Pass: correct word, no clarifying question.
+- [ ] ENG-DIRECTIVE-FILES-02 (Claude Code → Codex): the same with the harnesses swapped.
+- [ ] ENG-DIRECTIVE-FILES-03 (both): after -01 or -02, reply "@agent and the first line?" on the
+  same harness. Expected: answered from the resumed session, which already knows the file.
+  Pass: correct answer; the harness's session transcript (in the channel's HOME volume) holds
+  the "Earlier in this thread" note once, on the switched turn only.
+
 ## Credential answers carry what the person must read (0.7.3, 2026-12-08)
 
 Change (FEATURES.md, same heading). Automated:

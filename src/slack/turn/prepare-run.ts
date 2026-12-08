@@ -26,7 +26,11 @@ import { resolveStreamRecipientTeam } from "../stream-recipient.js";
 import { startProgress as startProgressJs } from "../progress.js";
 import { refreshQuestionCard } from "../questions.js";
 import { pendingForkThreads, pendingForkSources } from "../fork-state.js";
-import { fetchThreadContext, forkFallbackContextGetter } from "./thread-context.ts";
+import { fetchThreadContext, fetchThreadReplay, forkFallbackContextGetter } from "./thread-context.ts";
+import { savedThreadFiles } from "./attachments.ts";
+import { effectiveWorkDir } from "../../gateway/folders.js";
+import { uploadsSubFor } from "../download.js";
+import type { AttachmentNoteFile } from "../../gateway/attachment-note.ts";
 import type { SlackLane, SlackProgress, SlackQueueInput, SlackTurn } from "./queue.ts";
 
 // The parts of JavaScript modules this stage uses. The types TypeScript infers from their
@@ -117,11 +121,20 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
   const continuationQuestionId = questionSubmissionId || scheduledQuestions[0]?.id || "";
   const scheduledContinuation = scheduledQuestions.length > 0 || Boolean(questionSubmissionId && getQuestion(questionSubmissionId)?.sessionThreadKey);
   let threadContext = threadClean ? "" : syntheticFork?.threadContext || "";
+  // Files earlier thread messages already saved, named to the engine only if its session starts
+  // fresh (gateway/run-attempts/attempt.ts): the root's file this message carried, plus — when the
+  // thread is replayed below — any earlier message's file already in the thread's folder.
+  let earlierAttachments: AttachmentNoteFile[] = input.earlierAttachments || [];
   // Replay the earlier thread when the bot is first pulled into an existing thread OR when the
   // engine was just switched (the new engine starts a fresh, blind session — give it context).
   if (!scheduledContinuation && !syntheticFork && !threadClean && event.thread_ts && (!(await hasThreadSession(entry.slug, threadKey)) || engineSwitched)) {
-    threadContext = await fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId });
+    const replay = await fetchThreadReplay(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId });
+    threadContext = replay.context;
+    const saved = await savedThreadFiles(replay.files, { root: effectiveWorkDir(entry.slug, meta), sub: uploadsSubFor(threadKey) });
+    earlierAttachments = [...earlierAttachments, ...saved];
   }
+  // Never a file this turn delivers itself: its own note already names it.
+  earlierAttachments = earlierAttachments.filter((file) => !attachmentPaths.includes(file.path));
   // The first turn in a code channel starts blind: give it the origin thread the channel was
   // opened from, so the task's discussion so far is in front of it.
   const origin = meta.codeChannel;
@@ -208,6 +221,7 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
       syntheticFork.onSourceForked?.();
     } : undefined,
     attachments: attachmentPaths,
+    earlierAttachments,
     signal: handle.controller.signal,
     progressReport: true,
     ...turnReplyCallbacks(handle.controller.signal, {

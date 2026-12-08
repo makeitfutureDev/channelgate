@@ -182,6 +182,14 @@ opens (it applies only migrations newer than the stored version).
   change. The agent's manual and the connections list tell the agent to read the person's own
   connections before saying why an expected account is missing, so an expired sign-in is named
   as expired.
+- Fixed: after a `claude` / `codex` directive (or the harness-switch card) moves a Slack thread
+  to the other harness, the new harness is told where the thread's earlier files are. A file on
+  the thread's first message was already saved, so it was not downloaded again — and the new
+  session was never given its path, asking which file was meant. It now gets the saved paths once
+  (no second download); a follow-up on the same harness is not told again. Microsoft Teams and
+  Google Chat do not carry earlier files into a later turn and are unchanged. FEATURES.md "A
+  harness new to a thread is told where the thread's earlier files are".
+
 - Fixed: in a Read-only conversation Claude Code can list and search the work folder again. Its
   current CLI leaves the Glob and Grep tools out unless the launch asks for them, so a Read-only
   turn (no shell) had only Read and answered that it could not list files. Every Claude Code

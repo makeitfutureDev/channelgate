@@ -58,7 +58,37 @@ export function attachmentNote(
   const head = actor === "caller" && saved.length === 1
     ? "The caller attached a file, saved locally. Use your Read tool to view it — images render visually:"
     : `The ${actor} attached ${saved.length} file(s), saved locally. Use your Read tool to view them — images render visually:`;
+  return noteBlock(head, saved);
+}
+
+function savedOnly(files: readonly AttachmentNoteFile[] | null | undefined): AttachmentNoteFile[] {
+  const seen = new Set<string>();
+  return (files || []).filter((file) => {
+    if (!file || typeof file.path !== "string" || !file.path || seen.has(file.path)) return false;
+    seen.add(file.path);
+    return true;
+  });
+}
+
+function noteBlock(head: string, saved: readonly AttachmentNoteFile[]): string {
   const list = saved.map((file) => `- ${file.path}${file.mimetype ? ` (${file.mimetype})` : ""}`).join("\n");
   const video = videoAttachmentHint(saved);
   return `\n\n[${head}\n${list}\n${video ? `${video}\n` : ""}]`;
+}
+
+/**
+ * The note for files EARLIER messages of a thread saved into the channel folder, told to a
+ * session that has not seen them: a harness switched to by a directive or the harness-switch
+ * card, a session started again after a lane change, a takeover by another license. The same
+ * list and video hint as `attachmentNote`, under a heading that says the files are not new.
+ * "" when no file is given. Duplicated paths are listed once.
+ */
+export function earlierAttachmentNote(files: readonly AttachmentNoteFile[] | null | undefined): string {
+  const saved = savedOnly(files);
+  if (!saved.length) return "";
+  return noteBlock(
+    `Earlier in this thread, ${saved.length} file(s) were attached and saved locally; this session has not seen them yet. ` +
+      "When the request refers to an earlier file, use your Read tool on these paths — images render visually:",
+    saved,
+  ).replace(/^\n\n/, "") + "\n\n";
 }
