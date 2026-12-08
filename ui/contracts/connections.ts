@@ -8,6 +8,7 @@
 //   DELETE /activity/<id>/api/connections/<accountId>          DeletedConnection (with X-CG-CSRF)
 //   POST   /activity/<id>/api/connections/<accountId>/reconnect CreatedConnection (with X-CG-CSRF)
 //   POST   /activity/<id>/api/connections/reconnects           SettledReconnects (with X-CG-CSRF)
+//   PUT    /activity/<id>/api/connections/<accountId>/alias    RenamedConnection (with X-CG-CSRF), body { alias }
 //
 // A refusal is `{ error }` in words for the person. Nothing here is a secret: an account is named by
 // its alias and its provider's display name or address. Every field a page reads is checked again
@@ -37,6 +38,8 @@ export interface ConnectionAccount {
   canReconnect?: boolean;
   /** This account is the new sign-in for the account with that id, until it takes its place. */
   replaces?: string;
+  /** Its alias can be changed here (the person's own private account, SDK mode). */
+  canRename?: boolean;
 }
 
 export interface ConnectionInventory {
@@ -74,3 +77,6 @@ export interface DeletedConnection { deleted: true }
 
 /** How many lapsed accounts were replaced by their new sign-in; `notice` when something is worth saying. */
 export interface SettledReconnects { replaced: number; notice?: string }
+
+/** The alias the account has now. */
+export interface RenamedConnection { alias: string }

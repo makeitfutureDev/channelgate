@@ -335,6 +335,15 @@ opens (it applies only migrations newer than the stored version).
   and point to Reconnect instead of reporting it "not connected". FEATURES.md "Reconnecting an
   expired connection".
 
+- Added: **Rename** on an application account in Activity → Settings → Connections. It changes
+  the account's alias in place: the account, its sign-in and its id stay as they are, nothing is
+  reconnected. Offered on the person's own private accounts (Composio SDK mode); an alias another
+  account of the same application already has is refused in words. The form says what a rename
+  means for agents, which choose an account by its alias. FEATURES.md "Renaming a connection".
+- Added: a **Reconnect required** filter beside Connected and All apps on the same page. It lists
+  only the applications that have an account needing a new sign-in, is offered only while there
+  is one, and every application card now says how many of its accounts need one.
+
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
   answered "<Harness> has no license this conversation can use." It now gives the sentence every
   other door gives: the harness is not approved here, what is approved, and who can change it.
