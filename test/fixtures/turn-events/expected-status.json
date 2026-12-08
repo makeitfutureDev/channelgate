@@ -1898,31 +1898,31 @@
       "native": "GPT-5.5 (medium) · Using tools"
      },
      {
-      "status": "is using gateway · search_channel_memory… · gpt-5.5 (medium) · 3m20s",
+      "status": "is using gateway · search_channel_memory(deploy steps)… · gpt-5.5 (medium) · 3m20s",
       "loading": "gpt-5.5 (medium) · Using gateway · search_channel…"
      },
      {
-      "status": "is using gateway · search_channel_memory… · gpt-5.5 (medium) · 3m20s",
+      "status": "is using gateway · search_channel_memory(deploy steps)… · gpt-5.5 (medium) · 3m20s",
       "loading": "gpt-5.5 (medium) · Using gateway · search_channel…"
      },
      {
-      "status": "is using gateway · search_channel_memory… · gpt-5.5 (medium) · 3m40s",
+      "status": "is using gateway · search_channel_memory(deploy steps)… · gpt-5.5 (medium) · 3m40s",
       "loading": "gpt-5.5 (medium) · Using gateway · search_channel…"
      },
      {
-      "status": "is using gateway · search_channel_memory… · gpt-5.5 (medium) · 3m40s",
+      "status": "is using gateway · search_channel_memory(deploy steps)… · gpt-5.5 (medium) · 3m40s",
       "loading": "gpt-5.5 (medium) · Using gateway · search_channel…"
      }
     ],
     "rows": [
      {
       "id": "tool-3",
-      "title": "gateway · search_channel_memory",
+      "title": "gateway · search_channel_memory(deploy steps)",
       "status": "in_progress"
      },
      {
       "id": "heartbeat-0",
-      "title": "⏳ Working — 3m40s · gateway · search_channel_memory",
+      "title": "⏳ Working — 3m40s · gateway · search_channel_memory(deploy steps)",
       "status": "complete"
      }
     ]
@@ -1934,31 +1934,31 @@
       "native": "GPT-5.5 (medium) · Working"
      },
      {
-      "status": "finished gateway · search_channel_memory… · gpt-5.5 (medium) · 3m40s",
+      "status": "finished gateway · search_channel_memory(deploy steps)… · gpt-5.5 (medium) · 3m40s",
       "loading": "gpt-5.5 (medium) · Finished gateway · search_chan…"
      },
      {
-      "status": "finished gateway · search_channel_memory… · gpt-5.5 (medium) · 3m40s",
+      "status": "finished gateway · search_channel_memory(deploy steps)… · gpt-5.5 (medium) · 3m40s",
       "loading": "gpt-5.5 (medium) · Finished gateway · search_chan…"
      },
      {
-      "status": "finished gateway · search_channel_memory… · gpt-5.5 (medium) · 4m00s",
+      "status": "finished gateway · search_channel_memory(deploy steps)… · gpt-5.5 (medium) · 4m00s",
       "loading": "gpt-5.5 (medium) · Finished gateway · search_chan…"
      },
      {
-      "status": "finished gateway · search_channel_memory… · gpt-5.5 (medium) · 4m00s",
+      "status": "finished gateway · search_channel_memory(deploy steps)… · gpt-5.5 (medium) · 4m00s",
       "loading": "gpt-5.5 (medium) · Finished gateway · search_chan…"
      }
     ],
     "rows": [
      {
       "id": "tool-3",
-      "title": "gateway · search_channel_memory",
+      "title": "gateway · search_channel_memory(deploy steps)",
       "status": "complete"
      },
      {
       "id": "heartbeat-1",
-      "title": "⏳ Working — 4m00s · finished gateway · search_channel_memory",
+      "title": "⏳ Working — 4m00s · finished gateway · search_channel_memory(deploy steps)",
       "status": "complete"
      }
     ]
@@ -1967,15 +1967,15 @@
     "input": "event:report_progress",
     "status": [
      {
-      "status": "finished gateway · search_channel_memory… · gpt-5.5 (medium) · 4m00s",
+      "status": "finished gateway · search_channel_memory(deploy steps)… · gpt-5.5 (medium) · 4m00s",
       "loading": "gpt-5.5 (medium) · Finished gateway · search_chan…"
      },
      {
-      "status": "finished gateway · search_channel_memory… · gpt-5.5 (medium) · 4m20s",
+      "status": "finished gateway · search_channel_memory(deploy steps)… · gpt-5.5 (medium) · 4m20s",
       "loading": "gpt-5.5 (medium) · Finished gateway · search_chan…"
      },
      {
-      "status": "finished gateway · search_channel_memory… · gpt-5.5 (medium) · 4m20s",
+      "status": "finished gateway · search_channel_memory(deploy steps)… · gpt-5.5 (medium) · 4m20s",
       "loading": "gpt-5.5 (medium) · Finished gateway · search_chan…"
      }
     ],
@@ -1987,7 +1987,7 @@
      },
      {
       "id": "heartbeat-1",
-      "title": "⏳ Working — 4m20s · finished gateway · search_channel_memory",
+      "title": "⏳ Working — 4m20s · finished gateway · search_channel_memory(deploy steps)",
       "status": "complete"
      }
     ]
@@ -2047,7 +2047,7 @@
     "rows": [
      {
       "id": "heartbeat-0",
-      "title": "⏳ Working — 3m40s · gateway · search_channel_memory",
+      "title": "⏳ Working — 3m40s · gateway · search_channel_memory(deploy steps)",
       "status": "complete"
      },
      {
@@ -2062,7 +2062,7 @@
      },
      {
       "id": "tool-3",
-      "title": "gateway · search_channel_memory",
+      "title": "gateway · search_channel_memory(deploy steps)",
       "status": "complete"
      },
      {

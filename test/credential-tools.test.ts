@@ -242,6 +242,13 @@ test("api_token: the owner creates, lists and revokes; a manager sees and revoke
   assert.ok(value, "the value is returned once, to the owner");
   assert.match(created, /Copy it now — it is shown only this once and the gateway keeps no copy/, "today's wording");
   assert.match(created, /Revoke it any time with `remove_credential` \(type `api_token`\)/);
+  // The text the reply must carry is framed and complete: the token, the curl example and the
+  // revoke line all sit between the two rules (live QA CREDENTIAL-TOOLS-01).
+  const relayed = /Tell the person exactly this in your reply[^\n]*\n-----\n([\s\S]*)\n-----$/.exec(created)?.[1] || "";
+  assert.ok(relayed.includes(value), "the token is inside the text for the person");
+  assert.match(relayed, /curl /);
+  assert.match(relayed, /Revoke it any time with `remove_credential`/);
+  assert.equal(created.split(value).length - 1, 2, "the token appears only in the block: once alone, once in the curl example");
   const id = apiTokens.resolveApiToken(value).id;
 
   assert.match(await call("owner", "list_credentials", { type: "api_token" }), /Your API tokens in this conversation:[\s\S]*matrix flow/);
@@ -386,4 +393,23 @@ test("a credential tool's progress line names its type and label, never a key or
   assert.equal(toolTarget("mcp__gateway__add_credential", { type: "ssh_key", public_key: ED25519, label: "mac" }), "ssh_key");
   assert.equal(toolTarget("mcp__gateway__remove_credential", { type: "skill_token", id: 7 }), "skill_token 7");
   assert.equal(toolTarget("mcp__gateway__list_credentials", { type: "ssh_key" }), "ssh_key");
+});
+
+test("Codex shows a credential tool call with the same label as Claude Code, never a value", async () => {
+  const { createCodexProgressState, progressFromCodexEvent } = await import("../src/engines/codex-events.ts");
+  const { toolTarget } = await load("../src/engines/stream.js");
+  const state = createCodexProgressState();
+  const call = (type: string, item: Record<string, unknown>) => progressFromCodexEvent({ type, item: { id: "item_9", type: "mcp_tool_call", server: "gateway", tool: "add_credential", ...item } } as never, state);
+  // `codex exec --json` carries the arguments as an object or a JSON string; both read the same.
+  const started = call("item.started", { arguments: JSON.stringify({ type: "api_token", name: "QA flow" }), status: "in_progress" });
+  assert.deepEqual(started?.event, { kind: "tool_use", id: "item_9", name: "mcp__gateway__add_credential", target: "api_token QA flow" });
+  assert.equal(started?.event?.target, toolTarget("mcp__gateway__add_credential", { type: "api_token", name: "QA flow" }));
+  // The completed item may omit its arguments: the started call's target is kept for it.
+  const ended = call("item.completed", { status: "completed" });
+  assert.deepEqual(ended?.event, { kind: "tool_result", id: "item_9", name: "mcp__gateway__add_credential", target: "api_token QA flow", status: "completed" });
+  // A secret's value is never part of the label.
+  const VALUE = "sk-live-should-never-show-0123456789";
+  const secret = progressFromCodexEvent({ type: "item.started", item: { id: "item_10", type: "mcp_tool_call", server: "gateway", tool: "add_credential", arguments: { type: "secret", name: "LS_KEY", value: VALUE } } } as never, state);
+  assert.equal((secret?.event as { target?: string } | undefined)?.target, "secret LS_KEY");
+  assert.ok(!JSON.stringify(secret).includes(VALUE));
 });
