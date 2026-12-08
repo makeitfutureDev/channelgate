@@ -1,5 +1,28 @@
 # ChannelGate — Features
 
+## Claude Code lists and searches files in Read mode again (0.7.3, 2026-12-08)
+
+Claude Code 2.1.x (the image pins 2.1.337) folds file search into its shell tool and leaves the
+dedicated Glob and Grep tools out of a session unless the launch names one of them in
+`--allowedTools`; the lockdown's `permissions.allow` does not count. A Read-only conversation has
+no shell, so a Claude turn there had only Read, which cannot open a folder: asked to show the
+workspace's files without the shell, it said it had no listing tool (QA MD-01). Codex was not
+affected.
+
+- **The fix** (`src/engines/claude.js`, `CLAUDE_SEARCH_TOOLS`): every Claude Code launch — cold
+  (`buildClaudeArgs`) and warm (`buildPersistentArgs`), every mode, the memory review included, on
+  every chat system and every Claude-CLI license (Claude sign-in, API, Bedrock, Vertex, Qwen) —
+  passes `--allowedTools Glob,Grep`. That only restores the tools: both are read-only, already on
+  every conversation's allow list (`SAFE_BUILTIN_TOOLS`, `src/gateway/folders.js`), and the
+  lockdown's `ask` and `deny` rules still outrank the CLI's allow, so Read mode still asks before
+  the shell and every file write. A tool the launch disallows (`--disallowedTools`) is never named.
+- **Rejected alternative:** a narrow read-only shell route (`ls`/`find` patterns) for Read mode.
+  `find -exec`/`-delete`, redirections and globbing make a shell pattern hard to keep read-only;
+  the dedicated tools have no write path.
+- Worker, Admin and `/sudo` turns gain the same two tools beside their shell; their permissions
+  are unchanged. Codex's argv is unchanged.
+  → TEST-PLAN: Claude Code lists and searches files in Read mode again.
+
 ## Activity → Channels: a conversation's setup in one page, and Settings regrouped (0.7.3, 2026-12-08)
 
 The Activity dashboard has a page for conversations, and what was spread over Settings is split
@@ -16071,7 +16094,7 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
 - Read mode's filesystem contract is engine-neutral: ordinary runs get bounded gateway MCP tools
   to list, read, and literal-search the effective channel workdir. They realpath-check every target,
   refuse traversal and escaping symlinks, cap file/search output, and expose no write or shell
-  operation. Claude may keep using its native Read/Glob/Grep; Codex uses these tools when its
+  operation. Claude uses its native Read/Glob/Grep (the launch opts in to Glob and Grep, see "Claude Code lists and searches files in Read mode again"); Codex uses these tools when its
   read-only permission profile intentionally withholds command execution. → TEST-PLAN: Engines.
 - The web channel editor, custom DMs, and default templates share the three-mode picker and
   side toggles. The Slack reply's **Settings** button exposes Read-only/Worker/Admin plus Auto/Lean

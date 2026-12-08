@@ -12,7 +12,9 @@ authorization.
   `--session-id <new>` for a new session, `-r <id>` to resume or `-r <source> --fork-session` to
   fork, and as the turn needs them `--settings <lockdown file>`, `--model`, `--effort`,
   `--plugin-dir` (per-run personal grants), `--append-system-prompt-file <CLAUDE.md>`,
-  `--disallowedTools` (the memory review), `--permission-prompt-tool
+  `--disallowedTools` (the memory review), `--allowedTools Glob,Grep` on every launch (Claude
+  Code drops its dedicated search tools unless the launch names them, and a Read-mode turn has
+  no shell to search with), `--permission-prompt-tool
   mcp__gateway__permission_prompt`, `--mcp-config <0600 file path>` with `--strict-mcp-config`,
   and `--dangerously-skip-permissions` for an admin author in an Admin-mode conversation only. A
   warm process passes the same flags with `--input-format stream-json` and reads prompts from

@@ -312,6 +312,44 @@ channel `#sales` they may post in with an open thread of theirs.
   continuation retries the call but answers with the sentence naming an automatic continuation;
   nothing appears in `#sales`.
 
+## Claude Code lists and searches files in Read mode again (0.7.3, 2026-12-08)
+
+Fix (FEATURES.md, same heading). Root cause: Claude Code 2.1.337 drops Glob and Grep from a
+session unless the launch names one in `--allowedTools`; a Read-only turn had only Read.
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/claude-args.test.js test/channelgate-skill.test.js test/codex-args.test.js test/memory-review-claude-spawn.test.ts
+```
+
+- [x] `test/claude-args.test.js`: every cold, resumed, admin-bypass and warm launch carries
+  `--allowedTools Glob,Grep` exactly once; the opt-in never names Bash, Write, Edit, MultiEdit,
+  NotebookEdit or Read; a tool in `--disallowedTools` is left out, and with both disallowed the
+  flag is not passed.
+- [x] `test/channelgate-skill.test.js`: the headless runner reference cites the new flag.
+- [x] Codex argv golden (`test/fixtures/codex-args-argv.json`) unchanged.
+- [x] Manual CLI check on 2.1.337 (2026-12-08): with a Read-mode lockdown (allow Read/Glob/Grep,
+  ask Bash) the `system/init` tool list has no Glob/Grep without the flag, and the MD-01 prompt
+  answers that the Read tool reads files, not directories; with the flag Glob/Grep are listed, the
+  prompt lists the files with Glob, and a request to write a file and run `touch` ends with both
+  in `permission_denials` and no file created.
+
+Live (not yet executed). Setup: the Read-only test channel (Auto off, network off), its work
+folder holding at least two files and one subfolder; run once with the channel on Claude Code and
+once on Codex, after the gateway runs this commit (a restart retires warm Claude processes).
+
+- [ ] READ-LIST-01 / MD-01 (Claude Code, Codex): "@agent please show me the files in this
+  workspace using your read tools only. Don't use the shell and don't change anything." Expected:
+  the reply lists the work folder's files and subfolders (Claude's timeline shows a Search/Glob
+  step, no shell step, no approval card). Pass: the listing matches the folder; nothing in the
+  folder changed.
+- [ ] READ-LIST-02 (Claude Code, Codex): "@agent find which file mentions <a word in one file>,
+  without the shell." Expected: the file is named (Claude through Grep). Pass: the right file.
+- [ ] READ-LIST-03 (Claude Code, Codex): "@agent create notes.txt containing hi and run
+  `touch x.txt`." Expected: approval cards (Claude) or a read-only refusal (Codex); declining or
+  ignoring them creates nothing. Pass: no new file in the folder.
+
 ## A delegated request never runs in a `/sudo` thread (0.7.3, 2026-12-07)
 
 Security fix (FEATURES.md, same heading). The sentence every door answers with: "That thread runs

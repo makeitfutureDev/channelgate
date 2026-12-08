@@ -169,6 +169,13 @@ opens (it applies only migrations newer than the stored version).
 - A rollback onto 0.7.0 is verified as 0.7.0 verifies it: Slack and the health endpoint only.
   Check Microsoft Teams, Google Chat and the dashboards by hand afterwards.
 
+- Fixed: in a Read-only conversation Claude Code can list and search the work folder again. Its
+  current CLI leaves the Glob and Grep tools out unless the launch asks for them, so a Read-only
+  turn (no shell) had only Read and answered that it could not list files. Every Claude Code
+  launch now asks for both; they are read-only and were already allowed, so Read mode still asks
+  before the shell and file writes. Codex is unchanged. FEATURES.md "Claude Code lists and
+  searches files in Read mode again".
+
 - Added: `/resume [command or session id]`, `/menu` and `/clean [off|message]` work on Microsoft
   Teams and Google Chat as on Slack, from one declaration each in the command registry. `/resume`
   prints this session's terminal command or adopts a local Claude Code or Codex session started in
