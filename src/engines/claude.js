@@ -164,6 +164,20 @@ function parseJsonLine(line) {
   }
 }
 
+// The dedicated read-only search tools every channel's lockdown allows (gateway/folders.js
+// SAFE_BUILTIN_TOOLS). Claude Code 2.1.x folds file search into Bash (embedded find/grep) and leaves
+// Glob and Grep out of a session UNLESS its launch names one of them in --allowedTools — a settings
+// file's permissions.allow does not count. A Read-mode channel has no Bash, so without this opt-in a
+// turn had only Read, which cannot list a folder (QA MD-01, 0.7.3). Naming them grants nothing the
+// lockdown does not already allow: both are read-only, and the settings file's ask and deny rules
+// still outrank the CLI's allow. A tool the launch disallows is never opted back in.
+export const CLAUDE_SEARCH_TOOLS = Object.freeze(["Glob", "Grep"]);
+
+function searchToolsOptIn(disallowedTools = []) {
+  const tools = CLAUDE_SEARCH_TOOLS.filter((tool) => !disallowedTools.includes(tool));
+  return tools.length ? ["--allowedTools", tools.join(",")] : [];
+}
+
 export function buildClaudeArgs({
   prompt,
   sessionId,
@@ -203,6 +217,7 @@ export function buildClaudeArgs({
   // Hard tool denials for reduced-purpose runs (the background memory review): a denied tool
   // never reaches the permission layer, so a headless run cannot even be asked about it.
   if (disallowedTools.length) args.push("--disallowedTools", disallowedTools.join(","));
+  args.push(...searchToolsOptIn(disallowedTools));
 
   // Route permission prompts to our MCP tool (Slack approval buttons) instead of failing headless.
   if (permissionPromptTool) args.push("--permission-prompt-tool", permissionPromptTool);
@@ -240,6 +255,7 @@ export function buildPersistentArgs({ sessionId, isNewSession, mcpConfig, strict
   }
   if (instructionFile) args.push("--append-system-prompt-file", instructionFile);
   if (disallowedTools.length) args.push("--disallowedTools", disallowedTools.join(","));
+  args.push(...searchToolsOptIn(disallowedTools));
   if (permissionPromptTool) args.push("--permission-prompt-tool", permissionPromptTool);
   if (mcpConfig) {
     args.push("--mcp-config", mcpConfig);

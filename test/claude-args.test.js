@@ -187,3 +187,38 @@ test("--disallowedTools rides along only when a denial list is given (the memory
   assert.equal(warm[warm.indexOf("--disallowedTools") + 1], "Bash");
   assert.ok(!buildPersistentArgs({ sessionId: "s", isNewSession: true }).includes("--disallowedTools"));
 });
+
+// Claude Code 2.1.x folds file search into Bash (embedded find/grep) and drops the dedicated Glob
+// and Grep tools from a session unless the LAUNCH names one of them in --allowedTools (a settings
+// file's permissions.allow does not count). A Read-mode channel has no Bash, so without the opt-in
+// a turn had only Read and could not list its own work folder (QA MD-01, 0.7.3).
+test("every Claude launch opts in to the dedicated Glob and Grep tools the lockdown allows", () => {
+  for (const args of [
+    argsFor(),
+    argsFor({ isNewSession: false }),
+    argsFor({ dangerouslySkip: true }),
+    buildPersistentArgs({ sessionId: "s", isNewSession: true }),
+    buildPersistentArgs({ sessionId: "s", isNewSession: false, dangerouslySkip: true }),
+  ]) {
+    const index = args.indexOf("--allowedTools");
+    assert.ok(index >= 0, "--allowedTools must be passed");
+    assert.equal(args[index + 1], "Glob,Grep");
+    assert.equal(args.filter((arg) => arg === "--allowedTools").length, 1);
+  }
+});
+
+test("the search-tool opt-in grants only the read-only search tools, never a writer or the shell", async () => {
+  const { CLAUDE_SEARCH_TOOLS } = await import("../src/engines/claude.js");
+  assert.deepEqual([...CLAUDE_SEARCH_TOOLS], ["Glob", "Grep"]);
+  for (const args of [argsFor(), buildPersistentArgs({ sessionId: "s", isNewSession: true })]) {
+    const granted = args[args.indexOf("--allowedTools") + 1].split(",");
+    for (const tool of ["Bash", "Write", "Edit", "MultiEdit", "NotebookEdit", "Read"]) assert.ok(!granted.includes(tool), `${tool} must not ride --allowedTools`);
+  }
+});
+
+test("a tool the launch disallows is never opted back in", () => {
+  const args = argsFor({ disallowedTools: ["Grep", "Bash"] });
+  assert.equal(args[args.indexOf("--allowedTools") + 1], "Glob");
+  const none = buildPersistentArgs({ sessionId: "s", isNewSession: true, disallowedTools: ["Glob", "Grep"] });
+  assert.ok(!none.includes("--allowedTools"));
+});

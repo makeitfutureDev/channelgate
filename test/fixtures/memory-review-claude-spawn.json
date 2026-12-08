@@ -86,6 +86,8 @@
         "haiku",
         "--disallowedTools",
         "Bash,Write,Edit,MultiEdit,NotebookEdit,WebFetch,WebSearch,Agent,Task,TodoWrite,KillShell,BashOutput,Skill,ScheduleWakeup,CronCreate",
+        "--allowedTools",
+        "Glob,Grep",
         "--mcp-config",
         "<root>/workspace/.runtime-project-v2/slack/review-spawn-own/cg-mcp-review-<uuid>.json",
         "--strict-mcp-config"
@@ -223,6 +225,8 @@
         "haiku",
         "--disallowedTools",
         "Bash,Write,Edit,MultiEdit,NotebookEdit,WebFetch,WebSearch,Agent,Task,TodoWrite,KillShell,BashOutput,Skill,ScheduleWakeup,CronCreate",
+        "--allowedTools",
+        "Glob,Grep",
         "--mcp-config",
         "<root>/workspace/.runtime-project-v2/slack/review-spawn-seat/cg-mcp-review-<uuid>.json",
         "--strict-mcp-config"
