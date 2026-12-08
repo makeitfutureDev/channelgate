@@ -305,10 +305,10 @@ test("a marker to take off while Slack is disconnected stays owed under its own 
 
 test("a turn that starts while the pending marker is being written ends on the arrow", async () => {
   const { client, calls } = fakeSlack();
-  let held: (() => void) | null = null;
+  const held: Array<() => void> = [];
   const add = client.reactions.add;
   client.reactions.add = async args => {
-    if (args.name === PENDING) await new Promise<void>(resolve => { held = resolve; });
+    if (args.name === PENDING) await new Promise<void>(resolve => { held.push(resolve); });
     return add(args);
   };
   const at = personThread("CPEND12", "312.000100");
@@ -316,9 +316,9 @@ test("a turn that starts while the pending marker is being written ends on the a
   await turn();
   first();
   await turn();
-  assert.ok(held, "the pending marker's write is in flight");
+  assert.equal(held.length, 1, "the pending marker's write is in flight");
   const second = startRunningReaction(client, at.channel, at.timestamp);
-  held!();
+  held[0]();
   await turn();
   assert.deepEqual(names(calls), [`add ${RUNNING}`, `remove ${RUNNING}`, `add ${PENDING}`, `remove ${PENDING}`, `add ${RUNNING}`]);
   assert.deepEqual({ ...rowOf(at.channel) }, { thread_ts: at.timestamp, retry_ms: null, shown: "running" });
