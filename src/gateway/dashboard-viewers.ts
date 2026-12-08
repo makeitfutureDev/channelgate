@@ -133,3 +133,14 @@ export async function conversationViewers(access: PersonAccess, userId: string, 
     },
   };
 }
+
+/** A conversation's setup is shown to, and changed by, an account in its live member list only:
+ *  the dashboard's own rule admits a conversation anyone in the workspace can join without that
+ *  read, which is enough to list a thread and not enough to change what every run there gets.
+ *  Asked of the access that has just ADMITTED `entry` (a viewer from `in`, an opened
+ *  conversation): one whose rule is membership already has answered. */
+export async function isLiveMember(access: PersonAccess, entry: { channelId: string; [field: string]: unknown }, options: { list?: boolean } = {}): Promise<boolean> {
+  if (access.membersOnly === true) return true;
+  if (typeof access.member !== "function") return false;
+  try { return (await access.member(entry, options)) === true; } catch { return false; }
+}

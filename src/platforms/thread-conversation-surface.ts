@@ -97,8 +97,8 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
       user,
       get unavailable() { return unavailable; },
       allows,
-      // `allows` already reads the conversation's roster for every kind of conversation here.
-      member: (entry: any) => allows(entry, ""),
+      // `allows` reads the conversation's roster for every kind of conversation here.
+      membersOnly: true,
     };
   }
 

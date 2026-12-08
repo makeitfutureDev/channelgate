@@ -40,7 +40,7 @@ import { callManager as defaultCallManager } from "../gateway/voice/calls.js";
 import { clearAttentionCounts } from "../gateway/automation-attention.ts";
 import { automationAttention, automationChannels, checkedConversation, channelAutomations, automationRuns, deleteAutomation, automationBoard, updateAutomation, runAutomationNow, acknowledgeAutomation, setAutomationRoi, automationPreferences, automationPreferencesPatch, saveAutomationPreferences } from "../gateway/automations-view.js";
 import { roiOverview, setSkillRoi, setDefaultRate } from "../gateway/roi-view.js";
-import { PERSONAL_SKILLS_ID, channelSkillsView, personalSkillsView, saveSkillSelection, skillChannels } from "../gateway/skills-view.js";
+import { PERSONAL_SKILLS_ID, channelSkillsView, personalSkillsView, saveSkillSelection, skillChannels, skillsConversation } from "../gateway/skills-view.js";
 import { listCallHistory, readCallHistory } from "../gateway/voice/history.js";
 import { linkedCallThreadUrl } from "../gateway/call-thread-links.ts";
 import { conversationViewers } from "../gateway/dashboard-viewers.ts";
@@ -921,7 +921,7 @@ export function createActivityRouter({
       const { session, client } = await context(req);
       const access = await homeAccess(session, client);
       // A conversation is read as the account that opened it (the viewer's own on another chat system).
-      const opened = req.params.channelId === PERSONAL_SKILLS_ID ? null : await checkedConversation(access, session.ownerId, req.params.channelId);
+      const opened = req.params.channelId === PERSONAL_SKILLS_ID ? null : await skillsConversation(access, session.ownerId, req.params.channelId);
       const data = opened ? await channelSkillsView(opened.access, opened.userId, opened.entry)
         : await personalSkillsView(session.ownerId, access.user?.isAdmin === true);
       await context(req);

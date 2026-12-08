@@ -35,11 +35,14 @@ the engine: nothing on the page runs a turn.
   - **API tokens**: the conversation's run API tokens (moved here from Settings).
   Every route (`src/web/activity-channels.ts`, mounted at `/:id/api/channels`) checks the
   conversation the way the rest of the dashboard does and, on top of it, that the account is in
-  the conversation's LIVE member list, whatever kind of conversation it is (`isLiveMember`, the
-  access's `member`): the dashboard's own rule admits a public Slack channel on the gateway's
-  policy alone, which is enough to show a thread and not to change what every run there
-  receives, so a public channel the person has not joined is neither listed nor opened here
-  (the list reads the account's own channel listing once; one conversation asks its members).
+  the conversation's LIVE member list, whatever kind of conversation it is (`isLiveMember` in
+  `src/gateway/dashboard-viewers.ts`: the access's `member`, or its `membersOnly` fact where the
+  chat system's rule is the roster already): the dashboard's own rule admits a public Slack
+  channel on the gateway's policy alone, which is enough to show a thread and not to change
+  what every run there receives, so a public channel the person has not joined is neither
+  listed nor opened here (the list reads the account's own channel listing once; one
+  conversation asks its members). The Skills part's own routes (`/api/skills`, counts, read and
+  save, `skillsConversation` in `src/gateway/skills-view.js`) follow the same rule.
   A conversation the person is not in, another person's direct messages and the run API's own
   channel are refused in the dashboard's one sentence, whatever the route; a write needs the
   session's `X-CG-CSRF`; who may change what is the rule the other doors already use (a

@@ -132,6 +132,9 @@ async function dashboard(t: any, { listing = false }: { listing?: boolean } = {}
     change: async (channelId: string, body: unknown, headers: Loose = {}) => answer(await send(one(channelId), body, headers)),
     settings: async (channelId: string, rest = "", query: Loose = {}) => answer(await fetch(`${one(channelId, `/settings${rest}`)}?${new URLSearchParams({ scope: "channel", ...query })}`, { headers: { cookie } })),
     save: async (channelId: string, body: unknown, headers: Loose = {}) => answer(await send(one(channelId, "/settings"), body, headers)),
+    // The Skills part reads and saves through the dashboard's skills routes.
+    skills: async (channelId = "") => answer(await fetch(`${base}${url}/api/skills${channelId ? `/${encodeURIComponent(channelId)}` : ""}`, { headers: { cookie } })),
+    saveSkills: async (channelId: string, selected: string[]) => answer(await send(`${base}${url}/api/skills/${encodeURIComponent(channelId)}`, { selected })),
   };
 }
 const events = (name: string): Loose[] => (getDb().prepare("SELECT event, channel, author, slug, data FROM events ORDER BY id").all() as Loose[])
@@ -183,7 +186,14 @@ test("a public channel the person has not joined is neither listed nor changed, 
     { action: "connections.save", composioToken: "composio-0123456789" },
   ]) assert.deepEqual(await page.change(OPEN, body), { status: 403, body: UNAVAILABLE, raw: JSON.stringify(UNAVAILABLE) }, body.action);
   assert.equal((await page.save(OPEN, { scope: "channel", changes: [{ key: "access.who", value: "admins" }] })).status, 403);
+  // The Skills part's own routes follow the same rule: not counted, not read, not saved.
+  assert.ok(!(await page.skills()).body.channels.some((channel: Loose) => channel.channelId === OPEN), "no skills row");
+  assert.ok((await page.skills()).body.channels.some((channel: Loose) => channel.channelId === GENERAL));
+  assert.equal((await page.skills(OPEN)).status, 403);
+  assert.equal((await page.saveSkills(OPEN, ["room-skill"])).status, 403);
+  assert.equal((await page.skills(GENERAL)).status, 200);
   const untouched = await metaOf(entries.open);
+  assert.deepEqual(untouched.skills || [], []);
   assert.equal(untouched.env, undefined);
   assert.equal(untouched.customMcps, undefined);
   assert.equal(untouched.composioToken, undefined);
@@ -192,10 +202,23 @@ test("a public channel the person has not joined is neither listed nor changed, 
   slackMembers[OPEN] = [OTHER, SLACK];
   invalidateConversationMembers(OPEN);
   assert.equal((await page.get(OPEN)).status, 200);
+  assert.equal((await page.skills(OPEN)).status, 200);
+  assert.ok((await page.list()).body.channels.some((channel: Loose) => channel.channelId === OPEN), "listed once joined: the listing's own answer");
   slackMembers[OPEN] = [OTHER];
   invalidateConversationMembers(OPEN);
   assert.equal((await page.change(OPEN, { action: "variable.save", name: "X_KEY", value: "v-0123456789" })).status, 403);
+  assert.equal((await page.saveSkills(OPEN, [])).status, 403);
   assert.equal((await metaOf(entries.open)).env, undefined);
+});
+
+test("without the account's own listing, each public channel is asked for its members", async (t) => {
+  await fixture();
+  const page = await dashboard(t);
+  const ids = (await page.list()).body.channels.map((channel: Loose) => channel.channelId);
+  assert.ok(ids.includes(GENERAL) && !ids.includes(OPEN) && !ids.includes(PRIVATE));
+  assert.equal(listings, 0);
+  const rows = (await page.skills()).body.channels.map((channel: Loose) => channel.channelId);
+  assert.ok(rows.includes(GENERAL) && !rows.includes(OPEN));
 });
 
 test("the run API's own channel has no setup, for an organization admin too", async (t) => {

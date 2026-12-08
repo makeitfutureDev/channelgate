@@ -11,6 +11,7 @@ import { activityChannelName } from "./activity-names.ts";
 import { logEvent } from "../util/logger.js";
 import { sharedSkillGrants } from "./access-grants.js";
 import { checkedConversation } from "./automations-view.js";
+import { isLiveMember } from "./dashboard-viewers.ts";
 import { conversationViewers } from "./dashboard-viewers.ts";
 import { effectiveMeta } from "./effective-meta.js";
 import { ensureChannelFolder } from "./folders.js";
@@ -94,7 +95,8 @@ export async function skillChannels(access, userId, { viewers } = {}) {
   for (let i = 0; i < entries.length; i += 8) {
     const batch = await Promise.all(entries.slice(i, i + 8).map(async (entry) => {
       const viewer = await who.in(entry, { list: true });
-      if (!viewer) return null;
+      // A conversation's skills are its members': the live member list, whatever its kind.
+      if (!viewer || !await isLiveMember(viewer.access, entry, { list: true })) return null;
       const meta = await getChannelMeta(entry.slug);
       const dm = isDM(entry);
       if (dm && meta?.dmUserId && meta.dmUserId !== viewer.userId) return null; // only the viewer's OWN DM
@@ -117,7 +119,19 @@ function sourceOf(row) {
   return "";
 }
 
-/** The rows the page renders for one conversation, for the account that opened it (checkedConversation). */
+/**
+ * One conversation opened for its skills: the dashboard's rule, then the account in the
+ * conversation's live member list (the rule alone admits a conversation anyone in the workspace
+ * can join, which shows a thread and must not change what every run there loads). The run API's
+ * own channel has no members and stays an organization admin's.
+ */
+export async function skillsConversation(access, userId, channelId, { viewers } = {}) {
+  const opened = await checkedConversation(access, userId, channelId, { viewers });
+  if (!opened.entry.synthetic && !await isLiveMember(opened.access, opened.entry)) throw Object.assign(new Error("Conversation denied"), { status: 403 });
+  return opened;
+}
+
+/** The rows the page renders for one conversation, for the account that opened it (skillsConversation). */
 export async function channelSkillsView(access, userId, entry) {
   const stored = (await getChannelMeta(entry.slug)) || {};
   const meta = { ...effectiveMeta(stored), channelId: entry.channelId };
@@ -169,7 +183,7 @@ export async function saveSkillSelection(access, userId, channelId, selected, { 
   }
   // From here on the editor is the account that opened the conversation (the viewer's own on
   // another chat system), with that account's rank.
-  const opened = await checkedConversation(access, userId, channelId, { viewers });
+  const opened = await skillsConversation(access, userId, channelId, { viewers });
   const entry = opened.entry;
   userId = opened.userId;
   const isAdmin = opened.access.user?.isAdmin === true;

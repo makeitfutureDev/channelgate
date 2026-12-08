@@ -19,7 +19,9 @@ import { activityChannelName, isActivityDM } from "./activity-names.ts";
 import { canManageChannelConnections } from "./channel-connections.ts";
 import { connectionListRows, oneConnectionList } from "./connection-selection.ts";
 import { CUSTOM_MCP_LIMIT, listCustomMcps } from "./custom-mcps.js";
-import { conversationViewers, type ConversationViewers } from "./dashboard-viewers.ts";
+import { conversationViewers, isLiveMember, type ConversationViewers } from "./dashboard-viewers.ts";
+
+export { isLiveMember };
 import { effectiveMeta as effectiveMetaJs } from "./effective-meta.js";
 import { EMAIL_ACCOUNT_LIMIT, listEmailAccounts } from "./email-accounts.js";
 import { canManage as canManageJs } from "./modes.js";
@@ -69,14 +71,6 @@ function abilities(meta: Meta, roles: Roles): ChannelAbilities {
 async function nameOf(entry: Entry, suffix = ""): Promise<string> {
   const dm = isActivityDM(entry);
   return `${dm ? "Your direct messages" : `#${String(await activityChannelName(entry)).replace(/^#+/, "")}`}${suffix}`;
-}
-
-/** A conversation's setup is shown to, and changed by, an account in its live member list only:
- *  the dashboard's own rule admits a conversation anyone in the workspace can join without that
- *  read, which is enough to list a thread and not enough to change what every run there gets. */
-export async function isLiveMember(access: PersonAccess, entry: { channelId: string; [field: string]: unknown }, options: { list?: boolean } = {}): Promise<boolean> {
-  if (typeof access.member !== "function") return false;
-  try { return (await access.member(entry, options)) === true; } catch { return false; }
 }
 
 /** Every conversation the person may set up: their own direct messages first, then by name. */

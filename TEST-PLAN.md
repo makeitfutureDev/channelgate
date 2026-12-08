@@ -8473,8 +8473,9 @@ test/vscode-container.test.js`.
   not in and another person's direct message left out; every route answers a non-participant with
   the dashboard's one refusal; a public channel the person has not joined, whose own rules would
   admit and let them manage, is neither listed (one read of the account's channel listing) nor
-  opened nor changed on any route, opens once they join and closes before the next write once
-  they leave; the run API's own channel has no setup for an organization admin either; a member
+  opened nor changed on any route, the Skills part's own read, save and counts included, opens
+  once they join and closes before the next write once they leave; an access that cannot answer
+  the membership question admits nobody; the run API's own channel has no setup for an organization admin either; a member
   who does not manage a conversation gets only the names its lists already hold, with no
   approval or admin flags; the setup shows names and last
   characters and no value; a participant adds, replaces and removes a variable, a write without
