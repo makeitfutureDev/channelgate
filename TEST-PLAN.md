@@ -3453,7 +3453,9 @@ harness, in a Slack test channel (Auto off), the tester a non-admin approved mem
   "🔒 Permission needed — …" with the request preview, "@you's request wants to do this. Approve?"
   and **Approve once**, **Approve for this thread**, **Approve forever**, **Deny**. Click
   **Approve forever**: privately "Only this channel's managers (or an admin) can approve a tool
-  forever — use *Approve once* or *Approve for this thread*."; then **Approve for this thread**.
+  forever — use *Approve once* or *Approve for this thread*." (shown to the clicker in the
+  card's thread, in the native Slack client; since 2026-12-08 it is addressed to the thread, a
+  click that shows nothing fails the case); then **Approve for this thread**.
   Expected: the card reads "✅ Approved by @you — won't ask again for … in this thread." (a live
   mention, no "Approval recorded" card) and the file exists. Pass: all.
 - [ ] Codex: the same request with the harness set to Codex, in a Read-only test channel.
