@@ -26,6 +26,7 @@ export function whisperStatusText(status, fallback) {
 export function messagingSection(ctx) {
     const chat = ctx.host.chat ?? {};
     const reactions = chat.reactions ?? [];
+    const status = chat.statusReactions;
     const cost = declaredField(setting("showMessageCost", { kind: "boolean" }), { id: "set-show-message-cost", label: chat.replyCost ?? "Show cost or estimated API value in reply footers", fallback: true });
     const whisper = declaredField(setting("whisperEnabled", { kind: "boolean" }), { id: "set-whisper-enabled", look: "switch", title: "Voice notes", label: "Enable local Whisper for voice notes", fallback: true });
     const approvalLinks = declaredField(setting("approvalLinks", { kind: "choice", values: ["auto", "always", "off"] }), {
@@ -39,8 +40,9 @@ export function messagingSection(ctx) {
         fallback: "auto",
     });
     const group = declaredGroup(ctx, [cost, whisper, approvalLinks]);
-    const element = section("messaging", "Workspace", "Messages", reactions.length ? h("article", { class: "setcard" }, h("h4", null, "Message activation reactions"), h("p", { class: "desc" }, "Separate trigger emoji with commas. Leave a list blank to use the platform default."), h("div", { class: "setfield-grid" }, reactions.map(field => h("label", { class: "field" }, h("span", null, field.label), h("input", { attrs: { id: field.id, type: "text", placeholder: field.placeholder ?? "" } }), field.hint?.length ? h("em", { class: "state" }, field.hint.map(part => (typeof part === "string" ? part : h("code", null, part.code)))) : null)))) : null, h("article", { class: "setcard" }, h("h4", null, chat.repliesTitle ?? "Replies"), cost.element), h("article", { class: "setcard", dataset: { featureToggle: "set-whisper-enabled" } }, whisper.element, h("p", { class: "desc" }, "Transcribe voice messages locally with Whisper."), h("p", { class: "desc whisper-status warn", attrs: { id: "set-whisper-status", hidden: true } })), h("article", { class: "setcard", dataset: { setkey: "approve permissions" } }, h("h4", null, "Approval links"), h("p", { class: "desc" }, "Send private confirmation links for approvals and busy threads. Requires a reachable Public URL."), approvalLinks.element), h("article", { class: "setcard" }, h("h4", null, "Testing with AI"), h("p", { class: "desc" }, chat.testersDescription ?? "Selected testers receive approval links alongside the usual buttons."), h("div", { class: "field" }, h("span", { attrs: { id: "ai-testing-users-label" } }, chat.testersLabel ?? "Testing users"), h("div", { class: "user-picker", attrs: { id: "set-ai-testing-users", role: "group" }, aria: { labelledby: "ai-testing-users-label" } }))));
+    const element = section("messaging", "Workspace", "Messages", reactions.length ? h("article", { class: "setcard" }, h("h4", null, "Message activation reactions"), h("p", { class: "desc" }, "Separate trigger emoji with commas. Leave a list blank to use the platform default."), h("div", { class: "setfield-grid" }, reactions.map(field => h("label", { class: "field" }, h("span", null, field.label), h("input", { attrs: { id: field.id, type: "text", placeholder: field.placeholder ?? "" } }), field.hint?.length ? h("em", { class: "state" }, field.hint.map(part => (typeof part === "string" ? part : h("code", null, part.code)))) : null)))) : null, status ? h("article", { class: "setcard", dataset: { setkey: "emoji reaction marker status working waiting pending done later" } }, h("h4", null, status.title), h("p", { class: "desc" }, status.description), h("div", { class: "setfield-grid" }, status.fields.map(field => h("label", { class: "field" }, h("span", null, field.label), h("input", { attrs: { id: field.id, type: "text", placeholder: field.placeholder, maxlength: 120, autocomplete: "off", spellcheck: "false" } }))))) : null, h("article", { class: "setcard" }, h("h4", null, chat.repliesTitle ?? "Replies"), cost.element), h("article", { class: "setcard", dataset: { featureToggle: "set-whisper-enabled" } }, whisper.element, h("p", { class: "desc" }, "Transcribe voice messages locally with Whisper."), h("p", { class: "desc whisper-status warn", attrs: { id: "set-whisper-status", hidden: true } })), h("article", { class: "setcard", dataset: { setkey: "approve permissions" } }, h("h4", null, "Approval links"), h("p", { class: "desc" }, "Send private confirmation links for approvals and busy threads. Requires a reachable Public URL."), approvalLinks.element), h("article", { class: "setcard" }, h("h4", null, "Testing with AI"), h("p", { class: "desc" }, chat.testersDescription ?? "Selected testers receive approval links alongside the usual buttons."), h("div", { class: "field" }, h("span", { attrs: { id: "ai-testing-users-label" } }, chat.testersLabel ?? "Testing users"), h("div", { class: "user-picker", attrs: { id: "set-ai-testing-users", role: "group" }, aria: { labelledby: "ai-testing-users-label" } }))));
     const inputs = reactions.map(field => ({ field, input: byId(element, field.id) }));
+    const statusInputs = (status?.fields ?? []).map(field => ({ field, input: byId(element, field.id) }));
     const whisperStatus = byId(element, "set-whisper-status");
     const testers = byId(element, "set-ai-testing-users");
     let picker = null;
@@ -51,6 +53,11 @@ export function messagingSection(ctx) {
         paint(s) {
             for (const { field, input } of inputs)
                 input.value = (Array.isArray(s[field.setting]) ? s[field.setting] : []).join(", ");
+            // A state on its built-in emoji shows an empty box with that emoji as the placeholder.
+            for (const { field, input } of statusInputs) {
+                const name = String(s.threadStatusReactions?.[field.state] ?? "");
+                input.value = name === field.placeholder ? "" : name;
+            }
             group.paint(s);
             const text = whisperStatusText(s.whisperStatus, chat.voiceNoteFallback ?? "the chat system's own transcript");
             whisperStatus.hidden = !text;
@@ -61,6 +68,8 @@ export function messagingSection(ctx) {
             const form = {};
             for (const { field, input } of inputs)
                 form[field.setting] = input.value;
+            if (statusInputs.length)
+                form.threadStatusReactions = Object.fromEntries(statusInputs.map(({ field, input }) => [field.state, input.value.trim()]));
             Object.assign(form, group.read());
             form.aiTestingUsers = picker?.getValues() || [];
             return form;

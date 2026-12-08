@@ -7,6 +7,8 @@ ChannelGate makes active work visible in Slack. Depending on the engine's events
 
 On Slack, look for ▶️ on the thread’s root message to see which conversations are running. When the last active turn finishes or stops, ChannelGate replaces it with 🟠: the agent is done and the thread is waiting for you. The 🟠 stays until the next message starts a turn (▶️ again), or until you mark the thread Done (✅) or move it to Later (🕒); reopening or resuming the thread brings it back. It appears on threads a person started, never on the agent’s own posts such as a scheduled report, and only once background agents or jobs started in the thread have reported back.
 
+An administrator can choose other emoji for these markers, a workspace’s custom emoji included: **Settings → Messages → Slack thread status reactions** has one box each for Working, Waiting for a person, Done and Later. Type the emoji’s Slack name (for example `hourglass_flowing_sand`), or leave a box blank for the built-in one. Working and Waiting markers already on threads change within a few minutes; a Done or Later marker changes when its thread next changes state. People still mark a thread Done with ✅.
+
 ## Read the progress surface
 
 When a turn emits task, tool, or thinking events before its answer, the gateway creates the progress card first and streams the answer into a later message. Expanding completed thinking or tool activity does not split an answer sentence. A simple text-only turn can retain a single-message shape.

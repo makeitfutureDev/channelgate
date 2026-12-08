@@ -7,6 +7,28 @@ import {
 import { inspectThreadCompletion } from "../gateway/thread-completion.js";
 import { observeRunningTurns, queueRunningReactionsForRecovery, retryRunningReactions, syncThreadStatusReaction } from "./thread-running-reaction.ts";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
+import { THREAD_STATUS_REACTION_DEFAULTS } from "../config/status-reactions.ts";
+import { addStatusReaction, heldByAnotherMarker, reactionErrorCode, statusReactionName } from "./status-reactions.ts";
+
+// Takes this bot's own reaction off; a person's identical reaction is untouched. One that is
+// not there, or whose emoji the workspace no longer has, is already off.
+async function takeOff(client, channel, timestamp, name, failure, leaving) {
+  if (heldByAnotherMarker(channel, timestamp, name, leaving)) return;
+  try {
+    const result = await client.reactions.remove({ channel, timestamp, name });
+    if (result?.ok === false) throw Object.assign(new Error(failure), { code: result.error });
+  } catch (error) {
+    if (!["no_reaction", "invalid_name"].includes(reactionErrorCode(error))) throw error;
+  }
+}
+
+async function putOn(client, channel, timestamp, status, record) {
+  try {
+    await addStatusReaction(client, { channel, timestamp }, status, record);
+  } catch (error) {
+    if (reactionErrorCode(error) !== "already_reacted") throw error;
+  }
+}
 
 const identities = new WeakMap();
 async function botIdentity(client) {
@@ -23,21 +45,17 @@ async function botIdentity(client) {
 async function syncLaterMarker(client, row) {
   const later = row.later_ms > 0 && !slackThreadIsDone(row);
   if (!later && !row.later_marker) return;
-  if (later) {
-    // Save BEFORE sending so Resume/Done can clean up a clock even if this request crashes.
-    markSlackThreadLaterMarker(row.channel_id, row.thread_ts);
-  }
-  try {
-    const result = await client.reactions[later ? "add" : "remove"]({ channel: row.channel_id, timestamp: row.thread_ts, name: "clock3" });
-    if (result?.ok === false) throw Object.assign(new Error("Unable to sync thread Later marker"), { code: result.error });
-  } catch (error) {
-    const code = error.data?.error || error.code;
-    if (code !== (later ? "already_reacted" : "no_reaction")) throw error;
-  }
+  // The clock comes off under the emoji it went on with: the setting may have changed since.
+  const placed = row.later_marker ? row.later_marker_name || THREAD_STATUS_REACTION_DEFAULTS.later : "";
+  const failure = "Unable to sync thread Later marker";
   if (!later) {
-    // reactions.remove removes only this bot's clock; human reactions remain untouched.
+    await takeOff(client, row.channel_id, row.thread_ts, placed, failure, "later");
     clearSlackThreadLaterMarker(row.channel_id, row.thread_ts);
+    return;
   }
+  if (placed && placed !== statusReactionName("later")) await takeOff(client, row.channel_id, row.thread_ts, placed, failure, "later");
+  // Save BEFORE sending so Resume/Done can clean up a clock even if this request crashes.
+  await putOn(client, row.channel_id, row.thread_ts, "later", (name) => markSlackThreadLaterMarker(row.channel_id, row.thread_ts, name));
 }
 
 export async function syncThreadDoneMarker(client, channelId, threadTs) {
@@ -62,12 +80,14 @@ async function syncCompletionMarkers(client, channelId, threadTs) {
     // Persist identity before sending: a crash or Slack event during the request must not make
     // this bot's marker count as a fresh completion choice after a restart.
     setSlackThreadCompletionMirrorUser(channelId, threadTs, userId);
-    try {
-      const result = await client.reactions[done ? "add" : "remove"]({ channel: channelId, timestamp: threadTs, name: "white_check_mark" });
-      if (result?.ok === false) throw Object.assign(new Error("Unable to sync thread completion marker"), { code: result.error });
-    } catch (error) {
-      const code = error.data?.error || error.code;
-      if (code !== (done ? "already_reacted" : "no_reaction")) throw error;
+    // The mark comes off under the emoji it went on with: the setting may have changed since.
+    const placed = row.completion_mirror_user ? row.done_marker_name || THREAD_STATUS_REACTION_DEFAULTS.done : "";
+    const failure = "Unable to sync thread completion marker";
+    if (!done) {
+      await takeOff(client, channelId, threadTs, placed || THREAD_STATUS_REACTION_DEFAULTS.done, failure, "done");
+    } else {
+      if (placed && placed !== statusReactionName("done")) await takeOff(client, channelId, threadTs, placed, failure, "done");
+      await putOn(client, channelId, threadTs, "done", (name) => setSlackThreadCompletionMirrorUser(channelId, threadTs, userId, name));
     }
     clearSlackThreadMarkerRetryIfUnchanged(channelId, threadTs, row);
   } catch (error) {

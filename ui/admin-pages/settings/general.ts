@@ -32,6 +32,7 @@ export function whisperStatusText(status: Settings | null | undefined, fallback:
 export function messagingSection(ctx: SettingsContext): SettingsSection {
   const chat = ctx.host.chat ?? {};
   const reactions = chat.reactions ?? [];
+  const status = chat.statusReactions;
   const cost = declaredField(setting("showMessageCost", { kind: "boolean" }),
     { id: "set-show-message-cost", label: chat.replyCost ?? "Show cost or estimated API value in reply footers", fallback: true });
   const whisper = declaredField(setting("whisperEnabled", { kind: "boolean" }),
@@ -56,6 +57,13 @@ export function messagingSection(ctx: SettingsContext): SettingsSection {
           h("span", null, field.label),
           h("input", { attrs: { id: field.id, type: "text", placeholder: field.placeholder ?? "" } }),
           field.hint?.length ? h("em", { class: "state" }, field.hint.map(part => (typeof part === "string" ? part : h("code", null, part.code)))) : null)))) : null,
+    status ? h("article", { class: "setcard", dataset: { setkey: "emoji reaction marker status working waiting pending done later" } },
+      h("h4", null, status.title),
+      h("p", { class: "desc" }, status.description),
+      h("div", { class: "setfield-grid" },
+        status.fields.map(field => h("label", { class: "field" },
+          h("span", null, field.label),
+          h("input", { attrs: { id: field.id, type: "text", placeholder: field.placeholder, maxlength: 120, autocomplete: "off", spellcheck: "false" } }))))) : null,
     h("article", { class: "setcard" },
       h("h4", null, chat.repliesTitle ?? "Replies"),
       cost.element),
@@ -76,6 +84,7 @@ export function messagingSection(ctx: SettingsContext): SettingsSection {
         h("div", { class: "user-picker", attrs: { id: "set-ai-testing-users", role: "group" }, aria: { labelledby: "ai-testing-users-label" } }))));
 
   const inputs = reactions.map(field => ({ field, input: byId(element, field.id) }));
+  const statusInputs = (status?.fields ?? []).map(field => ({ field, input: byId(element, field.id) }));
   const whisperStatus = byId<HTMLElement>(element, "set-whisper-status");
   const testers = byId<HTMLElement>(element, "set-ai-testing-users");
   let picker: { getValues(): string[] } | null = null;
@@ -85,6 +94,11 @@ export function messagingSection(ctx: SettingsContext): SettingsSection {
     declared: group.fields,
     paint(s) {
       for (const { field, input } of inputs) input.value = (Array.isArray(s[field.setting]) ? s[field.setting] : []).join(", ");
+      // A state on its built-in emoji shows an empty box with that emoji as the placeholder.
+      for (const { field, input } of statusInputs) {
+        const name = String(s.threadStatusReactions?.[field.state] ?? "");
+        input.value = name === field.placeholder ? "" : name;
+      }
       group.paint(s);
       const text = whisperStatusText(s.whisperStatus, chat.voiceNoteFallback ?? "the chat system's own transcript");
       whisperStatus.hidden = !text;
@@ -94,6 +108,7 @@ export function messagingSection(ctx: SettingsContext): SettingsSection {
     read() {
       const form: Form = {};
       for (const { field, input } of inputs) form[field.setting] = input.value;
+      if (statusInputs.length) form.threadStatusReactions = Object.fromEntries(statusInputs.map(({ field, input }) => [field.state, input.value.trim()]));
       Object.assign(form, group.read());
       form.aiTestingUsers = picker?.getValues() || [];
       return form;
