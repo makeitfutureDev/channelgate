@@ -9637,6 +9637,34 @@ reconnected here. The agent's manual tells it to call such an account expired an
 Reconnect (`gateway-usage` SKILL.md, connection discovery, point 5). → TEST-PLAN: 0.7.3 (QA
 qa073, CONN-RECONNECT-01).
 
+**An agent cleaning up application connections (0.7.3).** `list_credentials` and
+`remove_credential` take the type `app_connection` (`src/mcp/tools/app-connections.ts`): the
+requester's OWN private application connections in Composio SDK mode. The list gives each one's
+application, alias, state in words and id and marks the ones the tool may remove. A removal is
+accepted only when the account is of no use as it is (`isUnusable` in
+`src/gateway/connection-reconnect.ts`: the provider's `EXPIRED`, `FAILED`, `INACTIVE` or
+`REVOKED`, or a sign-in that was never finished, `INITIATED` or `INITIALIZING`); a working
+account, one an administrator disabled, a shared account and anyone else's are refused, and the
+refusal for a working one says where its owner deletes it. The account is read again by id right
+before the removal and must then still be the person's own private account and still unusable;
+only the connection is removed, never an upstream revocation
+(`removeUnusableConnection` in `src/gateway/activity-connections.js`). Who may ask: listing, any
+run with a vouched author; removing, only a turn the person started by writing in that
+conversation (the same rule as minting a token, `isPersonForegroundTurn`), so a schedule, a loop,
+a background agent, a follow-up, an API run, a voice or relayed request and an SSH session remove
+nothing. The run's API principal, another conversation's agent and an unvouched run are answered
+that there is no such person. The provider calls run in the daemon (IPC `app-connections`,
+`src/gateway/app-connection-tools.ts`; the organization's SDK key never reaches the tool's
+process), which checks that the author is an approved user and writes the audit event
+`app_connection_removed` (author, conversation, application, state; never the alias). The
+control-plane gate answers the removal without a card: the person's own message is the approval,
+and nothing that works can be lost. There is no `add_credential` for this type and an agent never
+renames or reconnects: a sign-in is the person's own to give. Works the same on Slack, Microsoft
+Teams and Google Chat and with every harness. Limits: Composio SDK mode only, and the
+conversation's own shared accounts are not cleaned up here. The agent's manual
+(`gateway-usage` SKILL.md, connection discovery, point 5; `references/administration.md`) says
+when to offer it. → TEST-PLAN: 0.7.3 (QA qa073, CONN-CLEANUP-01).
+
 SDK users can open Add connection, search and page through native and user-visible custom apps,
 choose an alias and continue to Composio's hosted authorization page. The gateway's app allowlist,
 account limits and Enterprise entitlement apply. No-auth apps need no connection. New connections

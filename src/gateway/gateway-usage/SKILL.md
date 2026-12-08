@@ -346,7 +346,11 @@ read. See `references/reading.md` before changing search strategy.
    it needs a new sign-in, never that it "is not connected" or "is gone". For their own account
    (`composio-user`) point them to their Activity page → Settings → Connections → the
    application → **Reconnect**, which signs in again and keeps the account's alias; a new sign-in
-   gives the account a new id, so use the alias from the next discovery, not a saved id.
+   gives the account a new id, so use the alias from the next discovery, not a saved id. When
+   they would rather be rid of it, or ask you to clean up dead connections, `list_credentials`
+   and `remove_credential` with type `app_connection` list their own connections and remove one
+   that is expired or was never finished (`references/administration.md`); a working connection
+   is never removed that way.
 
 **In a DM you have no account of your own:** a one-to-one conversation gets only `composio-user`.
 “Your email” cannot be answered there — say so and offer to do it in a channel.

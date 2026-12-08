@@ -6,7 +6,10 @@
 //   public_link — a temporary public download URL for one of this channel's files (./file-sharing.js);
 //   secret      — an environment secret of the organization, the person or the conversation
 //                 (./tokens.js); `change_credential` takes only this type (hidden or readable, and
-//                 the servers a hidden one may be sent to).
+//                 the servers a hidden one may be sent to);
+//   app_connection — the requester's own application connections (./app-connections.ts): listed,
+//                 and removed only when one no longer works (an expired or never finished
+//                 sign-in). Not a type of `add_credential`: a sign-in is the person's own to give.
 // The handlers are those modules' own (apiTokenHandlers, skillTokenHandlers, sshKeyHandlers,
 // publicLinkHandlers, secretHandlers), so every rule they enforce holds unchanged: who may mint,
 // the person's own foreground turn for a token (src/gateway/credential-tools.ts), the thread
@@ -36,6 +39,7 @@ import { KEY_DOC, OWN_ACCESS_RULE, sshKeyHandlers } from "./ssh-access.js";
 import { SSH_PUBLIC_KEY_HELP } from "../../gateway/ssh-access.js";
 import { PUBLIC_LINK_FIELDS, PUBLIC_LINK_LINES, publicLinkHandlers } from "./file-sharing.js";
 import { SECRET_FIELDS, SECRET_LINES, secretHandlers } from "./tokens.js";
+import { APP_CONNECTION_FIELDS, APP_CONNECTION_LINES, appConnectionHandlers } from "./app-connections.ts";
 
 type ToolResult = { content: { type: string; text?: string }[]; isError?: boolean; [key: string]: unknown };
 type Handler = (args: Record<string, unknown>) => Promise<ToolResult>;
@@ -45,7 +49,7 @@ interface ServerLike {
   registerTool: (name: string, definition: object, handler: (args: Record<string, unknown>, extra: unknown) => Promise<ToolResult>) => unknown;
 }
 
-export const CREDENTIAL_TYPES = ["api_token", "skill_token", "ssh_key", "public_link", "secret"] as const;
+export const CREDENTIAL_TYPES = ["api_token", "skill_token", "ssh_key", "public_link", "secret", "app_connection"] as const;
 export type CredentialType = typeof CREDENTIAL_TYPES[number];
 /** The types `change_credential` takes. */
 export const CHANGEABLE_TYPES = ["secret"] as const;
@@ -56,6 +60,7 @@ const LABELS: Record<CredentialType, string> = {
   ssh_key: "SSH keys",
   public_link: "Public file links of this channel",
   secret: "Environment secrets",
+  app_connection: "Your application connections",
 };
 
 // Each type's own fields, per tool, checked strictly on every call.
@@ -75,6 +80,7 @@ const FIELDS: Record<"list" | "add" | "remove" | "change", TypeFields> = {
     ssh_key: {},
     public_link: PUBLIC_LINK_FIELDS.list,
     secret: SECRET_FIELDS.list,
+    app_connection: APP_CONNECTION_FIELDS.list,
   },
   add: {
     api_token: { name: API_TOKEN_NAME },
@@ -89,13 +95,14 @@ const FIELDS: Record<"list" | "add" | "remove" | "change", TypeFields> = {
     ssh_key: { id: z.string() },
     public_link: PUBLIC_LINK_FIELDS.remove,
     secret: SECRET_FIELDS.remove,
+    app_connection: APP_CONNECTION_FIELDS.remove,
   },
   change: {
     secret: SECRET_FIELDS.change,
   },
 };
 
-const ADD_LINES: Record<CredentialType, string> = {
+const ADD_LINES: Partial<Record<CredentialType, string>> = {
   api_token: "Create a personal HTTP run API token for THIS conversation (`name`: a short label). Runs started with it act as YOU "
     + "(your current role, your authorization here, your personal connections), are bound to this conversation, and stop working "
     + "when you revoke the token or lose access. The value is shown ONCE.",
@@ -118,6 +125,7 @@ const LIST_LINES: Record<CredentialType, string> = {
   ssh_key: "the SSH public keys registered for YOUR account (fingerprints, labels, last use). Never shows anyone else's.",
   public_link: PUBLIC_LINK_LINES.list,
   secret: SECRET_LINES.list,
+  app_connection: APP_CONNECTION_LINES.list,
 };
 
 const REMOVE_LINES: Record<CredentialType, string> = {
@@ -128,6 +136,7 @@ const REMOVE_LINES: Record<CredentialType, string> = {
     + "immediately; open sessions using it are closed on the next refresh.",
   public_link: PUBLIC_LINK_LINES.remove,
   secret: SECRET_LINES.remove,
+  app_connection: APP_CONNECTION_LINES.remove,
 };
 
 function describe(header: string, lines: Partial<Record<CredentialType, string>>, footer = ""): string {
@@ -201,15 +210,19 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
     ssh_key: sshKeyHandlers(ctx) as unknown as TypeHandlers,
     public_link: publicLinkHandlers(ctx) as unknown as TypeHandlers,
     secret: secrets,
+    app_connection: appConnectionHandlers(ctx as never) as unknown as TypeHandlers,
   };
   const type = z.enum(CREDENTIAL_TYPES);
+  // `add_credential` offers only the types it has fields for (an application connection is a
+  // sign-in its owner gives, never something an agent creates).
+  const addType = z.enum(CREDENTIAL_TYPES.filter((name) => FIELDS.add[name]) as [CredentialType, ...CredentialType[]]);
 
   server.registerTool(
     "list_credentials",
     audience("everyone", withCheck({
       description: describe(
-        "List credentials of one `type`, or of every type when `type` is omitted: YOUR OWN tokens and SSH keys, this channel's public file links "
-          + "and the environment secrets a run here receives. A list never shows a token's, a key's or a secret's value, nor a link's URL.",
+        "List credentials of one `type`, or of every type when `type` is omitted: YOUR OWN tokens and SSH keys, this channel's public file links, "
+          + "the environment secrets a run here receives and YOUR OWN application connections. A list never shows a token's, a key's or a secret's value, nor a link's URL.",
         LIST_LINES),
       inputSchema: { type: type.optional(), scope: SECRET_FIELDS.list.scope.describe("secret: which scope to list (default `all`)") },
     }, "list_credentials", FIELDS.list, { optionalType: true })),
@@ -229,7 +242,7 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
       description: describe("Create or register a credential, chosen by `type`: one of YOUR OWN tokens or SSH keys, a public link to one of this channel's files, "
         + "or an environment secret.", ADD_LINES, ADD_TOKENS_RULE),
       inputSchema: {
-        type,
+        type: addType,
         name: z.string().optional().describe("api_token and skill_token: a short label, e.g. 'Make.com invoice flow' or 'work laptop'; secret: the variable name, e.g. STRIPE_KEY"),
         public_key: z.string().optional().describe("ssh_key: the single line of the .pub file, exactly as pasted"),
         label: z.string().optional().describe("ssh_key: an optional label for the key"),
@@ -255,10 +268,10 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
     "remove_credential",
     audience("everyone", withCheck({
       description: describe("Revoke or remove a credential, chosen by `type`: one of YOUR OWN tokens or SSH keys (`id`), one of this channel's public file links (`id`), "
-        + "or an environment secret (`name`).", REMOVE_LINES),
+        + "an environment secret (`name`), or one of YOUR OWN application connections that no longer works (`id`).", REMOVE_LINES),
       inputSchema: {
         type,
-        id: z.union([z.number().int(), z.string()]).optional().describe("api_token and skill_token: the token's number from list_credentials; ssh_key: the key's fingerprint (SHA256:…) or id; public_link: the link id from list_credentials"),
+        id: z.union([z.number().int(), z.string()]).optional().describe("api_token and skill_token: the token's number from list_credentials; ssh_key: the key's fingerprint (SHA256:…) or id; public_link: the link id from list_credentials; app_connection: the connection's id from list_credentials"),
         name: z.string().optional().describe("secret: the variable name"),
         scope: SECRET_FIELDS.remove.scope.describe("secret: `personal` (default) or `organization` (admins)"),
       },

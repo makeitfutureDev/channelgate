@@ -838,7 +838,7 @@
   },
   "list_credentials": {
    "name": "list_credentials",
-   "description": "List credentials of one `type`, or of every type when `type` is omitted: YOUR OWN tokens and SSH keys, this channel's public file links and the environment secrets a run here receives. A list never shows a token's, a key's or a secret's value, nor a link's URL.\nTypes:\n- `api_token`: the HTTP run API tokens of this conversation: your own, or every token here when you manage the channel or are an admin. Names and last four characters only — never a value.\n- `skill_token`: YOUR personal skill catalog tokens (name, prefix, created, last used, revoked). Values are never shown again.\n- `ssh_key`: the SSH public keys registered for YOUR account (fingerprints, labels, last use). Never shows anyone else's.\n- `public_link`: READ ONLY: this channel's public file links that are still live, with their id, file, purpose, expiry and fetch count; a link's URL is never shown again.\n- `secret`: the environment secrets a run in this conversation receives — NAMES only, with the provider, a masked tail and who set them; values are never returned by anything. `scope` filters: `organization` (shared by every conversation), `personal` (yours, injected only into runs you author), `conversation` (this conversation's own), or `all` (default). Live: a secret added a moment ago is listed at once, even though a process that already started keeps the environment it started with. Ends with a Finding naming every secret containers receive readable.",
+   "description": "List credentials of one `type`, or of every type when `type` is omitted: YOUR OWN tokens and SSH keys, this channel's public file links, the environment secrets a run here receives and YOUR OWN application connections. A list never shows a token's, a key's or a secret's value, nor a link's URL.\nTypes:\n- `api_token`: the HTTP run API tokens of this conversation: your own, or every token here when you manage the channel or are an admin. Names and last four characters only — never a value.\n- `skill_token`: YOUR personal skill catalog tokens (name, prefix, created, last used, revoked). Values are never shown again.\n- `ssh_key`: the SSH public keys registered for YOUR account (fingerprints, labels, last use). Never shows anyone else's.\n- `public_link`: READ ONLY: this channel's public file links that are still live, with their id, file, purpose, expiry and fetch count; a link's URL is never shown again.\n- `secret`: the environment secrets a run in this conversation receives — NAMES only, with the provider, a masked tail and who set them; values are never returned by anything. `scope` filters: `organization` (shared by every conversation), `personal` (yours, injected only into runs you author), `conversation` (this conversation's own), or `all` (default). Live: a secret added a moment ago is listed at once, even though a process that already started keeps the environment it started with. Ends with a Finding naming every secret containers receive readable.\n- `app_connection`: YOUR OWN application connections (Composio SDK mode): application, alias, status in words and id, and which ones this tool may remove. Never another person's or a shared account. Use it to clean up, not to find out what is connected (COMPOSIO_SEARCH_TOOLS answers that).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -849,7 +849,8 @@
        "skill_token",
        "ssh_key",
        "public_link",
-       "secret"
+       "secret",
+       "app_connection"
       ]
      },
      "scope": {
@@ -979,7 +980,7 @@
   },
   "remove_credential": {
    "name": "remove_credential",
-   "description": "Revoke or remove a credential, chosen by `type`: one of YOUR OWN tokens or SSH keys (`id`), one of this channel's public file links (`id`), or an environment secret (`name`).\nTypes:\n- `api_token`: Revoke one of this conversation's HTTP run API tokens by `id` (a number from list_credentials; your own; a channel manager or admin may revoke any token of the conversation). The next call with it answers 401.\n- `skill_token`: Revoke one of YOUR personal skill catalog tokens by `id` (a number from list_credentials). Takes effect on its next request.\n- `ssh_key`: Remove one of YOUR registered SSH keys by fingerprint (SHA256:…) or id, given as `id`. New connections using that key are refused immediately; open sessions using it are closed on the next refresh.\n- `public_link`: Kill one of this channel's public file links immediately, by `id` (from list_credentials). Already-finished downloads cannot be recalled.\n- `secret`: Remove an environment secret by `name`. `scope`: `personal` (default) = YOUR OWN; `organization` (ADMINS) = the organization-wide one — every conversation stops receiving it.",
+   "description": "Revoke or remove a credential, chosen by `type`: one of YOUR OWN tokens or SSH keys (`id`), one of this channel's public file links (`id`), an environment secret (`name`), or one of YOUR OWN application connections that no longer works (`id`).\nTypes:\n- `api_token`: Revoke one of this conversation's HTTP run API tokens by `id` (a number from list_credentials; your own; a channel manager or admin may revoke any token of the conversation). The next call with it answers 401.\n- `skill_token`: Revoke one of YOUR personal skill catalog tokens by `id` (a number from list_credentials). Takes effect on its next request.\n- `ssh_key`: Remove one of YOUR registered SSH keys by fingerprint (SHA256:…) or id, given as `id`. New connections using that key are refused immediately; open sessions using it are closed on the next refresh.\n- `public_link`: Kill one of this channel's public file links immediately, by `id` (from list_credentials). Already-finished downloads cannot be recalled.\n- `secret`: Remove an environment secret by `name`. `scope`: `personal` (default) = YOUR OWN; `organization` (ADMINS) = the organization-wide one — every conversation stops receiving it.\n- `app_connection`: Remove one of YOUR OWN application connections by `id`, only when it is of no use as it is: its sign-in expired, failed or was revoked, or was started and never finished. A working connection is refused: its owner deletes it on their Activity page → Settings → Connections. Removing an expired connection also gives up reconnecting it under its alias, so remove one only when the person asked for the cleanup or no longer wants it. Only in a turn the person started by writing here.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -990,11 +991,12 @@
        "skill_token",
        "ssh_key",
        "public_link",
-       "secret"
+       "secret",
+       "app_connection"
       ]
      },
      "id": {
-      "description": "api_token and skill_token: the token's number from list_credentials; ssh_key: the key's fingerprint (SHA256:…) or id; public_link: the link id from list_credentials",
+      "description": "api_token and skill_token: the token's number from list_credentials; ssh_key: the key's fingerprint (SHA256:…) or id; public_link: the link id from list_credentials; app_connection: the connection's id from list_credentials",
       "anyOf": [
        {
         "type": "integer",

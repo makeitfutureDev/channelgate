@@ -8467,6 +8467,21 @@ test/vscode-container.test.js`.
   root, no "egress proxy unavailable" text anywhere and no other license or harness named. Also
   run the Codex lane with the restart sent within one second of the POST (the window that failed
   on 250e63b7: job stored `failed`, error naming every license).
+- [ ] 0.7.3 (QA qa073, CONN-CLEANUP-01): an agent cleaning up application connections. Unit:
+  `test/app-connection-tools.test.ts` (which states are of no use; the list is the person's own
+  private accounts with a removable mark; a removal reads the account by id first, removes an
+  expired, failed, revoked, inactive or never finished one and nothing upstream, and refuses a
+  working, disabled, unknown-state, foreign, shared or missing account and an unconfirmed
+  removal; the daemon handler needs an approved person and SDK mode and writes
+  `app_connection_removed` without the alias; the tool's wording with an alias as plain text, on
+  Slack, Teams and Google Chat conversations; a removal is refused from a schedule, loop,
+  background agent, continuation, recovery, relayed, voice, SSH and memory-review run and from
+  another chat system's foreground origin, while listing still works; an API, agent or unvouched
+  principal is answered that there is no such person). `test/gateway-tool-listing-base.test.ts`
+  holds the two tools' new descriptions and the type lists (`add_credential` does not offer the
+  type). Live (registry, Claude and Codex): CONN-CLEANUP-01 in the person's direct message ask
+  the agent to list and remove a never finished sign-in and an expired connection, and to remove
+  a working one (refused); then the same removal asked from a scheduled run (refused).
 - [ ] 0.7.3 (QA qa073, CONN-RECONNECT-01..03): Reconnect for an expired application account.
   Unit: `test/connection-reconnect.test.ts` (which statuses can be reconnected and the marker
   alias; only an active new sign-in replaces, only a lapsed account of the same application, an

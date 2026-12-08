@@ -56,6 +56,7 @@ import { handleDriveSyncIpc } from "../gateway/drivesync.js";
 import { searchAgentDirectory } from "../gateway/agent-directory.js";
 import { requestSkillSwap } from "../gateway/skill-runtime.js";
 import { CREDENTIAL_NOTICE_IPC, postCredentialNotice } from "../gateway/credential-tools.ts";
+import { APP_CONNECTIONS_IPC, handleAppConnections } from "../gateway/app-connection-tools.ts";
 import { verifyGatewayCapability } from "../gateway/mcp-capability.js";
 import { withCapabilityLiveness } from "../gateway/capability-liveness.js";
 
@@ -274,6 +275,18 @@ export function createWebApp({
       res.json(await postCredentialNotice({ channelId, threadKey, createdBy, kind, name, id }));
     } catch (e) {
       res.json({ ok: false, error: e.message });
+    }
+  });
+
+  // Host stdio tools' path to the author's own application connections (gateway/
+  // app-connection-tools.ts): only the named fields cross, and the daemon decides and audits.
+  app.post(`/internal/${APP_CONNECTIONS_IPC}`, async (req, res) => {
+    if (internalForbidden(req)) return res.status(403).json({ ok: false, error: "forbidden" });
+    try {
+      const { action, createdBy, id, channelId } = req.body || {};
+      res.json(await handleAppConnections({ action, createdBy, id, channelId }));
+    } catch {
+      res.json({ ok: false, error: "The request could not be handled." });
     }
   });
 

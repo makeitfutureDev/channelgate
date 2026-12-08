@@ -76,6 +76,7 @@ import { prepareThreadForkApproval, describeThreadForks } from "../gateway/threa
 import { prepareInstructionApproval } from "../gateway/instruction-approvals.js";
 import { buildControlPlaneAction, describeControlPlaneTier } from "../gateway/control-plane-approvals.js";
 import { CREDENTIAL_NOTICE_IPC } from "../gateway/credential-tools.ts";
+import { APP_CONNECTIONS_IPC } from "../gateway/app-connection-tools.ts";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { ownsDirectMessage } from "../gateway/modes.js";
 import { NO_STANDING, actionAudiencesOf, audience, audienceOf, audienceStamp, offeredActions, offeredTo } from "./tool-audience.ts";
@@ -92,7 +93,9 @@ export const text = (t) => ({ content: [{ type: "text", text: t }] });
 // lockstep. A tool never learns which one it is using.
 // `credential-notice` (gateway/credential-tools.ts) posts the thread notice a new self-service
 // token is announced with; the daemon writes the text, the tool only names what was created.
-export const DAEMON_IPC_KINDS = Object.freeze(["background", "approval", "restart", "drivesync", "agent-directory", "agent-mail", "code-channel", "skill-swap", "capability", "conversations", CREDENTIAL_NOTICE_IPC]);
+// `app-connections` (gateway/app-connection-tools.ts) lists the author's own application
+// connections and removes one that no longer works; the provider key stays in the daemon.
+export const DAEMON_IPC_KINDS = Object.freeze(["background", "approval", "restart", "drivesync", "agent-directory", "agent-mail", "code-channel", "skill-swap", "capability", "conversations", CREDENTIAL_NOTICE_IPC, APP_CONNECTIONS_IPC]);
 
 // Daemon-IPC credentials for the CHILD-PROCESS transport (the /internal/* endpoints). The Claude
 // path forwards CG_APPROVAL_SECRET/CG_PORT via the --mcp-config env; the Codex path can't — its
@@ -749,6 +752,9 @@ export function buildControlPlane(ctx) {
       ssh_key: { authz: "any", details: AUTOMATIC },
       public_link: { authz: "any", details: AUTOMATIC },
       secret: { authz: ({ scope }) => secretScopeTier(scope), details: AUTOMATIC },
+      // The requester's own connection, and only one that no longer works (the daemon decides,
+      // in a turn the person started): the request in their own message is the approval.
+      app_connection: { authz: "any", details: AUTOMATIC },
     })],
     // `change_credential` takes one of two changes per call. `mode`: making a secret READABLE puts
     // its raw value in containers where people can read it; once read it is out. Hiding one again

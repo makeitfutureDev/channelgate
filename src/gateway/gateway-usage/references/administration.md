@@ -435,6 +435,15 @@ credentials, chosen by `type`:
 - `skill_token` — a personal bearer for the skill catalog's MCP endpoint (`name`: a label); see
   `references/skills.md`.
 - `ssh_key` — the requester's SSH public key (next section).
+- `app_connection` — the requester's own application connections (Composio SDK mode), for
+  cleaning up. `list_credentials` shows each with its application, alias, state in words and id,
+  and marks the ones this tool may remove; `remove_credential` (`id`) removes one ONLY when it is
+  of no use as it is: its sign-in expired, failed or was revoked, or was started and never
+  finished. A working connection is refused (its owner deletes it on their Activity page →
+  Settings → Connections), and so is anyone else's or a shared one. Remove one when the person
+  asked for the cleanup or said they no longer want it: removing an expired connection gives up
+  **Reconnect**, which would have kept its alias. Only in a turn the person started by writing
+  here. There is no `add_credential` for it: a sign-in is the person's own to give.
 A token is created only in a turn the person started by writing here: a schedule, loop,
 background agent, follow-up or run API call is refused (say why and that they ask in a message).
 The value is in the tool's answer once: pass it on exactly once and never repeat it. Lists show

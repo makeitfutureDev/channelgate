@@ -11,7 +11,7 @@ import { loadComposioInventory } from "./composio-inventory.js";
 import { connectRemoteClient } from "../mcp/remote-relay.js";
 import { publicPinnedFetch } from "../mcp/public-fetch.js";
 import { composioUrl } from "./mcp-catalog.js";
-import { isReconnectable, offersReconnect, planReconnects, reconnectAlias, replacedAccountId, unfinishedAttempts } from "./connection-reconnect.ts";
+import { isReconnectable, isUnusable, offersReconnect, planReconnects, reconnectAlias, replacedAccountId, unfinishedAttempts } from "./connection-reconnect.ts";
 
 const API = "https://backend.composio.dev/api/v3.1/toolkits";
 const ACCOUNTS_API = "https://backend.composio.dev/api/v3.1/connected_accounts";
@@ -259,6 +259,60 @@ export async function deleteActivityConnection({ ownerId, teamId, connectionId, 
   } catch (error) {
     if (error instanceof ActivityConnectionsError) throw error;
     fail("The connection could not be deleted. Refresh your connections and try again.", 503);
+  } finally { deleting.delete(key); }
+}
+
+/**
+ * The person's own verified private accounts, as an agent's tool lists them (Composio SDK mode):
+ * id, application, alias, status and whether the tool may remove the account. Nothing else of an
+ * account leaves here, and no shared or foreign account is in the list.
+ */
+export async function ownConnectionsForTool({ ownerId, teamId = "" }, options = {}) {
+  const config = sdkConfig(options);
+  try {
+    const accounts = await ownedSdkAccountDetails(config, { ownerId, teamId }, options);
+    checkCurrent(config, options);
+    return [...accounts.values()].map((account) => ({ ...account, removable: isUnusable(account.status) }));
+  } catch (error) {
+    if (error instanceof ActivityConnectionsError) throw error;
+    fail("The connections could not be read. Try again in a moment.", 503);
+  }
+}
+
+/**
+ * Removes one of the person's own private accounts that is of no use as it is: its sign-in
+ * lapsed, or was never finished (connection-reconnect.ts `isUnusable`). The account is read by id
+ * right before the removal and must then still be the person's own private account and still
+ * unusable; a working account, a disabled one and anyone else's are refused. The connection
+ * alone is removed, never an upstream revocation. For an agent's tool: there is no Activity
+ * session here, the caller is the daemon acting for a verified author.
+ */
+export async function removeUnusableConnection({ ownerId, teamId = "", connectionId }, options = {}) {
+  if (typeof connectionId !== "string" || !ACCOUNT_ID.test(connectionId)) fail("Give the connection's id as the list shows it.");
+  const config = sdkConfig(options);
+  const key = `${teamId}:${ownerId}:${connectionId}`;
+  if (deleting.has(key)) fail("This connection is already being removed.", 409);
+  deleting.add(key);
+  try {
+    const owner = await ownerIdentity({ ownerId, teamId }, options);
+    const identity = composioIdentity({ workspaceId: owner.workspaceId, kind: "user", id: owner.id });
+    const signal = AbortSignal.timeout(Math.max(10, Math.min(20_000, options.timeoutMs || 20_000)));
+    const url = `${ACCOUNTS_API}/${encodeURIComponent(connectionId)}`;
+    const account = await accountRequest(config, url, {}, options, signal);
+    if (account?.id !== connectionId || !privateOwner(account, identity)) fail("No private connection of yours has this id.", 404);
+    const facts = accountFacts(account);
+    if (!isUnusable(facts.status)) {
+      fail(facts.status === "ACTIVE"
+        ? "This connection works, so it is not removed here. Its owner deletes a working connection on their Activity page: Settings, Connections."
+        : "This connection is neither expired nor an unfinished sign-in, so it is not removed here. Its owner manages it on their Activity page: Settings, Connections.", 409);
+    }
+    checkCurrent(config, options);
+    const result = await accountRequest(config, url, { method: "DELETE" }, options, signal);
+    if (result?.success !== true) throw new Error("delete not confirmed");
+    return { deleted: true, ...facts };
+  } catch (error) {
+    if (error instanceof ActivityConnectionsError) throw error;
+    fail("The connection could not be removed. Try again in a moment.", 503);
   } finally { deleting.delete(key); }
 }
 
