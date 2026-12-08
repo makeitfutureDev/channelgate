@@ -438,9 +438,11 @@ credentials, chosen by `type`:
 - `app_connection` — the requester's own application connections (Composio SDK mode), for
   cleaning up. `list_credentials` shows each with its application, alias, state in words and id,
   and marks the ones this tool may remove; `remove_credential` (`id`) removes one ONLY when it is
-  of no use as it is: its sign-in expired, failed or was revoked, or was started and never
-  finished. A working connection is refused (its owner deletes it on their Activity page →
-  Settings → Connections), and so is anyone else's or a shared one. Remove one when the person
+  of no use as it is: its sign-in expired, failed or was revoked, or was started more than an
+  hour ago and never finished. A working connection is refused (its owner deletes it on their
+  Activity page → Settings → Connections), and so is anyone else's or a shared one, a sign-in
+  that may still be in progress, and the expired account a Reconnect is replacing right now
+  (pass the refusal on as it is worded; do not retry). Remove one when the person
   asked for the cleanup or said they no longer want it: removing an expired connection gives up
   **Reconnect**, which would have kept its alias. Only in a turn the person started by writing
   here. There is no `add_credential` for it: a sign-in is the person's own to give.

@@ -338,10 +338,11 @@ opens (it applies only migrations newer than the stored version).
 - Added: an agent can clean up a person's dead application connections. `list_credentials` and
   `remove_credential` take a new type `app_connection`: the list shows the requester's own
   connections with their state in words, and a removal is accepted only for one that is of no use
-  as it is (its sign-in expired, failed or was revoked, or was never finished), only for the
-  requester's own private account, and only in a turn that person started by writing in the
-  conversation. A working connection is refused and stays its owner's to delete on their
-  Connections page. Composio SDK mode; every chat system and harness. FEATURES.md "An agent
+  as it is (its sign-in expired, failed or was revoked, or was started at least an hour ago and
+  never finished), only for the requester's own private account, and only in a turn that person
+  started by writing in the conversation. A working connection is refused and stays its owner's
+  to delete on their Connections page; a sign-in that may still be in progress and the account a
+  Reconnect is replacing are left alone. Composio SDK mode; every chat system and harness. FEATURES.md "An agent
   cleaning up application connections".
 
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out

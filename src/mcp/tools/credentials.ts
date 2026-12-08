@@ -43,7 +43,8 @@ import { APP_CONNECTION_FIELDS, APP_CONNECTION_LINES, appConnectionHandlers } fr
 
 type ToolResult = { content: { type: string; text?: string }[]; isError?: boolean; [key: string]: unknown };
 type Handler = (args: Record<string, unknown>) => Promise<ToolResult>;
-interface TypeHandlers { add: Handler; list: Handler; remove: Handler }
+/** `overview`: the type's part of a list of every type, when it differs from `list` (an empty answer leaves the type out). */
+interface TypeHandlers { add: Handler; list: Handler; remove: Handler; overview?: Handler }
 interface SecretHandlers extends TypeHandlers { mode: Handler; allowHost: Handler }
 interface ServerLike {
   registerTool: (name: string, definition: object, handler: (args: Record<string, unknown>, extra: unknown) => Promise<ToolResult>) => unknown;
@@ -231,7 +232,10 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
       if (!checked.ok) return checked.result;
       if (checked.type) return handlers[checked.type].list(checked.args);
       const sections: string[] = [];
-      for (const each of CREDENTIAL_TYPES) sections.push(`**${LABELS[each]}** (\`${each}\`):\n${textOf(await handlers[each].list({}))}`);
+      for (const each of CREDENTIAL_TYPES) {
+        const body = textOf(await (handlers[each].overview || handlers[each].list)({}));
+        if (body) sections.push(`**${LABELS[each]}** (\`${each}\`):\n${body}`);
+      }
       return { content: [{ type: "text", text: sections.join("\n\n") }] };
     },
   );

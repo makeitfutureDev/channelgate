@@ -1,13 +1,14 @@
 // The `app_connection` type of `list_credentials` and `remove_credential` (./credentials.ts): the
 // requester's OWN application connections (Composio SDK mode), listed, and removed only when one
-// is of no use as it is, because its sign-in expired, failed or was revoked, or was never
-// finished. The rules and the provider calls are the daemon's
+// is of no use as it is, because its sign-in expired, failed or was revoked, or was started long
+// ago and never finished. The rules and the provider calls are the daemon's
 // (src/gateway/app-connection-tools.ts); this module carries the verified author and the account
 // id there and words the answer.
 //
 // Who may ask: listing, any run with a vouched author. Removing, only a turn the person started
 // by writing in the conversation (isPersonForegroundTurn): a schedule, a background agent, an API
-// run or a relayed request never removes a person's account, working or not.
+// run or a relayed request never removes a person's account, working or not. The daemon asks
+// the same question again from the signed facts the transport stamps on the request.
 import { z } from "zod";
 import { APP_CONNECTIONS_IPC, type AppConnection, type AppConnectionsAnswer } from "../../gateway/app-connection-tools.ts";
 import { isPersonForegroundTurn, type CredentialRunContext } from "../../gateway/credential-tools.ts";
@@ -31,7 +32,8 @@ export const APP_CONNECTION_LINES = {
   list: "YOUR OWN application connections (Composio SDK mode): application, alias, status in words and id, and which ones this tool may remove. "
     + "Never another person's or a shared account. Use it to clean up, not to find out what is connected (COMPOSIO_SEARCH_TOOLS answers that).",
   remove: "Remove one of YOUR OWN application connections by `id`, only when it is of no use as it is: its sign-in expired, failed or was revoked, "
-    + "or was started and never finished. A working connection is refused: its owner deletes it on their " + WHERE + ". Removing an expired "
+    + "or was started more than an hour ago and never finished. A working connection is refused: its owner deletes it on their " + WHERE + ", "
+    + "and so is a sign-in that may still be in progress. Removing an expired "
     + "connection also gives up reconnecting it under its alias, so remove one only when the person asked for the cleanup or no longer wants it. "
     + "Only in a turn the person started by writing here.",
 };
@@ -39,7 +41,7 @@ export const APP_CONNECTION_LINES = {
 // A provider status, as a person reads it.
 const STATUS_WORDS: Record<string, string> = {
   ACTIVE: "works", EXPIRED: "expired, needs a new sign-in", FAILED: "sign-in failed", INACTIVE: "inactive, needs a new sign-in",
-  REVOKED: "access revoked", INITIATED: "sign-in never finished", INITIALIZING: "sign-in never finished", DISABLED: "disabled by an administrator",
+  REVOKED: "access revoked", INITIATED: "sign-in not finished", INITIALIZING: "sign-in not finished", DISABLED: "disabled by an administrator",
 };
 const words = (status: string): string => STATUS_WORDS[status] || "unknown state";
 // An alias is the person's own text, shown in a chat reply: plain, short, and never markup.
@@ -67,12 +69,15 @@ async function ask(ctx: Context, body: Record<string, unknown>): Promise<AppConn
 export function appConnectionHandlers(ctx: Context) {
   const { text } = ctx;
 
+  // Not reachable through `add_credential`, which has no fields for this type and refuses it by
+  // name; kept so a wiring mistake would answer in words and create nothing.
   const add = async (): Promise<Reply> => text(`A connection is a sign-in only its owner can give: they connect an application on their ${WHERE}. Nothing was created.`);
 
-  const list = async (): Promise<Reply> => {
-    if (!vouched(ctx)) return text(PRINCIPAL);
+  const listed = async (overview: boolean): Promise<Reply> => {
+    // In a list of every credential type, a run or a gateway this type does not apply to says nothing.
+    if (!vouched(ctx)) return text(overview ? "" : PRINCIPAL);
     const answer = await ask(ctx, { action: "list" });
-    if (!answer.ok) return text(answer.error);
+    if (!answer.ok) return text(overview && answer.unavailable ? "" : answer.error);
     const connections = ("connections" in answer ? answer.connections : []) as AppConnection[];
     if (!connections.length) return text(`You have no application connections of your own. An application is connected on your ${WHERE}.`);
     const lines = [...connections].sort((left, right) => left.app.localeCompare(right.app) || left.alias.localeCompare(right.alias))
@@ -80,8 +85,10 @@ export function appConnectionHandlers(ctx: Context) {
     const removable = connections.filter((connection) => connection.removable).length;
     return text(`${lines.join("\n")}\n\n${removable
       ? `${removable} of these ${removable === 1 ? "is" : "are"} of no use as ${removable === 1 ? "it is" : "they are"}: remove_credential (type app_connection, \`id\`) removes one, or its owner signs in again with Reconnect on their ${WHERE}.`
-      : "None of these needs cleaning up."}`);
+      : "None of these can be cleaned up here."}`);
   };
+  const list = async (): Promise<Reply> => listed(false);
+  const overview = async (): Promise<Reply> => listed(true);
 
   const remove = async ({ id }: { id?: unknown }): Promise<Reply> => {
     if (!vouched(ctx)) return text(PRINCIPAL);
@@ -94,5 +101,5 @@ export function appConnectionHandlers(ctx: Context) {
       + `to use it again, connect the application on your ${WHERE}.`);
   };
 
-  return { add, list, remove };
+  return { add, list, overview, remove };
 }

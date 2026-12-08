@@ -283,8 +283,8 @@ export function createWebApp({
   app.post(`/internal/${APP_CONNECTIONS_IPC}`, async (req, res) => {
     if (internalForbidden(req)) return res.status(403).json({ ok: false, error: "forbidden" });
     try {
-      const { action, createdBy, id, channelId } = req.body || {};
-      res.json(await handleAppConnections({ action, createdBy, id, channelId }));
+      const { action, createdBy, id, channelId, threadKey, origin, toolset, principalTrusted } = req.body || {};
+      res.json(await handleAppConnections({ action, createdBy, id, channelId, threadKey, origin, toolset, principalTrusted }));
     } catch {
       res.json({ ok: false, error: "The request could not be handled." });
     }

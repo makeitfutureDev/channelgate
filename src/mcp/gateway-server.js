@@ -332,7 +332,13 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
       return { ...transport, call: (kind, body, options) => transport.call(kind,
         kind === "background" ? { ...body, admissionThreadKey: claims.admissionThreadKey ?? threadKey, settingsThreadKey: claims.settingsThreadKey || threadKey }
           : kind === "approval" ? approvalBody(body)
-            : kind === CONVERSATIONS_IPC ? { ...body, origin: typeof claims.origin === "string" ? claims.origin : "" } : body, options) };
+            : kind === CONVERSATIONS_IPC ? { ...body, origin: typeof claims.origin === "string" ? claims.origin : "" }
+              // An application connection is listed and removed for the SIGNED author, in the
+              // signed conversation, thread, origin and toolset: the daemon decides from these.
+              : kind === APP_CONNECTIONS_IPC ? { ...body, createdBy, channelId, threadKey, principalTrusted,
+                origin: typeof claims.origin === "string" ? claims.origin : "",
+                toolset: unvouchedToolset(normalizeToolset(signedToolset(claims, toolset)), unvouchedPrincipal && claims.principalTrusted === false) }
+                : body, options) };
     })(),
     // Re-checked at every tool call. Defaults to "the claims we were built from are still valid",
     // which is only correct for a caller that has no token to re-verify (tests).

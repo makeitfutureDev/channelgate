@@ -11,7 +11,7 @@ import { loadComposioInventory } from "./composio-inventory.js";
 import { connectRemoteClient } from "../mcp/remote-relay.js";
 import { publicPinnedFetch } from "../mcp/public-fetch.js";
 import { composioUrl } from "./mcp-catalog.js";
-import { isReconnectable, isUnusable, offersReconnect, planReconnects, reconnectAlias, replacedAccountId, unfinishedAttempts } from "./connection-reconnect.ts";
+import { cleanupRefusal, isReconnectable, offersReconnect, planReconnects, reconnectAlias, replacedAccountId, unfinishedAttempts } from "./connection-reconnect.ts";
 
 const API = "https://backend.composio.dev/api/v3.1/toolkits";
 const ACCOUNTS_API = "https://backend.composio.dev/api/v3.1/connected_accounts";
@@ -21,6 +21,11 @@ const CATALOG_PAGE_SIZE = 24;
 const creating = new Set();
 const deleting = new Set();
 const settling = new Set();
+// People (by id alone) an agent's tool is removing a dead account for: Activity knows a person by
+// its session's workspace and the tool by none, so this lock goes by the person.
+const cleaning = new Set();
+// A person's create, reconnect or settle in progress, whichever workspace id the caller knew them by.
+const changing = (ownerId) => [...creating, ...settling].some((key) => key.endsWith(`:${ownerId}`));
 const clean = (v, max = 256) => typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
 export class ActivityConnectionsError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -200,11 +205,14 @@ const privateOwner = (account, identity) => account?.user_id === identity
   && account?.experimental?.account_type === "PRIVATE";
 const statusOf = (item) => item?.is_disabled === true ? "DISABLED" : clean(item?.status, 40).toUpperCase() || "UNKNOWN";
 const accountFacts = (item) => ({ id: item.id, app: item.toolkit.slug, status: statusOf(item), alias: clean(item.alias, 512) });
+// The same, with when the sign-in was started (the provider's `created_at`; null when it gives none).
+const startedAt = (item) => { const at = typeof item.created_at === "string" ? Date.parse(item.created_at) : NaN; return Number.isFinite(at) ? at : null; };
+const cleanupFacts = (item) => ({ ...accountFacts(item), startedAt: startedAt(item) });
 async function ownedSdkAccounts(config, who, options) {
   return new Map([...await ownedSdkAccountDetails(config, who, options)].map(([id, account]) => [id, account.app]));
 }
 // id → { id, app, status, alias } of the person's verified PRIVATE accounts.
-async function ownedSdkAccountDetails(config, { ownerId, teamId }, options) {
+async function ownedSdkAccountDetails(config, { ownerId, teamId }, options, facts = accountFacts) {
   const owner = await ownerIdentity({ ownerId, teamId }, options);
   const identity = composioIdentity({ workspaceId: owner.workspaceId, kind: "user", id: owner.id });
   const signal = AbortSignal.timeout(Math.max(10, Math.min(20_000, options.timeoutMs || 20_000)));
@@ -217,7 +225,7 @@ async function ownedSdkAccountDetails(config, { ownerId, teamId }, options) {
     if (!Array.isArray(result?.items) || result.items.length > 200) throw new Error("invalid account page");
     for (const item of result.items) {
       if (privateOwner(item, identity) && typeof item.id === "string" && ACCOUNT_ID.test(item.id)
-        && typeof item.toolkit?.slug === "string" && SLUG.test(item.toolkit.slug)) owned.set(item.id, accountFacts(item));
+        && typeof item.toolkit?.slug === "string" && SLUG.test(item.toolkit.slug)) owned.set(item.id, facts(item));
       if (owned.size > 10_000) throw new Error("account limit");
     }
     cursor = result.next_cursor;
@@ -263,49 +271,61 @@ export async function deleteActivityConnection({ ownerId, teamId, connectionId, 
 }
 
 /**
- * The person's own verified private accounts, as an agent's tool lists them (Composio SDK mode):
- * id, application, alias, status and whether the tool may remove the account. Nothing else of an
- * account leaves here, and no shared or foreign account is in the list.
+ * The person's own private accounts for an agent's cleanup tool: id, application, status, alias
+ * and whether the tool may remove each (connection-reconnect.ts `cleanupRefusal`). For an agent's
+ * tool: there is no Activity session here, the caller is the daemon acting for a verified author.
  */
 export async function ownConnectionsForTool({ ownerId, teamId = "" }, options = {}) {
   const config = sdkConfig(options);
   try {
-    const accounts = await ownedSdkAccountDetails(config, { ownerId, teamId }, options);
+    const accounts = [...(await ownedSdkAccountDetails(config, { ownerId, teamId }, options, cleanupFacts)).values()];
     checkCurrent(config, options);
-    return [...accounts.values()].map((account) => ({ ...account, removable: isUnusable(account.status) }));
+    const now = (options.now || Date.now)();
+    return accounts.map(({ startedAt: _started, ...account }) => ({ ...account, removable: cleanupRefusal({ ...account, startedAt: _started }, accounts, now) === "" }));
   } catch (error) {
     if (error instanceof ActivityConnectionsError) throw error;
     fail("The connections could not be read. Try again in a moment.", 503);
   }
 }
 
+const MANAGED_ON = "Its owner manages it on their Activity page: Settings, Connections.";
+const CLEANUP_REFUSALS = Object.freeze({
+  working: "This connection works, so it is not removed here. Its owner deletes a working connection on their Activity page: Settings, Connections.",
+  disabled: `An administrator disabled this connection, so it is not removed here. ${MANAGED_ON}`,
+  other: `This connection is neither expired nor an unfinished sign-in, so it is not removed here. ${MANAGED_ON}`,
+  reconnecting: "A new sign-in for this connection was started with Reconnect and is taking its place. Finish that sign-in, or remove the unfinished one first.",
+  recent: "This sign-in was started less than an hour ago and may still be in progress, so it is not removed yet. Finish it, or ask again later.",
+});
+
 /**
  * Removes one of the person's own private accounts that is of no use as it is: its sign-in
- * lapsed, or was never finished (connection-reconnect.ts `isUnusable`). The account is read by id
- * right before the removal and must then still be the person's own private account and still
- * unusable; a working account, a disabled one and anyone else's are refused. The connection
- * alone is removed, never an upstream revocation. For an agent's tool: there is no Activity
- * session here, the caller is the daemon acting for a verified author.
+ * lapsed, or was started long ago and never finished (connection-reconnect.ts `cleanupRefusal`).
+ * The account is read by id right before the removal and must then still be the person's own
+ * private account and still removable; a working account, a disabled one, anyone else's, a
+ * sign-in that may still be in progress and the account a Reconnect is replacing are refused,
+ * and so is everything while the person's own create, reconnect or settle is running. The
+ * connection alone is removed, never an upstream revocation. For an agent's tool: there is no
+ * Activity session here, the caller is the daemon acting for a verified author.
  */
 export async function removeUnusableConnection({ ownerId, teamId = "", connectionId }, options = {}) {
   if (typeof connectionId !== "string" || !ACCOUNT_ID.test(connectionId)) fail("Give the connection's id as the list shows it.");
   const config = sdkConfig(options);
-  const key = `${teamId}:${ownerId}:${connectionId}`;
-  if (deleting.has(key)) fail("This connection is already being removed.", 409);
-  deleting.add(key);
+  const person = String(ownerId);
+  if (changing(person)) fail("A sign-in for one of your connections is being set up right now. Ask again in a moment.", 409);
+  if (cleaning.has(person) || [...deleting].some((key) => key.endsWith(`:${person}:${connectionId}`))) fail("A connection of yours is already being removed. Ask again in a moment.", 409);
+  cleaning.add(person);
   try {
     const owner = await ownerIdentity({ ownerId, teamId }, options);
     const identity = composioIdentity({ workspaceId: owner.workspaceId, kind: "user", id: owner.id });
     const signal = AbortSignal.timeout(Math.max(10, Math.min(20_000, options.timeoutMs || 20_000)));
+    // The person's other accounts say whether a Reconnect is replacing this one.
+    const accounts = [...(await ownedSdkAccountDetails(config, { ownerId, teamId }, options)).values()];
     const url = `${ACCOUNTS_API}/${encodeURIComponent(connectionId)}`;
     const account = await accountRequest(config, url, {}, options, signal);
-    if (account?.id !== connectionId || !privateOwner(account, identity)) fail("No private connection of yours has this id.", 404);
+    if (account?.id !== connectionId || !privateOwner(account, identity) || typeof account.toolkit?.slug !== "string" || !SLUG.test(account.toolkit.slug)) fail("No private connection of yours has this id.", 404);
     const facts = accountFacts(account);
-    if (!isUnusable(facts.status)) {
-      fail(facts.status === "ACTIVE"
-        ? "This connection works, so it is not removed here. Its owner deletes a working connection on their Activity page: Settings, Connections."
-        : "This connection is neither expired nor an unfinished sign-in, so it is not removed here. Its owner manages it on their Activity page: Settings, Connections.", 409);
-    }
+    const refusal = cleanupRefusal({ ...facts, startedAt: startedAt(account) }, accounts, (options.now || Date.now)());
+    if (refusal) fail(CLEANUP_REFUSALS[refusal], 409);
     checkCurrent(config, options);
     const result = await accountRequest(config, url, { method: "DELETE" }, options, signal);
     if (result?.success !== true) throw new Error("delete not confirmed");
@@ -313,7 +333,7 @@ export async function removeUnusableConnection({ ownerId, teamId = "", connectio
   } catch (error) {
     if (error instanceof ActivityConnectionsError) throw error;
     fail("The connection could not be removed. Try again in a moment.", 503);
-  } finally { deleting.delete(key); }
+  } finally { cleaning.delete(person); }
 }
 
 function catalogLogo(value, credential) {
@@ -420,7 +440,7 @@ export async function createActivityConnection({ ownerId, teamId, sessionId, cal
   const config = sdkConfig(options);
   if (config.policy.allowedApps !== null && !config.policy.allowedApps.includes(app)) fail("This app is not available under the gateway's connection policy.", 409);
   const key = `${teamId}:${ownerId}`;
-  if (creating.has(key)) fail("A connection request is already in progress. Wait for it to finish.", 409);
+  if (creating.has(key) || cleaning.has(String(ownerId))) fail("A connection request is already in progress. Wait for it to finish.", 409);
   creating.add(key);
   try {
     const checkAccess = async () => {
@@ -447,7 +467,7 @@ export async function reconnectActivityConnection({ ownerId, teamId, sessionId, 
   const config = sdkConfig(options);
   const key = `${teamId}:${ownerId}`;
   // One change to the person's accounts at a time: a settle in another tab finishes first.
-  if (creating.has(key) || settling.has(key)) fail("A connection request is already in progress. Wait for it to finish.", 409);
+  if (creating.has(key) || settling.has(key) || cleaning.has(String(ownerId))) fail("A connection request is already in progress. Wait for it to finish.", 409);
   creating.add(key);
   try {
     const checkAccess = async () => {
@@ -495,7 +515,7 @@ export async function reconnectActivityConnection({ ownerId, teamId, sessionId, 
 export async function settleActivityReconnects({ ownerId, teamId, authorize }, options = {}) {
   const config = sdkConfig(options);
   const key = `${teamId}:${ownerId}`;
-  if (settling.has(key) || creating.has(key)) return { replaced: 0 };
+  if (settling.has(key) || creating.has(key) || cleaning.has(String(ownerId))) return { replaced: 0 };
   settling.add(key);
   try {
     const checkAccess = async () => {

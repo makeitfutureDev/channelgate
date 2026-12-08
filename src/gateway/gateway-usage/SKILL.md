@@ -349,8 +349,8 @@ read. See `references/reading.md` before changing search strategy.
    gives the account a new id, so use the alias from the next discovery, not a saved id. When
    they would rather be rid of it, or ask you to clean up dead connections, `list_credentials`
    and `remove_credential` with type `app_connection` list their own connections and remove one
-   that is expired or was never finished (`references/administration.md`); a working connection
-   is never removed that way.
+   that is expired or was left unfinished for over an hour (`references/administration.md`); a
+   working connection is never removed that way.
 
 **In a DM you have no account of your own:** a one-to-one conversation gets only `composio-user`.
 “Your email” cannot be answered there — say so and offer to do it in a channel.

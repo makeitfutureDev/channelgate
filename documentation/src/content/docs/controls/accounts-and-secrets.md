@@ -123,7 +123,7 @@ List credentials: one tool with an optional `type` (`api_token`, `skill_token`, 
 
 **Scope and result:** Lists the requesting person's own private application connections (Composio SDK mode): application, alias, status in words, the connection ID, and whether this tool may remove it. Another person's account and a shared account are never listed. It is for cleaning up; what an agent can use is still answered by the connection discovery tool.
 
-**Limits:** Requires an approved, verified requester. In personal-token mode connections are managed in Composio and the list says so. `add_credential` has no such type: a sign-in is given by its owner on their Activity page.
+**Limits:** Requires an approved, verified requester. In personal-token mode connections are managed in Composio and the list says so; a list of every type leaves this one out there. `add_credential` has no such type: a sign-in is given by its owner on their Activity page.
 
 ## add_credential
 
@@ -249,9 +249,9 @@ Revoke or remove a credential: one tool with a `type` (`api_token`, `skill_token
 
 **Required:** `id` (the connection ID from `list_credentials`).
 
-**Scope and result:** Removes one of the requesting person's own private application connections, only when it is of no use as it is: its sign-in expired, failed or was revoked, or was started and never finished. Returns the application, alias and the state it was in. Only the connection is removed; nothing is revoked at the application.
+**Scope and result:** Removes one of the requesting person's own private application connections, only when it is of no use as it is: its sign-in expired, failed or was revoked, or was started more than an hour ago and never finished. Returns the application, alias and the state it was in. Only the connection is removed; nothing is revoked at the application.
 
-**Restrictions:** Only in a turn the person started by writing in the conversation; a schedule, background agent, follow-up, API run or relayed request is refused. A working connection, one an administrator disabled, a shared one and another person's are refused: a working connection is deleted by its owner on their Activity page (Settings, Connections). Removing an expired connection gives up reconnecting it under its alias. Every removal is audited (`app_connection_removed`) without the alias.
+**Restrictions:** Only in a turn the person started by writing in the conversation; a schedule, background agent, follow-up, API run or relayed request is refused. A working connection, one an administrator disabled, a shared one and another person's are refused: a working connection is deleted by its owner on their Activity page (Settings, Connections). A sign-in started less than an hour ago and the expired connection a Reconnect is replacing are left alone, and nothing is removed while the person's own connect or reconnect is running. Removing an expired connection gives up reconnecting it under its alias. Every removal is audited (`app_connection_removed`) without the alias.
 
 ## change_credential
 
