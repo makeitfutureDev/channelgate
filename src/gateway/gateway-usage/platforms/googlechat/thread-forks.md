@@ -13,7 +13,9 @@ be forked.
 
 Propose 1–10 forks. Keep each title to one line, at most 100 characters, each opening prompt to
 2000 characters, and the full preview under 2400 characters. Every executed title and prompt must
-fit on the card. Split large proposals into separately reviewed batches.
+fit on the card. A proposal over the limit is refused and nothing is stored: tell the person and
+offer to split it into separately reviewed batches. Never shorten, reword or split their titles
+and prompts on your own.
 
 The tool returns **pending**. End the turn and tell the user the proposal awaits the card; never
 claim children already exist. The requester or a gateway admin must click **Create N forks** on

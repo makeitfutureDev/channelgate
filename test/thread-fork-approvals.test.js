@@ -136,6 +136,25 @@ test("batch execution errors consume the approval without retrying", async () =>
   assert.equal(calls, 1);
 });
 
+test("an oversized fork proposal is refused with its size, and the agent is told not to shorten or split it on its own", () => {
+  const big = [{ title: "First topic", prompt: "a".repeat(1300) }, { title: "Second topic", prompt: "b".repeat(1300) }];
+  const size = describeThreadForks(big).length;
+  assert.ok(size > 2400);
+  assert.throws(() => normalizeThreadForks(big), (error) => {
+    assert.ok(error.message.startsWith("Nothing was stored"));
+    assert.ok(error.message.includes(`${size} characters`), "the refusal states the proposal's own size");
+    assert.match(error.message, /Do not shorten, reword or split them on your own/);
+    assert.match(error.message, /only when they agree/);
+    return true;
+  });
+  // Exactly at the limit is admitted unchanged; one character more is refused.
+  const at = (extra) => [{ title: "First topic", prompt: "a".repeat(1100) }, { title: "Second topic", prompt: "b".repeat(extra) }];
+  const pad = 2400 - describeThreadForks(at(1)).length + 1;
+  assert.equal(describeThreadForks(at(pad)).length, 2400);
+  assert.deepEqual(normalizeThreadForks(at(pad)), at(pad));
+  assert.throws(() => normalizeThreadForks(at(pad + 1)), /2401 characters/);
+});
+
 test("fork limits prevent empty, oversized or truncated approval previews", () => {
   for (const items of [[], Array.from({ length: 11 }, () => forks[0]), [{ title: "", prompt: "Task" }], [{ title: "Topic", prompt: "" }], [{ title: "Topic", prompt: "x".repeat(2500) }]]) {
     assert.throws(() => normalizeThreadForks(items));

@@ -32,7 +32,11 @@ export function normalizeThreadForks(forks) {
     }
     return { title, prompt };
   });
-  if (describeThreadForks(normalized).length > 2400) throw new Error("Shorten the proposal: all titles and prompts together must fit the approval card (2400 characters).");
+  const preview = describeThreadForks(normalized).length;
+  if (preview > 2400) {
+    throw new Error(`Nothing was stored: all titles and prompts together are ${preview} characters, over the 2400 one approval card holds. ` +
+      "Do not shorten, reword or split them on your own: tell the person, and propose smaller batches only when they agree.");
+  }
   return normalized;
 }
 

@@ -30,7 +30,8 @@ export const APP_CONNECTION_FIELDS = {
 const WHERE = "Activity page → Settings → Connections";
 export const APP_CONNECTION_LINES = {
   list: "YOUR OWN application connections (Composio SDK mode): application, alias, status in words and id, and which ones this tool may remove. "
-    + "Never another person's or a shared account. Use it to clean up, not to find out what is connected (COMPOSIO_SEARCH_TOOLS answers that).",
+    + "Never another person's or a shared account. COMPOSIO_SEARCH_TOOLS answers what is connected and working; use this list to clean up, "
+    + "and to tell the person WHY an account they expect is missing there: it shows a sign-in that expired, failed or was never finished.",
   remove: "Remove one of YOUR OWN application connections by `id`, only when it is of no use as it is: its sign-in expired, failed or was revoked, "
     + "or was started more than an hour ago and never finished. A working connection is refused: its owner deletes it on their " + WHERE + ", "
     + "and so is a sign-in that may still be in progress. Removing an expired "
