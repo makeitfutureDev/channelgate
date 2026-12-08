@@ -2084,6 +2084,20 @@ line the cut fell in.
 - Known limit: only the reopened block is rewritten. A ~~~ block that starts and ends inside the
   remainder (or in any Slack answer not cut by the cap) is drawn by `mdToMrkdwn`, which only
   knows ``` fences, as before.
+- **Follow-ups Slack stores whole (2026-12-08).** Slack stores a posted message's text in pieces
+  of about 4,000 characters: a longer follow-up became several Slack messages, cut by Slack with
+  no regard for code fences, so everything after the first piece showed as plain text (found live:
+  a 5,900-character follow-up arrived as two messages, the second with no code block). The
+  chunked poster (`postChunkedReply`, `src/slack/util.js`) now posts at most
+  `MAX_SLACK_POST_CHARS` (3,800) characters per message and makes every cut itself: the code
+  block is closed at the end of one message and reopened at the start of the next. This covers
+  every posted answer on Slack — the follow-ups of a streamed answer, the full answer posted
+  below a head whose stream did not carry it (a harness that hands the answer over in one
+  piece), the classic non-streamed path and unattended deliveries. The bound on a posted answer
+  is unchanged in characters (18 messages of 3,800 where it was 6 of 11,900; the last one says
+  "(truncated)"); the stats line rides the last message unless the two together would pass
+  4,000 characters, where it is posted on its own. The streamed head keeps its 11,900 cap: the
+  streaming API stores it whole.
   → TEST-PLAN: A streamed Slack answer cut inside a code block keeps its code block.
 
 ## The channel image's CLIs move to current releases, including Vercel 68, Supabase 3 and OpenCV 5.1 (0.7.3, 2026-12-06)
