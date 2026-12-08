@@ -54,7 +54,7 @@ export function makeChannelCodexAdapter(base) {
         : channelCodexHome(target?.meta?.channelId);
       if (!home) throw new Error("Codex (channel account) resume requires its channel runtime target");
       const quote = value => `'${String(value).replaceAll("'", "'\\''")}'`;
-      return `env CODEX_HOME=${quote(home)} codex exec resume ${quote(id)}`;
+      return `env CODEX_HOME=${quote(home)} codex resume ${quote(id)}`;
     },
     async selectionReadiness({ channelId = "", meta } = {}) {
       const { enterpriseFeatureEnabled } = await import("../ee/feature-entitlements.js");

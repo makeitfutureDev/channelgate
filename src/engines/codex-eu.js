@@ -59,7 +59,7 @@ export function makeCodexEuAdapter(base) {
       const home = target?.runtime?.capabilities?.isolated === true || target?.backend === "container"
         ? target?.container?.codexEuHome || `${target?.container?.home || "/home/agent"}/.codex-eu`
         : codexEuLoginHome();
-      return `env CODEX_HOME='${home.replaceAll("'", "'\\''")}' codex exec resume '${String(id).replaceAll("'", "'\\''")}'`;
+      return `env CODEX_HOME='${home.replaceAll("'", "'\\''")}' codex resume '${String(id).replaceAll("'", "'\\''")}'`;
     },
     sessionState: { ...base.sessionState, channelHistory: false, hostDir: codexEuLoginHome, containerDirKey: "codexEuHome" },
     // Default Codex MCP account configuration must not cross into this isolated login: it reads

@@ -94,7 +94,7 @@ function codexLoginLicense(codex, record) {
     supports: { ...codex.supports },
     resumeCommand(sessionId, { target = null } = {}) {
       const home = isIsolatedTarget(target) ? licenseContainerDir(id, target?.container?.home) : licenseLoginHome(id);
-      return `env CODEX_HOME=${shellQuote(home)} codex exec resume ${shellQuote(sessionId)}`;
+      return `env CODEX_HOME=${shellQuote(home)} codex resume ${shellQuote(sessionId)}`;
     },
     sessionState: sessionDirs(codex, id),
     discoverMcps: async () => [],

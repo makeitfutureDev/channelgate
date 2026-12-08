@@ -141,11 +141,11 @@ test("the EU adapter routes a Pro Lite run through the dedicated state while ret
 
 test("generated resume commands use the selected runtime's EU home with an executable env prefix", () => {
   const host = resumeCommandFor("codex-eu", "eu-session", { target: { backend: "host" } });
-  assert.equal(host, `env CODEX_HOME='${codexEuLoginHome()}' codex exec resume 'eu-session'`);
+  assert.equal(host, `env CODEX_HOME='${codexEuLoginHome()}' codex resume 'eu-session'`);
   const container = resumeCommandFor("codex-eu", "eu-session", { target: { backend: "container", container: { codexEuHome: "/home/agent/.codex-eu-test" }, runtime: {
     capabilities: { isolated: true }, resumeCommand: (_, { baseCommand }) => `podman exec -it example ${baseCommand}`,
   } } });
-  assert.equal(container, "podman exec -it example env CODEX_HOME='/home/agent/.codex-eu-test' codex exec resume 'eu-session'");
+  assert.equal(container, "podman exec -it example env CODEX_HOME='/home/agent/.codex-eu-test' codex resume 'eu-session'");
   assert.ok(!container.includes(codexEuLoginHome()));
 });
 

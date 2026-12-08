@@ -177,6 +177,11 @@ opens (it applies only migrations newer than the stored version).
   code shown as plain text (the note was written in front of its opening fence). A full answer
   posted below a narrated message keeps a `~~~` block with inner code fences as one code block.
   FEATURES.md "A streamed Slack answer cut inside a code block keeps its code block".
+- Fixed: the message after a request stopped before its session was saved no longer fails with
+  "Claude did not finish this turn (error_during_execution)" on a license that keeps a warm Claude
+  Code process; it starts a fresh session with the thread's history, as it already did elsewhere.
+- Fixed: the terminal command offered for a Codex session is `codex resume <id>`. The earlier
+  `codex exec resume <id>` only printed "No prompt provided" when pasted in a terminal.
 - Fixed: running the test suite on a host that serves SSH access no longer empties the gateway's
   exported SSH key list. A test that registered a key in its scratch database rewrote the serving
   gateway's `authorized_keys` from it, and every developer lost SSH access to their containers
