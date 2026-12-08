@@ -10,7 +10,7 @@ import { logChannelPolicyChange } from "../config/channel-audit.js";
 import { activityChannelName } from "./activity-names.ts";
 import { logEvent } from "../util/logger.js";
 import { sharedSkillGrants } from "./access-grants.js";
-import { checkedConversation } from "./automations-view.js";
+import { setupConversation } from "./automations-view.js";
 import { isLiveMember } from "./dashboard-viewers.ts";
 import { conversationViewers } from "./dashboard-viewers.ts";
 import { effectiveMeta } from "./effective-meta.js";
@@ -119,17 +119,8 @@ function sourceOf(row) {
   return "";
 }
 
-/**
- * One conversation opened for its skills: the dashboard's rule, then the account in the
- * conversation's live member list (the rule alone admits a conversation anyone in the workspace
- * can join, which shows a thread and must not change what every run there loads). The run API's
- * own channel has no members and stays an organization admin's.
- */
-export async function skillsConversation(access, userId, channelId, { viewers } = {}) {
-  const opened = await checkedConversation(access, userId, channelId, { viewers });
-  if (!opened.entry.synthetic && !await isLiveMember(opened.access, opened.entry)) throw Object.assign(new Error("Conversation denied"), { status: 403 });
-  return opened;
-}
+/** One conversation opened for its skills: its live members only (setupConversation). */
+export const skillsConversation = setupConversation;
 
 /** The rows the page renders for one conversation, for the account that opened it (skillsConversation). */
 export async function channelSkillsView(access, userId, entry) {

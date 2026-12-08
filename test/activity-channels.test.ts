@@ -135,6 +135,9 @@ async function dashboard(t: any, { listing = false }: { listing?: boolean } = {}
     // The Skills part reads and saves through the dashboard's skills routes.
     skills: async (channelId = "") => answer(await fetch(`${base}${url}/api/skills${channelId ? `/${encodeURIComponent(channelId)}` : ""}`, { headers: { cookie } })),
     saveSkills: async (channelId: string, selected: string[]) => answer(await send(`${base}${url}/api/skills/${encodeURIComponent(channelId)}`, { selected })),
+    // The API tokens part's own routes.
+    tokens: async (channelId = "") => answer(await fetch(`${base}${url}/api/api-tokens${channelId ? `/${encodeURIComponent(channelId)}` : ""}`, { headers: { cookie } })),
+    mint: async (channelId: string, name: string) => answer(await send(`${base}${url}/api/api-tokens/${encodeURIComponent(channelId)}`, { name })),
   };
 }
 const events = (name: string): Loose[] => (getDb().prepare("SELECT event, channel, author, slug, data FROM events ORDER BY id").all() as Loose[])
@@ -192,6 +195,14 @@ test("a public channel the person has not joined is neither listed nor changed, 
   assert.equal((await page.skills(OPEN)).status, 403);
   assert.equal((await page.saveSkills(OPEN, ["room-skill"])).status, 403);
   assert.equal((await page.skills(GENERAL)).status, 200);
+  // And the API tokens part's: no row, no list, no new token.
+  assert.ok(!(await page.tokens()).body.channels.some((channel: Loose) => channel.channelId === OPEN), "no tokens row");
+  assert.ok((await page.tokens()).body.channels.some((channel: Loose) => channel.channelId === GENERAL));
+  assert.equal((await page.tokens(OPEN)).status, 403);
+  const refusedMint = await page.mint(OPEN, "Zapier");
+  assert.equal(refusedMint.status, 403);
+  assert.doesNotMatch(refusedMint.raw, /cgk_/);
+  assert.equal((await page.tokens(GENERAL)).status, 200);
   const untouched = await metaOf(entries.open);
   assert.deepEqual(untouched.skills || [], []);
   assert.equal(untouched.env, undefined);

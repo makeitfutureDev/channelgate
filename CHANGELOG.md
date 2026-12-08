@@ -364,6 +364,10 @@ opens (it applies only migrations newer than the stored version).
   conversation), then a link to Channels. Skills in Settings now holds only your own skills; a
   conversation's skills and API tokens moved to the Channels page. The separate Skills page is
   gone: its address and older links open the matching place.
+- Fixed: on the Activity dashboard, a conversation's skills and API tokens could be read and
+  changed by an approved person who had not joined it when it was a public Slack channel. They,
+  like everything on the Channels page, now need the person to be a member of the conversation
+  right now.
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
   answered "<Harness> has no license this conversation can use." It now gives the sentence every
   other door gives: the harness is not approved here, what is approved, and who can change it.

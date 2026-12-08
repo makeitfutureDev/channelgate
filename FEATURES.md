@@ -41,8 +41,10 @@ the engine: nothing on the page runs a turn.
   channel on the gateway's policy alone, which is enough to show a thread and not to change
   what every run there receives, so a public channel the person has not joined is neither
   listed nor opened here (the list reads the account's own channel listing once; one
-  conversation asks its members). The Skills part's own routes (`/api/skills`, counts, read and
-  save, `skillsConversation` in `src/gateway/skills-view.js`) follow the same rule.
+  conversation asks its members). The Skills and API tokens parts' own routes (`/api/skills`,
+  `/api/api-tokens`: the rows, the read, the save, minting and revoking) open a conversation
+  through `setupConversation` (`src/gateway/automations-view.js`) and follow the same rule; the
+  run API's own channel stays an organization admin's there.
   A conversation the person is not in, another person's direct messages and the run API's own
   channel are refused in the dashboard's one sentence, whatever the route; a write needs the
   session's `X-CG-CSRF`; who may change what is the rule the other doors already use (a

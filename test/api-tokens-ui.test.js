@@ -100,7 +100,8 @@ test("Slack Settings saves a token for the clicker in this conversation and revo
 
 test("dashboard: conversations follow dashboard access, own DM only; tokens are minted for the session owner", async () => {
   const allowed = new Set([main.channelId, members.channelId, dm.channelId, theirDm.channelId]);
-  const access = (user) => ({ user, allows: async (entry) => allowed.has(entry.channelId) });
+  // The conversations a person may open are, here, the ones they are a member of.
+  const access = (user) => ({ user, allows: async (entry) => allowed.has(entry.channelId), member: async (entry) => allowed.has(entry.channelId) });
   const member = access({ isAdmin: false, approved: true });
   const channels = await view.apiTokenChannels(member, "U_TUI_MEMBER");
   const ids = channels.map((c) => c.channelId);
@@ -110,6 +111,14 @@ test("dashboard: conversations follow dashboard access, own DM only; tokens are 
   assert.ok(!ids.includes(other.channelId), "a conversation you cannot access is never offered");
   await assert.rejects(view.apiTokenChannelView(member, "U_TUI_MEMBER", other.channelId), { status: 403 });
   await assert.rejects(view.createDashboardApiToken(member, "U_TUI_MEMBER", theirDm.channelId, "x"), { status: 403 });
+  // The dashboard admits a conversation anyone may join; its tokens are its live members' only.
+  const held = () => tokens.conversationTokensFor({ channelId: main.channelId, userId: "U_TUI_MEMBER", manager: true, includeRevoked: true }).length;
+  const before = held();
+  const notJoined = { ...member, member: async (entry) => entry.channelId !== main.channelId && allowed.has(entry.channelId) };
+  assert.ok(!(await view.apiTokenChannels(notJoined, "U_TUI_MEMBER")).some((c) => c.channelId === main.channelId));
+  await assert.rejects(view.apiTokenChannelView(notJoined, "U_TUI_MEMBER", main.channelId), { status: 403 });
+  await assert.rejects(view.createDashboardApiToken(notJoined, "U_TUI_MEMBER", main.channelId, "x"), { status: 403 });
+  assert.equal(held(), before, "nothing minted");
 
   let authorized = 0;
   const minted = await view.createDashboardApiToken(member, "U_TUI_MEMBER", main.channelId, "Zapier", { authorize: async () => { authorized += 1; } });
