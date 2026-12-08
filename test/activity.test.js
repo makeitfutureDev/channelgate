@@ -25,7 +25,7 @@ const { activityAutomationPath, createActivityRouter, createActivityGrantUrl, sl
 
 beforeEach(async () => {
   resetActivityStateForTests();
-  for (const table of ["platform_thread_messages", "platform_thread_participants", "platform_threads", "slack_threads", "sessions", "channels", "channel_meta", "active_runs", "bg_jobs", "question_requests", "approval_requests", "followup_threads", "followup_done", "thread_overrides"]) getDb().exec(`DELETE FROM ${table}`);
+  for (const table of ["platform_thread_messages", "platform_thread_participants", "platform_threads", "slack_threads", "slack_running_reactions", "sessions", "channels", "channel_meta", "active_runs", "bg_jobs", "question_requests", "approval_requests", "followup_threads", "followup_done", "thread_overrides"]) getDb().exec(`DELETE FROM ${table}`);
   await setUser("U_MINE", { approved: true, isAdmin: false, activityPinnedThreads: [], activityPinnedChannels: [], activityIdentities: [] });
   await setUser("U_OTHER", { approved: true, isAdmin: false, activityPinnedThreads: [], activityPinnedChannels: [], activityIdentities: [] });
 });
@@ -772,8 +772,9 @@ test("Done requires CSRF and fresh root ownership and shares persistent completi
   const reopen = JSON.stringify({ channelId: "C_WORK", threadTs: "100.000001", done: false });
   assert.equal((await f.request(path, { method: "POST", headers: user.post, body: reopen })).status, 200);
   assert.ok(getSlackThread("C_WORK", "100.000001").done_ms < 0);
-  assert.deepEqual(f.markerCalls, ["add", "remove"].map((method) => [method, {
-    channel: "C_WORK", timestamp: "100.000001", name: "white_check_mark",
+  // Reopened, the root says it waits for its person again.
+  assert.deepEqual(f.markerCalls, [["add", "white_check_mark"], ["remove", "white_check_mark"], ["add", "large_orange_circle"]].map(([method, name]) => [method, {
+    channel: "C_WORK", timestamp: "100.000001", name,
   }]));
   const foreign = JSON.stringify({ channelId: "C_OTHER", threadTs: "101.000001", done: true, ownerId: "U_OTHER" });
   assert.equal((await f.request(path, { method: "POST", headers: user.post, body: foreign })).status, 403);

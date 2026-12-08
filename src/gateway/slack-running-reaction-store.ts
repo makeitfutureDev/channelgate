@@ -1,20 +1,26 @@
-// Row access to `slack_running_reactions`: one row per Slack thread root whose "running" reaction
-// is, or still has to be, written. `retry_ms` is NULL once Slack has accepted the reaction, 0 when
-// the write is due now, and otherwise the time of the next attempt.
-// Storage only: when a reaction is wanted and what an outcome means is decided by
+// Row access to `slack_running_reactions`: one row per Slack thread root that carries, or still
+// has to get or lose, the bot's status reaction. `shown` says which one may be on the root
+// ("running" while the agent works, "pending" once it finished and the thread waits for a
+// person). `retry_ms` is NULL once Slack holds exactly that reaction, 0 when a write is due now,
+// and otherwise the time of the next attempt.
+// Storage only: which reaction is wanted and what an outcome means is decided by
 // src/slack/thread-running-reaction.ts.
 import { getDb } from "../db/index.js";
 
+export type ShownReaction = "running" | "pending";
+export interface RunningReactionRow { retry_ms: number | null; shown: ShownReaction }
+
 /** The row of one thread root, when it has one. */
-export function slackRunningReaction(channelId: string, threadTs: string): { retry_ms: number | null } | undefined {
-  return getDb().prepare("SELECT retry_ms FROM slack_running_reactions WHERE channel_id=? AND thread_ts=?")
-    .get(channelId, threadTs) as { retry_ms: number | null } | undefined;
+export function slackRunningReaction(channelId: string, threadTs: string): RunningReactionRow | undefined {
+  const row = getDb().prepare("SELECT retry_ms, shown FROM slack_running_reactions WHERE channel_id=? AND thread_ts=?")
+    .get(channelId, threadTs) as { retry_ms: number | null; shown: string } | undefined;
+  return row && { retry_ms: row.retry_ms, shown: row.shown === "pending" ? "pending" : "running" };
 }
 
-/** Records (or replaces) the pending write of one thread root with the time of its next attempt. */
-export function saveSlackRunningReaction(channelId: string, threadTs: string, retryMs: number): void {
-  getDb().prepare("INSERT OR REPLACE INTO slack_running_reactions(channel_id, thread_ts, retry_ms) VALUES(?,?,?)")
-    .run(channelId, threadTs, retryMs);
+/** Records (or replaces) the outstanding write of one thread root with the time of its next attempt. */
+export function saveSlackRunningReaction(channelId: string, threadTs: string, retryMs: number, shown: ShownReaction = "running"): void {
+  getDb().prepare("INSERT OR REPLACE INTO slack_running_reactions(channel_id, thread_ts, retry_ms, shown) VALUES(?,?,?,?)")
+    .run(channelId, threadTs, retryMs, shown);
 }
 
 /** The reaction is in place: nothing left to retry. */
@@ -27,9 +33,9 @@ export function deleteSlackRunningReaction(channelId: string, threadTs: string):
   getDb().prepare("DELETE FROM slack_running_reactions WHERE channel_id=? AND thread_ts=?").run(channelId, threadTs);
 }
 
-/** Makes every row due now. */
+/** Makes every "running" row due now: a pending marker in place needs no second look. */
 export function queueAllSlackRunningReactions(): void {
-  getDb().prepare("UPDATE slack_running_reactions SET retry_ms=0").run();
+  getDb().prepare("UPDATE slack_running_reactions SET retry_ms=0 WHERE shown='running'").run();
 }
 
 /** Up to 20 thread roots whose write is due, the longest overdue first. */

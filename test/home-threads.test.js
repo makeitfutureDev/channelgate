@@ -36,7 +36,7 @@ function root(entry, ts, user = "U_MINE", extra = {}) {
 }
 beforeEach(async () => {
   const db = getDb();
-  for (const table of ["slack_threads", "sessions", "channels", "channel_meta", "active_runs", "bg_jobs", "question_requests", "approval_requests", "followup_threads", "followup_done", "thread_overrides"]) db.exec(`DELETE FROM ${table}`);
+  for (const table of ["slack_threads", "slack_running_reactions", "sessions", "channels", "channel_meta", "active_runs", "bg_jobs", "question_requests", "approval_requests", "followup_threads", "followup_done", "thread_overrides"]) db.exec(`DELETE FROM ${table}`);
   await setUser("U_MINE", { approved: true, isAdmin: false });
   await setUser("U_OTHER", { approved: true, isAdmin: false });
   roots = new Map(); members = new LiveMembers(); reads = [];
@@ -1261,7 +1261,8 @@ test("Home Done and Reopen add/remove the root marker while retaining human chec
   registerHomeThreadActions({ action: (_id, fn) => { handler = fn; } }, { publishHome: async () => {} });
   for (const action of ["done", "reopen"]) await handler({ ack: async () => {}, client, body: { user: { id: "U_MINE" } },
     action: { action_id: `cg_home_threads_${action}`, value: JSON.stringify({ channelId: c.channelId, threadTs: "100.000001" }) } });
-  assert.deepEqual(markerCalls.map(([method]) => method), ["add", "remove"]);
+  // Reopened, the root says it waits for its person again.
+  assert.deepEqual(markerCalls.map(([method, args]) => `${method} ${args.name}`), ["add white_check_mark", "remove white_check_mark", "add large_orange_circle"]);
   assert.deepEqual(messages[0].reactions[0], { name: "white_check_mark", count: 1, users: ["U_OTHER"] });
   assert.equal((await homeThreadsSnapshot(client, "U_MINE")).rows[0].status, "idle");
 });
@@ -1321,7 +1322,7 @@ test("retry checks current reactions rather than restoring a stale completed mar
   markerFixture([roots.get(`${c.channelId}:100.000001`)]);
   updateSlackThreadRootCompletion(c.channelId, { ts: "100.000001" }, { completed: true });
   await retryThreadDoneMarkers(client);
-  assert.equal(markerCalls.length, 0);
+  assert.deepEqual(markerCalls.map(([method, args]) => `${method} ${args.name}`), ["add large_orange_circle"], "no completion check; the open thread waits for its person");
   assert.equal(getSlackThread(c.channelId, "100.000001").root_done, 0);
 });
 
@@ -1562,7 +1563,7 @@ test("only a fresh human message addressed to the agent resumes Later and remove
   assert.equal((await activityThreadSnapshot(client, "U_MINE", { filter: "active" })).rows[0].status, "working");
   assert.equal((await activityThreadSnapshot(client, "U_MINE", { filter: "later" })).total, 0);
   assert.deepEqual(messages[0].reactions[0], { name: "clock3", count: 1, users: ["U_OTHER"] });
-  assert.deepEqual(markerCalls.at(-1), ["remove", { channel: c.channelId, timestamp: "100.000001", name: "clock3" }]);
+  assert.deepEqual(markerCalls.filter(([, args]) => args.name === "clock3").at(-1), ["remove", { channel: c.channelId, timestamp: "100.000001", name: "clock3" }]);
   const calls = markerCalls.length;
   await observeSlackThreadMessage(client, { ...message, type: "app_mention", text: "<@UGATEWAY> Let's continue" }, "UGATEWAY");
   assert.equal(markerCalls.length, calls, "a companion mention envelope does not duplicate marker writes");
@@ -1665,7 +1666,7 @@ test("Done replaces the bot's Later clock with its completion check and Reopen l
   assert.equal(messages[0].reactions.find((r) => r.name === "white_check_mark").count, 1);
   setSlackThreadDone(c.channelId, "100.000001", "U_MINE", false);
   await syncThreadDoneMarker(client, c.channelId, "100.000001");
-  assert.ok(messages[0].reactions.every((r) => r.count === 0));
+  assert.ok(messages[0].reactions.every((r) => r.count === (r.name === "large_orange_circle" ? 1 : 0)), "neither, and the open thread waits for its person");
 });
 
 test("saved Later markers retry after Slack failure and an interrupted removal without losing the choice", async () => {
@@ -1695,7 +1696,8 @@ test("Resume during an in-flight clock write retains cleanup for the next marker
   const messages = [roots.get(`${c.channelId}:100.000001`)]; markerFixture(messages);
   const add = client.reactions.add;
   let finish;
-  client.reactions.add = async (args) => { await new Promise((resolve) => { finish = resolve; }); return add(args); };
+  // Only the clock is held back: the root's other markers are not this test's subject.
+  client.reactions.add = async (args) => { if (args.name === "clock3") await new Promise((resolve) => { finish = resolve; }); return add(args); };
   setSlackThreadLater(c.channelId, "100.000001", "U_MINE", true);
   const pending = syncThreadDoneMarker(client, c.channelId, "100.000001");
   await new Promise((resolve) => setImmediate(resolve));
@@ -1715,7 +1717,7 @@ test("Later during in-flight clock removal queues a fresh root clock", async () 
   setSlackThreadLater(c.channelId, "100.000001", "U_MINE", false);
   const remove = client.reactions.remove;
   let finish;
-  client.reactions.remove = async (args) => { await new Promise((resolve) => { finish = resolve; }); return remove(args); };
+  client.reactions.remove = async (args) => { if (args.name === "clock3") await new Promise((resolve) => { finish = resolve; }); return remove(args); };
   const pending = syncThreadDoneMarker(client, c.channelId, "100.000001");
   await new Promise((resolve) => setImmediate(resolve));
   setSlackThreadLater(c.channelId, "100.000001", "U_MINE", true);
@@ -1743,7 +1745,7 @@ test("a new human prompt reopens Done, clears the root check and restores Activi
   await observeSlackThreadMessage(client, event, "UGATEWAY");
   assert.equal(getSlackThread(c.channelId, "100.000001").done_ms, -201000);
   assert.equal(messages[0].reactions.find((r) => r.name === "white_check_mark").count, 0);
-  assert.deepEqual(markerCalls.at(-1), ["remove", { channel: c.channelId, timestamp: "100.000001", name: "white_check_mark" }]);
+  assert.deepEqual(markerCalls.filter(([, args]) => args.name === "white_check_mark").at(-1), ["remove", { channel: c.channelId, timestamp: "100.000001", name: "white_check_mark" }]);
   assert.notEqual(homeThreadsRefreshKey("U_MINE"), key);
   assert.equal((await activityThreadSnapshot(client, "U_MINE", { filter: "active" })).rows.find((r) => r.thread_ts === "100.000001").status, "working");
   assert.equal(await threadIsComplete(client, c.channelId, "100.000001"), false);

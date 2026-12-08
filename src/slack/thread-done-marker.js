@@ -5,7 +5,7 @@ import {
   updateSlackThreadRootCompletion,
 } from "../gateway/slack-threads.js";
 import { inspectThreadCompletion } from "../gateway/thread-completion.js";
-import { observeRunningTurns, queueRunningReactionsForRecovery, retryRunningReactions } from "./thread-running-reaction.ts";
+import { observeRunningTurns, queueRunningReactionsForRecovery, retryRunningReactions, syncThreadStatusReaction } from "./thread-running-reaction.ts";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
 
 const identities = new WeakMap();
@@ -41,6 +41,13 @@ async function syncLaterMarker(client, row) {
 }
 
 export async function syncThreadDoneMarker(client, channelId, threadTs) {
+  await syncCompletionMarkers(client, channelId, threadTs);
+  // The root's "waiting for a person" marker follows the same choice: Done or Later takes it
+  // off, Reopen or Resume puts it back. Decoration only: its own retry queue covers a failure.
+  await syncThreadStatusReaction(client, channelId, threadTs).catch(() => {});
+}
+
+async function syncCompletionMarkers(client, channelId, threadTs) {
   const release = await acquireKeyedLock("thread-done-marker", `${channelId}::${threadTs}`);
   try {
     const row = getSlackThread(channelId, threadTs);

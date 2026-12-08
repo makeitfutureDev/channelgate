@@ -7654,9 +7654,34 @@ reveal re-check and the request an unchanged form sends (nothing) stay the same.
 The same on Slack, Microsoft Teams and Google Chat. Engine-independent: no engine turn runs and no
 engine output is read. → TEST-PLAN: Admin Settings part 4, every section on declared fields.
 
-## Running Slack threads
+## Running and waiting Slack threads
 
 Slack shows the agent’s ▶️ reaction on the thread root while it processes a turn. It removes its reaction when the last active turn finishes, fails or stops. The marker also follows visible API turns and agent-mail hops in real Slack threads. A lost connection or daemon restart queues unfinished reaction cleanup for retry.
+
+**Waiting for a person (0.7.3, 2026-12-08).** When that last turn ends, the ▶️ is replaced by 🟠
+(`large_orange_circle`): the agent has finished and the thread waits for its person. The root
+carries one status marker at a time, and which one is a function of the thread's stored state
+(`src/slack/thread-running-reaction.ts`): ▶️ while a turn or job holds the thread, otherwise 🟠
+when a person started the thread and has neither marked it Done nor put it off, otherwise none.
+So a new turn takes the 🟠 off and puts ▶️ on; Done (✅) and Later (🕒) take it off; Reopen and
+Resume put it back (the Done/Later marker sync brings the status marker in line after its own
+write, `src/slack/thread-done-marker.js`). A root nobody can mark Done never gets it: the agent's
+own post (a scheduled report) and a root the gateway never indexed have no starter. Threads that
+finished before this release are not marked afterwards; a thread gets the marker at the end of
+its next turn, or when it is reopened. `slack_running_reactions` (migration 73, column `shown`)
+records which marker a root carries: the other marker comes off before the wanted one goes on,
+each write is saved before it is sent and retried every minute, an answer no retry changes (the
+root or the bot's place in the conversation is gone, the message holds as many reactions as it
+can) drops the row, and a restart re-examines only "running" rows: an interrupted ▶️ becomes 🟠
+with no run to replay, a settled 🟠 costs no Slack call. A turn that waits on an approval or a
+question inside a run still shows ▶️.
+
+Slack only, like the Done and Later markers (`completionMark: "reaction"`): the gateway's
+Microsoft Teams and Google Chat connectors cannot place a reaction as the bot (Teams offers a bot
+no reaction write; a Google Chat app reacts only with a person's own sign-in). The Activity
+dashboard shows the same state on every chat system (Working, Waiting, Idle, Later, Done).
+Engine-independent: the marker follows the turn queue and the stored Done/Later choice, never
+engine output. → TEST-PLAN: Running Slack thread reaction.
 
 ## Claude native compaction preserves the thread session (2026-11-26)
 
