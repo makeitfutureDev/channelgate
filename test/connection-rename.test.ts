@@ -48,12 +48,20 @@ test("rename changes the alias of the person's own account and nothing else", as
   const same = provider([raw("ca_work", "ACTIVE", "work")]);
   assert.deepEqual(await renameActivityConnection(who({ connectionId: "ca_work", alias: "work" }), same.options), { alias: "work" });
   assert.deepEqual(same.renamed, []);
+  // A change of case only is a change of this account's own alias, never a clash with itself.
+  const cased = provider([raw("ca_work", "ACTIVE", "work"), raw("ca_home", "ACTIVE", "home")]);
+  assert.deepEqual(await renameActivityConnection(who({ connectionId: "ca_work", alias: "Work" }), cased.options), { alias: "Work" });
+  assert.deepEqual(cased.renamed, [{ id: "ca_work", alias: "Work" }]);
 });
 
 test("rename refuses an empty, long, control-character or marker alias, and one another account of the application has", async () => {
   const p = provider([raw("ca_work", "ACTIVE", "work"), raw("ca_home", "ACTIVE", "Home")]);
   for (const alias of ["", "   ", "x".repeat(81), "two\nlines", 7, null, undefined]) {
     await assert.rejects(renameActivityConnection(who({ connectionId: "ca_work", alias }), p.options), refused(400, /1 to 80 characters/), JSON.stringify(alias));
+  }
+  // Characters nobody sees, or that reorder the text: a lookalike of another alias.
+  for (const alias of ["wo\u200brk", "work\u202e", "work\u0085", "\ufeffwork", "wo\u00adrk", "work\u2066x"]) {
+    await assert.rejects(renameActivityConnection(who({ connectionId: "ca_work", alias }), p.options), refused(400, /without control or invisible characters/), JSON.stringify(alias));
   }
   await assert.rejects(renameActivityConnection(who({ connectionId: "ca_work", alias: "reconnect-ca_home" }), p.options), refused(400, /reconnect-/));
   await assert.rejects(renameActivityConnection(who({ connectionId: "ca_work", alias: "home" }), p.options), refused(409, /already has this alias/));

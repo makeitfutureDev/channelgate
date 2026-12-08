@@ -21,6 +21,8 @@ const CATALOG_PAGE_SIZE = 24;
 const creating = new Set();
 const deleting = new Set();
 const settling = new Set();
+// Control characters, zero-width characters and the marks that reorder text.
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/;
 const clean = (v, max = 256) => typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
 export class ActivityConnectionsError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -393,7 +395,9 @@ const RENAME_UNAVAILABLE = "This connection is unavailable or is not your privat
  */
 export async function renameActivityConnection({ ownerId, teamId, connectionId, alias, authorize }, options = {}) {
   if (typeof connectionId !== "string" || !ACCOUNT_ID.test(connectionId)) fail("Choose a valid connection.");
-  if (typeof alias !== "string" || /[\u0000-\u001f\u007f]/.test(alias) || !alias.trim() || alias.trim().length > 80) fail("Enter an alias of 1 to 80 characters.");
+  if (typeof alias !== "string" || !alias.trim() || alias.trim().length > 80) fail("Enter an alias of 1 to 80 characters.");
+  // An agent picks an account by this name: nothing in it may be invisible or change how it reads.
+  if (UNSEEN.test(alias)) fail("Enter an alias of 1 to 80 characters, without control or invisible characters.");
   const next = alias.trim();
   if (replacedAccountId(next)) fail("Choose another alias: names that start with \"reconnect-\" are used while an account is being reconnected.");
   const config = sdkConfig(options);

@@ -9643,7 +9643,7 @@ saved with `PUT /activity/<id>/api/connections/<accountId>/alias` (CSRF token, b
 and nothing else). The alias is changed in place at the provider (`renameActivityConnection` in
 `src/gateway/activity-connections.js`): the account, its sign-in, its status and its id are
 untouched, so nothing is reconnected and an expired account can be renamed too. An alias is 1 to
-80 characters without control characters and never a reconnect marker; one another account of the
+80 characters without control, zero-width or text-reordering characters and never a reconnect marker; one another account of the
 same application already has (compared without case) is refused in words before the provider is
 asked, a refusal keeps what was typed, and ownership is read again by id before the change as for
 a deletion. A shared account, another person's account, a new sign-in still under its marker and
