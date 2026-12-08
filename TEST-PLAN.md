@@ -2803,7 +2803,9 @@ once on Claude Code and once on Codex:
 - [ ] "Write a JSON array of 150 objects describing made-up products, each with an id, name,
   description, price, tags and stock fields, about 15,000 characters in total. Put it directly in
   your reply as one json code block, not a file." Expected: the streamed message stops with
-  "…(long answer — continued below)" and closes its code block; the message below it starts as a
+  "…(long answer — continued below)" UNDER its closed code block (the note is never a line of
+  the code; on Codex, whose answer can arrive in one piece, the first message starts with the
+  code block and no note stands in front of it); the message below it starts as a
   code block (no JSON shown as plain text), continues the JSON where the stream stopped, and ends
   the block before any closing sentence, which shows as ordinary text. Pass: no part of the JSON
   outside a code block in ANY message below the streamed one (a long remainder takes several,

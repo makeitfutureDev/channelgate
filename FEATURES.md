@@ -2172,14 +2172,24 @@ line the cut fell in.
   ~~~ block (or longer backtick fence, or a block holding ``` runs, such as a ``` block nested in
   ~~~) is posted as one ``` block with the same language tag and a ``` closer, its inner ``` runs
   broken by zero-width spaces so they show as text; a plain ``` block is posted unchanged.
-- Unchanged: the cap, the streamed head (its "continued below" line and closing fence), a cut
-  outside any code block, the full-answer path when the final content does not continue the
-  streamed text, and every other chat system (none streams a capped head).
+- Unchanged: the cap, a cut outside any code block, and every other chat system (none streams a
+  capped head).
 - Engine-independent in code, but the answer comes from either harness: Claude Code and Codex
   alike.
-- Known limit: only the reopened block is rewritten. A ~~~ block that starts and ends inside the
-  remainder (or in any Slack answer not cut by the cap) is drawn by `mdToMrkdwn`, which only
-  knows ``` fences, as before.
+- Known limit: a ~~~ block in a Slack answer that fits one message and never streamed is drawn
+  by `mdToMrkdwn`, which only knows ``` fences, as before.
+- **The note sits under the code, and every block below is Slack's (2026-12-09).** Found live on
+  the reruns of the two cases below. (1) The head's "…(long answer — continued below)" note was
+  written when the cap was reached and the block's closing fence only when the turn ended, so the
+  note showed as the last line of the code block; the head now closes its block first and writes
+  the note after it. (2) A harness that hands its answer over as ONE piece larger than the cap
+  (Codex without narration) had nothing streamed yet: the note was written anyway, and the
+  answer's first part was then appended on the same line, so its opening fence was shown as text
+  and the code under it as prose. No note is written when nothing has streamed; the first part
+  carries its own. (3) Every block posted below a head is now rewritten for `mrkdwn`
+  (`fencesForMrkdwn`), not only the reopened one: the full answer posted under a narrated head,
+  an answerless turn's notice and an answer of several messages that never streamed keep a ~~~
+  block (or one holding ``` lines) as one ``` block with its inner fences as text.
 - **Follow-ups Slack stores whole (2026-12-08).** Slack stores a posted message's text in pieces
   of about 4,000 characters: a longer follow-up became several Slack messages, cut by Slack with
   no regard for code fences, so everything after the first piece showed as plain text (found live:
