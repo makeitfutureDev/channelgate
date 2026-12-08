@@ -9590,6 +9590,53 @@ agent runs. Personal-token mode shows the apps Composio publishes for that token
 partial/unavailable results, and retains the token editor; adding apps in this dashboard requires
 SDK mode. Saving or removing a token immediately refreshes its account list.
 
+**Reconnecting an expired connection (0.7.3).** An account whose sign-in no longer works (the
+provider's `EXPIRED`, `FAILED`, `INACTIVE` or `REVOKED`) is shown as such in words ("Expired ·
+Needs a new sign-in"), the overview says how many need one, and each such account that is
+verified as the person's own private account carries a **Reconnect** button (Composio SDK mode,
+application allowed by the gateway's policy). The provider has no "sign in again" for an existing
+account, so a reconnect replaces it, in three steps (`src/gateway/connection-reconnect.ts` holds
+the rule, `src/gateway/activity-connections.js` the provider calls):
+1. `POST /activity/<id>/api/connections/<accountId>/reconnect` (CSRF token, no input) starts a new
+   sign-in for the same application under a marker alias that names the account it replaces
+   (`reconnect-<account id>`) and answers with the provider's hosted sign-in page. Nothing is
+   changed on the expired account; an earlier sign-in for it that was never finished is removed
+   first, because aliases are unique.
+2. The person signs in at the provider, which sends them back to their Connections page.
+3. The page sees a finished sign-in waiting (`reconnectPending`) and asks
+   `POST /activity/<id>/api/connections/reconnects`: the expired account is read again by id and
+   removed only while it is still the person's own private account and still not active (the
+   connection alone, never an upstream revocation), then the new account takes its alias. The
+   list is read again and shows one account. A new account id results, so an agent uses the
+   alias, not a saved id.
+The marker alias is the whole record of a reconnect in progress: nothing is stored on the gateway,
+a restart loses nothing, an abandoned sign-in leaves the expired account untouched, and an account
+that works again in the meantime is never removed (the new sign-in then stays beside it as a
+second account, gives up its marker and has no alias, which the page says). Reconnect is never
+offered on a new sign-in that was itself started for another account: a failed or abandoned one is
+started again from the account it was for, and the earlier attempt is read again by id and removed
+only while it is still the person's own, still under the marker and still not active. Because
+nothing is stored, the alias is restored on a best effort: if the expired account was removed and
+the rename then failed, the page says the alias could not be restored, and a later visit clears
+the marker and says the account has no alias. Until the person is back on the Connections page
+(or opens it again), the expired account and the new sign-in are both listed, in Slack and to the
+agent. A new connection cannot be given a marker alias by hand. Where the organization's account limit refuses a second account of the application, the
+refusal says to delete the expired connection and connect the application again. Access, ownership
+and the configuration are checked before and after every provider call, as for deletion.
+The page is the same for a person of any chat system (Slack, Microsoft Teams, Google Chat).
+Slack's Settings → You, the one chat surface that lists these accounts, shows the same wording and,
+while the list holds an account the Activity page would offer Reconnect on (not a shared account,
+not an application the policy leaves out), a Reconnect button that opens the viewer's own
+Connections page through their sign-in link (minted only for an approved account, for the one
+fixed page the launch rules admit, `ACTIVITY_CONNECTIONS_PATH`; valid ten minutes like every such
+link, so a Settings view left open longer is opened again); the Teams and
+Google Chat settings cards list no accounts, so there is nothing to put a button on there, and
+their people reconnect on the same Activity page. Limits: Composio SDK mode only (an account of a
+personal Composio token is reconnected in Composio), and a channel's shared accounts are not
+reconnected here. The agent's manual tells it to call such an account expired and to point to
+Reconnect (`gateway-usage` SKILL.md, connection discovery, point 5). → TEST-PLAN: 0.7.3 (QA
+qa073, CONN-RECONNECT-01).
+
 SDK users can open Add connection, search and page through native and user-visible custom apps,
 choose an alias and continue to Composio's hosted authorization page. The gateway's app allowlist,
 account limits and Enterprise entitlement apply. No-auth apps need no connection. New connections

@@ -323,6 +323,18 @@ opens (it applies only migrations newer than the stored version).
   stop and the safe restart, which keep those services up while they drain, are unchanged.
   FEATURES.md "A run that meets a shutdown waits for the restart".
 
+- Added: **Reconnect** for an application account whose sign-in has expired. Activity → Settings →
+  Connections now says in plain words which accounts need a new sign-in ("Expired · Needs a new
+  sign-in" instead of the provider's `EXPIRED`) and puts a Reconnect button on each of the
+  person's own. One click opens the provider's sign-in page; back on the Connections page the new
+  sign-in takes the expired account's place and its alias, so the list shows one account, not two.
+  Nothing changes on the expired account until the new sign-in is active, and an abandoned
+  sign-in leaves it as it was. Slack's Settings → You shows the same wording and a Reconnect
+  button that opens the person's own Connections page. Composio SDK mode; a personal-token
+  account is still reconnected in Composio. The agent is told to call such an account expired
+  and point to Reconnect instead of reporting it "not connected". FEATURES.md "Reconnecting an
+  expired connection".
+
 - Fixed: `/model <harness>` for a harness the conversation's Approved harnesses list leaves out
   answered "<Harness> has no license this conversation can use." It now gives the sentence every
   other door gives: the harness is not approved here, what is approved, and who can change it.
