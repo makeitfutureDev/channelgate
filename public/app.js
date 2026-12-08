@@ -486,6 +486,16 @@ const SETTINGS_CHAT_COPY = {
     { setting: "teamsMentionReactions", id: "set-teams-mention-reactions", label: "Microsoft Teams activation emoji", placeholder: "hearteyesrobot, alien, like, smilerobot", hint: ["Use Teams shortcuts or Unicode emoji. Group and channel triggers require Teams reaction events."] },
     { setting: "googleChatMentionReactions", id: "set-google-chat-mention-reactions", label: "Google Chat activation emoji", placeholder: "🤖", hint: ["Requires a Google Chat reaction events topic."] },
   ],
+  statusReactions: {
+    title: "Slack thread status reactions",
+    description: "The reaction the bot puts on a thread's first message for each state. Type an emoji's Slack name, such as hourglass_flowing_sand, or the name of one of your workspace's custom emoji; leave a box blank for the built-in one. A thread already marked changes at its next state change, a working or waiting marker within a few minutes. People still mark a thread Done with ✅.",
+    fields: [
+      { state: "working", id: "set-status-reaction-working", label: "Working (the agent is running)", placeholder: "arrow_forward" },
+      { state: "waiting", id: "set-status-reaction-waiting", label: "Waiting for a person", placeholder: "large_orange_circle" },
+      { state: "done", id: "set-status-reaction-done", label: "Done", placeholder: "white_check_mark" },
+      { state: "later", id: "set-status-reaction-later", label: "Later", placeholder: "clock3" },
+    ],
+  },
   repliesTitle: "Slack replies",
   replyCost: "Show cost or estimated API value in Slack reply footers",
   approvalAuto: "auto — no native buttons, plus selected Slack testers with a public URL",

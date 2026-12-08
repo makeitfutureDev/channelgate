@@ -86,6 +86,7 @@ import { engineLabel, engineUiManifest, gatewayDefaultHarnessRefusal, isGatewayW
 import { QWEN_PROVIDERS } from "../../engines/qwen.js";
 import { gatewayCodexLoginStatus, startGatewayCodexLogin, cancelGatewayCodexLogin } from "../../gateway/channel-codex-login.js";
 import { normalizeLicensePool } from "../../gateway/license-pool.js";
+import { validateThreadStatusReactions } from "../../config/status-reactions.ts";
 
 // Caller-supplied labels that go into an audit row (a rejected reveal's scope/field/id). Names,
 // never values — and bounded, so a padded request body cannot inflate the events table.
@@ -331,6 +332,10 @@ export function createSettingsRouter({
       for (const [field, platform] of [["mentionReactions", "slack"], ["teamsMentionReactions", "msteams"], ["googleChatMentionReactions", "googlechat"]]) {
         if (!Object.hasOwn(body, field)) continue;
         try { patch[field] = validateMentionReactions(body[field], platform); }
+        catch (error) { return res.status(400).json({ error: error.message }); }
+      }
+      if (Object.hasOwn(body, "threadStatusReactions")) {
+        try { patch.threadStatusReactions = validateThreadStatusReactions(body.threadStatusReactions, getSettings()); }
         catch (error) { return res.status(400).json({ error: error.message }); }
       }
       // The skills publishing folder, without leading or trailing slashes.

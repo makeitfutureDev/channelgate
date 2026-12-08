@@ -35,6 +35,13 @@ export interface ReactionField {
 // page uses neutral wording and shows no reaction fields.
 export interface SettingsChatCopy {
   reactions?: readonly ReactionField[];
+  // The reactions that show a thread's state on its first message, where a chat system has them:
+  // one box per state of the `threadStatusReactions` setting.
+  statusReactions?: {
+    title: string;
+    description: string;
+    fields: readonly { state: string; id: string; label: string; placeholder: string }[];
+  };
   repliesTitle?: string;
   replyCost?: string;
   approvalAuto?: string;

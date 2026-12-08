@@ -65,7 +65,7 @@ export async function inspectThreadCompletion(client, channelId, threadTs, { max
       const savedLegacyMarker = Boolean(mirrorUser && current) && message.ts === threadTs && current.historical_completion_marker_user === mirrorUser
         && current.done_ms === 0 && !current.root_reaction_ms && !current.completion_reopened_ms;
       const evidence = mirrorUser && !savedLegacyMarker ? { ...message, reactions: message.reactions?.map((reaction) =>
-        reaction.name === "white_check_mark" && reaction.users?.includes(mirrorUser)
+        isCompletionReaction(reaction.name) && reaction.users?.includes(mirrorUser)
           ? { ...reaction, count: reaction.count - 1 } : reaction) } : message;
       if (messageHasCompletionReaction(evidence)) next.completed = true;
       for (const reaction of message.reactions || []) {

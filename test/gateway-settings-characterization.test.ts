@@ -280,6 +280,12 @@ async function parentTests(): Promise<void> {
     googleChatMentionReactions: [
       "⭐"
     ],
+    threadStatusReactions: {
+      working: "arrow_forward",
+      waiting: "large_orange_circle",
+      done: "white_check_mark",
+      later: "clock3"
+    },
     trustedBotApps: [
       "AGOLDEN01",
       "BGOLDEN02"
@@ -759,6 +765,16 @@ async function parentTests(): Promise<void> {
     trimmed("errorDiagnosisChannel", "other-diagnosis"),
     choice("defaultChannelAccess", "none", "everyone"),
     { key: "mentionReactions", accept: [{ body: { mentionReactions: ["thumbsup"] }, stored: { mentionReactions: ["thumbsup"] } }], refuse: [bad400({ mentionReactions: 5 }, "mentionReactions must be an array of strings or a comma-separated string")] },
+    { key: "threadStatusReactions",
+      accept: [
+        { body: { threadStatusReactions: { working: ":Loading:", waiting: "hourglass", done: "", later: "clock3" } }, stored: { threadStatusReactions: { working: "loading", waiting: "hourglass" } } },
+        { body: { threadStatusReactions: { working: "", waiting: null } }, stored: { threadStatusReactions: {} } },
+      ],
+      refuse: [
+        bad400({ threadStatusReactions: "hourglass" }, "Thread status reactions must be given as one emoji name per state"),
+        bad400({ threadStatusReactions: { waiting: "white_check_mark" } }, "Waiting for a person reaction: a check mark is how people mark a thread Done; choose another emoji"),
+        bad400({ threadStatusReactions: { working: "eyes", later: "eyes" } }, "Working and Later cannot use the same reaction (eyes)"),
+      ] },
     { key: "trustedBotApps", accept: [{ body: { trustedBotApps: "A1, B2 C3" }, stored: { trustedBotApps: ["A1", "B2", "C3"] } }, { body: { trustedBotApps: [" D4 ", ""] }, stored: { trustedBotApps: ["D4"] } }] },
     // ── Skills ──
     { key: "skillsGithubToken", accept: [{ body: { skillsGithubToken: " new-github-token " }, stored: { skillsGithubToken: "new-github-token" } }], ignore: [{ skillsGithubToken: "  " }] },

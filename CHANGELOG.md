@@ -141,7 +141,7 @@ rollback to 0.7.0 leaves behind.
 
 *Rolling back to 0.7.0*
 
-A rollback restores the code, not runtime data: the database stays at schema 73, which 0.7.0
+A rollback restores the code, not runtime data: the database stays at schema 74, which 0.7.0
 opens (it applies only migrations newer than the stored version).
 
 - Migrations 66 to 69 add tables 0.7.0 does not read (Slack running reactions, thread turn owners
@@ -158,6 +158,10 @@ opens (it applies only migrations newer than the stored version).
 - Migration 73 records which status marker a Slack thread's first message carries, which 0.7.0
   does not read. The ▶️ and 🟠 reactions the bot had placed stay on their messages, because
   0.7.0 has neither marker: remove them by hand where they are in the way.
+- Migration 74 records the emoji each Slack thread marker was written with, and the
+  `threadStatusReactions` setting holds an administrator's choice of them; 0.7.0 reads neither.
+  A Done or Later marker written with a chosen emoji stays on its message after a rollback (0.7.0
+  takes off only ✅ and 🕒): remove it by hand where it is in the way.
 - Not a migration, also kept: the named-member cleanup of step 3, and the one list of catalog
   connections a conversation is stored with once 0.7.3 writes it (0.7.0 reads a separate Codex
   list, so such a conversation's Codex turns have no catalog connections on 0.7.0 until they are
@@ -372,6 +376,13 @@ opens (it applies only migrations newer than the stored version).
   mark the thread Done (✅) or move it to Later (🕒), and comes back when you reopen or resume it.
   Only threads a person started get it, from their next finished turn on, and not while a
   background agent or job started in the thread is still working.
+- Added: an administrator chooses the reactions Slack threads are marked with. Settings →
+  Messages → Slack thread status reactions has a box for Working (▶️), Waiting for a person
+  (🟠), Done (✅) and Later (🕒): type any emoji's Slack name, one of your workspace's custom
+  emoji included, or leave a box blank for the built-in one. Working and Waiting markers already
+  on threads change within a few minutes; a Done or Later marker changes when its thread next
+  changes state. A mistyped emoji falls back to the built-in one. People still mark a thread
+  Done with ✅.
 - Fixed: on the Activity dashboard, a conversation's skills and API tokens could be read and
   changed by an approved person who had not joined it when it was a public Slack channel. They,
   like everything on the Channels page, now need the person to be a member of the conversation

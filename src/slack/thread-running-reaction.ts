@@ -10,6 +10,7 @@ import {
 } from "../gateway/slack-running-reaction-store.ts";
 import { getSlackThread, slackThreadHasBackgroundWork, slackThreadIsDone } from "../gateway/slack-threads.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
+import { addStatusReaction, reactionErrorCode, statusReactionName } from "./status-reactions.ts";
 import { runQueue } from "../gateway/thread-turn-owner.ts";
 import type { ThreadSnapshot } from "../gateway/thread-turn-queue.ts";
 import { platformOfConversation } from "../platforms/ids.js";
@@ -20,7 +21,10 @@ type ReactionMethod = (args: ReactionArgs) => Promise<{ ok?: boolean; error?: st
 type Client = { reactions?: { add: ReactionMethod; remove: ReactionMethod } };
 const owners = new Map<string, number>();
 const retryMs = 60_000;
+// The built-in emoji; an administrator may choose others (Settings → Messages), read at each write.
 export const STATUS_REACTIONS: Readonly<Record<ShownReaction, string>> = Object.freeze({ running: "arrow_forward", pending: "large_orange_circle" });
+const STATE = { running: "working", pending: "waiting" } as const;
+const currentNames = (): Record<ShownReaction, string> => ({ running: statusReactionName("working"), pending: statusReactionName("waiting") });
 // Slack's answers that no later attempt changes. A marker cannot be put on a root that is gone,
 // in a conversation the bot has left or that is archived, or on a message that takes no more
 // reactions. One that is already there is given up on only when its root or conversation no
@@ -39,16 +43,32 @@ function awaitsPerson(channel: string, thread: string): boolean {
 }
 
 type Outcome = "ok" | "gone" | "retry";
-async function write(client: Client, verb: "add" | "remove", channel: string, thread: string, shown: ShownReaction): Promise<Outcome> {
+const outcomeOf = (verb: "add" | "remove", error: unknown): Outcome => {
+  const code = reactionErrorCode(error);
+  // An emoji the workspace no longer has cannot be on the message either.
+  if (code === (verb === "add" ? "already_reacted" : "no_reaction") || (verb === "remove" && code === "invalid_name")) return "ok";
+  return FINAL[verb].has(code) ? "gone" : "retry";
+};
+
+async function takeOff(client: Client, channel: string, thread: string, name: string): Promise<Outcome> {
   try {
-    const result = await client.reactions![verb]({ channel, timestamp: thread, name: STATUS_REACTIONS[shown] });
+    const result = await client.reactions!.remove({ channel, timestamp: thread, name });
     if (result?.ok === false) throw Object.assign(new Error(), { code: result.error });
     return "ok";
   } catch (error) {
-    const apiError = error as { data?: { error?: string }; code?: string } | null;
-    const code = apiError?.data?.error || apiError?.code || "";
-    if (code === (verb === "add" ? "already_reacted" : "no_reaction")) return "ok";
-    return FINAL[verb].has(code) ? "gone" : "retry";
+    return outcomeOf("remove", error);
+  }
+}
+
+// Saved BEFORE each attempt, under the emoji about to be sent: Slack may accept a write even
+// when the response is lost.
+async function putOn(client: Client, channel: string, thread: string, shown: ShownReaction, next: number): Promise<Outcome> {
+  try {
+    await addStatusReaction(client as Required<Client>, { channel, timestamp: thread }, STATE[shown],
+      name => saveSlackRunningReaction(channel, thread, next, shown, name));
+    return "ok";
+  } catch (error) {
+    return outcomeOf("add", error);
   }
 }
 
@@ -63,16 +83,19 @@ async function sync(client: Client | null, channel: string, thread: string) {
     const working = owed && slackThreadHasBackgroundWork(channel, thread);
     const wanted: ShownReaction | null = held ? "running" : owed && !working ? "pending" : null;
     const row = slackRunningReaction(channel, thread);
-    if (wanted ? row?.shown === wanted && row.retry_ms === null : !row && !working) return;
+    const on = row && row.shown !== "none" ? row.shown : null;
+    // The emoji the marker went on with: the setting may have changed since.
+    const onName = on ? row!.name || STATUS_REACTIONS[on] : "";
+    const inPlace = Boolean(wanted) && on === wanted && onName === statusReactionName(STATE[wanted!]);
+    if (wanted ? inPlace && row!.retry_ms === null : !row && !working) return;
     const live = client?.reactions ? client : null;
     const next = live ? Date.now() + retryMs : 0;
-    const on = row && row.shown !== "none" ? row.shown : null;
-    if (on && on !== wanted) {
-      // The other marker comes off first. Persist BEFORE the write: Slack may accept it even
-      // when the response is lost.
-      saveSlackRunningReaction(channel, thread, next, on);
+    if (on && !inPlace) {
+      // The other marker, or this one under its earlier emoji, comes off first. Persist BEFORE
+      // the write: Slack may accept it even when the response is lost.
+      saveSlackRunningReaction(channel, thread, next, on, onName);
       if (!live) return;
-      const removed = await write(live, "remove", channel, thread, on);
+      const removed = await takeOff(live, channel, thread, onName);
       if (removed === "retry") return;
       if (removed === "gone") { deleteSlackRunningReaction(channel, thread); return; }
     }
@@ -81,9 +104,9 @@ async function sync(client: Client | null, channel: string, thread: string) {
       else deleteSlackRunningReaction(channel, thread);
       return;
     }
-    saveSlackRunningReaction(channel, thread, next, wanted);
+    saveSlackRunningReaction(channel, thread, next, wanted, statusReactionName(STATE[wanted]));
     if (!live) return;
-    const added = await write(live, "add", channel, thread, wanted);
+    const added = await putOn(live, channel, thread, wanted, next);
     if (added === "ok") settleSlackRunningReaction(channel, thread);
     else if (added === "gone") deleteSlackRunningReaction(channel, thread);
   } finally {
@@ -152,6 +175,6 @@ export function queueRunningReactionsForRecovery() {
 }
 
 export async function retryRunningReactions(client: Client, now = Date.now()) {
-  const rows = dueSlackRunningReactions(now);
+  const rows = dueSlackRunningReactions(now, currentNames());
   await Promise.all(rows.map((row) => sync(client, row.channel_id, row.thread_ts)));
 }

@@ -222,9 +222,10 @@ export function slackThreadIsDone(row) {
 // only record what was (or still has to be) written to Slack; the Done/Later choice itself is the
 // columns above, and the marker module decides when each of these is called.
 
-export function markSlackThreadLaterMarker(channelId, threadTs) {
-  getDb().prepare("UPDATE slack_threads SET later_marker=1 WHERE channel_id=? AND thread_ts=?")
-    .run(channelId, threadTs);
+// `name` is the emoji the clock goes on with ('' = the built-in one): it comes off under that name.
+export function markSlackThreadLaterMarker(channelId, threadTs, name = "") {
+  getDb().prepare("UPDATE slack_threads SET later_marker=1, later_marker_name=? WHERE channel_id=? AND thread_ts=?")
+    .run(name, channelId, threadTs);
 }
 
 export function clearSlackThreadLaterMarker(channelId, threadTs) {
@@ -233,9 +234,16 @@ export function clearSlackThreadLaterMarker(channelId, threadTs) {
 }
 
 // The account whose check mark mirrors completion, so its reaction is never read as a person's choice.
-export function setSlackThreadCompletionMirrorUser(channelId, threadTs, userId) {
-  getDb().prepare("UPDATE slack_threads SET completion_mirror_user=? WHERE channel_id=? AND thread_ts=?")
-    .run(userId, channelId, threadTs);
+// `name` is the emoji that mark is written with ('' = the built-in check mark); undefined keeps
+// the one recorded.
+export function setSlackThreadCompletionMirrorUser(channelId, threadTs, userId, name) {
+  if (name === undefined) {
+    getDb().prepare("UPDATE slack_threads SET completion_mirror_user=? WHERE channel_id=? AND thread_ts=?")
+      .run(userId, channelId, threadTs);
+    return;
+  }
+  getDb().prepare("UPDATE slack_threads SET completion_mirror_user=?, done_marker_name=? WHERE channel_id=? AND thread_ts=?")
+    .run(userId, name, channelId, threadTs);
 }
 
 // The marker write is settled, unless the stored choice changed since `row` was read.
