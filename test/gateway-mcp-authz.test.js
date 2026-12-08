@@ -43,6 +43,7 @@ function gatewayClient({ author = "U_MCP_CALLER", channel = "C_MCP_CURRENT", cap
       CG_TEST_SCRATCH: scratch,
       CHANNELGATE_DIR: scratch,
       CHANNELGATE_DB: path.join(scratch, "gateway.db"),
+      CHANNELGATE_SSH_DIR: process.env.CHANNELGATE_SSH_DIR, // never the host's own SSH access directory
       CG_GATEWAY_CAPABILITY: capability ?? mintGatewayCapability({ secret, channelId: channel, slug: "mcp-authz-test", authorId: author, threadKey: "1.000", origin: "slack_foreground", engine: "claude" }),
       CG_APPROVAL_SECRET: secret,
       CG_PORT: String(approvalStub.address().port),

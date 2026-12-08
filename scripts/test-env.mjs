@@ -27,10 +27,20 @@ export function isDeploymentVariable(name) {
   return DEPLOYMENT_NAMES.has(key) || DEPLOYMENT_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
+// Where the suite's processes look for the host's SSH access directory: a path that does not
+// exist. The daemon's default (/var/lib/channelgate-ssh) is OUTSIDE every runtime root a test
+// pins, and on a host that serves SSH access it exists and is writable by the daemon's account,
+// so a test that registered a key in its scratch database rewrote the SERVING gateway's
+// authorized_keys from that database, and every developer lost SSH access until the next key
+// change. A missing directory reads as "SSH access is not set up": the export is a no-op. A test
+// about SSH access sets its own CHANNELGATE_SSH_DIR.
+export const TEST_SSH_ACCESS_DIR = "/nonexistent/channelgate-test-ssh-access";
+
 export function testEnvironment(env = process.env) {
   const out = {};
   for (const [key, value] of Object.entries(env)) {
     if (!isDeploymentVariable(key)) out[key] = value;
   }
+  out.CHANNELGATE_SSH_DIR = TEST_SSH_ACCESS_DIR;
   return out;
 }

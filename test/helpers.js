@@ -136,6 +136,12 @@ export function ensureTestEnv() {
     // Both roots are pinned: an unset CG_WORKSPACE_DIR would put channel work folders in the
     // developer's real ~/ChannelGate.
     process.env.CG_WORKSPACE_DIR ||= path.join(dir, "workspace");
+    // The host's SSH access directory is outside every root above (/var/lib/channelgate-ssh) and
+    // exists on a host that serves SSH access: unpinned, a test that registers a key rewrites the
+    // serving gateway's authorized_keys from its scratch database. The runner pins it for the
+    // suite (scripts/test-env.mjs); this covers a file run directly with `node --test`. The
+    // directory is never created, so SSH access reads as "not set up" unless a test sets its own.
+    process.env.CHANNELGATE_SSH_DIR ||= path.join(dir, "no-ssh-access");
     // A scratch CODEX_HOME with a stub credential. Two reasons: the Codex state dir is otherwise
     // the developer's real ~/.codex (tests would create directories in it), and the runner now
     // refuses to spawn a signed-OUT Codex — without this every Codex test would exercise the
