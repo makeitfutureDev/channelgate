@@ -28064,3 +28064,21 @@ and the Cloud MCP settings carry the facts.
       names the connection as not available on Claude Code. Codex (pin with `/model` or start with
       `codex`): the same message. Pass: no notice, and `/status` lists nothing unavailable.
       QA case `CONN-NO-NOTICE-01` (Claude and Codex).
+
+## The direct-host run directory survives a restart (0.7.3, 2026-12-09)
+
+Setup: a gateway with *Admin channels can access the host home* on, one Admin-mode channel
+(its container is created with the home mount), and an admin who can open a `/sudo` thread.
+Applies to Claude Code and Codex alike (the failing step is the daemon writing the run's own
+file before any harness starts); run it on both.
+
+- [ ] Regression: `node scripts/run-tests.mjs test/harden.test.js` — boot empties `run-tmp/`,
+  keeps the same directory (same inode, mode 0700), creates it when missing and replaces a
+  non-directory.
+- [ ] Live, Claude Code: restart the gateway; send a message in the Admin-mode channel (its
+  home-mounted container starts); then in a `/sudo` thread ask "claude run `hostname` and tell
+  me the result". Pass: the host name is answered; `ls -ld ~/.channelgate/run-tmp` shows the
+  daemon's own account and `drwx------`. Fail: `EACCES … .cg-mcp-….json` in the reply or the
+  Audit feed, or the directory owned by a numeric subordinate id.
+- [ ] Live, Codex: the same with "codex run `hostname` and tell me the result". Pass and fail
+  as above (the Codex run file is `.cg-codex-secrets-….json`).

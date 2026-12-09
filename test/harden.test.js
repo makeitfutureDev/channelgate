@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { writeFileSync, mkdirSync, statSync, readFileSync, existsSync, chmodSync } from "node:fs";
+import { writeFileSync, mkdirSync, statSync, readFileSync, readdirSync, rmSync, existsSync, chmodSync } from "node:fs";
 import path from "node:path";
 import { ensureTestEnv } from "./helpers.js";
 
@@ -54,6 +54,38 @@ test("hardenRuntimeFiles clears stranded per-run token files", async () => {
 
   hardenRuntimeFiles();
   assert.ok(!existsSync(stranded), "boot must not leave a run's tokens on disk");
+});
+
+// A container that masks this directory is handed a mount onto it; a runtime that finds the path
+// missing creates it as the container's root, which the daemon cannot write as. So boot empties
+// the directory and never removes it.
+test("boot keeps the per-run directory itself: the same directory, emptied, owner-only", async () => {
+  const { runTmpDir } = await import("../src/config/paths.js");
+  mkdirSync(runTmpDir(), { recursive: true, mode: 0o755 });
+  mkdirSync(path.join(runTmpDir(), "left-over"), { recursive: true });
+  writeFileSync(path.join(runTmpDir(), "left-over", "cg-mcp.json"), "{}");
+  const before = statSync(runTmpDir()).ino;
+
+  const { failed } = hardenRuntimeFiles();
+  assert.deepEqual(failed, []);
+  assert.ok(existsSync(runTmpDir()), "the directory is still there for a container start to mount onto");
+  assert.equal(statSync(runTmpDir()).ino, before, "it is the same directory, so a running container's mask stays attached");
+  assert.deepEqual(readdirSync(runTmpDir()), []);
+  assert.equal(mode(runTmpDir()), 0o700);
+});
+
+test("boot creates the per-run directory when it is missing, and replaces something that is not a directory", async () => {
+  const { runTmpDir } = await import("../src/config/paths.js");
+  rmSync(runTmpDir(), { recursive: true, force: true });
+  hardenRuntimeFiles();
+  assert.ok(statSync(runTmpDir()).isDirectory(), "created at boot, before any container can start");
+  assert.equal(mode(runTmpDir()), 0o700);
+
+  rmSync(runTmpDir(), { recursive: true, force: true });
+  writeFileSync(runTmpDir(), "not a directory");
+  assert.deepEqual(hardenRuntimeFiles().failed, []);
+  assert.ok(statSync(runTmpDir()).isDirectory());
+  assert.deepEqual(readdirSync(runTmpDir()), []);
 });
 
 test("boot fails closed when any runtime path could not be hardened", () => {

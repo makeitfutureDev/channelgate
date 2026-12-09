@@ -7,7 +7,7 @@
 //
 // chmod (not just a create-time `mode`) because the files already exist on every install that
 // predates this — writeFileSync's `mode` only applies when it CREATES the file.
-import { chmodSync, closeSync, existsSync, fsyncSync, openSync, renameSync, writeFileSync, rmSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, writeFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { gatewayRoot, dbFile, settingsFile, usersFile, channelsIndexFile, mcpCatalogFile, runTmpDir } from "./paths.js";
 
@@ -115,11 +115,37 @@ export function hardenRuntimeFiles() {
   // a daemon crash mid-run can strand one. Nothing here outlives a run, so clearing the whole
   // directory at boot is safe and keeps stale credentials from lingering on disk.
   try {
-    rmSync(runTmpDir(), { recursive: true, force: true });
+    resetRunTmpDir();
   } catch (e) {
     failed.push(`${runTmpDir()}: ${e.message}`);
   }
   return { failed };
+}
+
+// Empties the direct-host per-run directory and leaves the DIRECTORY in place, owned by the daemon
+// and owner-only. It must exist whenever a container starts: an operator-home container masks it
+// with a tmpfs, and a container runtime asked to mount onto a path that is missing creates that
+// path itself, as the container's root, which on the host is a subordinate id the daemon cannot
+// write as. Removing the directory at boot therefore broke every direct-host run from the first
+// such container start until the next restart (EACCES on the run's own credential file). A
+// directory that is not the daemon's own (that broken state, or anything else found there) is
+// replaced; the daemon's own is emptied in place, which also keeps the mask of a container that
+// is running attached to it.
+export function resetRunTmpDir(dir = runTmpDir()) {
+  let stat = null;
+  try {
+    stat = lstatSync(dir);
+  } catch {
+    stat = null;
+  }
+  const own = stat && stat.isDirectory() && (typeof process.getuid !== "function" || stat.uid === process.getuid());
+  if (own) {
+    for (const name of readdirSync(dir)) rmSync(path.join(dir, name), { recursive: true, force: true });
+  } else {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true, mode: DIR_MODE });
+  }
+  chmodSync(dir, DIR_MODE);
 }
 
 // One boot-security chokepoint, split out so the fail-closed contract is unit-testable without
