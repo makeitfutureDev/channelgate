@@ -68,8 +68,12 @@ const TOOL_WORDS: Record<string, string> = {
   Grep: "searching the code", Glob: "looking for files", WebFetch: "reading a web page", WebSearch: "searching the web",
   Agent: "running a subagent", Task: "running a subagent", TodoWrite: "updating its plan", NotebookEdit: "editing a notebook",
   command_execution: "running a command", file_change: "editing files", web_search: "searching the web", mcp_tool_call: "using a connected tool",
+  shell: "running a command",
 };
 const TARGET_SAFE = new Set(["Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "WebSearch", "Grep", "Glob"]);
+// A tool's own name: a word, no spaces, slashes or quotes. A shell step can be reported with the
+// command line itself as its name ("/bin/bash -lc '…'"), and that is never repeated to the voice.
+const TOOL_NAME = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 export function describeActivity(event: unknown): string {
   const e = event && typeof event === "object" ? event as Record<string, unknown> : {};
   if (e.kind === "thinking") return "thinking";
@@ -77,7 +81,9 @@ export function describeActivity(event: unknown): string {
   const name = String(e.name || "");
   const target = clean(e.target, 80);
   const mcp = /^mcp__([^_]+(?:_[^_]+)*)__(.+)$/.exec(name);
-  const what = TOOL_WORDS[name] || (mcp ? `using ${mcp[1].replace(/[-_]+/g, " ")}` : name ? `using ${name.replace(/[_-]+/g, " ")}` : "working");
+  const what = TOOL_WORDS[name]
+    || (mcp ? (TOOL_NAME.test(mcp[1]) ? `using ${mcp[1].replace(/[-_]+/g, " ")}` : TOOL_WORDS.mcp_tool_call)
+      : !name ? "working" : TOOL_NAME.test(name) ? `using ${name.replace(/[_.-]+/g, " ")}` : TOOL_WORDS.shell);
   // Only harmless targets are named: a file's name or a search. A command line or a URL can carry
   // a secret and is never repeated to the voice.
   return target && TARGET_SAFE.has(name) ? `${what}: ${target}` : what;

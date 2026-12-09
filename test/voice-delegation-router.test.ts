@@ -65,6 +65,15 @@ test("activity is described for the voice without repeating command lines or URL
   assert.equal(describeActivity({ kind: "tool_use", name: "WebFetch", target: "https://x.test/?token=abc" }), "reading a web page");
   assert.equal(describeActivity({ kind: "tool_use", name: "mcp__composio-user__GMAIL_SEND" }), "using composio user");
   assert.equal(describeActivity({ kind: "tool_use", name: "command_execution" }), "running a command");
+  // A shell step reported with its command line as the step's name (how a Codex command arrives):
+  // the overlay's "Agent is …" and check_tasks say only that a command runs.
+  for (const name of ["/bin/bash -lc 'printf hello > voice.txt && cat voice.txt'", "curl -H 'Authorization: Bearer sk-secret' https://x.test", "shell"]) {
+    const said = describeActivity({ kind: "tool_use", id: "c1", name });
+    assert.equal(said, "running a command", name);
+  }
+  assert.equal(describeActivity({ kind: "tool_use", name: "mcp__composio-user__GMAIL SEND https://x" }), "using composio user");
+  assert.equal(describeActivity({ kind: "tool_use", name: "mcp__a b/c__x" }), "using a connected tool");
+  assert.equal(describeActivity({ kind: "tool_use", name: "spawn_agent" }), "using spawn agent");
   assert.equal(describeActivity({ kind: "thinking" }), "thinking");
   assert.equal(describeActivity({ kind: "quiet", silentMs: 1 }), "");
   assert.equal(describeActivity(null), "");

@@ -11,6 +11,33 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A voice call never shows a Codex command line as the agent's activity (0.7.3, 2026-12-09)
+
+Fix (FEATURES.md, "What the agent is doing"). Root cause: Codex reports a shell step with the
+command line as the step's name, and `describeActivity` (`src/gateway/voice/voice-task.ts`) said
+"using <name>" for any name it did not know, so the overlay's "Agent is …" line showed the whole
+`/bin/bash -lc …` command. Automated:
+
+```sh
+node scripts/run-tests.mjs test/voice-delegation-router.test.ts test/voice-calls.test.js
+```
+
+- [x] `test/voice-delegation-router.test.ts`: a step named with a command line
+  (`/bin/bash -lc 'printf hello > voice.txt && cat voice.txt'`, a `curl` with a bearer header) or
+  `shell` is described as "running a command"; an MCP step whose server part is not a plain name
+  says "using a connected tool"; plain tool names keep their wording. The test fails with the fix
+  removed.
+
+Live (not yet executed). Setup: the VOICE-CHATGPT-02 fixture, a Codex Worker channel and a Claude
+Code Worker channel each with one open thread owned by the approved tester, voice calls on.
+
+- [ ] VOICE-ACTIVITY-NO-COMMAND-01 (Codex): in a Gemini call bound to the Codex thread say "Create
+  a file called voice.txt with the word hello and tell me when it is done", then "How is it
+  going?". Expected: the call panel's task row shows "Agent is running a command" (or another
+  step phrase) and the voice says so. Pass: no command text, path of a shell, quote or URL appears
+  in the panel or is spoken at any point of the task.
+- [ ] VOICE-ACTIVITY-NO-COMMAND-02 (Claude Code): the same in the Claude Code thread. Pass: as -01.
+
 ## A harness new to a thread is told where the thread's earlier files are (0.7.3, 2026-12-08)
 
 Fix (FEATURES.md, same heading). Root cause: a carried thread-root file already on disk was
