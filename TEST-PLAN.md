@@ -27995,3 +27995,17 @@ npm run check:static
      turn there lists the selected server's tools.
 - QA registry: the Claude and Codex cases for this entry are NOT yet in the registry; the
   coordinator adds them at the programme's landing step.
+
+## A changed work folder reaches a running Codex thread (0.7.3, 2026-12-09)
+
+Feature (FEATURES.md, "A changed work folder reaches a thread that is already running"). Found by
+QA `SETTINGS-SCREENS-03` (Codex lane).
+
+- [x] `test/codex-args.test.js`: a resumed and a forked run carry `-C <work folder>` once, before
+      the subcommand; the recorded argv (`test/fixtures/codex-args-argv.json`) holds it for every
+      resume and fork row.
+- [ ] Live, a write-mode fixture channel with an admin-set work folder, per harness (Claude Code,
+      then Codex in the same thread through `/model`): "@<bot> run pwd", then `/workdir none`, then
+      "@<bot> run pwd" again on both harnesses. Pass: before the change both print the set folder;
+      after it both print the conversation's default folder, and neither reports that a folder is
+      unavailable or answers `/tmp`. QA case `SETTINGS-SCREENS-03` (Claude and Codex).

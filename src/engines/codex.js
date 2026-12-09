@@ -7,7 +7,8 @@
 //     `[permissions.*]` definition passed as -c overrides), not a settings file; cwd via the
 //     spawn { cwd } (fresh runs also pass -C). Our .claude lockdown does not apply. Full access
 //     is the only non-profile path (--dangerously-bypass-approvals-and-sandbox).
-//     NOTE: the `exec resume` subcommand dropped -C/--cd and -s/--sandbox; profiles are plain
+//     NOTE: the `exec resume` subcommand dropped -C/--cd (a resume carries it before the
+//     subcommand, see buildCodexArgs) and -s/--sandbox; profiles are plain
 //     config overrides, so the same flags work on fresh and resumed runs — see buildCodexArgs.
 //   - MCP injected with `-c mcp_servers.*` overrides — identical on a fresh run and on a resume,
 //     because `exec resume` reads them the same way. Header-bearing remote MCPs (Composio and

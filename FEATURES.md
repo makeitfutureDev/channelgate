@@ -2134,6 +2134,12 @@ its details and its test plan.
   in an older one, an organization admin), the profile whoever manages it. The private browser window a Teams or Google Chat person reaches
   by link is the credentials window and draws none of these; Teams' settings window and the Google
   Chat dialog are the private windows that do.
+- **A changed work folder reaches a thread that is already running, on both harnesses (0.7.3,
+  2026-12-09).** A resumed or forked Codex session is started with the conversation's current
+  work folder (`codex exec -C <folder> resume|fork <id>`, the option before the subcommand).
+  Before, it kept the folder its history recorded: after `/workdir` changed or cleared the folder
+  its commands were started in a folder that was no longer mounted, failed, and the agent fell
+  back to `/tmp`. Claude Code already followed the change.
 - **A new default license asks first.** The admin Settings form's Save, Make default on the admin
   Subscriptions page and on Settings → Licenses, and an organization-admin owner's Activity
   Subscriptions page preview the move and ask with the number of threads that follow the default

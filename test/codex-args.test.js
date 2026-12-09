@@ -133,8 +133,13 @@ test("autonomous Codex runs use auto-review instead of invisible approval cancel
 test("Codex resume states the same sandbox mode through its config twin", () => {
   const args = argsFor({ isNewSession: false, writable: true, clean: false });
 
-  assert.deepEqual(args.slice(0, 3), ["exec", "resume", "thread-1"]);
-  assert.ok(!args.includes("-C"), "`exec resume` dropped -C; the spawn cwd stands in for it");
+  // The work folder goes BEFORE the subcommand: `exec resume` refuses -C after its own name, and
+  // without it a resumed session keeps the folder its rollout recorded, mounted or not.
+  assert.deepEqual(args.slice(0, 5), ["exec", "-C", target.cwd, "resume", "thread-1"]);
+  assert.equal(args.filter((arg) => arg === "-C").length, 1, "stated once, and never after the subcommand");
+  const forked = argsFor({ isNewSession: true, forkSourceSessionId: "parent-1", writable: true, clean: false });
+  assert.deepEqual(forked.slice(0, 5), ["exec", "-C", target.cwd, "fork", "parent-1"]);
+  assert.equal(forked.filter((arg) => arg === "-C").length, 1);
   assert.ok(args.includes(`approval_policy="never"`));
   assertConfined(args);
   // `exec resume` has no -s/--sandbox: a flag it rejects would exit 2 before the turn starts.
@@ -390,7 +395,7 @@ test("a resumed Codex run configures exactly the MCP servers a fresh one does", 
   const fresh = argsFor({ ...shared, isNewSession: true });
   const resumed = argsFor({ ...shared, isNewSession: false, sessionId: "thread-1" });
 
-  assert.deepEqual(resumed.slice(0, 3), ["exec", "resume", "thread-1"]);
+  assert.deepEqual(resumed.slice(3, 5), ["resume", "thread-1"]);
   assert.deepEqual(mcpOverrides(resumed), mcpOverrides(fresh));
   for (const name of ["gateway", "composio-user", "composio-agent", "make-toolbox"]) {
     assert.ok(mcpOverrides(resumed).some((value) => value.startsWith(`mcp_servers.${name}.`)), `${name} is missing from the resumed run`);
