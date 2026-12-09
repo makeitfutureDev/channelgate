@@ -87,6 +87,9 @@ export interface UserVariable {
   hosts: string[];
   last4: string;
   provider?: string;
+  /** Who set it (a conversation's variable only): the stored id or label, and the person's name. */
+  setBy?: string;
+  setByName?: string;
   setAt: number | string;
 }
 

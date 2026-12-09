@@ -238,6 +238,9 @@ opens (it applies only migrations newer than the stored version).
 - Fixed (Activity): a call panel opened from a thread's call link says "Will open in the thread you
   opened this call from" before Start. It said "Not in a conversation yet" although the call went to
   that thread.
+- Fixed (Activity): Channels → Variables names who set each of a conversation's variables (the
+  person's name, or the stored id or label when the gateway does not know them), as the page
+  promised. The row showed the name, kind, last four characters and date only.
 - Fixed: running the test suite on a host that serves SSH access no longer empties the gateway's
   exported SSH key list. A test that registered a key in its scratch database rewrote the serving
   gateway's `authorized_keys` from it, and every developer lost SSH access to their containers

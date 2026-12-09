@@ -209,6 +209,7 @@ test("Channels on the kit for every owner: the list, a conversation's parts, ski
     const variable = page.locator(".settings-row", { hasText: "ROOM_API_KEY" });
     await variable.waitFor();
     assert.match(await variable.innerText(), new RegExp(VALUE.slice(-4)));
+    assert.match(await variable.innerText(), /set by \S/, `${owner}: the row says who set it`);
     assert.ok(!(await pageHolds(page)).includes(VALUE), `${owner}: the value is nowhere in the page`);
     assert.equal(await page.locator("#channels-status").textContent(), "Added ROOM_API_KEY. It reaches the next run here.");
     const unsigned = await page.evaluate(async ([base, id]: string[]) => (await fetch(`${base}/api/channels/${encodeURIComponent(id)}`, { method: "POST", headers: { "Content-Type": "application/json" },

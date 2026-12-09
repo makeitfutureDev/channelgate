@@ -128,7 +128,9 @@ the engine: nothing on the page runs a turn.
     (ticked from the conversation's current members, read through its chat system's member
     roster), who can manage it and the named managers, through the same layer.
   - **Variables**: the conversation's environment variables, write-only: name, last four
-    characters, who set it and when; a value never comes back.
+    characters, who set it and when; a value never comes back. Who set it is the person's name
+    from the gateway's user records (`setByName`), or the stored id or label (`setBy`) when the
+    gateway has no name for it; a person's own variables in Settings carry no setter.
   - **API tokens**: the conversation's run API tokens (moved here from Settings).
   Every route (`src/web/activity-channels.ts`, mounted at `/:id/api/channels`) checks the
   conversation the way the rest of the dashboard does and, on top of it, that the account is in
