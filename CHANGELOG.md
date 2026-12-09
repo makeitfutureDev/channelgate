@@ -203,6 +203,9 @@ opens (it applies only migrations newer than the stored version).
   `codex exec resume <id>` only printed "No prompt provided" when pasted in a terminal.
 - Fixed: a stop sent just after an API run had finished no longer answers "Stopped" while the run
   stays completed and posts its answer. The thread says nothing is running, and the answer arrives.
+- Fixed: a voice note in a language other than English was transcribed by local Whisper as an
+  English paraphrase (whisper.cpp assumes English unless told the language). Local Whisper now
+  detects the spoken language, so a Romanian clip reaches the agent in Romanian.
 - Fixed: voice instructions that hold a control character are refused when saved, like the voice
   language and mute phrases. They were stored as sent and read back altered.
 - Fixed (voice calls): asked to change one of your own settings, the voice now says that these

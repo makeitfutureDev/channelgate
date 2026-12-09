@@ -10629,6 +10629,11 @@ the overlay's task list shows "Agent is …", and on a ChatGPT call the gateway 
 commentary context (at most every 20 seconds per task, only for the conversation the call is in)
 so the voice can answer "how is it going?" without announcing it unprompted.
 
+**Voice notes keep their language.** Local Whisper is run with automatic language detection
+(`-l auto` in `src/gateway/transcribe.js`): whisper.cpp otherwise assumes English and turns a
+Romanian, German or other clip into an English paraphrase before the agent sees it. Nothing is
+translated; the agent receives the words as spoken (2026-12-09).
+
 **Whisper phantoms.** A voice clip whose whole local-Whisper transcript is only material Whisper
 invents from silence — "[BLANK_AUDIO]", "(music)", "Thanks for watching", subtitle credits — is
 treated as no speech (`src/gateway/whisper-phantoms.ts`); short real replies such as "okay",

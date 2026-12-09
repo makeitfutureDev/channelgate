@@ -357,7 +357,9 @@ async function transcribeCore(filePath, {
     if (peakDb <= SILENT_PEAK_DB) {
       throw Object.assign(new Error("No speech detected in this audio clip (silent audio)."), { code: "NO_SPEECH" });
     }
-    const result = await runner(cliPath, ["-m", modelPath, "-f", wav, "-nt"], {
+    // whisper-cli assumes English unless told otherwise, which renders other languages as an
+    // English paraphrase; auto-detect keeps a clip in the language it was spoken in.
+    const result = await runner(cliPath, ["-m", modelPath, "-l", "auto", "-f", wav, "-nt"], {
       cwd: scratch,
       timeout,
       maxOutput: MAX_PROCESS_OUTPUT,
