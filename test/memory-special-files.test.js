@@ -9,7 +9,10 @@ ensureTestEnv();
 const { applyMemoryOperations, MAX_MEMORY_FILE_BYTES } = await import("../src/gateway/channel-memory.js");
 const moduleUrl = new URL("../src/gateway/channel-memory.js", import.meta.url).href;
 
-function boundedChild(source, timeout = 2000) {
+// The child imports the memory module before it touches the FIFO; on a loaded host (an update
+// smoke running beside other work) that start alone can pass 2 s. A blocked open never returns,
+// so a longer bound still tells blocking from slowness.
+function boundedChild(source, timeout = 15000) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ["--input-type=module", "-e", source], { env: process.env, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
