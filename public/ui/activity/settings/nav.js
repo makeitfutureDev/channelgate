@@ -1,42 +1,40 @@
 // Generated from ui/activity/settings/nav.ts by npm run build:ui.
 import { h } from "../../kit/dom.js";
-/** The grouped section navigation of Activity → Settings and → Channels. An empty group is left out. */
+import { attentionBadge } from "../../views/settings-attention.js";
+/** The grouped section navigation of Activity → Settings. An empty group is left out. */
 export function sectionNav(id, label, groups) {
     return h("nav", { class: "settings-nav", attrs: { id }, aria: { label } }, groups.map(group => (group.links.length
-        ? h("div", { class: "settings-nav-group", attrs: { role: "group" }, aria: group.label ? { label: group.label } : undefined, dataset: { key: `group:${group.id}`, group: group.id } }, group.label ? h("p", { class: "settings-nav-heading" }, group.label) : null, group.links.map(link => h("a", { class: "settings-tab", attrs: { href: link.href }, aria: link.current ? { current: "page" } : undefined, dataset: link.data }, link.label)))
+        ? h("div", { class: "settings-nav-group", attrs: { role: "group" }, aria: group.label ? { label: group.label } : undefined, dataset: { key: `group:${group.id}`, group: group.id } }, group.label ? h("p", { class: "settings-nav-heading" }, group.label) : null, group.links.map(link => h("a", { class: "settings-tab", attrs: { href: link.href }, aria: link.current ? { current: "page" } : undefined, dataset: link.data }, link.label, attentionBadge(link.attention ?? 0))))
         : null)));
 }
-export const SECTION_GROUPS = [
-    { id: "", label: "" },
-    { id: "yours", label: "Your settings" },
-    { id: "channels", label: "Channel settings" },
-];
+const BOTH = ["you", "channel"];
 export const SETTINGS_SECTIONS = [
-    { id: "general", label: "General", group: "", path: "/settings#general" },
-    { id: "voice", label: "Voice calls", group: "", path: "/settings#voice" },
-    { id: "connections", label: "Connections", group: "yours", path: "/settings/connections" },
-    { id: "email", label: "Email accounts", group: "yours", path: "/settings/email", requires: "emailAccounts" },
-    { id: "mcps", label: "MCP servers", group: "yours", path: "/settings#mcps" },
-    { id: "variables", label: "Variables", group: "yours", path: "/settings#variables" },
-    { id: "skills", label: "Skills", group: "yours", path: "/settings#skills" },
-    { id: "ssh", label: "SSH keys", group: "yours", path: "/settings#ssh" },
-    { id: "channels", label: "Channels", group: "channels", path: "/channels", page: true },
+    { id: "skills", label: "Skills", group: "", scopes: BOTH, path: "/settings#skills" },
+    { id: "connections", label: "Connections", group: "", scopes: BOTH, path: "/settings/connections" },
+    { id: "email", label: "Email accounts", group: "", scopes: BOTH, path: "/settings/email", requires: "emailAccounts" },
+    { id: "mcps", label: "MCP servers", group: "", scopes: BOTH, path: "/settings#mcps" },
+    { id: "variables", label: "Variables", group: "", scopes: BOTH, path: "/settings#variables" },
+    { id: "general", label: "General", group: "own", scopes: ["you"], path: "/settings#general" },
+    { id: "voice", label: "Voice calls", group: "own", scopes: ["you"], path: "/settings#voice" },
+    { id: "ssh", label: "SSH keys", group: "own", scopes: ["you"], path: "/settings#ssh" },
+    { id: "models", label: "Models", group: "own", scopes: ["channel"] },
+    { id: "access", label: "Access", group: "own", scopes: ["channel"] },
+    { id: "tokens", label: "API tokens", group: "own", scopes: ["channel"] },
 ];
-// Where a section that left this page lives now, by the hash an older link names.
-export const MOVED_SECTIONS = { api: "/channels" };
-// The sections this session lists.
-export function settingsSections(features) {
-    return SETTINGS_SECTIONS.filter(section => !section.requires || features[section.requires] === true);
+// The heading of each scope's own group.
+export const OWN_GROUP = { you: "Your account", channel: "Runs and access" };
+// Where a section that left your scope lives now, by the hash an older link names: API tokens
+// belong to a conversation.
+export const MOVED_SECTIONS = { api: "/settings/channels" };
+// The sections of a scope this session lists.
+export function scopeSections(features, scope) {
+    return SETTINGS_SECTIONS.filter(section => section.scopes.includes(scope) && (!section.requires || features[section.requires] === true));
 }
-// The sections switched in place on this page (Channels is its own page).
-export function pageSections(features) {
-    return settingsSections(features).filter(section => !section.page);
+export function sectionById(features, id, scope = "you") {
+    return scopeSections(features, scope).find(section => section.id === id);
 }
-export function sectionById(features, id) {
-    return pageSections(features).find(section => section.id === id);
-}
-// The section a URL opens: the hash when it names a section of this page, else the path's own
-// section (Email accounts, Connections), else General.
+// The section a URL of your scope opens: the hash when it names one of its sections, else the
+// path's own section (Email accounts, Connections), else General.
 export function initialSection(features, hash, sub) {
     const wanted = String(hash ?? "").replace(/^#/, "");
     const named = sectionById(features, wanted);

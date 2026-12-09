@@ -512,6 +512,21 @@ opens (it applies only migrations newer than the stored version).
   Reconnect is replacing are left alone. Composio SDK mode; every chat system and harness. FEATURES.md "An agent
   cleaning up application connections".
 
+- Added: Activity → Settings shows a red count when something needs you: on the top navigation's
+  Settings item, on the menu's switch, conversation picker, Connections and Skills. It counts your
+  own connections that need a new sign-in, the lapsed shared connections of conversations whose
+  connections you may change, and skill requests waiting for your decision there.
+- Changed: Activity → Settings is the one settings page. A switch at the top of its menu chooses
+  **Your settings** or **Channel settings**; in channel settings you pick the conversation right
+  under the switch and its sections (Skills, Connections, Email accounts, MCP servers, Variables,
+  Models, Access, API tokens) appear in the same menu, the shared ones in the same places as your
+  own. The separate Channels page is gone from the top navigation; its old links open the same
+  conversation and section in Settings. Who may change what is unchanged.
+- Changed: skills on Activity → Settings → Skills and on a conversation's Skills part are drawn
+  like Settings → Connections: a grid of cards (initials, name, source and state, description)
+  under the tabs "Active (N)" and "All (N)", with the search on the right. Each card has a switch
+  that turns the skill on or off; Save skills keeps the changes as before. Always-on skills keep a
+  locked switch. Who may change what is unchanged.
 - Added: the Activity dashboard has a **Channels** page. Pick one of your conversations (your
   direct messages first) and set it up in one place: its skills, its connections (catalog
   connections, its own MCP servers, the shared app account, the Make toolbox, mailboxes), its

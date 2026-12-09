@@ -1,5 +1,116 @@
 # ChannelGate — Features
 
+## Activity Settings shows what needs attention (0.7.3, 2026-12-09)
+
+Activity → Settings shows a red count where something needs the person: on the top navigation's
+Settings item (on every Activity page), on the Settings menu's scope switch (Your settings |
+Channel settings), on the conversation in the picker (in words: "#ops · 3 need attention") and in
+the conversation list, and on the menu's Connections and Skills entries of the scope or
+conversation where it is. The same on Slack, Microsoft Teams and Google Chat; no engine is
+involved. What counts, read only from what the person can already see:
+
+- **Your connections**: your own application accounts (composio-user) whose sign-in lapsed and
+  that Settings → Connections offers **Reconnect** for (`canReconnect`, the same reader as the
+  Connections section).
+- **A conversation's connections**: in each conversation where you may change the shared
+  connections (the Channel settings list's `can.connections`; never a direct message, never a
+  conversation that shares another's setup), the conversation's own accounts (composio-agent)
+  whose status is lapsed: expired, failed, inactive or revoked (`isReconnectable`, the statuses
+  the reconnect flow treats as lapsed). Read with the conversation Connections section's reader.
+- **A conversation's skills**: the skill requests waiting for approval there (the "Waiting for
+  approval" card) that you can decide: the ones its members decide (an edit of the
+  conversation's own skill), plus, for an organization admin, the ones an organization admin
+  decides (sharing with the organization, deleting from the catalog, a template). The requests you
+  filed yourself wait for someone else and do not count, so Your settings → Skills has no count.
+  A newer revision of a skill is not counted: the catalog applies a skill's current revision
+  everywhere unless an admin pinned an older one, so there is nothing a person could update.
+
+How: one route, `GET /activity/<session>/api/settings/attention`
+(`src/web/activity-attention.ts`, contract `ui/contracts/attention.ts`), mounted beside the
+Activity settings routes, re-checking the session before it answers. Composio is asked at most
+once per account or conversation every five minutes (at most 24 conversations per answer, four
+at a time), the answer is kept a minute per person, and when Settings itself reads your
+connections or a conversation's, that fresh list replaces the kept count, so a reconnect clears
+the badge as soon as the page shows it. The browser asks once when a page opens, every five
+minutes while it is visible and when it becomes visible again (`ui/views/settings-attention.ts`).
+Hidden at zero, "99+" above 99, each with a spoken label ("2 need attention"). The menu's counts
+are the page's alert colour (`var(--danger)`); the top navigation's uses the Automations item's
+badge. The older Activity fallback page (frozen) shows no Settings count.
+→ TEST-PLAN: Activity Settings shows what needs attention.
+
+## Activity Settings holds channel settings (0.7.3, 2026-12-09)
+
+The Activity dashboard had two pages for settings: Settings (the person's own) and Channels (one
+conversation's setup), each with its own left navigation and a link to the other. There is now
+ONE page, Settings, with one menu. A presentation change of the release pages only: every route,
+permission check, server API and saved value is the one the two pages had (the conversation
+routes under `/activity/<session>/api/channels/…` are unchanged), and no server code changed. The
+same on Slack, Microsoft Teams and Google Chat; no engine is involved.
+
+- **The scope switch** at the top of the menu, with Connections' tab component (`viewTabs`):
+  **Your settings** | **Channel settings**. In channel scope the conversation picker (the one the
+  Channels page had, now grouped as Your direct messages / Channels and group conversations, with
+  "All conversations" for the list) sits directly under the switch, and the menu below lists that
+  conversation's sections; until one is picked the panel lists the conversations as the Channels
+  page did (skill counts, requests waiting for approval) and the menu lists none.
+- **One list of sections** (`ui/activity/settings/nav.ts`, `SETTINGS_SECTIONS` with each
+  section's scopes): the sections both scopes have come first, with the same label and in the same
+  place in both: Skills, Connections, Email accounts (where the gateway has them on; not for a
+  direct message), MCP servers, Variables. Then each scope's own group: **Your account** (General,
+  Voice calls, SSH keys) or **Runs and access** (Models, Access (not for a direct message), API
+  tokens). There is no "Channel settings → Channels" or "Your settings → Settings" link any more,
+  and Channels is no longer in the top navigation.
+- **Switching scope keeps the section shown** when the other scope has it (Connections stays
+  Connections), else opens General (your scope) or Skills (channel scope); switching back to
+  channel scope opens the conversation shown last in the tab. Unsaved skill switches, models or
+  access changes are asked about first, as before.
+- **Addresses.** Your scope keeps `settings`, `settings#<section>`, `settings/email` and
+  `settings/connections(/new)`. Channel scope is `settings/channels#<conversation>/<section>`
+  (Skills is `#<conversation>`). The Channels page's address is now one of Settings' declared
+  paths (`ui/activity/pages/settings.page.json`), so `channels`, `channels#<conversation>` and
+  `channels#<conversation>/connections`, `/tokens` and the rest open Settings in channel scope at
+  the same section, and the page rewrites the address to `settings/channels` (no new server
+  route: the server serves any path a release page declares, and its existing redirect of the
+  older Skills page to `channels` keeps working). `settings#api` opens channel scope; the Skills
+  page's "Only me" opens Your settings → Skills.
+- **Direct messages** in channel scope show what the Channels page showed for them: Connections
+  says their runs use the person's own connections and links to Your settings → Connections; no
+  Access or Email accounts section.
+- Code: the channel scope is `ui/activity/settings/channel-scope.ts` (moved from the removed
+  `ui/activity/pages/channels.ts`, with its stylesheet), drawn by `ui/activity/pages/settings.ts`;
+  the sections render through the same components as before with the scope's data.
+→ TEST-PLAN: Activity Settings holds channel settings.
+
+## Activity skills drawn like Connections (0.7.3, 2026-12-09)
+
+The skill picker (`ui/activity/skill-picker.ts`, the one component Activity → Settings → Skills
+and Activity → Channels → Skills both draw) was a vertical list of checkbox rows with an All / On
+/ Off filter and an "N on · M available" count. It is now drawn like Settings → Connections, with
+Connections' own components (exported from `ui/activity/settings/connections.ts`: `cardIcon`,
+`cardText`, `viewTabs`, used by the application cards too), never a copy. A presentation change:
+every route, permission check, saved value, the save bar, Discard and the "Discard your unsaved
+skill changes?" question are as they were. The same on Slack, Microsoft Teams and Google Chat; no
+engine is involved.
+
+- **A grid of cards** in rows and columns (`.connections-grid`, `.connection-app-card`): each skill
+  shows its initials (a skill has no provider logo, so the initials fallback of an application
+  without one), its name (and its key when the name differs), a line with its source badge
+  (Organization, Template, Repository, Added here, Only me) and its state (On, Off, Always on), and
+  its description as a second, truncated line (the whole text on hover).
+- **Two views** with Connections' tab component: **Active (N)**, the skills that load there (on,
+  always-on included), and **All (N)**, every skill available; the search box sits on their
+  right. A conversation (or the person's own skills) opens on Active when at least one skill is on,
+  otherwise on All; a save keeps the view shown. A skill switched off on Active stays listed until
+  the change is saved, so it can be switched back.
+- **The control: a switch on the card itself** (`role="switch"`, the card is its label, so a
+  click anywhere on the card flips it). Several skills can be flipped and saved at once, as
+  before; a card that opens a page per skill would need one visit per skill for the same change.
+  Organization-wide, template and repository skills keep a locked, on switch, with why in the
+  card's title and the switch's label; a conversation the person may not edit shows no grid, as
+  before.
+- The "Waiting for approval" card and the page's header cards are unchanged.
+→ TEST-PLAN: Activity skills drawn like Connections.
+
 ## The Activity Channels page looks like Settings (0.7.3, 2026-12-09)
 
 Activity → Channels drew a conversation's setup with its own rows, so it looked unlike Activity →

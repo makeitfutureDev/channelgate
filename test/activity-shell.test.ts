@@ -110,9 +110,11 @@ test("a view the release lacks is the legacy page with the same navigation; rese
     const response = await f.get(session, path);
     assert.equal(response.status, 404, path);
   }
-  // Skills moved into Channels: an older link opens the page that took over (the browser keeps
-  // the link's own `#…`), for a signed-in session only.
-  assert.ok(claimed.has("/channels") && !claimed.has("/skills"), "the release has Channels and no Skills page");
+  // Skills moved into Channels, and Channels into Settings: an older link opens the page that took
+  // over (the browser keeps the link's own `#…`), for a signed-in session only. The Channels
+  // address is one of Settings' own paths, so the page reads it as channel scope.
+  assert.ok(claimed.has("/channels") && claimed.has("/settings/channels") && !claimed.has("/skills"), "Settings answers the Channels address; there is no Skills page");
+  assert.ok(!f.store.current()!.manifest.activity.pages.some((page) => page.view === "channels"), "no Channels page of its own");
   const moved = await f.get(session, "/skills");
   assert.equal(moved.status, 302);
   assert.equal(moved.headers.get("location"), `${session.url}/channels`);

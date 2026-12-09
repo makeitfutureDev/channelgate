@@ -61,6 +61,9 @@ import { accountBinding, activityAutomationPath, activityCallPath, bindingPlatfo
 import { gatewayIndexesThreads, platformActivityThread, platformActivitySnapshot } from './activity-platforms.js';
 import { activityThreadSettings } from './activity-thread-settings.ts';
 import { activityChannels } from './activity-channels.ts';
+import { activityAttention } from "./activity-attention.ts";
+import { activityConnectionInventory } from "../gateway/activity-connections.js";
+import { loadComposioInventory } from "../gateway/composio-inventory.js";
 import { listPlatformThreadsForUser, isPlatformThreadParticipant, platformThreadUrl, platformThreadIsLive } from '../gateway/platform-threads.js';
 
 // The list of a person's own conversations is the one a voice call and the direct-message
@@ -663,7 +666,11 @@ export function createActivityRouter({
   // carry a header — is a keepalive fetch for that reason (src/web/call-overlay.js).
   const csrfOk = (req, session) => req.headers.origin === req.activityOrigin
     && timingSafeEqualStr(String(req.headers["x-cg-csrf"] || ""), session.csrf);
-  registerActivityConnectionRoutes(router, { context, csrfOk, services: connectionServices });
+  // Settings' red badges (activity-attention.ts) keep the counts these pages' own reads find.
+  const attention = activityAttention({ context, access: homeAccess, unavailable });
+  const ownInventory = connectionServices.inventory || activityConnectionInventory;
+  registerActivityConnectionRoutes(router, { context, csrfOk, services: { ...connectionServices,
+    inventory: async (input) => attention.noteOwn(input, await ownInventory(input)) } });
   // Older links to the standalone call page land on the dashboard with the overlay instead.
   router.get("/:id/call", async (req, res) => {
     try {
@@ -905,7 +912,10 @@ export function createActivityRouter({
   router.use("/:id/api/channels", activityChannels({
     context, csrfOk, unavailable, access: homeAccess,
     conversation: (access, ownerId, channelId) => checkedConversation(access, ownerId, channelId),
-  }, { service: settingsService }));
+  }, { service: settingsService, inventory: async (input) => attention.noteChannel(input.id, await loadComposioInventory(input)) }));
+  // Settings' red badges: what needs the person in their own settings and in the conversations
+  // they may set up (activity-attention.ts), counted only from what those pages already show them.
+  router.use("/:id/api/settings/attention", attention.router);
   // Skills: the same access rule as Automations, re-derived from the session owner on every
   // request; a channel id from the browser only narrows what that access already allows.
   router.get("/:id/api/skills", async (req, res) => {

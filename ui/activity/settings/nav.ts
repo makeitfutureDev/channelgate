@@ -1,22 +1,22 @@
 // The sections of Activity → Settings, in order and in their groups: the one list the page's
-// section navigation, its URLs and the section a URL opens are read from. (The server-rendered
-// page keeps its own copy, SECTIONS and SETTINGS_SECTION_LINKS in src/web/activity-page.js, until
-// it retires.)
+// menu, its URLs and the section a URL opens are read from. (The server-rendered page keeps its
+// own copy, SECTIONS and SETTINGS_SECTION_LINKS in src/web/activity-page.js, until it retires.)
 //
-// Three groups. The first has no heading: how the dashboard and the agent treat the person
-// (General, Voice calls). "Your settings" is what is the person's own and follows them into every
-// conversation: their connections, mailboxes, MCP servers, variables, skills and SSH keys.
-// "Channel settings" is one link: what belongs to a conversation (its skills, connections,
-// models, access, variables and API tokens) is set up on the Channels page.
+// Settings has two scopes, switched at the top of its one menu: "Your settings" (what is the
+// person's own and follows them into every conversation) and "Channel settings" (what belongs to
+// one conversation, picked under the switch). The sections both scopes have (Skills,
+// Connections, Email accounts, MCP servers, Variables) come first, with the same label and in
+// the same place in both; then each scope's own: General, Voice calls and SSH keys for the
+// person, Models, Access and API tokens for a conversation.
 //
-// A section lives at `settings#<id>`, except Email accounts (`settings/email`) and Connections
-// (`settings/connections`, with `settings/connections/new`), which have paths of their own. Email
+// In your scope a section lives at `settings#<id>`, except Email accounts (`settings/email`) and
+// Connections (`settings/connections`, with `settings/connections/new`), which have paths of their
+// own. In channel scope everything lives at `settings/channels#<conversation>/<section>` (Skills
+// is `#<conversation>` alone); the older Channels page's `channels#…` opens the same. Email
 // accounts is listed only when the gateway has them on (`boot.features.emailAccounts`).
-//
-// `sectionNav` draws the grouped navigation; the Channels page draws its parts of one
-// conversation with the same one, so both pages look alike.
 import type { ActivityFeatures } from "../../contracts/boot.ts";
 import { h } from "../../kit/dom.ts";
+import { attentionBadge } from "../../views/settings-attention.ts";
 
 /** One link of a grouped section navigation. */
 export interface NavLink {
@@ -26,70 +26,69 @@ export interface NavLink {
   // Travels as data-* attributes: `key` keeps the link, `action` switches in place (a link
   // without one is a plain link to another page).
   data: Readonly<Record<string, string>>;
+  // A red count of what needs attention in the section (ui/views/settings-attention.ts).
+  attention?: number;
 }
 export interface NavGroup { id: string; label: string; links: readonly NavLink[] }
 
-/** The grouped section navigation of Activity → Settings and → Channels. An empty group is left out. */
+/** The grouped section navigation of Activity → Settings. An empty group is left out. */
 export function sectionNav(id: string, label: string, groups: readonly NavGroup[]): HTMLElement {
   return h("nav", { class: "settings-nav", attrs: { id }, aria: { label } },
     groups.map(group => (group.links.length
       ? h("div", { class: "settings-nav-group", attrs: { role: "group" }, aria: group.label ? { label: group.label } : undefined, dataset: { key: `group:${group.id}`, group: group.id } },
         group.label ? h("p", { class: "settings-nav-heading" }, group.label) : null,
-        group.links.map(link => h("a", { class: "settings-tab", attrs: { href: link.href }, aria: link.current ? { current: "page" } : undefined, dataset: link.data }, link.label)))
+        group.links.map(link => h("a", { class: "settings-tab", attrs: { href: link.href }, aria: link.current ? { current: "page" } : undefined, dataset: link.data },
+          link.label, attentionBadge(link.attention ?? 0))))
       : null)));
 }
 
-export type SectionId = "general" | "voice" | "connections" | "email" | "mcps" | "variables" | "skills" | "ssh" | "channels";
-export type SectionGroup = "" | "yours" | "channels";
+export type Scope = "you" | "channel";
+export type SectionId = "skills" | "connections" | "email" | "mcps" | "variables" | "general" | "voice" | "ssh" | "models" | "access" | "tokens";
 
 export interface SettingsSection {
   id: SectionId;
   label: string;
-  group: SectionGroup;
-  // Where the section lives below the session's base path.
-  path: string;
-  // A section on another page: a plain link, never switched in place.
-  page?: true;
+  // "" for the sections both scopes have, "own" for a scope's own.
+  group: "" | "own";
+  scopes: readonly Scope[];
+  // Where the section lives below the session's base path, in your scope.
+  path?: string;
   requires?: keyof ActivityFeatures;
 }
 
-export const SECTION_GROUPS: readonly { id: SectionGroup; label: string }[] = [
-  { id: "", label: "" },
-  { id: "yours", label: "Your settings" },
-  { id: "channels", label: "Channel settings" },
-];
-
+const BOTH: readonly Scope[] = ["you", "channel"];
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
-  { id: "general", label: "General", group: "", path: "/settings#general" },
-  { id: "voice", label: "Voice calls", group: "", path: "/settings#voice" },
-  { id: "connections", label: "Connections", group: "yours", path: "/settings/connections" },
-  { id: "email", label: "Email accounts", group: "yours", path: "/settings/email", requires: "emailAccounts" },
-  { id: "mcps", label: "MCP servers", group: "yours", path: "/settings#mcps" },
-  { id: "variables", label: "Variables", group: "yours", path: "/settings#variables" },
-  { id: "skills", label: "Skills", group: "yours", path: "/settings#skills" },
-  { id: "ssh", label: "SSH keys", group: "yours", path: "/settings#ssh" },
-  { id: "channels", label: "Channels", group: "channels", path: "/channels", page: true },
+  { id: "skills", label: "Skills", group: "", scopes: BOTH, path: "/settings#skills" },
+  { id: "connections", label: "Connections", group: "", scopes: BOTH, path: "/settings/connections" },
+  { id: "email", label: "Email accounts", group: "", scopes: BOTH, path: "/settings/email", requires: "emailAccounts" },
+  { id: "mcps", label: "MCP servers", group: "", scopes: BOTH, path: "/settings#mcps" },
+  { id: "variables", label: "Variables", group: "", scopes: BOTH, path: "/settings#variables" },
+  { id: "general", label: "General", group: "own", scopes: ["you"], path: "/settings#general" },
+  { id: "voice", label: "Voice calls", group: "own", scopes: ["you"], path: "/settings#voice" },
+  { id: "ssh", label: "SSH keys", group: "own", scopes: ["you"], path: "/settings#ssh" },
+  { id: "models", label: "Models", group: "own", scopes: ["channel"] },
+  { id: "access", label: "Access", group: "own", scopes: ["channel"] },
+  { id: "tokens", label: "API tokens", group: "own", scopes: ["channel"] },
 ];
 
-// Where a section that left this page lives now, by the hash an older link names.
-export const MOVED_SECTIONS: Readonly<Record<string, string>> = { api: "/channels" };
+// The heading of each scope's own group.
+export const OWN_GROUP: Readonly<Record<Scope, string>> = { you: "Your account", channel: "Runs and access" };
 
-// The sections this session lists.
-export function settingsSections(features: Partial<ActivityFeatures>): SettingsSection[] {
-  return SETTINGS_SECTIONS.filter(section => !section.requires || features[section.requires] === true);
+// Where a section that left your scope lives now, by the hash an older link names: API tokens
+// belong to a conversation.
+export const MOVED_SECTIONS: Readonly<Record<string, string>> = { api: "/settings/channels" };
+
+// The sections of a scope this session lists.
+export function scopeSections(features: Partial<ActivityFeatures>, scope: Scope): SettingsSection[] {
+  return SETTINGS_SECTIONS.filter(section => section.scopes.includes(scope) && (!section.requires || features[section.requires] === true));
 }
 
-// The sections switched in place on this page (Channels is its own page).
-export function pageSections(features: Partial<ActivityFeatures>): SettingsSection[] {
-  return settingsSections(features).filter(section => !section.page);
+export function sectionById(features: Partial<ActivityFeatures>, id: string, scope: Scope = "you"): SettingsSection | undefined {
+  return scopeSections(features, scope).find(section => section.id === id);
 }
 
-export function sectionById(features: Partial<ActivityFeatures>, id: string): SettingsSection | undefined {
-  return pageSections(features).find(section => section.id === id);
-}
-
-// The section a URL opens: the hash when it names a section of this page, else the path's own
-// section (Email accounts, Connections), else General.
+// The section a URL of your scope opens: the hash when it names one of its sections, else the
+// path's own section (Email accounts, Connections), else General.
 export function initialSection(features: Partial<ActivityFeatures>, hash: string, sub: { connections: boolean; emailPage: boolean }): SectionId {
   const wanted = String(hash ?? "").replace(/^#/, "");
   const named = sectionById(features, wanted);

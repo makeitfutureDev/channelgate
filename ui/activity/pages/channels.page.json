@@ -1,7 +1,0 @@
-{
-  "view": "channels",
-  "label": "Channels",
-  "order": 55,
-  "paths": ["channels"],
-  "requires": []
-}

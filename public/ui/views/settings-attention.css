@@ -1,0 +1,5 @@
+/* The red counts of Activity → Settings (ui/views/settings-attention.ts) on the menu's sections,
+   its scope switch and the conversation list: the page's alert colour. The top navigation's count
+   is the Automations item's badge (.nav-attention, layout.css). */
+.settings-attention{display:inline-block;flex:none;min-width:16px;height:16px;margin-left:6px;padding:0 5px;border-radius:8px;background:var(--danger);color:#fff;font-size:10px;font-weight:700;line-height:16px;text-align:center;vertical-align:1px}
+a.settings-tab:has(.settings-attention){display:flex;align-items:center;justify-content:space-between}

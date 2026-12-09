@@ -1,8 +1,17 @@
-/* Activity → Settings: the grouped section navigation (ui/activity/settings/nav.ts). */
+/* Activity → Settings: the menu (ui/activity/pages/settings.ts): the scope switch (Connections'
+   tabs), the conversation picker in channel scope and the grouped section navigation
+   (ui/activity/settings/nav.ts). */
+.settings-layout.scoped{grid-template-columns:240px minmax(0,1fr)}
+.settings-menu{display:flex;flex-direction:column;gap:12px;position:sticky;top:64px;min-width:0}
+.settings-menu .settings-nav{position:static}
+.settings-menu>.connections-tabs{display:grid;grid-template-columns:1fr 1fr}
+.settings-menu>.connections-tabs button{padding:7px 6px;white-space:nowrap}
 .settings-nav-group{display:flex;flex-direction:column;gap:2px}
 .settings-nav-group+.settings-nav-group{margin-top:12px;padding-top:10px;border-top:1px solid var(--line-soft)}
 .settings-nav-heading{margin:0 0 2px;padding:0 10px;font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
 @media(max-width:640px){
+  .settings-layout.scoped{grid-template-columns:1fr}
+  .settings-menu{position:static}
   .settings-nav-group{flex-direction:row;align-items:center;flex:none}
   .settings-nav-group+.settings-nav-group{margin-top:0;padding-top:0;border-top:0;margin-left:10px;padding-left:10px;border-left:1px solid var(--line-soft)}
   .settings-nav-heading{white-space:nowrap;padding:0 4px 0 0;margin:0}

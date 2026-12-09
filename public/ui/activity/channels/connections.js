@@ -2,6 +2,7 @@
 import { ApiError } from "../../kit/api.js";
 import { h } from "../../kit/dom.js";
 import { readComposioInventory } from "../../views/composio-inventory.js";
+import { refreshSettingsAttention } from "../../views/settings-attention.js";
 import { accountRow, appCard, appIcon, appName, heading, initialConnections, tokenCard, watchBrokenLogos } from "../settings/connections.js";
 import { emailSection } from "../settings/email.js";
 import { mcpsSection } from "../settings/mcps.js";
@@ -24,6 +25,7 @@ async function loadApps(page, refresh = false) {
         const inventory = readComposioInventory(await page.api.get(`/api/channels/${encodeURIComponent(channel.channelId)}/apps${refresh ? "?refresh=1" : ""}`));
         if (page.channel()?.channelId === channel.channelId)
             page.setApps({ ...page.apps(), inventory, loading: false, message: "" });
+        refreshSettingsAttention();
     }
     catch (error) {
         if (page.channel()?.channelId !== channel.channelId)
@@ -67,7 +69,7 @@ function appsView({ channel, apps, locked }) {
         ];
     }
     else {
-        body = [heading("Connections", "The applications this conversation’s agent acts as (composio-agent), for everyone’s runs here. Your own applications stay in Settings → Connections.", [refresh])];
+        body = [heading("Connections", "The applications this conversation’s agent acts as (composio-agent), for everyone’s runs here. Your own applications stay in Your settings → Connections.", [refresh])];
         if (apps.message)
             body.push(h("p", { class: "settings-error", attrs: { role: "alert" } }, apps.message));
         if (!inventory)
@@ -93,7 +95,7 @@ function sharedToken(view) {
     const can = channel.can.connections && !channel.linked;
     return tokenCard(channel.connections.composio, {
         title: "Composio · this conversation’s account",
-        copy: "One Composio account the agent acts as in this conversation (composio-agent), for everyone’s runs here. Your own apps stay in Settings → Connections.",
+        copy: "One Composio account the agent acts as in this conversation (composio-agent), for everyone’s runs here. Your own apps stay in Your settings → Connections.",
         form: "shared-composio", tokenField: "composioToken", labelField: "composioTokenLabel", labelPlaceholder: "e.g. Team account",
         save: "shared-composio-save", remove: "shared-remove", removeData: { connection: "composio" },
         ...(can ? {} : { readOnly: MANAGERS }),

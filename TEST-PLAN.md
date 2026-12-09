@@ -11,6 +11,92 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Activity Settings shows what needs attention (0.7.3, 2026-12-09)
+
+- [ ] 0.7.3: red counts on Activity → Settings for lapsed connections and skill requests the
+  person can decide. Engine-independent (no turn runs). Unit (`node scripts/run-tests.mjs
+  test/activity-attention.test.ts`): your count is the accounts with Reconnect offered; a
+  conversation's lapsed accounts (EXPIRED, FAILED, INACTIVE, REVOKED) count only where the person
+  may change its shared connections, never in a direct message or a conversation sharing
+  another's setup; waiting requests count when their decider is the conversation (and the
+  admin's for an admin); Composio is asked once within the cache; a page's own fresh read (ready
+  only) replaces the kept count; an ended session gets 401 and no counts. Browser
+  (`npm run test:browser -- test/activity-channels-ui-browser.test.ts`, three owners): with the
+  route answering 1 own lapsed account and a conversation with 2 lapsed and 1 request, the top
+  navigation's Settings shows 4 ("4 need attention"), the switch shows 1 and 3, the conversation's
+  Connections 2 and Skills 1, Variables none, the picker option ends "· 3 need attention", the
+  list row shows 3, the count is `var(--danger)`; Your settings shows Connections 1 and no Skills
+  count.
+  Live acceptance (Xavier; Composio SDK mode; a test channel you manage; Claude and Codex need not
+  run): (1) in Composio, make one of your own test accounts lapse (revoke its access at the
+  provider, or use an account Composio reports EXPIRED); open Activity: the top navigation's
+  Settings shows a red 1 and its spoken label says "1 needs attention"; Settings → Your settings
+  shows the red 1 on the switch and on Connections; (2) reconnect it from Connections: after the
+  page returns and lists it active, the counts go away without a reload; (3) in the test channel,
+  ask the agent to propose an edit of one of the channel's own skills (skill_proposals); within a
+  minute of reloading, Channel settings, the test channel in the picker (" · 1 needs attention")
+  and its Skills entry show 1, and deciding the request in chat clears it within a minute. Pass:
+  each count appears where stated and goes away after the fix, no policy violation in the
+  console.
+
+## Activity Settings holds channel settings (0.7.3, 2026-12-09)
+
+- [ ] 0.7.3: Activity → Settings is the one settings page, with a scope switch and one menu; the
+  Channels page is gone and its addresses open channel scope. Engine-independent (no turn runs).
+  Browser (`npm run test:browser -- test/activity-settings-ui-browser.test.ts test/activity-channels-ui-browser.test.ts`,
+  a Slack person with a linked Teams account, a Teams-only and a Google-Chat-only person):
+  `/settings` shows "Your settings" pressed, no conversation picker, the sections Skills,
+  Connections, MCP servers, Variables | Your account: General, Voice calls, SSH keys, and no
+  Channels item in the top navigation; `/settings/channels` is served by the Settings entry with
+  "Channel settings" pressed, the conversation list in the panel and no sections; opening the
+  conversation shows the menu as switch, picker (naming it), sections (Skills, Connections, MCP
+  servers, Variables | Runs and access: Models, Access, API tokens), and every section works as
+  the Channels page's did (skills save, variables, models, access, connections, MCP servers, API
+  tokens); from Connections, "Your settings" opens `/settings/connections` and "Channel
+  settings" opens `#<conversation>/connections` again; from API tokens, "Your settings" opens
+  General and "Channel settings" then opens Skills; `channels#<conversation>/connections` opens
+  `/settings/channels` at Connections; `skills#<conversation>` and `skills#me` open the
+  conversation's skills and Your settings → Skills; `settings#api` opens channel scope; a 401 on
+  the conversation list ends the page; no sideways scroll at 390 px; no policy violation.
+  `test/activity-shell.test.ts`: the release has no Channels page and Settings claims `channels`
+  and `settings/channels`.
+  Live acceptance (Xavier; a test channel you manage and your direct message; Claude and Codex
+  need not run): (1) open Activity: the top navigation has Settings and no Channels; (2) Settings:
+  the switch shows Your settings, the menu lists Skills, Connections, MCP servers, Variables, then
+  General, Voice calls, SSH keys; (3) choose Channel settings, pick the test channel in the
+  picker under the switch: its sections appear in the same menu with Skills, Connections, MCP
+  servers, Variables in the same places, then Models, Access, API tokens; (4) open Connections,
+  switch to Your settings and back: Connections stays shown, and the test channel comes back;
+  (5) pick your direct message: no Access or Email accounts section, Connections links to your
+  own; (6) open an old link `…/channels#<test channel id>/tokens`: Settings opens at that
+  channel's API tokens. Pass: all six as stated, no policy violation in the console.
+
+## Activity skills drawn like Connections (0.7.3, 2026-12-09)
+
+- [ ] 0.7.3: the shared skill picker is Connections' grid of cards under "Active (N)" / "All (N)",
+  with a switch per card. Engine-independent (no turn runs). Browser
+  (`npm run test:browser -- test/activity-settings-ui-browser.test.ts test/activity-channels-ui-browser.test.ts`,
+  for a Slack person with a linked Teams account, a Teams-only and a Google-Chat-only person):
+  Settings → Skills opens on All with "Active (0)" when nothing is on, each skill a
+  `.connection-app-card` inside `.connections-grid`; switching one on and saving posts
+  `selected: ["settings-helper"]` with the CSRF token, and after a reload the picker opens on
+  "Active (1)" with the card's "Only me" badge; Channels → Skills opens on "Active (1)" with only
+  the organization's skill (initials "OP", "Organization · Always on", its switch on, disabled and
+  `role="switch"`, "Always on for the whole organization." in its title), All shows every skill,
+  the search narrows it to one card, a switched-on skill saves with the CSRF token and reads
+  "Added here · On", a save keeps the view, and an unsaved switch is asked about before another
+  part opens.
+  Live acceptance (Xavier; a test channel with an organization skill granted and at least two
+  other skills available, and your direct message; Claude and Codex need not run): (1) Activity →
+  Settings → Skills: cards in rows and columns with initials, name, source and state, the tabs
+  "Active (N)" / "All (N)" on the left and the search on the right, as on Settings → Connections;
+  (2) switch one skill on, Save skills, reload: it is on and listed under Active; switch it off,
+  the save bar says "1 to remove", Discard puts it back; (3) Activity → Channels → the test
+  channel → Skills: the organization skill is under Active with a locked switch; All lists every
+  skill; switch one on and save: "Added here · On"; leave for Variables with an unsaved switch:
+  the page asks first. Pass: all three as stated, no policy violation in the console, no sideways
+  scroll at 390 px.
+
 ## A save that moves nothing about access leaves the channel record as stored (0.7.3, 2026-12-09)
 
 Fix (FEATURES.md, "Narrowing a conversation drops the seeded roster"). Root cause: the dashboard's
