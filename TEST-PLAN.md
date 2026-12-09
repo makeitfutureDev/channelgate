@@ -83,6 +83,33 @@ Activity → Channels → the test channel → Variables, add a variable with a 
 the row reads "Hidden · … · ••<last four> · set by <your name> · <date>", the same after a
 reload; a variable another member set shows their name. Pass: the setter is shown on both
 engines' channels and the value is nowhere on the page.
+## An over-limit voice preference is refused, not cut and saved (0.7.3, 2026-12-09)
+
+Fix (FEATURES.md, "Per-person voice preferences"). Root cause: the Activity page's Voice calls
+form set the browser's `maxlength` on the language, instructions and phrase fields
+(`ui/activity/settings/voice.ts` through `input` in `ui/activity/settings/parts.ts`), so a longer
+paste was cut without a word, the cut text passed the server's own check and replaced the stored
+value. The server's refusal (`src/gateway/settings/personal.ts`) was never reached. Automated:
+
+```sh
+node scripts/run-tests.mjs test/activity-voice-settings-limits.test.ts test/user-settings.test.js
+```
+
+- [x] `test/activity-voice-settings-limits.test.ts`: the four text fields render without
+  `maxlength` and their hints say "Up to 60 / 2,000 / 400 characters"; Save sends a 61-character
+  language and 2,001-character instructions whole; a refusal is shown in the form's alert with the
+  typed text kept uncut. Fails with the fix removed.
+- [x] `test/user-settings.test.js` (unchanged): the server refuses 61 / 2,001 / 401 characters
+  and keeps the stored preferences.
+
+Live (not yet executed). Engine-independent (no harness reads the preferences). Setup: an approved
+tester's personal Activity session on the candidate, Settings → Voice calls, known saved values.
+
+- [ ] ACTIVITY-VOICE-PREFERENCES-SETTINGS (step 7): paste 61 characters into Language and Save;
+  then 2,001 characters into Your instructions and Save. Expected: each time the form shows "Keep
+  the language under 60 characters." / "Keep the instructions under 2000 characters." with the
+  pasted text still in the field; after a reload every field shows the earlier saved value.
+  Pass: both refusals seen, the POST answers 400, and no field changed.
 
 ## A harness new to a thread is told where the thread's earlier files are (0.7.3, 2026-12-08)
 

@@ -10839,6 +10839,11 @@ A control character in the instructions is refused with "The instructions cannot
 characters." (2026-12-09; lines and tabs are text). Until then it was stored as sent and read
 back as a space, so the saved text differed from the text entered; it never reached the voice.
 The language and the mute phrases already refused one. Engine-independent (no harness reads it).
+An over-limit language (60 characters), instructions (2,000) or mute phrases (400) is refused
+when saved with the limit named, beside the form, the typed text kept and the stored value
+unchanged; each field's hint says its limit (0.7.3, 2026-12-09). Until then the Activity form's
+browser length limit cut a longer paste without a word and saved the cut text over the stored
+value (`ui/activity/settings/voice.ts`, which now sets no `maxlength` on these fields).
 
 ## Admin controls for parallel agent runs (2026-11-13)
 

@@ -139,7 +139,10 @@ export interface InputOptions {
   type?: "text" | "password" | "email" | "url";
   placeholder?: string;
   value?: string;
-  max?: number;
+  // The browser's own length limit (maxlength). A paste longer than it is cut without a word, so
+  // a field whose server refuses an over-limit value in words passes null: the person sees that
+  // refusal beside the form and the stored value stays as it was. Say the limit in the hint.
+  max?: number | null;
   multiline?: boolean;
   // A write-only field (every password field, and a marked text area such as a variable's value):
   // never filled in, and emptied once its form is sent.
