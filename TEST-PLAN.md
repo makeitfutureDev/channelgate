@@ -61,6 +61,9 @@ npm run check:static && npm run check:types
   hours", "Anyone with this URL can download the file" and the revoke line with the id; only a
   share with no named duration asks to offer another; the list leads each line with
   "• Link id `<id>`" and asks for links by id, never a URL.
+- [x] `test/secrets-tool.test.js` (2026-12-09): in SDK mode a Composio key offered as a personal
+  secret in a shared conversation is refused without a pointer to the direct message; nothing is
+  saved. Live: registry case MY-SETTINGS-03 (Claude and Codex).
 - [x] `test/secrets-tool.test.js`: under strict mode an automatic DB-style secret lists
   "readable by kind (not pinned) … pinning it readable with change_credential injects it" and a
   pinned one "[pinned readable]".

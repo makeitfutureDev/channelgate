@@ -137,6 +137,19 @@ test("add_credential (type secret) refuses a Composio key as a personal secret i
   assert.deepEqual((await scoped.listUserEnv(DEV)).map((v) => v.name), before, "nothing was saved");
   assert.equal(events(), eventsBefore, "and no event was written");
 
+  // Where Composio runs in SDK mode there is no personal key: the refusal says so and does not
+  // send the person to their direct message with it.
+  const { saveSettings: save } = await import("../src/config/settings.js");
+  save({ composioMode: "sdk" });
+  try {
+    const refused = await reply(toolsFor(DEV), "add_credential", { type: "secret", name: "COMPOSIO_API_KEY", value: "ak_shared-canary-000000001234" });
+    assert.match(refused, /^Nothing was saved\. Composio runs in SDK mode on this gateway/);
+    assert.ok(!/direct message with me|personal\.composioToken/.test(refused), "no pointer to a door that refuses it too");
+    assert.match(refused, /DELETE the Slack message/);
+    assert.ok(!refused.includes("shared-canary") && !refused.includes("1234"));
+    assert.deepEqual((await scoped.listUserEnv(DEV)).map((v) => v.name), before, "nothing was saved in SDK mode either");
+  } finally { save({ composioMode: "personal" }); }
+
   // Any other personal secret is still saved from a shared conversation, as before.
   assert.match(await reply(toolsFor(DEV), "add_credential", { type: "secret", name: "OTHER_SHARED_TOKEN", value: "other-value-1234567890" }), /^✅ Saved your personal secret `OTHER_SHARED_TOKEN`/);
   await scoped.patchUserEnv(DEV, { remove: "OTHER_SHARED_TOKEN" });
