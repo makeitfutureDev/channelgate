@@ -9,6 +9,8 @@
 
 ## 0.7.0 — candidate, pending approval
 
+- Fixed (hotfix): local Whisper detects the language of each voice note so speech in
+  Romanian and other languages stays in the language spoken.
 - Changed (hotfix): older Codex and Claude models are retired and replaced by the current model
   of the same family, at the same or a lower price: GPT-6.2 Astra and GPT-6 Astra → GPT-6.3 Astra;
   GPT-6.1 Sol, GPT-6 Sol, GPT-5.6 and GPT-5.5 → GPT-6.2 Sol; GPT-5.6 Luna → GPT-6 Luna; Fable
