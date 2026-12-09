@@ -49,6 +49,9 @@ test("every personal setting is the person's own: scope person, authority self, 
   }
   assert.deepEqual(voiceSettingKeys().filter((key) => key.startsWith("personal.")), []);
   assert.match(voiceSettingsRule(), /none of the caller's own settings[\s\S]*\/my/);
+  // The voice is told to SAY that voice cannot change them, not only where they are changed.
+  assert.match(voiceSettingsRule(), /say first that these are not changed by voice, then that they change them on their Activity page or with \/my/);
+  assert.match(voiceSettingsRule(), /changed:false, say that sentence in full/);
 });
 
 test("only the person changes their own settings: another account, the run API, an agent and an unvouched run are refused", async () => {

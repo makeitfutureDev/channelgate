@@ -186,6 +186,8 @@ opens (it applies only migrations newer than the stored version).
   stays completed and posts its answer. The thread says nothing is running, and the answer arrives.
 - Fixed: voice instructions that hold a control character are refused when saved, like the voice
   language and mute phrases. They were stored as sent and read back altered.
+- Fixed (voice calls): asked to change one of your own settings, the voice now says that these
+  are not changed by voice before it names the Activity page and `/my`. It named only the two places.
 - Fixed: running the test suite on a host that serves SSH access no longer empties the gateway's
   exported SSH key list. A test that registered a key in its scratch database rewrote the serving
   gateway's `authorized_keys` from it, and every developer lost SSH access to their containers
