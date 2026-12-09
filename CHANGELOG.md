@@ -188,6 +188,11 @@ opens (it applies only migrations newer than the stored version).
   language and mute phrases. They were stored as sent and read back altered.
 - Fixed (voice calls): asked to change one of your own settings, the voice now says that these
   are not changed by voice before it names the Activity page and `/my`. It named only the two places.
+- Fixed: in an SSH session, `codex` can run shell commands again. Codex's own sandbox
+  (bubblewrap) refused to start while the container's added capabilities were held, so even a
+  read-only command failed; the session's `codex` now starts without them whenever Codex enforces a
+  sandbox itself, as a chat turn already does, and keeps them when you run it with
+  `--dangerously-bypass-approvals-and-sandbox` or `danger-full-access`.
 - Fixed: running the test suite on a host that serves SSH access no longer empties the gateway's
   exported SSH key list. A test that registered a key in its scratch database rewrote the serving
   gateway's `authorized_keys` from it, and every developer lost SSH access to their containers

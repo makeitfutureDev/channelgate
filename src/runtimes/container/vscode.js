@@ -6,6 +6,7 @@ import { resolveContainerClaudeToken } from "../../gateway/claude-token-relay.js
 import { containerClaudeCredential } from "../../gateway/egress/grants.js";
 import { channelEngineRefusal, isChannelEngineApproved } from "../../gateway/channel-engines.js";
 import { CONTAINER_CLAUDE_CONFIG_DIR } from "./image-paths.js";
+import { DROP_CAPS_PREFIX } from "./exec.js";
 
 export const VSCODE_AUTH_DIR = "vscode";
 export const CLAUDE_NESTED_LOGIN_FILE = `${CONTAINER_CLAUDE_CONFIG_DIR}/channelgate-login.env`;
@@ -149,9 +150,55 @@ export function renderCodexWrapper({ usersDir, codexBin = CONTAINER_CODEX_BIN })
     // session whose tools were not prepared is still on the channel's license, not on whatever an
     // earlier one left in ~/.codex.
     'if [ -n "${CG_SSH_USER:-}" ] && [ -r "$d/codex-login.sh" ]; then . "$d/codex-login.sh"; fi',
+    ...codexCapabilityDrop(quote(codexBin)),
     `exec ${quote(codexBin)} "$@"`,
     "",
   ].join("\n");
+}
+
+// The container's added capabilities reach the agent user as AMBIENT caps, and the bubblewrap
+// sandbox Codex starts for every shell command refuses to run while they are held ("Unexpected
+// capabilities but not setuid"), so a plain `codex exec "run true"` over SSH could run nothing. A
+// turn already execs such a Codex through DROP_CAPS_PREFIX (engines/codex.js
+// codexSpawnDropsCapabilities); the terminal's codex follows the same rule: drop the ambient and
+// inheritable caps unless the developer explicitly asked for NO sandbox — the bypass flag (and its
+// `--yolo` alias), `danger-full-access` through `-s`/`--sandbox` or a `-c sandbox_mode=` override,
+// or, with neither given and no profile in play, a top-level `sandbox_mode = "danger-full-access"`
+// in the session's config.toml. A run without a sandbox keeps them: the writable toolchain under
+// /opt/channelgate relies on them. Anything unrecognised drops them (dropping only ever narrows).
+// The scan reads the FINAL argv, after codex-args.sh and codex-login.sh prepended their `-c` pairs,
+// whose values never name a sandbox. Without setpriv on PATH the CLI starts exactly as before.
+function codexCapabilityDrop(binary) {
+  const [setpriv] = DROP_CAPS_PREFIX;
+  return [
+    'cg_keep=""; cg_mode=""; cg_profile=""; cg_prev=""',
+    'for cg_a in "$@"; do',
+    '  case "$cg_prev" in',
+    '    -s|--sandbox) cg_mode="$cg_a" ;;',
+    '    -c|--config) case "$cg_a" in sandbox_mode=*|"sandbox_mode "*) cg_mode="${cg_a#*=}" ;; esac ;;',
+    '    -p|--profile) cg_profile=1 ;;',
+    "  esac",
+    '  [ -n "$cg_prev" ] && { cg_prev=""; continue; }',
+    '  case "$cg_a" in',
+    "    --) break ;;",
+    "    --dangerously-bypass-approvals-and-sandbox|--yolo) cg_keep=1 ;;",
+    // An option whose VALUE comes next: that value is never read as a flag.
+    '    -s|--sandbox|-c|--config|-p|--profile|-m|--model|-i|--image|-C|--cd|--add-dir|-o|--output-last-message|--output-schema|--color|--enable|--disable|--remote|--remote-auth-token-env|--local-provider|--thread-source|--cyber-access-program) cg_prev="$cg_a" ;;',
+    '    --sandbox=*|-s=*) cg_mode="${cg_a#*=}" ;;',
+    '    -s*) cg_mode="${cg_a#-s}" ;;',
+    '    --config=sandbox_mode=*|-c=sandbox_mode=*|-csandbox_mode=*) cg_mode="${cg_a#*sandbox_mode=}" ;;',
+    "    --profile=*|-p?*) cg_profile=1 ;;",
+    "  esac",
+    "done",
+    'if [ -z "$cg_keep" ]; then',
+    '  case "$cg_mode" in',
+    "    *danger-full-access*) cg_keep=1 ;;",
+    '    "") cg_cfg="${CODEX_HOME:-${HOME:-}/.codex}/config.toml"',
+    '        if [ -z "$cg_profile" ] && [ -r "$cg_cfg" ] && awk \'/^[[:space:]]*\\[/ { exit } /^[[:space:]]*profile[[:space:]]*=/ { p = 1 } /^[[:space:]]*sandbox_mode[[:space:]]*=[[:space:]]*.danger-full-access/ { f = 1 } END { exit !(f && !p) }\' "$cg_cfg" 2>/dev/null; then cg_keep=1; fi ;;',
+    "  esac",
+    "fi",
+    `if [ -z "$cg_keep" ] && command -v ${setpriv} >/dev/null 2>&1; then exec ${DROP_CAPS_PREFIX.join(" ")} ${binary} "$@"; fi`,
+  ];
 }
 // `with-secrets <command…>` runs one command with the developer's channel secrets (the same file
 // the wrappers source); bare, it says how to load them into the current shell.

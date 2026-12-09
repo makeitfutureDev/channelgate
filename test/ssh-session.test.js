@@ -436,6 +436,83 @@ test("the codex wrapper sources the secrets, applies the overrides and starts in
   assert.equal(execFileSync(helper, ["sh", "-c", "printf %s \"$MAKE_API_ADMIN\""], { encoding: "utf8", env: { PATH: process.env.PATH, CG_SSH_USER: "U1" } }), "mk");
 });
 
+test("the codex wrapper drops the container's caps unless the developer runs Codex without a sandbox", async () => {
+  const { renderCodexWrapper } = await import("../src/runtimes/container/vscode.js");
+  const { DROP_CAPS_PREFIX } = await import("../src/runtimes/container/exec.js");
+  const root = mkdtempSync(path.join(scratch, "codex-caps-"));
+  const users = path.join(root, "users"), stubs = path.join(root, "stubs"), home = path.join(root, "home");
+  mkdirSync(path.join(users, "U1"), { recursive: true });
+  mkdirSync(stubs, { recursive: true });
+  mkdirSync(path.join(home, ".codex"), { recursive: true });
+  writeFileSync(path.join(users, "U1", "env"), "");
+  writeFileSync(path.join(users, "U1", "codex-args.sh"), session.renderCodexArgsScript(["mcp_servers.gateway.command=\"node\""]));
+  const fakeCodex = path.join(root, "codex");
+  writeFileSync(fakeCodex, "#!/bin/sh\nfor a in \"$@\"; do printf 'arg=%s\\n' \"$a\"; done\n", { mode: 0o755 });
+  // A stub setpriv on PATH: records the flags it was given, then runs the command after `--`.
+  writeFileSync(path.join(stubs, "setpriv"), "#!/bin/sh\nf=''; while [ \"$1\" != '--' ]; do f=\"$f $1\"; shift; done; shift; printf 'setpriv=%s\\n' \"$f\"; exec \"$@\"\n", { mode: 0o755 });
+  const wrapper = path.join(root, "wrapper");
+  const body = renderCodexWrapper({ usersDir: users, codexBin: fakeCodex });
+  writeFileSync(wrapper, body, { mode: 0o755 });
+  assert.ok(body.includes(DROP_CAPS_PREFIX.join(" ")), "the prefix is the one a turn uses");
+  // A PATH without the system's own setpriv: only the stubs dir and the shell's basic tools.
+  const toolDir = path.join(root, "tools");
+  mkdirSync(toolDir, { recursive: true });
+  for (const tool of ["awk", "printf", "cat"]) {
+    const found = execFileSync("sh", ["-c", `command -v ${tool} || true`], { encoding: "utf8" }).trim();
+    if (found.startsWith("/")) symlinkSync(found, path.join(toolDir, tool));
+  }
+  const run = (args, { withSetpriv = true, env = {} } = {}) => execFileSync("/bin/sh", [wrapper, ...args], {
+    cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+    env: { PATH: withSetpriv ? `${stubs}:${toolDir}` : toolDir, HOME: home, CG_SSH_USER: "U1", ...env },
+  });
+  const dropped = (out) => out.includes(`setpriv= ${DROP_CAPS_PREFIX.slice(1, -1).join(" ")}\n`);
+  const argsOf = (out) => out.split("\n").filter((l) => l.startsWith("arg=")).map((l) => l.slice(4));
+
+  // A plain invocation and `exec` drop the caps; the argv reaching the CLI is unchanged.
+  for (const args of [[], ["exec", "run true"], ["--version"], ["login", "status"], ["-s", "read-only", "exec", "x"], ["--sandbox=workspace-write", "exec", "x"], ["-c", "sandbox_mode=\"workspace-write\"", "exec", "x"]]) {
+    const out = run(args);
+    assert.ok(dropped(out), `${JSON.stringify(args)} drops the caps:\n${out}`);
+    assert.deepEqual(argsOf(out), ["-c", "mcp_servers.gateway.command=\"node\"", ...args], "the overrides still come first and nothing is added");
+  }
+  // Every explicit no-sandbox form keeps them.
+  for (const args of [
+    ["exec", "--dangerously-bypass-approvals-and-sandbox", "run true"], ["--yolo", "exec", "x"],
+    ["-s", "danger-full-access", "exec", "x"], ["--sandbox", "danger-full-access"], ["--sandbox=danger-full-access"], ["-sdanger-full-access"], ["-s=danger-full-access"],
+    ["-c", "sandbox_mode=\"danger-full-access\"", "exec", "x"], ["--config", "sandbox_mode='danger-full-access'"], ["--config=sandbox_mode=danger-full-access"], ["-csandbox_mode=\"danger-full-access\""],
+  ]) {
+    const out = run(args);
+    assert.ok(!out.includes("setpriv="), `${JSON.stringify(args)} keeps the caps:\n${out}`);
+    assert.deepEqual(argsOf(out), ["-c", "mcp_servers.gateway.command=\"node\"", ...args]);
+  }
+  // The last sandbox choice wins; a value of another option and text after `--` are not flags.
+  assert.ok(dropped(run(["-s", "danger-full-access", "-s", "read-only", "exec", "x"])));
+  assert.ok(dropped(run(["exec", "--", "--yolo"])));
+  assert.ok(dropped(run(["-m", "--yolo", "exec", "x"])), "the value of -m is not read as a flag");
+  // A top-level `sandbox_mode = "danger-full-access"` in the session's config.toml keeps them…
+  const config = path.join(home, ".codex", "config.toml");
+  writeFileSync(config, "model = \"x\"\nsandbox_mode = \"danger-full-access\"\n[profiles.safe]\nsandbox_mode = \"read-only\"\n");
+  assert.ok(!run(["exec", "x"]).includes("setpriv="), "config.toml says no sandbox");
+  assert.ok(dropped(run(["-s", "read-only", "exec", "x"])), "an explicit flag beats the file");
+  assert.ok(dropped(run(["-p", "safe", "exec", "x"])), "a profile may choose another sandbox: drop");
+  // …read from the session's CODEX_HOME, and only at the top level, with no profile selected there.
+  const licenseHome = path.join(root, "license-home");
+  mkdirSync(licenseHome, { recursive: true });
+  assert.ok(dropped(run(["exec", "x"], { env: { CODEX_HOME: licenseHome } })), "another CODEX_HOME's missing file means a sandbox");
+  writeFileSync(path.join(licenseHome, "config.toml"), "[profiles.open]\nsandbox_mode = \"danger-full-access\"\n");
+  assert.ok(dropped(run(["exec", "x"], { env: { CODEX_HOME: licenseHome } })), "a profile's sandbox_mode is not the default");
+  writeFileSync(path.join(licenseHome, "config.toml"), "profile = \"safe\"\nsandbox_mode = \"danger-full-access\"\n");
+  assert.ok(dropped(run(["exec", "x"], { env: { CODEX_HOME: licenseHome } })), "a default profile may override it: drop");
+  rmSync(config);
+  // Without setpriv on PATH the session keeps a working codex: the plain exec, same argv.
+  const fallback = run(["exec", "run true"], { withSetpriv: false });
+  assert.ok(!fallback.includes("setpriv="));
+  assert.deepEqual(argsOf(fallback), ["-c", "mcp_servers.gateway.command=\"node\"", "exec", "run true"]);
+  // Outside a prepared SSH session the same rule applies to the plain CLI.
+  const bare = run(["exec", "x"], { env: { CG_SSH_USER: "" } });
+  assert.ok(dropped(bare));
+  assert.deepEqual(argsOf(bare), ["exec", "x"]);
+});
+
 test("a refresh releases the previous relay grant unless a running process holds it; the session's end drops them all", async () => {
   const { hasRemoteMcps, retainRemoteMcps } = await import("../src/mcp/remote-mcp-registry.js");
   const t = target("ssh-relay-refresh");
