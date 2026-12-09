@@ -3911,15 +3911,12 @@ connections than the one the person had chosen.
   family, and does not open a Codex pick of a server until it is selected again from the
   connection settings (there is no recorded transport to check). The run builds its connections
   from the one list and that report (`src/gateway/run-engine-mcp.js`).
-- **The thread is told.** When the harness that answers a turn cannot open some of the selected
-  connections, the thread gets one neutral notice through the conversation's own connector
-  (`postNotice`): which connections, by name, and why, and that they stay selected. It is posted
-  once the turn has answered, for the harness that answered it (a failed turn posts none), once
-  per thread, and again only when the set changes (a failover, a harness switch, a pinned
-  thread). A harness that is retried after its cooldown, fails again and is taken over again
-  adds no notice. Nothing is posted when everything opens, and a thread that moves to a harness
-  that opens everything hears it again if it moves back. A thread with no native thread (a
-  schedule's or an API job's session) gets no notice. `/status` shows the same facts: the typed
+- **The thread is not told (0.7.3, 2026-12-09, owner decision).** When the harness that answers
+  a turn cannot open some of the selected connections, the turn runs without them and nothing is
+  posted in the thread: a connection that belongs to one harness's account is known to work only
+  there. (From 2026-12-05 to 2026-12-09 the thread got a one-time notice naming them; it was
+  removed, with its per-thread record.) They stay selected and are used again by a harness that
+  opens them. `/status` shows the facts: the typed
   command on every chat system for the session's harness, counting the thread's own additions
   and the asking person's own grants as a turn of theirs would; Slack's native `/status` for the
   channel's default harness, covering the channel's and the organization's selections only. Lean

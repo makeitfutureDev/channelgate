@@ -28015,3 +28015,21 @@ QA `SETTINGS-SCREENS-03` (Codex lane).
       "@<bot> run pwd" again on both harnesses. Pass: before the change both print the set folder;
       after it both print the conversation's default folder, and neither reports that a folder is
       unavailable or answers `/tmp`. QA case `SETTINGS-SCREENS-03` (Claude and Codex).
+
+## No thread notice about connections a harness cannot open (0.7.3, 2026-12-09)
+
+Feature (FEATURES.md, "The thread is not told"). Owner decision 2026-12-09. This supersedes every
+"one notice" expectation of "One list of selected catalog connections per conversation" above:
+wherever an item there expects a notice in the thread, the pass is now NO notice, and `/status`
+and the Cloud MCP settings carry the facts.
+
+- [x] `test/one-connection-list-review.test.js`: through `runMessage` with the fake engines, a
+      turn on its own harness, a turn taken over by the other harness and a thread pinned to the
+      other harness post nothing about connections. `test/one-connection-list.test.js`: what
+      `/status` says still names connections only (no address, token, mention or markup).
+- [ ] Live, a fixture channel whose Cloud MCP list holds one connection only Codex opens, per
+      harness. Claude Code: start a new thread with "@<bot> say hello". Pass: the answer arrives and
+      the thread holds no "can't open … selected connections" message; `/status` in that thread
+      names the connection as not available on Claude Code. Codex (pin with `/model` or start with
+      `codex`): the same message. Pass: no notice, and `/status` lists nothing unavailable.
+      QA case `CONN-NO-NOTICE-01` (Claude and Codex).

@@ -164,7 +164,6 @@ export interface AttemptLoopState {
    * The selected connections the harness of the latest attempt cannot open, told to the thread
    * when the turn ends with an answer (./turn-shell.ts `closeTurn`); cleared when it fails.
    */
-  pendingConnectionNotice: { unavailable: unknown; engine: string } | null;
 }
 
 /**
@@ -207,7 +206,6 @@ export interface TurnIo {
    * Records which selected connections `engine` cannot open. The thread is told (once per change)
    * when the turn has answered, for the harness that answered it — the last one recorded.
    */
-  noticeConnections(unavailable: unknown, engine: string): void;
   /** The relay registrations this turn's capabilities took, released when it settles. */
   relayJtis: string[];
 }

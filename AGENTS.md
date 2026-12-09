@@ -190,8 +190,8 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   own token only — no organization default; suppressed in DMs), the Make toolbox server when a token resolves, then
   — through the engine adapter — the channel/organization-selected catalog servers ("Cloud MCP":
   ONE list per conversation for every harness, `src/config/connection-list.ts`; each adapter
-  reports what it cannot open, `src/gateway/connection-availability.ts`, and the thread is told
-  once, `connection-notice.ts`)
+  reports what it cannot open, `src/gateway/connection-availability.ts`, shown on `/status` and
+  the settings pages and never posted in a thread)
   and plugin-package servers mapped onto explicitly selected connections, plus the custom MCP
   connections people add by URL + Bearer token (`custom-mcps.js` rules, `custom-mcp-store.js`
   writes; relayed with a per-dial public-address check, `src/mcp/public-fetch.js`). Lean injects nothing.
@@ -534,7 +534,7 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `external-usage-store.ts` (the outside-usage scan's rows and bookmarks), `ssh-access.js` +
   `ssh-access-store.ts` (`ssh_keys`, `ssh_sessions`), `agent-mail.js` + `agent-mail-store.ts`
   (`agent_messages`), `voice/incoming.ts` + `voice/incoming-store.ts` (`user_devices`,
-  `incoming_calls`), `connection-notice.ts` + `connection-notice-store.ts` and
+  `incoming_calls`) and
   `thread-speaker-store.ts` (who spoke last in a thread, for voice auto-start). The core modules
   that still prepare their own statements are the `sqlCoreFiles` list of
   `scripts/guard-rail-baseline.json` (see Guard rails), which only shrinks as each moves into a

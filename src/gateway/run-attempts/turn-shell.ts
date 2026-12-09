@@ -24,7 +24,6 @@ import { createAgyRunHome, releaseAgyRunHome } from "../agy-run-home.ts";
 import { forgetAgyGuard, guardAgyWorkspace, rememberAgyGuard } from "../agy-workspace-guard.ts";
 import { approvalPostureFor } from "../approval-posture.ts";
 import { writeComposioExecGrant } from "../composio-exec-grant.js";
-import { noticeUnavailableConnections } from "../connection-notice.ts";
 import { noteDirectPermissionRequest } from "../direct-permission-requests.ts";
 import { mcpConfigUrls, noteChannelMcpHosts } from "../egress/service.js";
 import { projectChannelRules } from "../folders.js";
@@ -181,13 +180,8 @@ function ownMcp(ctx: RunContext, request: TurnShellRequest, state: AttemptLoopSt
   };
   // The conversation keeps ONE list of selected catalog connections; the harness about to run
   // reports which of them it cannot open (`unavailableConnections`, run-engine-mcp.js). The thread
-  // is told once, and again only when a failover or a harness switch changes that set
-  // (connection-notice.ts). The report is RECORDED per attempt (`state.pendingConnectionNotice`)
-  // and told once the turn has answered, for the harness that answered it: a primary that keeps
-  // failing after each cooldown and is taken over by the other harness must not flip the thread's
-  // told set back and forth (two notices per retried turn). Not awaited: a slow chat API never
-  // holds the turn.
-  const noticeConnections = (unavailable: unknown, forEngine: string) => { state.pendingConnectionNotice = { unavailable, engine: forEngine }; };
+  // is NOT told (owner decision 2026-12-09: a connection of one harness's account is known to
+  // work only there): the facts are on /status, `channel_settings` and the Cloud MCP pages.
   // Minted with the run's RESOLVED Auto/Admin posture (`meta` after the per-run override, the
   // author tier and the admin unattended tier), signed into the capability: the daemon's approval
   // path narrows the stored channel by it, so a run API `mode: "read"` on an Auto channel gets a
@@ -195,19 +189,17 @@ function ownMcp(ctx: RunContext, request: TurnShellRequest, state: AttemptLoopSt
   // Returns the note on the connections the resolver dropped, "" when none was.
   const mintOwnMcp = async () => {
     let rejectedMcps = [];
-    let unavailableConnections = [];
     let relayJti = "";
     const own = state.ownMcp;
-    ({ mcpConfigJson: own.configJson, mcpConfigFingerprint: own.configFingerprint, gatewayCapability: own.gatewayCapability, relayJti = "", pluginServers: own.pluginServers = [], managedServers: own.managedServers = [], rejectedMcps = [], unavailableConnections = [] } = await (buildEngineMcpRuntime as Untyped)({ ...mcpRuntimeInput, approvalPosture: approvalPostureFor(meta), pluginRuntime: grantArtifacts.pluginRuntime, engine, target, allowedMcps: meta[adapter.mcpMetaKey] || [], connectionList: meta.allowedMcps || [] }));
+    ({ mcpConfigJson: own.configJson, mcpConfigFingerprint: own.configFingerprint, gatewayCapability: own.gatewayCapability, relayJti = "", pluginServers: own.pluginServers = [], managedServers: own.managedServers = [], rejectedMcps = [] } = await (buildEngineMcpRuntime as Untyped)({ ...mcpRuntimeInput, approvalPosture: approvalPostureFor(meta), pluginRuntime: grantArtifacts.pluginRuntime, engine, target, allowedMcps: meta[adapter.mcpMetaKey] || [], connectionList: meta.allowedMcps || [] }));
     if (relayJti) relayJtis.push(relayJti);
     const mcpDropNote = await reportRejectedMcps(rejectedMcps, engine);
-    noticeConnections(unavailableConnections, engine);
     // A remote MCP the container dials itself (a selected catalog server with no credential) stays
     // reachable through the egress proxy even with the network switch off.
     if (isolatedRuntime) noteChannelMcpHosts(target, mcpConfigUrls(own.configJson));
     return mcpDropNote;
   };
-  return { relayJtis, reportRejectedMcps, noticeConnections, mintOwnMcp };
+  return { relayJtis, reportRejectedMcps, mintOwnMcp };
 }
 
 /** The token-bearing files this turn writes under its artifact dir, every one swept at the end. */
@@ -375,11 +367,10 @@ export function openTurn(ctx: RunContext, request: TurnShellRequest): ShellTurn 
     engineStarted: false, nativeCompacted: false, loopWakeup: null,
     ownMcp: { configFile: "", configJson: "", configFingerprint: "", gatewayCapability: "", pluginServers: [], managedServers: [] },
     releaseRunSlot: null, runtimeLease: null, runtimeBroughtUp: false, processNoticesGiven: new Set(),
-    pendingConnectionNotice: null,
   };
   const answer = answerStream(request.onDelta, ctx.outputSecrets);
   const { scopedOnEvent, announceAnswerNote } = eventStream(ctx, request, state, answer.reset);
-  const { relayJtis, reportRejectedMcps, noticeConnections, mintOwnMcp } = ownMcp(ctx, request, state);
+  const { relayJtis, reportRejectedMcps, mintOwnMcp } = ownMcp(ctx, request, state);
   const { mcpConfigFiles, materializeMcpConfig, composioScriptPrefix } = mcpFiles(ctx, request, { reportRejectedMcps, announceAnswerNote });
   const { sessionResolved, assertScheduledSudoAuthority, attemptTurnFacts, providerFailureSummary, healedPrompt } = turnFacts(ctx, request, state, { onDelta: answer.onDelta, onEvent: scopedOnEvent });
   // Who may answer instead of this license, and what the thread pinned (run-attempts/candidates.ts,
@@ -390,7 +381,7 @@ export function openTurn(ctx: RunContext, request: TurnShellRequest): ShellTurn 
     baseResult: baseResultFacts(ctx, state),
     io: {
       onDelta: answer.onDelta, resetAnswerStream: answer.reset, announceAnswerNote, providerFailureSummary, attemptTurnFacts, composioScriptPrefix,
-      sessionResolved, assertScheduledSudoAuthority, materializeMcpConfig, reportRejectedMcps, noticeConnections, relayJtis,
+      sessionResolved, assertScheduledSudoAuthority, materializeMcpConfig, reportRejectedMcps, relayJtis,
     },
     shell: {
       request, mintOwnMcp, healedPrompt, mcpConfigFiles, flushAnswerStream: answer.flush,
@@ -404,19 +395,13 @@ export async function failTurn(turn: ShellTurn, error: unknown): Promise<void> {
   // The pin facts, the unused session row, redaction and the failed turn's usage, in that
   // order (run-attempts/post-run.ts).
   await recordFailedTurn(turn, error);
-  // Nothing answered: no harness to tell the thread about.
-  turn.state.pendingConnectionNotice = null;
 }
 
 /** Every exit of the turn, in this order: answer, error or stop. Each step stands on its own. */
 export async function closeTurn(turn: ShellTurn): Promise<void> {
   const { ctx, state, shell, io } = turn;
   const { entry, target, grantArtifacts } = ctx;
-  const { channelId, threadKey, signal, onDelta } = shell.request;
-  if (state.pendingConnectionNotice && !signal?.aborted) {
-    const { unavailable, engine: answeredBy } = state.pendingConnectionNotice;
-    void noticeUnavailableConnections({ slug: entry.slug, conversationId: channelId, threadKey, engine: answeredBy, unavailable: unavailable as Parameters<typeof noticeUnavailableConnections>[0]["unavailable"] });
-  }
+  const { onDelta } = shell.request;
   // Release whatever the streaming redactor was still holding back, exactly as the mention
   // holdback does — otherwise every answer in a channel with secrets loses its last few
   // characters from the live message.
