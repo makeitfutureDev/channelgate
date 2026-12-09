@@ -229,6 +229,8 @@ opens (it applies only migrations newer than the stored version).
   unrelated or retired keys) no longer adds the `seededUsers` bookkeeping field to the stored record.
 - Fixed: voice instructions that hold a control character are refused when saved, like the voice
   language and mute phrases. They were stored as sent and read back altered.
+- Fixed (voice calls): while a Codex task runs, the call panel's "Agent is …" line and the voice's
+  answer to "how is it going?" say "running a command" instead of showing the command line.
 - Fixed (voice calls): asked to change one of your own settings, the voice now says that these
   are not changed by voice before it names the Activity page and `/my`. It named only the two places.
 - Fixed: in an SSH session, `codex` can run shell commands again. Codex's own sandbox

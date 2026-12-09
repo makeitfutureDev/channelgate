@@ -10637,6 +10637,10 @@ the web" — never a command line or URL. `check_tasks` returns it with how long
 the overlay's task list shows "Agent is …", and on a ChatGPT call the gateway also sends it as quiet
 commentary context (at most every 20 seconds per task, only for the conversation the call is in)
 so the voice can answer "how is it going?" without announcing it unprompted.
+A shell step whose name is the command line itself (how Codex reports a command) is said as
+"running a command" too (0.7.3, 2026-12-09, `describeActivity` in `src/gateway/voice/voice-task.ts`:
+a step's name is repeated only when it is a plain tool name). Until then a Codex task's panel line
+read "Agent is using /bin/bash -lc …" with the whole command.
 
 **Voice notes keep their language.** Local Whisper is run with automatic language detection
 (`-l auto` in `src/gateway/transcribe.js`): whisper.cpp otherwise assumes English and turns a
