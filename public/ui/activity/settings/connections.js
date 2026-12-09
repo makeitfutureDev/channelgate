@@ -3,6 +3,7 @@ import { ApiError } from "../../kit/api.js";
 import { h } from "../../kit/dom.js";
 import { SESSION_ENDED } from "../chrome.js";
 import { button, card, copy, drafted, field, form, input, isRecord, list, row, text, value } from "./parts.js";
+import { attentionBadge, refreshSettingsAttention } from "../../views/settings-attention.js";
 export const PAGE_SIZE = 24;
 // How long a search waits for a pause in typing before asking the catalog.
 const SEARCH_DELAY_MS = 250;
@@ -161,6 +162,8 @@ async function load(page, returnTo = null) {
     // A filter with nothing left to show (the last expired account was reconnected) gives way to the list.
     set(page, s => ({ inventory, reconnectNotice, loading: false, detail: returnTo && usable ? returnTo : null,
         tab: inventory.mode !== "sdk" || (s.tab === "lapsed" && !lapsedCount(inventory)) ? "connected" : s.tab }));
+    // The server kept this fresh list's count: the Settings badges follow it now.
+    refreshSettingsAttention();
     if (usable && !returnTo && state(page).tab === "all")
         await loadApps(page, 0);
 }
@@ -242,7 +245,7 @@ export function cardText(name, status, ...more) {
 }
 /** The views above a grid of cards ("Connected (N)" / "All apps"): one button per view, the shown one pressed. */
 export function viewTabs(label, tabs, current, action, busy) {
-    return h("div", { class: "connections-tabs", aria: { label } }, tabs.map(tab => (tab ? h("button", { attrs: { type: "button", disabled: busy }, aria: { pressed: current === tab[0] }, dataset: { action, tab: tab[0] } }, tab[1]) : null)));
+    return h("div", { class: "connections-tabs", aria: { label } }, tabs.map(tab => (tab ? h("button", { attrs: { type: "button", disabled: busy }, aria: { pressed: current === tab[0] }, dataset: { action, tab: tab[0] } }, tab[1], attentionBadge(tab[2] ?? 0)) : null)));
 }
 /** A connections card's heading row: its title, what it is about and its buttons. */
 export function heading(title, copy, actions, className = "") {

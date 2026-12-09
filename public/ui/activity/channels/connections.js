@@ -2,6 +2,7 @@
 import { ApiError } from "../../kit/api.js";
 import { h } from "../../kit/dom.js";
 import { readComposioInventory } from "../../views/composio-inventory.js";
+import { refreshSettingsAttention } from "../../views/settings-attention.js";
 import { accountRow, appCard, appIcon, appName, heading, initialConnections, tokenCard, watchBrokenLogos } from "../settings/connections.js";
 import { emailSection } from "../settings/email.js";
 import { mcpsSection } from "../settings/mcps.js";
@@ -24,6 +25,7 @@ async function loadApps(page, refresh = false) {
         const inventory = readComposioInventory(await page.api.get(`/api/channels/${encodeURIComponent(channel.channelId)}/apps${refresh ? "?refresh=1" : ""}`));
         if (page.channel()?.channelId === channel.channelId)
             page.setApps({ ...page.apps(), inventory, loading: false, message: "" });
+        refreshSettingsAttention();
     }
     catch (error) {
         if (page.channel()?.channelId !== channel.channelId)

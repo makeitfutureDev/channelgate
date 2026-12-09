@@ -40,6 +40,7 @@ import { apiTokensSection } from "./api-tokens.ts";
 import { type Scope, scopeSections, type SectionId, type SettingsSection } from "./nav.ts";
 import { card, clearSecrets, empty, formOf, isRecord, type Section, type SectionAction, type SettingsState, text } from "./parts.ts";
 import { variablesSection } from "./variables.ts";
+import { attentionBadge, attentionLabel, conversationAttention, type SettingsAttention } from "../../views/settings-attention.ts";
 
 export const LIST_PATH = "/api/channels";
 const NO_ACCESS = "You no longer have access to that conversation.";
@@ -63,7 +64,11 @@ export interface ChannelScopeState {
 }
 
 /** The Settings page's state: the person's own sections' and a conversation's, and the scope shown. */
-export interface PageState extends SettingsState, ChannelScopeState { scope: Scope }
+export interface PageState extends SettingsState, ChannelScopeState {
+  scope: Scope;
+  // What needs attention (ui/views/settings-attention.ts): the menu's red counts.
+  attention: SettingsAttention;
+}
 export type Ctx = PageContext<PageState, Record<string, never>>;
 
 export const emptyChannelScope = (channelId = ""): ChannelScopeState => ({
@@ -340,7 +345,7 @@ export function channelScope(env: ChannelScopeEnv): ChannelScope {
     const shown = (all ?? []).filter(channel => terms.every(term => channel.name.toLowerCase().includes(term)));
     const rowOf = (channel: ChannelSummary) => h("a", { class: "settings-row channel-row", attrs: { href: href(channel.channelId) }, dataset: { action: "channel-open", channel: channel.channelId, key: channel.channelId } },
       h("span", { class: "settings-row-text channel-row-text" },
-        h("span", { class: "settings-row-title channel-row-name" }, channel.name),
+        h("span", { class: "settings-row-title channel-row-name" }, channel.name, attentionBadge(needs(state, channel.channelId))),
         h("span", { class: "settings-row-meta channel-row-meta" }, badges(channel, state.waiting[channel.channelId] ?? 0).join(" · "))),
       h("span", { class: "settings-button channel-row-open", aria: { hidden: true } }, "Set up"));
     const mine = shown.filter(channel => channel.personal), shared = shown.filter(channel => !channel.personal);
@@ -358,12 +363,20 @@ export function channelScope(env: ChannelScopeEnv): ChannelScope {
     ];
   }
 
+  const needs = (state: PageState, channelId: string) => {
+    const counts = conversationAttention(state.attention, channelId);
+    return counts.connections + counts.skills;
+  };
   const known = (state: PageState) => state.setup ?? state.list?.find(channel => channel.channelId === state.channelId) ?? null;
 
   function picker(state: PageState, locked: boolean): Child {
     const list = state.list ?? [];
     const name = known(state)?.name ?? "Conversation";
-    const option = (channel: ChannelSummary) => h("option", { attrs: { value: channel.channelId, selected: channel.channelId === state.channelId } }, channel.name);
+    // An option is text only: what needs attention there is said in words.
+    const option = (channel: ChannelSummary) => {
+      const count = needs(state, channel.channelId);
+      return h("option", { attrs: { value: channel.channelId, selected: channel.channelId === state.channelId } }, count ? `${channel.name} · ${attentionLabel(count)}` : channel.name);
+    };
     const mine = list.filter(channel => channel.personal), shared = list.filter(channel => !channel.personal);
     return h("label", { class: "channel-picker" }, h("span", { class: "settings-label" }, "Conversation"),
       h("select", { class: "settings-input", attrs: { id: "channels-conversation", disabled: locked || !state.list }, dataset: { action: "channel-pick" } },

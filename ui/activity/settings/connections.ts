@@ -21,6 +21,7 @@ import { ApiError } from "../../kit/api.ts";
 import { type Child, h } from "../../kit/dom.ts";
 import { SESSION_ENDED } from "../chrome.ts";
 import { button, card, copy, drafted, field, form, input, isRecord, list, row, type Section, type SectionView, type SettingsPage, text, value } from "./parts.ts";
+import { attentionBadge, refreshSettingsAttention } from "../../views/settings-attention.ts";
 
 export const PAGE_SIZE = 24;
 // How long a search waits for a pause in typing before asking the catalog.
@@ -218,6 +219,8 @@ async function load(page: SettingsPage, returnTo: ConnectionApp | null = null): 
   // A filter with nothing left to show (the last expired account was reconnected) gives way to the list.
   set(page, s => ({ inventory, reconnectNotice, loading: false, detail: returnTo && usable ? returnTo : null,
     tab: inventory.mode !== "sdk" || (s.tab === "lapsed" && !lapsedCount(inventory)) ? "connected" : s.tab }));
+  // The server kept this fresh list's count: the Settings badges follow it now.
+  refreshSettingsAttention();
   if (usable && !returnTo && state(page).tab === "all") await loadApps(page, 0);
 }
 
@@ -294,9 +297,9 @@ export function cardText(name: Child, status: Child, ...more: Child[]): HTMLElem
 }
 
 /** The views above a grid of cards ("Connected (N)" / "All apps"): one button per view, the shown one pressed. */
-export function viewTabs(label: string, tabs: readonly (readonly [id: string, text: string] | null)[], current: string, action: string, busy: boolean): HTMLElement {
+export function viewTabs(label: string, tabs: readonly (readonly [id: string, text: string, attention?: number] | null)[], current: string, action: string, busy: boolean): HTMLElement {
   return h("div", { class: "connections-tabs", aria: { label } },
-    tabs.map(tab => (tab ? h("button", { attrs: { type: "button", disabled: busy }, aria: { pressed: current === tab[0] }, dataset: { action, tab: tab[0] } }, tab[1]) : null)));
+    tabs.map(tab => (tab ? h("button", { attrs: { type: "button", disabled: busy }, aria: { pressed: current === tab[0] }, dataset: { action, tab: tab[0] } }, tab[1], attentionBadge(tab[2] ?? 0)) : null)));
 }
 
 /** A connections card's heading row: its title, what it is about and its buttons. */

@@ -20,6 +20,7 @@ import type { ConnectionAccount, ConnectionApp } from "../../contracts/connectio
 import { ApiError } from "../../kit/api.ts";
 import { type Child, h } from "../../kit/dom.ts";
 import { type ComposioInventory, readComposioInventory } from "../../views/composio-inventory.ts";
+import { refreshSettingsAttention } from "../../views/settings-attention.ts";
 import { accountRow, appCard, appIcon, appName, heading, initialConnections, tokenCard, watchBrokenLogos } from "../settings/connections.ts";
 import { emailSection } from "../settings/email.ts";
 import { mcpsSection } from "../settings/mcps.ts";
@@ -65,6 +66,7 @@ async function loadApps(page: ChannelConnectionsPage, refresh = false): Promise<
   try {
     const inventory = readComposioInventory(await page.api.get(`/api/channels/${encodeURIComponent(channel.channelId)}/apps${refresh ? "?refresh=1" : ""}`));
     if (page.channel()?.channelId === channel.channelId) page.setApps({ ...page.apps(), inventory, loading: false, message: "" });
+    refreshSettingsAttention();
   } catch (error) {
     if (page.channel()?.channelId !== channel.channelId) return;
     const said = error instanceof ApiError && isRecord(error.body) && typeof error.body.error === "string" ? error.body.error : "";

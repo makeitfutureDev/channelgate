@@ -512,6 +512,10 @@ opens (it applies only migrations newer than the stored version).
   Reconnect is replacing are left alone. Composio SDK mode; every chat system and harness. FEATURES.md "An agent
   cleaning up application connections".
 
+- Added: Activity → Settings shows a red count when something needs you: on the top navigation's
+  Settings item, on the menu's switch, conversation picker, Connections and Skills. It counts your
+  own connections that need a new sign-in, the lapsed shared connections of conversations whose
+  connections you may change, and skill requests waiting for your decision there.
 - Changed: Activity → Settings is the one settings page. A switch at the top of its menu chooses
   **Your settings** or **Channel settings**; in channel settings you pick the conversation right
   under the switch and its sections (Skills, Connections, Email accounts, MCP servers, Variables,

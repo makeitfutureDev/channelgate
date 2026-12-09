@@ -42,6 +42,7 @@ import { skills } from "../settings/skills.ts";
 import { ssh } from "../settings/ssh.ts";
 import { variables } from "../settings/variables.ts";
 import { voice } from "../settings/voice.ts";
+import { conversationAttention, latestSettingsAttention, NO_ATTENTION, readSettingsAttention, scopeAttention, SETTINGS_ATTENTION_EVENT } from "../../views/settings-attention.ts";
 
 const surface = activitySurface();
 const boot = surface.boot!;
@@ -210,17 +211,21 @@ function menu(state: PageState): Child {
   const locked = state.busy || state.ended;
   const channel = state.scope === "channel";
   const listed = channel ? scope.sections(state) : scopeSections(boot.features, "you");
+  // The red counts: lapsed connections on Connections, skill requests to decide on Skills.
+  const counts = channel ? conversationAttention(state.attention, state.channelId) : state.attention.you;
   const link = (section: SettingsSection) => ({
     label: section.label, current: section.id === state.section,
     href: channel ? channelHref(boot.base, state.channelId, section.id) : boot.base + (section.path ?? "/settings"),
     data: { action: "section", section: section.id, key: section.id },
+    attention: section.id === "connections" ? counts.connections : section.id === "skills" ? counts.skills : 0,
   });
   const nav = sectionNav("settings-nav", channel ? "This conversation’s sections" : "Your sections", [
     { id: "", label: "", links: listed.filter(section => section.group === "").map(link) },
     { id: "own", label: OWN_GROUP[state.scope], links: listed.filter(section => section.group === "own").map(link) },
   ]);
   return h("div", { class: "settings-menu", attrs: { id: "settings-menu" }, dataset: { scope: state.scope } },
-    viewTabs("Whose settings", [["you", "Your settings"], ["channel", "Channel settings"]], state.scope, "settings-scope", state.ended),
+    viewTabs("Whose settings", [["you", "Your settings", scopeAttention(state.attention, "you")], ["channel", "Channel settings", scopeAttention(state.attention, "channel")]],
+      state.scope, "settings-scope", state.ended),
     channel && !state.ended ? scope.picker(state, locked) : null,
     nav);
 }
@@ -271,6 +276,7 @@ function run(ctx: Ctx, handler: SectionAction, action: ActionEvent): unknown {
 let hashListener: (() => void) | null = null;
 let popListener: (() => void) | null = null;
 let unloadGuard: ((event: BeforeUnloadEvent) => void) | null = null;
+let attentionListener: ((event: Event) => void) | null = null;
 let themeWatch: MutationObserver | null = null;
 const start = openedInChannels ? readChannelHash(location.hash) : null;
 // The URL as the page reads it now: your scope's section or a conversation's.
@@ -292,6 +298,7 @@ const page = definePage<PageState, Record<string, never>>({
     connections: initialConnections(boot.sub.connectionsNew),
     skills: emptySkillPicker(),
     ...emptyChannelScope(start?.channelId ?? ""),
+    attention: latestSettingsAttention(),
   },
   view: ctx => view(ctx.state),
   actions: {
@@ -341,6 +348,9 @@ const page = definePage<PageState, Record<string, never>>({
     popListener = follow;
     globalThis.addEventListener("hashchange", hashListener);
     globalThis.addEventListener("popstate", popListener);
+    // The chrome's count of what needs attention, drawn again on the menu.
+    attentionListener = event => { if (!ctx.state.ended) ctx.set({ attention: readSettingsAttention((event as CustomEvent).detail) }); };
+    globalThis.addEventListener(SETTINGS_ATTENTION_EVENT, attentionListener);
     // The header's theme switch and General's select show one choice.
     themeWatch = new MutationObserver(() => { if (ctx.state.theme !== currentTheme()) ctx.set({ theme: currentTheme() }); });
     themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
@@ -357,6 +367,7 @@ const page = definePage<PageState, Record<string, never>>({
     if (hashListener) globalThis.removeEventListener("hashchange", hashListener);
     if (popListener) globalThis.removeEventListener("popstate", popListener);
     if (unloadGuard) globalThis.removeEventListener("beforeunload", unloadGuard);
+    if (attentionListener) globalThis.removeEventListener(SETTINGS_ATTENTION_EVENT, attentionListener);
     themeWatch?.disconnect();
   },
 });
@@ -367,7 +378,7 @@ chrome.onEnd(() => {
   stopConnections();
   scope.clear(mounted.ctx);
   mounted.ctx.set({ ended: true, busy: false, settings: null, editing: null, draft: null, formError: null,
-    tokens: { channels: null, channelId: "", list: null, loading: false, message: "" }, connections: initialConnections(false), skills: emptySkillPicker(), ...emptyChannelScope() });
+    tokens: { channels: null, channelId: "", list: null, loading: false, message: "" }, connections: initialConnections(false), skills: emptySkillPicker(), ...emptyChannelScope(), attention: NO_ATTENTION });
   // The page's own dialogs only: the kit's release messages stay.
   for (const dialog of Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]:not([data-cg-kit])"))) dialog.close();
 });

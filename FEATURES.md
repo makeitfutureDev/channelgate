@@ -1,5 +1,43 @@
 # ChannelGate — Features
 
+## Activity Settings shows what needs attention (0.7.3, 2026-12-09)
+
+Activity → Settings shows a red count where something needs the person: on the top navigation's
+Settings item (on every Activity page), on the Settings menu's scope switch (Your settings |
+Channel settings), on the conversation in the picker (in words: "#ops · 3 need attention") and in
+the conversation list, and on the menu's Connections and Skills entries of the scope or
+conversation where it is. The same on Slack, Microsoft Teams and Google Chat; no engine is
+involved. What counts, read only from what the person can already see:
+
+- **Your connections**: your own application accounts (composio-user) whose sign-in lapsed and
+  that Settings → Connections offers **Reconnect** for (`canReconnect`, the same reader as the
+  Connections section).
+- **A conversation's connections**: in each conversation where you may change the shared
+  connections (the Channel settings list's `can.connections`; never a direct message, never a
+  conversation that shares another's setup), the conversation's own accounts (composio-agent)
+  whose status is lapsed: expired, failed, inactive or revoked (`isReconnectable`, the statuses
+  the reconnect flow treats as lapsed). Read with the conversation Connections section's reader.
+- **A conversation's skills**: the skill requests waiting for approval there (the "Waiting for
+  approval" card) that you can decide: the ones its members decide (an edit of the
+  conversation's own skill), plus, for an organization admin, the ones an organization admin
+  decides (sharing with the organization, deleting from the catalog, a template). The requests you
+  filed yourself wait for someone else and do not count, so Your settings → Skills has no count.
+  A newer revision of a skill is not counted: the catalog applies a skill's current revision
+  everywhere unless an admin pinned an older one, so there is nothing a person could update.
+
+How: one route, `GET /activity/<session>/api/settings/attention`
+(`src/web/activity-attention.ts`, contract `ui/contracts/attention.ts`), mounted beside the
+Activity settings routes, re-checking the session before it answers. Composio is asked at most
+once per account or conversation every five minutes (at most 24 conversations per answer, four
+at a time), the answer is kept a minute per person, and when Settings itself reads your
+connections or a conversation's, that fresh list replaces the kept count, so a reconnect clears
+the badge as soon as the page shows it. The browser asks once when a page opens, every five
+minutes while it is visible and when it becomes visible again (`ui/views/settings-attention.ts`).
+Hidden at zero, "99+" above 99, each with a spoken label ("2 need attention"). The menu's counts
+are the page's alert colour (`var(--danger)`); the top navigation's uses the Automations item's
+badge. The older Activity fallback page (frozen) shows no Settings count.
+→ TEST-PLAN: Activity Settings shows what needs attention.
+
 ## Activity Settings holds channel settings (0.7.3, 2026-12-09)
 
 The Activity dashboard had two pages for settings: Settings (the person's own) and Channels (one

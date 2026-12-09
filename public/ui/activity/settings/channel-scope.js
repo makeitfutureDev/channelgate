@@ -9,6 +9,7 @@ import { apiTokensSection } from "./api-tokens.js";
 import { scopeSections } from "./nav.js";
 import { card, clearSecrets, empty, formOf, isRecord, text } from "./parts.js";
 import { variablesSection } from "./variables.js";
+import { attentionBadge, attentionLabel, conversationAttention } from "../../views/settings-attention.js";
 export const LIST_PATH = "/api/channels";
 const NO_ACCESS = "You no longer have access to that conversation.";
 const NOT_SAVED = "That change couldn’t be saved. Please try again.";
@@ -268,7 +269,7 @@ export function channelScope(env) {
         const all = state.list;
         const terms = state.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
         const shown = (all ?? []).filter(channel => terms.every(term => channel.name.toLowerCase().includes(term)));
-        const rowOf = (channel) => h("a", { class: "settings-row channel-row", attrs: { href: href(channel.channelId) }, dataset: { action: "channel-open", channel: channel.channelId, key: channel.channelId } }, h("span", { class: "settings-row-text channel-row-text" }, h("span", { class: "settings-row-title channel-row-name" }, channel.name), h("span", { class: "settings-row-meta channel-row-meta" }, badges(channel, state.waiting[channel.channelId] ?? 0).join(" · "))), h("span", { class: "settings-button channel-row-open", aria: { hidden: true } }, "Set up"));
+        const rowOf = (channel) => h("a", { class: "settings-row channel-row", attrs: { href: href(channel.channelId) }, dataset: { action: "channel-open", channel: channel.channelId, key: channel.channelId } }, h("span", { class: "settings-row-text channel-row-text" }, h("span", { class: "settings-row-title channel-row-name" }, channel.name, attentionBadge(needs(state, channel.channelId))), h("span", { class: "settings-row-meta channel-row-meta" }, badges(channel, state.waiting[channel.channelId] ?? 0).join(" · "))), h("span", { class: "settings-button channel-row-open", aria: { hidden: true } }, "Set up"));
         const mine = shown.filter(channel => channel.personal), shared = shown.filter(channel => !channel.personal);
         return [
             all && all.length > 6 ? h("input", { class: "settings-input channels-search", attrs: { id: "channels-search", type: "search", placeholder: "Search your conversations…", maxlength: 80, value: state.query },
@@ -281,11 +282,19 @@ export function channelScope(env) {
             shared.length ? card("Channels and group conversations", "What you set up here applies to everyone’s runs in that conversation.", h("div", { class: "channel-list", attrs: { id: "channels-shared" }, aria: { label: "Channels and group conversations" } }, shared.map(rowOf))) : null,
         ];
     }
+    const needs = (state, channelId) => {
+        const counts = conversationAttention(state.attention, channelId);
+        return counts.connections + counts.skills;
+    };
     const known = (state) => state.setup ?? state.list?.find(channel => channel.channelId === state.channelId) ?? null;
     function picker(state, locked) {
         const list = state.list ?? [];
         const name = known(state)?.name ?? "Conversation";
-        const option = (channel) => h("option", { attrs: { value: channel.channelId, selected: channel.channelId === state.channelId } }, channel.name);
+        // An option is text only: what needs attention there is said in words.
+        const option = (channel) => {
+            const count = needs(state, channel.channelId);
+            return h("option", { attrs: { value: channel.channelId, selected: channel.channelId === state.channelId } }, count ? `${channel.name} · ${attentionLabel(count)}` : channel.name);
+        };
         const mine = list.filter(channel => channel.personal), shared = list.filter(channel => !channel.personal);
         return h("label", { class: "channel-picker" }, h("span", { class: "settings-label" }, "Conversation"), h("select", { class: "settings-input", attrs: { id: "channels-conversation", disabled: locked || !state.list }, dataset: { action: "channel-pick" } }, h("option", { attrs: { value: "", selected: !state.channelId } }, state.list ? "All conversations" : "Loading…"), state.channelId && !list.some(channel => channel.channelId === state.channelId) ? h("option", { attrs: { value: state.channelId, selected: true } }, name) : null, mine.length ? h("optgroup", { attrs: { label: "Your direct messages" } }, mine.map(option)) : null, shared.length ? h("optgroup", { attrs: { label: "Channels and group conversations" } }, shared.map(option)) : null));
     }

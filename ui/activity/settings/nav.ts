@@ -16,6 +16,7 @@
 // accounts is listed only when the gateway has them on (`boot.features.emailAccounts`).
 import type { ActivityFeatures } from "../../contracts/boot.ts";
 import { h } from "../../kit/dom.ts";
+import { attentionBadge } from "../../views/settings-attention.ts";
 
 /** One link of a grouped section navigation. */
 export interface NavLink {
@@ -25,6 +26,8 @@ export interface NavLink {
   // Travels as data-* attributes: `key` keeps the link, `action` switches in place (a link
   // without one is a plain link to another page).
   data: Readonly<Record<string, string>>;
+  // A red count of what needs attention in the section (ui/views/settings-attention.ts).
+  attention?: number;
 }
 export interface NavGroup { id: string; label: string; links: readonly NavLink[] }
 
@@ -34,7 +37,8 @@ export function sectionNav(id: string, label: string, groups: readonly NavGroup[
     groups.map(group => (group.links.length
       ? h("div", { class: "settings-nav-group", attrs: { role: "group" }, aria: group.label ? { label: group.label } : undefined, dataset: { key: `group:${group.id}`, group: group.id } },
         group.label ? h("p", { class: "settings-nav-heading" }, group.label) : null,
-        group.links.map(link => h("a", { class: "settings-tab", attrs: { href: link.href }, aria: link.current ? { current: "page" } : undefined, dataset: link.data }, link.label)))
+        group.links.map(link => h("a", { class: "settings-tab", attrs: { href: link.href }, aria: link.current ? { current: "page" } : undefined, dataset: link.data },
+          link.label, attentionBadge(link.attention ?? 0))))
       : null)));
 }
 

@@ -54,9 +54,11 @@ const CHANNELS: Record<Owner, [string, string]> = { slack: ["CSKILLSUI", "slack"
 const PARTS = ["Skills", "Connections", "MCP servers", "Variables", "Models", "Access", "API tokens"];
 const NAV_GROUPS = [["", ["Skills", "Connections", "MCP servers", "Variables"]], ["Runs and access", ["Models", "Access", "API tokens"]]];
 const YOUR_GROUPS = [["", ["Skills", "Connections", "MCP servers", "Variables"]], ["Your account", ["General", "Voice calls", "SSH keys"]]];
-const pressedScope = (page: any) => page.locator('#settings-menu > .connections-tabs button[aria-pressed="true"]').textContent();
+// A top navigation item's own label, without its red count.
+const navLabels = (page: any, selector = ".page-nav a") => page.locator(selector).evaluateAll((links: any[]) => links.map(link => link.firstChild?.textContent ?? ""));
+const pressedScope = (page: any) => page.locator('#settings-menu > .connections-tabs button[aria-pressed="true"]').evaluate((button: any) => button.firstChild?.textContent ?? "");
 const navGroups = (page: any) => page.locator("#settings-nav .settings-nav-group").evaluateAll((groups: any[]) => groups.map(group =>
-  [group.querySelector(".settings-nav-heading")?.textContent ?? "", Array.from(group.querySelectorAll("a")).map((link: any) => link.textContent)]));
+  [group.querySelector(".settings-nav-heading")?.textContent ?? "", Array.from(group.querySelectorAll("a")).map((link: any) => link.firstChild?.textContent ?? "")]));
 const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"><rect width="28" height="28" fill="#ea4335"/></svg>`;
 // The conversation's Composio inventory as GET …/apps answers it: two applications.
 const INVENTORY = { state: "ready", source: "channel", mode: "personal", message: "", accounts: [
@@ -157,8 +159,8 @@ test("Settings in channel scope for every owner: the list, a conversation's part
     const boot = await page.evaluate(() => JSON.parse(globalThis.document.getElementById("cg-boot")!.textContent!));
 
     // Settings is the page; there is no Channels or Skills page in the top navigation.
-    assert.equal(await page.locator('.page-nav a[aria-current="page"]').textContent(), "Settings");
-    assert.deepEqual((await page.locator(".page-nav a").allTextContents()).filter((label: string) => ["Channels", "Settings", "Skills"].includes(label)), ["Settings"]);
+    assert.deepEqual(await navLabels(page, '.page-nav a[aria-current="page"]'), ["Settings"]);
+    assert.deepEqual((await navLabels(page)).filter((label: string) => ["Channels", "Settings", "Skills"].includes(label)), ["Settings"]);
     assert.equal(await pressedScope(page), "Channel settings", `${owner}: opened in channel scope`);
     assert.equal(await page.locator("#settings-nav a").count(), 0, `${owner}: no sections before a conversation is picked`);
     assert.equal(await page.locator("#channels-conversation").inputValue(), "", `${owner}: the picker offers the list`);
@@ -175,12 +177,12 @@ test("Settings in channel scope for every owner: the list, a conversation's part
     // Opening it: its parts, Skills first, the conversation in the URL.
     await listed.click();
     await page.locator("#settings-nav").waitFor();
-    assert.deepEqual(await page.locator("#settings-nav a").allTextContents(), PARTS, `${owner}: the parts`);
+    assert.deepEqual(await page.locator("#settings-nav a").evaluateAll((links: any[]) => links.map(link => link.firstChild?.textContent ?? "")), PARTS, `${owner}: the parts`);
     assert.deepEqual(await navGroups(page), NAV_GROUPS, `${owner}: Settings' grouped navigation`);
     assert.equal(await page.locator("#channels-conversation").inputValue(), channelId, `${owner}: the picker under the switch names it`);
     assert.equal(await page.locator("#settings-menu > *").evaluateAll((nodes: Element[]) => nodes.map(node => node.matches(".connections-tabs") ? "switch" : node.matches(".channel-picker") ? "picker" : node.localName)).then(String), "switch,picker,nav", `${owner}: switch, picker, sections`);
     assert.equal(await page.locator("#settings-panel .settings-card h2").first().textContent(), "This conversation’s skills", `${owner}: the skills card of Settings`);
-    assert.equal(await page.locator('#settings-nav a[aria-current="page"]').textContent(), "Skills");
+    assert.deepEqual(await navLabels(page, '#settings-nav a[aria-current="page"]'), ["Skills"]);
     assert.equal(decodeURIComponent(new URL(page.url()).hash.slice(1)), channelId, `${owner}: the URL keeps the conversation`);
     assert.match(await page.locator(".channels-title h2").textContent(), /^#skills-room/);
 
@@ -246,7 +248,7 @@ test("Settings in channel scope for every owner: the list, a conversation's part
     await row(page, "release-notes").locator("input").check();
     answers.accept = false;
     await page.locator("#settings-nav a", { hasText: "Variables" }).click();
-    await page.waitForFunction(() => globalThis.document.querySelector('#settings-nav a[aria-current="page"]')!.textContent === "Skills");
+    await page.waitForFunction(() => globalThis.document.querySelector('#settings-nav a[aria-current="page"]')!.firstChild?.textContent === "Skills");
     assert.equal(await row(page, "release-notes").locator("input").isChecked(), true, `${owner}: the ticks stay`);
     answers.accept = true;
 
@@ -410,12 +412,42 @@ test("Settings in channel scope for every owner: the list, a conversation's part
     await scopeTab("Channel settings").click();
     await page.locator('#settings-panel[data-scope="channel"][data-section="skills"]').waitFor();
 
+    // What needs attention: a red count on the top navigation's Settings item, on the scope switch,
+    // on the conversation in the picker and the list, and on the menu's Connections and Skills.
+    const ATTENTION = { you: { connections: 1, skills: 0 }, channels: [{ channelId, connections: 2, skills: 1 }], total: 4 };
+    const attention = await steadyRoutes<Record<string, RouteAnswer>>(page, { "**/api/settings/attention*": { contentType: "application/json", body: JSON.stringify(ATTENTION) } });
+    await page.reload();
+    const topBadge = page.locator('.page-nav a[data-view="settings"] .nav-attention');
+    await page.waitForFunction(() => globalThis.document.querySelector('.page-nav a[data-view="settings"] .nav-attention')?.textContent === "4");
+    assert.equal(await topBadge.getAttribute("aria-label"), "4 need attention");
+    const badgeOf = (locator: any) => locator.locator(".settings-attention").evaluateAll((items: any[]) => items.map(item => [item.textContent, item.getAttribute("aria-label")]));
+    await page.locator('#settings-nav a[data-section="connections"] .settings-attention').waitFor();
+    assert.deepEqual(await badgeOf(scopeTab("Your settings")), [["1", "1 needs attention"]], `${owner}: your scope's count`);
+    assert.deepEqual(await badgeOf(scopeTab("Channel settings")), [["3", "3 need attention"]], `${owner}: every conversation's count`);
+    assert.deepEqual(await badgeOf(page.locator('#settings-nav a[data-section="connections"]')), [["2", "2 need attention"]]);
+    assert.deepEqual(await badgeOf(page.locator('#settings-nav a[data-section="skills"]')), [["1", "1 needs attention"]]);
+    assert.deepEqual(await badgeOf(page.locator('#settings-nav a[data-section="variables"]')), []);
+    assert.match(await page.locator(`#channels-conversation option[value="${channelId}"]`).textContent(), / · 3 need attention$/, `${owner}: the picker says it in words`);
+    const red = await page.locator('#settings-nav a[data-section="connections"] .settings-attention').evaluate((item: any) => globalThis.getComputedStyle(item).backgroundColor);
+    const danger = await page.evaluate(() => { const probe = globalThis.document.createElement("span"); probe.style.color = "var(--danger)"; globalThis.document.body.append(probe); const color = globalThis.getComputedStyle(probe).color; probe.remove(); return color; });
+    assert.equal(red, danger, `${owner}: the page's alert colour`);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/settings-attention-channel-${owner}.png`, fullPage: true });
+    await page.locator(".channels-back").click();
+    await page.locator('#settings-panel[data-section="list"]').waitFor();
+    assert.deepEqual(await badgeOf(page.locator(".channel-row", { hasText: "#" }).filter({ has: page.locator(".settings-attention") })), [["3", "3 need attention"]]);
+    await scopeTab("Your settings").click();
+    await page.locator('#settings-panel[data-scope="you"]').waitFor();
+    assert.deepEqual(await badgeOf(page.locator('#settings-nav a[data-section="connections"]')), [["1", "1 needs attention"]]);
+    assert.deepEqual(await badgeOf(page.locator('#settings-nav a[data-section="skills"]')), []);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/settings-attention-you-${owner}.png`, fullPage: true });
+    attention["**/api/settings/attention*"] = null;
+
     // The older Channels page's links open the same conversation and section here.
     await page.goto(`${home}/channels#${encodeURIComponent(channelId)}/connections`);
     await page.waitForURL((url: URL) => url.pathname.endsWith("/settings/channels"));
     assert.equal(decodeURIComponent(new URL(page.url()).hash.slice(1)), `${channelId}/connections`, `${owner}: the older link's section`);
     await page.locator('#settings-panel[data-scope="channel"][data-section="connections"]').waitFor();
-    assert.equal(await page.locator('.page-nav a[aria-current="page"]').textContent(), "Settings");
+    assert.deepEqual(await navLabels(page, '.page-nav a[aria-current="page"]'), ["Settings"]);
 
     // An older link to the Skills page opens the same conversation here; "Only me" opens your scope.
     await page.goto(`${home}/skills#${encodeURIComponent(channelId)}`);

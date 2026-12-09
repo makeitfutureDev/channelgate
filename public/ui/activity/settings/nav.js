@@ -1,9 +1,10 @@
 // Generated from ui/activity/settings/nav.ts by npm run build:ui.
 import { h } from "../../kit/dom.js";
+import { attentionBadge } from "../../views/settings-attention.js";
 /** The grouped section navigation of Activity → Settings. An empty group is left out. */
 export function sectionNav(id, label, groups) {
     return h("nav", { class: "settings-nav", attrs: { id }, aria: { label } }, groups.map(group => (group.links.length
-        ? h("div", { class: "settings-nav-group", attrs: { role: "group" }, aria: group.label ? { label: group.label } : undefined, dataset: { key: `group:${group.id}`, group: group.id } }, group.label ? h("p", { class: "settings-nav-heading" }, group.label) : null, group.links.map(link => h("a", { class: "settings-tab", attrs: { href: link.href }, aria: link.current ? { current: "page" } : undefined, dataset: link.data }, link.label)))
+        ? h("div", { class: "settings-nav-group", attrs: { role: "group" }, aria: group.label ? { label: group.label } : undefined, dataset: { key: `group:${group.id}`, group: group.id } }, group.label ? h("p", { class: "settings-nav-heading" }, group.label) : null, group.links.map(link => h("a", { class: "settings-tab", attrs: { href: link.href }, aria: link.current ? { current: "page" } : undefined, dataset: link.data }, link.label, attentionBadge(link.attention ?? 0))))
         : null)));
 }
 const BOTH = ["you", "channel"];
