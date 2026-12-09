@@ -20,7 +20,7 @@ import { tokenField } from "../../views/token-field.js";
 import { driveSync, extraFolders, instructionsPane, memoryPane, vpnControls } from "./channel-panes.js";
 import { ACCESS_HELP, accessPolicy, channelGuestAcceptedIds, channelGuestItems, channelGuestLoadingText, channelGuestSavePatch, isProfile, loadChannelGuestRoster, managementPolicy, MODE_PREVIEW_FLAGS, PROFILE_HELP, readSkillTemplates, reconcileChannelMeta, withoutLinkedFields, } from "./detail-model.js";
 import { capCard, checkboxList, errorText, explicitCheckedValues, fillSkillTemplateSelect, layerOptions, layerViews, mcpBox, SELF_SAVING_CONTROLS, savebar, showBudgetStatus, toggleRow, wireChecksTools, } from "./editor.js";
-import { AGENT_DESCRIPTION, AGENT_EXAMPLES, AGENT_HIDDEN, agentProfileOf, capKey, capLabel, exampleLines, profileOf } from "./model.js";
+import { AGENT_DESCRIPTION, AGENT_EXAMPLES, AGENT_HIDDEN, agentProfileOf, archivedNote, capKey, capLabel, conversationKindLabel, exampleLines, profileOf } from "./model.js";
 const TABS = [
     ["access", "Access"], ["connections", "MCP Connections"], ["mcps", "Cloud MCP"], ["environment", "Environment tokens"],
     ["skills", "Skills"], ["runtime", "Runtime"], ["instructions", "Instructions"], ["memory", "Memory"],
@@ -47,7 +47,7 @@ export function renderChannelEditor(context, ch, rerender) {
         modePill.textContent = meta.archived ? "Archived" : capLabel(live);
         modePill.dataset.cap = capKey(live);
     };
-    const head = h("div", { class: "dhead" }, h("h2", { class: "ch-name" }, context.channelName(ch)), modePill, h("span", { class: "pill ch-type" }, `${ch.type}${ch.isDM ? " · DM" : ""}${meta.archived ? " · Archived — re-invite the bot to resume configuration updates" : ""}`), h("span", { class: "stats" }, h("code", { class: "ch-slug mono" }, ch.slug || "")));
+    const head = h("div", { class: "dhead" }, h("h2", { class: "ch-name" }, context.channelName(ch)), modePill, h("span", { class: "pill ch-type" }, `${ch.type}${conversationKindLabel(ch.type) ? ` (${conversationKindLabel(ch.type)})` : ""}${ch.isDM ? " · DM" : ""}${meta.archived ? ` · ${archivedNote(meta)}` : ""}`), h("span", { class: "stats" }, h("code", { class: "ch-slug mono" }, ch.slug || ""), " ", h("code", { class: "ch-id mono" }, ch.channelId || "")));
     const tabs = TABS.map(([pane, label], index) => h("button", { class: ["subtab", index === 0 && "active"], attrs: { type: "button" }, dataset: { pane } }, label));
     const bar = savebar(context, "save-channel");
     // ── Access ───────────────────────────────────────────────────────────────────────────────────

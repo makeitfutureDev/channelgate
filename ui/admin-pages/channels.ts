@@ -29,8 +29,8 @@ import type { Surface } from "../kit/page.ts";
 import { patch } from "../kit/patch.ts";
 import { createStore } from "../kit/store.ts";
 import {
-  capKey, capLabel, type ChannelRow, channelsShown, costFor, type Costs, costText, dmCapMeta, type DmRow, dmsShown, type DmTemplates,
-  dmTemplateName, type Filter, FILTERS, isFilter, pathForKey, readChannels, readCosts, readDms, readDmTemplates, TEMPLATES,
+  capKey, capLabel, type ChannelRow, channelSubLabel, channelsShown, closedInChatSystem, costFor, type Costs, costText, dmCapMeta, type DmRow, dmsShown, type DmTemplates,
+  dmTemplateName, type Filter, FILTERS, isFilter, pathForKey, readChannels, readCosts, readDms, readDmTemplates, sharedChannelNames, TEMPLATES,
   type WorkDirConflict, workDirConflictSummary,
 } from "./channels/model.ts";
 import { conversationDetail } from "./channels/detail.ts";
@@ -178,9 +178,13 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminConversat
     const out: Child[] = [];
     if (state.filter === "all" || state.filter === "channels") {
       const channels = channelsShown(state.channels, query, matches, channelName);
+      const shared = sharedChannelNames(state.channels, channelName);
       out.push(group("channels", "Channels"));
       if (!channels.length) out.push(empty("channels", state.channels.length ? "No channels match." : "No channels yet — invite the bot and send a message."));
-      for (const c of channels) out.push(row(`ch:${c.channelId}`, capKey(c.meta || {}), channelName(c), c.meta?.archived ? "Archived" : capLabel(c.meta || {}), costFor(state.costs, c.channelId, c.slug), c.workDirConflict));
+      for (const c of channels) {
+        const stateText = c.meta?.archived ? (closedInChatSystem(c.meta) ? "Archived in chat" : "Archived") : capLabel(c.meta || {});
+        out.push(row(`ch:${c.channelId}`, capKey(c.meta || {}), channelName(c), channelSubLabel(c, stateText, shared.has(channelName(c).toLowerCase())), costFor(state.costs, c.channelId, c.slug), c.workDirConflict));
+      }
     }
     if (state.filter === "all" || state.filter === "dms") {
       const dms = dmsShown(state.dms, query, matches);

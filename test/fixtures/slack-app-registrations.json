@@ -84,5 +84,13 @@
   "event \"member_left_channel\"",
   "event \"channel_left\"",
   "event \"group_left\"",
-  "event \"member_joined_channel\""
+  "event \"member_joined_channel\"",
+  "event \"channel_rename\"",
+  "event \"group_rename\"",
+  "event \"channel_archive\"",
+  "event \"group_archive\"",
+  "event \"channel_deleted\"",
+  "event \"group_deleted\"",
+  "event \"channel_unarchive\"",
+  "event \"group_unarchive\""
 ]

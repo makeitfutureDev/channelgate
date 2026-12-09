@@ -25,7 +25,7 @@ import {
   capCard, checkboxList, type EditorContext, errorText, explicitCheckedValues, fillSkillTemplateSelect, layerOptions, type LayerView, layerViews, type LicensePicker, mcpBox,
   type RuntimeControls, SELF_SAVING_CONTROLS, savebar, showBudgetStatus, toggleRow, wireChecksTools,
 } from "./editor.ts";
-import { AGENT_DESCRIPTION, AGENT_EXAMPLES, AGENT_HIDDEN, type AgentProfile, agentProfileOf, capKey, capLabel, type ChannelRow, type ConversationMeta, exampleLines, profileOf } from "./model.ts";
+import { AGENT_DESCRIPTION, AGENT_EXAMPLES, AGENT_HIDDEN, type AgentProfile, agentProfileOf, archivedNote, capKey, capLabel, type ChannelRow, type ConversationMeta, conversationKindLabel, exampleLines, profileOf } from "./model.ts";
 
 interface WorkspaceLink { name?: string; slug?: string; channelId?: string; fields?: string[] }
 interface License { features?: Record<string, unknown> }
@@ -63,8 +63,8 @@ export function renderChannelEditor(context: EditorContext, ch: ChannelRow, rere
   const head = h("div", { class: "dhead" },
     h("h2", { class: "ch-name" }, context.channelName(ch)),
     modePill,
-    h("span", { class: "pill ch-type" }, `${ch.type}${ch.isDM ? " · DM" : ""}${meta.archived ? " · Archived — re-invite the bot to resume configuration updates" : ""}`),
-    h("span", { class: "stats" }, h("code", { class: "ch-slug mono" }, ch.slug || "")));
+    h("span", { class: "pill ch-type" }, `${ch.type}${conversationKindLabel(ch.type) ? ` (${conversationKindLabel(ch.type)})` : ""}${ch.isDM ? " · DM" : ""}${meta.archived ? ` · ${archivedNote(meta)}` : ""}`),
+    h("span", { class: "stats" }, h("code", { class: "ch-slug mono" }, ch.slug || ""), " ", h("code", { class: "ch-id mono" }, ch.channelId || "")));
   const tabs = TABS.map(([pane, label], index) => h("button", { class: ["subtab", index === 0 && "active"], attrs: { type: "button" }, dataset: { pane } }, label));
   const bar = savebar(context, "save-channel");
 

@@ -21,11 +21,19 @@
 // every conversation archived for that group when the agent is back in it. The core never reads
 // what a reference means.
 //
+// A conversation can also be closed by the chat system itself while the agent is still in it: a
+// Slack channel archived or deleted (the agent stays a member of an archived channel, so no
+// presence signal ever fires). `markConversationClosed` archives the record with its own reason,
+// CONVERSATION_CLOSED_REASON, and `markConversationReopened` undoes only that archive; a presence
+// signal never undoes it, and a closure never undoes or replaces an archive for a removed agent.
+// The readers above treat both reasons alike; `archivedExplanation` words each for people.
+//
 // Marking never registers a conversation and never grants or removes anyone's access.
 import { getChannelEntry, getChannelMeta, listChannels, patchChannelMeta } from "../config/store.js";
 import { logEvent } from "../util/logger.js";
 
 export const AGENT_REMOVED_REASON = "bot_removed";
+export const CONVERSATION_CLOSED_REASON = "conversation_archived";
 
 interface Lifecycle { archived?: boolean; archivedAt?: string | null; archivedReason?: string | null; archivedGroups?: string[] | null; botMembership?: string }
 type Patch = (slug: string, change: (current: Lifecycle | null) => Record<string, unknown> | null) => Promise<Lifecycle | null>;
@@ -122,4 +130,62 @@ export async function markAgentPresentInGroup(groups: unknown, options: MarkOpti
     if (await markAgentPresent(id, options)) restored.push(id);
   }
   return restored;
+}
+
+/** The record change when the chat system archived or deleted the conversation itself. */
+export function conversationClosedPatch({ at = new Date().toISOString() }: { at?: string } = {}) {
+  return { archived: true, archivedAt: at, archivedReason: CONVERSATION_CLOSED_REASON };
+}
+
+/** The record change when the chat system brought a closed conversation back. */
+export function conversationReopenedPatch() {
+  return { archived: false, archivedAt: null, archivedReason: null };
+}
+
+/** Archived because the chat system closed the conversation (not because the agent left it). */
+export const closedByChatSystem = (meta: Lifecycle | null | undefined): boolean =>
+  Boolean(meta?.archived && meta.archivedReason === CONVERSATION_CLOSED_REASON);
+
+/**
+ * One sentence for a person: why this conversation is archived and what brings it back. `use` is
+ * what was refused: starting work, a configuration change, or a schedule's run.
+ */
+export function archivedExplanation(meta: Lifecycle | null | undefined, use: "work" | "configuration" | "schedule" = "work"): string {
+  if (closedByChatSystem(meta)) {
+    const resumes = use === "configuration" ? "resume configuration updates" : use === "schedule" ? "resume" : "start work here again";
+    return `This channel was archived or deleted in its chat system. Unarchive it there to ${resumes}.`;
+  }
+  if (use === "configuration") return "This channel is archived because the bot was removed. Re-invite the bot to resume configuration updates.";
+  if (use === "schedule") return "channel archived (bot removed) — re-invite the bot to resume";
+  return "This channel is archived. Re-invite the bot before starting work.";
+}
+
+/**
+ * The chat system archived or deleted a conversation the gateway knows. True when the record
+ * changed (and `conversation_archived` was written); false for an unknown conversation or one
+ * already archived, for either reason: an archive for a removed agent stays what it is.
+ */
+export async function markConversationClosed(conversationId: unknown, { detail = "", platform = "", at = "" }: MarkOptions & { at?: string } = {}): Promise<boolean> {
+  const channelId = String(conversationId || "");
+  const entry = (channelId ? await getChannelEntry(channelId) : null) as Entry | null;
+  if (!entry?.slug) return false;
+  const next = await (patchChannelMeta as unknown as Patch)(entry.slug, (current) => !current || current.archived ? null : conversationClosedPatch({ at: eventTime(at) }));
+  if (!next) return false;
+  await logEvent("conversation_archived", { channel: channelId, slug: entry.slug, reason: CONVERSATION_CLOSED_REASON, ...(detail ? { detail } : {}), ...(platform ? { platform } : {}) }).catch(() => {});
+  return true;
+}
+
+/**
+ * The chat system brought a closed conversation back (unarchived). Restores only a record the
+ * chat system closed; true when it changed (and `conversation_restored` was written).
+ */
+export async function markConversationReopened(conversationId: unknown, { detail = "", platform = "" }: MarkOptions = {}): Promise<boolean> {
+  const channelId = String(conversationId || "");
+  const entry = (channelId ? await getChannelEntry(channelId) : null) as Entry | null;
+  if (!entry?.slug) return false;
+  if (!closedByChatSystem(await getChannelMeta(entry.slug) as Lifecycle | null)) return false;
+  const next = await (patchChannelMeta as unknown as Patch)(entry.slug, (current) => closedByChatSystem(current) ? conversationReopenedPatch() : null);
+  if (!next) return false;
+  await logEvent("conversation_restored", { channel: channelId, slug: entry.slug, reason: CONVERSATION_CLOSED_REASON, ...(detail ? { detail } : {}), ...(platform ? { platform } : {}) }).catch(() => {});
+  return true;
 }
