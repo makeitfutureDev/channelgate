@@ -232,8 +232,8 @@ Codex's own sandbox (bubblewrap) will not start while the container's added capa
 so the session's `codex` starts without them whenever Codex enforces a sandbox itself — the same
 rule a chat turn follows — and keeps them only when your command runs without one:
 `--dangerously-bypass-approvals-and-sandbox` (`--yolo`), `-s danger-full-access` /
-`--sandbox=danger-full-access`, `-c sandbox_mode="danger-full-access"`, or that `sandbox_mode` set
-at the top of the session's `config.toml` with no profile selected. Shell commands inside the
+`--sandbox=danger-full-access`, `-c sandbox_mode="danger-full-access"`, or the same setting at the
+top of the session's `config.toml` with no profile selected. Shell commands inside the
 sandbox then simply run; a no-sandbox run can still write the image's toolchain.
 
 `agy` (Antigravity, Beta) in a session is the channel's **Antigravity personal Google sign-in

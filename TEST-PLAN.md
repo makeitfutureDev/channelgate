@@ -13336,6 +13336,19 @@ Feature (FEATURES.md, the call link paragraph of the Activity page). Found by QA
 - [ ] Live `ACTIVITY-PAGE-RELEASE-04`: open a thread's private call link and read the panel
       before pressing Start. Pass: it names the thread as the call's target (never "Not in a
       conversation yet"), no call starts by itself, and after Start the task runs in that thread.
+## The SSH session's `codex` can start Codex's sandbox (0.7.3, 2026-12-09)
+
+Feature (FEATURES.md, the SSH Codex wrapper). Found by QA `SSH-GOV-01`; the automated wrapper test
+is listed with the other SSH session tests (`test/ssh-session.test.js`). QA case `SSH-CODEX-SANDBOX-01`.
+
+- [ ] Live, SSH fixture (Codex-only by nature: Claude Code starts no sandbox of its own inside a
+      container, so it never needs the caps dropped and has no leg here). In an SSH session to the
+      SSH QA fixture channel, run `codex exec 'run the command true and report its exit code'` with
+      no extra flags. Pass: the command runs and Codex reports exit code 0 (no "Unexpected
+      capabilities but not setuid" / sandbox start error). Then run
+      `codex exec --dangerously-bypass-approvals-and-sandbox 'run the command true and report its exit code'`.
+      Pass: it also runs and reports 0. Found live on SSH-GOV-01: the first command could start no
+      shell command; it worked only behind `setpriv --ambient-caps=-all --inh-caps=-all --`.
 
 ## A run API stop ends a warm Claude turn (2026-12-04)
 
@@ -23894,14 +23907,6 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
       `$CODEX_HOME/config.toml` keeps them unless a flag, a `-p` profile or a top-level `profile`
       says otherwise, and a profile-only setting does not; the argv reaching the CLI is unchanged
       (the session's `-c` overrides still first); without `setpriv` on PATH it is the plain exec.
-- [ ] Live, SSH fixture (Codex-only by nature: Claude Code starts no sandbox of its own inside a
-      container, so it never needs the caps dropped and has no leg here). In an SSH session to the
-      SSH QA fixture channel, run `codex exec 'run the command true and report its exit code'` with
-      no extra flags. Pass: the command runs and Codex reports exit code 0 (no "Unexpected
-      capabilities but not setuid" / sandbox start error). Then run
-      `codex exec --dangerously-bypass-approvals-and-sandbox 'run the command true and report its exit code'`.
-      Pass: it also runs and reports 0. Found live on SSH-GOV-01: the first command could start no
-      shell command; it worked only behind `setpriv --ambient-caps=-all --inh-caps=-all --`.
 - [x] Unit: the editor/SSH relay also records Claude's first-run onboarding in
       `$CLAUDE_CONFIG_DIR/.claude.json` (`/home/agent/.claude/.claude.json`, not `~/.claude.json`),
       exec'd as the container user right after the wrapper; a failed write never blocks the attach.
