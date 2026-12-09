@@ -31,8 +31,9 @@ const { importMapFor, shellContentSecurityPolicy } = await import("../src/web/as
 const { createWebApp } = await import("../src/web/app.js");
 
 function fakeRes() {
-  const res = { statusCode: 200, body: null, redirectedTo: "" };
+  const res = { statusCode: 200, body: null, redirectedTo: "", headers: {} };
   res.status = (code) => { res.statusCode = code; return res; };
+  res.set = (name, value) => { res.headers[String(name).toLowerCase()] = value; return res; };
   res.json = (payload) => { res.body = payload; return res; };
   res.redirect = (to) => { res.redirectedTo = to; return res; };
   return res;
@@ -62,6 +63,7 @@ test("the path guards treat /API/... exactly like /api/...", () => {
     const { res, passed } = call(authMiddleware, { path: p });
     assert.equal(passed, false, `${p} must not pass without a session`);
     assert.equal(res.statusCode, 401, `${p} answers the API 401, not the page redirect`);
+    assert.equal(res.headers["cache-control"], "no-store", `${p}: a refusal is never cached`);
   }
   saveSettings({ bindHost: "127.0.0.1", adminPassword: "", apiKey: "" });
 });
