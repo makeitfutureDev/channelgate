@@ -4996,7 +4996,11 @@ chat system and the dashboard (`src/config/named-members.ts`, `src/config/user-a
   (`seededUsers`, stored beside the list, bookkeeping with no audit row); a list stored before
   the marker existed is read as a seed only on a chat system that seeds at all (the adapter's
   `namedMemberSeed` capability, true for Slack only) and only under *Approved members*, which is
-  exactly how Slack lists were treated before. Microsoft Teams and Google Chat have no seed, so
+  exactly how Slack lists were treated before. A save that sends the list back as stored and
+  does not change the policy (the dashboard sends the whole record, so a save of unrelated or
+  retired keys does) leaves the marker as stored, or absent (0.7.3, 2026-12-09; until then such
+  a save added an empty or inferred `seededUsers` to a Slack record that had none, so a fresh
+  channel's record changed on a save of retired keys). Microsoft Teams and Google Chat have no seed, so
   every entry there was ticked by a manager and a mode-only save keeps the approved ones (before,
   that save wiped the list, and could leave the manager who made it unable to open their own
   settings card). Under a restricted policy nothing is a seed.

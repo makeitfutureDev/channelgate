@@ -11,6 +11,30 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A save that moves nothing about access leaves the channel record as stored (0.7.3, 2026-12-09)
+
+Fix (FEATURES.md, "Narrowing a conversation drops the seeded roster"). Root cause: the dashboard's
+channel save sends the stored named-member list back, and `seededUsersAfter`
+(`src/config/named-members.ts`) took any list in the patch for a move, so a save of retired or
+unknown keys only (`runtime`, `networkDomains`) wrote `seededUsers` onto a fresh Slack record.
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/named-members-narrowing.test.ts test/named-members-upkeep.test.ts test/access-settings.test.js test/access-policy-eviction-web.test.js
+```
+
+- [x] `test/named-members-narrowing.test.ts`: a fresh Slack channel from `defaultChannelMeta`,
+  `PUT /channels/<id>/meta` with `{"runtime":"host"}` and then `{"networkDomains":["example.com"]}`
+  answers 200 and leaves the stored record deep-equal to the snapshot; a list stored before the
+  marker existed stays unmarked and its seed still leaves on a later narrowing; the rule returns
+  null for an unchanged list and the marker for a changed one. The test fails with the fix removed.
+
+Live: engine-independent (no harness reads the record). CTO-05 on an isolated candidate with a
+scratch database and one synthetic Slack channel covers it.
+
+- [ ] CTO-05: the two retired-key PUTs answer 200 and the full stored `channel_meta` record is
+  unchanged after each (no `seededUsers` added). Pass: byte-equal record before and after.
+
 ## A harness new to a thread is told where the thread's earlier files are (0.7.3, 2026-12-08)
 
 Fix (FEATURES.md, same heading). Root cause: a carried thread-root file already on disk was

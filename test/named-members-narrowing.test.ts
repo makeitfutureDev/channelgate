@@ -236,6 +236,34 @@ test("Slack: seeded members leave on narrowing exactly as before; a member a man
   assert.equal(again.dropped, 1);
 });
 
+// A dashboard save sends the whole record back, the list included. One that changes nothing about
+// access (retired or unknown keys only) leaves the stored record exactly as it was: no `seededUsers`
+// marker is written where the list did not move.
+test("Slack: a dashboard save that moves nothing about access writes no seededUsers marker", async () => {
+  const fresh = "CR3NOOP";
+  const freshSlug = await channel(fresh, store.defaultChannelMeta({ channelId: fresh, name: "r3-noop", type: "channel", isDM: false }));
+  const before = await store.getChannelMeta(freshSlug);
+  assert.equal(Object.hasOwn(before, "seededUsers"), false);
+  for (const body of [{ runtime: "host" }, { networkDomains: ["example.com"] }]) {
+    const res = await put(`/channels/${fresh}/meta`, body);
+    assert.equal(res.status, 200);
+    const after = await store.getChannelMeta(freshSlug);
+    assert.deepEqual(after, before, `${Object.keys(body)[0]}: the stored record is unchanged`);
+  }
+  // A list stored before the marker existed (read as the seed on Slack) stays unmarked, and its
+  // seed still leaves on a later narrowing exactly as before.
+  await store.setUser("UR3NOOPA", { approved: true });
+  const legacy = await channel("CR3NOOPLEGACY", { ...store.defaultChannelMeta({ channelId: "CR3NOOPLEGACY", name: "r3-noop-legacy", type: "channel", isDM: false }), access: "approved", allowedUsers: ["UR3NOOPA"] });
+  const legacyBefore = await store.getChannelMeta(legacy);
+  assert.equal((await put("/channels/CR3NOOPLEGACY/meta", { runtime: "host" })).status, 200);
+  assert.deepEqual(await store.getChannelMeta(legacy), legacyBefore);
+  assert.equal((await put("/channels/CR3NOOPLEGACY/meta", { access: "admins" })).status, 200);
+  assert.deepEqual(await named(legacy), [], "the unmarked seed left on narrowing");
+  // The rule itself: an unchanged list is no move; a changed one still records the marker.
+  assert.equal(namedMembers.seededUsersAfter({ platform: "slack", access: "approved", allowedUsers: ["A"] }, { allowedUsers: ["A"] }), null);
+  assert.deepEqual(namedMembers.seededUsersAfter({ platform: "slack", access: "approved", allowedUsers: ["A"] }, { allowedUsers: ["A", "B"] }), ["A"]);
+});
+
 // ── The rule itself ─────────────────────────────────────────────────────────────────────────────
 test("the rule: who stays named when access is tightened", () => {
   const admins = new Set(["ADMIN"]), users = new Set(["ADMIN", "MGR", "BOB"]);

@@ -223,6 +223,8 @@ opens (it applies only migrations newer than the stored version).
 - Fixed: a voice note in a language other than English was transcribed by local Whisper as an
   English paraphrase (whisper.cpp assumes English unless told the language). Local Whisper now
   detects the spoken language, so a Romanian clip reaches the agent in Romanian.
+- Fixed: an admin dashboard save of a Slack channel that changes nothing about its access (only
+  unrelated or retired keys) no longer adds the `seededUsers` bookkeeping field to the stored record.
 - Fixed: voice instructions that hold a control character are refused when saved, like the voice
   language and mute phrases. They were stored as sent and read back altered.
 - Fixed (voice calls): asked to change one of your own settings, the voice now says that these
