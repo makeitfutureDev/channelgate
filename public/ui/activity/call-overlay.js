@@ -108,9 +108,13 @@ export function mountCallOverlay(host, surface) {
     }
     function showBinding(current) {
         if (!current || !current.channelName) {
+            // A call link names its conversation by id only (boot.voice.callTarget): the panel still
+            // says the call has somewhere to go, instead of "Not in a conversation yet".
             binding.textContent = target && target.channelName
                 ? "Will open in " + target.channelName + (target.title ? " · " + target.title : "")
-                : "Not in a conversation yet. Ask the agent what you are working on, or name a conversation.";
+                : target && target.channelId
+                    ? "Will open in the " + (target.threadTs ? "thread" : "conversation") + " you opened this call from."
+                    : "Not in a conversation yet. Ask the agent what you are working on, or name a conversation.";
             updateTop();
             return;
         }

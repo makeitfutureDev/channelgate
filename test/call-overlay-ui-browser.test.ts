@@ -365,6 +365,8 @@ test("a call target of every chat system is accepted for its owner, from the pag
     await page.waitForFunction(() => globalThis.document.documentElement.dataset.ready === "1");
     assert.deepEqual((await bootOf(page)).voice.callTarget, target, `${owner}: the launch target`);
     await page.locator("#call-overlay").waitFor();
+    // Before Start the panel says where the call will go, never that it has no conversation.
+    assert.equal(await page.locator('[data-call="binding"]').textContent(), "Will open in the thread you opened this call from.", `${owner}: the target before Start`);
     const before = calls.log.starts.length;
     await page.locator('[data-call="start"]').click();
     await until(() => calls.log.starts.length === before + 1, `${owner}: the call start`);

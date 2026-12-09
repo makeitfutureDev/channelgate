@@ -196,6 +196,9 @@ opens (it applies only migrations newer than the stored version).
 - Fixed: `claude` in an SSH session now has the channel's skills — the organization and channel
   grants, the gateway's own skills and the developer's own personal grants — the same ones a chat
   turn by that developer gets; it listed only Claude Code's built-in skills before.
+- Fixed (Activity): a call panel opened from a thread's call link says "Will open in the thread you
+  opened this call from" before Start. It said "Not in a conversation yet" although the call went to
+  that thread.
 - Fixed: running the test suite on a host that serves SSH access no longer empties the gateway's
   exported SSH key list. A test that registered a key in its scratch database rewrote the serving
   gateway's `authorized_keys` from it, and every developer lost SSH access to their containers

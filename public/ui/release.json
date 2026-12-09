@@ -294,7 +294,7 @@
   },
   "files": {
     "activity/call-overlay.css": "c6a076297a939136408f8ace19c98ffa22a9942b73b963a0c106b05237e1bd3a",
-    "activity/call-overlay.js": "036b0d5b379b5f6ac58de98e095ae606f7507c94b0b6cb5e8f3c4170bd545801",
+    "activity/call-overlay.js": "18532c46c87428130c5a7facc7c23c8a399c83cc6adefa0522b5f5f01199638f",
     "activity/call-worklet.js": "52cd1c681e63056b2b3617222fc29d6203d9854e88818004a995ade27e9ecf7d",
     "activity/channels/access.js": "ee328d6ab3550be89f8c0f29a7ce5ca8c56fc1d9499eb6cfcca00292bd6cd88c",
     "activity/channels/connections.js": "bce5d547ba47ff5e50b0c9509885f5bb2878107345d74ac66b900b66e4a5c59d",

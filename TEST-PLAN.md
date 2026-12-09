@@ -13325,6 +13325,17 @@ Engine-independent: a person's own setting, read by the voice provider only.
       Activity → Settings → Voice calls. Action: save instructions that hold a bell character
       (through the page's own request, with the character inserted in the request body). Pass:
       the save is refused in words and reading the settings back shows the earlier instructions.
+## The call panel names its target before Start (0.7.3, 2026-12-09)
+
+Feature (FEATURES.md, the call link paragraph of the Activity page). Found by QA
+`ACTIVITY-PAGE-RELEASE-04`. Engine-independent: a dashboard page, no harness involved before Start.
+
+- [x] `test/call-overlay-ui-browser.test.ts` (browser run): a page opened with a call target shows
+      "Will open in the thread you opened this call from." before Start, on each chat system's
+      account, and "In <conversation> · <title>" once the call is bound.
+- [ ] Live `ACTIVITY-PAGE-RELEASE-04`: open a thread's private call link and read the panel
+      before pressing Start. Pass: it names the thread as the call's target (never "Not in a
+      conversation yet"), no call starts by itself, and after Start the task runs in that thread.
 
 ## A run API stop ends a warm Claude turn (2026-12-04)
 
