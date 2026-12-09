@@ -177,15 +177,17 @@ export function abortRunsInChannel(channelId: string, slug: string, byUser: stri
     // Stop is a durable terminal action, not merely an in-memory abort signal. Clear every
     // accepted row synchronously before acknowledging the stop so a concurrent daemon exit can
     // never replay either the active turn or anything queued behind it.
-    const stoppedHandles: QueuedWork[] = [res.active, ...res.queued];
+    // `active` is null when the thread's running request had already finished and only work
+    // waiting behind it was stopped (thread-turn-queue.ts `finished`).
+    const stoppedHandles = [res.active, ...res.queued].filter(Boolean) as QueuedWork[];
     clearActiveRunHandles(stoppedHandles);
     // What the stopped turn was asked is carried into the thread's next message
     // (gateway/stopped-turn-context.ts).
-    rememberStoppedWork(res.active as QueuedWork, { channelId, slug, sessionKey: key.slice(prefix.length), stoppedBy: byUser });
+    if (res.active) rememberStoppedWork(res.active as QueuedWork, { channelId, slug, sessionKey: key.slice(prefix.length), stoppedBy: byUser });
     for (const handle of stoppedHandles) handle?.controller?.abort();
-    abortPooled(key); // terminates a warm (Claude) session
+    if (res.active) abortPooled(key); // terminates a warm (Claude) session
     if (!stoppedRuns.includes(key.slice(prefix.length))) stoppedRuns.push(key.slice(prefix.length));
-    for (const [state, handles] of [["active", [res.active]], ["queued", res.queued || []]] as Array<[string, QueuedWork[]]>) {
+    for (const [state, handles] of [["active", [res.active]], ["queued", res.queued || []]] as Array<[string, Array<QueuedWork | null>]>) {
       for (const handle of handles) {
         if (!handle || handle.stopAccounted) continue;
         handle.stopAccounted = true;

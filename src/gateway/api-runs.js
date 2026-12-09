@@ -1159,6 +1159,10 @@ async function runInBackground(job, { textForRun, attachmentPath, client, alertC
 
     job.status = "completed";
     job.completedMs = Date.now();
+    // The result is final from here; what is left is banking the usage and posting the answer.
+    // A stop that arrives now stops nothing, so it must not be answered "Stopped" while this
+    // job stays completed and its answer is posted (thread-turn-queue.ts `finished`).
+    handle.finished = true;
     // Take the engine + session actually used (Codex mints its own thread id), so the resume
     // command and session id are accurate on completion even if the engine differed from the guess.
     if (result.sessionId) job.sessionId = result.sessionId;

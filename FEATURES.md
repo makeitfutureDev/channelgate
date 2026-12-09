@@ -215,6 +215,27 @@ Slack connected told nobody. They now go through one core helper, `alertAdmins`
   `test/admin-alerts-slack-characterization.test.ts`.
   → TEST-PLAN: Admin alerts reach each admin on their own chat system.
 
+## A stop that arrives after an API run finished stops nothing (0.7.3, 2026-12-09)
+
+An API run keeps its thread until its answer is posted and its usage is banked. A person's stop
+(the typed `stop`, the stop reaction, `/stop`, on any chat system) that arrived in that short
+window, after the run had finished, found the run still holding the thread: the thread was told
+"🛑 Stopped." and a stopped run was recorded, while the job stayed `completed` and its answer was
+posted a moment later. Found live with a timed stop (the answer arrived 450 ms after "Stopped").
+
+- The run marks its work finished the moment its result is final (`handle.finished`,
+  `src/gateway/api-runs.js`). The thread queue's `abort` (`src/gateway/thread-turn-queue.ts`), the
+  one function every chat system's stop goes through, leaves finished work alone and does not
+  report it: no "Stopped" notice, no `run_stopped` event, nothing carried into the next message
+  as a stopped request, and the warm process is not ended. The thread answers what it answers
+  when nothing is running, and the run's answer arrives as usual.
+- Work waiting behind a finished run never started, so a stop still cancels it, and that is
+  what the stop reports.
+- Unchanged: a stop while the run is working (it ends as `stopped`), `POST /api/runs/<id>/stop`
+  (it already answered 409 for a finished run), and an ordinary chat turn. Engine-independent:
+  the queue holds no harness.
+  → TEST-PLAN: A stop that arrives after an API run finished stops nothing.
+
 ## `/resume` offers no session a stopped request never saved (0.7.3, 2026-12-08)
 
 A new thread's session id is saved before the engine runs, and the harness writes its own session

@@ -83,6 +83,35 @@ test("run queue: idle key starts immediately", async () => {
   assert.deepEqual(q.keys(), []);
 });
 
+test("run queue: a stop leaves finished work alone and reports nothing stopped", async () => {
+  const q = createRunQueue({ waitNoticeMs: -1 });
+  const done = { aborted: false, finished: true };
+  await q.acquire("k", done);
+  assert.equal(q.abort("k"), null, "the only work there had finished: nothing was stopped");
+  assert.equal(done.aborted, false);
+  assert.equal(q.count("k"), 1, "it keeps its slot until its owner releases it");
+
+  // Work waiting behind it never started, so a stop still cancels that, and only that.
+  const waiting = { aborted: false };
+  const queued = q.acquire("k", waiting);
+  const stopped = q.abort("k");
+  assert.equal(stopped.active, null);
+  assert.deepEqual(stopped.queued, [waiting]);
+  assert.equal(waiting.aborted, true);
+  assert.equal(done.aborted, false);
+  await queued;
+  q.release("k", done);
+  q.release("k", waiting);
+  assert.equal(q.count("k"), 0);
+
+  // Unfinished work is stopped as before.
+  const running = { aborted: false };
+  await q.acquire("k", running);
+  assert.equal(q.abort("k").active, running);
+  assert.equal(running.aborted, true);
+  q.release("k", running);
+});
+
 test("run queue: second turn waits until the first releases (FIFO)", async () => {
   const q = createRunQueue({ waitNoticeMs: -1 });
   const h1 = { aborted: false };

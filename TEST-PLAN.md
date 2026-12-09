@@ -13262,6 +13262,27 @@ prompt, Codex enforces read mode in its sandbox, so the live case runs on both.
       says the write was not allowed; on Codex the sandbox refuses the write; the channel stays
       Worker+Auto, and an ordinary Auto turn in the same channel still writes without a card.
 
+## A stop that arrives after an API run finished stops nothing (0.7.3, 2026-12-09)
+
+Feature (FEATURES.md, same heading). Found by the timed stop runs of QA `CAP-API-CONTROLS-01`.
+Engine-independent in code (the thread queue holds no harness); the live case runs on both.
+
+- [x] `test/util.test.js` "run queue: a stop leaves finished work alone and reports nothing
+      stopped": `abort` returns nothing for finished work, cancels only what waits behind it,
+      and stops unfinished work as before.
+- [x] `test/api-runs-channel-parity.test.js` "a stop that arrives after an API run finished
+      stops nothing and is not reported as a stopped run": the real driver, a stop issued after
+      delivery while the run still holds its thread; no stopped thread, no stopped run, the job
+      stays `completed`. Fails without the driver's `finished` mark.
+- [ ] Live `CAP-API-CONTROLS-01` late-stop leg (Claude and Codex). Fixture: the Worker+Auto pair,
+      a channel run API token. Action, per channel: `POST /api/runs` with a request that finishes
+      in a few seconds ("reply with the single word done"), and send the typed `stop` in the
+      run's thread as the answer appears; repeat until one stop lands within a second of the
+      answer. Pass: every run that `GET /api/runs/<id>` reports `completed` has its answer in the
+      thread and NO "🛑 Stopped." after it for that stop (the thread says nothing is running);
+      every run reported `stopped` has "🛑 Stopped." and no answer. A "Stopped" next to a
+      `completed` run fails.
+
 ## A run API stop ends a warm Claude turn (2026-12-04)
 
 Regression for QA `CAP-API-CONTROLS-01-ORD` (Claude leg): `POST /api/runs/<id>/stop` answered 202

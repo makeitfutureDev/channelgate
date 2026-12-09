@@ -13,6 +13,10 @@ export interface TurnHandle {
   origin?: string;
   visible?: boolean;
   aborted?: boolean;
+  // Set by the work's owner once its result is final and only the delivery is left. A stop that
+  // arrives from then on stops nothing of it: abort() leaves the handle alone and does not report
+  // it, so no one is told "Stopped" about a request whose answer is on its way.
+  finished?: boolean;
   recovery?: boolean;
   durable?: boolean;
   controller?: AbortController;
@@ -172,10 +176,11 @@ export function createRunQueue({ waitNoticeMs = 1500, maxQueued = 20, receipts }
           queued.push(waiter.handle);
           waiter.wake?.();
         }
+        if (slot.active.handle.finished) return queued.length ? { active: null, queued, queuedAborted: queued.length } : null;
         cancelReceipt(key, slot.active);
         slot.active.handle.aborted = true;
       } finally { changed(key); }
-      return { active: slot.active.handle, queued, queuedAborted: queued.length };
+      return { active: slot.active.handle as TurnHandle | null, queued, queuedAborted: queued.length };
     },
     keys: () => [...slots.keys()],
     isActive: (key: string) => slots.has(key),

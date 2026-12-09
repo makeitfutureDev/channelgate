@@ -182,6 +182,8 @@ opens (it applies only migrations newer than the stored version).
   Code process; it starts a fresh session with the thread's history, as it already did elsewhere.
 - Fixed: the terminal command offered for a Codex session is `codex resume <id>`. The earlier
   `codex exec resume <id>` only printed "No prompt provided" when pasted in a terminal.
+- Fixed: a stop sent just after an API run had finished no longer answers "Stopped" while the run
+  stays completed and posts its answer. The thread says nothing is running, and the answer arrives.
 - Fixed: running the test suite on a host that serves SSH access no longer empties the gateway's
   exported SSH key list. A test that registered a key in its scratch database rewrote the serving
   gateway's `authorized_keys` from it, and every developer lost SSH access to their containers
