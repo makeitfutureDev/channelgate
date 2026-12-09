@@ -77,6 +77,40 @@ test("an API run holds its thread's run slot, so a Slack stop in that thread sto
   assert.equal(runQueue.activeHandle(key), null, "the slot is released for the next turn");
 });
 
+test("a stop that arrives after an API run finished stops nothing and is not reported as a stopped run", async () => {
+  saveSettings({ engine: "claude", memoryReviewEvery: 1, composioMode: "personal" });
+  const entry = await channel("C_API_PAR_LATE", "api-par-late");
+  const backend = createFakeRuntimeBackend();
+  setRuntimeResolver((slug, meta) => fakeTarget(backend, slug, meta));
+  const { abortRunsInChannel } = await import("../src/slack/message-pipeline.js");
+  let late = null;
+
+  // The memory review is queued after the answer is delivered and before the run gives its
+  // thread back: the window a person's stop can still find the run in.
+  const started = await startApiRun({
+    message: "say done",
+    channel: "C_API_PAR_LATE",
+    queueMemoryReview: (args) => {
+      const key = `${entry.slug}::${args.threadKey}`;
+      const handle = runQueue.activeHandle(key);
+      late = { handle, status: getApiJob(started.jobId)?.status, stop: abortRunsInChannel("C_API_PAR_LATE", entry.slug, "U_LATE_STOP", args.threadKey) };
+      return null;
+    },
+  });
+  const job = await settled(started.jobId);
+  assert.equal(job.status, "completed", job.error || "");
+  for (let i = 0; i < 200 && !late; i++) await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.ok(late?.handle, "the finished run still held its thread when the stop arrived");
+  assert.equal(late.status, "completed");
+  assert.equal(late.handle.finished, true);
+  assert.deepEqual(late.stop.stoppedRuns, [], "no thread is told Stopped");
+  assert.deepEqual(late.stop.stoppedTurns, [], "no run is recorded as stopped");
+  assert.notEqual(late.handle.aborted, true, "the finished run is left alone");
+  assert.equal(getApiJob(started.jobId).status, "completed");
+  for (let i = 0; i < 200 && runQueue.activeHandle(`${entry.slug}::api:${started.jobId}`); i++) await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(runQueue.activeHandle(`${entry.slug}::api:${started.jobId}`), null, "the thread is released as usual");
+});
+
 test("a Slack steer on an API run's thread supersedes it and says so", async () => {
   saveSettings({ engine: "claude", memoryReviewEvery: 0, composioMode: "personal" });
   const entry = await channel("C_API_PAR_STEER", "api-par-steer");

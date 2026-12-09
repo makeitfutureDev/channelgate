@@ -49,8 +49,10 @@ export function createConversationControls() {
         const stopped = runQueue.abort(key);
         // What the stopped turn was asked is carried into the session's next message, as on
         // Slack (gateway/stopped-turn-context.ts). Saved before the engine is interrupted.
-        rememberStoppedWork(stopped?.active, { channelId: message.conversationId, slug, sessionKey, stoppedBy: message.userId });
-        stopped?.active.controller?.abort();
+        // `active` is null when the running request had already finished and only work waiting
+        // behind it was stopped (thread-turn-queue.ts `finished`).
+        if (stopped?.active) rememberStoppedWork(stopped.active, { channelId: message.conversationId, slug, sessionKey, stoppedBy: message.userId });
+        stopped?.active?.controller?.abort();
         // An unanswered question form of this session is cancelled with its work, here and only
         // here, as Slack's lane does at the same step: from now on its card answers "already
         // submitted or cancelled". The cancel is durable and synchronous; replacing each card
@@ -98,7 +100,7 @@ export function createConversationControls() {
       const state = steerState(conversationId, sessionKey, authorId);
       if (state !== 'own') return state;
       const stopped = runQueue.abort(sessionOwnerKey(conversationId, sessionKey));
-      stopped?.active.controller?.abort(STEERED);
+      stopped?.active?.controller?.abort(STEERED);
       return 'steered';
     },
     // `picked` is the license step a native picker already ran for the harness its /model names
