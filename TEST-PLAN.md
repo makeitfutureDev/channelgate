@@ -8250,6 +8250,10 @@ Live acceptance — Claude and Codex (the engine raises the request):
   `test/approvals-layer.test.js`): Slack refusing the private answer writes one
   `approval_private_answer_failed` row with Slack's error code, the card stays pending and an
   authorized click still decides it.
+- [x] **A refused approval click is on record** (0.7.3, 2026-12-09; automated,
+  `test/approvals-layer.test.js`): one `approval_click_refused` row per refused click with the
+  clicker, the request, the reason and `delivered` false when Slack refused the private answer,
+  true when it accepted it. Live: registry cases SLACK-APPROVAL-CARD-01 and -02 read the row.
 - **Approval buttons still decide from their own card** (regression for the click check).
   Fixtures: `cg-testing-claude-bash` and `cg-testing-codex-bash`. Prompt: "Ask me for approval
   with `request_approval` before you do anything, titled Hardening check, then reply OK." Press

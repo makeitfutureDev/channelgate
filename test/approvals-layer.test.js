@@ -354,6 +354,13 @@ test("a private refusal Slack would not deliver is recorded with Slack's reason,
   assert.equal(data.reason, "user_not_in_channel");
   assert.equal(data.user, STRANGER);
   assert.equal(client.updates.length, 0, "the card is untouched: the request is still pending");
+  // Every refused click is on record, delivered or not: who, which request, why.
+  const refused = () => getDb().prepare("SELECT channel, data FROM events WHERE event = 'approval_click_refused' ORDER BY id").all().map((row) => ({ channel: row.channel, ...JSON.parse(row.data) })).filter((row) => row.approvalId === id);
+  assert.deepEqual(refused().map((row) => [row.channel, row.user, row.reason, row.delivered]), [[CHANNEL, STRANGER, "not-allowed", false]]);
+  client.chat.postEphemeral = async () => ({ ok: true });
+  await click(client, "cg_approve", id, STRANGER);
+  assert.deepEqual(refused().map((row) => row.delivered), [false, true], "a refusal Slack accepted is recorded as delivered");
+  assert.equal(rows.length, getDb().prepare("SELECT COUNT(*) AS n FROM events WHERE event = 'approval_private_answer_failed'").get().n, "and adds no failure row");
   await click(client, "cg_approve", id, MEMBER);
   assert.equal((await pending).allow, true, "an authorized click still decides it");
 });
