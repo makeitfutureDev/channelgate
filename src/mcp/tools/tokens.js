@@ -120,7 +120,7 @@ export const SECRET_LINES = Object.freeze({
     "team's account. A conversation's own secret of the same name still wins there. Write-only: " +
     "nothing can read the value back. IMPORTANT: send it in a DM with the bot, never in a shared " +
     "channel, and DELETE the message containing it immediately after. A person's Composio key is " +
-    "never saved here from a shared conversation (it is `change_setting` with `personal.composioToken` in their DM; where Composio runs in SDK mode there is no personal key at all). A conversation's own " +
+    "never saved here from a shared conversation (it is `change_setting` with `personal.composioToken` in their DM). A conversation's own " +
     "secrets are set in its Secrets modal or the admin UI, not here. Optional `hosts` (with " +
     "`headers`, `format`) declares where the gateway's egress proxy may use it: a container then " +
     "holds only a placeholder, swapped for the real value on those hosts alone. Well-known names " +
