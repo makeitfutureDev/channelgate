@@ -65,12 +65,12 @@ export const voice = {
         const hint = (name, own = "") => held(name) || own;
         const at = (name, fallback) => drafted(state, "voice", name, fallback);
         prefs.append(form("voice", "prefs", [
-            field("Language", input("language", { value: at("language", v.language), max: v.limits.language, placeholder: "e.g. Romanian, English", disabled: locked }), "Leave empty and it follows whatever language you speak."),
+            field("Language", input("language", { value: at("language", v.language), max: null, placeholder: "e.g. Romanian, English", disabled: locked }), `Leave empty and it follows whatever language you speak. Up to ${v.limits.language} characters.`),
             field("Style", select("style", styles.values, at("style", v.style), styles.labels, { disabled: locked || Boolean(held("style")) }), hint("style")),
             field("Patience", select("patience", patience.values, at("patience", v.patience), patience.labels, { disabled: locked || Boolean(held("patience")) }), hint("patience", "How long it waits after you stop talking before it answers.")),
             field("Voice engine", select("provider", provider.values, at("provider", v.provider || ""), provider.labels, { disabled: locked || Boolean(held("provider")) }), hint("provider", "Which voice answers your calls. With ChatGPT, audio goes straight between your browser and OpenAI; the iPhone app always uses Gemini.")),
             field("Task speed", select("taskSpeed", speeds.values, at("taskSpeed", v.taskSpeed || "normal"), speeds.labels, { disabled: locked || Boolean(held("taskSpeed")) }), hint("taskSpeed", "How hard the channel agent thinks on tasks you ask for on a call. Typed messages are unaffected.")),
-            field("Your instructions", input("instructions", { multiline: true, value: at("instructions", v.instructions), max: v.limits.instructions, placeholder: "e.g. Call me Tibi. Confirm before starting anything that touches production. Keep summaries to one sentence.", disabled: locked }), "Free text the voice reads at the start of every call, after the gateway's own rules."),
+            field("Your instructions", input("instructions", { multiline: true, value: at("instructions", v.instructions), max: null, placeholder: "e.g. Call me Tibi. Confirm before starting anything that touches production. Keep summaries to one sentence.", disabled: locked }), `Free text the voice reads at the start of every call, after the gateway's own rules. Up to ${v.limits.instructions.toLocaleString("en-US")} characters.`),
         ], "Save", "voice-save", { locked, state }));
         // Mute and unmute by saying so: a separate card and form.
         const defaults = v.defaultPhrases ?? { mute: ["mute"], unmute: ["unmute"] };
@@ -81,8 +81,8 @@ export const voice = {
         const mute = (name, fallback) => drafted(state, "voice-commands", name, fallback);
         commands.append(form("voice-commands", "commands", [
             field("Mute by voice", select("voiceCommands", ["on", "off"], mute("voiceCommands", v.voiceCommands === false ? "off" : "on"), { on: "On", off: "Off" }, { disabled: locked || Boolean(held("voiceCommands")) }), hint("voiceCommands")),
-            field("Your mute phrases", input("muteWords", { value: mute("muteWords", v.muteWords ?? ""), max: limit, placeholder: "e.g. pause listening, silence", disabled: locked }), "Added to the built-in ones, separated by commas."),
-            field("Your unmute phrases", input("unmuteWords", { value: mute("unmuteWords", v.unmuteWords ?? ""), max: limit, placeholder: "e.g. I'm back, resume listening", disabled: locked }), "Added to the built-in ones, separated by commas. Short distinct phrases are recognised best."),
+            field("Your mute phrases", input("muteWords", { value: mute("muteWords", v.muteWords ?? ""), max: null, placeholder: "e.g. pause listening, silence", disabled: locked }), `Added to the built-in ones, separated by commas. Up to ${limit} characters.`),
+            field("Your unmute phrases", input("unmuteWords", { value: mute("unmuteWords", v.unmuteWords ?? ""), max: null, placeholder: "e.g. I'm back, resume listening", disabled: locked }), `Added to the built-in ones, separated by commas. Short distinct phrases are recognised best. Up to ${limit} characters.`),
         ], "Save", "voice-commands-save", { locked, state }));
         return [prefs, commands];
     },

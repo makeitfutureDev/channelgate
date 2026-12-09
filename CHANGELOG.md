@@ -223,6 +223,9 @@ opens (it applies only migrations newer than the stored version).
 - Fixed: a voice note in a language other than English was transcribed by local Whisper as an
   English paraphrase (whisper.cpp assumes English unless told the language). Local Whisper now
   detects the spoken language, so a Romanian clip reaches the agent in Romanian.
+- Fixed (Activity): a voice language, instructions or mute phrases pasted longer than the limit in
+  Settings → Voice calls are refused with the limit named, and the saved value stays as it was.
+  The form cut the paste without a word and saved the cut text. Each field's hint now says its limit.
 - Fixed: voice instructions that hold a control character are refused when saved, like the voice
   language and mute phrases. They were stored as sent and read back altered.
 - Fixed (voice calls): asked to change one of your own settings, the voice now says that these
