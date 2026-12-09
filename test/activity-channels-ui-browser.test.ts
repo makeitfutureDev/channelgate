@@ -5,8 +5,9 @@
 // (ui/activity/pages/channels.page.json):
 //   - Channels is a page of the top navigation; the list shows the person's conversation with its
 //     skill count and the skill requests waiting there;
-//   - opening it shows its parts (Skills, Connections, Models, Access, Variables, API tokens) with
-//     the conversation and the part in the URL;
+//   - opening it shows its parts in Settings' grouped navigation (Skills, Connections, MCP servers,
+//     Variables | Runs and access: Models, Access, API tokens | Your settings: Settings) with the
+//     conversation and the part in the URL, the list and the parts drawn with Settings' cards;
 //   - Skills: the organization's skill on and locked, the requests waiting with who decides each
 //     (the note as text, never markup), search and the On/Off filter, a save with the CSRF token,
 //     and unsaved ticks asked about before another part opens;
@@ -14,7 +15,10 @@
 //   - Models: the default model is chosen from the server's own choices and saved;
 //   - Access: a member reads it with the reason they cannot change it; an organization admin
 //     changes who can use the agent;
-//   - Connections: the catalog, the conversation's servers and its shared connections;
+//   - Connections: the conversation's own Composio account as Settings' application cards, each
+//     with its provider logo (a failed one shows initials), an application's accounts on its own
+//     page, and the conversation's token form; MCP servers: its own servers, the catalog's and the
+//     Make toolbox, never mixed into Connections;
 //   - API tokens: a token is shown once, in a dialog, and is gone with it; revoking works;
 //   - an older link to the Skills page opens the same conversation here, and "Only me" opens
 //     Settings → Skills;
@@ -24,6 +28,7 @@
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import { ensureTestEnv } from "./helpers.js";
+import type { RouteAnswer } from "./ui-browser-fixture.ts";
 
 ensureTestEnv();
 const { getDb } = await import("../src/db/index.js");
@@ -33,13 +38,21 @@ const { saveSettings } = await import("../src/config/settings.js");
 const catalog: any = await import("../src/gateway/skills/catalog.js");
 const authoring: any = await import("../src/gateway/skills/authoring.js");
 const { forgetListMemberships } = await import("../src/gateway/dashboard-viewers.ts");
-const { activityApp, cspCollector, launchBrowser, OWNERS, overlaySource } = await import("./ui-browser-fixture.ts");
+const { activityApp, cspCollector, launchBrowser, OWNERS, overlaySource, steadyRoutes } = await import("./ui-browser-fixture.ts");
 
 type Owner = "slack" | "teams" | "gchat";
 const OWNER_LIST: Owner[] = ["slack", "teams", "gchat"];
 const OWNER_IDS: Record<Owner, string> = { slack: OWNERS.slack, teams: OWNERS.teams, gchat: OWNERS.gchat };
 const CHANNELS: Record<Owner, [string, string]> = { slack: ["CSKILLSUI", "slack"], teams: ["teams:19:skills@thread.tacv2", "msteams"], gchat: ["gchat:spaces/SKILLSUI", "googlechat"] };
-const PARTS = ["Skills", "Connections", "Models", "Access", "Variables", "API tokens"];
+const PARTS = ["Skills", "Connections", "MCP servers", "Variables", "Models", "Access", "API tokens", "Settings"];
+const NAV_GROUPS = [["", ["Skills", "Connections", "MCP servers", "Variables"]], ["Runs and access", ["Models", "Access", "API tokens"]], ["Your settings", ["Settings"]]];
+const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"><rect width="28" height="28" fill="#ea4335"/></svg>`;
+// The conversation's Composio inventory as GET …/apps answers it: two applications.
+const INVENTORY = { state: "ready", source: "channel", mode: "personal", message: "", accounts: [
+  { app: "gmail", id: "ca_1", alias: "team-inbox", account: "team@example.com", status: "ACTIVE", isDefault: true },
+  { app: "gmail", id: "ca_2", alias: "billing", account: "billing@example.com", status: "EXPIRED" },
+  { app: "slack", id: "ca_3", alias: "", account: "workspace", status: "ACTIVE" },
+] };
 const SESSION_ENDED = "Your session has ended. Sign in with a passkey or open the Dashboard again from your chat with the agent.";
 
 const md = (name: string, description: string) => ({ path: "SKILL.md", content: `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n` });
@@ -86,12 +99,18 @@ async function signedIn(browser: any, f: Awaited<ReturnType<typeof activityApp>>
   // Every question the page asks is accepted unless the test says otherwise.
   const answers = { accept: true };
   page.on("dialog", (dialog: any) => (answers.accept ? dialog.accept() : dialog.dismiss()));
+  // The provider's CDN: one logo, one failure.
+  const logos: string[] = [];
+  await page.route("https://logos.composio.dev/**", (route: any) => {
+    logos.push(route.request().url());
+    return route.request().url().endsWith("/slack") ? route.abort() : route.fulfill({ contentType: "image/svg+xml", body: LOGO });
+  });
   const scripts: string[] = [];
   page.on("request", (request: any) => { if (request.resourceType() === "script") scripts.push(new URL(request.url()).pathname); });
   const csp = await cspCollector(page);
   await page.goto(await f.link(owner));
   await page.waitForURL(/\/activity\/[A-Za-z0-9_-]{16}$/);
-  return { context, page, errors, csp, scripts, answers, home: page.url() };
+  return { context, page, errors, csp, scripts, answers, logos, home: page.url() };
 }
 
 const row = (page: any, name: string) => page.locator(".skills-row", { hasText: name });
@@ -113,7 +132,7 @@ test("Channels on the kit for every owner: the list, a conversation's parts, ski
   for (const owner of OWNER_LIST) {
     const ids = pendingFor(owner);
     const [channelId] = CHANNELS[owner];
-    const { context, page, errors, csp, scripts, answers, home } = await signedIn(browser, f, owner);
+    const { context, page, errors, csp, scripts, answers, logos, home } = await signedIn(browser, f, owner);
     scripts.length = 0;
     const response = await page.goto(`${home}/channels`);
     assert.equal(response.status(), 200);
@@ -134,6 +153,7 @@ test("Channels on the kit for every owner: the list, a conversation's parts, ski
     const waits = `${waiting} skill ${waiting === 1 ? "request" : "requests"} waiting for approval`;
     await listed.locator(".channel-row-meta", { hasText: waits }).waitFor();
     assert.match(await listed.locator(".channel-row-name").textContent(), /^#skills-room/);
+    assert.equal(await listed.evaluate((node: Element) => node.closest(".settings-card")?.querySelector("h2")?.textContent), "Channels and group conversations", `${owner}: listed in a Settings card`);
     assert.match(await listed.locator(".channel-row-meta").textContent(), /\d+ skills?/);
     assert.equal(await listed.getAttribute("href"), `${new URL(home).pathname}/channels#${encodeURIComponent(channelId)}`);
 
@@ -141,6 +161,10 @@ test("Channels on the kit for every owner: the list, a conversation's parts, ski
     await listed.click();
     await page.locator("#channels-nav").waitFor();
     assert.deepEqual(await page.locator("#channels-nav a").allTextContents(), PARTS, `${owner}: the parts`);
+    assert.deepEqual(await page.locator("#channels-nav .settings-nav-group").evaluateAll((groups: any[]) => groups.map(group =>
+      [group.querySelector(".settings-nav-heading")?.textContent ?? "", Array.from(group.querySelectorAll("a")).map((link: any) => link.textContent)])), NAV_GROUPS, `${owner}: Settings' grouped navigation`);
+    assert.equal(await page.locator('#channels-nav a[data-key="settings"]').getAttribute("href"), `${new URL(home).pathname}/settings`);
+    assert.equal(await page.locator("#channels-panel .settings-card h2").first().textContent(), "This conversation’s skills", `${owner}: the skills card of Settings`);
     assert.equal(await page.locator('#channels-nav a[aria-current="page"]').textContent(), "Skills");
     assert.equal(decodeURIComponent(new URL(page.url()).hash.slice(1)), channelId, `${owner}: the URL keeps the conversation`);
     assert.match(await page.locator(".channels-title h1").textContent(), /^#skills-room/);
@@ -255,11 +279,42 @@ test("Channels on the kit for every owner: the list, a conversation's parts, ski
     await page.waitForFunction(() => globalThis.document.getElementById("channel-access-status")?.textContent?.startsWith("Saved"));
     assert.equal(((await getChannelMeta(slugs[owner])) as any).access, "admins");
 
-    // Connections: the catalog, the conversation's servers and its shared connections.
+    // Connections: the conversation's own Composio account (no token yet: the reader says so),
+    // and its token form for an admin.
     await openPart(page, "Connections", "connections");
+    await page.locator("#channel-apps h2", { hasText: "Connections" }).waitFor();
+    await page.locator("#channel-apps", { hasText: "No Composio connection is configured for this identity." }).waitFor();
+    assert.equal(await page.locator('form[data-form="shared-composio"]').count(), 1, `${owner}: an admin may set the conversation's token`);
+    let cards = await page.locator("#channels-panel .settings-card h2").allTextContents();
+    for (const title of ["Servers from the catalog", "This conversation’s MCP servers", "Make toolbox"]) assert.ok(!cards.includes(title), `${owner}: ${title} is not a connection: ${cards.join(", ")}`);
+    // With applications: Settings' cards, each with its provider's logo (a failed one, initials).
+    const apps = await steadyRoutes<Record<string, RouteAnswer>>(page, { "**/api/channels/*/apps*": { contentType: "application/json", body: JSON.stringify(INVENTORY) } });
+    await page.locator('#channel-apps [data-action="apps-refresh"]').click();
+    const gmail = page.locator('#channel-apps .connection-app-card[data-slug="gmail"]');
+    await gmail.waitFor();
+    assert.equal(await gmail.locator("img.connection-app-logo").getAttribute("src"), "https://logos.composio.dev/api/gmail");
+    assert.match(await gmail.innerText(), /Gmail\s+2 accounts · 1 active/);
+    await page.waitForFunction(() => {
+      const icon = globalThis.document.querySelector('#channel-apps .connection-app-card[data-slug="slack"] .connection-app-icon');
+      return icon?.textContent === "S" && !icon.querySelector("img");
+    });
+    assert.ok(logos.some(url => url.endsWith("/gmail")), `${owner}: the CDN was asked`);
+    await page.locator("#channel-apps .connections-search").fill("gma");
+    await page.waitForFunction(() => globalThis.document.querySelectorAll("#channel-apps .connection-app-card").length === 1);
+    await gmail.click();
+    await page.locator("#channel-apps .connection-detail h2", { hasText: "Gmail" }).waitFor();
+    assert.equal(await page.locator("#channel-apps .connection-account-row").count(), 2, `${owner}: the application's accounts`);
+    assert.match(await page.locator("#channel-apps").innerText(), /team-inbox[\s\S]*Active[\s\S]*Default account/);
+    assert.equal(await page.locator("#channel-apps .connection-account-row button").count(), 0, `${owner}: nothing to change on an account here`);
+    await page.getByRole("button", { name: "Back to apps" }).click();
+    await gmail.waitFor();
+    apps["**/api/channels/*/apps*"] = null;
+
+    // MCP servers: the conversation's own, the catalog's and the Make toolbox.
+    await openPart(page, "MCP servers", "mcps");
     await page.locator("#channels-panel .settings-card h2", { hasText: "Make toolbox" }).waitFor();
-    const cards = await page.locator("#channels-panel .settings-card h2").allTextContents();
-    for (const title of ["Connections from the catalog", "This conversation’s MCP servers", "Make toolbox"]) assert.ok(cards.includes(title), `${owner}: ${title} in ${cards.join(", ")}`);
+    cards = await page.locator("#channels-panel .settings-card h2").allTextContents();
+    for (const title of ["This conversation’s MCP servers", "Servers from the catalog", "Make toolbox"]) assert.ok(cards.includes(title), `${owner}: ${title} in ${cards.join(", ")}`);
     assert.equal(await page.locator('form[data-form="shared-make"]').count(), 1, `${owner}: an admin may set the toolbox`);
 
     // API tokens: minted once into a dialog, gone with it; revoke.

@@ -12,7 +12,32 @@
 // A section lives at `settings#<id>`, except Email accounts (`settings/email`) and Connections
 // (`settings/connections`, with `settings/connections/new`), which have paths of their own. Email
 // accounts is listed only when the gateway has them on (`boot.features.emailAccounts`).
+//
+// `sectionNav` draws the grouped navigation; the Channels page draws its parts of one
+// conversation with the same one, so both pages look alike.
 import type { ActivityFeatures } from "../../contracts/boot.ts";
+import { h } from "../../kit/dom.ts";
+
+/** One link of a grouped section navigation. */
+export interface NavLink {
+  label: string;
+  href: string;
+  current: boolean;
+  // Travels as data-* attributes: `key` keeps the link, `action` switches in place (a link
+  // without one is a plain link to another page).
+  data: Readonly<Record<string, string>>;
+}
+export interface NavGroup { id: string; label: string; links: readonly NavLink[] }
+
+/** The grouped section navigation of Activity → Settings and → Channels. An empty group is left out. */
+export function sectionNav(id: string, label: string, groups: readonly NavGroup[]): HTMLElement {
+  return h("nav", { class: "settings-nav", attrs: { id }, aria: { label } },
+    groups.map(group => (group.links.length
+      ? h("div", { class: "settings-nav-group", attrs: { role: "group" }, aria: group.label ? { label: group.label } : undefined, dataset: { key: `group:${group.id}`, group: group.id } },
+        group.label ? h("p", { class: "settings-nav-heading" }, group.label) : null,
+        group.links.map(link => h("a", { class: "settings-tab", attrs: { href: link.href }, aria: link.current ? { current: "page" } : undefined, dataset: link.data }, link.label)))
+      : null)));
+}
 
 export type SectionId = "general" | "voice" | "connections" | "email" | "mcps" | "variables" | "skills" | "ssh" | "channels";
 export type SectionGroup = "" | "yours" | "channels";

@@ -2,7 +2,7 @@
 import { ApiError } from "../../kit/api.js";
 import { h } from "../../kit/dom.js";
 import { SESSION_ENDED } from "../chrome.js";
-import { button, card, drafted, field, form, input, isRecord, list, row, text, value } from "./parts.js";
+import { button, card, copy, drafted, field, form, input, isRecord, list, row, text, value } from "./parts.js";
 export const PAGE_SIZE = 24;
 // How long a search waits for a pause in typing before asking the catalog.
 const SEARCH_DELAY_MS = 250;
@@ -225,14 +225,23 @@ function overview(page, fields = {}) {
 }
 // ---------------------------------------------------------------------------------------------
 // Views.
-function icon(app, name, broken) {
+/** An application's logo (or its initials when there is none or it failed to load). */
+export function appIcon(app, name, broken) {
     const source = logoUrl(app);
     return h("span", { class: "connection-app-icon", aria: { hidden: true } }, source && !broken.includes(source)
         ? h("img", { class: "connection-app-logo", attrs: { src: source, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" }, aria: { hidden: true } })
         : initials(name));
 }
-function heading(title, copy, actions, className = "") {
+/** A connections card's heading row: its title, what it is about and its buttons. */
+export function heading(title, copy, actions, className = "") {
     return h("div", { class: ["settings-row", className] }, h("div", { class: "settings-row-text" }, h("h2", null, title), h("p", { class: "settings-copy" }, copy)), actions.length ? h("div", { class: "settings-row-actions" }, actions) : null);
+}
+/** One application as a card of the grid: its logo, its name and how its accounts stand. A click runs `action` with the app's slug. */
+export function appCard(app, accounts, { action, broken, busy }) {
+    const name = nameOf(app);
+    const active = accounts.filter(account => String(account.status).toUpperCase() === "ACTIVE").length;
+    const lapsed = accounts.filter(account => account.canReconnect === true).length;
+    return h("button", { class: "connection-app-card", attrs: { type: "button", disabled: busy }, aria: { label: `View ${name} connections` }, dataset: { action, slug: app.slug, key: `app:${app.slug}` } }, appIcon(app, name, broken), h("span", { class: "connection-app-text" }, h("span", { class: "connection-app-name" }, name), h("span", { class: "connection-app-status" }, accounts.length ? `${accounts.length} ${accounts.length === 1 ? "account" : "accounts"} · ${active} active${lapsed ? ` · ${lapsed} ${lapsed === 1 ? "needs" : "need"} a new sign-in` : ""}` : "Not connected")));
 }
 function catalogView(s, inventory, busy) {
     const connected = connectedApps(s);
@@ -246,12 +255,7 @@ function catalogView(s, inventory, busy) {
     const toolbar = h("div", { class: "connections-toolbar" }, h("div", { class: "connections-tabs", aria: { label: "Application views" } }, tab("connected", `Connected (${connectedCount})`), lapsedApps || s.tab === "lapsed" ? tab("lapsed", `Reconnect required (${lapsedApps})`) : null, sdk ? tab("all", "All apps") : null), h("input", { class: "settings-input connections-search", attrs: { type: "search", placeholder: "Search applications", value: s.search, maxlength: 120, autocomplete: "off", disabled: busy },
         aria: { label: "Search applications" }, dataset: { action: "connections-search", key: `search:${s.tab}` } }));
     const status = h("p", { class: "settings-copy", attrs: { role: "status" }, aria: { live: "polite" } }, s.appsLoading ? h("span", null, "Loading applications…") : null, s.appsFailed ? [h("span", { class: "settings-error" }, s.appsFailed), button("Retry applications", "connections-retry-apps", { disabled: busy })] : null);
-    const cards = visible.map(app => {
-        const name = nameOf(app), accounts = accountsOf(s, app.slug);
-        const active = accounts.filter(account => String(account.status).toUpperCase() === "ACTIVE").length;
-        const lapsed = accounts.filter(account => account.canReconnect === true).length;
-        return h("button", { class: "connection-app-card", attrs: { type: "button", disabled: busy }, aria: { label: `View ${name} connections` }, dataset: { action: "connections-open", slug: app.slug, key: `app:${app.slug}` } }, icon(app, name, s.brokenLogos), h("span", { class: "connection-app-text" }, h("span", { class: "connection-app-name" }, name), h("span", { class: "connection-app-status" }, accounts.length ? `${accounts.length} ${accounts.length === 1 ? "account" : "accounts"} · ${active} active${lapsed ? ` · ${lapsed} ${lapsed === 1 ? "needs" : "need"} a new sign-in` : ""}` : "Not connected")));
-    });
+    const cards = visible.map(app => appCard(app, accountsOf(s, app.slug), { action: "connections-open", broken: s.brokenLogos, busy }));
     const emptyText = visible.length || s.appsLoading || s.appsFailed || (all && !s.pageLoaded) ? ""
         : all && (s.page || s.nextCursor) ? "No applications on this page."
             : s.search.trim() ? "No applications match your search."
@@ -287,7 +291,8 @@ const STATUS_WORDS = { ACTIVE: "Active", EXPIRED: "Expired", FAILED: "Sign-in fa
     INITIATED: "Sign-in not finished", INITIALIZING: "Sign-in not finished", DISABLED: "Disabled" };
 const statusWord = (account) => STATUS_WORDS[String(account.status).toUpperCase()] ?? (text(account.status) || "Unknown status");
 const lapsedCount = (inventory) => inventory.accounts.filter(account => account.canReconnect === true).length;
-function accountRow(s, account, busy) {
+/** One account of an application; its buttons only where the account says it may be changed here. */
+export function accountRow(s, account, busy) {
     // An account that is the new sign-in for another one carries a marker alias until it takes that
     // account's place: shown by what it is, never by the marker.
     const replacing = Boolean(text(account.replaces));
@@ -333,7 +338,7 @@ function detailView(s, inventory, app, base, busy) {
     const accounts = accountsOf(s, app.slug);
     return [
         button("Back to apps", "connections-back", { disabled: busy }),
-        heading([icon(app, name, s.brokenLogos), name], text(app.description) || `Manage your connected accounts for ${name}.`, inventory.mode === "sdk" && inventory.canAdd ? [button("Connect new", "connections-connect", { kind: "primary", data: { slug: app.slug }, disabled: busy || !canConnect })] : [], "connection-detail"),
+        heading([appIcon(app, name, s.brokenLogos), name], text(app.description) || `Manage your connected accounts for ${name}.`, inventory.mode === "sdk" && inventory.canAdd ? [button("Connect new", "connections-connect", { kind: "primary", data: { slug: app.slug }, disabled: busy || !canConnect })] : [], "connection-detail"),
         app.reason ? h("p", { class: "settings-copy" }, app.reason) : null,
         s.reconnectNotice ? h("p", { class: "settings-copy", attrs: { role: "status" } }, s.reconnectNotice) : null,
         h("h3", null, "Your connected accounts"),
@@ -341,39 +346,52 @@ function detailView(s, inventory, app, base, busy) {
         h("div", { class: "connections-selection" }, selectionView(s, inventory, base, busy)),
     ];
 }
-// The personal Composio token (not SDK mode): write-only, by its last four characters.
-function tokenCard(view) {
-    const { data, state: settingsState, platforms, locked } = view;
-    const composio = data.connections.composio ?? {};
+/** A Composio token: write-only, listed by its last four characters, with the form that sets it. */
+export function tokenCard(composio, words, { state: settingsState, locked }) {
     const label = text(composio.label);
-    const native = platforms.labelsWith("nativePersonalSettings");
-    return card("Composio · your account", "Your own apps (Gmail, Calendar, HubSpot, …) as composio-user. Only your runs use it, in every conversation.", row(composio.configured ? `Connected${composio.last4 ? ` · ••••${composio.last4}` : ""}` : "Not connected", label, composio.configured ? [button("Remove", "composio-remove", { kind: "danger", disabled: locked })] : [], "composio"), form("composio", "", [
-        field(composio.configured ? "Replace token" : "Token", input("token", { type: "password", max: 4096, placeholder: composio.configured ? "Leave blank to keep the current token" : "", disabled: locked })),
-        field("Label", input("label", { value: drafted(settingsState, "composio", "label", label), max: 80, placeholder: "e.g. Work account", disabled: locked }), `Optional. Shown here${native ? ` and in ${native} Settings` : ""}.`),
-    ], "Save", "composio-save", { locked, state: settingsState }));
+    return card(words.title, words.copy, row(composio.configured ? `Connected${composio.last4 ? ` · ••••${composio.last4}` : ""}` : "Not connected", label, composio.configured && !words.readOnly ? [button("Remove", words.remove, { kind: "danger", data: words.removeData, disabled: locked })] : [], "composio"), words.readOnly ? copy(words.readOnly) : form(words.form, "", [
+        field(composio.configured ? "Replace token" : "Token", input(words.tokenField, { type: "password", max: 4096, placeholder: composio.configured ? "Leave blank to keep the current token" : "", disabled: locked })),
+        field("Label", input(words.labelField, { value: drafted(settingsState, words.form, words.labelField, label), max: 80, placeholder: words.labelPlaceholder, disabled: locked }), words.labelHint),
+    ], "Save", words.save, { locked, state: settingsState }));
+}
+// The personal Composio token (not SDK mode).
+function personalTokenCard(view) {
+    const native = view.platforms.labelsWith("nativePersonalSettings");
+    return tokenCard(view.data.connections.composio ?? {}, {
+        title: "Composio · your account", copy: "Your own apps (Gmail, Calendar, HubSpot, …) as composio-user. Only your runs use it, in every conversation.",
+        form: "composio", tokenField: "token", labelField: "label", labelPlaceholder: "e.g. Work account",
+        labelHint: `Optional. Shown here${native ? ` and in ${native} Settings` : ""}.`, save: "composio-save", remove: "composio-remove",
+    }, view);
 }
 // ---------------------------------------------------------------------------------------------
 // The section.
 // A logo that fails to load is shown as initials from then on. (An image's error does not bubble:
-// one listener in the capture phase, for the page's life.)
-function watchLogos() {
+// one listener in the capture phase, for the page's life, telling every part that asked.)
+const logoListeners = new Set();
+export function watchBrokenLogos(listener) {
+    logoListeners.add(listener);
     if (watchingLogos)
         return;
     watchingLogos = true;
     document.addEventListener("error", event => {
         const image = event.target;
-        if (image?.localName !== "img" || !image.classList.contains("connection-app-logo") || !current)
+        if (image?.localName !== "img" || !image.classList.contains("connection-app-logo"))
             return;
         const source = image.getAttribute("src") ?? "";
-        set(current, s => (s.brokenLogos.includes(source) ? {} : { brokenLogos: [...s.brokenLogos, source] }));
+        for (const told of logoListeners)
+            told(source);
     }, true);
 }
+const brokenLogo = (source) => {
+    if (current)
+        set(current, s => (s.brokenLogos.includes(source) ? {} : { brokenLogos: [...s.brokenLogos, source] }));
+};
 // An application of the list being shown.
 const appBySlug = (s, slug) => (s.tab === "all" ? s.apps : connectedApps({ ...s, search: "" })).find(app => app.slug === slug) ?? null;
 export const connections = {
     enter(page) {
         current = page;
-        watchLogos();
+        watchBrokenLogos(brokenLogo);
         const s = state(page);
         if (!s.inventory && !s.loading && !s.ended)
             return load(page);
@@ -396,7 +414,7 @@ export const connections = {
         else
             body = overviewView(s, s.inventory, base, boot.sub.connectionsNew, busy);
         const browser = h("section", { class: "settings-card connections-card", aria: { label: "Your application connections" }, dataset: { key: s.detail ? `connections:${s.detail.slug}` : "connections" } }, body);
-        return data.connections.composioMode === "sdk" || s.ended ? [browser] : [browser, tokenCard(view)];
+        return data.connections.composioMode === "sdk" || s.ended ? [browser] : [browser, personalTokenCard(view)];
     },
     actions: {
         // Browsing is never marked busy by the kit: a control's own state (Next on the last page, a

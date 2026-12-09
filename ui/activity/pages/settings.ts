@@ -29,7 +29,7 @@ import { connections, initialConnections, stopConnections } from "../settings/co
 import { email } from "../settings/email.ts";
 import { currentTheme, general } from "../settings/general.ts";
 import { mcps } from "../settings/mcps.ts";
-import { initialSection, MOVED_SECTIONS, pageSections, SECTION_GROUPS, sectionById, settingsSections, type SectionId } from "../settings/nav.ts";
+import { initialSection, MOVED_SECTIONS, pageSections, SECTION_GROUPS, sectionById, sectionNav, settingsSections, type SectionId } from "../settings/nav.ts";
 import { clearSecrets, empty, formOf, isRecord, type Section, type SectionAction, type SettingsPage, type SettingsState, text } from "../settings/parts.ts";
 import { skills } from "../settings/skills.ts";
 import { ssh } from "../settings/ssh.ts";
@@ -165,18 +165,13 @@ function status(state: SettingsState): Child {
 function view(state: SettingsState): Child {
   const current = state.section;
   const listed = settingsSections(boot.features);
-  const nav = h("nav", { class: "settings-nav", attrs: { id: "settings-nav" }, aria: { label: "Settings sections" } },
-    SECTION_GROUPS.map(group => {
-      const sections = listed.filter(section => section.group === group.id);
-      if (!sections.length) return null;
-      return h("div", { class: "settings-nav-group", attrs: { role: "group" }, aria: group.label ? { label: group.label } : undefined, dataset: { key: `group:${group.id}`, group: group.id } },
-        group.label ? h("p", { class: "settings-nav-heading" }, group.label) : null,
-        sections.map(section => h("a", {
-          class: "settings-tab", attrs: { href: boot.base + section.path },
-          aria: section.id === current ? { current: "page" } : undefined,
-          dataset: { section: section.id, key: section.id, ...(section.page ? {} : { action: "section" }) },
-        }, section.label)));
-    }));
+  const nav = sectionNav("settings-nav", "Settings sections", SECTION_GROUPS.map(group => ({
+    id: group.id, label: group.label,
+    links: listed.filter(section => section.group === group.id).map(section => ({
+      label: section.label, href: boot.base + section.path, current: section.id === current,
+      data: { section: section.id, key: section.id, ...(section.page ? {} : { action: "section" }) },
+    })),
+  })));
   const locked = state.busy || state.ended;
   let body: Child[] = [];
   if (state.ended) body = [];
