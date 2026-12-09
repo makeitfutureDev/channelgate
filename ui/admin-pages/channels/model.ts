@@ -181,8 +181,46 @@ const has = (value: unknown, query: string) => String(value || "").toLowerCase()
 export function channelsShown(channels: readonly ChannelRow[], query: string, matches: (row: ChannelRow) => boolean, nameOf: (row: ChannelRow) => string): ChannelRow[] {
   return channels
     .filter(matches)
-    .filter(c => !query || nameOf(c).toLowerCase().includes(query) || has(c.name, query) || has(c.slug, query))
-    .sort((a, b) => byName(a.name || a.slug || "", b.name || b.slug || ""));
+    .filter(c => !query || nameOf(c).toLowerCase().includes(query) || has(c.name, query) || has(c.slug, query) || has(c.channelId, query))
+    // Same name: the live conversation before an archived one.
+    .sort((a, b) => byName(a.name || a.slug || "", b.name || b.slug || "") || Number(Boolean(a.meta?.archived)) - Number(Boolean(b.meta?.archived)));
+}
+
+// ── Archived conversations and names shared by more than one ──────────────────────────────────
+// gateway/conversation-presence.ts: the chat system archived or deleted the conversation itself.
+export const CLOSED_IN_CHAT_SYSTEM = "conversation_archived";
+export const closedInChatSystem = (meta: ConversationMeta | null | undefined): boolean =>
+  Boolean(meta?.archived && meta.archivedReason === CLOSED_IN_CHAT_SYSTEM);
+
+// What the editor says about an archived conversation: why, and what brings it back.
+export function archivedNote(meta: ConversationMeta | null | undefined): string {
+  if (!meta?.archived) return "";
+  return closedInChatSystem(meta)
+    ? "Archived or deleted in its chat system — unarchive it there to resume configuration updates"
+    : "Archived — re-invite the bot to resume configuration updates";
+}
+
+// Public or private, in words, from the stored conversation type ("" when it says neither).
+export function conversationKindLabel(type: unknown): string {
+  return type === "group" ? "private" : type === "channel" ? "public" : type === "mpim" ? "group DM" : "";
+}
+
+// The names (as `nameOf` shows them) that more than one channel carries: an archived channel
+// replaced by a new one of the same name, or same-named channels on two chat systems.
+export function sharedChannelNames(channels: readonly ChannelRow[], nameOf: (row: ChannelRow) => string): Set<string> {
+  const seen = new Set<string>(), shared = new Set<string>();
+  for (const row of channels) {
+    const name = nameOf(row).toLowerCase();
+    (seen.has(name) ? shared : seen).add(name);
+  }
+  return shared;
+}
+
+// The list's second line for a channel: its state and, when its name is not unique, what tells
+// it apart (public or private, and its id).
+export function channelSubLabel(row: ChannelRow, stateText: string, nameShared: boolean): string {
+  if (!nameShared) return stateText;
+  return [stateText, conversationKindLabel(row.type), row.channelId].filter(Boolean).join(" · ");
 }
 
 export function dmsShown(dms: readonly DmRow[], query: string, matches: (row: DmRow) => boolean): DmRow[] {

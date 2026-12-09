@@ -699,7 +699,8 @@ export async function assertChannelNotArchived(slug, meta) {
   const current = await getChannelMeta(slug);
   const actual = current ?? meta;
   if (actual?.archived) {
-    throw Object.assign(new Error("This channel is archived because the bot was removed. Re-invite the bot to resume configuration updates."), { code: "channel_archived", status: 409, statusCode: 409 });
+    const { archivedExplanation } = await import("./conversation-presence.ts");
+    throw Object.assign(new Error(archivedExplanation(actual, "configuration")), { code: "channel_archived", status: 409, statusCode: 409 });
   }
   assertChannelMembership(actual);
 }

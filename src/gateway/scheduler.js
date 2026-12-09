@@ -28,6 +28,7 @@ import { uiCard, uiLinkButton } from "../platforms/ui-intent.ts";
 import { notifyMention, noticeWithMention, plainSlackControls, slackNotifyMarkup } from "../platforms/notify-mentions.ts";
 import { rememberOwnPost } from "../platforms/own-posts.ts";
 import { storedAuthorRefused } from "./stored-author.ts";
+import { archivedExplanation, closedByChatSystem } from "./conversation-presence.ts";
 import { deliverAutomationFailure, failureDestination, publicWebhookPoster, resultPing } from "./automation-notify.ts";
 
 const MAX_CONCURRENT_SCHED = 5; // most schedules allowed to run at once (runaway fan-out backstop)
@@ -43,7 +44,9 @@ const firedThisMinute = new Map(); // id -> minute key, to avoid double-fire wit
 // channel is gone or archived. Retrying such a delivery every minute forever is what one archived
 // channel's weekly task did for five weeks (54,858 schedule_error events on one deployment).
 const PERMANENT_DELIVERY_ERROR = /\b(channel_not_found|not_in_channel|is_archived|channel_is_archived)\b/;
-const ARCHIVED_STATUS = "paused: channel archived (bot removed) — re-invite the bot to resume";
+// The paused status names why the channel is archived (gateway/conversation-presence.ts): the bot
+// removed, or the channel archived or deleted in its chat system.
+const archivedStatus = (meta) => `paused: ${closedByChatSystem(meta) ? "channel archived or deleted in its chat system — unarchive it there to resume" : archivedExplanation(meta, "schedule")}`;
 
 function retireUndeliverable(sched, reason, lastStatus = `undeliverable: ${reason}`) {
   if (sched.activeRunId) {
@@ -62,12 +65,13 @@ function retireUndeliverable(sched, reason, lastStatus = `undeliverable: ${reaso
 // nobody to post to. Its row stays, enabled, so a re-invite resumes it on its next due minute. A
 // saved result or an interrupted execution is retired the same way a permanent delivery failure
 // is; the status is written once per archival, not once per minute.
-async function pauseForArchivedChannel(sched) {
-  const alreadyPaused = sched.lastStatus === ARCHIVED_STATUS;
+async function pauseForArchivedChannel(sched, meta = null) {
+  const status = archivedStatus(meta);
+  const alreadyPaused = sched.lastStatus === status;
   // The ledger keeps the explicit reason; the row keeps the paused status so the next fire still
   // recognises this archival instead of re-pausing (and re-logging) every other cron minute.
-  if (needsRecovery(sched)) retireUndeliverable(sched, "channel archived (bot removed)", ARCHIVED_STATUS);
-  else if (!alreadyPaused) updateSchedule(sched.id, { lastStatus: ARCHIVED_STATUS });
+  if (needsRecovery(sched)) retireUndeliverable(sched, closedByChatSystem(meta) ? "channel archived or deleted in its chat system" : "channel archived (bot removed)", status);
+  else if (!alreadyPaused) updateSchedule(sched.id, { lastStatus: status });
   if (alreadyPaused) return;
   await logEvent("schedule_paused", { id: sched.id, channel: sched.channelId, slug: sched.slug, reason: "channel_archived" });
 }
@@ -374,8 +378,9 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
   const recovering = Boolean(sched.pendingDelivery || ["queued", "running"].includes(sched.executionState));
   let run;
   try {
-    if ((await getChannelMeta(sched.slug).catch(() => null))?.archived) {
-      await pauseForArchivedChannel(sched);
+    const scheduleMeta = await getChannelMeta(sched.slug).catch(() => null);
+    if (scheduleMeta?.archived) {
+      await pauseForArchivedChannel(sched, scheduleMeta);
       return;
     }
     run = recovering && sched.activeRunId ? getScheduleRun(sched.activeRunId) : null;

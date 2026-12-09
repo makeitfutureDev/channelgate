@@ -15,6 +15,7 @@ import { platformOr } from "../platforms/registry.js";
 import { DEFAULT_RUNTIME_BACKEND, isRuntimeBackendId, runtimeBackend } from "./registry.js";
 import { runtimeArtifactDir } from "./container/names.js";
 import { hasSudoRuntimeAuthority } from "./sudo-authority.js";
+import { archivedExplanation } from "../gateway/conversation-presence.ts";
 
 // Kept as a function so every caller asks "where does this turn run?" through one door. Stored
 // channel metadata always resolves to the container; only authorized daemon paths may add proof.
@@ -32,7 +33,7 @@ export function decideRuntimeBackend(meta = {}) {
  * @param {object} [options.settings]   the container-runtime settings snapshot
  */
 export function resolveRuntime(slug, meta = {}, { settings = getContainerRuntime(), backend: forced = "", isAdminAuthor = false } = {}) {
-  if (meta?.archived) throw Object.assign(new Error("This channel is archived. Re-invite the bot before starting work."), { code: "channel_archived" });
+  if (meta?.archived) throw Object.assign(new Error(archivedExplanation(meta, "work")), { code: "channel_archived" });
   assertChannelMembership(meta);
   const platform = platformOr(meta?.platform).id;
   const decided = decideRuntimeBackend(meta);

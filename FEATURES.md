@@ -18904,6 +18904,32 @@ are retired, bullet by bullet; everything else stands.
   `BOT_LEFT_EVENTS`), through the same ordered, once-only path as `member_left_channel`. An app
   that does not subscribe to them (a manifest imported before 0.7.3) keeps the earlier behaviour:
   the membership sweep below archives the conversation within five minutes.
+- A conversation the chat system itself renamed, archived, unarchived or deleted while the agent
+  stayed in it follows the chat system (0.7.3). `src/gateway/conversation-presence.ts` keeps a
+  second archive reason, `conversation_archived` (`markConversationClosed`,
+  `markConversationReopened`, `closedByChatSystem`): readers treat it like an archive for a
+  removed agent (runs, schedules and configuration writes refused), only a reopen undoes it (a
+  message or presence signal never does), and a closure never replaces an archive for a removed
+  agent. `archivedExplanation` words the refusal per reason ("archived or deleted in its chat
+  system — unarchive it there" vs "re-invite the bot"); the run resolver, the folder guard and
+  the scheduler's paused status use it. `renameConversation` (`src/gateway/conversation-name.ts`)
+  renames a known conversation with no message to carry the name: the registration and the
+  stored meta take it, the slug never changes, the untouched seed heading follows, and
+  `conversation_renamed` is written. Slack: `src/slack/handlers/conversation-lifecycle.ts`
+  handles `channel_rename`/`group_rename`, `channel_archive`/`group_archive`,
+  `channel_deleted`/`group_deleted` (archived; running turns stopped) and
+  `channel_unarchive`/`group_unarchive`, all bot events of the shipped manifest needing only
+  `channels:read`/`groups:read`; and the membership sweep reads the same facts (`is_archived`,
+  `name`) from the listing it already makes (`readBotConversations`), so an install whose app does
+  not subscribe to the events catches up within five minutes. Microsoft Teams already reports
+  channel renames, deletions and restores through its conversation-update events; Google Chat
+  reports a space's current name with each message and its removal of the app, and sends no
+  rename or delete event to a chat app, so there a renamed space is updated at its next message.
+  The admin conversation list shows "Archived in chat" for such a channel, adds "private"/"public"
+  and the channel id when a name is carried by more than one channel, lists the live channel
+  before an archived one of the same name, and matches a search on the channel id; the editor
+  header shows the id and the reason (`ui/admin-pages/channels/model.ts`).
+  → TEST-PLAN: CONV-LIFECYCLE-01.
 - The Slack membership sweeps (`src/slack/bot-membership.js`: mark every channel pending on
   reconnect, then confirm each against the complete membership listing) yield to the event loop
   after every conversation. A store write never waits on I/O, so without the yield a sweep is one

@@ -3,7 +3,8 @@
 import { listChannels, patchChannelMeta } from "../config/store.js";
 import { isSlackMembershipChannel, invalidateSlackMembership, slackMembershipEpoch, confirmSlackMembership, settleSlackMembership } from "../gateway/channel-membership.js";
 import { botMembershipActivity, withChannelMembershipLock } from "./members.js";
-import { agentPresentPatch, agentRemovedPatch } from "../gateway/conversation-presence.ts";
+import { CONVERSATION_CLOSED_REASON, agentPresentPatch, agentRemovedPatch, closedByChatSystem, conversationClosedPatch } from "../gateway/conversation-presence.ts";
+import { renameConversation } from "../gateway/conversation-name.ts";
 
 // Both sweeps below write every conversation, and nothing in a store write waits on I/O: awaited
 // back to back they are ONE uninterrupted block of the event loop that grows with the channel
@@ -13,8 +14,12 @@ import { agentPresentPatch, agentRemovedPatch } from "../gateway/conversation-pr
 const yieldToEventLoop = () => new Promise((resolve) => { setImmediate(resolve); });
 
 // A membership list is valid only when pagination completes. Never infer absence from a partial page.
-export async function readBotMemberships(client) {
-  const members = new Set();
+// Each conversation the bot is in, with what the same listing says about it at no extra call: its
+// current name (as the gateway stores Slack names, "#name") and whether Slack archived it. The bot
+// stays a member of an archived channel, so only this listing (or the archive event) tells the
+// gateway it was closed; a rename without a later message reaches the gateway the same way.
+export async function readBotConversations(client) {
+  const conversations = new Map();
   const cursors = new Set();
   let cursor = "";
   let pages = 0;
@@ -25,7 +30,8 @@ export async function readBotMemberships(client) {
     if (page?.ok === false || !Array.isArray(page?.channels)) throw new Error("Slack returned an incomplete membership listing");
     for (const channel of page.channels) {
       if (!channel || !/^[CG][A-Z0-9_]+$/.test(channel.id || "")) throw new Error("Slack returned invalid membership metadata");
-      members.add(channel.id);
+      const name = typeof channel.name === "string" && channel.name.trim() ? `#${channel.name.trim()}` : "";
+      conversations.set(channel.id, { name, archived: channel.is_archived === true });
     }
     const next = page.response_metadata?.next_cursor ?? "";
     if (typeof next !== "string") throw new Error("Slack returned an invalid membership cursor");
@@ -33,11 +39,32 @@ export async function readBotMemberships(client) {
     if (cursor && cursors.has(cursor)) throw new Error("Slack repeated a membership cursor");
     if (cursor) cursors.add(cursor);
   } while (cursor);
-  return members;
+  return conversations;
+}
+
+// The ids alone: the conversations the bot is a member of, archived ones included.
+export async function readBotMemberships(client) {
+  return new Set((await readBotConversations(client)).keys());
+}
+
+// The record a sweep wants for one conversation (gateway/conversation-presence.ts): the agent
+// removed; in a conversation Slack archived; or present. `current` is the stored record.
+function sweptState(current, listed) {
+  if (!listed) {
+    if (current.botMembership === "absent" && current.archived && current.archivedReason !== CONVERSATION_CLOSED_REASON) return null;
+    // A conversation already archived keeps the time it was first seen gone.
+    return agentRemovedPatch({ at: current.archived ? current.archivedAt || new Date().toISOString() : new Date().toISOString() });
+  }
+  if (listed.archived) {
+    if (current.botMembership === "member" && closedByChatSystem(current)) return null;
+    return { botMembership: "member", ...conversationClosedPatch({ at: closedByChatSystem(current) ? current.archivedAt : new Date().toISOString() }) };
+  }
+  if (current.botMembership === "member" && !current.archived) return null;
+  return agentPresentPatch();
 }
 
 export function createBotMembershipRecovery({
-  slack, channels = listChannels, patch = patchChannelMeta,
+  slack, channels = listChannels, patch = patchChannelMeta, rename = renameConversation,
   onArchived = () => {}, onVerified = () => {}, log = console.warn,
   retryMs = 30_000, intervalMs = 5 * 60_000,
 } = {}) {
@@ -76,35 +103,45 @@ export function createBotMembershipRecovery({
     const activity = botMembershipActivity();
     const fresh = () => !stopped && epoch === slackMembershipEpoch() && activity === botMembershipActivity();
     try {
-      const members = await readBotMemberships(client);
+      const listed = await readBotConversations(client);
       if (!fresh()) { schedule(retryMs); return { ok: false, deferred: true, reason: "superseded" }; }
-      const result = { ok: true, archived: [], restored: [], verified: [] };
+      const result = { ok: true, archived: [], restored: [], verified: [], closed: [], renamed: [] };
       for (const row of await channels()) {
         if (!isSlackMembershipChannel({ ...row.meta, channelId: row.channelId })) continue;
         if (!fresh()) { schedule(retryMs); return { ...result, ok: false, deferred: true, reason: "superseded" }; }
         await withChannelMembershipLock(row.channelId, async () => {
           let accepted = false;
           let wasArchived = false;
-          const member = members.has(row.channelId);
+          const conversation = listed.get(row.channelId);
           const next = await patch(row.slug, (current) => {
             if (!current || !fresh()) return null;
             accepted = true;
             wasArchived = Boolean(current.archived);
-            if (current.botMembership === (member ? "member" : "absent") && wasArchived === !member) return null;
-            // The one record change every chat system writes (gateway/conversation-presence.ts);
-            // a conversation already archived keeps the time it was first seen gone.
-            return member ? agentPresentPatch() : agentRemovedPatch({ at: current.archivedAt || new Date().toISOString() });
+            // The record changes every chat system writes (gateway/conversation-presence.ts).
+            return sweptState(current, conversation);
           });
           if (!accepted || !fresh()) return;
-          if (member) {
+          if (conversation) {
             confirmSlackMembership(row.channelId, epoch);
             result.verified.push(row.slug);
-            if (wasArchived) result.restored.push(row.slug);
+            if (conversation.archived) {
+              result.closed.push(row.slug);
+              if (!wasArchived) await onArchived(row, next);
+            } else if (wasArchived) result.restored.push(row.slug);
           } else {
             result.archived.push(row.slug);
             if (!wasArchived) await onArchived(row, next);
           }
         });
+        // A rename Slack reported in the listing, outside the membership lock: it writes the
+        // registration and may refresh the folder (gateway/conversation-name.ts).
+        const current = listed.get(row.channelId);
+        if (current?.name && fresh() && current.name !== (row.meta?.name || row.name)) {
+          if (await rename(row.channelId, current.name, { platform: "slack", detail: "membership-sweep" }).catch((error) => {
+            log(`[slack] ${row.slug}: rename not recorded: ${error?.message || error}`);
+            return false;
+          })) result.renamed.push(row.slug);
+        }
         await yieldToEventLoop();
       }
       if (!fresh()) { schedule(retryMs); return { ...result, ok: false, deferred: true, reason: "superseded" }; }

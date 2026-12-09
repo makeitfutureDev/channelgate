@@ -105,7 +105,11 @@ rollback to 0.7.0 leaves behind.
     the gateway cannot detect an app that lacks them. Teams and Google Chat need nothing. The same
     re-import adds the bot events `channel_left` and `group_left` (or add them under Event
     Subscriptions → Subscribe to bot events; no new scope): with them a conversation the agent was
-    removed from is archived at once, without them within five minutes as before.
+    removed from is archived at once, without them within five minutes as before. It also adds
+    `channel_rename`, `group_rename`, `channel_archive`, `group_archive`, `channel_unarchive`,
+    `group_unarchive`, `channel_deleted` and `group_deleted` (no new scope): with them a channel
+    renamed, archived or deleted in Slack is updated at once, without them by the next membership
+    check (five minutes).
 14. **Saved texts:** run `node scripts/retired-tool-names.mjs` (`--json` for machines) and update
     every manual page and catalog skill it names. Admin → Settings → Chat operating manual lists
     the admin-saved manual pages that are older than the shipped page or name a retired tool
@@ -422,6 +426,16 @@ opens (it applies only migrations newer than the stored version).
   minutes. The gateway now handles the two events Slack sends an app about its own removal,
   `channel_left` and `group_left`, and archives the conversation at once. The Slack app must
   subscribe to them: see "After updating".
+- Fixed: a Slack channel archived, deleted or renamed in Slack kept its old name and looked live
+  in the dashboard. Replacing a public channel with a new private one of the same name (archiving
+  and renaming the old one) left two conversations called by the same name, and settings saved on
+  the archived one never reached the live one. The gateway now follows Slack: an archived or
+  deleted channel is marked "Archived in chat" (work, schedules and configuration refused, saying
+  to unarchive it in Slack), unarchiving restores it, and a rename updates the stored name. The
+  conversation list shows "private" or "public" and the channel id beside a name more than one
+  channel carries, lists the live one first, and finds a channel by its id. The Slack app should
+  subscribe to the new events (see "After updating"); without them the membership check applies
+  the same changes within five minutes.
 - Fixed: on the admin Overview, the hover readout of a channel's or a person's Runs bar could
   total a few runs less than the number beside the bar, because runs that ended before a model
   answered are in no model's part. The readout now shows the row's own total and lists those runs

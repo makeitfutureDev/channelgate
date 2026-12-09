@@ -281,8 +281,9 @@ test("the Slack app manifest is valid JSON, renamed, and keeps its scopes and ev
   for (const scope of ["app_mentions:read", "chat:write", "commands", "lists:write", "reactions:write", "users:read"]) {
     assert.ok(manifest.oauth_config.scopes.bot.includes(scope), scope);
   }
-  // 15 since 0.7.3: channel_left and group_left, the bot's own removal (no new scope).
-  assert.equal(manifest.settings.event_subscriptions.bot_events.length, 15);
+  // 15 since 0.7.3: channel_left and group_left, the bot's own removal (no new scope). 23 with the
+  // conversation's own rename, archive, unarchive and delete events (channels:read / groups:read).
+  assert.equal(manifest.settings.event_subscriptions.bot_events.length, 23);
   assert.equal(manifest.settings.socket_mode_enabled, true);
 });
 
