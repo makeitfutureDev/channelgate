@@ -172,6 +172,10 @@ opens (it applies only migrations newer than the stored version).
 - Hardened: an admin API request refused for a missing or invalid session (401, 403) now carries
   `Cache-Control: no-store`, like the answers of the routes behind the session check, so no browser
   or cache in front of the gateway can keep a refusal and show it after sign-in.
+- Fixed: `/sudo` turns failing with `EACCES` after a restart. On a gateway where Admin channels
+  can access the host home, the first such container started after a restart made the daemon's
+  direct-host run directory unwritable, and every `/sudo` turn failed until the next restart.
+  The daemon now empties that directory at boot instead of removing it.
 - Changed: a thread is no longer told "<harness> can't open N of this conversation's selected
   connections". A connection that belongs to one harness's account is known to work only there;
   `/status` and the Cloud MCP settings still show which harness opens what.

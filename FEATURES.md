@@ -16588,6 +16588,14 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   stores are masked out of it (below), so a hypothetical "what if Full access is on" answer in a
   channel without the grant cannot understate it. A granted run's note also lists the exact
   masked paths of that run. → TEST-PLAN: Container runtime (granted home scope note).
+- **The direct-host run directory survives a restart** (0.7.3, 2026-12-09): at boot the daemon
+  empties `run-tmp/` (stranded per-run credential files) and keeps the directory itself, owned
+  by the daemon and owner-only, creating it when it is missing. It used to remove the directory:
+  the first operator-home container started afterwards was handed a mask onto a path that no
+  longer existed, the container runtime created that path as the container's root (a subordinate
+  id on the host), and from then until the next restart every direct-host (`/sudo`) turn failed
+  with `EACCES` on its own run file. A directory found there that is not the daemon's own is
+  replaced. → TEST-PLAN: The direct-host run directory survives a restart.
 - **The gateway's own credential stores are hidden from the home mount** (2026-12-02): inside an
   admin's operator-home mount, besides the container engine's storage, the runtime root's
   `config/` (`settings.json`, `egress-ca/`, DR keys, service-account keys, `internal-auth.json`),
