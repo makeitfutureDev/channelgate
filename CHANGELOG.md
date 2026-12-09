@@ -169,6 +169,9 @@ opens (it applies only migrations newer than the stored version).
 - A rollback onto 0.7.0 is verified as 0.7.0 verifies it: Slack and the health endpoint only.
   Check Microsoft Teams, Google Chat and the dashboards by hand afterwards.
 
+- Fixed: `claude` in an SSH session now has the channel's skills — the organization and channel
+  grants, the gateway's own skills and the developer's own personal grants — the same ones a chat
+  turn by that developer gets; it listed only Claude Code's built-in skills before.
 - Fixed: running the test suite on a host that serves SSH access no longer empties the gateway's
   exported SSH key list. A test that registered a key in its scratch database rewrote the serving
   gateway's `authorized_keys` from it, and every developer lost SSH access to their containers

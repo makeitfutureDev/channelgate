@@ -928,6 +928,37 @@ node scripts/run-tests.mjs test/memory-review-agy.test.ts test/agy-login.test.ts
 - [ ] Live, Codex (not executed): the same in a private test channel approving Codex only.
   Expected: Codex reviews as before. Pass: unchanged behaviour.
 
+### An SSH session's `claude` has the channel's skills (0.7.3, 2026-12-09)
+
+```sh
+node scripts/run-tests.mjs test/ssh-skills.test.ts test/ssh-session.test.js test/ssh-session-agy.test.ts test/ssh-broker.test.js test/run-grant-isolation.test.js test/plugin-grant-integration.test.js test/run-stages.test.ts test/access-grants.test.js
+```
+
+- [x] `test/ssh-skills.test.ts`: the generated `claude` wrapper, run against a stub CLI, passes
+  each prepared plugin dir as `--plugin-dir` (a path with a space and a quote intact) before the
+  developer's own arguments and keeps a turn's flags, and passes no `--plugin-dir` when the session
+  has no plugin file; preparation builds the turn's content-addressed `gateway-shared-skills`
+  plugin (same digest for two developers, the granted skill and `gateway-usage` in it, no personal
+  grant) and each developer's `gateway-user-grants` plugin under their own 0700 session dir; no
+  file in one developer's session dir names the other's grant; a refresh with the same grants
+  reuses the digests and a changed grant keeps the digest a running `claude` holds; the grant
+  lists follow the turn's rule (Lean: none; an admin in an Admin + Lean channel: kept; a member
+  there: none); `prepareSshSession` writes the plugin file, a failing skills step leaves the
+  session's other files and starts `claude` without plugins; the developer's last session's end
+  removes their session dir with the personal plugins and keeps the shared plugin.
+- [x] Turn path unchanged: `test/run-grant-isolation.test.js`, `test/plugin-grant-integration.test.js`
+  and `test/run-stages.test.ts` pass on the factored `createRunGrantArtifacts` and stages.
+- [ ] Live, Claude (not executed): fixture — a private test channel with granted skills (an
+  organization or channel skill and a personal skill granted to the developer) and an
+  SSH-granted developer. In a chat turn ask "list your skills"; then `ssh <channel>` and run
+  `claude -p 'list your skills'`. Expected: the session lists the same granted skills as the
+  turn (`gateway-shared-skills:…` and the personal `gateway-user-grants:…`), not only the
+  built-ins. A second SSH-granted developer's session in the same channel does not list the first
+  developer's personal skill. Pass: same granted skills as the turn for each developer.
+- [ ] Live, Codex (not executed): the same fixture; in the session run `codex exec 'list your
+  skills'` and compare with a Codex chat turn. Expected: unchanged (Codex reads the work folder's
+  `.agents/skills`). Pass: same granted skills as the turn.
+
 ### Antigravity in SSH sessions (0.7.3, 2026-12-07)
 
 ```sh

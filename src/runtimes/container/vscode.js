@@ -56,7 +56,8 @@ function run(bin, args, { input = "", env = process.env, stdio = null } = {}) {
 //  • an SSH session (CG_SSH_USER set by sshd from the developer's key line, and that developer's
 //    prepared files present under `usersDir`): the developer's channel secrets are sourced, and
 //    Claude starts exactly like a chat turn — the channel lockdown, the per-session MCP payload
-//    and nothing else (gateway/ssh-session.js). In a channel set to an added Claude license the
+//    and nothing else, plus the skill plugins a turn by that developer gets (claude-plugins.sh,
+//    gateway/ssh-skills.ts) (gateway/ssh-session.js). In a channel set to an added Claude license the
 //    developer's claude-login.sh is sourced after the secrets: that license's directory and its
 //    placeholder, or the reason it could not be placed. Otherwise the login is the access-only credentials file the
 //    gateway wrote, so no token rides the environment and Claude shows the account itself.
@@ -76,6 +77,8 @@ export function renderClaudeWrapper({ tokenFile = "", usersDir = "", loginEnvFil
     '  set -a; . "$d/env"; set +a',
     // After the secrets, so another license never inherits a key or an endpoint from them.
     '  if [ -r "$d/claude-login.sh" ]; then . "$d/claude-login.sh"; fi',
+    // The session's skill plugins (gateway/ssh-skills.ts): `set -- --plugin-dir '…' … "$@"`.
+    '  if [ -r "$d/claude-plugins.sh" ]; then . "$d/claude-plugins.sh"; fi',
     '  note=""; [ -r "$d/session.md" ] && note="$d/session.md"',
     `  exec ${binary} --setting-sources "" --settings "$d/settings.json" --mcp-config "$d/mcp.json" --strict-mcp-config \${note:+--append-system-prompt-file "$note"} "$@"`,
     "fi",

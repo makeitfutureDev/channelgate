@@ -820,6 +820,37 @@ declares a restricted utility turn of its own (`agyUtilityTurn`, `src/engines/ut
 A license that is not signed in skips the review with `no-container-agy-credential` and starts
 nothing. → TEST-PLAN: Memory review on Antigravity sign-in licenses.
 
+### An SSH session's `claude` has the channel's skills (0.7.3, 2026-12-09)
+
+A developer's `claude` in an SSH session to a channel container listed only Claude Code's built-in
+skills, while a chat turn in the same channel had every granted skill: the wrapper starts Claude
+with `--setting-sources ""` (so the work folder's `.claude/skills/` is not read) and passed no
+`--plugin-dir`. A session now gets the skills a turn by the same developer in that channel gets
+(`src/gateway/ssh-skills.ts`):
+
+- The channel's `gateway-shared-skills` plugin — organization ∪ conversation grants (the skill
+  template's current skills included), the gateway-generated `gateway-usage` and `channel-memory`
+  and the channel's custom agents — built by the same code a turn uses
+  (`materializeSharedSkillsPlugin`, factored out of `createRunGrantArtifacts` with the turn's
+  behaviour unchanged), so it is the same content-addressed `<artifact dir>/claude-plugins/<digest>`.
+  Nothing removes a published digest, so a running `claude` never loses its plugin.
+- The developer's own personal grants as a `gateway-user-grants` plugin under their 0700 session
+  directory (`<artifact dir>/ssh/users/<id>/user-plugins/<digest>`), named only by that developer's
+  `claude-plugins.sh` and removed with their session files when their last session there ends.
+- Which grants: the turn's rule (`src/gateway/skill-grant-lists.ts`, now also what the turn's
+  settings, environment and grants stages call): Lean gives no granted skills, except to an
+  organization admin in an Admin channel; the gateway's own skills ride in every mode. A session
+  has no chat thread, so no thread-tier additions.
+- The `claude` wrapper sources `claude-plugins.sh` (`set -- --plugin-dir '…' … "$@"`, every path
+  single-quoted). Prepared and refreshed with the other session files (every 20 minutes and on a
+  change that concerns the session); a changed grant reaches the next `claude` started. A failure
+  to prepare the skills is reported and logged and costs only the skills, never the session.
+- Not delivered over SSH (a limit): granted plugin PACKAGES, whose hooks and servers are admitted
+  only on an authorized live admin turn. Codex over SSH was already fine (it reads the work
+  folder's `.agents/skills`).
+
+→ TEST-PLAN: An SSH session's `claude` has the channel's skills.
+
 ### Antigravity in SSH sessions (0.7.3, 2026-12-07)
 
 An interactive SSH session into a channel container now prepares `agy` (Antigravity, Beta) the way
