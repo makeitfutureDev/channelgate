@@ -290,7 +290,9 @@ session gets:
   reaches the next `claude` you start, like a new MCP server. Not delivered: plugin packages
   (granted `.claude-plugin` / `.codex-plugin` packages, whose hooks and servers load only on an
   authorized live admin turn) — their skills are missing in a session. Codex reads the work
-  folder's `.agents/skills` itself.
+  folder's `.agents/skills` itself, so it has the channel's shared skills; your personal skill
+  grants reach `claude` only (Codex has no per-process skill folder, and its home in the container
+  is shared by everyone with access to the channel).
 - **The run environment:** the organization's, your own and the channel's secrets, by the names a
   turn is told about, sourced by the `claude` wrapper so Claude's tools have them. Your shell can
   read them too (`env`), exactly as a turn's process can read its own. Behind the egress proxy

@@ -881,8 +881,13 @@ with `--setting-sources ""` (so the work folder's `.claude/skills/` is not read)
   change that concerns the session); a changed grant reaches the next `claude` started. A failure
   to prepare the skills is reported and logged and costs only the skills, never the session.
 - Not delivered over SSH (a limit): granted plugin PACKAGES, whose hooks and servers are admitted
-  only on an authorized live admin turn. Codex over SSH was already fine (it reads the work
-  folder's `.agents/skills`).
+  only on an authorized live admin turn. Codex over SSH was already fine for the channel's shared
+  skills (it reads the work folder's `.agents/skills`).
+- Limit, Codex over SSH: a developer's PERSONAL skill grants are not delivered to `codex` in a
+  session. Codex has no per-process skill folder; a turn hands it personal skills as a catalog in
+  the prompt, which an interactive terminal session has no place for, and its HOME is the
+  channel's shared volume, so a copy there would show one developer's skills to every other.
+  Recorded for the owner's decision; Claude Code in a session gets them (above).
 
 → TEST-PLAN: An SSH session's `claude` has the channel's skills.
 
