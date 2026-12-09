@@ -28,7 +28,7 @@ import { delegate } from "../kit/actions.js";
 import { h } from "../kit/dom.js";
 import { patch } from "../kit/patch.js";
 import { createStore } from "../kit/store.js";
-import { capKey, capLabel, channelsShown, costFor, costText, dmCapMeta, dmsShown, dmTemplateName, FILTERS, isFilter, pathForKey, readChannels, readCosts, readDms, readDmTemplates, TEMPLATES, workDirConflictSummary, } from "./channels/model.js";
+import { capKey, capLabel, channelSubLabel, channelsShown, closedInChatSystem, costFor, costText, dmCapMeta, dmsShown, dmTemplateName, FILTERS, isFilter, pathForKey, readChannels, readCosts, readDms, readDmTemplates, sharedChannelNames, TEMPLATES, workDirConflictSummary, } from "./channels/model.js";
 import { conversationDetail } from "./channels/detail.js";
 import { forgetMcpCatalog } from "./channels/editor.js";
 export const LISTS = { channels: "/api/channels", dms: "/api/dms", settings: "/api/settings", costs: "/api/dashboard?range=last30" };
@@ -125,11 +125,14 @@ export function mountAdmin(root, surface, host = {}) {
         const out = [];
         if (state.filter === "all" || state.filter === "channels") {
             const channels = channelsShown(state.channels, query, matches, channelName);
+            const shared = sharedChannelNames(state.channels, channelName);
             out.push(group("channels", "Channels"));
             if (!channels.length)
                 out.push(empty("channels", state.channels.length ? "No channels match." : "No channels yet — invite the bot and send a message."));
-            for (const c of channels)
-                out.push(row(`ch:${c.channelId}`, capKey(c.meta || {}), channelName(c), c.meta?.archived ? "Archived" : capLabel(c.meta || {}), costFor(state.costs, c.channelId, c.slug), c.workDirConflict));
+            for (const c of channels) {
+                const stateText = c.meta?.archived ? (closedInChatSystem(c.meta) ? "Archived in chat" : "Archived") : capLabel(c.meta || {});
+                out.push(row(`ch:${c.channelId}`, capKey(c.meta || {}), channelName(c), channelSubLabel(c, stateText, shared.has(channelName(c).toLowerCase())), costFor(state.costs, c.channelId, c.slug), c.workDirConflict));
+            }
         }
         if (state.filter === "all" || state.filter === "dms") {
             const dms = dmsShown(state.dms, query, matches);

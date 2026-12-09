@@ -44,6 +44,7 @@ import * as commandHandlers from "./handlers/commands.ts";
 import * as reactionHandlers from "./handlers/reactions.ts";
 import * as homeHandlers from "./handlers/home.ts";
 import * as membershipHandlers from "./handlers/membership.ts";
+import * as conversationLifecycleHandlers from "./handlers/conversation-lifecycle.ts";
 export { followupIdentity } from "./handlers/messages.ts";
 export { canEngageThreadByReaction, reactionNeedsThreadOwnership } from "./handlers/reactions.ts";
 export { homeVisibleChannels } from "./handlers/home.ts";
@@ -382,6 +383,8 @@ export async function connectAndWire(app) {
   reactionHandlers.registerRemoved(app, deps);
   // member_left_channel and member_joined_channel (./handlers/membership.ts).
   membershipHandlers.register(app, deps);
+  // Renamed, archived, unarchived and deleted conversations (./handlers/conversation-lifecycle.ts).
+  conversationLifecycleHandlers.register(app);
 
   await app.start();
   console.log("[slack] Socket Mode gateway running.");

@@ -8646,6 +8646,30 @@ test/vscode-container.test.js`.
   shows Archived, a settings save answers 409 and the log holds `[slack] processed departure of
   <bot> from <channel>`. Re-invite and repeat the prompt. Slack only: Microsoft Teams and Google
   Chat report a removal through their own membership events.
+- [x] 0.7.3 (CONV-LIFECYCLE-01): a Slack archive or delete event archives a known conversation
+  with the reason `conversation_archived`, keeps the bot a member, stops nothing it should not,
+  and refuses work and configuration in words that say to unarchive it in Slack; an unarchive
+  event restores only that archive (a message never does, and an archive for a removed bot is
+  never relabelled or restored by it); a rename event renames the registration and the meta and
+  never the slug; an unknown conversation is never registered; the membership sweep closes,
+  reopens and renames from its own listing and a second identical sweep writes nothing; the
+  dashboard model labels same-named channels with private/public and id, lists the live one
+  first and finds a channel by id (`test/conversation-lifecycle.test.ts`; manifest event count in
+  `test/channelgate-rename.test.js`; registration order in
+  `test/fixtures/slack-app-registrations.json`).
+- [ ] 0.7.3 live (CONV-LIFECYCLE-01, engine-independent: no engine runs while a channel is
+  renamed or archived, and the refusal is decided before one is chosen): in a Slack fixture
+  workspace whose app re-imported the 0.7.3 manifest, invite the agent to a public channel
+  `#cg-qa-lifecycle` and send one message. Rename it in Slack to `cg-qa-lifecycle-old`, archive
+  it, then create a new private channel `#cg-qa-lifecycle` and invite the agent. Within ten
+  seconds Admin → Conversations shows the new private `#cg-qa-lifecycle` with its mode, and the
+  old row reads `#cg-qa-lifecycle-old` and "Archived in chat"; opening the old row shows its
+  channel id and the unarchive hint, and its controls are disabled. A message in the new channel
+  is answered in that channel's own conversation. Unarchive the old channel in Slack: within ten
+  seconds the row shows its mode again and a message there is answered. Repeat with the app's
+  lifecycle events removed from its Event Subscriptions: the same states appear within five
+  minutes (membership check). Pass: every state above observed; the log holds
+  `conversation_archived`, `conversation_renamed` and `conversation_restored` for the channel.
 - [x] 0.7.3 (QA qa073, UI-DASH-02): a bar whose row counts more runs than its per-model parts
   shows the row's total and a "No model recorded" part; a row that adds up, a cost bar and a row
   with no model keep their readout (`test/ui-admin-overview.test.ts`). Live, engine-independent:
