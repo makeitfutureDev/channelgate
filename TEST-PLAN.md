@@ -8240,6 +8240,10 @@ Live acceptance — Claude and Codex (the engine raises the request):
   *Permission needed* card with all three scopes. Press **Approve for this thread**, then ask for
   `date` again in that thread. Pass: the second run needs no card. (Codex has no harness
   permission target; its leg is the case above.)
+- [x] **An undelivered private refusal is on record** (0.7.3, 2026-12-09; automated,
+  `test/approvals-layer.test.js`): Slack refusing the private answer writes one
+  `approval_private_answer_failed` row with Slack's error code, the card stays pending and an
+  authorized click still decides it.
 - **Approval buttons still decide from their own card** (regression for the click check).
   Fixtures: `cg-testing-claude-bash` and `cg-testing-codex-bash`. Prompt: "Ask me for approval
   with `request_approval` before you do anything, titled Hardening check, then reply OK." Press

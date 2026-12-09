@@ -329,3 +329,31 @@ test("owner tier: only the requester (or an admin) approves; Approve forever is 
     await saveChannelMeta(SLUG, original);
   }
 });
+
+test("a private refusal Slack would not deliver is recorded with Slack's reason, and the request stays pending", async () => {
+  const { getDb } = await import("../src/db/index.js");
+  const client = fakeClient();
+  client.chat.postEphemeral = async () => { throw Object.assign(new Error("An API error occurred: user_not_in_channel"), { data: { error: "user_not_in_channel" } }); };
+  setApprovalClient(client);
+  const pending = requestApproval(null, {
+    channelId: CHANNEL,
+    slug: SLUG,
+    authorId: MEMBER,
+    threadKey: "1.999",
+    toolName: "Approve the plan?",
+    toolInput: { details: "plan text" },
+    approvalType: "agent",
+  });
+  await new Promise((r) => setImmediate(r));
+  const id = cardId(client);
+  await click(client, "cg_approve", id, STRANGER);
+  const rows = getDb().prepare("SELECT channel, data FROM events WHERE event = 'approval_private_answer_failed'").all();
+  assert.equal(rows.length, 1, "one audit row for the refusal that was not delivered");
+  assert.equal(rows[0].channel, CHANNEL);
+  const data = JSON.parse(rows[0].data);
+  assert.equal(data.reason, "user_not_in_channel");
+  assert.equal(data.user, STRANGER);
+  assert.equal(client.updates.length, 0, "the card is untouched: the request is still pending");
+  await click(client, "cg_approve", id, MEMBER);
+  assert.equal((await pending).allow, true, "an authorized click still decides it");
+});
