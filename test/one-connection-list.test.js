@@ -4,7 +4,7 @@
 // list per harness (`allowedMcps` for Claude Code, `allowedCodexMcps` for Codex); a failover or a
 // harness switch silently read the other list. These tests pin the one list down: how records in
 // the retired shape read and are rewritten, the audit row that names both old lists, each
-// adapter's report of what it cannot open, the one notice a thread gets, the doors, a Claude to
+// adapter's report of what it cannot open (shown on /status and the doors, never posted), the doors, a Claude to
 // Codex failover, a pinned-harness thread, and the behaviour that must not move (Lean mode, the
 // Composio identities, the Make toolbox).
 import test, { after } from "node:test";
@@ -36,8 +36,6 @@ const { codexMcpPolicyFor, CODEX_UNAVAILABLE } = await import("../src/gateway/mc
 const { CLAUDE_UNAVAILABLE } = await import("../src/engines/claude-mcp.js");
 const { requireAdapter } = await import("../src/engines/registry.js");
 const availability = await import("../src/gateway/connection-availability.ts");
-const notice = await import("../src/gateway/connection-notice.ts");
-const noticeStore = await import("../src/gateway/connection-notice-store.ts");
 const selection = await import("../src/gateway/connection-selection.ts");
 const { buildEngineMcpRuntime } = await import("../src/gateway/run-engine-mcp.js");
 const { sessionCommandReplyText } = await import("../src/platforms/command-replies.ts");
@@ -228,56 +226,12 @@ test("both live adapters answer the resolver contract with an availability repor
   }
 });
 
-// ── The notice ──────────────────────────────────────────────────────────────────────────────
 
-function noticeHarness() {
-  const state = new Map();
-  const posts = [];
-  let down = false;
-  const deps = {
-    read: (slug, thread) => (state.has(`${slug}|${thread}`) ? state.get(`${slug}|${thread}`) : null),
-    write: (slug, thread, signature) => state.set(`${slug}|${thread}`, signature),
-    post: async (input) => { if (down) return false; posts.push(input); return true; },
-  };
-  return { deps, posts, state, setDown: (value) => { down = value; } };
-}
 const item = (key, name, reason = "is not set up for Codex on this gateway") => ({ key, name, reason });
-const where = { slug: "notice-slug", conversationId: "C_NOTICE", threadKey: "1.000" };
 
-test("the thread is told once, again only when the set changes, and never when everything opens", async () => {
-  const h = noticeHarness();
-  assert.equal(await notice.noticeUnavailableConnections({ ...where, engine: "claude", unavailable: [] }, h.deps), false);
-  assert.equal(h.posts.length, 0, "nothing unavailable: no notice");
-  const one = [item("app:github", "GitHub", "is a Codex app, which only Codex can open")];
-  assert.equal(await notice.noticeUnavailableConnections({ ...where, engine: "claude", unavailable: one }, h.deps), true);
-  assert.equal(await notice.noticeUnavailableConnections({ ...where, engine: "claude", unavailable: one }, h.deps), false, "the same set again: silence");
-  assert.equal(h.posts.length, 1);
-  assert.match(h.posts[0].text, /GitHub/);
-  assert.match(h.posts[0].text, /stays selected/);
-  // A different set (a failover, a harness switch) is said again.
-  const two = [item("server:linear", "linear"), ...one];
-  assert.equal(await notice.noticeUnavailableConnections({ ...where, engine: "codex", unavailable: two }, h.deps), true);
-  assert.equal(h.posts.length, 2);
-  assert.match(h.posts[1].text, /2 of this conversation's selected connections/);
-  // Moving to a harness that opens everything is remembered as told nothing, so a move back says it again.
-  assert.equal(await notice.noticeUnavailableConnections({ ...where, engine: "claude", unavailable: [] }, h.deps), false);
-  assert.equal(h.posts.length, 2);
-  assert.equal(await notice.noticeUnavailableConnections({ ...where, engine: "codex", unavailable: two }, h.deps), true);
-  assert.equal(h.posts.length, 3);
-  // A post that did not go through is not remembered: the next turn tries again.
-  const other = { ...where, threadKey: "2.000" };
-  h.setDown(true);
-  assert.equal(await notice.noticeUnavailableConnections({ ...other, engine: "codex", unavailable: one }, h.deps), false);
-  h.setDown(false);
-  assert.equal(await notice.noticeUnavailableConnections({ ...other, engine: "codex", unavailable: one }, h.deps), true);
-  // No thread, no notice; a failing store never fails the turn.
-  assert.equal(await notice.noticeUnavailableConnections({ ...where, threadKey: "", engine: "codex", unavailable: one }, h.deps), false);
-  assert.equal(await notice.noticeUnavailableConnections({ ...where, engine: "codex", unavailable: one }, { ...h.deps, read: () => { throw new Error("db gone"); } }), false);
-});
-
-test("the notice names connections only: no address, no token, no markup", () => {
+test("what /status says about unopenable connections names them only: no address, no token, no markup", () => {
   const secretName = "billing https://mcp.example.test/rpc?token=sk-live-SECRET <@U123> `x`";
-  const text = notice.connectionNoticeText("codex", [item("server:billing", secretName, "uses https://host.example.test/?key=abc credentials")]);
+  const text = availability.describeUnavailable([item("server:billing", secretName, "uses https://host.example.test/?key=abc credentials")]);
   assert.ok(!text.includes("https://"), text);
   assert.ok(!text.includes("sk-live-SECRET"), text);
   assert.ok(!text.includes("key=abc"), text);
@@ -285,24 +239,12 @@ test("the notice names connections only: no address, no token, no markup", () =>
   assert.ok(!text.includes("`"), text);
   assert.match(text, /billing/);
   const many = Array.from({ length: 14 }, (_, i) => item(`server:s${i}`, `s${i}`));
-  assert.match(notice.connectionNoticeText("claude", many), /and 4 more/);
-  assert.equal(notice.unavailableSignature([item("b", "b"), item("a", "a")]), notice.unavailableSignature([item("a", "a"), item("b", "b")]));
-});
-
-test("what a thread was told is kept per thread in the database", async () => {
-  const { slug } = await conversation();
-  assert.equal(noticeStore.readConnectionNoticeState(slug, "1.000"), null);
-  noticeStore.writeConnectionNoticeState(slug, "1.000", "app:github");
-  noticeStore.writeConnectionNoticeState(slug, "2.000", "");
-  assert.equal(noticeStore.readConnectionNoticeState(slug, "1.000"), "app:github");
-  assert.equal(noticeStore.readConnectionNoticeState(slug, "2.000"), "");
-  noticeStore.writeConnectionNoticeState(slug, "1.000", "server:linear");
-  assert.equal(noticeStore.readConnectionNoticeState(slug, "1.000"), "server:linear");
+  assert.match(availability.describeUnavailable(many), /and 4 more/);
 });
 
 // ── A failover and a pinned-harness thread ──────────────────────────────────────────────────
 
-test("Codex's report is built from the same one list as Claude Code's, and a different set is told again", async () => {
+test("Codex's report is built from the same one list as Claude Code's", async () => {
   const identity = { channelId: "C_ONE_LIST_FAILOVER", slug: "one-list-failover", authorId: "U_ONE_LIST", threadKey: "5.000", origin: "slack_foreground" };
   const list = [codexGithub, claudeLinear];
   const claude = await buildEngineMcpRuntime({ ...identity, engine: "claude", allowedMcps: list });
@@ -310,16 +252,11 @@ test("Codex's report is built from the same one list as Claude Code's, and a dif
   const reported = (runtime) => runtime.unavailableConnections.map((entry) => entry.key).sort();
   assert.deepEqual(reported(claude), ["app:github"], "Claude cannot open the Codex app");
   assert.deepEqual(reported(codex), ["app:github", "server:linear"], "the failover reads the SAME list");
-  const h = noticeHarness();
-  const at = { slug: identity.slug, conversationId: identity.channelId, threadKey: identity.threadKey };
-  assert.equal(await notice.noticeUnavailableConnections({ ...at, engine: "claude", unavailable: claude.unavailableConnections }, h.deps), true);
-  assert.equal(await notice.noticeUnavailableConnections({ ...at, engine: "codex", unavailable: codex.unavailableConnections }, h.deps), true, "the takeover's set differs: told again");
-  assert.match(h.posts[1].text, /Codex/);
   // A real failover through runMessage, and a real pinned thread, are driven with the fake engines
   // in one-connection-list-review.test.js.
 });
 
-test("a thread pinned to another harness is told that harness's set, apart from the conversation's other threads", async () => {
+test("/status of a thread pinned to another harness names that harness's set", async () => {
   const { slug, channelId } = await conversation({ allowedMcps: [codexGithub, claudeLinear] });
   const meta = await store.getChannelMeta(slug);
   // /status names the set of the harness the session runs on.
@@ -330,18 +267,6 @@ test("a thread pinned to another harness is told that harness's set, apart from 
   assert.match(codexLine, /linear/);
   assert.match(sessionCommandReplyText({ kind: "status", selection: "Codex", model: "", effort: "", jobs: 0, connections: codexLine }), /linear/);
   assert.doesNotMatch(sessionCommandReplyText({ kind: "status", selection: "Codex", model: "", effort: "", jobs: 0 }), /Connections/);
-  // Two threads of one conversation, one pinned to Codex: each is told its own harness's set,
-  // through the real per-thread store.
-  const posts = [];
-  const deps = { post: async (input) => { posts.push(input); return true; } };
-  const claudeSet = await availability.unavailableConnections("claude", meta.allowedMcps);
-  const codexSet = await availability.unavailableConnections("codex", meta.allowedMcps);
-  assert.equal(await notice.noticeUnavailableConnections({ slug, conversationId: channelId, threadKey: "10.000", engine: "claude", unavailable: claudeSet }, deps), true);
-  assert.equal(await notice.noticeUnavailableConnections({ slug, conversationId: channelId, threadKey: "11.000", engine: "codex", unavailable: codexSet }, deps), true);
-  assert.equal(await notice.noticeUnavailableConnections({ slug, conversationId: channelId, threadKey: "11.000", engine: "codex", unavailable: codexSet }, deps), false, "the pinned thread is not told twice");
-  assert.equal(await notice.noticeUnavailableConnections({ slug, conversationId: channelId, threadKey: "10.000", engine: "claude", unavailable: claudeSet }, deps), false);
-  assert.equal(posts.length, 2);
-  assert.equal(posts[1].threadKey, "11.000");
 });
 
 // ── The doors ───────────────────────────────────────────────────────────────────────────────
@@ -469,7 +394,7 @@ test("Lean mode, the Composio identities and the Make toolbox behave exactly as 
   for (const engine of ["claude", "codex"]) {
     const lean = await buildEngineMcpRuntime({ clean: true, engine, allowedMcps: list });
     assert.deepEqual(JSON.parse(lean.mcpConfigJson), { mcpServers: {} }, `${engine}: Lean injects nothing`);
-    assert.deepEqual(lean.unavailableConnections, [], `${engine}: Lean reports nothing, so no notice`);
+    assert.deepEqual(lean.unavailableConnections, [], `${engine}: Lean reports nothing`);
   }
   const identity = { channelId: "C_ONE_LIST_PIN", slug: "one-list-pin", authorId: "U_ONE_LIST", threadKey: "9.000", origin: "slack_foreground" };
   for (const engine of ["claude", "codex"]) {

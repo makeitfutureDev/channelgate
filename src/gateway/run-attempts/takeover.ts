@@ -142,7 +142,6 @@ async function mintTakeoverMcp(turn: AttemptLoopTurn, plan: TakeoverPlan): Promi
   // The fallback resolves the OTHER engine's own selections, so it reports its own drops. The
   // turn's own note is not carried over: this answer came from the fallback.
   const dropNote = await io.reportRejectedMcps(fallbackMcpRuntime.rejectedMcps, fallbackEngine);
-  io.noticeConnections?.(fallbackMcpRuntime.unavailableConnections, fallbackEngine);
   if (isolatedRuntime) noteChannelMcpHosts(target, mcpConfigUrls(fallbackMcpRuntime.mcpConfigJson));
   return { runtime: fallbackMcpRuntime, dropNote };
 }

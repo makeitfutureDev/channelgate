@@ -31,7 +31,7 @@ export async function buildEngineMcpRuntime({ clean = false, engine = "claude", 
   // cannot admit safely is dropped here rather than ending the turn, and `rejectedMcps` is what the
   // caller reports in the thread so the drop is visible to the admin who has to fix the selection.
   // `unavailable` is the adapter's availability report — the selected connections this harness
-  // has no way to serve — which the caller tells the person once (connection-notice.ts).
+  // has no way to serve — left out of the run without a message in the thread; /status shows them.
   // `allowedMcps` is the list the adapter's own key names (`mcpMetaKey`); `connectionList` is the
   // conversation's one list, which differs only for a license that keeps a list of its own (the
   // channel's own Codex account): it reports what of the one list it does not open.

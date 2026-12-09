@@ -66,8 +66,8 @@ async function runtimeStatusLine(slug) {
   }
 }
 
-// The selected connections the channel's default harness cannot open — the same facts a thread
-// is told once (gateway/connection-notice.ts). Slack's /status is the CHANNEL's report, typed at
+// The selected connections the channel's default harness cannot open (a thread is not told
+// about them; this report and the settings pages are where they show). Slack's /status is the CHANNEL's report, typed at
 // its top level, so it covers the organization's and the channel's selections only: a thread's
 // own additions and a person's own grants are on the session's /status (gateway/commands.ts) and
 // in the thread's notice. Nothing when it opens them all; never throws.

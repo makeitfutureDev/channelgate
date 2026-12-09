@@ -6,9 +6,8 @@
 //   row, not only an audited settings save;
 // - the session's /status resolves the list the way a turn does (the thread's additions and the
 //   asking person's own grants count), and says nothing in Lean mode;
-// - the thread is told once, for the harness that ANSWERED: a Claude Code turn that fails over to
-//   Codex posts one notice, and a retry after the cooldown that fails over again posts none;
-// - a pinned-harness thread is told about its own harness;
+// - a thread is never told about them (owner decision 2026-12-09): its own turn, a takeover and a
+//   pinned-harness thread post nothing;
 // - selecting a stored entry again through the gateway tool adds the descriptor it lacked;
 // - custom MCP connections stay outside the list, on both harnesses.
 import test, { after } from "node:test";
@@ -287,48 +286,25 @@ async function turnSetup(channelId) {
   return entry;
 }
 
-test("a Claude Code turn taken over by Codex tells the thread once, for Codex; a retry after the cooldown tells nothing new", async () => {
-  const entry = await turnSetup("C_ONE_LIST_FAILOVER");
+// Owner decision 2026-12-09: a thread is NOT told which selected connections its harness cannot
+// open (a connection of one harness's account is known to work only there). The turn runs without
+// them; /status and the settings pages show the facts.
+test("a turn whose harness cannot open some selected connections posts nothing about them: own turn, takeover and pinned thread", async () => {
+  await turnSetup("C_ONE_LIST_FAILOVER");
   resetEngineCooldowns();
-  const input = {
+  const failover = await runMessage({
     channelId: "C_ONE_LIST_FAILOVER", authorId: "U_ONE_LIST_TURN", threadKey: "1950.100", origin: "slack_foreground",
     preferCold: true, text: "CLAUDE_STUB_LIMIT_FAIL_SAFE", getFallbackContext: async () => "Conversation context\n\n",
-  };
-  const first = await runMessage(input);
-  assert.equal(first.engine, "codex", "Codex answered");
-  const told = await postsIn("1950.100");
-  assert.equal(told.length, 1, "one notice, not one per harness tried");
-  assert.match(told[0].text, /^ℹ️ Codex can't open 2 of this conversation's selected connections/);
-  assert.match(told[0].text, /docs/);
-  assert.match(told[0].text, /GitHub/);
-  assert.doesNotMatch(told[0].text, /Claude/, "the harness that never answered is not reported");
-  assert.doesNotMatch(told[0].text, /\/workspace|:\/\//, "names and reasons only");
-  // The cooldown expires and Claude Code is retried; it fails again and Codex takes over again.
-  resetEngineCooldowns();
-  const second = await runMessage({ ...input, text: "CLAUDE_STUB_LIMIT_FAIL_SAFE again" });
-  assert.equal(second.engine, "codex");
-  assert.equal((await postsIn("1950.100", { atLeast: 1, waitMs: 500 })).length, 1, "the same set is not told again");
-  void entry;
-});
-
-test("a thread pinned to Codex is told about Codex, and a thread on Claude Code about Claude Code", async () => {
+  });
+  assert.equal(failover.engine, "codex", "Codex answered, which opens neither selected connection");
   const entry = await turnSetup("C_ONE_LIST_PINNED");
   resetEngineCooldowns();
   await setThreadEngine(entry.slug, "1950.200", "codex");
   const base = { channelId: "C_ONE_LIST_PINNED", authorId: "U_ONE_LIST_TURN", origin: "slack_foreground", preferCold: true, text: "hello" };
-  const pinned = await runMessage({ ...base, threadKey: "1950.200" });
-  assert.equal(pinned.engine, "codex");
-  const pinnedTold = await postsIn("1950.200");
-  assert.equal(pinnedTold.length, 1);
-  assert.match(pinnedTold[0].text, /^ℹ️ Codex can't open 2/);
-  const onClaude = await runMessage({ ...base, threadKey: "1950.300" });
-  assert.equal(onClaude.engine, "claude");
-  const claudeTold = await postsIn("1950.300");
-  assert.equal(claudeTold.length, 1);
-  assert.match(claudeTold[0].text, /^ℹ️ Claude can't open one of this conversation's selected connections in this thread: GitHub/);
-  // The next turn in each thread, on the same harness, is told nothing.
-  await runMessage({ ...base, threadKey: "1950.200", text: "again" });
-  await runMessage({ ...base, threadKey: "1950.300", text: "again" });
-  assert.equal((await postsIn("1950.200", { atLeast: 1, waitMs: 400 })).length, 1);
-  assert.equal((await postsIn("1950.300", { atLeast: 1, waitMs: 400 })).length, 1);
+  assert.equal((await runMessage({ ...base, threadKey: "1950.200" })).engine, "codex");
+  assert.equal((await runMessage({ ...base, threadKey: "1950.300" })).engine, "claude");
+  for (const threadKey of ["1950.100", "1950.200", "1950.300"]) {
+    const told = (await postsIn(threadKey, { waitMs: 400 })).filter((post) => /selected connections|can't open/.test(String(post.text || "")));
+    assert.deepEqual(told, [], `${threadKey}: no notice about connections`);
+  }
 });

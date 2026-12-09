@@ -7,8 +7,8 @@
 // reason: a transport it does not speak, a connection type it has no encoder for, a server its own
 // configuration does not have). This module turns those reports into what each consumer shows:
 //
-//   - a run            → unavailableConnections() via run-engine-mcp.js, told once in the thread
-//                        (./connection-notice.ts);
+//   - a run            → unavailableConnections() via run-engine-mcp.js: left out of that run
+//                        without a message in the thread (owner decision 2026-12-09);
 //   - /status          → connectionStatusLine();
 //   - a settings door  → connectionCatalog() / connectionRows(): one row per connection across
 //                        every harness catalog, with the per-harness availability as a note.
