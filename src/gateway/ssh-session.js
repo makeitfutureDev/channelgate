@@ -28,6 +28,10 @@
 //     it are the real login's; they are not secrets). Claude re-reads it on every request, so the
 //     20-minute refresh keeps a long session signed in.
 //
+//   • the skills a turn by this developer in this channel gets (ssh-skills.ts): the channel's
+//     content-addressed `gateway-shared-skills` plugin and the developer's own personal grants as a
+//     plugin in their session dir, passed to `claude` as `--plugin-dir`s by claude-plugins.sh;
+//
 //   • Antigravity (`agy`), when the conversation is SET to an Antigravity sign-in license (its
 //     selection or its explicitly approved harnesses — sshAgyLicense; elsewhere `agy` only says
 //     the conversation does not use Antigravity): a private
@@ -79,6 +83,7 @@ import { agySettings } from "../engines/agy-args.ts";
 import { AGY_IDENTITY_STRIP, AGY_IDENTITY_STRIP_PREFIXES } from "../engines/agy-env.ts";
 import { agyMcpConfig, createAgyRunHome } from "./agy-run-home.ts";
 import { AGY_LOGIN_KIND, agyLoginMissingMessage, agyLoginState, isAgyLoginLicense, seedAgyRunHome, settleAgyRunHome } from "./agy-login.ts";
+import { prepareSessionSkills, SSH_CLAUDE_PLUGINS_FILE } from "./ssh-skills.ts";
 
 // Native Codex TUI fields, ordered so model/effort and context survive narrow terminals.
 export const SSH_CODEX_STATUS_LINE = ["model-with-reasoning", "context-used", "current-dir", "git-branch", "five-hour-limit", "weekly-limit"];
@@ -710,6 +715,7 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
   listCodexMcps = (channelId = "") => listEngineMcps("codex", { channelId }).catch(() => []),
   installCodexWrapper = installSshCodexWrapper,
   installCodexLogin = installRelayedCodexLogin,
+  prepareSkills = prepareSessionSkills,
 } = {}) {
   const slug = entry.slug;
   const userDir = sshUserDir(target, user.id);
@@ -815,7 +821,9 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
   // the developer the Claude session.
   // `agy`: null when the channel may use no Antigravity license (nothing prepared), else the same
   // shape as `codex`. Best effort like Codex.
-  const result = { claude, toolset: SSH_TOOLSET, mcpServers: [], secrets: [], rejectedMcps: [], userDir, problems: [], codex: { ready: false, mcpServers: [], reason: "", license: "" }, agy: null };
+  // `skills`: the plugin dirs `claude` is started with (ssh-skills.ts) — the channel's shared skill
+  // plugin and this developer's own grants, as a turn by them here gets. Best effort like Codex.
+  const result = { claude, toolset: SSH_TOOLSET, mcpServers: [], secrets: [], rejectedMcps: [], userDir, problems: [], codex: { ready: false, mcpServers: [], reason: "", license: "" }, agy: null, skills: { ready: false, pluginDirs: [], sharedSkills: [], userSkills: [], missing: [], reason: "" } };
   const relayJtis = [];
   ensureSharedDir(base, userDir);
   writeClaudeLogin();
@@ -920,6 +928,16 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
   } catch (error) {
     result.problems.push(`mcp: ${String(error?.message || error).slice(0, 160)}`);
   }
+  // 3b. The skills a turn by this developer here gets, as `--plugin-dir`s (claude-plugins.sh). A
+  // failure costs the session its granted skills, never the session: reported and logged.
+  try {
+    result.skills = await prepareSkills({ base, userDir, workDir: target.workDir || "", meta, user });
+    if (result.skills.missing?.length) log?.warn?.(`[ssh] ${slug}/${user.id}: some granted skills could not be loaded: ${result.skills.missing.join(", ")}`);
+  } catch (error) {
+    result.skills = { ready: false, pluginDirs: [], sharedSkills: [], userSkills: [], missing: [], reason: String(error?.message || error).slice(0, 160) };
+    try { removeSharedPath(base, path.join(userDir, SSH_CLAUDE_PLUGINS_FILE)); } catch { /* the wrapper then starts claude without them */ }
+    log?.warn?.(`[ssh] ${slug}/${user.id}: skills not prepared — ${result.skills.reason}`);
+  }
   try {
     // The resolver a turn uses: placeholders for ruled names when the proxy is this container's
     // network, the real values otherwise (legacy bridge). untrustedPrincipal is false: the broker
@@ -974,6 +992,7 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
     }
     result.mcpServers = [];
     result.secrets = [];
+    result.skills = { ready: false, pluginDirs: [], sharedSkills: [], userSkills: [], missing: [], reason: "the session files were not prepared" };
     log?.warn?.(`[ssh] ${slug}/${user.id}: session files not prepared — ${result.problems.join("; ")}`);
   }
   adoptSessionRelays(target, user.id, relayJtis);

@@ -208,6 +208,63 @@ async function materializePlugin({ base, pluginDir, name, description, skillName
   return { populated, missing: [...new Set([...copied.missing, ...invalidSkillFolders])], invalidSkillFolders, generatedSkills };
 }
 
+// Publish a finished staging plugin under `parentDir` as `<parentDir>/<digest of its tree>` and
+// return that path. Content-addressed and immutable: identical content lands on the path that
+// already exists (the staging copy is dropped), so a process holding an older digest keeps reading
+// exactly what it started with. `base` is the artifact root both sit under (shared-files.ts).
+export async function publishContentAddressedPlugin(base, stagingDir, parentDir) {
+  const digest = await treeDigest(stagingDir);
+  const published = path.join(parentDir, digest);
+  ensureSharedDir(base, path.relative(base, parentDir));
+  if (await exists(published)) removeSharedPath(base, stagingDir);
+  else {
+    try { renameShared(base, stagingDir, published); } catch (error) {
+      if (!["EEXIST", "ENOTEMPTY"].includes(error?.code) || !(await exists(published))) throw error;
+      removeSharedPath(base, stagingDir);
+    }
+  }
+  return published;
+}
+
+// The `gateway-shared-skills` plugin a Claude turn receives: the organization and channel skill
+// grants plus the gateway-generated protocols and the channel's own agents from the work folder.
+// Org/channel + gateway-generated skills are immutable content-addressed plugins under
+// `<artifactRoot>/claude-plugins/<digest>`. Their path stays stable while content stays stable, so
+// a normal warm process can be reused safely; a grant/body update changes the path and therefore
+// the warm fingerprint. Nothing removes a published digest, so a process (a warm turn, an SSH
+// session's claude) that holds one never loses it underneath it. `stagingDir` is a scratch path
+// under the caller's own temporary root: it is moved into place, or left there to be removed with
+// that root when the plugin turned out empty. → { dir ("" when empty), missing,
+// invalidSkillFolders, generatedSkills }. Plugin PACKAGES are not delivered here (materializePlugin
+// drops their wrappers); a turn adds them itself.
+export async function materializeSharedSkillsPlugin({ artifactRoot, stagingDir, sharedSkills = [], workspaceSkillsDir = "", workspaceAgentsDir = "" }) {
+  const shared = await materializePlugin({
+    base: artifactRoot,
+    pluginDir: stagingDir,
+    name: "gateway-shared-skills",
+    description: "Versioned organization, channel, and gateway skills and agents",
+    skillNames: sharedSkills,
+    workspaceSkillsDir,
+    workspaceAgentsDir,
+  });
+  const dir = shared.populated ? await publishContentAddressedPlugin(artifactRoot, stagingDir, path.join(artifactRoot, "claude-plugins")) : "";
+  return { dir, missing: shared.missing, invalidSkillFolders: shared.invalidSkillFolders, generatedSkills: shared.generatedSkills };
+}
+
+// The `gateway-user-grants` plugin: one author's PERSONAL skill grants, built at `pluginDir`
+// (never shared with another author). → materializePlugin's { populated, missing,
+// invalidSkillFolders, generatedSkills }.
+export async function materializeUserGrantsPlugin({ artifactRoot, pluginDir, userSkills = [], workspaceSkillsDir = "" }) {
+  return materializePlugin({
+    base: artifactRoot,
+    pluginDir,
+    name: "gateway-user-grants",
+    description: "Private skill grants for one gateway run",
+    skillNames: userSkills,
+    workspaceSkillsDir,
+  });
+}
+
 export async function createRunGrantArtifacts({
   slug,
   meta = {},
@@ -306,37 +363,20 @@ export async function createRunGrantArtifacts({
     // engine was given resolves there.
     const stableArtifactRoot = artifactRoot;
 
-    // Org/channel + gateway-generated skills are immutable content-addressed plugins. Their path
-    // stays stable while content stays stable, so a normal warm process can be reused safely; a
-    // grant/body update changes the path and therefore the warm fingerprint.
+    // Org/channel + gateway-generated skills: one immutable content-addressed plugin
+    // (materializeSharedSkillsPlugin).
     if (sharedSkills.length > 0 || workspaceSkillsDir || workspaceAgentsDir) {
-      const staging = path.join(root, "shared-plugin-staging");
-      const shared = await materializePlugin({
-        base: artifactRoot,
-        pluginDir: staging,
-        name: "gateway-shared-skills",
-        description: "Versioned organization, channel, and gateway skills and agents",
-        skillNames: sharedSkills,
+      const shared = await materializeSharedSkillsPlugin({
+        artifactRoot,
+        stagingDir: path.join(root, "shared-plugin-staging"),
+        sharedSkills,
         workspaceSkillsDir,
         workspaceAgentsDir,
       });
       missingSkills = [...new Set([...missingSkills, ...shared.missing])];
       for (const name of shared.invalidSkillFolders) invalidSkillFolders.add(name);
       for (const name of shared.generatedSkills) generatedSkills.add(name);
-      if (shared.populated) {
-        const digest = await treeDigest(staging);
-        const stableRoot = path.join(stableArtifactRoot, "claude-plugins");
-        const stablePlugin = path.join(stableRoot, digest);
-        ensureSharedDir(stableArtifactRoot, "claude-plugins");
-        if (await exists(stablePlugin)) removeSharedPath(artifactRoot, staging);
-        else {
-          try { renameShared(artifactRoot, staging, stablePlugin); } catch (error) {
-            if (!["EEXIST", "ENOTEMPTY"].includes(error?.code) || !(await exists(stablePlugin))) throw error;
-            removeSharedPath(artifactRoot, staging);
-          }
-        }
-        claudePluginDirs.push(stablePlugin);
-      }
+      if (shared.dir) claudePluginDirs.push(shared.dir);
     }
 
     // User grants differ by author, so they remain per-run and make only those Claude turns cold.
@@ -345,14 +385,7 @@ export async function createRunGrantArtifacts({
     let claudePluginEphemeral = personalPackages.length > 0;
     if (userSkills.length > 0) {
       const pluginDir = path.join(root, "user-grants-plugin");
-      const personal = await materializePlugin({
-        base: artifactRoot,
-        pluginDir,
-        name: "gateway-user-grants",
-        description: "Private skill grants for one gateway run",
-        skillNames: userSkills,
-        workspaceSkillsDir,
-      });
+      const personal = await materializeUserGrantsPlugin({ artifactRoot, pluginDir, userSkills, workspaceSkillsDir });
       // An unavailable grant or dependency is a profile warning, not a reason to strand every
       // request by this author. Keep the available instructions isolated and report omissions to
       // the orchestrator, just as for shared skills. Ownership/confinement checks still throw.

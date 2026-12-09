@@ -2,7 +2,7 @@
 //
 // Both resolve credentials before any engine exists, so every value handed to the turn's own
 // attempt or to a takeover is in the redaction list from the first byte it streams.
-import { userOnlySkillGrants } from "../access-grants.js";
+import { skillGrantLists } from "../skill-grant-lists.ts";
 import { resolveEgressRunEnv } from "../egress/grants.js";
 import { channelEnvFingerprint, safeSpawnEnv } from "../../config/channel-env.js";
 import { channelCredentialsPreamble } from "../channel-credentials.js";
@@ -22,7 +22,7 @@ export async function resolveRunEnvironment(ctx: AfterCarry): Promise<Environmen
   // personal/shared Composio and Skills tokens, and strip the skills-favorites block. The goal is to load
   // as close to the model's base prompt as possible (no MCP tool schemas, no skills catalog).
   const clean = Boolean(meta.cleanMode);
-  const userSkills = clean ? [] : userOnlySkillGrants(runGrants);
+  const { userSkills } = skillGrantLists(runGrants, { clean });
 
   // The environment secrets this turn runs with, across all three scopes (config/scoped-env.js):
   // the ORGANIZATION's shared credentials, the AUTHOR's own, and the CHANNEL's per-project CLI

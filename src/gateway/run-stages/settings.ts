@@ -1,12 +1,10 @@
 // Stages 3 and 4 of a turn: the settings this run works under, and its sudo authority, both
 // re-derived now from the stored records and the author's current role.
 import { effectiveMeta } from "../effective-meta.js";
-import { getChannelMeta, defaultChannelMeta, getUser, isAdmin } from "../../config/store.js";
-import { getOrgAccessGrants } from "../../config/settings.js";
+import { getChannelMeta, defaultChannelMeta, isAdmin } from "../../config/store.js";
 import { withTemplateSkills } from "../skills/templates.js";
-import { getSkill } from "../skills/catalog.js";
 import { syncCodeChannelMeta } from "../code-channels.js";
-import { resolveRunAccessGrants } from "../access-grants.js";
+import { principalAccessGrants } from "../skill-grant-lists.ts";
 import { threadConnectionMeta, threadGrantTier, threadSettingsForRun } from "../thread-settings.js";
 import { getThreadClean, getThreadSudo } from "../thread-engine.js";
 import { authorizedSudoSchedule } from "../schedule-sudo.js";
@@ -32,15 +30,7 @@ export async function resolveEffectiveSettings(ctx: AfterPrincipal): Promise<Set
   // This thread's own settings: variables, MCP connections and skill/MCP additions. They never
   // touch channelMeta (folder provisioning, mounts and policy keep reading the channel's).
   const threadSettings = threadSettingsForRun(entry.slug, settingsKey);
-  const runGrants = await resolveRunAccessGrants({
-    organization: getOrgAccessGrants(),
-    channel: channelMeta,
-    thread: threadGrantTier(threadSettings),
-    authorId,
-    untrustedPrincipal,
-    loadUser: getUser,
-    lookupSkill: getSkill,
-  });
+  const runGrants = await principalAccessGrants({ channelMeta, thread: threadGrantTier(threadSettings), authorId, untrustedPrincipal });
   let meta: Meta = threadConnectionMeta({ ...channelMeta, ...runGrants.effective }, threadSettings.mcp);
 
   // Per-run overrides (the HTTP run API can pass engine/model/effort/mode per request). Applied
