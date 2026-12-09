@@ -3518,6 +3518,10 @@ starts for a settings change).
   agent's tool (a spoken task, or a request sent from the person's direct message into another
   conversation) is refused too: "Your personal settings are changed only by you directly: not by
   voice, and not through a request handed on to another conversation. …"
+  Since 2026-12-09 the voice's own rule (`voiceSettingsRule`) tells it to say first that these are
+  not changed by voice and then where they are changed, and to say a `changed:false` sentence in
+  full: found live, both harnesses' calls named the Activity page and `/my` and left out that voice
+  cannot change the setting.
 - **`/my` on every chat system.** `/my` lists the person's own settings, `/my reminders` shows
   one and `/my reminders off` changes it (short names: `reminders`, `summaries`, `mentions`,
   `voice-clips`, `voice-language`, `voice-style`, `voice-patience`, `voice-provider`,
