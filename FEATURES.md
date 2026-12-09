@@ -3254,7 +3254,11 @@ settings layer's personal writer) are unchanged.
   conversation with the reminder, and in their own direct message a person may keep a secret of
   that name. Where Composio runs in SDK mode (0.7.3, 2026-12-09) the refusal in a shared
   conversation says instead that nothing was saved and that this gateway has no personal Composio
-  key, here or in a direct message — it no longer points to a door that refuses the key too.
+  key, here or in a direct message — it no longer points to a door that refuses the key too. The run is
+  told the same before it acts: in SDK mode the descriptions of `change_setting` and
+  `add_credential` say that no personal Composio key is used on this gateway and that nobody is
+  to be asked for one, instead of the direct-message procedure (an agent had answered from the
+  description alone, without calling the tool).
 - **Not a verified person**: the run API principal, another conversation's agent and an
   unvouched run are refused by the layer, worded "🚫 No verified user context — your own settings
   and personal keys can only be changed from your own chat message. Nothing was changed." and
