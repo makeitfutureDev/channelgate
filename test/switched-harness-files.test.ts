@@ -66,7 +66,10 @@ function saveEarlierFile(slug: string, meta: object, root: string, file: { id: s
 }
 
 async function send(channel: string, root: string, text: string, thread: SlackMessage[], harness: string) {
-  const event = { type: "message", channel, channel_type: "im", user: USER, text, ts: `${root.split(".")[0]}.${String(Date.now()).slice(-6)}${++sequence}`, thread_ts: root, files: [] };
+  // Later than every message already in the thread, whatever the clock says: a timestamp built
+  // from the time of day sorted BEFORE the thread's earlier messages about one run in nine, and
+  // the file those messages carry was then not an earlier file.
+  const event = { type: "message", channel, channel_type: "im", user: USER, text, ts: `${Number(root.split(".")[0]) + ++sequence}.000001`, thread_ts: root, files: [] };
   const client = slackClient([...thread, { ts: event.ts, user: USER, text }]);
   const before = runtime.calls.spawn.length;
   await processMessageEvent(event, client, { botUserId: BOT });
