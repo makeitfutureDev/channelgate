@@ -178,7 +178,6 @@ test("the turn's shell opens before the run slot, mints after it, and sweeps in 
   assert.doesNotMatch(shell, /\blicenseAdmission\b|ee\/limits/, "the shell only checks and settles the admission");
   const close = shell.slice(shell.indexOf("export async function closeTurn("));
   const steps = [
-    "if (state.pendingConnectionNotice && !signal?.aborted)",
     "const tail = shell.flushAnswerStream();",
     "try { state.runtimeLease?.release(); }",
     "try { shell.unregisterSkillSwap?.(); }",
@@ -192,6 +191,7 @@ test("the turn's shell opens before the run slot, mints after it, and sweeps in 
   const at = steps.map((step) => close.indexOf(step));
   for (const [index, position] of at.entries()) assert.ok(position > 0, `closeTurn still does: ${steps[index]}`);
   assert.deepEqual([...at].sort((a, b) => a - b), at, "closeTurn's steps run in their fixed order");
+  assert.ok(!/ConnectionNotice|noticeUnavailableConnections/.test(close), "closeTurn posts no notice about connections (owner decision 2026-12-09)");
 });
 
 test("only the admission stage calls licenseAdmission", () => {
