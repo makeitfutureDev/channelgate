@@ -7237,6 +7237,10 @@ up front. A launch link that names a conversation (`?call=<conversation>[&thread
 chat systems' `/call` answer) opens the Call panel for it: the target is the server's
 `boot.voice.callTarget` (only when voice calls are on and the target is well formed), Start sends
 it, and nothing starts by itself.
+Before Start the panel says where the call will go: "Will open in the thread you opened this call
+from." (or "conversation" for a link without a thread). A call link names its conversation by id
+only, and the panel said "Not in a conversation yet" until the call was bound (fixed 2026-12-09,
+found live; the call itself always went to the right thread).
 
 It works as the server-rendered page did, for the same person's threads on every chat system they
 use: the column order, widths and comments saved to the person's account; Completed as one list,

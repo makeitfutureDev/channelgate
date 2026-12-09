@@ -13258,6 +13258,18 @@ prompt, Codex enforces read mode in its sandbox, so the live case runs on both.
       says the write was not allowed; on Codex the sandbox refuses the write; the channel stays
       Worker+Auto, and an ordinary Auto turn in the same channel still writes without a card.
 
+## The call panel names its target before Start (0.7.3, 2026-12-09)
+
+Feature (FEATURES.md, the call link paragraph of the Activity page). Found by QA
+`ACTIVITY-PAGE-RELEASE-04`. Engine-independent: a dashboard page, no harness involved before Start.
+
+- [x] `test/call-overlay-ui-browser.test.ts` (browser run): a page opened with a call target shows
+      "Will open in the thread you opened this call from." before Start, on each chat system's
+      account, and "In <conversation> · <title>" once the call is bound.
+- [ ] Live `ACTIVITY-PAGE-RELEASE-04`: open a thread's private call link and read the panel
+      before pressing Start. Pass: it names the thread as the call's target (never "Not in a
+      conversation yet"), no call starts by itself, and after Start the task runs in that thread.
+
 ## A run API stop ends a warm Claude turn (2026-12-04)
 
 Regression for QA `CAP-API-CONTROLS-01-ORD` (Claude leg): `POST /api/runs/<id>/stop` answered 202
