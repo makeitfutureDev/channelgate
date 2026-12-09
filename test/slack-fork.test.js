@@ -59,8 +59,8 @@ test("fork command preserves its message and both CLIs receive their native fork
   assert.ok(!claude.includes("--session-id"));
   const target = createFakeRuntime().target();
   const codex = buildCodexArgs({ prompt: "new request", sessionId: "child", isNewSession: true, forkSourceSessionId: "parent", cwd: target.cwd, target, outFile: `${target.artifactDir}/fork-answer` });
-  assert.deepEqual(codex.slice(0, 3), ["exec", "fork", "parent"]);
-  assert.ok(!codex.includes("-C"), "fork uses the process cwd like resume");
+  assert.deepEqual(codex.slice(0, 5), ["exec", "-C", target.cwd, "fork", "parent"]);
+  assert.equal(codex.filter((arg) => arg === "-C").length, 1, "the current work folder, stated before the subcommand like a resume");
   assert.ok(codex.includes("--ignore-user-config"));
 });
 
