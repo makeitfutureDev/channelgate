@@ -1,17 +1,20 @@
-// Activity → Channels built on the dashboard kit (ui/activity/pages/channels.ts and
-// ui/activity/channels/), in a real Chromium under the shell's exact policy, for a Slack person
-// with a linked Teams account, a Teams-only and a Google-Chat-only person, each signed in through
-// the real link exchange, against the real routes, served from the checkout's own release
-// (ui/activity/pages/channels.page.json):
-//   - Channels is a page of the top navigation; the list shows the person's conversation with its
+// Activity → Settings in channel scope (ui/activity/pages/settings.ts, ui/activity/settings/
+// channel-scope.ts and ui/activity/channels/), what the separate Channels page held before, in a
+// real Chromium under the shell's exact policy, for a Slack person with a linked Teams account, a
+// Teams-only and a Google-Chat-only person, each signed in through the real link exchange, against
+// the real routes, served from the checkout's own release (ui/activity/pages/settings.page.json):
+//   - there is no Channels page in the top navigation: the older address opens Settings in
+//     channel scope, at settings/channels; the list shows the person's conversation with its
 //     skill count and the skill requests waiting there;
-//   - opening it shows its parts in Settings' grouped navigation (Skills, Connections, MCP servers,
-//     Variables | Runs and access: Models, Access, API tokens | Your settings: Settings) with the
-//     conversation and the part in the URL, the list and the parts drawn with Settings' cards;
+//   - Settings' one menu: the scope switch ("Your settings" | "Channel settings", Connections'
+//     tabs), the conversation picker under it, and the conversation's sections (Skills,
+//     Connections, MCP servers, Variables | Runs and access: Models, Access, API tokens) with the
+//     conversation and the section in the URL; switching scope keeps a section both scopes have,
+//     and switching back opens the same conversation again;
 //   - Skills: Connections' grid of cards under "Active (N)" / "All (N)" with the search on the
 //     right, the organization's skill on and locked, the requests waiting with who decides each
 //     (the note as text, never markup), a card's switch and a save with the CSRF token, and
-//     unsaved switches asked about before another part opens;
+//     unsaved switches asked about before another section opens;
 //   - Variables: a value is saved with the CSRF token and listed by its last four characters only;
 //   - Models: the default model is chosen from the server's own choices and saved;
 //   - Access: a member reads it with the reason they cannot change it; an organization admin
@@ -21,8 +24,9 @@
 //     page, and the conversation's token form; MCP servers: its own servers, the catalog's and the
 //     Make toolbox, never mixed into Connections;
 //   - API tokens: a token is shown once, in a dialog, and is gone with it; revoking works;
-//   - an older link to the Skills page opens the same conversation here, and "Only me" opens
-//     Settings → Skills;
+//   - older links: the Skills page's and the Channels page's (`#<conversation>`,
+//     `#<conversation>/connections`) open the same conversation and section here, and "Only me"
+//     opens your scope's Skills;
 //   - a session refused on the list ends the page;
 //   - no sideways scroll on a phone, no policy violation, no page error.
 // Needs a browser: CG_BROWSER_MODULE=<playwright index.mjs>.
@@ -47,8 +51,12 @@ type Owner = "slack" | "teams" | "gchat";
 const OWNER_LIST: Owner[] = ["slack", "teams", "gchat"];
 const OWNER_IDS: Record<Owner, string> = { slack: OWNERS.slack, teams: OWNERS.teams, gchat: OWNERS.gchat };
 const CHANNELS: Record<Owner, [string, string]> = { slack: ["CSKILLSUI", "slack"], teams: ["teams:19:skills@thread.tacv2", "msteams"], gchat: ["gchat:spaces/SKILLSUI", "googlechat"] };
-const PARTS = ["Skills", "Connections", "MCP servers", "Variables", "Models", "Access", "API tokens", "Settings"];
-const NAV_GROUPS = [["", ["Skills", "Connections", "MCP servers", "Variables"]], ["Runs and access", ["Models", "Access", "API tokens"]], ["Your settings", ["Settings"]]];
+const PARTS = ["Skills", "Connections", "MCP servers", "Variables", "Models", "Access", "API tokens"];
+const NAV_GROUPS = [["", ["Skills", "Connections", "MCP servers", "Variables"]], ["Runs and access", ["Models", "Access", "API tokens"]]];
+const YOUR_GROUPS = [["", ["Skills", "Connections", "MCP servers", "Variables"]], ["Your account", ["General", "Voice calls", "SSH keys"]]];
+const pressedScope = (page: any) => page.locator('#settings-menu > .connections-tabs button[aria-pressed="true"]').textContent();
+const navGroups = (page: any) => page.locator("#settings-nav .settings-nav-group").evaluateAll((groups: any[]) => groups.map(group =>
+  [group.querySelector(".settings-nav-heading")?.textContent ?? "", Array.from(group.querySelectorAll("a")).map((link: any) => link.textContent)]));
 const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"><rect width="28" height="28" fill="#ea4335"/></svg>`;
 // The conversation's Composio inventory as GET …/apps answers it: two applications.
 const INVENTORY = { state: "ready", source: "channel", mode: "personal", message: "", accounts: [
@@ -118,38 +126,42 @@ async function signedIn(browser: any, f: Awaited<ReturnType<typeof activityApp>>
 
 const row = (page: any, name: string) => page.locator(".skill-card", { hasText: name });
 const shownRows = (page: any) => page.locator(".skill-card:not([hidden])");
-const firstCard = (page: any) => page.locator("#channels-panel .settings-card h2").first();
+const firstCard = (page: any) => page.locator("#settings-panel .settings-card h2").first();
 // Everything the page holds: its markup and the live values of its fields.
 const pageHolds = (page: any) => page.evaluate(() => [globalThis.document.documentElement.outerHTML,
   ...Array.from(globalThis.document.querySelectorAll("input, textarea")).map((field: any) => String(field.value))].join("\n"));
 async function openPart(page: any, label: string, id: string) {
-  await page.locator("#channels-nav a", { hasText: label }).click();
-  await page.locator(`#channels-panel[data-section="${id}"]`).waitFor();
+  await page.locator("#settings-nav a", { hasText: label }).click();
+  await page.locator(`#settings-panel[data-section="${id}"]`).waitFor();
 }
 
-test("Channels on the kit for every owner: the list, a conversation's parts, skills, variables, models, access, connections, API tokens, older links, the end of the session, and no violation", { skip: !process.env.CG_BROWSER_MODULE, timeout: 240_000 }, async (t) => {
+test("Settings in channel scope for every owner: the list, a conversation's parts, skills, variables, models, access, connections, API tokens, older links, the end of the session, and no violation", { skip: !process.env.CG_BROWSER_MODULE, timeout: 240_000 }, async (t) => {
   const f = await activityApp(t, { source: overlaySource() });
   const rev = f.store.current()!.revision;
-  assert.ok(f.store.current()!.manifest.activity.pages.some(page => page.view === "channels"), "the release declares the page");
+  assert.ok(!f.store.current()!.manifest.activity.pages.some(page => page.view === "channels"), "no Channels page any more");
+  assert.ok(f.store.current()!.manifest.activity.pages.some(page => page.view === "settings" && page.paths.includes("settings/channels") && page.paths.includes("channels")), "Settings answers the channel scope and the older address");
   const browser = await launchBrowser(t);
   for (const owner of OWNER_LIST) {
     const ids = pendingFor(owner);
     const [channelId] = CHANNELS[owner];
     const { context, page, errors, csp, scripts, answers, logos, home } = await signedIn(browser, f, owner);
     scripts.length = 0;
-    const response = await page.goto(`${home}/channels`);
+    const response = await page.goto(`${home}/settings/channels`);
     assert.equal(response.status(), 200);
     assert.match(response.headers()["content-security-policy"], new RegExp(`script-src [^;]*/ui/${rev}/;`), `${owner}: the release's policy`);
     const listed = page.locator(`.channel-row[data-channel="${channelId}"]`);
     await listed.waitFor();
-    assert.ok(scripts.includes(`/ui/${rev}/activity/pages/channels.js`), `${owner}: the entry: ${scripts.join(", ")}`);
+    assert.ok(scripts.includes(`/ui/${rev}/activity/pages/settings.js`), `${owner}: the entry: ${scripts.join(", ")}`);
     assert.deepEqual(scripts.filter(path => !path.startsWith(`/ui/${rev}/`)), [], `${owner}: nothing from outside the release`);
-    assert.equal(await page.title(), "Channels · ChannelGate");
+    assert.equal(await page.title(), "Settings · ChannelGate");
     const boot = await page.evaluate(() => JSON.parse(globalThis.document.getElementById("cg-boot")!.textContent!));
 
-    // A page of the top navigation, before Settings; Skills is no longer one.
-    assert.equal(await page.locator('.page-nav a[aria-current="page"]').textContent(), "Channels");
-    assert.deepEqual((await page.locator(".page-nav a").allTextContents()).filter((label: string) => ["Channels", "Settings", "Skills"].includes(label)), ["Channels", "Settings"]);
+    // Settings is the page; there is no Channels or Skills page in the top navigation.
+    assert.equal(await page.locator('.page-nav a[aria-current="page"]').textContent(), "Settings");
+    assert.deepEqual((await page.locator(".page-nav a").allTextContents()).filter((label: string) => ["Channels", "Settings", "Skills"].includes(label)), ["Settings"]);
+    assert.equal(await pressedScope(page), "Channel settings", `${owner}: opened in channel scope`);
+    assert.equal(await page.locator("#settings-nav a").count(), 0, `${owner}: no sections before a conversation is picked`);
+    assert.equal(await page.locator("#channels-conversation").inputValue(), "", `${owner}: the picker offers the list`);
 
     // The list: the conversation, its skills and what waits there.
     const waiting = ids.here === null ? 1 : 2;
@@ -158,19 +170,19 @@ test("Channels on the kit for every owner: the list, a conversation's parts, ski
     assert.match(await listed.locator(".channel-row-name").textContent(), /^#skills-room/);
     assert.equal(await listed.evaluate((node: Element) => node.closest(".settings-card")?.querySelector("h2")?.textContent), "Channels and group conversations", `${owner}: listed in a Settings card`);
     assert.match(await listed.locator(".channel-row-meta").textContent(), /\d+ skills?/);
-    assert.equal(await listed.getAttribute("href"), `${new URL(home).pathname}/channels#${encodeURIComponent(channelId)}`);
+    assert.equal(await listed.getAttribute("href"), `${new URL(home).pathname}/settings/channels#${encodeURIComponent(channelId)}`);
 
     // Opening it: its parts, Skills first, the conversation in the URL.
     await listed.click();
-    await page.locator("#channels-nav").waitFor();
-    assert.deepEqual(await page.locator("#channels-nav a").allTextContents(), PARTS, `${owner}: the parts`);
-    assert.deepEqual(await page.locator("#channels-nav .settings-nav-group").evaluateAll((groups: any[]) => groups.map(group =>
-      [group.querySelector(".settings-nav-heading")?.textContent ?? "", Array.from(group.querySelectorAll("a")).map((link: any) => link.textContent)])), NAV_GROUPS, `${owner}: Settings' grouped navigation`);
-    assert.equal(await page.locator('#channels-nav a[data-key="settings"]').getAttribute("href"), `${new URL(home).pathname}/settings`);
-    assert.equal(await page.locator("#channels-panel .settings-card h2").first().textContent(), "This conversation’s skills", `${owner}: the skills card of Settings`);
-    assert.equal(await page.locator('#channels-nav a[aria-current="page"]').textContent(), "Skills");
+    await page.locator("#settings-nav").waitFor();
+    assert.deepEqual(await page.locator("#settings-nav a").allTextContents(), PARTS, `${owner}: the parts`);
+    assert.deepEqual(await navGroups(page), NAV_GROUPS, `${owner}: Settings' grouped navigation`);
+    assert.equal(await page.locator("#channels-conversation").inputValue(), channelId, `${owner}: the picker under the switch names it`);
+    assert.equal(await page.locator("#settings-menu > *").evaluateAll((nodes: Element[]) => nodes.map(node => node.matches(".connections-tabs") ? "switch" : node.matches(".channel-picker") ? "picker" : node.localName)).then(String), "switch,picker,nav", `${owner}: switch, picker, sections`);
+    assert.equal(await page.locator("#settings-panel .settings-card h2").first().textContent(), "This conversation’s skills", `${owner}: the skills card of Settings`);
+    assert.equal(await page.locator('#settings-nav a[aria-current="page"]').textContent(), "Skills");
     assert.equal(decodeURIComponent(new URL(page.url()).hash.slice(1)), channelId, `${owner}: the URL keeps the conversation`);
-    assert.match(await page.locator(".channels-title h1").textContent(), /^#skills-room/);
+    assert.match(await page.locator(".channels-title h2").textContent(), /^#skills-room/);
 
     // Skills: the requests waiting there, and the organization's skill on and locked.
     const box = page.locator("#skills-pending");
@@ -233,8 +245,8 @@ test("Channels on the kit for every owner: the list, a conversation's parts, ski
     // Unsaved ticks are asked about before another part opens.
     await row(page, "release-notes").locator("input").check();
     answers.accept = false;
-    await page.locator("#channels-nav a", { hasText: "Variables" }).click();
-    await page.waitForFunction(() => globalThis.document.querySelector('#channels-nav a[aria-current="page"]')!.textContent === "Skills");
+    await page.locator("#settings-nav a", { hasText: "Variables" }).click();
+    await page.waitForFunction(() => globalThis.document.querySelector('#settings-nav a[aria-current="page"]')!.textContent === "Skills");
     assert.equal(await row(page, "release-notes").locator("input").isChecked(), true, `${owner}: the ticks stay`);
     answers.accept = true;
 
@@ -257,7 +269,7 @@ test("Channels on the kit for every owner: the list, a conversation's parts, ski
     assert.match(await variable.innerText(), new RegExp(VALUE.slice(-4)));
     assert.match(await variable.innerText(), /set by \S/, `${owner}: the row says who set it`);
     assert.ok(!(await pageHolds(page)).includes(VALUE), `${owner}: the value is nowhere in the page`);
-    assert.equal(await page.locator("#channels-status").textContent(), "Added ROOM_API_KEY. It reaches the next run here.");
+    assert.equal(await page.locator("#settings-status").textContent(), "Added ROOM_API_KEY. It reaches the next run here.");
     const unsigned = await page.evaluate(async ([base, id]: string[]) => (await fetch(`${base}/api/channels/${encodeURIComponent(id)}`, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "variable.remove", name: "ROOM_API_KEY" }) })).status, [boot.base, channelId]);
     assert.equal(unsigned, 403, `${owner}: no CSRF token, no write`);
@@ -281,7 +293,7 @@ test("Channels on the kit for every owner: the list, a conversation's parts, ski
     assert.equal(stored.request().headers()["x-cg-csrf"], boot.csrf);
     await page.waitForFunction(() => globalThis.document.getElementById("channel-models-status")?.textContent?.startsWith("Saved"));
     assert.equal(((await getChannelMeta(slugs[owner])) as any).model, choice, `${owner}: the conversation's default`);
-    assert.match(await page.locator("#channels-panel").innerText(), /Mode and options/);
+    assert.match(await page.locator("#settings-panel").innerText(), /Mode and options/);
 
     // Access: a member reads it, with the reason they cannot change it.
     await openPart(page, "Access", "access");
@@ -308,7 +320,7 @@ test("Channels on the kit for every owner: the list, a conversation's parts, ski
     await page.locator("#channel-apps h2", { hasText: "Connections" }).waitFor();
     await page.locator("#channel-apps", { hasText: "No Composio connection is configured for this identity." }).waitFor();
     assert.equal(await page.locator('form[data-form="shared-composio"]').count(), 1, `${owner}: an admin may set the conversation's token`);
-    let cards = await page.locator("#channels-panel .settings-card h2").allTextContents();
+    let cards = await page.locator("#settings-panel .settings-card h2").allTextContents();
     for (const title of ["Servers from the catalog", "This conversation’s MCP servers", "Make toolbox"]) assert.ok(!cards.includes(title), `${owner}: ${title} is not a connection: ${cards.join(", ")}`);
     // With applications: Settings' cards, each with its provider's logo (a failed one, initials).
     const apps = await steadyRoutes<Record<string, RouteAnswer>>(page, { "**/api/channels/*/apps*": { contentType: "application/json", body: JSON.stringify(INVENTORY) } });
@@ -335,8 +347,8 @@ test("Channels on the kit for every owner: the list, a conversation's parts, ski
 
     // MCP servers: the conversation's own, the catalog's and the Make toolbox.
     await openPart(page, "MCP servers", "mcps");
-    await page.locator("#channels-panel .settings-card h2", { hasText: "Make toolbox" }).waitFor();
-    cards = await page.locator("#channels-panel .settings-card h2").allTextContents();
+    await page.locator("#settings-panel .settings-card h2", { hasText: "Make toolbox" }).waitFor();
+    cards = await page.locator("#settings-panel .settings-card h2").allTextContents();
     for (const title of ["This conversation’s MCP servers", "Servers from the catalog", "Make toolbox"]) assert.ok(cards.includes(title), `${owner}: ${title} in ${cards.join(", ")}`);
     assert.equal(await page.locator('form[data-form="shared-make"]').count(), 1, `${owner}: an admin may set the toolbox`);
 
@@ -372,9 +384,42 @@ test("Channels on the kit for every owner: the list, a conversation's parts, ski
     assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true, `${owner}: no sideways scroll at phone width`);
     await page.setViewportSize({ width: 1280, height: 800 });
 
-    // An older link to the Skills page opens the same conversation here; "Only me" opens Settings.
+    // The scope switch: a section both scopes have stays shown, and switching back opens the same
+    // conversation again.
+    const base = new URL(home).pathname;
+    const scopeTab = (label: string) => page.locator("#settings-menu > .connections-tabs button", { hasText: label });
+    await openPart(page, "Connections", "connections");
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/settings-channel-connections-${owner}.png`, fullPage: true });
+    if (SHOTS) await page.locator("#settings-menu").screenshot({ path: `${SHOTS}/settings-scope-switch-channel-${owner}.png` });
+    await scopeTab("Your settings").click();
+    await page.locator('#settings-panel[data-scope="you"][data-section="connections"]').waitFor();
+    assert.equal(new URL(page.url()).pathname, `${base}/settings/connections`, `${owner}: your own Connections`);
+    assert.equal(await pressedScope(page), "Your settings");
+    assert.deepEqual(await navGroups(page), YOUR_GROUPS, `${owner}: your sections, the shared ones in the same place`);
+    assert.equal(await page.locator("#channels-conversation").count(), 0, `${owner}: no picker in your scope`);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/settings-your-scope-${owner}.png`, fullPage: true });
+    if (SHOTS) await page.locator("#settings-menu").screenshot({ path: `${SHOTS}/settings-scope-switch-you-${owner}.png` });
+    await scopeTab("Channel settings").click();
+    await page.locator('#settings-panel[data-scope="channel"][data-section="connections"]').waitFor();
+    assert.equal(decodeURIComponent(new URL(page.url()).hash.slice(1)), `${channelId}/connections`, `${owner}: the same conversation and section`);
+    assert.equal(await page.locator("#channels-conversation").inputValue(), channelId);
+    // A section only one scope has: API tokens gives way to General, and General to Skills.
+    await openPart(page, "API tokens", "tokens");
+    await scopeTab("Your settings").click();
+    await page.locator('#settings-panel[data-scope="you"][data-section="general"]').waitFor();
+    await scopeTab("Channel settings").click();
+    await page.locator('#settings-panel[data-scope="channel"][data-section="skills"]').waitFor();
+
+    // The older Channels page's links open the same conversation and section here.
+    await page.goto(`${home}/channels#${encodeURIComponent(channelId)}/connections`);
+    await page.waitForURL((url: URL) => url.pathname.endsWith("/settings/channels"));
+    assert.equal(decodeURIComponent(new URL(page.url()).hash.slice(1)), `${channelId}/connections`, `${owner}: the older link's section`);
+    await page.locator('#settings-panel[data-scope="channel"][data-section="connections"]').waitFor();
+    assert.equal(await page.locator('.page-nav a[aria-current="page"]').textContent(), "Settings");
+
+    // An older link to the Skills page opens the same conversation here; "Only me" opens your scope.
     await page.goto(`${home}/skills#${encodeURIComponent(channelId)}`);
-    await page.waitForURL((url: URL) => url.pathname.endsWith("/channels"));
+    await page.waitForURL((url: URL) => url.pathname.endsWith("/settings/channels"));
     assert.equal(decodeURIComponent(new URL(page.url()).hash.slice(1)), channelId, `${owner}: the link's own conversation`);
     await row(page, "deploy-helper").waitFor();
     assert.equal(await row(page, "deploy-helper").locator("input").isChecked(), true);
@@ -384,9 +429,9 @@ test("Channels on the kit for every owner: the list, a conversation's parts, ski
 
     // The session is gone when the list is asked for again.
     await page.route("**/api/channels", (route: any) => route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "Activity is unavailable." }) }));
-    await page.goto(`${home}/channels`);
-    await page.waitForFunction((expected: string) => globalThis.document.getElementById("channels-status")?.textContent?.startsWith(expected), SESSION_ENDED);
-    assert.equal(await page.locator("#channels-status a").getAttribute("href"), "/activity/login");
+    await page.goto(`${home}/settings/channels`);
+    await page.waitForFunction((expected: string) => globalThis.document.getElementById("settings-status")?.textContent?.startsWith(expected), SESSION_ENDED);
+    assert.equal(await page.locator("#settings-status a").getAttribute("href"), "/activity/login");
     assert.equal(await page.locator(".channel-row").count(), 0, `${owner}: nothing of the conversations stays on screen`);
 
     assert.deepEqual(await csp.violations(), [], `${owner}: no violation`);

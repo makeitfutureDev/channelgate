@@ -1,5 +1,48 @@
 # ChannelGate — Features
 
+## Activity Settings holds channel settings (0.7.3, 2026-12-09)
+
+The Activity dashboard had two pages for settings: Settings (the person's own) and Channels (one
+conversation's setup), each with its own left navigation and a link to the other. There is now
+ONE page, Settings, with one menu. A presentation change of the release pages only: every route,
+permission check, server API and saved value is the one the two pages had (the conversation
+routes under `/activity/<session>/api/channels/…` are unchanged), and no server code changed. The
+same on Slack, Microsoft Teams and Google Chat; no engine is involved.
+
+- **The scope switch** at the top of the menu, with Connections' tab component (`viewTabs`):
+  **Your settings** | **Channel settings**. In channel scope the conversation picker (the one the
+  Channels page had, now grouped as Your direct messages / Channels and group conversations, with
+  "All conversations" for the list) sits directly under the switch, and the menu below lists that
+  conversation's sections; until one is picked the panel lists the conversations as the Channels
+  page did (skill counts, requests waiting for approval) and the menu lists none.
+- **One list of sections** (`ui/activity/settings/nav.ts`, `SETTINGS_SECTIONS` with each
+  section's scopes): the sections both scopes have come first, with the same label and in the same
+  place in both: Skills, Connections, Email accounts (where the gateway has them on; not for a
+  direct message), MCP servers, Variables. Then each scope's own group: **Your account** (General,
+  Voice calls, SSH keys) or **Runs and access** (Models, Access (not for a direct message), API
+  tokens). There is no "Channel settings → Channels" or "Your settings → Settings" link any more,
+  and Channels is no longer in the top navigation.
+- **Switching scope keeps the section shown** when the other scope has it (Connections stays
+  Connections), else opens General (your scope) or Skills (channel scope); switching back to
+  channel scope opens the conversation shown last in the tab. Unsaved skill switches, models or
+  access changes are asked about first, as before.
+- **Addresses.** Your scope keeps `settings`, `settings#<section>`, `settings/email` and
+  `settings/connections(/new)`. Channel scope is `settings/channels#<conversation>/<section>`
+  (Skills is `#<conversation>`). The Channels page's address is now one of Settings' declared
+  paths (`ui/activity/pages/settings.page.json`), so `channels`, `channels#<conversation>` and
+  `channels#<conversation>/connections`, `/tokens` and the rest open Settings in channel scope at
+  the same section, and the page rewrites the address to `settings/channels` (no new server
+  route: the server serves any path a release page declares, and its existing redirect of the
+  older Skills page to `channels` keeps working). `settings#api` opens channel scope; the Skills
+  page's "Only me" opens Your settings → Skills.
+- **Direct messages** in channel scope show what the Channels page showed for them: Connections
+  says their runs use the person's own connections and links to Your settings → Connections; no
+  Access or Email accounts section.
+- Code: the channel scope is `ui/activity/settings/channel-scope.ts` (moved from the removed
+  `ui/activity/pages/channels.ts`, with its stylesheet), drawn by `ui/activity/pages/settings.ts`;
+  the sections render through the same components as before with the scope's data.
+→ TEST-PLAN: Activity Settings holds channel settings.
+
 ## Activity skills drawn like Connections (0.7.3, 2026-12-09)
 
 The skill picker (`ui/activity/skill-picker.ts`, the one component Activity → Settings → Skills

@@ -1,8 +1,8 @@
 // The skill picker: the skills one conversation's runs load (or the person's own, which follow
 // them into every conversation) as a grid of cards like Settings → Connections' applications, under
 // the views "Active (N)" (the skills that load there) and "All (N)", with a search; each card's
-// switch turns its skill on or off, and one save keeps them. Drawn by Activity → Channels for a
-// conversation and by Settings → Your skills for the person ("me").
+// switch turns its skill on or off, and one save keeps them. Drawn by Activity → Settings in channel
+// scope for a conversation and in your scope for the person ("me").
 //
 // - The skills come from GET /api/skills/<id>; a save is one POST of the whole selection (with the
 //   session's CSRF token, through the page's API client) and the list is read again after it. The

@@ -512,6 +512,12 @@ opens (it applies only migrations newer than the stored version).
   Reconnect is replacing are left alone. Composio SDK mode; every chat system and harness. FEATURES.md "An agent
   cleaning up application connections".
 
+- Changed: Activity → Settings is the one settings page. A switch at the top of its menu chooses
+  **Your settings** or **Channel settings**; in channel settings you pick the conversation right
+  under the switch and its sections (Skills, Connections, Email accounts, MCP servers, Variables,
+  Models, Access, API tokens) appear in the same menu, the shared ones in the same places as your
+  own. The separate Channels page is gone from the top navigation; its old links open the same
+  conversation and section in Settings. Who may change what is unchanged.
 - Changed: skills on Activity → Settings → Skills and on a conversation's Skills part are drawn
   like Settings → Connections: a grid of cards (initials, name, source and state, description)
   under the tabs "Active (N)" and "All (N)", with the search on the right. Each card has a switch

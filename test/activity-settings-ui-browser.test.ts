@@ -6,9 +6,10 @@
 //     the gateway has them on, for everyone alike);
 //   - a variable is saved with the CSRF token and listed by its last four characters only: its
 //     value is in no later answer and nowhere in the page;
-//   - the sections come in groups (the person's own under "Your settings", then the link to a
-//     conversation's setup on the Channels page); the person's own skills are picked in place and
-//     saved with the CSRF token; an older link to API tokens opens Channels;
+//   - one menu: the scope switch ("Your settings" pressed), then the sections both scopes have
+//     (Skills, Connections, MCP servers, Variables) and the person's own under "Your account";
+//     there is no Channels page or link; the person's own skills are picked in place and saved
+//     with the CSRF token; an older link to API tokens opens channel scope;
 //   - a 401 in the middle of the session, or a change refused for the session (a 403 naming no
 //     field), ends the page with the sign-in prompt, closing the page's own dialogs only;
 //   - a refused form keeps the tab from reloading under it when the release is revoked;
@@ -41,10 +42,10 @@ const { activityApp, cspCollector, launchBrowser, OWNERS, overlaySource, steadyR
 
 type Owner = "slack" | "teams" | "gchat";
 const OWNER_LIST: Owner[] = ["slack", "teams", "gchat"];
-const SECTIONS = ["General", "Voice calls", "Connections", "MCP servers", "Variables", "Skills", "SSH keys", "Channels"];
-const WITH_EMAIL = ["General", "Voice calls", "Connections", "Email accounts", "MCP servers", "Variables", "Skills", "SSH keys", "Channels"];
+const SECTIONS = ["Skills", "Connections", "MCP servers", "Variables", "General", "Voice calls", "SSH keys"];
+const WITH_EMAIL = ["Skills", "Connections", "Email accounts", "MCP servers", "Variables", "General", "Voice calls", "SSH keys"];
 // The groups of the section navigation: what is the person's own, then the link to a conversation's setup.
-const GROUPS = [["", ["General", "Voice calls"]], ["Your settings", ["Connections", "MCP servers", "Variables", "Skills", "SSH keys"]], ["Channel settings", ["Channels"]]];
+const GROUPS = [["", ["Skills", "Connections", "MCP servers", "Variables"]], ["Your account", ["General", "Voice calls", "SSH keys"]]];
 // The first card of each section switched in place.
 const FIRST_CARD: Record<string, string> = {
   general: "Account", voice: "How the agent talks to you on a call", connections: "Connections", email: "Email accounts",
@@ -121,15 +122,17 @@ test("Settings is a release page for every owner: the same sections, each render
     assert.equal(await page.title(), "Settings · ChannelGate");
     const boot = await bootOf(page);
 
-    // The same sections for every owner, in their groups: the person's own skills are a section
-    // here, and a conversation's setup is the Channels page.
+    // The same sections for every owner, in their groups, under the scope switch: the person's
+    // own skills are a section here, and a conversation's setup is the other scope.
     assert.deepEqual(await page.locator("#settings-nav a").allTextContents(), SECTIONS, `${owner}: the sections`);
     assert.equal(await page.locator('#settings-nav a[aria-current="page"]').textContent(), "General");
     assert.deepEqual(await page.locator("#settings-nav .settings-nav-group").evaluateAll((groups: any[]) => groups.map(group =>
       [group.querySelector(".settings-nav-heading")?.textContent ?? "", Array.from(group.querySelectorAll("a")).map((link: any) => link.textContent)])), GROUPS, `${owner}: the groups`);
     assert.equal(await page.locator('#settings-nav a[data-section="skills"]').getAttribute("href"), `${new URL(home).pathname}/settings#skills`);
-    assert.equal(await page.locator('#settings-nav a[data-section="channels"]').getAttribute("href"), `${new URL(home).pathname}/channels`);
-    assert.deepEqual(await page.locator(".page-nav a").allTextContents().then((labels: string[]) => labels.filter(label => ["Channels", "Settings", "Skills"].includes(label))), ["Channels", "Settings"], `${owner}: Channels is a page of its own, before Settings`);
+    assert.deepEqual(await page.locator("#settings-menu > .connections-tabs button").allTextContents(), ["Your settings", "Channel settings"], `${owner}: the scope switch`);
+    assert.equal(await page.locator('#settings-menu > .connections-tabs button[aria-pressed="true"]').textContent(), "Your settings");
+    assert.equal(await page.locator("#channels-conversation").count(), 0, `${owner}: no conversation picker in your scope`);
+    assert.deepEqual(await page.locator(".page-nav a").allTextContents().then((labels: string[]) => labels.filter(label => ["Channels", "Settings", "Skills"].includes(label))), ["Settings"], `${owner}: no Channels page`);
 
     // General: the account, the voice-clip card naming the person's own chat systems, the passkeys
     // page, and no chat system the person does not have.
@@ -235,10 +238,11 @@ test("Settings is a release page for every owner: the same sections, each render
     await skill.locator("input").uncheck();
     await openSection(page, "Variables", "variables");
 
-    // API tokens moved to the conversation they belong to: an older link opens Channels.
+    // API tokens moved to the conversation they belong to: an older link opens channel scope.
     await page.goto(`${home}/settings#api`);
-    await page.waitForURL(/\/channels$/);
-    await page.locator(".channels-page h1", { hasText: "Channels" }).waitFor();
+    await page.waitForURL(/\/settings\/channels$/);
+    await page.locator('#settings-panel[data-scope="channel"][data-section="list"]').waitFor();
+    assert.equal(await page.locator('#settings-menu > .connections-tabs button[aria-pressed="true"]').textContent(), "Channel settings");
 
     assert.deepEqual(await csp.violations(), [], `${owner}: no violation`);
     assert.deepEqual(csp.console, [], `${owner}: no policy message`);

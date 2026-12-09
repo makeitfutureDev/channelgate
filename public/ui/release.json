@@ -84,26 +84,6 @@
         ]
       },
       {
-        "view": "channels",
-        "label": "Channels",
-        "order": 55,
-        "paths": [
-          "channels"
-        ],
-        "requires": [],
-        "entry": "activity/pages/channels.js",
-        "styles": [
-          "kit/kit.css",
-          "activity/settings/parts.css",
-          "activity/chrome.css",
-          "activity/settings/connections.css",
-          "activity/settings/api-tokens.css",
-          "activity/settings/nav.css",
-          "activity/skill-picker.css",
-          "activity/pages/channels.css"
-        ]
-      },
-      {
         "view": "settings",
         "label": "Settings",
         "order": 60,
@@ -111,7 +91,9 @@
           "settings",
           "settings/email",
           "settings/connections",
-          "settings/connections/new"
+          "settings/connections/new",
+          "settings/channels",
+          "channels"
         ],
         "requires": [],
         "entry": "activity/pages/settings.js",
@@ -121,7 +103,9 @@
           "activity/settings/parts.css",
           "activity/settings/connections.css",
           "activity/skill-picker.css",
-          "activity/settings/nav.css"
+          "activity/settings/api-tokens.css",
+          "activity/settings/nav.css",
+          "activity/settings/channel-scope.css"
         ]
       }
     ]
@@ -298,7 +282,7 @@
     "activity/call-overlay.js": "18532c46c87428130c5a7facc7c23c8a399c83cc6adefa0522b5f5f01199638f",
     "activity/call-worklet.js": "52cd1c681e63056b2b3617222fc29d6203d9854e88818004a995ade27e9ecf7d",
     "activity/channels/access.js": "ee328d6ab3550be89f8c0f29a7ce5ca8c56fc1d9499eb6cfcca00292bd6cd88c",
-    "activity/channels/connections.js": "8ca286495e7decfb297751d23ee5fa051a922dd34e257733138ae696bc9fd08a",
+    "activity/channels/connections.js": "d0ccd6824b3049d4f2a9200e017395ce00616f604677990d6014c1a060a93800",
     "activity/channels/layer.js": "03836182bfd7d625dcafcee403ca4f6a496e0e5386a6088fd0ac1d5d747b75cb",
     "activity/channels/models.js": "4cd2b73d88013df32aa5cf5426805bad6ce8e0071c22f6a7a87a6070acb3f205",
     "activity/chrome.css": "2ab76dfdc18a49f4ba0daced05b5563478a0dc7290a1795f2c7b79691c89e63e",
@@ -324,23 +308,23 @@
     "activity/pages/automations.js": "4be9d446a3549a81bb6c2845fb798d4d9eb4ac0cabe0ff10d165e479e8f0006f",
     "activity/pages/calls.css": "0dc86345489a9d0a8e28364c0a31ef67d7ac8eaf090f9773120273a22b0bd518",
     "activity/pages/calls.js": "43e177471a3e59a846bf84c037ba3a7a221a91c9829edb60286dd5b5ea43f372",
-    "activity/pages/channels.css": "48b0579e53a92ac2b88e396baf56788d4614c56eedd4abdd635fd9f14cd990b1",
-    "activity/pages/channels.js": "f9927b093b2c96ba7b1e320641b4190c9a014d77b07e8ea158027000e514b5b7",
     "activity/pages/roi.js": "7dff98e8e84c81c090e787045f823437cb6fa91acb752fdf3ea6a566c0fbd7d8",
-    "activity/pages/settings.js": "59c168f3f596ae054c5876272d86b623046d44c5f5457382128bafe3de381d7a",
+    "activity/pages/settings.js": "4c56de5b5860835b519c21f8decf51247b07b34f02e57ba906e6af7a83d6ca85",
     "activity/pages/subscriptions.js": "ad2d2fa0f658d7a6797112759c9072b8cf99d4fa58ce5d6bcf4ae02738e05b94",
     "activity/settings/api-tokens.css": "82412651b52d9570cdb2d6948d921ff93b96045426cdf0e5a1fb2dc45cbb045d",
     "activity/settings/api-tokens.js": "33e601373249031f1851101b33f1809222a63b4649eb5d621d9adb512be00dff",
+    "activity/settings/channel-scope.css": "b083790dd557ea18c2810c1480c0c662f1da632bef52f09e8ec7fce6bc8a8cd1",
+    "activity/settings/channel-scope.js": "4a55092aa57dc189e5f348433534f9d7c945036cff9ea87cc4ba37cd0b95566d",
     "activity/settings/connections.css": "a80a64143a6c3f1dfaab526f23771b86b408d985c4990d5f9b9724bce5a5b984",
     "activity/settings/connections.js": "961d10bf4561f2a774ae4a0bec302958a0fd960eb30dd29422ea8a86918725b8",
     "activity/settings/email.js": "6628e6a8d6788a4b21be0fc50066f620f654e8ecc42679bfc9c25a0ec90bc8fa",
     "activity/settings/general.js": "5a962e8da4c3541ed363b90bcc5fbebab426dbf5ae00aa766979edd65d4b0b7b",
     "activity/settings/mcps.js": "8ca13a315192ed73ba2a4f045cf0b42b46583c3830b2edf7a9c1794c0114ef03",
-    "activity/settings/nav.css": "c6a0a394ead86bb50f131504d3591da5da1fe2c0bed83859d33d5a835bfb6fdf",
-    "activity/settings/nav.js": "21108aa0013330b66ff1db8833846d91c4d74c7593a25233fc9fe4f78a6022a1",
+    "activity/settings/nav.css": "7cb0c10e6fd74e814e7f8f553ecdcb899249c5dbc98e566bd434b09e8b3d43f5",
+    "activity/settings/nav.js": "8fde69a5fb1d0cfba3b1e4a8ebbd24f196bb267e30c79e4bcacbe46556f7fcc9",
     "activity/settings/parts.css": "be3381b5d8752c0860ff3a82706a26b0fcf922f9e3a963cf9e3414dcdc576151",
     "activity/settings/parts.js": "dbe6b604fe45efbe2726638d2ae87e44544287859c12b3188f7d838097330ee6",
-    "activity/settings/skills.js": "cf316125e04133eaaf0429e87f7662c5ead3803b3042e5ece5a0cd6ee04180b2",
+    "activity/settings/skills.js": "03dc21eaaf5a6cff9e1d30ce29e36987c3b08993ddf5ad05a13d768261cc773c",
     "activity/settings/ssh.js": "b30dd3bcaeff2ca12680d170b056e1939c190d8bbbdcbf8c10466ac329ea2d74",
     "activity/settings/variables.js": "d39b85a88eb6257b9922f98c9fc0eb0a5282c6e3fc3ecc184a2755bd4dc2eda2",
     "activity/settings/voice.js": "639b978ac0b3fe1b1b07cce3701b7fc065934b16c4b021d3187d68da62568304",

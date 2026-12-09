@@ -12,7 +12,7 @@
 // A refusal of a change the person can act on is `{ error, field }` (400, 403, 404, 409). Nothing
 // here is a secret's value: a variable is its name and last four characters, a server its address
 // and the last four characters of its token. Every field a page reads is checked again in
-// ui/activity/pages/channels.ts, so an older or partial answer renders rather than breaks.
+// ui/activity/settings/channel-scope.ts, so an older or partial answer renders rather than breaks.
 import type { EmailAccount, McpSettings, SettingsChange, UserVariable } from "./settings.ts";
 
 /** What the person may change in one conversation; a courtesy, the server asks again at a write. */

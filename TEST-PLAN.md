@@ -11,6 +11,38 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Activity Settings holds channel settings (0.7.3, 2026-12-09)
+
+- [ ] 0.7.3: Activity → Settings is the one settings page, with a scope switch and one menu; the
+  Channels page is gone and its addresses open channel scope. Engine-independent (no turn runs).
+  Browser (`npm run test:browser -- test/activity-settings-ui-browser.test.ts test/activity-channels-ui-browser.test.ts`,
+  a Slack person with a linked Teams account, a Teams-only and a Google-Chat-only person):
+  `/settings` shows "Your settings" pressed, no conversation picker, the sections Skills,
+  Connections, MCP servers, Variables | Your account: General, Voice calls, SSH keys, and no
+  Channels item in the top navigation; `/settings/channels` is served by the Settings entry with
+  "Channel settings" pressed, the conversation list in the panel and no sections; opening the
+  conversation shows the menu as switch, picker (naming it), sections (Skills, Connections, MCP
+  servers, Variables | Runs and access: Models, Access, API tokens), and every section works as
+  the Channels page's did (skills save, variables, models, access, connections, MCP servers, API
+  tokens); from Connections, "Your settings" opens `/settings/connections` and "Channel
+  settings" opens `#<conversation>/connections` again; from API tokens, "Your settings" opens
+  General and "Channel settings" then opens Skills; `channels#<conversation>/connections` opens
+  `/settings/channels` at Connections; `skills#<conversation>` and `skills#me` open the
+  conversation's skills and Your settings → Skills; `settings#api` opens channel scope; a 401 on
+  the conversation list ends the page; no sideways scroll at 390 px; no policy violation.
+  `test/activity-shell.test.ts`: the release has no Channels page and Settings claims `channels`
+  and `settings/channels`.
+  Live acceptance (Xavier; a test channel you manage and your direct message; Claude and Codex
+  need not run): (1) open Activity: the top navigation has Settings and no Channels; (2) Settings:
+  the switch shows Your settings, the menu lists Skills, Connections, MCP servers, Variables, then
+  General, Voice calls, SSH keys; (3) choose Channel settings, pick the test channel in the
+  picker under the switch: its sections appear in the same menu with Skills, Connections, MCP
+  servers, Variables in the same places, then Models, Access, API tokens; (4) open Connections,
+  switch to Your settings and back: Connections stays shown, and the test channel comes back;
+  (5) pick your direct message: no Access or Email accounts section, Connections links to your
+  own; (6) open an old link `…/channels#<test channel id>/tokens`: Settings opens at that
+  channel's API tokens. Pass: all six as stated, no policy violation in the console.
+
 ## Activity skills drawn like Connections (0.7.3, 2026-12-09)
 
 - [ ] 0.7.3: the shared skill picker is Connections' grid of cards under "Active (N)" / "All (N)",

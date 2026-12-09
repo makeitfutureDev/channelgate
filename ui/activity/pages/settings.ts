@@ -1,19 +1,25 @@
-// Activity → Settings: the person's own preferences and connections, which follow them into every
-// conversation (nobody else's runs use them). Served at settings, settings/email and
-// settings/connections(/new); the sections are listed once, in their groups, in
-// ../settings/nav.ts and each is its own module. What belongs to one conversation (its skills,
-// connections, models, access, variables and API tokens) is on the Channels page, which the
-// navigation links to.
+// Activity → Settings: one page, one menu, two scopes switched at the top of the menu.
+// - "Your settings": the person's own preferences and connections, which follow them into every
+//   conversation (nobody else's runs use them). Served at settings, settings/email and
+//   settings/connections(/new).
+// - "Channel settings": what belongs to one conversation (its skills, connections, mailboxes, MCP
+//   servers, variables, models, access and API tokens), the conversation picked under the switch
+//   (../settings/channel-scope.ts). Served at settings/channels; the older Channels page's
+//   address, channels, opens it too and keeps its `#<conversation>/<section>`.
+// The sections are listed once, in their groups and scopes, in ../settings/nav.ts; the ones both
+// scopes have keep their label and place, and switching scope keeps the section shown when the
+// other scope has it.
 //
-// - Everything comes from GET /api/settings and goes back as ONE change per POST (with the
-//   session's CSRF token, through the kit's API client); the answer's settings replace the page's.
+// - The person's own settings come from GET /api/settings and go back as ONE change per POST (with
+//   the session's CSRF token, through the kit's API client); the answer's settings replace the page's.
 //   A refusal shows beside the form that caused it, keeping what was typed except write-only
 //   fields, which are emptied as soon as a form is sent.
 // - Copy that depends on the person's chat systems comes from their declared facts
 //   (`boot.platforms`), never from a chat system's name.
-// - When the session ends (an API call answers 401, the settings are refused on read, or a change
-//   is refused for the session rather than for a field) the page stops, shows nothing of the
-//   person's settings and says how to sign in again.
+// - When the session ends (an API call answers 401, the settings or the list of conversations are
+//   refused on read, or a change is refused for the session rather than for a field) the page
+//   stops, shows nothing of the person's settings or of any conversation and says how to sign in
+//   again.
 // - The page follows no live stream (it shows no feed, and a stream would hold one of the
 //   person's few stream slots): it learns of a new release, and of the end of the session, from
 //   the answers to its own calls.
@@ -21,16 +27,17 @@ import type { SettingsChange, SettingsChangeAnswer, UserSettings } from "../../c
 import type { ActionEvent } from "../../kit/actions.ts";
 import { ApiError, type Api } from "../../kit/api.ts";
 import { type Child, h } from "../../kit/dom.ts";
-import { activitySurface, definePage, mountPage, type PageContext, type Surface } from "../../kit/page.ts";
+import { activitySurface, definePage, mountPage, type Surface } from "../../kit/page.ts";
 import { platformCopy } from "../../kit/platform-copy.ts";
 import { mountChrome, SESSION_ENDED } from "../chrome.ts";
-import { DISCARD_SKILLS, emptySkillPicker, skillsDirty } from "../skill-picker.ts";
-import { connections, initialConnections, stopConnections } from "../settings/connections.ts";
+import { DISCARD_SKILLS, emptySkillPicker, PERSONAL_SKILLS, skillsDirty } from "../skill-picker.ts";
+import { channelDirty, channelHref, channelQuestion, channelScope, type Ctx, emptyChannelScope, LIST_PATH, type PageState, readChannelHash } from "../settings/channel-scope.ts";
+import { connections, initialConnections, stopConnections, viewTabs } from "../settings/connections.ts";
 import { email } from "../settings/email.ts";
 import { currentTheme, general } from "../settings/general.ts";
 import { mcps } from "../settings/mcps.ts";
-import { initialSection, MOVED_SECTIONS, pageSections, SECTION_GROUPS, sectionById, sectionNav, settingsSections, type SectionId } from "../settings/nav.ts";
-import { clearSecrets, empty, formOf, isRecord, type Section, type SectionAction, type SettingsPage, type SettingsState, text } from "../settings/parts.ts";
+import { initialSection, MOVED_SECTIONS, OWN_GROUP, type Scope, scopeSections, sectionById, sectionNav, type SectionId, type SettingsSection } from "../settings/nav.ts";
+import { clearSecrets, empty, formOf, isRecord, type Section, type SectionAction, type SettingsPage, text } from "../settings/parts.ts";
 import { skills } from "../settings/skills.ts";
 import { ssh } from "../settings/ssh.ts";
 import { variables } from "../settings/variables.ts";
@@ -42,12 +49,13 @@ const app = document.getElementById("cg-app");
 if (!app) throw new Error("The page has no #cg-app");
 const chrome = mountChrome(app, surface, { connection: false });
 
-// The session's API, watched: any 401, the settings themselves refused, or a change refused with
-// no field it is about (an origin or CSRF mismatch, access ended: a refusal of the change itself
-// always names its field, "" included), ends the page. (A conversation's API tokens refused is
-// about that conversation, not the session.)
+// The session's API, watched: any 401, the settings themselves or the list of conversations
+// refused, or a change to the person's settings refused with no field it is about (an origin or
+// CSRF mismatch, access ended: a refusal of the change itself always names its field, ""
+// included), ends the page. (A refusal about one conversation is about that conversation, not the
+// session.)
 const ended = (method: string, path: string, error: unknown) => error instanceof ApiError
-  && (error.status === 401 || (path === "/api/settings" && error.status === 403
+  && (error.status === 401 || (error.status === 403 && path === LIST_PATH) || (path === "/api/settings" && error.status === 403
     && (method === "GET" || !(isRecord(error.body) && Object.hasOwn(error.body, "field")))));
 const request: Api["request"] = async (method, path, body, options) => {
   try {
@@ -68,11 +76,21 @@ const api: Api = {
 };
 const watched: Surface = { kind: surface.kind, release: surface.release, boot: surface.boot, api, listen: surface.listen };
 
-const SECTIONS: Readonly<Record<Exclude<SectionId, "channels">, Section>> = { general, voice, connections, email, mcps, variables, skills, ssh };
-const sectionOf = (id: SectionId): Section => SECTIONS[id as Exclude<SectionId, "channels">] ?? general;
-// Unsaved skill ticks are thrown away only when the person agrees.
-const leaveOk = (state: SettingsState): boolean => state.section !== "skills" || !skillsDirty(state.skills) || !globalThis.confirm || globalThis.confirm(DISCARD_SKILLS);
+// The person's own sections.
+type OwnId = "general" | "voice" | "connections" | "email" | "mcps" | "variables" | "skills" | "ssh";
+const SECTIONS: Readonly<Record<OwnId, Section>> = { general, voice, connections, email, mcps, variables, skills, ssh };
+const sectionOf = (id: SectionId): Section => (Object.hasOwn(SECTIONS, id) ? SECTIONS[id as OwnId] : general);
 const platforms = platformCopy(boot.platforms);
+const scope = channelScope({ api, boot, platforms, ended: () => chrome.ended });
+// What leaving the section shown throws away, and whether the person agreed to it.
+const dirty = (state: PageState): boolean => !state.ended && (state.scope === "channel" ? channelDirty(state) : state.section === "skills" && skillsDirty(state.skills));
+const leaveOk = (state: PageState): boolean => !dirty(state) || !globalThis.confirm
+  || globalThis.confirm(state.scope === "channel" ? channelQuestion(state) : DISCARD_SKILLS);
+// Where the page was opened: the channel scope's own path, or the older Channels page's.
+const CHANNEL_PATH = /\/(?:settings\/)?channels\/?$/;
+const openedInChannels = CHANNEL_PATH.test(location.pathname);
+// The conversation channel scope showed last in this tab: the scope switch opens it again.
+let lastChannel = "";
 const LOAD_FAILED = "Settings couldn’t load. Refresh the page to try again.";
 const NOT_SAVED = "That change couldn’t be saved. Please try again.";
 
@@ -98,8 +116,6 @@ function refusalOf(error: unknown): string {
     && (error.status === 400 || (error.status === 403 && Object.hasOwn(error.body, "field")))) return error.body.error;
   return NOT_SAVED;
 }
-
-type Ctx = PageContext<SettingsState, Record<string, never>>;
 
 function settingsPage(ctx: Ctx): SettingsPage {
   return {
@@ -133,15 +149,42 @@ function settingsPage(ctx: Ctx): SettingsPage {
   };
 }
 
-function open(ctx: Ctx, id: SectionId): void {
-  const section = sectionById(boot.features, id);
-  if (!section) return;
-  // Keep the section shown when the person keeps their unsaved ticks.
-  if (section.id !== ctx.state.section && !leaveOk(ctx.state)) return void ctx.set({});
-  ctx.set({ section: section.id, editing: null, notice: "", noticeKind: "", formError: null, draft: null });
-  globalThis.history?.replaceState?.(null, "", boot.base + section.path);
+// Open one of the person's own sections (switching to your scope when another is shown). False
+// when the person kept their unsaved changes instead.
+function open(ctx: Ctx, id: SectionId, { push = false }: { push?: boolean } = {}): boolean {
+  const section = sectionById(boot.features, id, "you");
+  if (!section?.path) return false;
+  const moving = ctx.state.scope !== "you";
+  // Keep the section shown when the person keeps their unsaved changes.
+  if ((moving || section.id !== ctx.state.section) && !leaveOk(ctx.state)) { ctx.set({}); return false; }
+  // The skill picker shows one id at a time: the person's own are read again here, and the
+  // conversation left is the one the switch brings back.
+  if (moving) { lastChannel = ctx.state.channelId; scope.clear(ctx); }
+  ctx.set({ scope: "you", section: section.id, editing: null, notice: "", noticeKind: "", formError: null, draft: null, busy: false });
+  globalThis.history?.[push && moving ? "pushState" : "replaceState"]?.(null, "", boot.base + section.path);
   const entered = sectionOf(section.id).enter?.(settingsPage(ctx));
   if (entered instanceof Promise) entered.catch(error => console.error(error));
+  return true;
+}
+
+// Show one conversation's section, or the list (`channelId` ""). False when the person kept their
+// unsaved changes instead.
+function openChannel(ctx: Ctx, channelId: string, id: SectionId, options: { push?: boolean } = {}): boolean {
+  if (ctx.state.ended) return false;
+  if (ctx.state.scope === "channel" && channelId === ctx.state.channelId && id === ctx.state.section) return true;
+  if (!leaveOk(ctx.state)) { ctx.set({}); return false; }
+  scope.show(ctx, channelId, id, options);
+  if (!ctx.state.list) void scope.loadList(ctx);
+  return true;
+}
+
+// The scope switch: the section shown stays when the other scope has it.
+function switchScope(ctx: Ctx, next: Scope): void {
+  if (ctx.state.ended || next === ctx.state.scope) return;
+  const keep = (list: readonly SettingsSection[]) => list.some(section => section.id === ctx.state.section);
+  if (next === "you") { open(ctx, keep(scopeSections(boot.features, "you")) ? ctx.state.section : "general", { push: true }); return; }
+  // The conversation shown last in this tab, if any, else the list.
+  openChannel(ctx, lastChannel, keep(scopeSections(boot.features, "channel")) ? ctx.state.section : "skills");
 }
 
 async function load(ctx: Ctx): Promise<void> {
@@ -154,7 +197,7 @@ async function load(ctx: Ctx): Promise<void> {
   }
 }
 
-function status(state: SettingsState): Child {
+function status(state: PageState): Child {
   const message = state.ended ? SESSION_ENDED : state.notice;
   const kind = state.ended ? "error" : state.noticeKind;
   return h("div", { class: ["settings-status", kind], attrs: { id: "settings-status", role: "status", hidden: !message }, aria: { live: "polite" } },
@@ -162,34 +205,55 @@ function status(state: SettingsState): Child {
     state.ended ? [" ", h("a", { class: "settings-signin", attrs: { href: "/activity/login" } }, "Sign in")] : null);
 }
 
-function view(state: SettingsState): Child {
-  const current = state.section;
-  const listed = settingsSections(boot.features);
-  const nav = sectionNav("settings-nav", "Settings sections", SECTION_GROUPS.map(group => ({
-    id: group.id, label: group.label,
-    links: listed.filter(section => section.group === group.id).map(section => ({
-      label: section.label, href: boot.base + section.path, current: section.id === current,
-      data: { section: section.id, key: section.id, ...(section.page ? {} : { action: "section" }) },
-    })),
-  })));
+// The menu: the scope switch, the conversation picker in channel scope, and the scope's sections.
+function menu(state: PageState): Child {
   const locked = state.busy || state.ended;
-  let body: Child[] = [];
-  if (state.ended) body = [];
-  else if (!state.settings) body = [empty(state.loadFailed ? "" : "Loading your settings…")];
-  else body = sectionOf(current).view({ state, data: state.settings, boot, platforms, locked });
-  return h("section", { class: "settings-page", aria: { label: "Settings" } },
-    h("div", { class: "settings-head" },
-      h("h1", null, "Settings"),
-      h("p", { class: "settings-copy" }, "Your own preferences and connections. They follow you into every conversation; nobody else's runs use them. A conversation's own setup is on the Channels page.")),
-    status(state),
-    h("div", { class: "settings-layout" },
-      nav,
-      h("div", { class: "settings-panel", attrs: { id: "settings-panel" }, aria: { busy: state.busy }, dataset: { section: current } }, body)));
+  const channel = state.scope === "channel";
+  const listed = channel ? scope.sections(state) : scopeSections(boot.features, "you");
+  const link = (section: SettingsSection) => ({
+    label: section.label, current: section.id === state.section,
+    href: channel ? channelHref(boot.base, state.channelId, section.id) : boot.base + (section.path ?? "/settings"),
+    data: { action: "section", section: section.id, key: section.id },
+  });
+  const nav = sectionNav("settings-nav", channel ? "This conversation’s sections" : "Your sections", [
+    { id: "", label: "", links: listed.filter(section => section.group === "").map(link) },
+    { id: "own", label: OWN_GROUP[state.scope], links: listed.filter(section => section.group === "own").map(link) },
+  ]);
+  return h("div", { class: "settings-menu", attrs: { id: "settings-menu" }, dataset: { scope: state.scope } },
+    viewTabs("Whose settings", [["you", "Your settings"], ["channel", "Channel settings"]], state.scope, "settings-scope", state.ended),
+    channel && !state.ended ? scope.picker(state, locked) : null,
+    nav);
 }
 
-// Every section's actions, by name, plus the page's own.
+function view(state: PageState): Child {
+  const current = state.section;
+  const locked = state.busy || state.ended;
+  const channel = state.scope === "channel";
+  let body: Child[] = [];
+  if (state.ended) body = [];
+  else if (channel) body = scope.panel(state);
+  else if (!state.settings) body = [empty(state.loadFailed ? "" : "Loading your settings…")];
+  else body = sectionOf(current).view({ state, data: state.settings, boot, platforms, locked });
+  return h("section", { class: "settings-page", aria: { label: "Settings" }, dataset: { scope: state.scope } },
+    h("div", { class: "settings-head" },
+      h("h1", null, "Settings"),
+      h("p", { class: "settings-copy" }, channel ? scope.heading(state)
+        : "Your own preferences and connections. They follow you into every conversation; nobody else's runs use them.")),
+    status(state),
+    h("div", { class: "settings-layout scoped" },
+      menu(state),
+      h("div", { class: "settings-panel", attrs: { id: "settings-panel" }, aria: { busy: state.busy }, dataset: { section: channel && !state.channelId ? "list" : current, scope: state.scope } }, body)));
+}
+
+// Every section's actions, by name, plus the page's own. A name both scopes use runs the one of
+// the scope shown.
 const sectionActions: Record<string, SectionAction> = {};
 for (const section of Object.values(SECTIONS)) Object.assign(sectionActions, section.actions ?? {});
+const scoped = (name: string) => (ctx: Ctx, action: ActionEvent): unknown => {
+  if (ctx.state.scope === "channel") return scope.actions[name]?.(ctx, action);
+  const own = sectionActions[name];
+  return own ? run(ctx, own, action) : undefined;
+};
 
 // A section's action. A form whose change was refused still holds what the person typed: its
 // submit ends in a quiet rejection (an AbortError, which the kit does not report) so the kit keeps
@@ -205,47 +269,93 @@ function run(ctx: Ctx, handler: SectionAction, action: ActionEvent): unknown {
 }
 
 let hashListener: (() => void) | null = null;
+let popListener: (() => void) | null = null;
 let unloadGuard: ((event: BeforeUnloadEvent) => void) | null = null;
 let themeWatch: MutationObserver | null = null;
-const page = definePage<SettingsState, Record<string, never>>({
+const start = openedInChannels ? readChannelHash(location.hash) : null;
+// The URL as the page reads it now: your scope's section or a conversation's.
+const readUrl = (): { scope: Scope; channelId: string; section: SectionId } | null => {
+  if (CHANNEL_PATH.test(location.pathname)) { const at = readChannelHash(location.hash); return { scope: "channel", ...at }; }
+  const named = String(location.hash || "").replace(/^#/, "");
+  const section = sectionById(boot.features, named, "you");
+  return section ? { scope: "you", channelId: "", section: section.id } : null;
+};
+const page = definePage<PageState, Record<string, never>>({
   id: "settings",
   data: {},
   initial: {
-    section: initialSection(boot.features, location.hash, boot.sub),
+    scope: start ? "channel" : "you",
+    section: start ? start.section : initialSection(boot.features, location.hash, boot.sub),
     settings: null, loadFailed: false, busy: false, ended: false, notice: "", noticeKind: "", editing: null, formError: null, draft: null,
     theme: currentTheme(),
-    tokens: { channels: null, channelId: "", list: null, loading: false, message: "" },
+    tokens: { channels: null, channelId: start?.channelId ?? "", list: null, loading: false, message: "" },
     connections: initialConnections(boot.sub.connectionsNew),
     skills: emptySkillPicker(),
+    ...emptyChannelScope(start?.channelId ?? ""),
   },
   view: ctx => view(ctx.state),
   actions: {
-    ...Object.fromEntries(Object.entries(sectionActions).map(([name, handler]) => [name, (ctx: Ctx, action: ActionEvent) => run(ctx, handler, action)])),
-    section: (ctx, action) => { if (!ctx.state.ended) open(ctx, (action.data.section ?? "general") as SectionId); },
+    ...Object.fromEntries([...new Set([...Object.keys(sectionActions), ...Object.keys(scope.actions)])].map(name => [name, scoped(name)])),
+    section: (ctx, action) => {
+      action.event.preventDefault();
+      if (ctx.state.ended) return;
+      const id = (action.data.section ?? "") as SectionId;
+      if (ctx.state.scope === "channel") { if (scope.sections(ctx.state).some(section => section.id === id)) openChannel(ctx, ctx.state.channelId, id); return; }
+      open(ctx, id || "general");
+    },
+    "settings-scope": (ctx, action) => switchScope(ctx, action.data.tab === "channel" ? "channel" : "you"),
+    "channel-open": (ctx, action) => { action.event.preventDefault(); openChannel(ctx, action.data.channel ?? "", "skills"); },
+    // A direct message has no Access section: picking one from Access opens its Skills.
+    "channel-pick": (ctx, action) => {
+      if (!openChannel(ctx, action.value, ctx.state.section === "access" ? "skills" : ctx.state.section)) (action.element as HTMLSelectElement).value = ctx.state.channelId;
+    },
     "cancel-edit": ctx => ctx.set({ editing: null, formError: null, draft: null }),
   },
   enter(ctx) {
-    // A section that moved to another page: an older link opens it there.
+    // A section that moved: an older link opens it where it is now.
     const named = String(location.hash || "").replace(/^#/, "");
-    if (Object.hasOwn(MOVED_SECTIONS, named)) { location.replace(boot.base + MOVED_SECTIONS[named]); return undefined; }
-    unloadGuard = event => { if (!ctx.state.ended && ctx.state.section === "skills" && skillsDirty(ctx.state.skills)) { event.preventDefault(); event.returnValue = ""; } };
+    if (!start && Object.hasOwn(MOVED_SECTIONS, named)) { location.replace(boot.base + MOVED_SECTIONS[named]); return undefined; }
+    // The person's own skills: an older link to the Skills page's "Only me" opens them in your scope.
+    if (start?.channelId === PERSONAL_SKILLS) { location.replace(`${boot.base}/settings#skills`); return undefined; }
+    // The older Channels page's address: the same conversation and section, at this page's own.
+    if (start) globalThis.history?.replaceState?.(null, "", channelHref(boot.base, start.channelId, start.section));
+    unloadGuard = event => { if (dirty(ctx.state)) { event.preventDefault(); event.returnValue = ""; } };
     globalThis.addEventListener("beforeunload", unloadGuard);
-    // Back/forward and edited links change only the hash: follow them without a reload.
+    // Back/forward and edited links: follow them without a reload. The person who keeps unsaved
+    // changes keeps them, and the URL goes back to what is shown.
+    const follow = () => {
+      const next = readUrl();
+      const state = ctx.state;
+      if (!next || state.ended) return;
+      if (next.scope === "channel" && next.channelId === PERSONAL_SKILLS) { open(ctx, "skills"); return; }
+      if (next.scope === state.scope && next.section === state.section && next.channelId === state.channelId) return;
+      const moved = next.scope === "channel" ? openChannel(ctx, next.channelId, next.section, { push: false }) : open(ctx, next.section);
+      if (!moved) globalThis.history?.replaceState?.(null, "", state.scope === "channel" ? channelHref(boot.base, state.channelId, state.section)
+        : boot.base + (sectionById(boot.features, state.section, "you")?.path ?? "/settings"));
+    };
     hashListener = () => {
       const next = String(location.hash || "").replace(/^#/, "");
-      if (Object.hasOwn(MOVED_SECTIONS, next)) return void location.replace(boot.base + MOVED_SECTIONS[next]);
-      if (next !== ctx.state.section && pageSections(boot.features).some(section => section.id === next)) open(ctx, next as SectionId);
+      if (!CHANNEL_PATH.test(location.pathname) && Object.hasOwn(MOVED_SECTIONS, next)) return void location.replace(boot.base + MOVED_SECTIONS[next]);
+      follow();
     };
+    popListener = follow;
     globalThis.addEventListener("hashchange", hashListener);
+    globalThis.addEventListener("popstate", popListener);
     // The header's theme switch and General's select show one choice.
     themeWatch = new MutationObserver(() => { if (ctx.state.theme !== currentTheme()) ctx.set({ theme: currentTheme() }); });
     themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    const entered = sectionOf(ctx.state.section).enter?.(settingsPage(ctx));
-    if (entered instanceof Promise) entered.catch(error => console.error(error));
+    if (start) {
+      scope.show(ctx, start.channelId, start.section, { push: false, fresh: true });
+      void scope.loadList(ctx);
+    } else {
+      const entered = sectionOf(ctx.state.section).enter?.(settingsPage(ctx));
+      if (entered instanceof Promise) entered.catch(error => console.error(error));
+    }
     return load(ctx);
   },
   leave() {
     if (hashListener) globalThis.removeEventListener("hashchange", hashListener);
+    if (popListener) globalThis.removeEventListener("popstate", popListener);
     if (unloadGuard) globalThis.removeEventListener("beforeunload", unloadGuard);
     themeWatch?.disconnect();
   },
@@ -255,8 +365,9 @@ const mounted = mountPage(chrome.main, page, watched);
 // Nothing of the person's settings stays on screen once the session has ended.
 chrome.onEnd(() => {
   stopConnections();
+  scope.clear(mounted.ctx);
   mounted.ctx.set({ ended: true, busy: false, settings: null, editing: null, draft: null, formError: null,
-    tokens: { channels: null, channelId: "", list: null, loading: false, message: "" }, connections: initialConnections(false), skills: emptySkillPicker() });
+    tokens: { channels: null, channelId: "", list: null, loading: false, message: "" }, connections: initialConnections(false), skills: emptySkillPicker(), ...emptyChannelScope() });
   // The page's own dialogs only: the kit's release messages stay.
   for (const dialog of Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]:not([data-cg-kit])"))) dialog.close();
 });
