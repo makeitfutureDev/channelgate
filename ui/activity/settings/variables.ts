@@ -13,6 +13,12 @@ function kindOf(variable: UserVariable): string {
   return `Hidden · ${hosts.length ? hosts.join(", ") : "servers approved by an admin"}`;
 }
 
+// Who set a conversation's variable: the person's name, else the stored id or label. A person's own
+// variables carry no setter (they are theirs), so nothing is shown there.
+function setter(variable: UserVariable): string {
+  return String(variable.setByName || "").trim() || String(variable.setBy || "").trim();
+}
+
 export interface VariableWords { title: string; copy: string }
 const YOURS: VariableWords = {
   title: "Your variables",
@@ -24,8 +30,8 @@ export const variablesSection = (words: VariableWords): Section => ({
     const items = Array.isArray(data.variables) ? data.variables : [];
     const list = card(words.title, words.copy,
       items.map(variable => {
-        const set = when(variable.setAt);
-        return row(variable.name, `${kindOf(variable)}${variable.last4 ? ` · ••${variable.last4}` : ""}${set ? ` · ${set}` : ""}`,
+        const set = when(variable.setAt), by = setter(variable);
+        return row(variable.name, `${kindOf(variable)}${variable.last4 ? ` · ••${variable.last4}` : ""}${by ? ` · set by ${by}` : ""}${set ? ` · ${set}` : ""}`,
           [button("Replace", "variable-edit", { data: { name: variable.name }, disabled: locked }),
             button("Remove", "variable-remove", { kind: "danger", data: { name: variable.name }, disabled: locked })], `variable:${variable.name}`);
       }),

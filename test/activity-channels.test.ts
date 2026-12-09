@@ -250,6 +250,8 @@ test("the setup shows names and last characters, never a secret's value", async 
   assert.equal(channel.name, "#general");
   assert.equal(channel.personal, false);
   assert.deepEqual(channel.variables.map((item: Loose) => [item.name, item.exposure, item.last4]), [["STRIPE_KEY", "hidden", "WXYZ"]]);
+  // Who set it: the stored id and the person's name from the gateway's user records.
+  assert.deepEqual(channel.variables.map((item: Loose) => [item.setBy, item.setByName]), [[OTHER, "Other Person"]]);
   assert.deepEqual(channel.mcps.servers.map((item: Loose) => [item.name, item.url, item.authType, item.tokenLast4]), [["linear", "https://mcp.linear.app/mcp", "bearer", "QRST"]]);
   assert.deepEqual(channel.connections.composio, { configured: true, last4: "LMNO", label: "Team account" });
   assert.equal(channel.connections.make.configured, false);
@@ -277,6 +279,7 @@ test("a participant adds, replaces and removes a variable; the value never comes
   assert.equal(added.status, 200, added.raw);
   assert.match(added.body.notice, /^Added API_KEY\./);
   assert.deepEqual(added.body.channel.variables.map((item: Loose) => [item.name, item.exposure, item.last4]).sort(), [["API_KEY", "hidden", "ABCD"], ["STRIPE_KEY", "hidden", "WXYZ"]]);
+  assert.deepEqual(added.body.channel.variables.find((item: Loose) => item.name === "API_KEY")?.setByName, "Ana Pop", "the row names who set it");
   assert.doesNotMatch(added.raw, new RegExp(`${NEW_VALUE}|${SECRET_VALUE}`));
   assert.deepEqual(events("channel_env_set").map((event) => [event.name, event.actor, event.via]), [["API_KEY", SLACK, "activity_channels"]]);
   assert.doesNotMatch(JSON.stringify(events("channel_env_set")), new RegExp(NEW_VALUE));

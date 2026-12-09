@@ -60,6 +60,29 @@ Code Worker channel each with one open thread owned by the approved tester, voic
   step phrase) and the voice says so. Pass: no command text, path of a shell, quote or URL appears
   in the panel or is spoken at any point of the task.
 - [ ] VOICE-ACTIVITY-NO-COMMAND-02 (Claude Code): the same in the Claude Code thread. Pass: as -01.
+## Activity → Channels → Variables names who set each variable (0.7.3, 2026-12-09)
+
+Fix (FEATURES.md "Activity → Channels: a conversation's setup in one page, and Settings
+regrouped", Variables). Root cause: the page's conversation view (`src/gateway/channels-view.ts`)
+copied each variable's name, kind, servers, last four characters and date but dropped the stored
+setter, and the shared Variables section (`ui/activity/settings/variables.ts`) had nothing to
+show. Automated:
+
+```sh
+node scripts/run-tests.mjs test/activity-channels.test.ts
+```
+
+- [x] `test/activity-channels.test.ts`: a variable stored by another member lists with `setBy`
+  (the bare id) and `setByName` (their name); one added on the page lists the adding person's
+  name; no value is in either answer.
+- [ ] `test/activity-channels-ui-browser.test.ts` (`npm run test:browser`): the added row reads
+  "set by …" for every owner.
+
+Live (not yet executed): ACT-CHANNELS-02 (Claude and Codex). As an approved non-admin member,
+Activity → Channels → the test channel → Variables, add a variable with a fake value. Expected:
+the row reads "Hidden · … · ••<last four> · set by <your name> · <date>", the same after a
+reload; a variable another member set shows their name. Pass: the setter is shown on both
+engines' channels and the value is nowhere on the page.
 
 ## A harness new to a thread is told where the thread's earlier files are (0.7.3, 2026-12-08)
 

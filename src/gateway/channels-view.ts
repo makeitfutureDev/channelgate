@@ -14,7 +14,7 @@
 import { listChannelEnv, MAX_CHANNEL_ENV_VARS } from "../config/channel-env.js";
 import type { ChannelSettings } from "../config/channel-settings.ts";
 import { getComposioMode, getEmailAccountsEnabled, getOrgAccessGrants } from "../config/settings.js";
-import { getChannelMeta, isAdmin, isApproved, listChannels } from "../config/store.js";
+import { getChannelMeta, getUser, isAdmin, isApproved, listChannels } from "../config/store.js";
 import { activityChannelName, isActivityDM } from "./activity-names.ts";
 import { canManageChannelConnections } from "./channel-connections.ts";
 import { connectionListRows, oneConnectionList } from "./connection-selection.ts";
@@ -99,7 +99,11 @@ export async function setupChannels(access: PersonAccess, userId: string, { view
   return rows.sort((a, b) => Number(b.personal) - Number(a.personal) || a.name.localeCompare(b.name));
 }
 
-export interface ChannelVariable { name: string; exposure: string; hosts: string[]; last4: string; provider: string; setAt: number | string }
+/**
+ * A conversation's variable. `setBy` is the stored setter (a bare chat user id, or a label such as
+ * "admin UI"); `setByName` that person's name from the gateway's user records, "" when none.
+ */
+export interface ChannelVariable { name: string; exposure: string; hosts: string[]; last4: string; provider: string; setBy: string; setByName: string; setAt: number | string }
 export interface ChannelServer { name: string; serverName: string; url: string; authType: string; tokenLast4: string; headers: number; queryParams: number; setAt: number | string }
 export interface ChannelMailbox { name: string; address: string; displayName: string; imap: unknown; smtp: unknown; sendEnabled: boolean; verifiedAt: string }
 export interface CatalogConnection {
@@ -139,6 +143,20 @@ export interface ChannelSetup extends ChannelSummary {
 const last4 = (value: unknown): string => (typeof value === "string" && value.length >= 12 ? value.slice(-4) : "");
 const count = (value: unknown): number => (Array.isArray(value) ? value.length : 0);
 
+/** The conversation's variables with who set each, by name where the gateway knows the person. */
+async function channelVariables(meta: Meta): Promise<ChannelVariable[]> {
+  const items = listChannelEnv(meta) as Record<string, any>[];
+  const names = new Map<string, string>();
+  for (const id of new Set(items.map((item) => String(item.setBy || "")).filter(Boolean))) {
+    names.set(id, String((await getUser(id).catch(() => null) as { name?: unknown } | null)?.name || "").slice(0, 120));
+  }
+  return items.map((item) => {
+    const setBy = String(item.setBy || "");
+    return { name: String(item.name), exposure: String(item.exposure || ""), hosts: Array.isArray(item.hosts) ? item.hosts.map(String) : [],
+      last4: String(item.last4 || ""), provider: String(item.provider || ""), setBy, setByName: names.get(setBy) || "", setAt: item.setAt || 0 };
+  });
+}
+
 /** What one conversation is set up with, for the account that opened it. */
 export async function channelSetupView(opened: OpenedConversation): Promise<ChannelSetup> {
   const entry = opened.entry;
@@ -156,8 +174,7 @@ export async function channelSetupView(opened: OpenedConversation): Promise<Chan
     can,
     sharedWith: link ? String(link.name || link.slug || "another conversation") : null,
     followsDefault: Boolean(dm && !link && ["user", "admin"].includes(String(meta.template || ""))),
-    variables: (listChannelEnv(meta) as Record<string, any>[]).map((item) => ({ name: String(item.name), exposure: String(item.exposure || ""), hosts: Array.isArray(item.hosts) ? item.hosts.map(String) : [],
-      last4: String(item.last4 || ""), provider: String(item.provider || ""), setAt: item.setAt || 0 })),
+    variables: await channelVariables(meta),
     variableLimit: MAX_CHANNEL_ENV_VARS,
     mcps: {
       limit: CUSTOM_MCP_LIMIT,
