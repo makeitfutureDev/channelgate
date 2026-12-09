@@ -90,13 +90,27 @@ setApprovalCardRenderer({
 async function whisper(client, { channel, userId, messageTs, threadTs }, text) {
   try {
     await client.chat.postEphemeral({ channel, user: userId, thread_ts: threadTs || messageTs, text });
+    return true;
   } catch (error) {
     // Still best effort, but never silent: a refusal Slack would not deliver looks like a dead
     // button, and without Slack's reason on record nobody can tell why (QA-0925).
     const reason = String(error?.data?.error || error?.message || "unknown").slice(0, 120);
     console.warn(`[slack] approval private answer failed: ${reason}`);
     await logEvent("approval_private_answer_failed", { channel: String(channel || ""), user: String(userId || ""), reason }).catch(() => {});
+    return false;
   }
+}
+
+// A click this look refuses for who clicked: said privately, and on record. Somebody trying to
+// approve what they may not is worth an Audit feed row of its own, and the row is also the only
+// proof that the private answer was sent (`delivered`: Slack accepted it; `threaded`: it was
+// addressed to a thread) when a person reports a button that "does nothing" (QA-0925).
+async function refuse(client, envelope, ref, reason, text) {
+  const delivered = await whisper(client, envelope, text);
+  await logEvent("approval_click_refused", {
+    channel: String(envelope.channel || ""), approvalId: String(ref || ""), user: String(envelope.userId || ""),
+    reason, delivered: Boolean(delivered), threaded: Boolean(envelope.threadTs),
+  }).catch(() => {});
 }
 
 const TIER_WORDS = { worker: "an authorized channel member with write access", admin: "a gateway *admin*", owner: "the requester (or an admin)" };
@@ -138,14 +152,14 @@ async function beforeApprovalClick({ client, envelope, ref, data, openDialog }) 
   // admins-only/"none" channel a non-admin still can't, because they couldn't run the bot there).
   const { allowed, canApproveForever, meetsTier, tier } = await canResolveApproval(entry, clicker);
   if (!allowed) {
-    await whisper(client, envelope, "You're not allowed to approve actions for this run.");
+    await refuse(client, envelope, ref, "not-allowed", "You're not allowed to approve actions for this run.");
     return false;
   }
   // Tier applies to APPROVING only — anyone eligible may still Deny or Comment (stopping a job
   // or leaving feedback never escalates anything).
   const deny = data.decision === "deny", comment = data.decision === "comment";
   if (!deny && !comment && !meetsTier) {
-    await whisper(client, envelope, `This approval needs ${TIER_WORDS[tier] || "a channel *manager*"} to click Approve — you can still Deny or Comment.`);
+    await refuse(client, envelope, ref, `tier-${tier || "manage"}`, `This approval needs ${TIER_WORDS[tier] || "a channel *manager*"} to click Approve — you can still Deny or Comment.`);
     return false;
   }
   if (comment) {
@@ -159,7 +173,7 @@ async function beforeApprovalClick({ client, envelope, ref, data, openDialog }) 
   }
   // Persisting a forever-approval changes the channel's security posture — managers and admins.
   if (data.scope === "forever" && !canApproveForever) {
-    await whisper(client, envelope, "Only this channel's managers (or an admin) can approve a tool forever — use *Approve once* or *Approve for this thread*.");
+    await refuse(client, envelope, ref, "forever", "Only this channel's managers (or an admin) can approve a tool forever — use *Approve once* or *Approve for this thread*.");
     return false;
   }
   return true;

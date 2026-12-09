@@ -2593,7 +2593,11 @@ for a click it refuses; the core hands it the card (`ApprovalCardRenderer`: `pos
   repainted as before. The decision repaints its own card. A private sentence Slack would not deliver is
   never silent (0.7.3, 2026-12-09): the gateway log gets one line and the Audit feed one
   `approval_private_answer_failed` row with the channel, the clicker and Slack's own error code;
-  the request stays pending and the card is untouched.
+  the request stays pending and the card is untouched. Every click refused for who clicked
+  (not allowed, below the request's tier, or "forever" by a non-manager) also writes one
+  `approval_click_refused` row (0.7.3, 2026-12-09): the channel, the request, the clicker, the
+  reason, whether Slack accepted the private answer (`delivered`) and whether it was addressed to
+  a thread (`threaded`).
 - **Comment** opens the card's dialog (the request and the comment box) instead of the "Approval
   comment" modal, with the same checks ("Add a comment first.", "You're not allowed to decide this
   approval."); sending it closes the dialog and refuses the request with the comment.
