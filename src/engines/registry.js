@@ -165,12 +165,13 @@ export function engineTransientKinds(engine) { return adapterFor(engine)?.transi
 export function engineCostRateKey(engine) { return adapterFor(engine)?.costRateKey || ""; }
 // The command a human types to pick this session up by hand. The engine owns the command itself;
 // the RUNTIME owns how you reach the engine — a container run has to be entered first, so the
-// backend wraps the base command (`<cli> exec -it -w <cwd> <name> <baseCommand>`). Called without
+// backend wraps the base command (the operator attach helper, `npm run attach -- … -- <baseCommand>`,
+// which needs the session's license to place its login). Called without
 // a target it stays exactly the two-argument host form every existing caller uses.
 export function resumeCommandFor(engine, sessionId, { target = null } = {}) {
   const baseCommand = requireAdapter(engine).resumeCommand(sessionId, { target });
   if (typeof target?.runtime?.resumeCommand !== "function") return baseCommand;
-  return target.runtime.resumeCommand(target, { baseCommand });
+  return target.runtime.resumeCommand(target, { baseCommand, engine });
 }
 // ── Session state (the `sessionState` fact — see adapters.js) ─────────────────────────────────
 // Where a harness keeps a THREAD's own transcript, so the gateway can carry it when a channel

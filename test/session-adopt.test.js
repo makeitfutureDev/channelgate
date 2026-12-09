@@ -106,6 +106,33 @@ test("a pasted resume command survives Slack escaping, smart quotes, and backtic
   assert.deepEqual(adopt.parseResumeRequest("cd /srv/app && codex resume abc12345"), { sessionId: "abc12345", cwd: "/srv/app", engine: "codex" });
 });
 
+// The two forms a terminal on the gateway machine has been offered for a container session. The
+// older `podman exec -it -w <cwd> …` carries the folder in `-w`; the attach helper's `cd` names the
+// gateway's checkout and must never be read as the session's folder (the session file says it).
+test("a pasted gateway-machine command reads back in both its older exec form and the attach helper form", () => {
+  const folder = "/home/dev/ChannelGate/slack/acme";
+  assert.deepEqual(
+    adopt.parseResumeRequest(`podman exec -it -w '${folder}' cg-abc-slack-acme claude --resume ${SESSION}`),
+    { sessionId: SESSION, cwd: "", engine: "claude" },
+  );
+  assert.deepEqual(
+    adopt.parseResumeRequest(`docker exec -it -w ${folder} cg-abc-slack-acme codex resume abc12345`),
+    { sessionId: "abc12345", cwd: "", engine: "codex" },
+  );
+  assert.deepEqual(
+    adopt.parseResumeRequest(`cd /home/dev/Code/channelgate &amp;&amp; npm run -s attach -- C0ACME --lane admin --engine claude -- claude --resume ${SESSION}`),
+    { sessionId: SESSION, cwd: "", engine: "claude" },
+  );
+  assert.deepEqual(
+    adopt.parseResumeRequest("`cd '/srv/claude gateway' && npm run attach -- 'acme channel' --lane project --clean --engine codex -- codex resume abc12345`"),
+    { sessionId: "abc12345", cwd: "", engine: "codex" },
+  );
+  assert.deepEqual(
+    adopt.parseResumeRequest(`cd /opt/cg && npm run -s attach -- C0ACME --lane admin --engine codex-lic-0a1b2c3d -- env CODEX_HOME='/home/agent/.cg-licenses/codex-lic-0a1b2c3d' codex resume '${SESSION}'`),
+    { sessionId: SESSION, cwd: "", engine: "codex" },
+  );
+});
+
 test("nonsense arguments never produce a session id", () => {
   assert.equal(adopt.parseResumeRequest(""), null);
   assert.equal(adopt.parseResumeRequest("the session from yesterday please"), null);
@@ -223,6 +250,17 @@ test("a session that only exists in the channel's container is adopted through t
   assert.equal(result.engine, "claude");
   assert.equal(result.cwd, CHANNEL_DIR);
   assert.deepEqual(target.asked, [`/home/agent/.claude/projects/*/${id}.jsonl`], "the container is asked for its own state dir, not the host's");
+});
+
+test("the attach helper form pasted back is adopted from the container, its folder read from the session itself", async () => {
+  const id = "11111111-aaaa-4bbb-8ccc-2222dddd4444";
+  const volume = tempDir("cg-adopt-volume-attach-");
+  writeContainerClaudeSession(volume, id, CHANNEL_DIR);
+  const target = containerTarget(volume);
+  const result = await plan(`cd /home/dev/Code/channelgate && npm run -s attach -- C0ACME --lane admin --engine claude -- claude --resume ${id}`, { target });
+  assert.equal(result.ok, true, result.message);
+  assert.equal(result.engine, "claude");
+  assert.equal(result.cwd, CHANNEL_DIR, "the checkout in the `cd` is not the session's folder");
 });
 
 test("a Codex rollout inside the container is found by its pattern, timestamped filename and all", async () => {
@@ -434,10 +472,11 @@ test("a thread on a license with no terminal form is told its session id instead
   const claude = addedLicense("claude-login", "Held seat");
   const codex = addedLicense("codex-login", "Open seat");
   try {
-    // The container backend's own facts: an isolated runtime whose resume form is an exec.
+    // The container backend's own facts: an isolated runtime whose resume form is the attach helper.
+    const { containerBackend } = await import("../src/runtimes/container/index.js");
     const target = { backend: "container", cwd: CHANNEL_DIR, ...containerTarget(tempDir("cg-adopt-reply-")) };
     target.runtime.capabilities = { isolated: true };
-    target.runtime.resumeCommand = (t, { baseCommand }) => `podman exec -it -w '${t.cwd}' ${t.container.name} ${baseCommand}`;
+    target.runtime.resumeCommand = containerBackend.resumeCommand;
     // A Claude sign-in license in a container: its command only prints why it cannot be taken over.
     const held = resumeCommandReply(buildResumeCommand(CHANNEL_DIR, id, claude.id, target), id, claude.id);
     assert.match(held, /runs on Claude Code · Held seat/);
@@ -447,6 +486,7 @@ test("a thread on a license with no terminal form is told its session id instead
     const open = resumeCommandReply(buildResumeCommand(CHANNEL_DIR, id, codex.id, target), id, codex.id);
     assert.match(open, /Open this thread's session in a terminal/);
     assert.equal(adopt.parseResumeRequest(open.split("```")[1]).sessionId, id);
+    assert.match(open, new RegExp(`npm run -s attach -- .* --engine ${codex.id} -- env CODEX_HOME=`), "the helper is told the session's license");
     assert.match(resumeCommandReply("", "", "claude"), /No session in this thread yet/);
   } finally {
     await deleteLicense(claude.id);

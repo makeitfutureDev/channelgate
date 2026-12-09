@@ -142,13 +142,14 @@ test("a completed API run reports the container resume command and queues the ch
     queueMemoryReview: (args) => { reviews.push(args); return null; },
   });
   // The command handed back at start already enters the channel's container: its engine sessions
-  // live in the container's HOME volume, so a host `cd … && claude -r …` would find nothing.
-  assert.match(started.resumeCommand, / exec -it -w /);
-  assert.doesNotMatch(started.resumeCommand, /^cd /);
+  // live in the container's HOME volume, so a host `cd <folder> && claude -r …` would find nothing.
+  // It is the operator attach helper, run in the gateway's checkout (never the session's folder).
+  assert.match(started.resumeCommand, / && npm run -s attach -- \S+ --lane admin --engine \S+ -- /);
+  assert.doesNotMatch(started.resumeCommand, /exec -it/);
 
   const job = await settled(started.jobId);
   assert.equal(job.status, "completed", job.error || "");
-  assert.match(job.resumeCommand, / exec -it -w /);
+  assert.match(job.resumeCommand, / npm run -s attach -- /);
   assert.ok(job.resumeCommand.includes(job.sessionId), "the resume command names the run's session");
   assert.equal(backend.calls.spawn.length, 1);
 

@@ -52,6 +52,7 @@
     "whisper:install": "node scripts/install-whisper.mjs",
     "build:image": "node scripts/build-image.mjs",
     "vscode": "node scripts/open-vscode.mjs",
+    "attach": "node scripts/attach-terminal.ts",
     "vpn": "node scripts/channel-vpn.mjs",
     "agy-login": "node scripts/agy-login.ts",
     "build:admin": "node scripts/build-admin.ts",

@@ -388,10 +388,11 @@ egress proxy (image spec 1.6.0). An SSH session is inside that container, so the
   network* on; with it off, set `"remote.SSH.localServerDownload": "always"` on your laptop so the
   client downloads the server and copies it in over the session.
 - **The editor token file.** `<artifacts>/vscode/claude-token` (read by the `claude` wrapper
-  outside an SSH session, e.g. a `podman exec` shell or an operator's `npm run vscode` window) holds
-  the same relay placeholder, and is removed when the container's last session ends as well as when
-  the `npm run vscode` launcher exits. An open `npm run vscode` window counts as live work for the
-  channel's own and organization secrets and the Claude login, never for anyone's personal ones.
+  outside an SSH session, e.g. an operator's `npm run attach` terminal or `npm run vscode` window)
+  holds the same relay placeholder, and is removed when the container's last session ends as well
+  as when the last operator attach in the container ends. An open `npm run vscode` window or
+  `npm run attach` terminal counts as live work for the channel's own and organization secrets and
+  the Claude and Codex logins, never for anyone's personal ones.
 
 Under the legacy *Legacy open network* mode, a channel's `rawNetwork` escape or a `/sudo` thread
 none of this applies: values are real, and the network is the container's own.

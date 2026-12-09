@@ -271,49 +271,87 @@ export function clearVscodeClaudeRelay(target) {
   removeSharedPath(target.artifactDir, path.join(target.artifactDir, VSCODE_AUTH_DIR, "claude-token"));
 }
 
-export async function launchVscodeContainer(target, {
+// What an operator's attach holds for as long as it is open — a VS Code window (`npm run vscode`)
+// or a terminal (`npm run attach`), both served by the daemon (gateway/terminal-attach.ts):
+//  • the signed editor lease (./editor-lease.js), which keeps the idle reaper away and is what the
+//    egress proxy admits the container's relay and channel grants on while no turn is live there
+//    (gateway/egress/service.js editorAttached) — never a personal grant;
+//  • the gateway's own Claude login as the editor relay (token file + wrapper + onboarding seed),
+//    or, where the conversation's approved harnesses leave it out, the wrapper alone with nothing
+//    resolved or written;
+//  • `prepareExtra` (Codex's relayed sign-in, for a terminal), run beside the relay;
+// all refreshed every `refreshMs` while it is held. `release()` stops the refresh, waits for one in
+// flight, removes the token file unless `clearTokenOnRelease()` says another attach still uses it,
+// and releases the lease — always, whatever failed before.
+export async function holdEditorAttach(target, {
   cliBin,
-  codeBin = "code",
   runCommand = run,
   resolveToken,
   refreshMs = 20 * 60_000,
   log = console,
+  logPrefix = "[vscode]",
+  claudeRequired = true,
+  prepareExtra = null,
+  clearTokenOnRelease = () => true,
+  createLease = createEditorLease,
 } = {}) {
   if (!cliBin) throw new Error("container CLI is unavailable");
-  const lease = createEditorLease(target);
+  const lease = createLease(target);
   let timer = null;
   let stopping = false;
+  let released = false;
   let refreshing = Promise.resolve();
+  const notes = [];
+  const release = async () => {
+    if (released) return;
+    released = true;
+    stopping = true;
+    if (timer) clearInterval(timer);
+    await refreshing;
+    try { if (clearTokenOnRelease()) clearVscodeClaudeRelay(target); }
+    finally { lease.release(); }
+  };
   try {
     // The editor's `claude` is the gateway's own login, so a channel whose approved harnesses leave
     // it out gets the wrapper alone: nothing is resolved, nothing is written, and the egress proxy
     // would refuse the placeholder anyway (gateway/egress/grants.js gatewayClaudeApprovedIn).
     const approved = isChannelEngineApproved(target?.meta || {}, "claude");
     let auth = null;
+    const installClaude = () => installVscodeClaudeRelay(target, cliBin, { resolveToken, runCommand });
     if (approved) {
-      auth = await installVscodeClaudeRelay(target, cliBin, { resolveToken, runCommand });
+      try { auth = await installClaude(); }
+      catch (error) {
+        if (claudeRequired) throw error;
+        notes.push(`Claude is not signed in here: ${String(error?.message || error).slice(0, 300)}`);
+      }
+    } else {
+      clearVscodeClaudeRelay(target);
+      await installSshClaudeWrapper(target, cliBin, { runCommand });
+      const refusal = channelEngineRefusal(target?.meta || {}, "claude");
+      notes.push(refusal);
+      log.warn?.(`${logPrefix} ${refusal}`);
+    }
+    if (prepareExtra) notes.push(...((await prepareExtra()) || []));
+    if (approved || prepareExtra) {
       const refresh = () => {
         refreshing = refreshing.then(async () => {
           if (stopping) return;
-          try { await installVscodeClaudeRelay(target, cliBin, { resolveToken, runCommand }); }
-          catch (error) { log.warn?.(`[vscode] Claude login refresh failed: ${error?.message || error}`); }
+          if (approved) {
+            try { await installClaude(); }
+            catch (error) { log.warn?.(`${logPrefix} Claude login refresh failed: ${error?.message || error}`); }
+          }
+          if (prepareExtra && !stopping) {
+            try { await prepareExtra(); }
+            catch (error) { log.warn?.(`${logPrefix} refresh failed: ${error?.message || error}`); }
+          }
         });
       };
       timer = setInterval(refresh, refreshMs);
       timer.unref?.();
-    } else {
-      clearVscodeClaudeRelay(target);
-      await installSshClaudeWrapper(target, cliBin, { runCommand });
-      log.warn?.(`[vscode] ${channelEngineRefusal(target?.meta || {}, "claude")}`);
     }
-    const uri = vscodeAttachedContainerUri(target.container.name, target.workDir);
-    await runCommand(codeBin, ["--wait", "--folder-uri", uri]);
-    return { uri, auth };
-  } finally {
-    stopping = true;
-    if (timer) clearInterval(timer);
-    await refreshing;
-    clearVscodeClaudeRelay(target);
-    lease.release();
+    return { auth, notes, release };
+  } catch (error) {
+    await release();
+    throw error;
   }
 }

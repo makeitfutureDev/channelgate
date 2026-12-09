@@ -126,9 +126,9 @@ const snapshot = {
     sessionId: "994f6108-b405-4bbe-b96d-1641051df2fa",
     engine: "claude",
     workDir: "/home/agent/ChannelGate/slack/settings-channel",
-    command: 'podman exec -it -w \'/home/agent/ChannelGate/slack/settings-channel\' cg-abc-slack-settings-channel claude --resume 994f6108-b405-4bbe-b96d-1641051df2fa',
+    command: 'cd /srv/channelgate && npm run -s attach -- C_SETTINGS --lane admin --engine claude -- claude --resume 994f6108-b405-4bbe-b96d-1641051df2fa',
     shellCommand: 'cd "/home/agent/ChannelGate/slack/settings-channel" && claude --resume 994f6108-b405-4bbe-b96d-1641051df2fa',
-    hostCommand: 'podman exec -it -w \'/home/agent/ChannelGate/slack/settings-channel\' cg-abc-slack-settings-channel claude --resume 994f6108-b405-4bbe-b96d-1641051df2fa',
+    hostCommand: 'cd /srv/channelgate && npm run -s attach -- C_SETTINGS --lane admin --engine claude -- claude --resume 994f6108-b405-4bbe-b96d-1641051df2fa',
     runtimeScope: "admin",
   },
 };
@@ -264,7 +264,8 @@ test("Diagnostics shows this thread's resume commands for the gateway host and f
   assert.match(text, /994f6108-b405-4bbe-b96d-1641051df2fa/);
   // Both forms, each labelled with WHERE it runs. The command is escaped like every other value
   // in this modal, so a channel-configurable work folder can never smuggle Slack control markup.
-  assert.match(text, /On the gateway machine\*\\n```podman exec -it -w .*settings-channel.* cg-abc-slack-settings-channel claude --resume 994f6108-b405-4bbe-b96d-1641051df2fa```/);
+  // The gateway machine's form is the attach helper (runtimes/container/index.js resumeCommand).
+  assert.match(text, /On the gateway machine\*\\n```cd \/srv\/channelgate &amp;&amp; npm run -s attach -- C_SETTINGS --lane admin --engine claude -- claude --resume 994f6108-b405-4bbe-b96d-1641051df2fa```/);
   assert.match(text, /Inside the container\*\\n```cd .*settings-channel.* &amp;&amp; claude --resume 994f6108-b405-4bbe-b96d-1641051df2fa```/);
   assert.match(text, /SSH session into the channel, or VS Code attached to it/);
   assert.match(text, /include-non-interactive/, "explains why the native pickers show nothing");

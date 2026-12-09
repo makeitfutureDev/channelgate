@@ -91,6 +91,12 @@ const COMMAND_FORMS = [
 ];
 
 const CD_RE = /\bcd\s+("[^"]+"|'[^']+'|[^\s&|;]+)/i;
+// The form a terminal on the gateway machine is offered (runtimes/container/index.js
+// resumeCommand): `cd <the gateway's checkout> && npm run -s attach -- <channel> … -- <engine
+// command>`. Its `cd` names the CHECKOUT, not the session's folder, so it is never read as one —
+// the folder is then taken from the session file itself, as for the older `podman exec -it -w …`
+// form, whose folder rides `-w`.
+const ATTACH_RE = /\bnpm\s+run\s+(?:(?:-s|--silent)\s+)?attach\b/i;
 
 function unquote(value) {
   const v = String(value || "").trim();
@@ -106,7 +112,7 @@ function unquote(value) {
 export function parseResumeRequest(text) {
   const value = unwrapPastedCommand(text);
   if (!value) return null;
-  const cwd = unquote(value.match(CD_RE)?.[1] || "");
+  const cwd = ATTACH_RE.test(value) ? "" : unquote(value.match(CD_RE)?.[1] || "");
   for (const form of COMMAND_FORMS) {
     const raw = unquote(value.match(form.re)?.[1] || "");
     if (raw && SESSION_ID_RE.test(raw)) return { sessionId: raw, cwd, engine: form.engine };

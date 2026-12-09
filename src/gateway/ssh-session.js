@@ -450,7 +450,7 @@ export function renderCodexLoginScript({ home = "", fileStore = false, unset = [
 // gateway's own is relayed behind the proxy and is the mounted shared file in the legacy bridge
 // mode, where there is nothing to write; an API/cloud license is its adapter's routing with the
 // channel's placeholder, and a problem wherever only the real key would work.
-async function placeCodexLicense(target, license, meta, installCodexLogin) {
+export async function placeCodexLicense(target, license, meta, installCodexLogin) {
   if (!isSignInLicense(license)) {
     const adapter = adapterFor(license);
     if (typeof adapter?.terminalRouting !== "function") return { problem: `${licenseLabel(license)} cannot run in a terminal — codex in this session is not signed in`, routing: null };

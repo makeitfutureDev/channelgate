@@ -175,6 +175,14 @@ opens (it applies only migrations newer than the stored version).
 - Fixed (Slack): a private refusal on an approval card that Slack would not deliver is no longer
   dropped without a trace: the gateway log and the Audit feed (`approval_private_answer_failed`)
   now carry Slack's reason.
+- Fixed: the "on the gateway machine" command `/resume` and Settings → Diagnostics offer for a
+  container session now opens it, for Claude Code and Codex, also when the channel's container was
+  stopped. It runs the new operator helper `npm run attach -- <channel> … -- <engine command>`,
+  which has the running gateway start the container and hold its relayed logins for as long as the
+  command runs; the earlier `podman exec -it …` failed on a stopped container and, behind the egress
+  proxy, was refused the login as `channel-idle`. `npm run vscode` goes through the gateway the same
+  way. Run both from the gateway's checkout as its user. FEATURES.md "An operator's terminal in a
+  channel container (0.7.3)".
 - Fixed (Slack): a long code answer no longer shows its "continued below" note as the last line
   of the code block, and an answer Codex hands over in one piece no longer has its first message's
   code shown as plain text (the note was written in front of its opening fence). A full answer

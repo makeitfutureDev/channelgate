@@ -8622,9 +8622,9 @@ list decides, at three places.
   channel — claude in this session is not signed in`, and the access-only login file, the
   operator's account record and the editor token file an earlier session left are removed.
   `prepareSshSession` returns `claude.license: ""` and the `ssh_session_start` event records an
-  empty `claudeLicense` with `claudeProblem`. The operator's editor attach
-  (`npm run vscode -- <channel>`) installs the launcher alone and logs the same fact instead of
-  resolving the login.
+  empty `claudeLicense` with `claudeProblem`. The operator's editor and terminal attach
+  (`npm run vscode -- <channel>`, `npm run attach -- <channel>`) install the launcher alone and
+  report the same fact instead of resolving the login.
 
 What is unchanged, and what this does not do:
 
@@ -13878,8 +13878,10 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   **Diagnostics** is a page of its own, open to every authorized user, and owns THIS thread's
   terminal resume commands (the Agent page no longer shows one). It renders the engine, the
   session id, the folder and the runtime lane, then TWO copyable commands, each labelled with
-  where it runs: *On the gateway machine* — the container backend's `podman exec -it -w "…"
-  <container> <engine> --resume <id>` wrapper for a terminal on the gateway host — and *Inside the
+  where it runs: *On the gateway machine* — the container backend's operator attach helper,
+  `cd <the gateway's checkout> && npm run -s attach -- <conversation> --lane <admin|project>
+  [--clean] --engine <license> -- <engine> --resume <id>`, for a terminal on the gateway host (see
+  "An operator's terminal in a channel container" below) — and *Inside the
   container* — the plain `cd "…" && <engine> --resume <id>` line for a shell that is already in the
   channel's container (an SSH session into the channel, or VS Code attached to it). A host runtime
   has one form only, labelled *In a terminal*. A closing note explains why the native pickers show
@@ -16759,19 +16761,57 @@ are retired, bullet by bullet; everything else stands.
   rollback or a reconfiguration, so a channel switched back to the host and later returned to a
   container finds its CLI logins where it left them. → TEST-PLAN: Container runtime (v0.8 P1).
 - **VS Code attaches to the channel, not a look-alike development container.** An operator runs
-  `npm run vscode -- <channel id, slug, or exact name>` to start the existing channel container and
-  open its identical mounted work directory through VS Code Dev Containers. The helper holds a
-  signed cross-process editor lease for the lifetime of the window (including across a daemon
-  restart), so neither the idle reaper nor
+  `npm run vscode -- <channel id, slug, or exact name> [--lane admin|project]` to start the existing
+  channel container and open its identical mounted work directory through VS Code Dev Containers.
+  Since 0.7.3 the helper asks the running gateway to do this over its operator attach socket (see
+  the next entry): the daemon brings the container up exactly as for a turn and holds a container
+  lease and a signed editor lease for the lifetime of the window, so neither the idle reaper nor
   the max-running eviction can stop it; stale markers are rejected by Linux process start identity
   and removed automatically. `/home/agent` is the same persistent volume the chat engines use, so
-  installed tools, dotfiles and CLI logins remain identical. Codex keeps the gateway's shared
-  read-write login mount. Claude keeps the safer no-copy design: the helper obtains the same normal
+  installed tools, dotfiles and CLI logins remain identical. Codex gets the access-only relayed
+  sign-in behind the egress proxy (the shared login mount only in the legacy bridge mode). Claude keeps the safer no-copy design: the helper obtains the same normal
   subscription access-token relay as a chat turn, refreshes it while the window is open, and places
   it behind a channel-local `claude` wrapper which defers to any credential explicitly injected by
   a gateway run. Closing the window removes the live token and lease; the wrapper itself is inert.
   The lease record itself lives in daemon-owned metadata under the gateway root, never in the
   agent-writable artifact directory. → TEST-PLAN: Container runtime (v0.8 P1).
+- **An operator's terminal in a channel container (0.7.3).** `npm run attach -- <channel id, slug
+  or exact name> [--lane admin|project] [--clean] [--engine <license id>] [-- <command…>]`
+  (`scripts/attach-terminal.ts`), run as the gateway's user in its checkout, is to a terminal what
+  `npm run vscode` is to an editor window, and is what the *On the gateway machine* resume command
+  of `/resume` and Settings → Diagnostics runs. It found its defect in QA: the older offered
+  `podman exec -it -w <cwd> <container> claude --resume <id>` failed on an idle channel (the
+  container was stopped: `can only create exec sessions on running containers`), and with the
+  container running the egress proxy refused the relayed login (`403 secret-refused …
+  channel-idle`): Claude showed its theme picker and login screen, Codex `account/read failed`.
+  The helper (`src/gateway/terminal-attach-client.ts`, Node built-ins only) asks the DAEMON over a
+  unix socket under the runtime root's `config/` (0600 in a 0700 folder; no container mounts the
+  runtime root, and an Admin channel given the operator's whole home sees `config/` as an empty
+  tmpfs) to attach (`src/gateway/terminal-attach.ts`): the daemon resolves the conversation's
+  runtime for the requested lane (admin and project authors have separate containers and HOME
+  volumes) and, for `--clean`, the clean workspace, refuses in words a license the conversation's
+  approved harnesses leave out, takes a container lease, brings the container up exactly as for a
+  turn, and holds the signed editor lease the proxy admits relay, channel and organization grants
+  on — never a personal grant; the monthly AI allowance still applies at the proxy — plus the
+  gateway's own Claude login as the editor relay (placeholder token file, wrapper, onboarding seed;
+  nothing where Claude is not approved) and Codex's access-only relayed sign-in for the session's
+  Codex license (the same placement as an SSH session, with the `codex` wrapper that drops the
+  container's ambient capabilities so Codex's sandbox starts), both refreshed every 20 minutes. A
+  session on the gateway's own Claude login fails the attach when that login cannot be relayed;
+  otherwise a missing login is printed as a `note:` line. The helper then runs `<cli> exec -i [-t]
+  -w <folder> <container> <command…>` with the terminal's stdio (a login shell without a command),
+  forwards SIGINT, SIGTERM and SIGHUP to it, leaves with its exit code (128 + n after a signal),
+  and closes the connection, which releases everything — the daemon also releases on a helper that
+  died. The daemon does this, not the helper process, because only the process that serves the
+  container's egress listener computes its real plan: a second process sees no egress service, so
+  its container would lack the proxy mounts, its relay would be the real token instead of the
+  channel's placeholder, and its bring-up would rebuild the container under a running turn. That is
+  also why `npm run vscode` now goes through the same socket. Neither helper prints or passes a
+  credential or a placeholder; the socket answers with the container, folder, CLI and notes only,
+  and each attach is audited (`terminal_attach_start` / `terminal_attach_end`). Antigravity's
+  terminal resume goes through the same helper but is not signed in there: its personal sign-in is
+  placed only for a turn and an SSH session. → TEST-PLAN: Operator terminal attach (0.7.3,
+  2026-12-09).
 - **SSH uses the developer's current-role credential scope with shared channel history:** organization admins connect to the
   admin container/HOME and members or guests to the project container/HOME, matching ordinary
   chat turns by that person. The broker rechecks rank on refresh and disconnects on scope
@@ -17510,8 +17550,11 @@ are retired, bullet by bullet; everything else stands.
   name, image, state, uptime, warm, credential caveats); the live heartbeat row appends
   ` · container` from the run's DECLARED capability, never from a backend id. Reply footers omit
   container image references on every surface; `/resume` prints the
-  container form — `podman exec -it -w <cwd> <name> <the engine's own resume command>` — with no
-  redundant `cd`, while identical mount paths keep the transcript's recorded cwd valid so session
+  container form — since 0.7.3 the operator attach helper, `cd <checkout> && npm run -s attach --
+  <conversation> --lane <lane> [--clean] --engine <license> -- <the engine's own resume command>`,
+  which replaced `podman exec -it -w <cwd> <name> <the engine's own resume command>` (a pasted
+  command of either form still reads back as `/resume <command>`) — with no redundant `cd` into the
+  session's folder, while identical mount paths keep the transcript's recorded cwd valid so session
   adoption works unchanged in both directions. → TEST-PLAN: Container runtime (v0.8 P1).
 - **Retired 2026-09-03 (Linux + containers only):** the container → host direction — a thread's history now lives in its channel's
   HOME volume and stays there; the only carry left is the one-time host → container copy for a
