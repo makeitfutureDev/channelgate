@@ -4,12 +4,13 @@ import { h } from "../../kit/dom.js";
 import { activitySurface, definePage, mountPage } from "../../kit/page.js";
 import { platformCopy } from "../../kit/platform-copy.js";
 import { accessActions, accessDirty, accessView, emptyAccess, loadAccess } from "../channels/access.js";
-import { connectionsActions, connectionsView, emptyApps, enterConnections } from "../channels/connections.js";
+import { connectionsActions, connectionsView, emptyApps, enterConnections, hasMailboxes, mailboxesView, serversView } from "../channels/connections.js";
 import { emptyModels, loadModels, modelsActions, modelsDirty, modelsView } from "../channels/models.js";
 import { mountChrome, SESSION_ENDED } from "../chrome.js";
 import { apiTokensSection } from "../settings/api-tokens.js";
 import { initialConnections } from "../settings/connections.js";
-import { card, clearSecrets, copy, empty, formOf, isRecord, text } from "../settings/parts.js";
+import { sectionNav } from "../settings/nav.js";
+import { card, clearSecrets, empty, formOf, isRecord, text } from "../settings/parts.js";
 import { variablesSection } from "../settings/variables.js";
 import { DISCARD_SKILLS, emptySkillPicker, loadSkills, PERSONAL_SKILLS, resetSkills, skillPickerActions, skillPickerView, skillsDirty } from "../skill-picker.js";
 const surface = activitySurface();
@@ -47,17 +48,24 @@ const watched = { kind: surface.kind, release: surface.release, boot: surface.bo
 const platforms = platformCopy(boot.platforms);
 // ---------------------------------------------------------------------------------------------
 // The parts of one conversation.
+// In the groups of the navigation, as Settings groups its sections: what the agent has there,
+// then how it runs and who may use it, then a link to what is the person's own.
 const TABS = [
-    { id: "skills", label: "Skills" },
-    { id: "connections", label: "Connections" },
-    { id: "models", label: "Models" },
-    { id: "access", label: "Access" },
-    { id: "variables", label: "Variables" },
-    { id: "tokens", label: "API tokens" },
+    { id: "skills", label: "Skills", group: "" },
+    { id: "connections", label: "Connections", group: "" },
+    { id: "email", label: "Email accounts", group: "" },
+    { id: "mcps", label: "MCP servers", group: "" },
+    { id: "variables", label: "Variables", group: "" },
+    { id: "models", label: "Models", group: "runs" },
+    { id: "access", label: "Access", group: "runs" },
+    { id: "tokens", label: "API tokens", group: "runs" },
 ];
+const GROUPS = [{ id: "", label: "" }, { id: "runs", label: "Runs and access" }, { id: "yours", label: "Your settings" }];
 const isTab = (value) => TABS.some(tab => tab.id === value);
-// A direct message has no access settings: its own person is the one who uses it.
-const tabsOf = (channel) => TABS.filter(tab => tab.id !== "access" || !channel?.personal);
+// A direct message has no access settings (its own person is the one who uses it) and no
+// mailboxes of its own; a gateway without email accounts has no mailboxes at all.
+const tabsOf = (channel) => TABS.filter(tab => (tab.id !== "access" || !channel?.personal)
+    && (tab.id !== "email" || hasMailboxes(channel, boot.features.emailAccounts === true)));
 const variables = variablesSection({
     title: "This conversation’s variables",
     copy: "Environment variables every run in this conversation receives, whoever starts it. Values are write-only: nobody can read them back here. Your own variables are in Settings.",
@@ -306,7 +314,8 @@ function listView(state) {
     const all = state.list;
     const terms = state.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const shown = (all ?? []).filter(channel => terms.every(term => channel.name.toLowerCase().includes(term)));
-    const rowOf = (channel) => h("a", { class: "channel-row", attrs: { href: hrefOf(channel.channelId) }, dataset: { action: "channel-open", channel: channel.channelId, key: channel.channelId } }, h("span", { class: "channel-row-text" }, h("span", { class: "channel-row-name" }, channel.name), h("span", { class: "channel-row-meta" }, badges(channel, state.waiting[channel.channelId] ?? 0).join(" · "))), h("span", { class: "channel-row-open", aria: { hidden: true } }, "Set up ›"));
+    // A conversation is a row of a settings card, as Settings lists what is set up.
+    const rowOf = (channel) => h("a", { class: "settings-row channel-row", attrs: { href: hrefOf(channel.channelId) }, dataset: { action: "channel-open", channel: channel.channelId, key: channel.channelId } }, h("span", { class: "settings-row-text channel-row-text" }, h("span", { class: "settings-row-title channel-row-name" }, channel.name), h("span", { class: "settings-row-meta channel-row-meta" }, badges(channel, state.waiting[channel.channelId] ?? 0).join(" · "))), h("span", { class: "settings-button channel-row-open", aria: { hidden: true } }, "Set up"));
     const mine = shown.filter(channel => channel.personal), shared = shown.filter(channel => !channel.personal);
     return h("section", { class: "settings-page channels-page", aria: { label: "Channels" } }, h("div", { class: "settings-head" }, h("h1", null, "Channels"), h("p", { class: "settings-copy" }, "Set up a conversation: the skills the agent loads there, what it can connect to, the model it runs on, who may use it and its variables. Pick one to start. What is yours alone (your own connections, variables, skills and SSH keys) is in ", h("a", { attrs: { href: `${boot.base}/settings` } }, "Settings"), ".")), status(state), state.ended ? null : [
         all && all.length > 6 ? h("input", { class: "settings-input channels-search", attrs: { id: "channels-search", type: "search", placeholder: "Search your conversations…", maxlength: 80, value: state.query },
@@ -315,21 +324,20 @@ function listView(state) {
         !all ? empty("Loading your conversations…") : null,
         all && !all.length && !state.listFailed ? empty("There is no conversation to set up yet. Message the agent in a channel or directly, and it appears here.") : null,
         all && all.length && !shown.length ? empty("No conversation matches your search.") : null,
-        mine.length ? h("div", { class: "channel-list", attrs: { id: "channels-own" }, aria: { label: "Your direct messages" } }, mine.map(rowOf)) : null,
-        shared.length ? [
-            h("h2", { class: "channel-list-heading" }, "Channels and group conversations"),
-            h("div", { class: "channel-list", attrs: { id: "channels-shared" }, aria: { label: "Channels and group conversations" } }, shared.map(rowOf)),
-        ] : null,
+        mine.length ? card("Your direct messages", "What you set up here applies to your direct messages with the agent only.", h("div", { class: "channel-list", attrs: { id: "channels-own" }, aria: { label: "Your direct messages" } }, mine.map(rowOf))) : null,
+        shared.length ? card("Channels and group conversations", "What you set up here applies to everyone’s runs in that conversation.", h("div", { class: "channel-list", attrs: { id: "channels-shared" }, aria: { label: "Channels and group conversations" } }, shared.map(rowOf))) : null,
     ]);
 }
 function sharedNote(setup) {
-    return setup.sharedWith ? card("Shared setup", `This conversation shares the setup of ${setup.sharedWith}. Change its connections and variables there; what it runs on (Models) is its own.`) : null;
+    return setup.sharedWith ? card("Shared setup", `This conversation shares the setup of ${setup.sharedWith}. Change its connections, mailboxes, MCP servers and variables there; what it runs on (Models) is its own.`) : null;
 }
 function panel(state) {
     const setup = state.setup;
     const locked = state.busy || state.ended;
+    // The same card and picker as Settings → Skills.
     if (state.tab === "skills")
-        return skillPickerView(state.skills, { personal: setup?.personal === true });
+        return [card("This conversation’s skills", "The skills the agent loads here. Your own skills, which follow you into every conversation, are picked in Settings."),
+            ...skillPickerView(state.skills, { personal: setup?.personal === true })];
     if (state.tab === "models")
         return modelsView(state.models, { personal: setup?.personal === true });
     if (state.tab === "access")
@@ -339,8 +347,13 @@ function panel(state) {
     if (!setup)
         return [empty("Loading this conversation…")];
     const view = { state, data: dataOf(setup), boot, platforms, locked: locked || setup.linked };
+    const parts = { ...view, channel: setup, apps: state.apps };
     if (state.tab === "connections")
-        return [sharedNote(setup), ...connectionsView({ ...view, channel: setup, apps: state.apps })];
+        return [sharedNote(setup), ...connectionsView(parts)];
+    if (state.tab === "mcps")
+        return [sharedNote(setup), ...serversView(parts)];
+    if (state.tab === "email")
+        return [sharedNote(setup), ...mailboxesView(parts)];
     if (state.tab === "variables")
         return [sharedNote(setup), ...variables.view(view)];
     return tokens.view({ ...view, locked });
@@ -350,11 +363,13 @@ function detailView(state) {
     const name = known?.name ?? "Conversation";
     const tabs = tabsOf(known);
     const picker = state.list && state.list.length > 1 ? h("label", { class: "channel-picker" }, "Conversation ", h("select", { class: "settings-input", attrs: { id: "channels-conversation" }, dataset: { action: "channel-pick" } }, state.list.some(channel => channel.channelId === state.channelId) ? null : h("option", { attrs: { value: state.channelId, selected: true } }, name), state.list.map(channel => h("option", { attrs: { value: channel.channelId, selected: channel.channelId === state.channelId } }, channel.name)))) : null;
-    const nav = h("nav", { class: "settings-nav", attrs: { id: "channels-nav" }, aria: { label: "Parts of this conversation" } }, tabs.map(tab => h("a", {
-        class: "settings-tab", attrs: { href: hrefOf(state.channelId, tab.id) },
-        aria: tab.id === state.tab ? { current: "page" } : undefined,
-        dataset: { action: "channel-tab", tab: tab.id, key: tab.id },
-    }, tab.label)));
+    const nav = sectionNav("channels-nav", "Parts of this conversation", GROUPS.map(group => ({
+        id: group.id, label: group.label,
+        links: group.id === "yours" ? [{ label: "Settings", href: `${boot.base}/settings`, current: false, data: { key: "settings" } }]
+            : tabs.filter(tab => tab.group === group.id).map(tab => ({
+                label: tab.label, href: hrefOf(state.channelId, tab.id), current: tab.id === state.tab, data: { action: "channel-tab", tab: tab.id, key: tab.id },
+            })),
+    })));
     return h("section", { class: "settings-page channels-page", aria: { label: "Channels" } }, h("div", { class: "settings-head channels-head" }, h("a", { class: "channels-back", attrs: { href: `${boot.base}/channels` }, dataset: { action: "channel-open", channel: "" } }, "‹ All conversations"), h("div", { class: "channels-title" }, h("h1", null, name), picker), h("p", { class: "settings-copy" }, known?.personal ? "Your direct messages with the agent. What you set here applies to them only."
         : "What you set here applies to everyone’s runs in this conversation.")), status(state), state.ended ? null : h("div", { class: "settings-layout" }, nav, h("div", { class: "settings-panel", attrs: { id: "channels-panel" }, aria: { busy: state.busy }, dataset: { section: state.tab } }, panel(state))));
 }

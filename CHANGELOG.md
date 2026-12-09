@@ -517,6 +517,12 @@ opens (it applies only migrations newer than the stored version).
   connections, its own MCP servers, the shared app account, the Make toolbox, mailboxes), its
   default model and mode, who can use and manage it, its variables and its API tokens. Who may
   change what is unchanged; a part you may not change is shown with the reason.
+- Changed: the Activity Channels page looks like Activity → Settings: the same grouped
+  navigation, cards and rows. Its Connections part is now the conversation's own Composio account,
+  one card per application with its logo as in Settings → Connections, with an application's
+  accounts on its own page; the catalog's servers, the conversation's own MCP servers and the Make
+  toolbox moved to a new MCP servers part, and its mailboxes to an Email accounts part. Old links
+  open what they did; who may change what is unchanged.
 - Changed: Activity → Settings is grouped. General and Voice calls, then "Your settings"
   (Connections, Email accounts, MCP servers, Variables, Skills, SSH keys: yours alone, in every
   conversation), then a link to Channels. Skills in Settings now holds only your own skills; a

@@ -110,6 +110,35 @@ tester's personal Activity session on the candidate, Settings → Voice calls, k
   the language under 60 characters." / "Keep the instructions under 2000 characters." with the
   pasted text still in the field; after a reload every field shows the earlier saved value.
   Pass: both refusals seen, the POST answers 400, and no field changed.
+## The Activity Channels page looks like Settings (0.7.3, 2026-12-09)
+
+- [ ] 0.7.3: Activity → Channels is drawn with Settings' components; Connections is the
+  conversation's Composio account. Engine-independent (no turn runs). Browser
+  (`npm run test:browser -- test/activity-channels-ui-browser.test.ts`, a Slack person with a
+  linked Teams account, a Teams-only and a Google-Chat-only person): the conversation list is in
+  Settings cards; a conversation's parts are Settings' grouped navigation (Skills, Connections,
+  MCP servers, Variables | Runs and access: Models, Access, API tokens | Your settings: Settings,
+  linking to `/settings`); Skills opens with the "This conversation's skills" card; Connections
+  shows the conversation's inventory (no token: the reader's "No Composio connection is
+  configured for this identity.") and the token form for an admin, and none of the catalog
+  servers, own MCP servers or Make toolbox; with an inventory of two applications it shows two
+  `.connection-app-card`s, Gmail's logo from `https://logos.composio.dev/api/gmail`, Slack's
+  failed logo as "S", "2 accounts · 1 active", the search narrowing to one card, and Gmail's page
+  with its two account rows and no buttons; MCP servers shows its own servers, "Servers from the
+  catalog" and the Make toolbox. `test/activity-connections-ui-browser.test.ts` and
+  `test/activity-settings-ui-browser.test.ts` keep Settings → Connections and the Settings
+  navigation as they were (the components are now shared).
+  Live acceptance (Xavier, any test channel with a conversation Composio token holding at least
+  two applications, and a direct message; Claude and Codex need not run): (1) open Activity →
+  Channels, open the channel: the left navigation has the three groups above and looks like
+  Settings'; (2) Connections: one card per application with its logo, a count of accounts,
+  search, an application's page with its accounts; no catalog, MCP server or Make card there;
+  (3) MCP servers: the conversation's own servers, "Servers from the catalog" and the Make
+  toolbox; as a member who does not manage the conversation, the token card and the toolbox show
+  the managers' sentence instead of a form; (4) open the direct message: Connections says its
+  runs use your own connections and links to Settings → Connections; no Access or Email accounts
+  part; (5) old links `#<conversation>`, `#<conversation>/connections` and `/tokens` open what they
+  did. Pass: all five as stated, no policy violation in the console, no sideways scroll at 390 px.
 
 ## A harness new to a thread is told where the thread's earlier files are (0.7.3, 2026-12-08)
 
