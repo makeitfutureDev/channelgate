@@ -310,6 +310,11 @@ test("voice preferences are the owner's own, bounded and closed-set, and read ba
   await refused({ action: "voice.save", language: "", style: "shouty", patience: "normal", instructions: "" }, /Choose a style/, "style");
   await refused({ action: "voice.save", language: "", style: "brief", patience: "forever", instructions: "" }, /how long to wait/, "patience");
   await refused({ action: "voice.save", language: "", style: "brief", patience: "normal", instructions: "y".repeat(2001) }, /under 2000/, "instructions");
+  // A control character is refused, not stored and blanked on every read; lines and tabs are text.
+  await refused({ action: "voice.save", language: "", style: "brief", patience: "normal", instructions: "ring\u0007the bell" }, /cannot contain control characters/, "instructions");
+  await refused({ action: "voice.save", language: "", style: "brief", patience: "normal", instructions: "a\u0000b" }, /cannot contain control characters/, "instructions");
+  await change({ action: "voice.save", language: "", style: "brief", patience: "normal", instructions: "one\n\ttwo" });
+  assert.equal((await getUser("U_ME")).voicePreferences.instructions, "one\n\ttwo");
   await change({ action: "voice.save", language: "", style: "brief", patience: "quick", instructions: "" });
   assert.deepEqual((await getUser("U_ME")).voicePreferences, { language: "", style: "brief", patience: "quick", instructions: "", provider: "", taskSpeed: "normal", voiceCommands: true, muteWords: "", unmuteWords: "" });
   // Mute by voice: its own form sends the switch and the phrases; the other form leaves them alone.

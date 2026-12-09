@@ -169,6 +169,8 @@ opens (it applies only migrations newer than the stored version).
 - A rollback onto 0.7.0 is verified as 0.7.0 verifies it: Slack and the health endpoint only.
   Check Microsoft Teams, Google Chat and the dashboards by hand afterwards.
 
+- Fixed: voice instructions that hold a control character are refused when saved, like the voice
+  language and mute phrases. They were stored as sent and read back altered.
 - Fixed: running the test suite on a host that serves SSH access no longer empties the gateway's
   exported SSH key list. A test that registered a key in its scratch database rewrote the serving
   gateway's `authorized_keys` from it, and every developer lost SSH access to their containers

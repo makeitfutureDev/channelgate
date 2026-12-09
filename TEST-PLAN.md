@@ -13258,6 +13258,19 @@ prompt, Codex enforces read mode in its sandbox, so the live case runs on both.
       says the write was not allowed; on Codex the sandbox refuses the write; the channel stays
       Worker+Auto, and an ordinary Auto turn in the same channel still writes without a card.
 
+## Voice instructions refuse control characters (0.7.3, 2026-12-09)
+
+Feature (FEATURES.md "Per-person voice preferences"). Found by QA `ACTIVITY-VOICE-PREFERENCES-01`.
+Engine-independent: a person's own setting, read by the voice provider only.
+
+- [x] `test/user-settings.test.js` "voice preferences are the owner's own, bounded and
+      closed-set, and read back for the page": instructions holding U+0007 or U+0000 are refused
+      and nothing is stored; instructions with a line break and a tab are stored as entered.
+- [ ] Live `ACTIVITY-VOICE-PREFERENCES-01` control-character leg. Fixture: an approved person's
+      Activity → Settings → Voice calls. Action: save instructions that hold a bell character
+      (through the page's own request, with the character inserted in the request body). Pass:
+      the save is refused in words and reading the settings back shows the earlier instructions.
+
 ## A run API stop ends a warm Claude turn (2026-12-04)
 
 Regression for QA `CAP-API-CONTROLS-01-ORD` (Claude leg): `POST /api/runs/<id>/stop` answered 202

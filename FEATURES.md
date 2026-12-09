@@ -10711,6 +10711,10 @@ bounded text; `voice.save` in `src/gateway/user-settings.js`), never on anyone e
 is also dynamic per caller: their name and role, their open conversations, the current thread's
 messages and, for continuity, their last five "Voice call on …" lines read from their own DM
 memory — never another person's folder.
+A control character in the instructions is refused with "The instructions cannot contain control
+characters." (2026-12-09; lines and tabs are text). Until then it was stored as sent and read
+back as a space, so the saved text differed from the text entered; it never reached the voice.
+The language and the mute phrases already refused one. Engine-independent (no harness reads it).
 
 ## Admin controls for parallel agent runs (2026-11-13)
 
