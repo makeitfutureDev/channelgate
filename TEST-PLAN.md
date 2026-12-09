@@ -2065,6 +2065,9 @@ npm run check:static && npm run check:types && npm run test:security-coverage
 node documentation/scripts/check-functionality.mjs
 ```
 
+- [x] `test/conversation-service.test.ts` (2026-12-09): a channel named in full lists that channel
+  alone, its id too; part of a name still finds every channel holding it. Live: registry case HUB-01
+  step 1 (Claude and Codex).
 - [x] `test/my-conversations-tools.test.ts` (Claude and Codex): `my_conversations` is listed and
   the four older names are not; `list`, `read`, `done` and `send` carry the verified identity
   (forged `createdBy`/`channelId`/`principalTrusted` arguments never reach the daemon) and render

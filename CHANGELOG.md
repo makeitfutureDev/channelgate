@@ -172,6 +172,8 @@ opens (it applies only migrations newer than the stored version).
 - Hardened: an admin API request refused for a missing or invalid session (401, 403) now carries
   `Cache-Control: no-store`, like the answers of the routes behind the session check, so no browser
   or cache in front of the gateway can keep a refusal and show it after sign-in.
+- Fixed: asking the agent what is open in a channel named in full (`my_conversations` `list`) no
+  longer also lists the channels whose names contain that name.
 - Fixed (Slack): a private refusal on an approval card that Slack would not deliver is no longer
   dropped without a trace: the gateway log and the Audit feed (`approval_private_answer_failed`)
   now carry Slack's reason.

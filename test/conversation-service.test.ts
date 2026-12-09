@@ -436,3 +436,16 @@ test("the gateway core reaches conversations only through the surface: no Slack 
     assert.doesNotMatch(source, /from\s+["'](?:\.\.\/)+slack\//, `${file} imports a Slack module`);
   }
 });
+
+test("a channel named in full lists that channel alone, not the channels whose names contain it", async () => {
+  const rows = [
+    { channel_id: "C_BASH", thread_ts: "1.000001", title: "In bash", channelName: "qa-bash", status: "idle", last_message_ms: 3 },
+    { channel_id: "C_BASHX", thread_ts: "2.000001", title: "In bash-x", channelName: "qa-bash-x", status: "idle", last_message_ms: 2 },
+    { channel_id: "C_OTHER", thread_ts: "3.000001", title: "Elsewhere", channelName: "notes", status: "idle", last_message_ms: 1 },
+  ];
+  const f = fixture({ snapshot: async () => ({ rows }) });
+  assert.deepEqual((await f.service.list(f.me, { channel: "#qa-bash" })).conversations.map((row: any) => row.id), ["C_BASH:1.000001"], "the full name is that channel only");
+  assert.deepEqual((await f.service.list(f.me, { channel: "qa-bash-x" })).conversations.map((row: any) => row.id), ["C_BASHX:2.000001"]);
+  assert.deepEqual((await f.service.list(f.me, { channel: "C_BASH" })).conversations.map((row: any) => row.id), ["C_BASH:1.000001"], "an id is exact too");
+  assert.deepEqual((await f.service.list(f.me, { channel: "bash" })).conversations.map((row: any) => row.id), ["C_BASH:1.000001", "C_BASHX:2.000001"], "part of a name still finds every channel holding it");
+});

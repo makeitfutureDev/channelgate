@@ -1767,6 +1767,10 @@ and Google Chat, for Claude Code and Codex alike, in the full toolset only (not 
 an agent message or a memory review), as before. Each action's handler is the older tool's own;
 the daemon side (`src/gateway/dm-conversations.ts`, the `conversations` IPC) is unchanged.
 
+- **A channel named in full is that channel alone (0.7.3, 2026-12-09).** `list` with `channel` set to a
+  channel's whole name (or its id) lists that channel's conversations only; it used to add every
+  channel whose name merely contains it (`#team` also listed `#team-archive`). Part of a name still
+  finds every channel holding it. The same reading as `send` with `channel`.
 - **`my_conversations`** with `list` (`status`, `channel`, `query`,
   `limit` up to 20, `everything`), `read` (`id`, `limit` up to 40),
   `send` (`id` or `channel`, and `request`) and `done` (`id`). Every action is offered to everyone; the trusted-principal
