@@ -151,6 +151,15 @@ export const SECRET_LINES = Object.freeze({
     "its `mode`; anyone working here may ask for an `allow_host`).",
 });
 
+// The `add` line as a run is told it. Where Composio runs in SDK mode nobody has a personal key,
+// so the line must not send a person to their direct message with one (QA-0925: an agent that
+// answered from the description alone gave that advice). The stored line is unchanged otherwise.
+const ADD_COMPOSIO_PERSONAL = "A person's Composio key is never saved here from a shared conversation (it is `change_setting` with `personal.composioToken` in their DM). ";
+const ADD_COMPOSIO_SDK = "A Composio key is never saved here: Composio runs in SDK mode on this gateway and nobody has a personal key, so never tell a person to send one, in a direct message or anywhere else. ";
+export function secretAddLine() {
+  return getComposioMode() === "sdk" ? SECRET_LINES.add.replace(ADD_COMPOSIO_PERSONAL, ADD_COMPOSIO_SDK) : SECRET_LINES.add;
+}
+
 /**
  * The `secret` type's handlers (./credentials.ts): list, add, remove, and change's `mode` and
  * `allow_host`, each answering for the verified author of the run's signed capability.

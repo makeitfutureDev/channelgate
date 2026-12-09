@@ -38,7 +38,7 @@ import { skillTokenHandlers } from "./skills.js";
 import { KEY_DOC, OWN_ACCESS_RULE, sshKeyHandlers } from "./ssh-access.js";
 import { SSH_PUBLIC_KEY_HELP } from "../../gateway/ssh-access.js";
 import { PUBLIC_LINK_FIELDS, PUBLIC_LINK_LINES, publicLinkHandlers } from "./file-sharing.js";
-import { SECRET_FIELDS, SECRET_LINES, secretHandlers } from "./tokens.js";
+import { SECRET_FIELDS, SECRET_LINES, secretAddLine, secretHandlers } from "./tokens.js";
 import { APP_CONNECTION_FIELDS, APP_CONNECTION_LINES, appConnectionHandlers } from "./app-connections.ts";
 
 type ToolResult = { content: { type: string; text?: string }[]; isError?: boolean; [key: string]: unknown };
@@ -244,7 +244,7 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
     "add_credential",
     audience("everyone", withCheck({
       description: describe("Create or register a credential, chosen by `type`: one of YOUR OWN tokens or SSH keys, a public link to one of this channel's files, "
-        + "or an environment secret.", ADD_LINES, ADD_TOKENS_RULE),
+        + "or an environment secret.", { ...ADD_LINES, secret: secretAddLine() }, ADD_TOKENS_RULE),
       inputSchema: {
         type: addType,
         name: z.string().optional().describe("api_token and skill_token: a short label, e.g. 'Make.com invoice flow' or 'work laptop'; secret: the variable name, e.g. STRIPE_KEY"),

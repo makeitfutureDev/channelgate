@@ -175,6 +175,9 @@ opens (it applies only migrations newer than the stored version).
 - Changed: a thread is no longer told "<harness> can't open N of this conversation's selected
   connections". A connection that belongs to one harness's account is known to work only there;
   `/status` and the Cloud MCP settings still show which harness opens what.
+- Fixed: on a gateway where Composio runs in SDK mode the agent could still answer "send your
+  Composio key in a direct message" without trying to save it, because its tools' descriptions
+  said so. They now say no personal key is used there.
 - Fixed: after a conversation's work folder was changed or cleared, a Codex thread that was
   already running kept the old folder, its commands failed and it answered from `/tmp`. A resumed
   Codex thread now starts in the current folder.

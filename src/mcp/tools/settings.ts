@@ -40,7 +40,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Origin } from "../../gateway/origins.ts";
-import { getDriveSyncKeyEmail } from "../../config/settings.js";
+import { getComposioMode, getDriveSyncKeyEmail } from "../../config/settings.js";
 import { networkEnforcedFor } from "../../engines/network-policy.js";
 import { sanitizeAgentDirectoryProfile } from "../../gateway/agent-directory.js";
 import { describeApprovedPolicy, describeChannelApprovedHarnesses } from "../../gateway/approved-harnesses.js";
@@ -61,6 +61,18 @@ import type { AuthorityRule, DoorContext, SettingActor, SettingOutcome, SettingR
 import { VPN_ENABLED, type VpnStatus } from "../../gateway/settings/vpn.ts";
 import { WORKSPACE_DRIVE_FOLDER, WORKSPACE_EXTRA_FOLDERS, WORKSPACE_WORK_DIR } from "../../gateway/settings/workspace.ts";
 import { audience } from "../tool-audience.ts";
+
+// What `change_setting` says about a person's own Composio key. Where Composio runs in SDK mode
+// nobody has one (settings/personal.ts refuses it there), so the run is told that instead of the
+// direct-message procedure: an agent that answered from this description alone sent a person to
+// their direct message with a key that is refused there too (QA-0925).
+const COMPOSIO_KEY_PERSONAL =
+  "`personal.composioToken`: their own personal Composio key (x-consumer-api-key, their `composio-user` identity) so their messages can use their Composio tools. "
+  + "IMPORTANT: it is accepted only in their own direct message with you, never in a shared conversation; tell them to DELETE the message containing the key right after — it stays readable in the chat history until they do. "
+  + "An empty value removes their key (anywhere). The key is never shown back. ";
+const COMPOSIO_KEY_SDK = "`personal.composioToken`: NOT used on this gateway. Composio runs in SDK mode here: each person's Composio session is created automatically and nobody has a personal key. "
+  + "Never ask for a Composio key and never tell a person to send one, in a direct message or anywhere else; when someone pastes one, say it is not needed here and tell them to DELETE that message. ";
+const composioKeyGuidance = (): string => ((getComposioMode as () => string)() === "sdk" ? COMPOSIO_KEY_SDK : COMPOSIO_KEY_PERSONAL);
 
 const PERSONAL_PREFIX = "personal.";
 
@@ -514,9 +526,7 @@ export function register(server: McpServer, ctx: SettingsToolContext, service: S
       + "`personal.replyMentions` (on/off): automatic mentions at the end of their replies across channels — new users start off, existing users keep on until they opt out, and direct messages never add an automatic mention. "
       + "`personal.voiceAutoStart` (on/off, off by default): a voice clip they reply with in a thread where this agent answered last starts the agent without an @mention or reaction — "
       + "never for top-level messages, direct messages, a clip that mentions someone, or a thread where another agent spoke after this one; it works in every thread on chat systems that deliver unmentioned thread replies, and on some an administrator must turn that delivery on. "
-      + "`personal.composioToken`: their own personal Composio key (x-consumer-api-key, their `composio-user` identity) so their messages can use their Composio tools. "
-      + "IMPORTANT: it is accepted only in their own direct message with you, never in a shared conversation; tell them to DELETE the message containing the key right after — it stays readable in the chat history until they do. "
-      + "An empty value removes their key (anywhere). The key is never shown back. "
+      + composioKeyGuidance()
       + "Works only in a turn a person started. Say in your reply what was changed.",
     inputSchema: {
       key: z.string().min(1).max(80).describe("The setting's key, exactly as `list_settings` prints it (for example runtime.model, posture.network or personal.replyMentions)."),

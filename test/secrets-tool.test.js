@@ -148,6 +148,24 @@ test("add_credential (type secret) refuses a Composio key as a personal secret i
     assert.match(refused, /DELETE the Slack message/);
     assert.ok(!refused.includes("shared-canary") && !refused.includes("1234"));
     assert.deepEqual((await scoped.listUserEnv(DEV)).map((v) => v.name), before, "nothing was saved in SDK mode either");
+    // What a run is TOLD there: neither tool's description sends a person to a direct message with
+    // a key (an agent answered from the description alone, without calling the tool).
+    const { register: registerSettings } = await import("../src/mcp/tools/settings.ts");
+    const described = (registerWith, name) => {
+      const tools = new Map();
+      registerWith({ registerTool: (tool, def) => tools.set(tool, def) }, ctxFromClaims({ channelId: "C_SEC", slug: SLUG, authorId: DEV, threadKey: "1700000000.000300", principalTrusted: true, engine: "claude" }));
+      return String(tools.get(name).description);
+    };
+    for (const [registerWith, name] of [[register, "add_credential"], [registerSettings, "change_setting"]]) {
+      const sdk = described(registerWith, name);
+      assert.match(sdk, /Composio runs in SDK mode/, name);
+      assert.doesNotMatch(sdk, /in their DM\)|only in their own direct message with you/, `${name}: no direct-message procedure in SDK mode`);
+      save({ composioMode: "personal" });
+      const personal = described(registerWith, name);
+      assert.doesNotMatch(personal, /SDK mode/, `${name}: unchanged where people keep their own key`);
+      assert.match(personal, /personal\.composioToken/, name);
+      save({ composioMode: "sdk" });
+    }
   } finally { save({ composioMode: "personal" }); }
 
   // Any other personal secret is still saved from a shared conversation, as before.
