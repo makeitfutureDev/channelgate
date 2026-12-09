@@ -512,6 +512,11 @@ opens (it applies only migrations newer than the stored version).
   Reconnect is replacing are left alone. Composio SDK mode; every chat system and harness. FEATURES.md "An agent
   cleaning up application connections".
 
+- Changed: skills on Activity → Settings → Skills and on a conversation's Skills part are drawn
+  like Settings → Connections: a grid of cards (initials, name, source and state, description)
+  under the tabs "Active (N)" and "All (N)", with the search on the right. Each card has a switch
+  that turns the skill on or off; Save skills keeps the changes as before. Always-on skills keep a
+  locked switch. Who may change what is unchanged.
 - Added: the Activity dashboard has a **Channels** page. Pick one of your conversations (your
   direct messages first) and set it up in one place: its skills, its connections (catalog
   connections, its own MCP servers, the shared app account, the Make toolbox, mailboxes), its

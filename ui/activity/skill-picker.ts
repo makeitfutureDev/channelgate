@@ -1,13 +1,15 @@
-// The skill picker: filter the skills one conversation's runs load (or the person's own, which
-// follow them into every conversation), tick the ones that should be on, and save. Drawn by
-// Activity → Channels for a conversation and by Settings → Your skills for the person ("me").
+// The skill picker: the skills one conversation's runs load (or the person's own, which follow
+// them into every conversation) as a grid of cards like Settings → Connections' applications, under
+// the views "Active (N)" (the skills that load there) and "All (N)", with a search; each card's
+// switch turns its skill on or off, and one save keeps them. Drawn by Activity → Channels for a
+// conversation and by Settings → Your skills for the person ("me").
 //
 // - The skills come from GET /api/skills/<id>; a save is one POST of the whole selection (with the
 //   session's CSRF token, through the page's API client) and the list is read again after it. The
 //   server decides access on every request; the id only narrows it.
 // - Skills that come from elsewhere (the organization, the conversation's template or repository)
 //   are on and locked. Skill requests waiting for a decision are listed with who decides them.
-// - Unsaved ticks: the page asks before it shows something else (`skillsDirty`), and the form
+// - Unsaved switches: the page asks before it shows something else (`skillsDirty`), and the form
 //   keeps the tab from reloading under them when the release is revoked.
 //
 // The picker holds its state in the page's own state (`SkillPickerState`); the page hands it a
@@ -17,10 +19,11 @@ import type { ActionEvent } from "../kit/actions.ts";
 import { ApiError, type Api } from "../kit/api.ts";
 import { type Child, h } from "../kit/dom.ts";
 import { markClean } from "../kit/release.ts";
+import { cardIcon, cardText, viewTabs } from "./settings/connections.ts";
 
 const SOURCE: Readonly<Record<string, string>> = { channel: "Added here", organization: "Organization", template: "Template", repository: "Repository", personal: "Only me" };
-const FILTERS = [["all", "All"], ["on", "On"], ["off", "Off"]] as const;
-type Filter = typeof FILTERS[number][0];
+// The views: the skills that load here (on, always-on included) and every skill available.
+type Tab = "active" | "all";
 /** The id of the person's own skills. */
 export const PERSONAL_SKILLS = "me";
 export const DISCARD_SKILLS = "Discard your unsaved skill changes?";
@@ -32,7 +35,7 @@ export interface SkillPickerState {
   // The line above the list: loading, a refusal, a save's notice.
   notice: string;
   search: string;
-  filter: Filter;
+  tab: Tab;
   // Lower-case keys of the skills ticked now, and as saved.
   picked: readonly string[];
   original: readonly string[];
@@ -41,7 +44,7 @@ export interface SkillPickerState {
   saveError: string;
 }
 
-export const emptySkillPicker = (): SkillPickerState => ({ id: "", data: null, notice: "", search: "", filter: "all", picked: [], original: [], saving: false, saveError: "" });
+export const emptySkillPicker = (): SkillPickerState => ({ id: "", data: null, notice: "", search: "", tab: "active", picked: [], original: [], saving: false, saveError: "" });
 
 /** What the picker needs of the page that draws it. */
 export interface SkillPickerHost {
@@ -99,13 +102,17 @@ let generation = 0;
 export async function loadSkills(host: SkillPickerHost, id: string): Promise<void> {
   if (!id || host.ended()) return;
   const mine = ++generation;
+  // Another conversation (or the first load) opens on its active skills, or on all of them when
+  // none is on yet; reading the same one again (after a save) keeps the view shown.
+  const other = host.get().id !== id;
   clean();
   host.set({ id, notice: "Loading skills…", data: null, picked: [], original: [], saveError: "", saving: false });
   try {
     const data = readView(await host.api.get(`/api/skills/${encodeURIComponent(id)}`));
     if (mine !== generation || host.ended()) return;
     const saved = savedSelection(data);
-    host.set({ data, notice: "", picked: saved, original: saved });
+    host.set({ data, notice: "", picked: saved, original: saved,
+      ...(other ? { tab: data.skills.some(skill => skill.locked || saved.includes(lower(skill.key))) ? "active" : "all" } : {}) });
   } catch (error) {
     if (mine !== generation || host.ended() || (error as Error)?.name === "AbortError") return;
     host.set({ data: null, notice: refusal(error) });
@@ -153,47 +160,54 @@ function infoView(data: SkillsView | null, personal: boolean): Child {
   return h("div", { class: "skills-info", attrs: { id: "skills-info" } }, lines.map(line => h("p", null, line)));
 }
 
-function skillRow(state: SkillPickerState, skill: SkillRow, editable: boolean, visible: boolean): HTMLElement {
+// Why a locked skill is on, in words.
+const lockedWhy = (skill: SkillRow) => (skill.source === "organization" ? "Always on for the whole organization."
+  : `Comes from this conversation’s ${skill.source === "template" ? "skill template" : "repository"}.`);
+
+// One skill as a card of the grid (Connections' card): its initials, its name, where it comes from
+// and whether it is on, its description, and the switch that turns it on or off. A locked skill's
+// switch is on and cannot be moved.
+function skillCard(state: SkillPickerState, skill: SkillRow, editable: boolean, visible: boolean): HTMLElement {
   const key = lower(skill.key);
   const on = skill.locked || state.picked.includes(key);
   const badge = skill.locked || on ? SOURCE[skill.source] : undefined;
-  return h("label", { class: { "skills-row": true, locked: skill.locked, on }, attrs: { hidden: !visible }, dataset: { key: `skill:${key}` } },
-    h("input", { attrs: { type: "checkbox", checked: on, disabled: skill.locked || !editable || state.saving }, aria: { label: skill.name }, dataset: { action: "skills-toggle", skill: key } }),
-    h("span", { class: "skills-row-text" },
-      h("span", { class: "skills-row-head" },
-        h("strong", null, skill.name),
-        lower(skill.name) !== key ? h("code", null, skill.key) : null,
-        badge ? h("span", { class: ["skills-badge", `source-${skill.source}`] }, badge) : null),
-      skill.description ? h("span", { class: "skills-row-desc" }, skill.description) : null,
-      skill.locked ? h("span", { class: "skills-row-note" }, skill.source === "organization" ? "Always on for the whole organization."
-        : `Comes from this conversation’s ${skill.source === "template" ? "skill template" : "repository"}.`) : null));
+  return h("label", { class: { "connection-app-card": true, "skill-card": true, locked: skill.locked, on }, attrs: { hidden: !visible, title: skill.locked ? lockedWhy(skill) : null }, dataset: { key: `skill:${key}` } },
+    cardIcon(skill.name),
+    cardText([skill.name, lower(skill.name) !== key ? h("code", null, skill.key) : null],
+      [badge ? h("span", { class: ["skills-badge", `source-${skill.source}`] }, badge) : null, skill.locked ? "Always on" : on ? "On" : "Off"],
+      skill.description ? h("span", { class: "skill-card-desc", attrs: { title: skill.description } }, skill.description) : null),
+    h("input", { class: "skill-switch", attrs: { type: "checkbox", role: "switch", checked: on, disabled: skill.locked || !editable || state.saving },
+      aria: { label: skill.locked ? `${skill.name}: ${lockedWhy(skill)}` : skill.name }, dataset: { action: "skills-toggle", skill: key } }));
 }
 
-/** The picker: what the skills are for, requests waiting, the tools, the list and its save bar. */
+/** The picker: what the skills are for, requests waiting, the views and search, the grid and its save bar. */
 export function skillPickerView(state: SkillPickerState, { ended = false, signIn = null, personal = false }: { ended?: boolean; signIn?: Child; personal?: boolean } = {}): Child[] {
   const data = ended ? null : state.data;
   const rows = data?.editable ? data.skills : [];
   const terms = state.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const isOn = (skill: SkillRow) => skill.locked || state.picked.includes(lower(skill.key));
+  // Active: what loads here, and a skill switched off but not saved yet, so it stays to be switched back.
+  const active = (skill: SkillRow) => isOn(skill) || state.original.includes(lower(skill.key));
   const visible = (skill: SkillRow) => {
-    const on = skill.locked || state.picked.includes(lower(skill.key));
     const haystack = `${skill.name} ${skill.key} ${skill.description}`.toLowerCase();
-    return terms.every(term => haystack.includes(term)) && (state.filter === "all" || (state.filter === "on" ? on : !on));
+    return terms.every(term => haystack.includes(term)) && (state.tab === "all" || active(skill));
   };
   const shown = rows.filter(visible).length;
-  const on = rows.filter(skill => skill.locked || state.picked.includes(lower(skill.key))).length;
+  const on = rows.filter(isOn).length;
   const dirty = skillsDirty(state);
   const added = state.picked.filter(key => !state.original.includes(key)).length;
   const removed = state.original.filter(key => !state.picked.includes(key)).length;
-  const tools = h("div", { class: "skills-tools", attrs: { id: "skills-tools", hidden: !data?.editable } },
-    h("input", { attrs: { id: "skills-search", type: "search", placeholder: "Search skills by name or description…", maxlength: 120, value: state.search },
-      aria: { label: "Search skills" }, dataset: { action: "skills-search" } }),
-    h("div", { class: "skills-filters", attrs: { id: "skills-filters", role: "group" }, aria: { label: "Show" } },
-      FILTERS.map(([id, label]) => h("button", { attrs: { type: "button" }, aria: { pressed: state.filter === id }, dataset: { action: "skills-filter", filter: id } }, label))),
-    h("span", { class: "skills-count", attrs: { id: "skills-count" } }, data ? `${on} on · ${rows.length} available` : ""));
-  // Only once the skills are shown is there a list to speak of.
-  const list = h("div", { class: "skills-list", attrs: { id: "skills-list" } },
-    rows.map(skill => skillRow(state, skill, Boolean(data?.editable), visible(skill))),
-    data && data.editable && !shown ? h("p", { class: "skills-empty", dataset: { key: "empty" } }, rows.length ? "No skills match your search." : "No skills are available here yet.") : null);
+  // Connections' toolbar: the views on the left, the search on the right.
+  const tools = h("div", { class: ["connections-toolbar", "skills-tools"], attrs: { id: "skills-tools", hidden: !data?.editable } },
+    viewTabs("Skill views", [["active", `Active (${on})`], ["all", `All (${rows.length})`]], state.tab, "skills-tab", false),
+    h("input", { class: "settings-input connections-search", attrs: { id: "skills-search", type: "search", placeholder: "Search skills", maxlength: 120, value: state.search, autocomplete: "off" },
+      aria: { label: "Search skills" }, dataset: { action: "skills-search" } }));
+  const emptyText = !data?.editable || shown ? "" : !rows.length ? "No skills are available here yet."
+    : terms.length ? "No skills match your search." : "No skill is on here yet. Open All to turn one on.";
+  // Only once the skills are shown is there a grid to speak of.
+  const list = h("div", { class: "connections-grid skills-grid", attrs: { id: "skills-list" } },
+    rows.map(skill => skillCard(state, skill, Boolean(data?.editable), visible(skill))),
+    emptyText ? h("p", { class: "settings-empty skills-empty", dataset: { key: "empty" } }, emptyText) : null);
   const bar = h("div", { class: "skills-savebar", attrs: { id: "skills-savebar", hidden: !dirty } },
     h("span", { attrs: { id: "skills-savebar-text" } }, state.saving ? "Saving…" : state.saveError || [added ? `${added} to add` : "", removed ? `${removed} to remove` : ""].filter(Boolean).join(" · ")),
     h("button", { class: "order-button", attrs: { id: "skills-discard", type: "button", disabled: state.saving }, dataset: { action: "skills-discard" } }, "Discard"),
@@ -214,7 +228,7 @@ export type SkillPickerAction = (host: SkillPickerHost, action: ActionEvent) => 
 
 export const skillPickerActions: Readonly<Record<string, SkillPickerAction>> = {
   "skills-search": (host, action) => host.set({ search: action.value }),
-  "skills-filter": (host, action) => { const filter = FILTERS.find(([id]) => id === action.data.filter)?.[0]; if (filter) host.set({ filter }); },
+  "skills-tab": (host, action) => { host.set({ tab: action.data.tab === "all" ? "all" : "active" }); },
   "skills-toggle": (host, action) => {
     const key = action.data.skill ?? "";
     const picked = host.get().picked;

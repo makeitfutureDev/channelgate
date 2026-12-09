@@ -1,5 +1,35 @@
 # ChannelGate — Features
 
+## Activity skills drawn like Connections (0.7.3, 2026-12-09)
+
+The skill picker (`ui/activity/skill-picker.ts`, the one component Activity → Settings → Skills
+and Activity → Channels → Skills both draw) was a vertical list of checkbox rows with an All / On
+/ Off filter and an "N on · M available" count. It is now drawn like Settings → Connections, with
+Connections' own components (exported from `ui/activity/settings/connections.ts`: `cardIcon`,
+`cardText`, `viewTabs`, used by the application cards too), never a copy. A presentation change:
+every route, permission check, saved value, the save bar, Discard and the "Discard your unsaved
+skill changes?" question are as they were. The same on Slack, Microsoft Teams and Google Chat; no
+engine is involved.
+
+- **A grid of cards** in rows and columns (`.connections-grid`, `.connection-app-card`): each skill
+  shows its initials (a skill has no provider logo, so the initials fallback of an application
+  without one), its name (and its key when the name differs), a line with its source badge
+  (Organization, Template, Repository, Added here, Only me) and its state (On, Off, Always on), and
+  its description as a second, truncated line (the whole text on hover).
+- **Two views** with Connections' tab component: **Active (N)**, the skills that load there (on,
+  always-on included), and **All (N)**, every skill available; the search box sits on their
+  right. A conversation (or the person's own skills) opens on Active when at least one skill is on,
+  otherwise on All; a save keeps the view shown. A skill switched off on Active stays listed until
+  the change is saved, so it can be switched back.
+- **The control: a switch on the card itself** (`role="switch"`, the card is its label, so a
+  click anywhere on the card flips it). Several skills can be flipped and saved at once, as
+  before; a card that opens a page per skill would need one visit per skill for the same change.
+  Organization-wide, template and repository skills keep a locked, on switch, with why in the
+  card's title and the switch's label; a conversation the person may not edit shows no grid, as
+  before.
+- The "Waiting for approval" card and the page's header cards are unchanged.
+→ TEST-PLAN: Activity skills drawn like Connections.
+
 ## The Activity Channels page looks like Settings (0.7.3, 2026-12-09)
 
 Activity → Channels drew a conversation's setup with its own rows, so it looked unlike Activity →

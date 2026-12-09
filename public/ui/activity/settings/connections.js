@@ -225,12 +225,24 @@ function overview(page, fields = {}) {
 }
 // ---------------------------------------------------------------------------------------------
 // Views.
+/** A grid card's icon: `image` when there is one, else the initials of `name`. */
+export function cardIcon(name, image = null) {
+    return h("span", { class: "connection-app-icon", aria: { hidden: true } }, image ?? initials(name));
+}
 /** An application's logo (or its initials when there is none or it failed to load). */
 export function appIcon(app, name, broken) {
     const source = logoUrl(app);
-    return h("span", { class: "connection-app-icon", aria: { hidden: true } }, source && !broken.includes(source)
+    return cardIcon(name, source && !broken.includes(source)
         ? h("img", { class: "connection-app-logo", attrs: { src: source, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" }, aria: { hidden: true } })
-        : initials(name));
+        : null);
+}
+/** What a grid card shows beside its icon: its name and the lines under it (an application's, a skill's). */
+export function cardText(name, status, ...more) {
+    return h("span", { class: "connection-app-text" }, h("span", { class: "connection-app-name" }, name), h("span", { class: "connection-app-status" }, status), more);
+}
+/** The views above a grid of cards ("Connected (N)" / "All apps"): one button per view, the shown one pressed. */
+export function viewTabs(label, tabs, current, action, busy) {
+    return h("div", { class: "connections-tabs", aria: { label } }, tabs.map(tab => (tab ? h("button", { attrs: { type: "button", disabled: busy }, aria: { pressed: current === tab[0] }, dataset: { action, tab: tab[0] } }, tab[1]) : null)));
 }
 /** A connections card's heading row: its title, what it is about and its buttons. */
 export function heading(title, copy, actions, className = "") {
@@ -241,7 +253,7 @@ export function appCard(app, accounts, { action, broken, busy }) {
     const name = nameOf(app);
     const active = accounts.filter(account => String(account.status).toUpperCase() === "ACTIVE").length;
     const lapsed = accounts.filter(account => account.canReconnect === true).length;
-    return h("button", { class: "connection-app-card", attrs: { type: "button", disabled: busy }, aria: { label: `View ${name} connections` }, dataset: { action, slug: app.slug, key: `app:${app.slug}` } }, appIcon(app, name, broken), h("span", { class: "connection-app-text" }, h("span", { class: "connection-app-name" }, name), h("span", { class: "connection-app-status" }, accounts.length ? `${accounts.length} ${accounts.length === 1 ? "account" : "accounts"} · ${active} active${lapsed ? ` · ${lapsed} ${lapsed === 1 ? "needs" : "need"} a new sign-in` : ""}` : "Not connected")));
+    return h("button", { class: "connection-app-card", attrs: { type: "button", disabled: busy }, aria: { label: `View ${name} connections` }, dataset: { action, slug: app.slug, key: `app:${app.slug}` } }, appIcon(app, name, broken), cardText(name, accounts.length ? `${accounts.length} ${accounts.length === 1 ? "account" : "accounts"} · ${active} active${lapsed ? ` · ${lapsed} ${lapsed === 1 ? "needs" : "need"} a new sign-in` : ""}` : "Not connected"));
 }
 function catalogView(s, inventory, busy) {
     const connected = connectedApps(s);
@@ -251,8 +263,8 @@ function catalogView(s, inventory, busy) {
     const sdk = inventory.mode === "sdk";
     const connectedCount = new Set(inventory.accounts.map(account => account.app)).size;
     const lapsedApps = new Set(inventory.accounts.filter(account => account.canReconnect === true).map(account => account.app)).size;
-    const tab = (id, label) => h("button", { attrs: { type: "button", disabled: busy }, aria: { pressed: s.tab === id }, dataset: { action: "connections-tab", tab: id } }, label);
-    const toolbar = h("div", { class: "connections-toolbar" }, h("div", { class: "connections-tabs", aria: { label: "Application views" } }, tab("connected", `Connected (${connectedCount})`), lapsedApps || s.tab === "lapsed" ? tab("lapsed", `Reconnect required (${lapsedApps})`) : null, sdk ? tab("all", "All apps") : null), h("input", { class: "settings-input connections-search", attrs: { type: "search", placeholder: "Search applications", value: s.search, maxlength: 120, autocomplete: "off", disabled: busy },
+    const toolbar = h("div", { class: "connections-toolbar" }, viewTabs("Application views", [["connected", `Connected (${connectedCount})`],
+        lapsedApps || s.tab === "lapsed" ? ["lapsed", `Reconnect required (${lapsedApps})`] : null, sdk ? ["all", "All apps"] : null], s.tab, "connections-tab", busy), h("input", { class: "settings-input connections-search", attrs: { type: "search", placeholder: "Search applications", value: s.search, maxlength: 120, autocomplete: "off", disabled: busy },
         aria: { label: "Search applications" }, dataset: { action: "connections-search", key: `search:${s.tab}` } }));
     const status = h("p", { class: "settings-copy", attrs: { role: "status" }, aria: { live: "polite" } }, s.appsLoading ? h("span", null, "Loading applications…") : null, s.appsFailed ? [h("span", { class: "settings-error" }, s.appsFailed), button("Retry applications", "connections-retry-apps", { disabled: busy })] : null);
     const cards = visible.map(app => appCard(app, accountsOf(s, app.slug), { action: "connections-open", broken: s.brokenLogos, busy }));

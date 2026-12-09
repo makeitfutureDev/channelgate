@@ -8,9 +8,10 @@
 //   - opening it shows its parts in Settings' grouped navigation (Skills, Connections, MCP servers,
 //     Variables | Runs and access: Models, Access, API tokens | Your settings: Settings) with the
 //     conversation and the part in the URL, the list and the parts drawn with Settings' cards;
-//   - Skills: the organization's skill on and locked, the requests waiting with who decides each
-//     (the note as text, never markup), search and the On/Off filter, a save with the CSRF token,
-//     and unsaved ticks asked about before another part opens;
+//   - Skills: Connections' grid of cards under "Active (N)" / "All (N)" with the search on the
+//     right, the organization's skill on and locked, the requests waiting with who decides each
+//     (the note as text, never markup), a card's switch and a save with the CSRF token, and
+//     unsaved switches asked about before another part opens;
 //   - Variables: a value is saved with the CSRF token and listed by its last four characters only;
 //   - Models: the default model is chosen from the server's own choices and saved;
 //   - Access: a member reads it with the reason they cannot change it; an organization admin
@@ -31,6 +32,8 @@ import { ensureTestEnv } from "./helpers.js";
 import type { RouteAnswer } from "./ui-browser-fixture.ts";
 
 ensureTestEnv();
+// Where a run saves its screenshots, when asked to (CG_SCREENSHOTS=<folder>).
+const SHOTS = process.env.CG_SCREENSHOTS || "";
 const { getDb } = await import("../src/db/index.js");
 const { saveChannelMeta, getChannelMeta, setUser, upsertChannelEntry } = await import("../src/config/store.js");
 const { saveSettings } = await import("../src/config/settings.js");
@@ -113,8 +116,8 @@ async function signedIn(browser: any, f: Awaited<ReturnType<typeof activityApp>>
   return { context, page, errors, csp, scripts, answers, logos, home: page.url() };
 }
 
-const row = (page: any, name: string) => page.locator(".skills-row", { hasText: name });
-const shownRows = (page: any) => page.locator(".skills-row:not([hidden])");
+const row = (page: any, name: string) => page.locator(".skill-card", { hasText: name });
+const shownRows = (page: any) => page.locator(".skill-card:not([hidden])");
 const firstCard = (page: any) => page.locator("#channels-panel .settings-card h2").first();
 // Everything the page holds: its markup and the live values of its fields.
 const pageHolds = (page: any) => page.evaluate(() => [globalThis.document.documentElement.outerHTML,
@@ -183,17 +186,30 @@ test("Channels on the kit for every owner: the list, a conversation's parts, ski
     const policy = row(page, "org-policy");
     assert.equal(await policy.locator("input").isChecked(), true);
     assert.equal(await policy.locator("input").isDisabled(), true);
-    assert.match(await policy.innerText(), /Always on for the whole organization\./);
+    assert.equal(await policy.locator("input").getAttribute("role"), "switch");
+    assert.match(await policy.innerText(), /Organization\s*Always on/);
+    assert.match(await policy.getAttribute("title"), /Always on for the whole organization\./);
+    assert.equal(await policy.evaluate((node: Element) => node.matches(".connection-app-card") && node.parentElement!.matches(".connections-grid")), true, `${owner}: Connections' card in its grid`);
+    assert.equal(await policy.locator(".connection-app-icon").textContent(), "OP", `${owner}: the initials, as a connection without a logo`);
     assert.match(await page.locator("#skills-info").innerText(), /load for everyone’s runs in this conversation/);
 
-    // Search and the On/Off filter.
+    // The views (Connections' tabs) and the search on their right.
+    const tabs = page.locator("#skills-tools .connections-tabs button");
+    const [activeTab, allTab] = await tabs.allTextContents();
+    const on = await page.locator(".skill-card .skill-switch:checked").count();
+    assert.ok(on >= 1, `${owner}: the organization's skill at least`);
+    assert.equal(activeTab, `Active (${on})`, `${owner}: Active, with its count`);
+    const total = Number(/^All \((\d+)\)$/.exec(allTab)?.[1]);
+    assert.ok(total >= 3, `${owner}: All, with its count: ${allTab}`);
+    assert.equal(await page.locator('#skills-tools .connections-tabs button[aria-pressed="true"]').textContent(), activeTab, `${owner}: opens on what loads here`);
+    assert.equal(await shownRows(page).count(), on, `${owner}: only the skills that are on`);
+    await page.getByRole("button", { name: allTab, exact: true }).click();
+    await page.waitForFunction((count: number) => globalThis.document.querySelectorAll(".skill-card:not([hidden])").length === count, total);
     await page.locator("#skills-search").fill("release");
-    await page.waitForFunction(() => globalThis.document.querySelectorAll(".skills-row:not([hidden])").length === 1);
+    await page.waitForFunction(() => globalThis.document.querySelectorAll(".skill-card:not([hidden])").length === 1);
     assert.match(await shownRows(page).innerText(), /release-notes/);
     await page.locator("#skills-search").fill("");
-    await page.getByRole("button", { name: "Off", exact: true }).click();
-    await page.waitForFunction(() => !Array.from(globalThis.document.querySelectorAll(".skills-row:not([hidden])")).some(node => node.textContent!.includes("org-policy")));
-    await page.getByRole("button", { name: "All", exact: true }).click();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/channels-skills-all-${owner}.png`, fullPage: true }).catch(() => undefined);
 
     // A skill is ticked and saved for the conversation, with the CSRF token.
     await row(page, "deploy-helper").locator("input").check();
@@ -207,6 +223,12 @@ test("Channels on the kit for every owner: the list, a conversation's parts, ski
     assert.deepEqual(JSON.parse(saved.request().postData()).selected, ["deploy-helper"]);
     await page.waitForFunction(() => globalThis.document.getElementById("skills-savebar")!.hidden === true);
     assert.deepEqual(((await getChannelMeta(slugs[owner])) as any).skills, ["deploy-helper"], `${owner}: the server keeps it`);
+    assert.match(await row(page, "deploy-helper").innerText(), /Added here\s*On/);
+    assert.equal(await page.locator('#skills-tools .connections-tabs button[aria-pressed="true"]').textContent(), allTab, `${owner}: a save keeps the view`);
+    await page.getByRole("button", { name: `Active (${on + 1})`, exact: true }).click();
+    await page.waitForFunction((count: number) => globalThis.document.querySelectorAll(".skill-card:not([hidden])").length === count, on + 1);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/channels-skills-active-${owner}.png`, fullPage: true }).catch(() => undefined);
+    await page.getByRole("button", { name: allTab, exact: true }).click();
 
     // Unsaved ticks are asked about before another part opens.
     await row(page, "release-notes").locator("input").check();

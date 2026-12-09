@@ -26,6 +26,8 @@ import { ensureTestEnv } from "./helpers.js";
 import type { RouteAnswer } from "./ui-browser-fixture.ts";
 
 ensureTestEnv();
+// Where a run saves its screenshots, when asked to (CG_SCREENSHOTS=<folder>).
+const SHOTS = process.env.CG_SCREENSHOTS || "";
 const { getDb } = await import("../src/db/index.js");
 const { saveChannelMeta, upsertChannelEntry, getUser } = await import("../src/config/store.js");
 // The catalog modules are JavaScript whose inferred parameter types are narrower than their use.
@@ -201,7 +203,12 @@ test("Settings is a release page for every owner: the same sections, each render
 
     // Skills: the person's own, picked in place and saved with the CSRF token.
     await openSection(page, "Skills", "skills");
-    const skill = page.locator(".skills-row", { hasText: "settings-helper" });
+    const skill = page.locator(".skill-card", { hasText: "settings-helper" });
+    await skill.waitFor({ state: "attached" });
+    // Connections' views: nothing of the person's is on yet, so the picker opens on All.
+    assert.equal(await page.locator('#skills-tools .connections-tabs button[aria-pressed="true"]').textContent().then((label: string) => /^All \(\d+\)$/.test(label)), true, `${owner}: opens on All when nothing is on`);
+    assert.equal(await page.locator("#skills-tools .connections-tabs button").first().textContent(), "Active (0)");
+    assert.equal(await skill.evaluate((node: Element) => node.matches(".connection-app-card") && node.parentElement!.matches(".connections-grid")), true, `${owner}: Connections' card in its grid`);
     await skill.waitFor();
     assert.match(await page.locator("#skills-info").innerText(), /load into every run you start/);
     await skill.locator("input").check();
@@ -219,6 +226,10 @@ test("Settings is a release page for every owner: the same sections, each render
     await page.locator('#settings-panel[data-section="skills"]').waitFor();
     await skill.waitFor();
     assert.equal(await skill.locator("input").isChecked(), true, `${owner}: still ticked after a reload`);
+    assert.equal(await page.locator('#skills-tools .connections-tabs button[aria-pressed="true"]').textContent(), "Active (1)", `${owner}: with one on, the picker opens on Active`);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/settings-skills-active-${owner}.png`, fullPage: true });
+    await page.locator("#skills-tools .connections-tabs button").nth(1).click();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/settings-skills-all-${owner}.png`, fullPage: true });
     assert.equal(await skill.locator(".skills-badge").textContent(), "Only me");
     // Unsaved ticks are asked about before another section opens (this test accepts the question).
     await skill.locator("input").uncheck();

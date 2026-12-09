@@ -11,6 +11,32 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Activity skills drawn like Connections (0.7.3, 2026-12-09)
+
+- [ ] 0.7.3: the shared skill picker is Connections' grid of cards under "Active (N)" / "All (N)",
+  with a switch per card. Engine-independent (no turn runs). Browser
+  (`npm run test:browser -- test/activity-settings-ui-browser.test.ts test/activity-channels-ui-browser.test.ts`,
+  for a Slack person with a linked Teams account, a Teams-only and a Google-Chat-only person):
+  Settings → Skills opens on All with "Active (0)" when nothing is on, each skill a
+  `.connection-app-card` inside `.connections-grid`; switching one on and saving posts
+  `selected: ["settings-helper"]` with the CSRF token, and after a reload the picker opens on
+  "Active (1)" with the card's "Only me" badge; Channels → Skills opens on "Active (1)" with only
+  the organization's skill (initials "OP", "Organization · Always on", its switch on, disabled and
+  `role="switch"`, "Always on for the whole organization." in its title), All shows every skill,
+  the search narrows it to one card, a switched-on skill saves with the CSRF token and reads
+  "Added here · On", a save keeps the view, and an unsaved switch is asked about before another
+  part opens.
+  Live acceptance (Xavier; a test channel with an organization skill granted and at least two
+  other skills available, and your direct message; Claude and Codex need not run): (1) Activity →
+  Settings → Skills: cards in rows and columns with initials, name, source and state, the tabs
+  "Active (N)" / "All (N)" on the left and the search on the right, as on Settings → Connections;
+  (2) switch one skill on, Save skills, reload: it is on and listed under Active; switch it off,
+  the save bar says "1 to remove", Discard puts it back; (3) Activity → Channels → the test
+  channel → Skills: the organization skill is under Active with a locked switch; All lists every
+  skill; switch one on and save: "Added here · On"; leave for Variables with an unsaved switch:
+  the page asks first. Pass: all three as stated, no policy violation in the console, no sideways
+  scroll at 390 px.
+
 ## A save that moves nothing about access leaves the channel record as stored (0.7.3, 2026-12-09)
 
 Fix (FEATURES.md, "Narrowing a conversation drops the seeded roster"). Root cause: the dashboard's
