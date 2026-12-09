@@ -12,7 +12,7 @@ process.env.CHANNELGATE_DIR = path.join(scratch, "gateway");
 const { createEditorLease, activeEditorLeases } = await import("../src/runtimes/container/editor-lease.js");
 const { createContainerReaper } = await import("../src/runtimes/container/reaper.js");
 const {
-  vscodeAttachedContainerUri, installVscodeClaudeRelay, launchVscodeContainer, CLAUDE_ONBOARDING_SEED, CLAUDE_ONBOARDING_FILE,
+  vscodeAttachedContainerUri, installVscodeClaudeRelay, holdEditorAttach, CLAUDE_ONBOARDING_SEED, CLAUDE_ONBOARDING_FILE,
 } = await import("../src/runtimes/container/vscode.js");
 const { channelEngineRefusal } = await import("../src/gateway/channel-engines.js");
 
@@ -94,60 +94,91 @@ test("an API-key-only Claude identity is not disclosed to an interactive editor"
   );
 });
 
-test("launcher holds an external lease until code --wait exits and removes the token", async () => {
+test("an attach holds the editor lease and the relay until it is released, then removes the token", async () => {
   const t = target("launch");
-  let codeSawLease = false;
-  await launchVscodeContainer(t, {
+  const held = await holdEditorAttach(t, {
     cliBin: "podman",
     refreshMs: 60_000,
     resolveToken: async () => ({ token: "test-token", source: "settings", expiresAt: 0 }),
-    runCommand: async (bin, args) => {
-      if (bin === "code") {
-        codeSawLease = activeEditorLeases(t).length === 1;
-        assert.deepEqual(args.slice(0, 2), ["--wait", "--folder-uri"]);
-      }
-    },
+    runCommand: async () => {},
   });
-  assert.equal(codeSawLease, true);
+  assert.equal(held.auth.source, "settings");
+  assert.equal(activeEditorLeases(t).length, 1, "the lease is held while the window or terminal is open");
+  assert.equal(readFileSync(path.join(t.artifactDir, "vscode", "claude-token"), "utf8"), "test-token");
+  await held.release();
+  await held.release(); // idempotent
   assert.equal(activeEditorLeases(t).length, 0);
   assert.throws(() => readFileSync(path.join(t.artifactDir, "vscode", "claude-token")), /ENOENT/);
 });
 
-test("launcher in a channel that does not approve Claude: the wrapper alone, no login resolved, no token file, an earlier one removed", async () => {
+test("an attach refreshes the relay and its extra step, stops on release, and keeps a token another attach still uses", async () => {
+  const t = target("refresh");
+  let tokens = 0;
+  let extras = 0;
+  const held = await holdEditorAttach(t, {
+    cliBin: "podman",
+    refreshMs: 5,
+    resolveToken: async () => ({ token: `token-${++tokens}`, source: "settings", expiresAt: 0 }),
+    runCommand: async () => {},
+    prepareExtra: async () => { extras += 1; return extras === 1 ? ["codex note"] : []; },
+    clearTokenOnRelease: () => false,
+  });
+  assert.deepEqual(held.notes, ["codex note"]);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await held.release();
+  const after = { tokens, extras };
+  assert.ok(after.tokens > 1 && after.extras > 1, "both were refreshed while held");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual({ tokens, extras }, after, "nothing refreshes after the release");
+  assert.equal(activeEditorLeases(t).length, 0);
+  assert.match(readFileSync(path.join(t.artifactDir, "vscode", "claude-token"), "utf8"), /^token-/, "another attach in the container still uses it");
+});
+
+test("an attach whose Claude login cannot be relayed fails closed when the session needs it, and is a note otherwise", async () => {
+  const t = target("no-login");
+  const noLogin = async () => ({ token: "", source: "none", error: "no Claude login is available" });
+  await assert.rejects(holdEditorAttach(t, { cliBin: "podman", resolveToken: noLogin, runCommand: async () => {} }), /no Claude login/);
+  assert.equal(activeEditorLeases(t).length, 0, "a failed attach releases its lease");
+  const held = await holdEditorAttach(t, { cliBin: "podman", resolveToken: noLogin, runCommand: async () => {}, claudeRequired: false });
+  assert.equal(held.auth, null);
+  assert.match(held.notes[0], /Claude is not signed in here: no Claude login/);
+  await held.release();
+});
+
+test("an attach in a channel that does not approve Claude: the wrapper alone, no login resolved, no token file, an earlier one removed", async () => {
   const t = { ...target("launch-off"), meta: { channelId: "C_VSCODE_OFF", approvedEngines: ["harness:codex"] } };
   const tokenFile = path.join(t.artifactDir, "vscode", "claude-token");
   mkdirSync(path.dirname(tokenFile), { recursive: true });
   writeFileSync(tokenFile, "left-by-an-earlier-attach");
   const calls = [];
   const warned = [];
-  let tokenAtAttach = null;
-  const result = await launchVscodeContainer(t, {
+  const held = await holdEditorAttach(t, {
     cliBin: "podman",
     refreshMs: 5,
     resolveToken: async () => assert.fail("the gateway's login must not be resolved for this channel"),
     log: { warn: (line) => warned.push(line) },
-    runCommand: async (bin, args, options = {}) => {
-      calls.push({ bin, args, input: options.input || "" });
-      if (bin !== "code") return;
-      await new Promise((resolve) => setTimeout(resolve, 25)); // long enough for a refresh timer, were one set
-      try { tokenAtAttach = readFileSync(tokenFile, "utf8"); } catch { tokenAtAttach = null; }
-    },
+    runCommand: async (bin, args, options = {}) => { calls.push({ bin, args, input: options.input || "" }); },
   });
-  assert.equal(result.auth, null);
+  await new Promise((resolve) => setTimeout(resolve, 25)); // long enough for a refresh timer, were one set
+  let tokenAtAttach = null;
+  try { tokenAtAttach = readFileSync(tokenFile, "utf8"); } catch { tokenAtAttach = null; }
+  await held.release();
+  assert.equal(held.auth, null);
   assert.equal(tokenAtAttach, null);
   assert.deepEqual(warned, [`[vscode] ${channelEngineRefusal(t.meta, "claude")}`]);
+  assert.deepEqual(held.notes, [channelEngineRefusal(t.meta, "claude")]);
   assert.match(warned[0], /Approved here: Codex \(any license\)/);
-  const podman = calls.filter((call) => call.bin === "podman");
-  assert.equal(podman.length, 1, "one exec: the launcher — no onboarding seed, no refresh");
-  assert.match(podman[0].input, /^#!\/bin\/sh/);
-  assert.match(String(podman[0].args.at(-1)), /cat > \/home\/agent\/\.local\/bin\/claude/);
+  assert.equal(calls.length, 1, "one exec: the launcher — no onboarding seed, no refresh");
+  assert.match(calls[0].input, /^#!\/bin\/sh/);
+  assert.match(String(calls[0].args.at(-1)), /cat > \/home\/agent\/\.local\/bin\/claude/);
   assert.equal(activeEditorLeases(t).length, 0);
   // The same channel once Claude is approved again attaches signed in.
-  const back = await launchVscodeContainer({ ...t, meta: { channelId: "C_VSCODE_OFF", approvedEngines: ["harness:codex", "claude"] } }, {
+  const back = await holdEditorAttach({ ...t, meta: { channelId: "C_VSCODE_OFF", approvedEngines: ["harness:codex", "claude"] } }, {
     cliBin: "podman", refreshMs: 60_000, runCommand: async () => {},
     resolveToken: async () => ({ token: "test-token", source: "settings", expiresAt: 0 }),
   });
   assert.equal(back.auth.source, "settings");
+  await back.release();
 });
 
 // Live finding (0.5.3 acceptance): SSH and VS Code Remote-SSH into a channel worked, but the first

@@ -49,6 +49,7 @@ import { CONTROL_PLANE_ACTION, executeControlPlaneApproval, setControlPlaneInvok
 import { createDirectDaemonIpc, createGatewayMcpServer, ctxFromClaims } from "./mcp/gateway-server.js";
 import { startMcpSocketServer, stopMcpSocketServer, mcpSocketStatus } from "./mcp/socket-server.js";
 import { startSshBroker, stopSshBroker } from "./gateway/ssh-broker.js";
+import { startTerminalAttachService, stopTerminalAttachService } from "./gateway/terminal-attach.ts";
 import { bindRunningChannelEgress, egressStatus, startEgressService, stopEgressService } from "./gateway/egress/service.js";
 import { pruneTerminalApprovalRequests, recoverInterruptedApprovalExecutions } from "./gateway/approval-requests.js";
 import { pruneApprovalLinkTokens } from "./gateway/approval-link-tokens.js";
@@ -207,6 +208,11 @@ async function stopRuntimeServices(reason) {
   }
   try {
     await stopSshBroker();
+  } catch {
+    /* best effort */
+  }
+  try {
+    await stopTerminalAttachService();
   } catch {
     /* best effort */
   }
@@ -425,6 +431,10 @@ async function main() {
   // SSH access to channel containers (src/gateway/ssh-broker.js): binds its attach socket only when
   // the root installer has set the host up, and re-checks by itself otherwise — never fails the boot.
   await startSshBroker({ log: console });
+  // The operator's terminal and VS Code attach (src/gateway/terminal-attach.ts: `npm run attach`,
+  // `npm run vscode`, the "on the gateway machine" resume command): a socket under config/ that
+  // only the daemon's own user reaches. Never fails the boot.
+  await startTerminalAttachService({ log: console });
   boot.mark("control");
 
   // Daemon-owned background jobs: the run_in_background MCP tool hands long shell work here; on

@@ -209,8 +209,10 @@ export const HELPER_COMMANDS = Object.freeze([
  * describe(target)               → Promise<{ backend, state, containerName?, image?, imageVersion?, upSince?,
  *                                  warm?, reason? }> — for /status, the heartbeat row, the admin UI.
  * resumeCommand(target, opts)    → string — wrap `opts.baseCommand` (the engine's own resume command from
- *                                  src/engines/registry.js) in the backend's form; host returns it verbatim,
- *                                  container returns `<cli> exec -it -w <cwd> <name> <baseCommand>`.
+ *                                  src/engines/registry.js; `opts.engine` is the session's license) in the
+ *                                  backend's form; host returns it verbatim, container returns the operator
+ *                                  attach helper: `cd <checkout> && npm run -s attach -- <channel> --lane <lane>
+ *                                  [--clean] [--engine <license>] -- <baseCommand>` (gateway/terminal-attach.ts).
  * helperCommand(target, name)    → { command, args } — how the ENGINE launches one of HELPER_COMMANDS in this
  *                                  runtime (host: process.execPath + the checkout script; container: the
  *                                  image's /opt/channelgate bundle). Unknown names throw.

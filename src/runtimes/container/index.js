@@ -6,7 +6,7 @@
 // Fail-closed is the rule (CLAUDE.md): no CLI, no image, no engine login ⇒ the run ends with a
 // message naming the remedy. It NEVER silently falls back to the host backend — only the explicit
 // gateway kill switch does that, in resolve.js.
-import { channelArtifactDir, runtimeSocketDir } from "../../config/paths.js";
+import { channelArtifactDir, gatewayCheckoutDir, runtimeSocketDir } from "../../config/paths.js";
 import { containerLabels, containerName, homeVolumeName, tmpVolumeNames, runtimeArtifactDir } from "./names.js";
 import { createContainerCli } from "./cli.js";
 import { createContainerImage } from "./image.js";
@@ -273,11 +273,23 @@ export const containerBackend = Object.freeze({
     return described;
   },
 
-  // The copy-pasteable command an operator runs to take over this channel's session by hand.
-  resumeCommand(target, { baseCommand } = {}) {
-    const bin = runtime().cli.binHint(target?.settings);
-    const name = target?.container?.name || "";
-    return `${bin} exec -it -w ${shellQuote(target?.cwd || "")} ${name} ${baseCommand}`;
+  // The copy-pasteable command an operator runs on the gateway machine to take over this
+  // channel's session by hand: the attach helper (scripts/attach-terminal.ts), run in the
+  // gateway's checkout, which asks the daemon to bring the container up and hold it with the
+  // relayed logins the egress proxy admits (gateway/terminal-attach.ts) — a bare `podman exec`
+  // finds an idle channel's container stopped, and its proxy refuses the relayed login as
+  // `channel-idle`. It names the conversation (its id, else its folder slug), the lane the session
+  // lives in (admin and project authors have separate containers and HOME volumes), the clean
+  // workspace for a `/clean` thread and the session's license, then the engine's own command.
+  resumeCommand(target, { baseCommand, engine = "" } = {}) {
+    const words = [
+      "npm", "run", "-s", "attach", "--", shellQuote(String(target?.meta?.channelId || target?.slug || "")),
+      "--lane", target?.runtimeScope === "admin" ? "admin" : "project",
+      ...(target?.meta?.cleanMode ? ["--clean"] : []),
+      ...(engine ? ["--engine", shellQuote(String(engine))] : []),
+      "--", baseCommand,
+    ];
+    return `cd ${shellQuote(gatewayCheckoutDir())} && ${words.join(" ")}`;
   },
 
   helperCommand(target, name) {

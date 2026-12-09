@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { platformFolderName } from "../platforms/registry.js";
 import { gatewayRoot, readRootEnv } from "./runtime-root.ts";
 
@@ -16,6 +17,11 @@ import { gatewayRoot, readRootEnv } from "./runtime-root.ts";
 // built-ins-only module the updater can load without node_modules; see ./runtime-root.ts.
 export { gatewayRoot, readRootEnv, resetLegacyEnvWarnings, WHISPER_MODEL_NAME, whisperModelPath } from "./runtime-root.ts";
 
+// The gateway's own checkout — the directory `npm run …` operator helpers run in (the resume
+// command a terminal on the gateway machine is offered, src/runtimes/container/index.js).
+export function gatewayCheckoutDir() {
+  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+}
 export function configDir() {
   return path.join(gatewayRoot(), "config");
 }

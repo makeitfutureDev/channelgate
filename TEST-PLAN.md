@@ -13350,6 +13350,65 @@ is listed with the other SSH session tests (`test/ssh-session.test.js`). QA case
       Pass: it also runs and reports 0. Found live on SSH-GOV-01: the first command could start no
       shell command; it worked only behind `setpriv --ambient-caps=-all --inh-caps=-all --`.
 
+## Operator terminal attach: the gateway machine's resume command opens the session (0.7.3, 2026-12-09)
+
+Feature (FEATURES.md "An operator's terminal in a channel container (0.7.3)", the Diagnostics page
+and `/resume`). Found by QA `RESUME-UNSAVED-01`: on a proxy-mode container channel the offered
+`podman exec -it -w <cwd> <container> claude --resume <id>` failed on a stopped container, and with
+the container running the proxy refused the relayed login as `channel-idle`. Both harnesses are
+affected (Claude's relay and Codex's relayed sign-in), so the live case runs on both.
+
+```sh
+node scripts/run-tests.mjs test/terminal-attach.test.ts test/vscode-container.test.js test/container-cli.test.js test/engine-runtime-seam.test.js test/session-adopt.test.js test/channel-settings-modal.test.js test/api-runs-channel-parity.test.js test/api-tokens.test.js
+npm run check:types
+npm run check:static
+```
+
+- [x] `terminal-attach`: the request is checked field by field (version, conversation, lane,
+      license id shape); the socket is 0600 in a 0700 folder under `config/`; an attach takes the
+      container lease BEFORE ensureUp, holds the editor lease and the logins after it (bound to the
+      conversation's id, Codex placed beside the Claude relay, Claude required for a session on the
+      gateway's own login), tells the helper only the container, folder, CLI and notes, and on the
+      helper's close — or a helper that died without closing — releases the logins, then the lease,
+      and records start and end events; of two attaches in one container only the last removes the
+      token file; a license the approved harnesses leave out, an unknown license, a host runtime,
+      an unknown channel and a Codex license the conversation cannot use are refused before any
+      lease; a gateway that is not answering is named. The helper: arguments (lane, `--clean`,
+      `--engine`, the command after `--`), the exec argv (`-t` and `TERM` only with a terminal, a
+      login shell by default), the exit code forwarded, a signal forwarded to the command with the
+      release still run (exit 128 + n), a refused attach runs nothing (exit 1), a command that
+      cannot start still releases.
+- [x] `vscode-container`: the shared hold (`holdEditorAttach`) keeps the editor lease and the
+      relay until released, refreshes the relay and the extra (Codex) step and stops on release,
+      keeps a token another attach still uses, fails closed without a Claude login only when
+      required, and in a channel that does not approve Claude installs the wrapper alone.
+- [x] `container-cli`: the offered command is `cd <checkout> && npm run -s attach -- <conversation
+      id, else slug> --lane <admin|project> [--clean] [--engine <license>] -- <engine command>`,
+      quoted where needed, never a bare exec; `engine-runtime-seam`: the registry hands the
+      runtime the session's license; `channel-settings-modal`: Diagnostics shows the new form;
+      `api-runs-channel-parity` and `api-tokens`: the run API hands back the attach form, on the
+      admin lane for an admin's token and the project lane for a member's.
+- [x] `session-adopt`: a pasted command reads back in the older `podman exec -it -w …` form and in
+      the attach form (Claude, Codex, a Codex license with its own `CODEX_HOME`), the checkout in
+      the attach form's `cd` is never taken as the session's folder, and a container session pasted
+      in the attach form is adopted with the folder from the session itself.
+- [ ] Live, Claude and Codex, Xavier, after it serves this change. Fixture: the QA fixture channel
+      `cg-qa-host2-auto` (proxy-mode container, Claude Code and Codex approved), one thread that
+      ran a Claude turn and one that ran a Codex turn, the gateway's checkout on the host, a
+      terminal as the gateway's user. For each thread:
+      1. Leave the channel idle until its container is stopped (or wait out the idle minutes).
+         Type `/resume` in the thread and copy the *On the gateway machine* command.
+         Pass: it is `cd <checkout> && npm run -s attach -- … --lane … --engine <license> -- …`.
+      2. Run it in the terminal. Pass: the container starts, Claude opens the conversation (no
+         theme picker, no login screen) or Codex opens the session (no `account/read failed`),
+         and a question asked there is answered.
+      3. Exit the engine. Pass: the helper returns its exit code, and right after it a bare
+         `podman exec -w <folder> <container> sh -c 'claude -p "reply with the single word OK"'`
+         is refused with `403 … secret-refused … channel-idle` again (the lease was released).
+      4. Run `npm run attach -- cg-qa-host2-auto -- codex login status` and
+         `npm run attach -- cg-qa-host2-auto -- claude -p "reply with the single word OK"`.
+         Pass: Codex reports it is logged in and Claude answers OK.
+
 ## A run API stop ends a warm Claude turn (2026-12-04)
 
 Regression for QA `CAP-API-CONTROLS-01-ORD` (Claude leg): `POST /api/runs/<id>/stop` answered 202

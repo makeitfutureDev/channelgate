@@ -2,7 +2,7 @@
 // backend builds. Everything runs against the fake CLI — no test may call a real container binary.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { statSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, statSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { createFakeCli } from "./container-fake-cli.js";
@@ -291,7 +291,7 @@ test("env file: the container owns HOME and the engine state dirs, and host-only
   runner.discardEnvFile(file);
 });
 
-test("stop / rm / inspect argv, and resumeCommand wraps the engine's own command", async () => {
+test("stop / rm / inspect argv", async () => {
   const t = target("verbs-chan");
   const fake = createFakeCli({
     kind: "podman",
@@ -314,13 +314,39 @@ test("stop / rm / inspect argv, and resumeCommand wraps the engine's own command
     assert.equal(inspect[3], "container");
     assert.equal(inspect[4], "--format");
     assert.equal(inspect[inspect.length - 1], t.container.name);
-    assert.equal(
-      containerBackend.resumeCommand(t, { baseCommand: "claude --resume abc123" }),
-      `podman exec -it -w ${t.cwd} ${t.container.name} claude --resume abc123`,
-    );
   } finally {
     __resetContainerRuntime();
   }
+});
+
+// QA RESUME-UNSAVED-01: the old `podman exec -it -w <cwd> <container> claude --resume <id>` found
+// an idle channel's container stopped, and behind the egress proxy a bare exec is no live work, so
+// the relayed login was refused as `channel-idle`. The offered command is the attach helper, run in
+// the gateway's checkout, which has the daemon bring the container up and hold its logins.
+test("resumeCommand offers the attach helper: checkout, conversation, lane, clean workspace, license, then the engine's own command", async () => {
+  const { gatewayCheckoutDir } = await import("../src/config/paths.js");
+  const checkout = gatewayCheckoutDir();
+  assert.ok(existsSync(path.join(checkout, "scripts", "attach-terminal.ts")), "the named checkout holds the helper");
+  const { shellQuote } = await import("../src/runtimes/container/carry.js");
+  const quoted = shellQuote(checkout);
+  const admin = resolveRuntime("resume-chan", { platform: "slack", channelId: "C1RESUME", runtime: "container" }, { settings: SETTINGS, isAdminAuthor: true });
+  assert.equal(
+    containerBackend.resumeCommand(admin, { baseCommand: "claude --resume abc123", engine: "claude" }),
+    `cd ${quoted} && npm run -s attach -- C1RESUME --lane admin --engine claude -- claude --resume abc123`,
+  );
+  const project = resolveRuntime("resume-chan", { platform: "slack", channelId: "C1RESUME", runtime: "container", cleanMode: true }, { settings: SETTINGS });
+  assert.equal(
+    containerBackend.resumeCommand(project, { baseCommand: "codex resume xyz98765", engine: "codex" }),
+    `cd ${quoted} && npm run -s attach -- C1RESUME --lane project --clean --engine codex -- codex resume xyz98765`,
+  );
+  // A license whose command carries its own home, and a conversation with no stored id: the slug
+  // names it, and every word that needs quoting is quoted.
+  const legacy = resolveRuntime("resume chan", { platform: "slack", runtime: "container" }, { settings: SETTINGS, isAdminAuthor: true });
+  assert.equal(
+    containerBackend.resumeCommand(legacy, { baseCommand: "env CODEX_HOME='/home/agent/x' codex resume 'id-1'", engine: "codex-lic-0a1b2c3d" }),
+    `cd ${quoted} && npm run -s attach -- 'resume chan' --lane admin --engine codex-lic-0a1b2c3d -- env CODEX_HOME='/home/agent/x' codex resume 'id-1'`,
+  );
+  assert.doesNotMatch(containerBackend.resumeCommand(admin, { baseCommand: "claude --resume abc123" }), /exec -it|--engine/, "no license, no --engine; never a bare exec");
 });
 
 test("limits probe is offline and cannot pull an image or invoke rootless networking", async () => {

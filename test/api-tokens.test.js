@@ -108,9 +108,9 @@ test("the run acts as the token's creator (trusted), while the legacy key keeps 
   assert.equal(seen.at(-1).job.author, "U_TOK_MEMBER");
   // The resume command names the container the run's session lives in: the admin lane for an
   // admin's token, the project lane (`cgp2-`) for a member's, as the turn itself resolves it.
-  assert.match(started.resumeCommand, / exec -it -w /);
+  assert.match(started.resumeCommand, / npm run -s attach -- \S+ --lane admin /);
   assert.doesNotMatch(started.resumeCommand, /cgp2-/, "an admin's run is in the admin container");
-  assert.match(spoof.resumeCommand, / exec -it -w .* cgp2-/, "a member's run is in the project container");
+  assert.match(spoof.resumeCommand, / npm run -s attach -- \S+ --lane project /, "a member's run is in the project container");
   // Legacy key / no principal: the fixed API principal, attribution only.
   const legacy = await startApiRun({ message: "who am I", author: "U_TOK_MEMBER", channel: main.channelId, driver, slack: null });
   assert.equal(legacy.ok, true, legacy.error);

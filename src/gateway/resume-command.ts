@@ -17,7 +17,8 @@ const displayName = engineDisplayName as (engine: string) => string;
 // (running it elsewhere gives "No conversation found"). Returns "" without a session/cwd.
 // `target` (a RuntimeTarget) is optional and only matters for a runtime whose sessions cannot be
 // reopened from a bare shell: resumeCommandFor wraps the engine's own command in the backend's form
-// (an exec into the channel's container), and the `cd` that a host resume needs is then already
+// (the operator attach helper, which has the gateway bring the channel's container up and hold its
+// relayed logins while the session is open), and the `cd` that a host resume needs is then already
 // carried by that command. A host target — or none — returns the engine command verbatim, so this
 // stays today's `cd "<folder>" && <cmd>` line, byte for byte.
 export function buildResumeCommand(cwd: string | null | undefined, sessionId: string | null | undefined, engine: string, target: Target | null = null): string {

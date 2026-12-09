@@ -266,11 +266,12 @@ test("resumeCommandFor wraps the engine's own command in the runtime's", () => {
   assert.equal(resumeCommandFor("claude", "abc", {}), "claude --resume abc");
   assert.equal(
     resumeCommandFor("claude", "abc", { target }),
-    "podman exec -it -w /work/rt-channel cg-test-channel claude --resume abc",
+    "attach /work/rt-channel --engine claude -- claude --resume abc",
+    "the runtime receives the engine's own command and the session's license",
   );
   assert.equal(
     resumeCommandFor("codex", "xyz", { target }),
-    "podman exec -it -w /work/rt-channel cg-test-channel codex resume xyz",
+    "attach /work/rt-channel --engine codex -- codex resume xyz",
   );
   assert.equal(resumeCommandFor("codex", "xyz", { target: localRuntimeTarget("/work") }), "codex resume xyz", "the local spawner wraps nothing");
 });

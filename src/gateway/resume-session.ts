@@ -71,7 +71,8 @@ async function nativeSessionMissing(engine: string, sessionId: string, target: u
 // `command` is "" whenever there is nothing to resume — outside a thread, or in a thread that has
 // not run a turn yet. `shellCommand` is the engine's own `cd "<folder>" && <engine> --resume <id>`
 // line, which is what a shell ALREADY inside the channel's container runs (an SSH session or VS
-// Code attached to it); `hostCommand` is the backend's wrapped form (`podman exec … <shell line>`)
+// Code attached to it); `hostCommand` is the backend's wrapped form (`npm run attach -- … -- <engine
+// command>` in the gateway's checkout)
 // for a terminal on the gateway machine, and "" when the two are the same (a host runtime).
 // `command` stays the form the gateway recommends by default — the wrapped one where it exists —
 // because /menu, `/resume`, the Teams settings card and the web UI all print exactly that.

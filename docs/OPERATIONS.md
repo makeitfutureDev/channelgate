@@ -1097,6 +1097,27 @@ If a copy is unavailable or fails, the existing transcript-healing path starts a
 session while replaying the visible conversation. Stopping, starting or recreating a container
 still preserves its HOME volume.
 
+**Open a terminal in a channel container.** From the gateway checkout as the daemon's Linux user,
+while the gateway runs:
+
+```bash
+npm run attach -- <channel-id-or-slug-or-exact-name>                       # a login shell in its folder
+npm run attach -- <channel> --lane project -- claude -p "reply with OK"    # one command, its exit code
+```
+
+This is the command `/resume` and Settings → Diagnostics print as *On the gateway machine* for a
+container session (`cd <checkout> && npm run -s attach -- <channel> --lane <lane> [--clean]
+--engine <license> -- <engine> --resume <id>`). The gateway starts the container if it was stopped
+(admin lane by default; `--lane project` is the project authors' container, `--clean` starts in the
+clean workspace), holds it, and relays Claude's and Codex's logins for as long as the command runs,
+then releases them — also on Ctrl+C, a closed terminal or a killed helper. A bare
+`podman exec … claude` cannot do this: an idle channel's container is stopped, and behind the
+egress proxy a plain exec is no live work, so the proxy refuses the relayed login
+(`403 secret-refused … channel-idle`). A license the conversation's approved harnesses leave out is
+refused before anything starts; the monthly AI allowance still applies at the proxy. The helper
+reaches the gateway over a socket under the runtime root's `config/` directory, so it needs the
+gateway running, from this checkout's version or later.
+
 **Inspect and debug.**
 
 **Attach VS Code to the same channel container.** Install VS Code's **Dev Containers** extension;
@@ -1107,9 +1128,11 @@ as the daemon's Linux user, run:
 npm run vscode -- <channel-id-or-slug-or-exact-name>
 ```
 
-The helper starts the managed container if necessary and opens the channel's real mounted workdir,
-not a newly created dev container. Keep the helper terminal open: `code --wait` holds a signed
-editor lease until that VS Code window closes, preventing idle or capacity eviction. The attached
+The helper asks the running gateway to start the managed container if necessary (add
+`--lane project` for the project authors' container) and opens the channel's real mounted workdir,
+not a newly created dev container. Keep the helper terminal open: while `code --wait` runs, the
+gateway holds the container and a signed editor lease, preventing idle or capacity eviction, and
+keeps the relayed Claude and Codex logins current; closing the window releases them. The attached
 terminal is user `agent` with the same persistent `/home/agent`, so its installed tools, GitHub and
 provider CLI logins, Claude history, and Codex history are the channel's own existing state.
 
@@ -1173,7 +1196,7 @@ refusals are in the Audit feed.
 ```bash
 podman ps --filter label=channelgate=1                 # every ChannelGate container on this host
 podman ps -a --filter label=cg.install=<install id>    # only THIS gateway's (see /api/health)
-podman exec -it <container> bash                       # a shell in a channel, as the agent user
+podman exec -it <container> bash                       # a raw shell (no relayed logins; prefer npm run attach)
 podman logs <container>                                # cg-init output
 podman volume ls | grep -- -home                       # the per-channel HOME volumes
 ```

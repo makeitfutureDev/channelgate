@@ -75,8 +75,9 @@ export function createFakeRuntime({
     async describe() {
       return { backend: id, state: "running", containerName: "cg-test-channel" };
     },
-    resumeCommand(target, { baseCommand }) {
-      return `podman exec -it -w ${target.cwd} cg-test-channel ${baseCommand}`;
+    // The container backend's shape (an operator helper naming the session's license), kept small.
+    resumeCommand(target, { baseCommand, engine = "" }) {
+      return `attach ${target.cwd} --engine ${engine} -- ${baseCommand}`;
     },
     // The image's baked helper bundle. secret-env-bridge re-execs its target with node, so the
     // gateway helper is expressed as node + a script path exactly as it is on the host.

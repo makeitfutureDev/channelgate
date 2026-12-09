@@ -628,7 +628,12 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   the lifecycle (create/start/stop, recreate by create-time fingerprint and image ID, leases, the
   idle reaper), exec (session-leader helpers so a later exec can signal the whole tree),
   credentials, the per-channel HOME volume and the mounts, the operator's VS Code lease
-  (`npm run vscode -- <channel>`).
+  (`npm run vscode -- <channel>`). The operator's terminal and VS Code attach are served by the
+  daemon, `src/gateway/terminal-attach.ts` (a socket under the runtime root's `config/`: the
+  container brought up as for a turn, its lease, the editor lease and the relayed logins held while
+  the helper runs); the helper is `src/gateway/terminal-attach-client.ts`, run by
+  `scripts/attach-terminal.ts` (`npm run attach -- <channel> … [-- <command>]`, the *On the gateway
+  machine* resume command) and `scripts/open-vscode.mjs`.
 - `containers/` — the runtime image: `Containerfile` (`node:24-bookworm-slim`, the `agent` user
   at the daemon's real uid/gid, tini, a root-owned toolchain under `/opt/channelgate`),
   `versions.json` (`imageSpecVersion` + every pin: Claude Code, Codex, `mcp-remote`, `vercel`,

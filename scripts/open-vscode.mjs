@@ -1,37 +1,42 @@
 #!/usr/bin/env node
-// Operator helper: start the requested channel container, keep it leased for the lifetime of the
-// VS Code window, refresh the gateway's Claude access-token relay, then release cleanly.
-import { listChannels } from "../src/config/store.js";
-import { effectiveMeta } from "../src/gateway/run.js";
-import { resolveRuntime } from "../src/runtimes/resolve.js";
-import { containerRuntimeStatus } from "../src/runtimes/container/index.js";
-import { launchVscodeContainer } from "../src/runtimes/container/vscode.js";
+// Operator helper: open a channel's container in VS Code. The gateway brings the container up and
+// holds it — the lease, the editor lease the egress proxy admits it on, the relayed Claude and
+// Codex logins and their refresh (src/gateway/terminal-attach.ts) — for as long as the VS Code
+// window is open, then releases it. `npm run attach` is the same for a terminal.
+//
+//   npm run vscode -- <channel id, slug, or exact name> [--lane admin|project]
+import { spawn } from "node:child_process";
+import { openTerminalAttach, parseAttachArgs } from "../src/gateway/terminal-attach-client.ts";
+import { vscodeAttachedContainerUri } from "../src/runtimes/container/vscode.js";
+import { prepareRuntimeRoot } from "./agy-login.ts";
 
-const selector = process.argv.slice(2).join(" ").trim();
-if (!selector) {
-  console.error("Usage: npm run vscode -- <channel id, slug, or exact name>");
+const parsed = parseAttachArgs(process.argv.slice(2));
+if (!parsed.ok || parsed.args.command.length || parsed.args.clean || parsed.args.engine) {
+  console.error("Usage: npm run vscode -- <channel id, slug, or exact name> [--lane admin|project]");
   process.exit(2);
 }
+prepareRuntimeRoot();
 
-const channels = await listChannels();
-const exact = channels.filter((entry) => [entry.channelId, entry.slug, entry.name].some((value) => String(value || "").toLowerCase() === selector.toLowerCase()));
-if (exact.length !== 1) {
-  console.error(exact.length ? `More than one channel is named ${JSON.stringify(selector)}; use its id or slug.` : `No registered channel matches ${JSON.stringify(selector)}.`);
-  process.exit(2);
-}
-
-const entry = exact[0];
-const meta = effectiveMeta(entry.meta || {});
-const target = resolveRuntime(entry.slug, meta, { isAdminAuthor: true });
-const lease = target.runtime.acquireLease(target, { kind: "vscode-start", id: `vscode-${process.pid}` });
+let connection;
 try {
-  await target.runtime.ensureUp(target, { announce: (message) => console.log(message) });
-} finally {
-  lease.release();
+  connection = await openTerminalAttach(
+    { channel: parsed.args.channel, lane: parsed.args.lane, clean: false, engine: "", purpose: "editor" },
+    { onProgress: (line) => console.error(line) },
+  );
+} catch (error) {
+  console.error(String(error?.message || error));
+  process.exit(1);
 }
-const status = await containerRuntimeStatus(target.settings);
-if (!status.cli?.ok) throw new Error(status.cli?.reason || "container CLI unavailable");
-
-console.log(`Opening ${entry.name || entry.slug} in ${target.container.name}. Close the VS Code window to release the container lease.`);
+const { attached } = connection;
+for (const note of attached.notes || []) console.error(`note: ${note}`);
+console.log(`Opening ${attached.slug} in ${attached.container}. Close the VS Code window to release the container.`);
 console.log("VS Code requires the Dev Containers extension. For Podman, set dev.containers.dockerPath to podman.");
-await launchVscodeContainer(target, { cliBin: status.cli.bin });
+const code = await new Promise((resolve) => {
+  const child = spawn("code", ["--wait", "--folder-uri", vscodeAttachedContainerUri(attached.container, attached.workDir)], { stdio: "inherit" });
+  const stop = () => { try { child.kill("SIGTERM"); } catch { /* gone */ } };
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, stop);
+  child.once("error", (error) => { console.error(`could not start code: ${error?.message || error}`); resolve(1); });
+  child.once("exit", (exit) => resolve(exit ?? 1));
+});
+await connection.close();
+process.exit(code);
