@@ -217,6 +217,10 @@ export const PERSONAL_SETTINGS: readonly SettingDefinition[] = Object.freeze([
     parse(raw) {
       const value = text(raw);
       if (value.length > VOICE_INSTRUCTIONS_MAX) throw invalid(`Keep the instructions under ${VOICE_INSTRUCTIONS_MAX} characters.`);
+      // Lines and tabs are text; any other control character is refused, as for the language and
+      // the phrases. It was stored as sent and turned into a space each time it was read
+      // (config/user-preferences.js), so what a person saved was not what they got back.
+      if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) throw invalid("The instructions cannot contain control characters.");
       return value;
     } }),
   definition({ key: "personal.voice.mutePhrases", label: "Mute phrases", kind: "text", doors: OPEN, parse: phrases,
