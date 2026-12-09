@@ -1,5 +1,45 @@
 # ChannelGate — Features
 
+## The Activity Channels page looks like Settings (0.7.3, 2026-12-09)
+
+Activity → Channels drew a conversation's setup with its own rows, so it looked unlike Activity →
+Settings, and its Connections part mixed the conversation's Composio account with the gateway's
+catalog servers ("Cloud MCP"), its own MCP servers, the Make toolbox and its mailboxes. The page
+now uses Settings' own components, never a copy of them and nothing of the admin dashboard's
+design. It is a presentation change: every route, permission check and action is the one the
+page had. The same on Slack, Microsoft Teams and Google Chat; no engine is involved.
+
+- **One navigation.** The parts of a conversation are listed with Settings' grouped navigation
+  (`sectionNav` in `ui/activity/settings/nav.ts`, which Settings now draws through too): Skills,
+  Connections, Email accounts (where the gateway has them on, not in a direct message), MCP
+  servers and Variables; then **Runs and access**: Models, Access (not in a direct message) and
+  API tokens; then **Your settings**, a link to Settings, as Settings links to Channels. A link
+  that names a conversation still opens its Skills, and `#<conversation>/connections`,
+  `/variables`, `/models`, `/access` and `/tokens` open what they did.
+- **Connections is the conversation's own Composio account** (`composio-agent`), drawn with the
+  cards of Settings → Connections: one card per application with its provider logo (the same
+  `logoUrl`, CDN hosts and initials when a logo fails; `appCard`, `appIcon`, `accountRow` and
+  `watchBrokenLogos` exported from `ui/activity/settings/connections.ts`), the Connected count, a
+  search, and an application's accounts on its own page with Back to apps. The applications come
+  from the conversation's inventory (`GET /api/channels/<id>/apps`, the gateway's one Composio
+  inventory reader), now asked in both Composio modes. With a conversation token (not SDK mode)
+  the token card is Settings' own (`tokenCard`), with the form for the people who may change the
+  shared connections and the reason for everyone else; saving or removing the token lists the
+  applications again. A direct message has no account of its own: its Connections part says its
+  runs use the person's own connections and links to Settings → Connections.
+- **MCP servers** holds the conversation's own MCP servers (Settings' rows and form), the
+  catalog's servers (an organization admin's switch, now titled "Servers from the catalog") and
+  the Make toolbox. **Email accounts** holds the conversation's mailboxes.
+- **Skills** opens with a "This conversation's skills" card above the shared picker, as Settings →
+  Skills does; the conversation list is two Settings cards (your direct messages, then channels
+  and group conversations) whose rows are Settings rows.
+
+Limit, stated: in Composio SDK mode a conversation's applications are still connected and removed
+from the conversation itself (the agent there connects one) or the admin dashboard; the page has
+no browser route that connects or deletes an account for `composio-agent`, so its account rows
+carry no buttons.
+→ TEST-PLAN: The Activity Channels page looks like Settings.
+
 ## A harness new to a thread is told where the thread's earlier files are (0.7.3, 2026-12-08)
 
 Live QA (ENG-DIRECTIVE-FILES-01) found that a Slack thread whose ROOT message carried a file lost
@@ -114,11 +154,13 @@ the engine: nothing on the page runs a turn.
   - **Skills**: the conversation's skills, with the picker the Skills page had (search, All / On /
     Off, organization skills on and locked, the requests waiting with who decides each, a save
     bar).
-  - **Connections**: the catalog connections switched on for the conversation (an organization
-    admin's switch, as in every other door), the conversation's own MCP servers by URL and token
-    (write-only), the shared app account (the conversation's Composio token, `composio-agent`;
-    with Composio SDK mode the shared accounts are listed read-only), the Make toolbox and, where
-    the gateway has email accounts on, the conversation's mailboxes.
+  - **Connections**: the conversation's own Composio account (`composio-agent`): its
+    applications as cards and, with a conversation token, the token (write-only); with Composio
+    SDK mode the accounts are listed read-only. **MCP servers**: the catalog servers switched on
+    for the conversation (an organization admin's switch, as in every other door), the
+    conversation's own MCP servers by URL and token (write-only) and the Make toolbox. **Email
+    accounts**, where the gateway has them on: the conversation's mailboxes. (Split into these
+    three parts on 2026-12-09; see "The Activity Channels page looks like Settings".)
   - **Models**: the default harness, license, model and effort and, in a second card, mode, Auto,
     Lean, network and skill model swap. Every row is read from and written through the settings
     layer at conversation scope (`/api/channels/<id>/settings…`, door `activity`), so the choices
