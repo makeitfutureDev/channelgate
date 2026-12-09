@@ -41,7 +41,7 @@ test("the CLI's missing-session result is read from its errors or its startup fa
 
 test("a warm resume of a session the CLI does not hold is rejected as a missing session", async () => {
   const { dir, env } = stubClaude(MISSING);
-  const session = new PersistentClaudeSession({ cwd: dir, args: [], env });
+  const session = new PersistentClaudeSession({ cwd: dir, args: [], env: env as never });
   let evicted = 0;
   session.onDead = () => { evicted += 1; };
   session.start();
@@ -56,7 +56,7 @@ test("a warm resume of a session the CLI does not hold is rejected as a missing 
 
 test("a turn the CLI aborted for another reason still comes back as an unfinished turn", async () => {
   const { dir, env } = stubClaude(ABORTED);
-  const session = new PersistentClaudeSession({ cwd: dir, args: [], env });
+  const session = new PersistentClaudeSession({ cwd: dir, args: [], env: env as never });
   session.start();
   const result = await session.send("say hi", {});
   assert.equal(result.engineError, true);
