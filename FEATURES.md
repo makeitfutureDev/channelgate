@@ -16741,7 +16741,21 @@ are retired, bullet by bullet; everything else stands.
   Composio/Make credentials in a 0600 `codex-secrets.json` their header helpers read, never argv
   — and the wrapper sources the secrets, prepends the overrides and, when started from HOME, `/` or
   a parent of the channel folder, starts Codex in the channel folder (its `AGENTS.md`); a turn's
-  sandbox/approval flags are not carried, the developer answers Codex's own prompts. As in a turn,
+  sandbox/approval flags are not carried, the developer answers Codex's own prompts. Since
+  2026-12-09 the wrapper also follows a turn's capability rule (see "ambient caps" under the
+  container boundary): Codex's sandbox mechanism, bubblewrap, refuses to start while the container's
+  `--cap-add DAC_OVERRIDE,CHOWN,FOWNER` are held as ambient caps, so a plain `codex exec "run true"`
+  over SSH could start no shell command at all. Unless the developer's own command explicitly runs
+  WITHOUT a sandbox — `--dangerously-bypass-approvals-and-sandbox` (or its `--yolo` alias),
+  `danger-full-access` through `-s`/`--sandbox` or a `-c sandbox_mode=` override, or, with neither
+  given and no profile in play, a top-level `sandbox_mode = "danger-full-access"` in the session's
+  `$CODEX_HOME/config.toml` — the wrapper execs Codex through the same `DROP_CAPS_PREFIX`
+  (`setpriv --ambient-caps=-all --inh-caps=-all --`) a turn uses; a no-sandbox run keeps the caps
+  the writable toolchain under `/opt/channelgate` relies on, and anything the scan does not
+  recognise drops them (dropping only narrows). The scan reads the final argv, after the session's
+  own `-c` overrides were prepended, and skips the values of value-taking options. `setpriv` comes
+  with the image's Debian base (util-linux, an essential package); without it on PATH the wrapper
+  execs Codex exactly as before, so a session never loses `codex`. As in a turn,
   `apps._default.enabled=false` keeps the shared Codex sign-in's ChatGPT connectors (`codex_apps`,
   the operator's) off except apps the channel selected, and a selected server with no safe
   definition is left out. `with-secrets <command>` runs any other command with the developer's channel

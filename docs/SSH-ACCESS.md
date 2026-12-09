@@ -228,6 +228,14 @@ applies. Like Claude's claude.ai connectors, the ChatGPT connectors of the share
 operator's account. For any other command, `with-secrets <command>`
 runs it with your channel secrets (bare `with-secrets` prints how to load them into the shell).
 
+Codex's own sandbox (bubblewrap) will not start while the container's added capabilities are held,
+so the session's `codex` starts without them whenever Codex enforces a sandbox itself — the same
+rule a chat turn follows — and keeps them only when your command runs without one:
+`--dangerously-bypass-approvals-and-sandbox` (`--yolo`), `-s danger-full-access` /
+`--sandbox=danger-full-access`, `-c sandbox_mode="danger-full-access"`, or that `sandbox_mode` set
+at the top of the session's `config.toml` with no profile selected. Shell commands inside the
+sandbox then simply run; a no-sandbox run can still write the image's toolchain.
+
 `agy` (Antigravity, Beta) in a session is the channel's **Antigravity personal Google sign-in
 license** when the conversation is set to Antigravity: its engine or license pool (its own, or the
 gateway default's when it has none) names such a license, or its Approved harnesses explicitly

@@ -23804,6 +23804,25 @@ are the v0.8 production deployment gate and are executed in the QA loop that fol
       secrets, prepends the overrides before the developer's own arguments and moves into the channel
       folder only from HOME or a parent of it (never from elsewhere), while outside an SSH session it
       is the plain CLI. QA-0925: Codex over SSH had none of it.
+- [x] Automated (`test/ssh-session.test.js`, 2026-12-09): the rendered `codex` wrapper, run under
+      `/bin/sh` with a stub `codex` and a stub `setpriv` on PATH, execs through `DROP_CAPS_PREFIX`
+      (the one constant a turn uses) for a plain invocation, `exec`, `--version`, `login status` and
+      an explicit `read-only` / `workspace-write` sandbox, and keeps the caps for every explicit
+      no-sandbox form (`--dangerously-bypass-approvals-and-sandbox`, `--yolo`, `-s`/`--sandbox`/
+      `--sandbox=`/`-s=`/`-s<value>` `danger-full-access`, `-c`/`--config`/`--config=`/`-c<value>`
+      `sandbox_mode=…danger-full-access`); the last sandbox choice wins, a value of `-m` and text
+      after `--` are not flags; a top-level `sandbox_mode = "danger-full-access"` in
+      `$CODEX_HOME/config.toml` keeps them unless a flag, a `-p` profile or a top-level `profile`
+      says otherwise, and a profile-only setting does not; the argv reaching the CLI is unchanged
+      (the session's `-c` overrides still first); without `setpriv` on PATH it is the plain exec.
+- [ ] Live, SSH fixture (Codex-only by nature: Claude Code starts no sandbox of its own inside a
+      container, so it never needs the caps dropped and has no leg here). In an SSH session to the
+      SSH QA fixture channel, run `codex exec 'run the command true and report its exit code'` with
+      no extra flags. Pass: the command runs and Codex reports exit code 0 (no "Unexpected
+      capabilities but not setuid" / sandbox start error). Then run
+      `codex exec --dangerously-bypass-approvals-and-sandbox 'run the command true and report its exit code'`.
+      Pass: it also runs and reports 0. Found live on SSH-GOV-01: the first command could start no
+      shell command; it worked only behind `setpriv --ambient-caps=-all --inh-caps=-all --`.
 - [x] Unit: the editor/SSH relay also records Claude's first-run onboarding in
       `$CLAUDE_CONFIG_DIR/.claude.json` (`/home/agent/.claude/.claude.json`, not `~/.claude.json`),
       exec'd as the container user right after the wrapper; a failed write never blocks the attach.
