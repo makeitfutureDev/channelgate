@@ -29,6 +29,9 @@ converting or relabelling it.
 
 ## Fields
 - `prompt` — what to do (task) or the reminder text (reminder). Required.
+  When the result must mention someone, write them in the prompt the way a reply does, as
+  `@Name` ("post: @Dana the check is done"); never put a user id in the prompt or tell the later
+  run to build a mention from one — a model-written raw id token is shown as text, not a ping.
 - `sudo` — default false. Only use true when an organization admin explicitly asks for host
   execution. It runs an ordinary task directly as the daemon OS account with host HOME/network
   and permission bypass, after an admin approval of the exact MCP request. The original creator

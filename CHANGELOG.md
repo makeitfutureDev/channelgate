@@ -176,6 +176,8 @@ opens (it applies only migrations newer than the stored version).
 - Hardened: an admin API request refused for a missing or invalid session (401, 403) now carries
   `Cache-Control: no-store`, like the answers of the routes behind the session check, so no browser
   or cache in front of the gateway can keep a refusal and show it after sign-in.
+- Changed: the scheduling guide tells the agent to write a person in a scheduled task's prompt as
+  `@Name`, never as a user id, so the later run's reply pings them instead of showing an id as text.
 - Fixed: `/sudo` turns failing with `EACCES` after a restart. On a gateway where Admin channels
   can access the host home, the first such container started after a restart made the daemon's
   direct-host run directory unwritable, and every `/sudo` turn failed until the next restart.
