@@ -153,6 +153,12 @@ export const sameChannel = (needle: unknown, channelId: unknown, name: unknown) 
   return String(channelId || "").toLowerCase() === wanted || bare(name).toLowerCase().includes(wanted);
 };
 
+/** The needle is this channel's whole name (or its id), not a part of it. */
+export const isChannelNamed = (needle: unknown, channelId: unknown, name: unknown) => {
+  const wanted = bare(String(needle || "").trim()).toLowerCase();
+  return Boolean(wanted) && (String(channelId || "").toLowerCase() === wanted || bare(name).toLowerCase() === wanted);
+};
+
 // "general · Microsoft Teams", "general (teams)", "general on google chat": a channel named with
 // its chat system, the way list() labels it for a person who is on more than one.
 const SYSTEM_SUFFIX = /^(.+?)\s*(?:·|\(|\s(?:on|in)\s)\s*([a-z][a-z ]{2,30}?)\s*\)?$/i;
@@ -252,7 +258,11 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
     if (errors.length && !answered) throw errors[0];
     const direct = isDirectRequest(wanted.name);
     const exact = clean(thread, MAX_CONVERSATION_ID_CHARS);
-    const rows = [...found.values()].filter((row) => (direct && row.isDM) || sameChannel(wanted.name, row.channel_id, row.channelName))
+    const named = [...found.values()].filter((row) => (direct && row.isDM) || sameChannel(wanted.name, row.channel_id, row.channelName));
+    // A name that IS a channel's name means that channel alone, as resolve() reads it: "#team"
+    // never lists "#team-archive" beside it. Part of a name still finds every channel holding it.
+    const own = named.filter((row) => !row.isDM && isChannelNamed(wanted.name, row.channel_id, row.channelName));
+    const rows = (own.length ? own : named)
       .filter((row) => !exact || `${row.channel_id}:${row.thread_ts}` === exact)
       .sort((a, b) => (b.last_message_ms || 0) - (a.last_message_ms || 0) || (Number(b.thread_ts) || 0) - (Number(a.thread_ts) || 0));
     const size = Math.min(Math.max(Number(limit) || INITIAL_CONVERSATIONS, 1), MAX_LISTED_CONVERSATIONS);
