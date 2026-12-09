@@ -172,6 +172,9 @@ opens (it applies only migrations newer than the stored version).
 - Hardened: an admin API request refused for a missing or invalid session (401, 403) now carries
   `Cache-Control: no-store`, like the answers of the routes behind the session check, so no browser
   or cache in front of the gateway can keep a refusal and show it after sign-in.
+- Fixed (Slack): a private refusal on an approval card that Slack would not deliver is no longer
+  dropped without a trace: the gateway log and the Audit feed (`approval_private_answer_failed`)
+  now carry Slack's reason.
 - Fixed (Slack): a long code answer no longer shows its "continued below" note as the last line
   of the code block, and an answer Codex hands over in one piece no longer has its first message's
   code shown as plain text (the note was written in front of its opening fence). A full answer

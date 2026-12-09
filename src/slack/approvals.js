@@ -90,8 +90,12 @@ setApprovalCardRenderer({
 async function whisper(client, { channel, userId, messageTs, threadTs }, text) {
   try {
     await client.chat.postEphemeral({ channel, user: userId, thread_ts: threadTs || messageTs, text });
-  } catch {
-    /* no ephemeral scope — ignore */
+  } catch (error) {
+    // Still best effort, but never silent: a refusal Slack would not deliver looks like a dead
+    // button, and without Slack's reason on record nobody can tell why (QA-0925).
+    const reason = String(error?.data?.error || error?.message || "unknown").slice(0, 120);
+    console.warn(`[slack] approval private answer failed: ${reason}`);
+    await logEvent("approval_private_answer_failed", { channel: String(channel || ""), user: String(userId || ""), reason }).catch(() => {});
   }
 }
 
