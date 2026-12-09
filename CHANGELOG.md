@@ -2,6 +2,11 @@
 
 ## 0.7.0 — candidate, pending approval
 
+- Composio calls the gateway refuses now say why (for example a batch's `tools` sent as text
+  instead of a list, or a disabled executor and what to use instead), so the agent can correct the
+  call. Previously every refusal claimed a channel membership change needed approval. A batch sent
+  as JSON text is now decoded and run, with the same membership check as a structured one.
+
 - SSH access: a channel whose SSH host key had become group-readable (`0640`, for example after
   a copy or a restore) refused every SSH and VS Code session before the handshake, because
   OpenSSH rejects an unprotected private key. The gateway now resets the key to `0600` before
