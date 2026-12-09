@@ -159,7 +159,11 @@ export function buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSess
   const helper = (name: string) => runtimeTarget.runtime.helperCommand(runtimeTarget, name);
   if (!["off", "on"].includes(networkMode)) throw new Error(`Unknown Codex network mode: ${networkMode}`);
   const resuming = !isNewSession || Boolean(forkSourceSessionId);
-  const base = forkSourceSessionId ? ["exec", "fork", forkSourceSessionId] : isNewSession ? ["exec"] : ["exec", "resume", sessionId as string];
+  // A resumed or forked session otherwise keeps the folder its rollout recorded: after the
+  // conversation's work folder changed, its commands would start in a folder that is no longer
+  // mounted and fail. `-C` is an option of `exec` itself, so it goes BEFORE the subcommand (the
+  // `resume` and `fork` subcommands refuse it after their own name; checked against codex 0.174).
+  const base = forkSourceSessionId ? ["exec", "-C", cwd, "fork", forkSourceSessionId] : isNewSession ? ["exec"] : ["exec", "-C", cwd, "resume", sessionId as string];
   // An EPHEMERAL run writes no rollout (the gateway's own restricted utility turn, utility-turn.ts):
   // it is fresh by definition, so a resume or fork asked to be one is refused, not half-honoured.
   if (ephemeral && resuming) throw new Error("An ephemeral Codex run is always a fresh session");
@@ -181,9 +185,9 @@ export function buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSess
   } else {
     args.push("-c", `approval_policy="never"`);
   }
-  // Working dir: fresh `exec` takes -C/--cd, but the `exec resume` subcommand DROPPED it (Codex
-  // ≥0.14x) and errors out with exit 2 ("unexpected argument '-C'") if it's present. We always
-  // spawn codex with { cwd } anyway, so on a resume we let the process cwd stand in for the flag.
+  // Working dir: fresh `exec` takes -C/--cd here. The `exec resume` subcommand DROPPED it (Codex
+  // ≥0.14x) and errors out with exit 2 ("unexpected argument '-C'") if it follows the subcommand,
+  // so a resume or fork carries it before the subcommand instead (see `base` above).
   if (!resuming) args.push("-C", cwd);
   if (model) args.push("-m", model);
   if (effort) args.push("-c", `model_reasoning_effort=${tomlString(effort)}`);
