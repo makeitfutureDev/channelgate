@@ -15033,6 +15033,12 @@ rules are unchanged; this slice moves the voice rules from prompt text into gate
 - Live acceptance — voice note on Gemini calls (Claude and Codex): repeat the "create a file" step
   on a Gemini call and confirm the run input carries the note with "The voice assistant wrote the
   request text"; with a Quick task speed, confirm in the engine session log that the task ran at low effort.
+- Voice notes keep their language (engine-independent: the transcript is made before any engine
+  runs). Automated: `node --test test/whisper-transcribe.test.js` — whisper-cli receives
+  `-l auto` and never `-tr`/`--translate`. Live: on a gateway with local Whisper installed and on,
+  in any test channel, send a 5–10 second Slack voice clip spoken in Romanian (for example
+  "Bună ziua, cât este ceasul acum?") with an @mention. Pass: the posted "🎙️ Transcript" line is
+  in Romanian, not English; then send an English clip and require an English transcript.
 - Live acceptance — Whisper phantoms (engine-independent): send a 3-second silent voice clip in an
   agent thread: the gateway reports that no speech was detected and starts no turn; a clip saying
   only "okay" still reaches the agent as "okay".

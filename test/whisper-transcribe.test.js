@@ -93,6 +93,10 @@ test("transcription uses argv arrays, truncates output, and cleans temporary aud
   assert.equal(calls[0].args.includes(source), true);
   assert.equal(calls[0].args.some((arg) => arg.includes("touch nope") && arg !== source), false);
   assert.deepEqual(calls[1].args.slice(0, 2), ["-m", "/models/large.bin"]);
+  // whisper-cli defaults to English; a Romanian clip must stay Romanian, never be translated.
+  assert.deepEqual(calls[1].args.slice(2, 4), ["-l", "auto"]);
+  assert.equal(calls[1].args.includes("-tr"), false);
+  assert.equal(calls[1].args.includes("--translate"), false);
   assert.match(transcript, /\[transcript truncated\]$/);
   assert.ok(transcript.length <= MAX_TRANSCRIPT_CHARS + 30);
   assert.deepEqual((await readdir(dir)).sort(), [path.basename(source)]);
