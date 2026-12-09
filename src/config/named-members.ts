@@ -129,7 +129,11 @@ export function seededUsersAfter(current: AccessFields | null | undefined, next:
   const seeded = seededNamedMembers(current);
   const before = channelAccessOf(current as ChannelSettings);
   const after = typeof next?.access === "string" && next.access ? channelAccessOf(next as ChannelSettings) : before;
-  const listMoves = Array.isArray(next?.allowedUsers);
+  // A list sent back as stored is no move: a save that changes nothing about access (the dashboard
+  // sends the whole record) leaves the marker as it is, or absent, rather than writing one.
+  const stored = listed(current.allowedUsers);
+  const sent = Array.isArray(next?.allowedUsers) ? listed(next.allowedUsers) : null;
+  const listMoves = sent !== null && (sent.length !== stored.length || sent.some((id, index) => id !== stored[index]));
   if (!listMoves && after === before) return null;
   if (!marker && !(platformSupports as (id: unknown, capability: string) => unknown)(current.platform, "namedMemberSeed")) return null;
   const list = listMoves ? listed(next?.allowedUsers) : listed(current.allowedUsers);
