@@ -18,7 +18,7 @@ import { normalizeRuleHost } from "../../gateway/egress/catalog-rules.js";
 import { listChannelEnv, normalizeEnvName } from "../../config/channel-env.js";
 import { logEvent } from "../../util/logger.js";
 import { setterMention } from "../../config/setter-identity.ts";
-import { getContainerRuntime } from "../../config/settings.js";
+import { getComposioMode, getContainerRuntime } from "../../config/settings.js";
 import { platformOfConversation } from "../../platforms/ids.js";
 import { platformOr } from "../../platforms/registry.js";
 import { ownsDirectMessage } from "../../gateway/modes.js";
@@ -33,6 +33,12 @@ const COMPOSIO_KEY_NOT_HERE =
   "A Composio key is saved only where nobody else sees it, and this conversation is shared: nothing was saved. " +
   "Send it in your direct message with me (I save it there with `change_setting`, `personal.composioToken`), " +
   "or enter it in your private settings (your Activity page → Settings → Connections).";
+// Where Composio runs in SDK mode nobody has a personal key (the settings layer refuses one there
+// too, settings/personal.ts COMPOSIO_SDK_REFUSAL), so the refusal must not send the person to
+// their direct message with it (QA-0925).
+const COMPOSIO_KEY_NOT_USED =
+  "Nothing was saved. Composio runs in SDK mode on this gateway: your Composio session is created " +
+  "automatically and there is no personal Composio key to save, here or in a direct message.";
 
 // Masked, never valued — the same write-only shape every other secret surface returns.
 // The egress proxy's view of one secret (config/channel-env.js listEnvVars): protected = a proxy-mode
@@ -114,7 +120,7 @@ export const SECRET_LINES = Object.freeze({
     "team's account. A conversation's own secret of the same name still wins there. Write-only: " +
     "nothing can read the value back. IMPORTANT: send it in a DM with the bot, never in a shared " +
     "channel, and DELETE the message containing it immediately after. A person's Composio key is " +
-    "never saved here from a shared conversation (it is `change_setting` with `personal.composioToken` in their DM). A conversation's own " +
+    "never saved here from a shared conversation (it is `change_setting` with `personal.composioToken` in their DM; where Composio runs in SDK mode there is no personal key at all). A conversation's own " +
     "secrets are set in its Secrets modal or the admin UI, not here. Optional `hosts` (with " +
     "`headers`, `format`) declares where the gateway's egress proxy may use it: a container then " +
     "holds only a placeholder, swapped for the real value on those hosts alone. Well-known names " +
@@ -259,7 +265,7 @@ export function secretHandlers(ctx) {
       const refusal = requireSelf();
       if (refusal) return text(refusal);
       if (COMPOSIO_KEY_NAME.test(String(name || "").toUpperCase()) && !ownsDirectMessage((await loadMeta?.()) || {}, createdBy)) {
-        return text(`${COMPOSIO_KEY_NOT_HERE}${DELETE_MSG_WARNING}`);
+        return text(`${getComposioMode() === "sdk" ? COMPOSIO_KEY_NOT_USED : COMPOSIO_KEY_NOT_HERE}${DELETE_MSG_WARNING}`);
       }
       const vars = await patchUserEnv(createdBy, { set: { name, value, ...rules } });
       await auditSecret("user_env_set", { scope: "personal", name });

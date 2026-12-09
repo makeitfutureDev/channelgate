@@ -174,6 +174,9 @@ opens (it applies only migrations newer than the stored version).
   or cache in front of the gateway can keep a refusal and show it after sign-in.
 - Fixed: asking the agent what is open in a channel named in full (`my_conversations` `list`) no
   longer also lists the channels whose names contain that name.
+- Fixed: on a gateway where Composio runs in SDK mode, the agent no longer tells a person who
+  pasted a Composio key in a shared conversation to send it in a direct message instead; it says
+  that no personal key is used there.
 - Fixed (Slack): a private refusal on an approval card that Slack would not deliver is no longer
   dropped without a trace: the gateway log and the Audit feed (`approval_private_answer_failed`)
   now carry Slack's reason.
