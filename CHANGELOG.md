@@ -145,7 +145,7 @@ rollback to 0.7.0 leaves behind.
 
 *Rolling back to 0.7.0*
 
-A rollback restores the code, not runtime data: the database stays at schema 74, which 0.7.0
+A rollback restores the code, not runtime data: the database stays at schema 75, which 0.7.0
 opens (it applies only migrations newer than the stored version).
 
 - Migrations 66 to 69 add tables 0.7.0 does not read (Slack running reactions, thread turn owners
@@ -166,6 +166,8 @@ opens (it applies only migrations newer than the stored version).
   `threadStatusReactions` setting holds an administrator's choice of them; 0.7.0 reads neither.
   A Done or Later marker written with a chosen emoji stays on its message after a rollback (0.7.0
   takes off only ✅ and 🕒): remove it by hand where it is in the way.
+- Migration 75 adds `session_skill_offers` (which skills each engine session was offered, so a
+  resumed session can be told which were withdrawn), which 0.7.0 does not read: no effect.
 - Not a migration, also kept: the named-member cleanup of step 3, and the one list of catalog
   connections a conversation is stored with once 0.7.3 writes it (0.7.0 reads a separate Codex
   list, so such a conversation's Codex turns have no catalog connections on 0.7.0 until they are
@@ -173,6 +175,14 @@ opens (it applies only migrations newer than the stored version).
 - A rollback onto 0.7.0 is verified as 0.7.0 verifies it: Slack and the health endpoint only.
   Check Microsoft Teams, Google Chat and the dashboards by hand afterwards.
 
+- Fixed: a skill whose grant was removed (a person's own, a conversation's, a thread's or the
+  organization's) is no longer offered by a thread that resumes its earlier session. Delivery
+  already stopped, but Claude Code still listed the skill from the conversation's own history.
+  The next turn in such a thread now tells the session, one sentence per skill, that it was
+  withdrawn and must not be used or quoted from memory, for Claude Code and Codex alike. Another
+  person's personal skills are never named: when skills offered to someone else in the thread
+  are not available to the person writing now, the session is told so without names.
+  FEATURES.md "A resumed session is told which skills were withdrawn".
 - Hardened: an admin API request refused for a missing or invalid session (401, 403) now carries
   `Cache-Control: no-store`, like the answers of the routes behind the session check, so no browser
   or cache in front of the gateway can keep a refusal and show it after sign-in.

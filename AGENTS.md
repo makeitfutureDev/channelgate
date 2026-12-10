@@ -114,7 +114,7 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   after their own authority check).
 - `src/db/` — `index.js` (the one lazy `node:sqlite` connection: WAL, `busy_timeout`,
   `foreign_keys`, migrations on open, the one-time legacy JSON import behind `_meta` flags),
-  `migrations.js` (versioned on `PRAGMA user_version`, currently 74 — append, never edit), the
+  `migrations.js` (versioned on `PRAGMA user_version`, currently 75 — append, never edit), the
   data rewrites a numbered migration calls (`*-migration.ts`; `retired-tool-cards-migration.ts` is
   the one-time pass that translates or closes approval cards saved under a retired gateway tool
   name and removes "approve forever" grants of one), `import-legacy.js`, `fts.js` (the optional
@@ -856,7 +856,7 @@ through the control MCP.
 - **To evolve the schema, append a new migration, never edit an old one.** `git pull` + restart
   auto-applies pending migrations on any machine.
 - Tables: identity and conversations (`users`, `channels`, `channel_meta`, `channel_meta_version`, `sessions`,
-  `thread_overrides`, `conversation_reply_sessions`, `platform_own_messages`, `active_runs`, `stopped_turns`,
+  `thread_overrides`, `conversation_reply_sessions`, `platform_own_messages`, `session_skill_offers`, `active_runs`, `stopped_turns`,
   `inbound_events`, `teams_graph_subscriptions`); automation (`schedules`, `acks`,
   `followup_threads`, `followup_done`, `followup_digest_messages`, `bg_jobs`, `api_jobs`, `api_conversations`, `schedule_runs`,
   `roi_assignments`);

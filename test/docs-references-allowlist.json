@@ -492,6 +492,10 @@
       "kind": "Codex tool",
       "reason": "a field or folder of Codex's own session files the migration rewrites"
     },
+    "session_skill_offers": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
     "sessions_send": {
       "kind": "external",
       "reason": "OpenClaw tool, described in the research note"
