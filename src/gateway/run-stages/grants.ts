@@ -1,5 +1,6 @@
 // Stages 22 and 23 of a turn: the run's own grant artifacts (its skills, its private settings
-// copy) and the preambles a fresh session's first prompt leads with.
+// copy) and the preambles a fresh session's first prompt leads with, with the skills this turn
+// offers (what a resumed session is compared with, ../skills/session-offers.ts).
 import path from "node:path";
 import { fallbackTargets, engineSupports } from "../../engines/registry.js";
 import { isEngineEnabled } from "../../config/settings.js";
@@ -10,6 +11,7 @@ import { skillGrantLists } from "../skill-grant-lists.ts";
 import { memorySnapshotPrefix } from "../channel-memory.js";
 import { linkedWorkspaceGuidePreamble } from "../guide.js";
 import { displacedSkillPreamble, displacedSkillWarning } from "../skills/displaced.ts";
+import { turnSkillOffer } from "../skills/session-offers.ts";
 import type { AfterGrants, AfterPosture, GrantsFacts, PreambleFacts, Untyped } from "./types.ts";
 
 export async function prepareGrantArtifacts(ctx: AfterPosture): Promise<GrantsFacts> {
@@ -70,7 +72,7 @@ export async function prepareGrantArtifacts(ctx: AfterPosture): Promise<GrantsFa
 }
 
 export async function resolvePreambles(ctx: AfterGrants): Promise<PreambleFacts> {
-  const { meta, target, cwd, displacedSkills } = ctx;
+  const { meta, target, cwd, displacedSkills, authorId, untrustedPrincipal, runGrants, clean, userSkills } = ctx;
   // Recall at session start (Hermes' frozen-snapshot pattern): a FRESH session — first turn of a
   // thread, a heal, a cross-engine fallback — gets the channel's memory index in front of its
   // first message; a resumed session already carries it in its history. Empty when memory is off
@@ -80,5 +82,15 @@ export async function resolvePreambles(ctx: AfterGrants): Promise<PreambleFacts>
   // Unlike the memory catalog, this note rides every attempt of THIS turn, resumed sessions and
   // takeovers included: the agent must know a moved skill can be saved from the moved copy.
   const displacedSkillPrefix = displacedSkillPreamble(displacedSkills);
-  return { memoryPrefix, linkedGuidePrefix, displacedSkillPrefix };
+  // The skills this turn offers its author. Each attempt that continues an existing session
+  // compares them with what that session was offered before and names what was withdrawn
+  // (run-attempts/attempt.ts); an author whose rank was never authenticated owns no personal grants.
+  const skillOffer = turnSkillOffer({
+    authorId: untrustedPrincipal ? "" : authorId,
+    sharedSkills: skillGrantLists(runGrants, { clean }).sharedSkills,
+    userSkills,
+    threadSkills: runGrants?.thread?.skills || [],
+    clean,
+  });
+  return { memoryPrefix, linkedGuidePrefix, displacedSkillPrefix, skillOffer };
 }

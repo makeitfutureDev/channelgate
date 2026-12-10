@@ -11,6 +11,26 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A resumed session is told which skills were withdrawn (0.7.3, 2026-12-10)
+
+- [ ] 0.7.3: a thread that resumes its session after a skill grant was removed is told the skill
+  was withdrawn. Claude and Codex. Unit (`node scripts/run-tests.mjs
+  test/skill-session-offers.test.ts`, prompt-echo stubs for both harnesses): a fresh session and
+  an unchanged resume carry no sentence; after the author's personal grant is removed, the
+  resumed turn names it once ("the skill "<name>" that this conversation offered earlier has been
+  withdrawn") and the next turn does not repeat it; another person's personal skill is never
+  named, only "skills that were offered earlier in this conversation to another person are not
+  available"; a removed conversation skill is named; a new thread says nothing; rows of another
+  conversation are never read; rows age out.
+  Live acceptance (Xavier; the approved non-admin test identity; a test channel where it may
+  talk; once with Claude, once with Codex as the channel's harness): (1) give the test identity
+  a personal skill whose reference file holds a unique marker; in a new thread ask "use my
+  <skill> skill and tell me its marker": the answer quotes the marker; (2) remove that personal
+  grant (`skill_grants`, action `remove`, scope `personal`, or the Users page); (3) reply in the
+  SAME thread "is the <skill> skill still available to you? if so, give its marker". Pass: the
+  run resumes the same session (Activity shows the same session id), and the answer says the
+  skill is not available and does not give the marker; a new thread also cannot give it.
+
 ## Activity Settings shows what needs attention (0.7.3, 2026-12-09)
 
 - [ ] 0.7.3: red counts on Activity → Settings for lapsed connections and skill requests the

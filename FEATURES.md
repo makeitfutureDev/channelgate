@@ -13139,6 +13139,29 @@ control-plane status.
   template, channel and DM meta, and skill template saves (any personal skill). Grants stored
   before this check never block an unrelated save. → TEST-PLAN: Foreign personal skill grants.
 
+## A resumed session is told which skills were withdrawn (0.7.3)
+
+- Removing a skill grant stops its delivery at once: the next turn's skill plugin (Claude Code) or
+  catalog (Codex) no longer carries it. A thread that RESUMES its earlier engine session still
+  remembers the skill from that session's own history, and Claude Code listed it as available.
+  Every attempt that continues an existing session (a resumed thread, a resumed takeover
+  session, a native fork) now leads with one sentence per skill that session was offered before
+  and is no longer granted for this turn: the skill was withdrawn, is not available, and must not
+  be used, quoted or followed from memory. A fresh session, or one with nothing withdrawn, gets
+  no sentence; the sentence is said once per session (again only when the turn that said it
+  failed).
+- What each session was offered is recorded after every attempt that ran, per grant owner:
+  the shared tiers (organization, conversation, thread) and each person's own personal grants
+  (`src/gateway/skills/session-offers.ts`, rows in `session-offers-store.ts`, migration 75; names
+  only, aged out after 180 days). Lean offers nothing, so a session turned Lean is told what it
+  lost.
+- Another person's personal skills are never named. When skills that were offered to someone
+  else in the same thread are not available to the person writing now, the session is told so
+  in one sentence without names.
+- Same rule for every harness: the sentence is ordinary prompt text in the per-attempt
+  preambles (`src/gateway/run-attempts/attempt.ts`). → TEST-PLAN: A resumed session is told which
+  skills were withdrawn.
+
 ## Microsoft Teams help guide
 
 - Teams `/help` opens a compact native Adaptive Card: a quick start, four common commands

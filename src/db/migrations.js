@@ -1698,4 +1698,22 @@ export const migrations = [
       `);
     },
   },
+  {
+    version: 75,
+    up(db) {
+      // The skills each engine session was last offered, per grant owner: '' for the shared
+      // tiers (organization, conversation, thread), a person's id for their personal grants. A
+      // resumed session still remembers a skill from its own history, so the next turn compares
+      // this record with what it is granted and tells the session which skills were withdrawn
+      // (src/gateway/skills/session-offers.ts). Skill names only, never their contents.
+      db.exec(`
+        CREATE TABLE session_skill_offers (
+          slug TEXT NOT NULL, session_id TEXT NOT NULL, owner TEXT NOT NULL,
+          skills TEXT NOT NULL, updated_ms INTEGER NOT NULL,
+          PRIMARY KEY(slug, session_id, owner)
+        );
+        CREATE INDEX idx_session_skill_offers_updated ON session_skill_offers(updated_ms);
+      `);
+    },
+  },
 ];

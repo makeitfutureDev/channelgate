@@ -27,6 +27,8 @@ import { annotateProcessLimit } from "../process-limit.js";
 import { runtimeAccessPreamble } from "../runtime-access.js";
 import { runtimeIdentityPreamble } from "../runtime-identity.js";
 import { getSession } from "../sessions.js";
+import { recordSessionSkillOffer, sessionSkillPreamble } from "../skills/session-offers.ts";
+import { mintsOwnSessionId } from "../../engines/registry.js";
 import type { RunTarget, Untyped } from "../run-stages/types.ts";
 import { keepAliveMs } from "./classify.ts";
 import type { AttemptLoopTurn, AttemptResult, OwnMcpPayload } from "./types.ts";
@@ -113,6 +115,10 @@ const handOverPreamble = ({ context, from, reason }: HandOver): string => contex
   + "You are continuing the SAME conversation shown above; use it as full context, then handle "
   + "the latest request below.]\n\n";
 
+// The session whose history this attempt continues: the one it resumes, or the one a fresh
+// session forks natively. A session that starts with no history remembers no skill.
+const rememberedSession = (plan: AttemptPlan): string => (plan.session.fresh ? plan.forkSourceSessionId : plan.session.id) || "";
+
 // The ONE prompt chain: the turn's own attempt, every retry of it and a takeover are assembled
 // here, from the plan alone.
 // The runtime facts belong to THIS attempt, including a model retry or a session heal. They are
@@ -127,6 +133,7 @@ async function assemblePrompt(turn: AttemptLoopTurn, plan: AttemptPlan): Promise
   // session was told when they arrived and is not told again.
   const memoryCatalog = plan.session.fresh && !plan.forkSourceSessionId;
   return (memoryCatalog ? ctx.memoryPrefix : "") + ctx.composioIdentityPrefix + (clean ? "" : await io.composioScriptPrefix()) + ctx.channelCredentialsPrefix + ctx.linkedGuidePrefix + ctx.displacedSkillPrefix
+    + sessionSkillPreamble(ctx.entry.slug, rememberedSession(plan), ctx.skillOffer)
     + threadLoopPreamble(ctx.channelId, ctx.threadKey)
     + runtimeIdentityPreamble({ engine: plan.engine, model: plan.model, effort: plan.effort, fresh: plan.session.fresh })
     + runtimeAccessPreamble(plan.target, { clean, allowNetwork: Boolean(meta.allowNetwork), dangerouslySkip })
@@ -176,6 +183,13 @@ export async function runAttempt(turn: AttemptLoopTurn, plan: AttemptPlan): Prom
     // A death the container's process limit caused says so (process-limit.js): from outside, a
     // thread that could not be started is only "crashed after aborting itself".
   }))).catch(async (error: unknown) => { throw await annotateProcessLimit(error, plan.target); });
+  // A session that ran this attempt saw its offer (and the note on what was withdrawn): record it
+  // under the session id the harness answered on, so its next resume is compared with this turn.
+  // A failed attempt records nothing, so the next one says the same again. `/compact` offers none.
+  if (!plan.compact && !attemptResult.engineError) {
+    const sessionId = mintsOwnSessionId(plan.engine) || plan.forkSourceSessionId ? attemptResult.sessionId ?? plan.session.id : plan.session.id;
+    recordSessionSkillOffer(entry.slug, String(sessionId || ""), ctx.skillOffer);
+  }
   if (plan.compact && state.nativeCompacted && !attemptResult.engineError && attemptResult.completed !== false && !attemptResult.content?.trim()) {
     // Only the native boundary proves compaction; a blank successful result alone does not.
     const content = "Conversation compacted.";
