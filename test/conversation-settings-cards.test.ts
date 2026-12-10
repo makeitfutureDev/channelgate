@@ -8,6 +8,9 @@ import test from "node:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { ensureTestEnv } from "./helpers.js";
 
+// The automations page names the daemon's own time zone (daemonTimeZone(), read from TZ when it
+// is set): pin the one the cards were recorded in, so they do not depend on the host running them.
+process.env.TZ = "Europe/Bucharest";
 ensureTestEnv();
 // The settings doors refresh a model list before offering it: keep this machine's own CLIs out of it.
 await import("./fixtures/shipped-model-lists.ts");
