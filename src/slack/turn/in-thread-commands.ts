@@ -51,7 +51,7 @@ type SlackEvent = { type?: string; channel: string; channel_type?: string; user:
 type ProcessMessageEvent = (event: SlackEvent, client: SlackCommandClient, options: Record<string, unknown>) => Promise<unknown>;
 export type InThreadCommandPipeline = {
   processMessageEvent: ProcessMessageEvent;
-  stopRunsInChannel: (client: SlackCommandClient, channelId: string, slug: string, byUser: string, threadKey?: string | null) => Promise<number>;
+  stopRunsInChannel: (client: SlackCommandClient, channelId: string, slug: string, byUser: string, threadKey?: string | null, options?: { onIdle?: () => unknown }) => Promise<number>;
   threadLane: (client: SlackCommandClient, args: { channelId: string; slug: string; threadKey: string; actor: string }) => unknown;
 };
 // The parts of JavaScript modules this stage uses. The types TypeScript infers from their
@@ -113,10 +113,10 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
     return HANDLED;
   }
   if (!sudo && isStopCommand(prompt) && files.length === 0) {
-    const stopped = await pipeline.stopRunsInChannel(client, event.channel, entry.slug, event.user, threadKey);
-    if (!stopped) {
-      await post({ text: "Nothing is running in this thread right now." });
-    }
+    // The thread is told what happened: "Stopped", that the turn had already finished (its answer
+    // is on its way), or that nothing is running.
+    await pipeline.stopRunsInChannel(client, event.channel, entry.slug, event.user, threadKey,
+      { onIdle: () => post({ text: "Nothing is running in this thread right now." }) });
     return HANDLED;
   }
 

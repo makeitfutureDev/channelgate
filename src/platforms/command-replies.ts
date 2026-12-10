@@ -5,6 +5,7 @@ import { harnessLabel } from "../engines/license-state.js";
 import { harnessOf } from "../engines/registry.js";
 import type { CommandHelp, CommandReply, SessionKeeps } from "../gateway/commands.ts";
 import { loopStopNotice } from "../gateway/loops.js";
+import { ALREADY_FINISHED } from "../gateway/thread-turn-queue.ts";
 import { harnessListText, harnessesSupporting } from "../gateway/settings/runtime.ts";
 import { sessionFollowedText } from "../gateway/settings/wording.ts";
 import type { LoopRow } from "../gateway/session-work-commands.ts";
@@ -132,6 +133,8 @@ export function sessionCommandReplyText(reply: CommandReply): string | null {
     case "status":
       return `Harness: ${reply.selection}; model: ${reply.model || "engine default"}; effort: ${reply.effort || "engine default"}. ${reply.jobs ? `${reply.jobs} active/queued request(s).` : "Idle."}${reply.connections ? `\n${reply.connections}` : ""}`;
     case "stopped":
+      // The running request had already finished: its answer is on its way, never "stopped".
+      if (reply.finished) return `${ALREADY_FINISHED}${reply.work ? " Work waiting behind it was cancelled." : ""}${reply.loops ? ` ${loopStopNotice(reply.loops)}` : ""}${reply.questionsCancelled ? " Pending questions were cancelled too." : ""}`;
       if (reply.work) return `Stop requested for this session’s active and queued work.${reply.loops ? ` ${loopStopNotice(reply.loops)}` : ""}${reply.questionsCancelled ? " Pending questions were cancelled too." : ""}`;
       // Only a question form was waiting: say what was stopped rather than "no active work".
       if (reply.questionsCancelled) return `Pending questions were cancelled.${reply.loops ? ` ${loopStopNotice(reply.loops)}` : ""}`;

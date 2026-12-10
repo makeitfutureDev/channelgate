@@ -46,14 +46,14 @@ test("stop pins the native event and preserves the next owner's authorization", 
   try {
     assert.equal(other.steerState(channel, session, "member"), "other-author");
     assert.equal(runQueue.snapshot(key).queued.length, 1);
-    assert.equal(runQueue.stopActive(key, "stale"), false);
-    assert.equal(runQueue.stopActive(key, requestId), true);
+    assert.equal(runQueue.stopActive(key, "stale"), "gone");
+    assert.equal(runQueue.stopActive(key, requestId), "stopped");
     assert.equal(controller.signal.aborted, true);
     assert.equal(turnReceipt(key, requestId)?.state, "cancelled");
     assert.equal(db.prepare("SELECT state FROM turn_answers WHERE id=?").get(requestId)?.state, "cancelled");
     assert.equal(db.prepare("SELECT status FROM inbound_events WHERE namespace=? AND event_id=?").get(namespace, eventId)?.status, "done");
     runQueue.release(key, native);
-    assert.equal(runQueue.stopActive(key, requestId), false);
+    assert.equal(runQueue.stopActive(key, requestId), "gone");
     await pending;
     assert.equal(successorRan, true);
     await assert.rejects(runQueue.acquire(key, { ...native, recovery: true }), { name: "DuplicateTurnRequest" });

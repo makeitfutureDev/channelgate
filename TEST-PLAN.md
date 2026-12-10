@@ -13576,14 +13576,54 @@ prompt, Codex enforces read mode in its sandbox, so the live case runs on both.
       says the write was not allowed; on Codex the sandbox refuses the write; the channel stays
       Worker+Auto, and an ordinary Auto turn in the same channel still writes without a card.
 
+## A stop and a finishing turn decide once (0.7.3, 2026-12-10)
+
+Feature (FEATURES.md "A stop and a finishing turn decide once: "Stopped" means no answer
+follows"). Found by QA `CAP-API-CONTROLS-01` (Claude and Codex). Engine-independent in code (the
+run queue holds no harness); the live cases run on both.
+
+- [x] `test/util.test.js` "run queue: a stop and the answer's claim decide once, whichever comes
+      first": stop first → the answer's claim fails; answer first → `stop active`, `/stop` and
+      the queue's abort are each told "finished" and nothing is aborted.
+- [x] `test/turn-lifecycle.test.ts` "a stop between the engine's result and the send wins…" (the
+      stop lands while usage is banked, the surface's own check sees nothing, the answer is not
+      sent) and "a stop that arrives while the answer is being sent stops nothing…" (delivered,
+      every door told "finished"). Both fail without the claim in `deliverTurnAnswer`.
+- [x] `test/turn-lifecycle-characterization.test.ts` "Slack: a stop while the answer is being
+      posted…": the real Slack pipeline; the thread gets the answer and the "already finished"
+      sentence, never "Stopped", and no `run_stopped` event. Fails without the claim.
+- [x] `test/api-runs-channel-parity.test.js` "a chat thread stop / HTTP stop between the engine's
+      final result and the run's answer wins…" (the stop issued as the turn closes, after the
+      engine answered: job `stopped`, no result) and the late-stop test (after delivery: the thread
+      is told finished, `stop active` → finished, HTTP stop → 409, job `completed`).
+- [x] `test/api-conversations-driver.test.js`: an API run in a Slack thread stopped from the
+      thread before the claim (Stopped, no answer posted after it) and while the answer is posted
+      (answer arrives, "already finished", HTTP stop 409); an HTTP stop of a queued API run gives
+      its place up at once.
+- [x] `test/shared-commands.test.ts` "Microsoft Teams / Google Chat /stop after the answer was
+      claimed says the request had finished, never stopped".
+- [ ] Live `CAP-API-CONTROLS-01` race leg (Claude and Codex). Fixture: the Worker+Auto pair, a
+      channel run API token. Action, per channel, 10 times each: `POST /api/runs` with "reply with
+      the single word done", then as soon as the answer starts to appear in the run's thread send
+      the typed `stop` there (alternate with `POST /api/runs/<id>/stop` and `stop active`). Pass,
+      for every run: if the stop was answered "🛑 Stopped." (or HTTP 202 `stopping`), then
+      `GET /api/runs/<id>` reports `stopped` and the thread has NO answer posted after the stop;
+      if the stop was answered "That request had already finished…" (or HTTP 409), then the job
+      is `completed` and its answer is in the thread. A "Stopped" beside a `completed` job, or an
+      answer after "Stopped", fails.
+- [ ] Live chat leg (Claude and Codex), Slack and one of Microsoft Teams / Google Chat: in a
+      QA thread ask "reply with the single word done" and send `stop` (Teams/Google Chat: `/stop`)
+      as the answer appears, 10 times. Pass: never "Stopped" together with an answer from that
+      turn; a late stop answers "That request had already finished…".
+
 ## A stop that arrives after an API run finished stops nothing (0.7.3, 2026-12-09)
 
 Feature (FEATURES.md, same heading). Found by the timed stop runs of QA `CAP-API-CONTROLS-01`.
 Engine-independent in code (the thread queue holds no harness); the live case runs on both.
 
-- [x] `test/util.test.js` "run queue: a stop leaves finished work alone and reports nothing
-      stopped": `abort` returns nothing for finished work, cancels only what waits behind it,
-      and stops unfinished work as before.
+- [x] `test/util.test.js` "run queue: a stop leaves finished work alone and reports it finished,
+      not stopped": `abort` reports finished work as finished (nothing stopped), cancels only what
+      waits behind it, and stops unfinished work as before.
 - [x] `test/api-runs-channel-parity.test.js` "a stop that arrives after an API run finished
       stops nothing and is not reported as a stopped run": the real driver, a stop issued after
       delivery while the run still holds its thread; no stopped thread, no stopped run, the job
@@ -13593,7 +13633,8 @@ Engine-independent in code (the thread queue holds no harness); the live case ru
       in a few seconds ("reply with the single word done"), and send the typed `stop` in the
       run's thread as the answer appears; repeat until one stop lands within a second of the
       answer. Pass: every run that `GET /api/runs/<id>` reports `completed` has its answer in the
-      thread and NO "🛑 Stopped." after it for that stop (the thread says nothing is running);
+      thread and NO "🛑 Stopped." after it for that stop (the thread says the request had
+      already finished, since 2026-12-10);
       every run reported `stopped` has "🛑 Stopped." and no answer. A "Stopped" next to a
       `completed` run fails.
 ## Voice instructions refuse control characters (0.7.3, 2026-12-09)

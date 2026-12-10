@@ -31,6 +31,7 @@ const { saveSettings } = await import("../src/config/settings.js");
 const { getDb } = await import("../src/db/index.js");
 const { listActiveRuns } = await import("../src/gateway/active-runs.js");
 const { readSessionContext } = await import("../src/gateway/session-context.ts");
+const { ALREADY_FINISHED } = await import("../src/gateway/thread-turn-queue.ts");
 const { resetEngineCooldowns } = await import("../src/gateway/run.js");
 const { performShutdown, isForceStopping } = await import("../src/gateway/shutdown.js");
 const slackPipeline = await import("../src/slack/message-pipeline.js");
@@ -289,6 +290,27 @@ test("Slack: an answer that can never be posted is given up on once, in the Audi
   await s.recover(120_000);
   await s.recover(600_000);
   check("slack/delivery-failure-abandoned", { ...s.result("100.1"), answers: answersOf(`${s.slug}::`) });
+});
+
+// QA CAP-API-CONTROLS-01: a stop that lands while the answer is being posted. The answer was
+// claimed before the post began (gateway/thread-turn-queue.ts claimFinish), so the stop stops
+// nothing and says the turn had finished: never "Stopped" beside an answer that arrives.
+test("Slack: a stop while the answer is being posted is told the turn finished, and the answer arrives", async () => {
+  const s = await slackScene("LATESTOP");
+  let stopping: Promise<unknown> | null = null;
+  s.client.refuse = (message: Row) => {
+    if (isAnswer(message) && !stopping) stopping = stopRunsInChannel(s.client, s.channel, s.slug, s.user, "100.1");
+    return false;
+  };
+  await s.send("100.1", "Run the lifecycle smoke");
+  assert.ok(stopping, "the stop arrived while the answer was being posted");
+  assert.equal(await stopping, 0, "nothing was stopped");
+  const texts = (s.client.trace as Row[]).map(call => String(call.text || ""));
+  assert.ok(texts.some(text => /Stub engine reply/.test(text)), "the answer was delivered");
+  assert.ok(texts.includes(plain(ALREADY_FINISHED)), "the thread is told the turn had already finished");
+  assert.equal(texts.some(text => /Stopped/.test(text)), false, "never \"Stopped\" beside a delivered answer");
+  assert.equal(getDb().prepare("SELECT 1 FROM events WHERE event = 'run_stopped' AND channel = ?").get(s.channel), undefined, "no stopped run is recorded");
+  assert.equal(getDb().prepare("SELECT 1 FROM events WHERE event = 'run_done' AND channel = ?").get(s.channel) ? true : false, true);
 });
 
 test("Slack: the request a person stopped is carried into the thread's next message, once", async () => {

@@ -1283,7 +1283,9 @@ export function createCallManager({
         task.handle.controller.abort();
         continue;
       }
-      if (!queue.stopActive(key, task.runId)) {
+      // A task whose answer is already going out (thread-turn-queue.ts claimFinish) is left alone.
+      const verdict = queue.stopActive(key, task.runId);
+      if (verdict !== "stopped" && verdict !== "finished") {
         queue.cancelQueued(key, task.runId);
         task.handle.controller.abort();
       }

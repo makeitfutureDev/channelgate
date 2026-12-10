@@ -187,7 +187,7 @@ test("a turn the person stopped is never re-run", async () => {
       const id = currentInboundRequestId()!;
       const handle = { runId: id, durable: true, controller: new AbortController(), aborted: false };
       await runQueue.acquire(key, handle);
-      assert.equal(runQueue.stopActive(key, id), true);
+      assert.equal(runQueue.stopActive(key, id), "stopped");
       runQueue.release(key, handle);
       first.state.dying = true;
       throw new Error("daemon exits right after the stop");

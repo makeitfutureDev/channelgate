@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { getDb } from "../db/index.js";
 import { logEvent } from "../util/logger.js";
+import { claimFinish, type TurnHandle } from "./thread-turn-queue.ts";
 
 // `rerun`: this is the event's one re-run after a restart. `trackTurn`: its inbox re-runs
 // interrupted turns, so the row records when its engine turn starts.
@@ -139,9 +140,12 @@ async function attempt(id: string, previous: number, send: Sender, propagateErro
 
 // Saving and claiming ownership are synchronous up to the first await. Preparation can bank
 // usage or close a preview. A crash during preparation leaves a definitely unsent final.
+// `handle`: the turn's queue handle. The answer is claimed on it (thread-turn-queue.ts
+// claimFinish) in the same synchronous step that starts the send: a stop that came first cancels
+// the answer, and a stop that comes after is told the turn had finished, never "Stopped".
 export async function deliverTurnAnswer(payload: SavedAnswer, runId: string | undefined,
   prepare: () => Promise<Action>, send: Sender,
-  options: { signal?: AbortSignal; cancelled?: () => boolean; propagateError?: boolean } = {}): Promise<Outcome> {
+  options: { signal?: AbortSignal; cancelled?: () => boolean; propagateError?: boolean; handle?: TurnHandle } = {}): Promise<Outcome> {
   const scope = inbound.getStore();
   const sourceId = currentInboundRequestId();
   const id = runId || sourceId || randomUUID();
@@ -167,6 +171,8 @@ export async function deliverTurnAnswer(payload: SavedAnswer, runId: string | un
     }
     if (cancelled || action === "cancel") { terminal(id, "cancelled"); return "cancelled"; }
     if (action === "defer") return "pending";
+    // No await between this claim and the send's start (attempt() claims its row synchronously).
+    if (options.handle && !claimFinish(options.handle)) { terminal(id, "cancelled"); return "cancelled"; }
     return await attempt(id, 0, send, options.propagateError);
   } catch (error) {
     if (typeof error === "object" && error !== null) savedBefore.add(error);

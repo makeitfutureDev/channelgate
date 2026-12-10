@@ -230,8 +230,13 @@ opens (it applies only migrations newer than the stored version).
   Code process; it starts a fresh session with the thread's history, as it already did elsewhere.
 - Fixed: the terminal command offered for a Codex session is `codex resume <id>`. The earlier
   `codex exec resume <id>` only printed "No prompt provided" when pasted in a terminal.
-- Fixed: a stop sent just after an API run had finished no longer answers "Stopped" while the run
-  stays completed and posts its answer. The thread says nothing is running, and the answer arrives.
+- Fixed: a stop and a turn that is just finishing no longer both win. Once a stop answers
+  "Stopped", no answer from that turn is posted afterwards and an API run is stored as `stopped`,
+  even when the stop arrives after the engine finished and before the answer was posted. A stop
+  that arrives once the answer is already on its way stops nothing and says so ("That request had
+  already finished…"), and the API run stays `completed`. The same on Slack, Microsoft Teams,
+  Google Chat, `stop active`, the run API's stop and a voice call's hang-up. An HTTP stop of an
+  API run still waiting for its thread now gives its place up at once.
 - Fixed: a voice note in a language other than English was transcribed by local Whisper as an
   English paraphrase (whisper.cpp assumes English unless told the language). Local Whisper now
   detects the spoken language, so a Romanian clip reaches the agent in Romanian.

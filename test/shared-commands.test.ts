@@ -20,6 +20,8 @@ const { createConversationControls } = await import("../src/platforms/conversati
 const { armLoop, threadLoops } = await import("../src/gateway/loops.js");
 const { getSession, saveSession } = await import("../src/gateway/sessions.js");
 const { COMMANDS } = await import("../src/gateway/commands.ts");
+const { ALREADY_FINISHED, claimFinish } = await import("../src/gateway/thread-turn-queue.ts");
+type TurnHandle = import("../src/gateway/thread-turn-queue.ts").TurnHandle;
 const { recordSessionContext } = await import("../src/gateway/session-context.ts");
 const { createQuestion, getQuestion } = await import("../src/gateway/questions.js");
 
@@ -195,6 +197,27 @@ for (const [label, channel] of [["Microsoft Teams", "teams:19:sharedcmd@thread.v
 
     assert.deepEqual(dispatched.mock.calls.map((call) => [call.arguments[0].name, call.arguments[1].intake]),
       [["stop", "platform-ingest"], ["stop", "platform-ingest"], ["cancel", "platform-ingest"], ["stop", "platform-ingest"], ["cancel", "platform-ingest"], ["stop", "platform-ingest"]]);
+  });
+
+  // A stop that arrives once the running request's answer is going out (the answer claimed on its
+  // queue handle, gateway/thread-turn-queue.ts claimFinish) stops nothing and says so.
+  test(`${label} /stop after the answer was claimed says the request had finished, never stopped`, async () => {
+    const { controls, replies, command } = harness();
+    const claimed = deferred(), finish = deferred();
+    let aborted = false;
+    const done = controls.execute({ message: { conversationId: channel, userId: "29:author" }, sessionKey: "stop-finished", queued: async () => {},
+      work: async (signal: AbortSignal, _note: unknown, handle: TurnHandle) => {
+        assert.equal(claimFinish(handle), true);
+        claimed.resolve();
+        await finish.promise;
+        aborted = signal.aborted || handle.aborted === true;
+      } });
+    await claimed.promise;
+    assert.equal(await command("/stop", "stop-finished"), true);
+    assert.equal(replies.at(-1), ALREADY_FINISHED);
+    finish.resolve();
+    await done;
+    assert.equal(aborted, false, "the finished request was left alone");
   });
 
   test(`${label} /clear answers with the session wording, through the registry`, async (t) => {

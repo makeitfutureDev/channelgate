@@ -318,3 +318,85 @@ for (const engine of ["claude", "codex"]) {
     }
   });
 }
+
+// QA CAP-API-CONTROLS-01: an API run in a real chat thread, stopped from that thread or over HTTP,
+// at each side of the moment its answer is claimed (gateway/thread-turn-queue.ts claimFinish).
+const { stopRunsInChannel } = await import("../src/slack/message-pipeline.js");
+const { stopApiRun } = await import("../src/gateway/api-runs.js");
+const { ALREADY_FINISHED } = await import("../src/gateway/thread-turn-queue.ts");
+const answerPosts = (f, thread) => f.posts.filter((p) => p.thread_ts === thread && /Stub engine reply/.test(p.text || ""));
+
+test("a thread stop between the engine's result and the API run's answer wins: Stopped, and no answer follows it", async () => {
+  const f = await fixture();
+  const backend = createFakeRuntimeBackend();
+  let thread = "";
+  let stopping = null;
+  const acquireLease = backend.acquireLease.bind(backend);
+  backend.acquireLease = (target, lease) => {
+    const held = acquireLease(target, lease);
+    // Released as the turn closes: after the engine's final result, before the run claims it.
+    return { ...held, release() {
+      held.release();
+      if (!stopping && lease?.kind === "run" && thread) stopping = stopRunsInChannel(f.client, f.id, f.entry.slug, "U_RACE", thread);
+    } };
+  };
+  setRuntimeResolver((slug, meta, options) => fakeTarget(backend, slug, meta, options));
+  const started = await startApiRun({ message: "say done", channel: f.id, slack: f.slack, queueMemoryReview: () => null });
+  thread = started.threadTs;
+  const job = await settled(started.jobId);
+  assert.equal(await stopping, 1, "the stop was answered as a stop");
+  assert.equal(job.status, "stopped");
+  assert.equal(job.result, null);
+  assert.ok(f.posts.some((p) => p.thread_ts === thread && /🛑 Stopped\./.test(p.text || "")));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(answerPosts(f, thread), [], "no answer is posted after Stopped");
+});
+
+test("a thread stop while the API run's answer is being posted stops nothing and says the run finished", async () => {
+  const f = await fixture();
+  const backend = createFakeRuntimeBackend();
+  setRuntimeResolver((slug, meta, options) => fakeTarget(backend, slug, meta, options));
+  let stopping = null;
+  const post = f.client.chat.postMessage;
+  f.client.chat.postMessage = async (input) => {
+    if (!stopping && /Stub engine reply/.test(input.text || "")) stopping = stopRunsInChannel(f.client, f.id, f.entry.slug, "U_RACE", input.thread_ts);
+    return post(input);
+  };
+  const started = await startApiRun({ message: "say done", channel: f.id, slack: f.slack, queueMemoryReview: () => null });
+  const job = await settled(started.jobId);
+  assert.ok(stopping, "the stop arrived while the answer was being posted");
+  assert.equal(await stopping, 0, "nothing was stopped");
+  assert.equal(job.status, "completed");
+  assert.equal(answerPosts(f, started.threadTs).length, 1, "the answer arrived");
+  const texts = f.posts.filter((p) => p.thread_ts === started.threadTs).map((p) => p.text || "");
+  assert.ok(texts.includes(ALREADY_FINISHED), "the thread is told the run had already finished");
+  assert.equal(texts.some((text) => /🛑 Stopped/.test(text)), false, "never Stopped beside a delivered answer");
+  assert.equal(stopApiRun(started.jobId).code, 409, "the HTTP stop agrees: the run is over");
+});
+
+test("an HTTP stop of an API run waiting for its thread gives its place up at once", async () => {
+  const f = await fixture();
+  const backend = createFakeRuntimeBackend();
+  const ensureUp = backend.ensureUp.bind(backend);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let warming = false;
+  backend.ensureUp = async (...args) => {
+    if (!warming) { warming = true; await gate; }
+    return ensureUp(...args);
+  };
+  setRuntimeResolver((slug, meta, options) => fakeTarget(backend, slug, meta, options));
+  try {
+    const [a, b] = await Promise.all([
+      startApiRun({ message: "First event", channel: f.id, conversationKey: "gmail:stop-queued", slack: f.slack, queueMemoryReview: () => null }),
+      startApiRun({ message: "Second event", channel: f.id, conversationKey: "gmail:stop-queued", slack: f.slack, queueMemoryReview: () => null }),
+    ]);
+    const runKey = `${f.entry.slug}::${a.threadTs}`;
+    await waitFor(() => warming);
+    const waiting = getApiJob(a.jobId).status === "queued" ? a : b;
+    assert.deepEqual(stopApiRun(waiting.jobId), { ok: true, jobId: waiting.jobId, status: "stopping" });
+    const stopped = await settled(waiting.jobId);
+    assert.equal(stopped.status, "stopped", "stopped while the turn ahead of it still runs");
+    assert.equal(runQueue.hasRun(runKey, `${runKey}::api:${waiting.jobId}`), false, "its place in the thread is given up");
+  } finally { release(); }
+});
