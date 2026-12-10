@@ -69,7 +69,7 @@ const NAMES: Record<string, string> = {
   "teams:19:parity-a@thread.tacv2": "Parity desk", "teams:19:parity-b@thread.tacv2": "Second desk",
   "gchat:spaces/PARITYA": "parity space", "gchat:spaces/PARITYB": "second space",
 };
-const NAV = ["Activity", "Calls", "Automations", "ROI", "Subscriptions", "Channels", "Settings"];
+const NAV = ["Activity", "Calls", "Automations", "ROI", "Subscriptions", "Settings"];
 const ORDER = ["conversation", "comment", "channel", "status", "last", "actions"];
 
 beforeEach(() => {
