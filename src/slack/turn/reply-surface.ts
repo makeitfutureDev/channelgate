@@ -167,6 +167,7 @@ export async function answerSlackTurn(
       authorId: event.user, slug: entry.slug, isDM: meta.isDM, identity: slackDeliveryIdentity(turn.options.teamId || event.team, botUserId), preview: status.answerPreviewStarted, text: result.content || "", footer }),
     requestId: lane.runId,
     options: { signal: handle.controller.signal, cancelled: () => handle.aborted },
+    handle,
     cancelled: () => handle.aborted,
     async closeProgress() {
       if (handle.aborted || !status.ownsFinal) await status.stop();

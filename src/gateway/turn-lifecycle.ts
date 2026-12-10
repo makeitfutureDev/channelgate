@@ -15,6 +15,7 @@
 import type { HarnessSwitchAsk } from "../platforms/harness-switch-choice.ts";
 import { harnessSwitchAsk } from "../platforms/harness-switch-choice.ts";
 import { answerSavedBefore, deliverTurnAnswer, type SavedAnswer } from "./turn-answer.ts";
+import type { TurnHandle } from "./thread-turn-queue.ts";
 import { diagnoseTurnRunError, logRunAskSwitch, logRunDone, logRunError, logRunStart, queueTurnMemoryReview, type TurnIdentity, type TurnMemoryReview } from "./turn-hooks.ts";
 import { recordSessionContext } from "./session-context.ts";
 import { isForceStopping } from "./shutdown.js";
@@ -85,6 +86,10 @@ export interface TurnDelivery<Result> {
   saved: SavedAnswer;
   requestId?: string;
   options?: { signal?: AbortSignal; cancelled?: () => boolean; propagateError?: boolean };
+  // The turn's handle in its thread's run queue. The answer is claimed on it just before the send
+  // (thread-turn-queue.ts claimFinish): the one decision every stop door shares, so a stop that
+  // was answered "Stopped" is never followed by this answer, and a later stop is told it finished.
+  handle: TurnHandle;
   // A stop or a steer arrived while the answer was being prepared.
   cancelled: () => boolean;
   // The daemon is in the final phase of its exit: leave the saved answer to the outbox of the
@@ -249,7 +254,7 @@ export async function deliverTurn<Prepared, Answer extends TurnAnswer, Result>(
     }, async () => {
       if (delivery.cancelled()) return false;
       await delivery.send();
-    }, delivery.options);
+    }, { ...delivery.options, handle: delivery.handle });
   } catch (error) {
     if (!answerSavedBefore(error)) return settleRunError(error, facts, surface);
     if (delivery.options?.propagateError) throw error;

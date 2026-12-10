@@ -380,6 +380,44 @@ Slack connected told nobody. They now go through one core helper, `alertAdmins`
   `test/admin-alerts-slack-characterization.test.ts`.
   → TEST-PLAN: Admin alerts reach each admin on their own chat system.
 
+## A stop and a finishing turn decide once: "Stopped" means no answer follows (0.7.3, 2026-12-10)
+
+"If I click stop it should stop." A stop and a turn that is just finishing used to be decided in
+several places, each with its own check, so they could both win: the thread or the run API said
+"Stopped" while the turn's answer was still posted a moment later and the API job stayed
+`completed` (found live by QA `CAP-API-CONTROLS-01` on Claude and Codex, the answer 450 ms after
+the stop). Now there is one decision, made once per turn, and the same for every door.
+
+- **One decision point.** Every stop claims the turn's handle in its thread's run queue
+  (`claimStop`, `src/gateway/thread-turn-queue.ts`), and the turn claims the same handle for its
+  answer just before the answer goes out (`claimFinish`). Both are a check-and-set with nothing
+  in between, so whichever comes first wins and the other is told so. No chat system and no
+  harness has a rule of its own.
+- **The stop came first: the turn is stopped.** The person is told "Stopped", no answer from that
+  turn is posted afterwards, and an API job is stored as `stopped` (never `completed`), with its
+  cost still recorded. This holds when the stop lands after the engine's final result and before
+  the answer is posted.
+- **The answer came first: the stop says so.** Once the answer is on its way, a stop stops
+  nothing of it and answers truthfully: "That request had already finished, so there was nothing
+  left to stop: its answer is on its way." The answer arrives, the API job stays `completed`, no
+  stopped run is recorded, and nothing is carried into the next message as a stopped request.
+  Work waiting behind the finished turn is still cancelled, and the reply says so.
+- **Every door.** Slack's typed `stop`, the stop reaction, `/stop` in a thread and the agent
+  Stop button; `stop active` on every chat system; `/stop` and the stop reaction on Microsoft
+  Teams and Google Chat; `POST /api/runs/<id>/stop` (409 "Run has already finished; its answer is
+  being delivered." once the answer is claimed); a voice call's hang-up, which leaves a task
+  whose answer is going out alone. The answer side is the shared turn lifecycle for every chat
+  system (`src/gateway/turn-lifecycle.ts` through `deliverTurnAnswer` in
+  `src/gateway/turn-answer.ts`), the delegated requests of `src/gateway/conversations.ts` and the
+  run API's driver (`src/gateway/api-runs.js`).
+- **Run API, also:** a stop over HTTP of a run that is still waiting for its thread gives its
+  place up at once, instead of when the turn ahead of it ends.
+- Engine-independent in code (the run queue holds no harness); the live case runs on Claude and
+  Codex. Tests: `test/util.test.js`, `test/turn-lifecycle.test.ts`,
+  `test/turn-lifecycle-characterization.test.ts`, `test/api-runs-channel-parity.test.js`,
+  `test/api-conversations-driver.test.js`, `test/shared-commands.test.ts`.
+  → TEST-PLAN: A stop and a finishing turn decide once.
+
 ## A stop that arrives after an API run finished stops nothing (0.7.3, 2026-12-09)
 
 An API run keeps its thread until its answer is posted and its usage is banked. A person's stop
@@ -392,8 +430,9 @@ posted a moment later. Found live with a timed stop (the answer arrived 450 ms a
   `src/gateway/api-runs.js`). The thread queue's `abort` (`src/gateway/thread-turn-queue.ts`), the
   one function every chat system's stop goes through, leaves finished work alone and does not
   report it: no "Stopped" notice, no `run_stopped` event, nothing carried into the next message
-  as a stopped request, and the warm process is not ended. The thread answers what it answers
-  when nothing is running, and the run's answer arrives as usual.
+  as a stopped request, and the warm process is not ended. The run's answer arrives as usual.
+  Since 2026-12-10 the thread is told the request had already finished, and every chat turn and
+  stop door decides the same way (see "A stop and a finishing turn decide once").
 - Work waiting behind a finished run never started, so a stop still cancels it, and that is
   what the stop reports.
 - Unchanged: a stop while the run is working (it ends as `stopped`), `POST /api/runs/<id>/stop`

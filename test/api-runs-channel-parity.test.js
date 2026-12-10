@@ -28,7 +28,9 @@ const { upsertChannelEntry, saveChannelMeta } = await import("../src/config/stor
 const { saveSettings } = await import("../src/config/settings.js");
 const { setRuntimeResolver } = await import("../src/gateway/run.js");
 const { resolveRuntime } = await import("../src/runtimes/resolve.js");
-const { startApiRun, getApiJob } = await import("../src/gateway/api-runs.js");
+const { startApiRun, getApiJob, stopApiRun } = await import("../src/gateway/api-runs.js");
+const { stopActiveTurn } = await import("../src/gateway/stop-active-turn.ts");
+const { ALREADY_FINISHED } = await import("../src/gateway/thread-turn-queue.ts");
 const { runQueue } = await import("../src/slack/message-lifecycle.js");
 const { createFakeRuntimeBackend, fakeTarget } = await import("./runtime-fake.js");
 
@@ -93,7 +95,10 @@ test("a stop that arrives after an API run finished stops nothing and is not rep
     queueMemoryReview: (args) => {
       const key = `${entry.slug}::${args.threadKey}`;
       const handle = runQueue.activeHandle(key);
-      late = { handle, status: getApiJob(started.jobId)?.status, stop: abortRunsInChannel("C_API_PAR_LATE", entry.slug, "U_LATE_STOP", args.threadKey) };
+      late = { handle, status: getApiJob(started.jobId)?.status, stop: abortRunsInChannel("C_API_PAR_LATE", entry.slug, "U_LATE_STOP", args.threadKey),
+        active: runQueue.stopActive(key, handle?.runId || ""),
+        typed: stopActiveTurn({ slug: entry.slug, channelId: "C_API_PAR_LATE", threadKey: args.threadKey, actor: "U_LATE_STOP", admin: true, eventId: "late-stop-active" }),
+        http: stopApiRun(started.jobId) };
       return null;
     },
   });
@@ -105,11 +110,58 @@ test("a stop that arrives after an API run finished stops nothing and is not rep
   assert.equal(late.handle.finished, true);
   assert.deepEqual(late.stop.stoppedRuns, [], "no thread is told Stopped");
   assert.deepEqual(late.stop.stoppedTurns, [], "no run is recorded as stopped");
+  assert.deepEqual(late.stop.finishedRuns, [`api:${started.jobId}`], "the thread is told the run had already finished");
+  // Every other stop door, at the same moment, is told the same.
+  assert.equal(late.active, "finished", "`stop active` is told the run finished");
+  assert.equal(late.typed, ALREADY_FINISHED);
+  assert.equal(late.http.ok, false, "the HTTP stop does not answer stopping");
+  assert.equal(late.http.code, 409);
   assert.notEqual(late.handle.aborted, true, "the finished run is left alone");
   assert.equal(getApiJob(started.jobId).status, "completed");
   for (let i = 0; i < 200 && runQueue.activeHandle(`${entry.slug}::api:${started.jobId}`); i++) await new Promise((resolve) => setTimeout(resolve, 25));
   assert.equal(runQueue.activeHandle(`${entry.slug}::api:${started.jobId}`), null, "the thread is released as usual");
 });
+
+// The race QA CAP-API-CONTROLS-01 found: a stop that lands after the engine's final result but
+// before the run claims it. The lease is released as the turn closes, after the engine answered and
+// before runMessage returns: the stop is issued right there, through each door. The stop wins: the
+// run is stopped, its answer is never published, and the stop was answered as a stop.
+for (const door of ["chat thread stop", "HTTP stop"]) {
+  test(`a ${door} between the engine's final result and the run's answer wins: the run is stopped and answers nothing`, async () => {
+    saveSettings({ engine: "claude", memoryReviewEvery: 0, composioMode: "personal" });
+    const id = door === "HTTP stop" ? "C_API_PAR_RACE_H" : "C_API_PAR_RACE_C";
+    const entry = await channel(id, id.toLowerCase().replaceAll("_", "-"));
+    const backend = createFakeRuntimeBackend();
+    const { abortRunsInChannel } = await import("../src/slack/message-pipeline.js");
+    let jobId = "";
+    let stop = null;
+    const acquireLease = backend.acquireLease.bind(backend);
+    backend.acquireLease = (target, lease) => {
+      const held = acquireLease(target, lease);
+      return { ...held, release() {
+        held.release();
+        if (stop || lease?.kind !== "run" || !jobId) return;
+        stop = door === "HTTP stop" ? stopApiRun(jobId) : abortRunsInChannel(id, entry.slug, "U_RACE_STOP", `api:${jobId}`);
+      } };
+    };
+    setRuntimeResolver((slug, meta) => fakeTarget(backend, slug, meta));
+    const reviews = [];
+    const started = await startApiRun({ message: "say done", channel: id, queueMemoryReview: (args) => { reviews.push(args); return null; } });
+    jobId = started.jobId;
+    const job = await settled(jobId);
+    assert.ok(backend.calls.spawn.length >= 1, "the engine ran and answered");
+    assert.ok(stop, "the stop landed after the engine's result");
+    if (door === "HTTP stop") assert.deepEqual(stop, { ok: true, jobId, status: "stopping" });
+    else {
+      assert.deepEqual(stop.stoppedRuns, [`api:${jobId}`], "the thread is told Stopped");
+      assert.deepEqual(stop.finishedRuns, []);
+    }
+    assert.equal(job.status, "stopped", "a stop acknowledged as stopped leaves the job stopped, not completed");
+    assert.equal(job.result, null, "no answer is published");
+    assert.equal(job.deliveryPending, false, "nothing is left to deliver");
+    assert.equal(reviews.length, 0, "nothing after the answer runs");
+  });
+}
 
 test("a Slack steer on an API run's thread supersedes it and says so", async () => {
   saveSettings({ engine: "claude", memoryReviewEvery: 0, composioMode: "personal" });

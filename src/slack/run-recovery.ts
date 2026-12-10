@@ -649,6 +649,7 @@ function recoveredTurn(entry: Reservation, attempts: number, client: SlackClient
               preview: status?.answerPreviewStarted, text: String(result.content || ""), footer: footerText(result) }),
             requestId: id,
             options: { signal: handle.controller.signal, cancelled: stopped },
+            handle,
             cancelled: stopped,
             defer: () => forceStopping(),
             // The first step after the save. A failure beside a saved answer (here, or in a step

@@ -573,7 +573,7 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
       if (stopped()) return false;
       if (status?.ownsFinal) await status.finalize(result);
       else await (deps.deliver || surface.deliver)(client, { channel: channelId, threadKey, result, footer: true });
-    }, { signal: controller.signal, cancelled: stopped });
+    }, { signal: controller.signal, cancelled: stopped, handle });
     return outcome === "cancelled" ? { result: null, failure: "stopped" } : { result, failure: "" };
   }
 

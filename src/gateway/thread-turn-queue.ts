@@ -13,15 +13,44 @@ export interface TurnHandle {
   origin?: string;
   visible?: boolean;
   aborted?: boolean;
-  // Set by the work's owner once its result is final and only the delivery is left. A stop that
-  // arrives from then on stops nothing of it: abort() leaves the handle alone and does not report
-  // it, so no one is told "Stopped" about a request whose answer is on its way.
+  // Set by claimFinish() once the work's result is final and its answer is about to go out. A
+  // stop that arrives from then on stops nothing of it: claimStop() answers "finished", so no one
+  // is told "Stopped" about a request whose answer is on its way.
   finished?: boolean;
   recovery?: boolean;
   durable?: boolean;
   controller?: AbortController;
 }
 type State = "queued" | "active" | "finished" | "cancelled";
+
+// The ONE decision between a stop and a turn that is finishing, shared by every door: a typed or
+// clicked stop on any chat system, `stop active`, `/stop`, the HTTP run API's stop and a voice
+// call's hang-up (claimStop), and every turn's answer delivery (claimFinish: the shared lifecycle
+// and the delegated requests through gateway/turn-answer.ts, the run API's driver in
+// gateway/api-runs.js). Both are synchronous check-and-set on the same handle, so whichever comes
+// first wins and the other is told so: a stop acknowledged as stopped is never followed by that
+// turn's answer, and a stop that comes after the answer was claimed says the turn had finished.
+export type StopVerdict = "stopped" | "finished";
+// `commit` runs only when the stop wins, before the handle is marked (a durable receipt that must
+// be cancelled first, as the queue's own stops do).
+export function claimStop(handle: TurnHandle, commit?: () => void): StopVerdict {
+  if (handle.finished) return "finished";
+  commit?.();
+  handle.aborted = true;
+  return "stopped";
+}
+// True when the answer may go out; false when a stop came first (the answer must not be sent).
+export function claimFinish(handle: TurnHandle): boolean {
+  if (handle.aborted) return false;
+  handle.finished = true;
+  return true;
+}
+// What every stop door says when the turn it reached had already finished: its answer was claimed
+// for delivery before the stop arrived, so nothing was stopped and the answer still arrives.
+export const ALREADY_FINISHED = "That request had already finished, so there was nothing left to stop: its answer is on its way.";
+// What stopActive() found: the request stopped now, one that had already finished (its answer is
+// going out), one already stopped, or no longer the thread's running request.
+export type StopActiveVerdict = StopVerdict | "already-stopped" | "gone";
 export interface TurnReceipts {
   claim(key: string, handle: TurnHandle, state: State): number;
   mark(key: string, handle: TurnHandle, state: State): void;
@@ -154,14 +183,14 @@ export function createRunQueue({ waitNoticeMs = 1500, maxQueued = 20, receipts }
       }
       changed(key);
     },
-    stopActive(key: string, expectedRequestId: string) {
+    stopActive(key: string, expectedRequestId: string): StopActiveVerdict {
       const entry = slots.get(key)?.active;
-      if (!entry || !expectedRequestId || entry.requestId !== expectedRequestId || entry.handle.aborted) return false;
-      cancelReceipt(key, entry);
-      entry.handle.aborted = true;
+      if (!entry || !expectedRequestId || entry.requestId !== expectedRequestId) return "gone";
+      if (entry.handle.aborted) return "already-stopped";
+      if (claimStop(entry.handle, () => cancelReceipt(key, entry)) === "finished") return "finished";
       entry.handle.controller?.abort();
       changed(key);
-      return true;
+      return "stopped";
     },
     abort(key: string) {
       const slot = slots.get(key);
@@ -176,11 +205,14 @@ export function createRunQueue({ waitNoticeMs = 1500, maxQueued = 20, receipts }
           queued.push(waiter.handle);
           waiter.wake?.();
         }
-        if (slot.active.handle.finished) return queued.length ? { active: null, queued, queuedAborted: queued.length } : null;
-        cancelReceipt(key, slot.active);
-        slot.active.handle.aborted = true;
+        // `finished`: the running request's answer was already claimed (claimFinish). It is left
+        // alone and reported as finished, never as stopped; work waiting behind it never started
+        // and is cancelled all the same.
+        if (claimStop(slot.active.handle, () => cancelReceipt(key, slot.active)) === "finished") {
+          return { active: null, queued, queuedAborted: queued.length, finished: true };
+        }
       } finally { changed(key); }
-      return { active: slot.active.handle as TurnHandle | null, queued, queuedAborted: queued.length };
+      return { active: slot.active.handle as TurnHandle | null, queued, queuedAborted: queued.length, finished: false };
     },
     keys: () => [...slots.keys()],
     isActive: (key: string) => slots.has(key),

@@ -101,7 +101,7 @@ function surface(order: string[], send: () => Promise<unknown>, more: Record<str
       saved: { platform: "test", channelId: facts.channelId, rawChannelId: facts.channelId, threadKey: "thread", sessionKey: "thread",
         authorId: facts.authorId, slug: facts.slug, isDM: false, text: answer.content, footer: "" },
       options: { propagateError: true },
-      cancelled: () => false, closeProgress: () => {}, send,
+      handle: {}, cancelled: () => false, closeProgress: () => {}, send,
       undelivered: (outcome: string) => outcome, result: () => "delivered",
     }),
     ...more,

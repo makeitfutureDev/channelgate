@@ -7,6 +7,7 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 const { settleRunError, deliverTurn, createTurnUsageBank, auditTurnStart } = await import("../src/gateway/turn-lifecycle.ts");
+const { createRunQueue } = await import("../src/gateway/thread-turn-queue.ts");
 const { TurnRefusal } = await import("../src/gateway/turn-refusal.ts");
 const { readEvents } = await import("../src/util/logger.js");
 const { getDb } = await import("../src/db/index.js");
@@ -21,6 +22,7 @@ function fixture(over: Row = {}, deliveryOver: Row = {}) {
   const delivery = {
     saved: { platform: "test", channelId: facts.channelId, rawChannelId: facts.channelId, threadKey: "T1", sessionKey: "T1",
       authorId: facts.authorId, slug: facts.slug, isDM: false, text: "the answer", footer: "" },
+    handle: {} as { aborted?: boolean; finished?: boolean },
     cancelled: () => false,
     closeProgress: () => { steps.push("progress closed"); },
     send: () => { steps.push("sent"); },
@@ -158,6 +160,57 @@ test("an answer stopped before the send reaches none of the hooks, and an automa
   await deliverTurn(answer, automated.delivery, facts, automated.surface, createTurnUsageBank<Answer>(facts));
   assert.equal(automated.steps.some(step => step.startsWith("memory review")), false);
   assert.deepEqual(getDb().prepare("SELECT task_kind FROM usage WHERE channel_id = ?").all(facts.channelId).map((row: Row) => row.task_kind), ["meeting-transcript"]);
+});
+
+// The race between a stop and a finishing turn (QA CAP-API-CONTROLS-01): the answer is claimed on
+// the turn's queue handle just before the send (thread-turn-queue.ts claimFinish), and every stop
+// door claims the same handle (claimStop). Whichever comes first wins; the other is told so.
+test("a stop between the engine's result and the send wins: the answer is never sent, even where the surface did not see the stop", async () => {
+  const q = createRunQueue({ waitNoticeMs: -1 });
+  const handle = { aborted: false, runId: "race-before", controller: new AbortController() };
+  await q.acquire("lifecycle::T1", handle);
+  // The surface's own check reads nothing: only the claim on the handle stands between the stop
+  // and the send.
+  const f = fixture({}, { handle, cancelled: () => false });
+  const answer: Answer = { content: "the answer", engine: "claude" };
+  let verdict = "";
+  const bank = async (result: Answer) => {
+    // Usage is banked after the engine's final result and before the send: a stop lands here.
+    verdict = q.stopActive("lifecycle::T1", "race-before");
+    return createTurnUsageBank<Answer>(f.facts)(result);
+  };
+  assert.equal(await deliverTurn(answer, f.delivery, f.facts, f.surface, bank), "cancelled");
+  assert.equal(verdict, "stopped", "the stop was answered as a stop");
+  assert.equal(handle.aborted, true);
+  assert.equal(f.steps.includes("sent"), false, "a stop acknowledged as stopped is never followed by the answer");
+  assert.deepEqual(f.steps, ["progress closed", "record undelivered", "undelivered cancelled"]);
+  q.release("lifecycle::T1", handle);
+});
+
+test("a stop that arrives while the answer is being sent stops nothing and is told the turn finished", async () => {
+  const q = createRunQueue({ waitNoticeMs: -1 });
+  const handle = { aborted: false, runId: "race-after", controller: new AbortController() };
+  await q.acquire("lifecycle::T1", handle);
+  const verdicts: unknown[] = [];
+  const f = fixture({}, {
+    handle,
+    cancelled: () => handle.aborted,
+    options: { signal: handle.controller.signal, cancelled: () => handle.aborted },
+    send: async () => {
+      // The send has started (the answer is claimed); a stop through any door arrives now.
+      verdicts.push(q.stopActive("lifecycle::T1", "race-after"), q.abort("lifecycle::T1")?.finished);
+      await tick();
+      f.steps.push("sent");
+    },
+  });
+  const answer: Answer = { content: "the answer", engine: "claude" };
+  assert.equal(await deliverTurn(answer, f.delivery, f.facts, f.surface, createTurnUsageBank<Answer>(f.facts)), "delivered");
+  assert.deepEqual(verdicts, ["finished", true], "every stop door is told the turn had finished");
+  assert.equal(handle.aborted, false, "the finished turn is left alone");
+  assert.equal(handle.controller.signal.aborted, false);
+  assert.ok(f.steps.includes("sent"));
+  assert.ok(f.steps.includes("record delivered"));
+  q.release("lifecycle::T1", handle);
 });
 
 test("a failure is audited before the person is told, on every surface", async () => {

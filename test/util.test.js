@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { createTtlSet, createRunQueue, QUEUE_FULL, neutralizeSentinels, isValidModel, postChunkedReply } from "../src/slack/util.js";
+import { claimFinish, claimStop } from "../src/gateway/thread-turn-queue.ts";
 
 test("chunked fallback footer renders multiple controls side by side", async () => {
   const posts = [];
@@ -83,11 +84,12 @@ test("run queue: idle key starts immediately", async () => {
   assert.deepEqual(q.keys(), []);
 });
 
-test("run queue: a stop leaves finished work alone and reports nothing stopped", async () => {
+test("run queue: a stop leaves finished work alone and reports it finished, not stopped", async () => {
   const q = createRunQueue({ waitNoticeMs: -1 });
   const done = { aborted: false, finished: true };
   await q.acquire("k", done);
-  assert.equal(q.abort("k"), null, "the only work there had finished: nothing was stopped");
+  assert.deepEqual(q.abort("k"), { active: null, queued: [], queuedAborted: 0, finished: true },
+    "the only work there had finished: nothing was stopped, and the stop says it finished");
   assert.equal(done.aborted, false);
   assert.equal(q.count("k"), 1, "it keeps its slot until its owner releases it");
 
@@ -96,6 +98,7 @@ test("run queue: a stop leaves finished work alone and reports nothing stopped",
   const queued = q.acquire("k", waiting);
   const stopped = q.abort("k");
   assert.equal(stopped.active, null);
+  assert.equal(stopped.finished, true);
   assert.deepEqual(stopped.queued, [waiting]);
   assert.equal(waiting.aborted, true);
   assert.equal(done.aborted, false);
@@ -107,9 +110,38 @@ test("run queue: a stop leaves finished work alone and reports nothing stopped",
   // Unfinished work is stopped as before.
   const running = { aborted: false };
   await q.acquire("k", running);
-  assert.equal(q.abort("k").active, running);
+  const res = q.abort("k");
+  assert.equal(res.active, running);
+  assert.equal(res.finished, false);
   assert.equal(running.aborted, true);
   q.release("k", running);
+});
+
+// The one decision between a stop and a finishing turn (thread-turn-queue.ts): whichever claims the
+// handle first wins, on every door, and the other is told so.
+test("run queue: a stop and the answer's claim decide once, whichever comes first", async () => {
+  const q = createRunQueue({ waitNoticeMs: -1 });
+  // Stop first: the answer's claim fails, so the answer is never sent.
+  const a = { aborted: false, runId: "a", controller: new AbortController() };
+  await q.acquire("k", a);
+  assert.equal(q.stopActive("k", "a"), "stopped");
+  assert.equal(a.controller.signal.aborted, true);
+  assert.equal(claimFinish(a), false, "a stopped turn's answer may not go out");
+  assert.equal(a.finished, undefined);
+  assert.equal(q.stopActive("k", "a"), "already-stopped");
+  q.release("k", a);
+  assert.equal(q.stopActive("k", "a"), "gone");
+
+  // Answer first: every stop door after it is told the turn finished, and nothing is aborted.
+  const b = { aborted: false, runId: "b", controller: new AbortController() };
+  await q.acquire("k", b);
+  assert.equal(claimFinish(b), true);
+  assert.equal(q.stopActive("k", "b"), "finished");
+  assert.equal(q.abort("k").finished, true);
+  assert.equal(claimStop(b), "finished");
+  assert.equal(b.aborted, false);
+  assert.equal(b.controller.signal.aborted, false);
+  q.release("k", b);
 });
 
 test("run queue: second turn waits until the first releases (FIFO)", async () => {

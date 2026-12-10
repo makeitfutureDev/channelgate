@@ -1,4 +1,5 @@
 import { runQueue, sessionOwnerKey } from '../gateway/thread-turn-owner.ts';
+import { claimStop } from '../gateway/thread-turn-queue.ts';
 import { clearSession } from '../gateway/sessions.js';
 import { COMMANDS } from '../gateway/commands.ts';
 import { sessionCommandReplyText } from './command-replies.ts';
@@ -53,13 +54,16 @@ export function createConversationControls() {
         // behind it was stopped (thread-turn-queue.ts `finished`).
         if (stopped?.active) rememberStoppedWork(stopped.active, { channelId: message.conversationId, slug, sessionKey, stoppedBy: message.userId });
         stopped?.active?.controller?.abort();
+        // `finished`: the running request's answer was already going out (thread-turn-queue.ts
+        // claimStop); it is not stopped, and the reply says so instead of "stopped".
+        const work = Boolean(stopped?.active || stopped?.queued.length);
         // An unanswered question form of this session is cancelled with its work, here and only
         // here, as Slack's lane does at the same step: from now on its card answers "already
         // submitted or cancelled". The cancel is durable and synchronous; replacing each card
         // with "Questions cancelled" (the chat system's settleQuestions) is best effort.
         const questions = cancelPendingQuestions({ channelId: message.conversationId, threadKey: sessionKey });
         if (questions.length) void Promise.resolve().then(() => settleQuestions?.(questions)).catch(() => {});
-        return { work: Boolean(stopped), questions: questions.length > 0 };
+        return { work, questions: questions.length > 0, finished: Boolean(stopped?.finished) };
       },
       async reset() {
         // Bump before waiting as well as after: a late engine result must not resurrect it.
@@ -90,7 +94,7 @@ export function createConversationControls() {
       let aborted = 0;
       for (const handle of runQueue.handles(sessionOwnerKey(conversationId, sessionKey))) {
         if (handle.kind !== kind) continue;
-        handle.aborted = true;
+        if (claimStop(handle) !== "stopped") continue;
         handle.controller?.abort();
         aborted += 1;
       }
@@ -159,7 +163,9 @@ export function createConversationControls() {
         if (error?.name === 'RunQueueFull') { await queued(error.message); return { skipped: 'queue-full' }; }
         if (error) throw error;
         if (handle.aborted || controller.signal.aborted) { await queued('Cancelled before starting.'); return { skipped: 'cancelled' }; }
-        return await work(controller.signal, fields => { Object.assign(handle, fields); });
+        // `handle`: the work's own queue handle, which its answer's delivery claims
+        // (thread-turn-queue.ts claimFinish) so a stop and the answer can never both win.
+        return await work(controller.signal, fields => { Object.assign(handle, fields); }, handle);
       } finally { runQueue.release(key, handle); }
     },
   };

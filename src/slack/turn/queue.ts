@@ -20,7 +20,7 @@ import { forgetStoppedTurn as clearStoppedTurn, rememberStoppedWork } from "../.
 import { stopThreadLoops } from "../../gateway/loops.js";
 import { isForceStopping } from "../../gateway/shutdown.js";
 import { slackTurnRequestId, turnReceipt } from "../../gateway/thread-turn-owner.ts";
-import type { TurnHandle } from "../../gateway/thread-turn-queue.ts";
+import { claimStop, type TurnHandle } from "../../gateway/thread-turn-queue.ts";
 import { abortPooled } from "../../engines/session-pool.js";
 import { renameAgentSession as renameAgentSessionJs } from "../agent-sessions.js";
 import { getDirectory } from "../directory.js";
@@ -165,6 +165,10 @@ export function abortRunsInChannel(channelId: string, slug: string, byUser: stri
   const pendingQuestions = cancelPendingQuestions({ channelId, threadKey });
   const stoppedRuns = cancelSecretHostContinuations(channelId, threadKey);
   const stoppedTurns: Array<{ threadKey: string; runId: string | null; state: string }> = [];
+  // Threads whose running request had already finished when the stop arrived: its answer is on
+  // its way, so the stop answers "already finished" there instead of "Stopped"
+  // (thread-turn-queue.ts claimStop).
+  const finishedRuns: string[] = [];
 
   // Stop every matching engine and terminalize its durable work before the first awaited Slack
   // or config call. A rate-limited acknowledgement must never let the agent keep making changes.
@@ -186,7 +190,9 @@ export function abortRunsInChannel(channelId: string, slug: string, byUser: stri
     if (res.active) rememberStoppedWork(res.active as QueuedWork, { channelId, slug, sessionKey: key.slice(prefix.length), stoppedBy: byUser });
     for (const handle of stoppedHandles) handle?.controller?.abort();
     if (res.active) abortPooled(key); // terminates a warm (Claude) session
-    if (!stoppedRuns.includes(key.slice(prefix.length))) stoppedRuns.push(key.slice(prefix.length));
+    const thread = key.slice(prefix.length);
+    if (res.finished && !finishedRuns.includes(thread)) finishedRuns.push(thread);
+    if (stoppedHandles.length && !stoppedRuns.includes(thread)) stoppedRuns.push(thread);
     for (const [state, handles] of [["active", [res.active]], ["queued", res.queued || []]] as Array<[string, Array<QueuedWork | null>]>) {
       for (const handle of handles) {
         if (!handle || handle.stopAccounted) continue;
@@ -195,7 +201,7 @@ export function abortRunsInChannel(channelId: string, slug: string, byUser: stri
       }
     }
   }
-  return { pendingChoices, pendingQuestions, stoppedRuns, stoppedTurns };
+  return { pendingChoices, pendingQuestions, stoppedRuns, stoppedTurns, finishedRuns };
 }
 
 // One thread's work as the registry's commands (gateway/commands.ts) reach it. `/clear` kills
@@ -221,7 +227,7 @@ export function threadLane(client: unknown, { channelId, slug, threadKey, actor 
     abort() {
       const halted = abortRunsInChannel(channelId, slug, actor, threadKey);
       retireQuestionCards(client, halted.pendingQuestions);
-      return { work: Boolean(halted.stoppedRuns.length || halted.pendingChoices.length), questions: halted.pendingQuestions.length > 0 };
+      return { work: Boolean(halted.stoppedRuns.length || halted.pendingChoices.length), questions: halted.pendingQuestions.length > 0, finished: halted.finishedRuns.length > 0 };
     },
     async reset() {
       await clearSession(slug, threadKey);
@@ -239,8 +245,7 @@ export function threadLane(client: unknown, { channelId, slug, threadKey, actor 
       const dropped = stopThreadLoops(channelId, threadKey);
       for (const handle of runQueue.handles(runKey) as QueuedWork[]) {
         if (!handle.loop) continue;
-        handle.aborted = true;
-        handle.controller?.abort();
+        if (claimStop(handle) === "stopped") handle.controller?.abort();
       }
       return dropped;
     },

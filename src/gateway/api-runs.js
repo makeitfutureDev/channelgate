@@ -46,6 +46,7 @@ import { assertPublicHttpUrl, resolvePublicHttpUrl } from "../web/security.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
 import { buildResumeCommand as buildThreadResumeCommand } from "./resume-command.ts";
 import { runQueue } from "./thread-turn-owner.ts";
+import { claimFinish, claimStop } from "./thread-turn-queue.ts";
 import { isMemorySaveTool } from "./channel-memory.js";
 import { maybeQueueMemoryReview } from "./memory-review.js";
 import { ensureChannelFolder, effectiveWorkDir } from "./folders.js";
@@ -98,6 +99,10 @@ const jobs = new Map();
 // id -> AbortController for the live run (handles aren't serializable, so kept out of the record).
 // Present only while a job is in flight; the stop endpoint aborts through it.
 const controllers = new Map();
+// id -> the live run's handle in its thread's run queue. A stop through the API decides on it with
+// the same claim as every chat system's stop (thread-turn-queue.ts claimStop), against the driver's
+// own claim of the result (claimFinish): whichever comes first wins.
+const liveHandles = new Map();
 
 // `mode` accepts a capability profile (read/worker/auto/full/lean) or the friendly mode aliases.
 const MODE_ALIASES = { bash: "worker", admin: "full", autonomous: "auto", clean: "lean" };
@@ -262,7 +267,13 @@ export function stopApiRun(id) {
     return { ok: false, code: 409, error: `Run is already ${known.status}.` };
   }
   if (isTerminal(job.status)) return { ok: false, code: 409, error: `Run is already ${job.status}.` };
+  // The one decision with the driver's claim of the result: a run whose result was claimed first is
+  // finished (its answer is going out), never "stopping".
+  const handle = liveHandles.get(job.id);
+  if (handle && claimStop(handle) === "finished") return { ok: false, code: 409, error: "Run has already finished; its answer is being delivered." };
   job.stopRequested = true;
+  // A run still waiting for its thread gives its place up now instead of when the turn ahead ends.
+  if (handle?.runId) runQueue.cancelQueued(threadRunKey(job), handle.runId);
   controllers.get(job.id)?.abort();
   return { ok: true, jobId: job.id, status: "stopping" };
 }
@@ -1037,8 +1048,10 @@ async function runInBackground(job, { textForRun, attachmentPath, client, alertC
   const attachments = Array.isArray(job.attachments) ? job.attachments : attachmentPath ? [attachmentPath] : [];
   let status = null;
   const runKey = threadRunKey(job);
-  const handle = { aborted: false, controller, authorId: job.principalKind === "user" ? job.author : API_PRINCIPAL, runId: `${runKey}::api:${job.id}`,
+  // A stop through the API before the driver began (job.stopRequested) is already a stop.
+  const handle = { aborted: Boolean(job.stopRequested || signal?.aborted), controller, authorId: job.principalKind === "user" ? job.author : API_PRINCIPAL, runId: `${runKey}::api:${job.id}`,
     origin: "api_foreground", channelId: job.channelId, threadKey: job.threadKey, visible: Boolean(client && job.slackThread), durable: true, api: true };
+  liveHandles.set(job.id, handle);
   let queued = false;
   let memorySaves = 0;
   try {
@@ -1140,9 +1153,11 @@ async function runInBackground(job, { textForRun, attachmentPath, client, alertC
     // One recorder for both triggers: the ledger row gets the same outcome a scheduled run would.
     try { recordTaskOutcome(job.id, result); } catch { /* telemetry only */ }
 
-    // A stop that landed while the run was finishing: honor the intent — mark stopped, suppress the
-    // answer (don't post/return it), but still bill what it cost.
-    if (job.stopRequested || handle.aborted || handle.steered) {
+    // The one decision between a stop and this result (thread-turn-queue.ts claimFinish), made with
+    // no await since runMessage returned: a stop that came first — through the API, a chat thread's
+    // stop, or while the engine was finishing — wins: the run is stopped, its answer is never
+    // posted, and what it cost is still billed. A stop after this line is told the run finished.
+    if (!claimFinish(handle) || job.stopRequested || handle.steered) {
       job.status = "stopped";
       job.completedMs = Date.now();
       if (handle.steered) job.error = "Superseded by a follow-up message in its Slack thread (steered).";
@@ -1159,10 +1174,6 @@ async function runInBackground(job, { textForRun, attachmentPath, client, alertC
 
     job.status = "completed";
     job.completedMs = Date.now();
-    // The result is final from here; what is left is banking the usage and posting the answer.
-    // A stop that arrives now stops nothing, so it must not be answered "Stopped" while this
-    // job stays completed and its answer is posted (thread-turn-queue.ts `finished`).
-    handle.finished = true;
     // Take the engine + session actually used (Codex mints its own thread id), so the resume
     // command and session id are accurate on completion even if the engine differed from the guess.
     if (result.sessionId) job.sessionId = result.sessionId;
@@ -1243,6 +1254,7 @@ async function runInBackground(job, { textForRun, attachmentPath, client, alertC
   } finally {
     if (queued) runQueue.release(runKey, handle);
     controllers.delete(job.id);
+    liveHandles.delete(job.id);
     await fireWebhook(job);
     await alertApiFailureStreak(job, notifyClient);
   }

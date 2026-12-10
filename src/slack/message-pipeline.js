@@ -30,6 +30,7 @@ import { logEvent } from "../util/logger.js";
 import { channelAccessOf } from "../config/channel-settings.ts";
 
 import { isStopActiveCommand } from "../platforms/stop-active-command.ts";
+import { ALREADY_FINISHED } from "../gateway/thread-turn-queue.ts";
 import { runDeathRecovery } from "../engines/process-death.ts";
 import { resumedTurnRequest } from "../gateway/turn-resume.ts";
 import { logUnauthorizedMessage } from "../gateway/turn-hooks.ts";
@@ -74,9 +75,12 @@ export { abortRunsInChannel, threadLane };
 // Abort in-flight runs in a channel/DM. When `threadKey` is given, only the run in that one thread
 // is stopped (the common case — a `stop` message or 🛑 reaction inside a thread); when it's null the
 // whole channel is swept (the `/stop` slash command). Posts "🛑 Stopped." (with the reply menu) in
-// each stopped run's thread. Returns how many were stopped.
-export async function stopRunsInChannel(client, channelId, slug, byUser, threadKey = null) {
-  const { pendingChoices, pendingQuestions, stoppedRuns, stoppedTurns } = abortRunsInChannel(channelId, slug, byUser, threadKey);
+// each stopped run's thread. A run whose answer was already going out when the stop arrived is not
+// stopped (gateway/thread-turn-queue.ts claimStop): its thread is told so instead, never "Stopped".
+// `onIdle`: called when the stop found nothing at all (nothing stopped, nothing finishing), for a
+// caller that answers that itself. Returns how many were stopped.
+export async function stopRunsInChannel(client, channelId, slug, byUser, threadKey = null, { onIdle = null } = {}) {
+  const { pendingChoices, pendingQuestions, stoppedRuns, stoppedTurns, finishedRuns } = abortRunsInChannel(channelId, slug, byUser, threadKey);
   // Persist loop cancellation and outcome counts BEFORE any rate-limited Slack API can wait.
   const droppedLoops = stopLoops(channelId, threadKey);
   for (const turn of stoppedTurns) void logEvent("run_stopped", { channel: channelId, author: byUser, slug, ...turn });
@@ -119,6 +123,8 @@ export async function stopRunsInChannel(client, channelId, slug, byUser, threadK
 
   // A stop ends the turn, so the notice carries the reply menu every answer ends with.
   for (const runThread of stoppedRuns) {
+    // A thread whose running request had finished is told that below, never "Stopped".
+    if (finishedRuns.includes(runThread)) continue;
     void setAssistantStatus(client, channelId, runThread, "");
     deliveries.push(postNoticeWithMenu(client, { channel: channelId, threadKey: runThread, text: "🛑 Stopped.", authorId: byUser })
       .catch(() => {}));
@@ -138,7 +144,15 @@ export async function stopRunsInChannel(client, channelId, slug, byUser, threadK
     }).catch(() => {}));
   }
 
+  // The turn had finished before the stop arrived: its answer is on its way, and the person is
+  // told that rather than "Stopped" (or "nothing is running") beside it.
+  for (const finishedThread of finishedRuns) {
+    const cancelled = stoppedRuns.includes(finishedThread) ? " Work waiting behind it was cancelled." : "";
+    deliveries.push(client.chat.postMessage({ channel: channelId, thread_ts: finishedThread, text: ALREADY_FINISHED + cancelled }).catch(() => {}));
+  }
+
   const total = stopped + droppedLoops.length;
+  if (onIdle && !total && !finishedRuns.length) deliveries.push(Promise.resolve().then(onIdle).catch(() => {}));
   await Promise.all(deliveries);
   return total;
 }

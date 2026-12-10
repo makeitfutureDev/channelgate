@@ -26,6 +26,7 @@ import { isCodeChannelMeta } from "../gateway/code-channels.js";
 import { getThreadClean } from "../gateway/thread-engine.js";
 import { requireForegroundOrigin, type AutomatedOrigin } from "../gateway/origins.ts";
 import type { TurnRequest } from "../gateway/turn-request.ts";
+import type { TurnHandle } from "../gateway/thread-turn-queue.ts";
 import { harnessSwitchChoices, offerHarnessSwitch, type HarnessSwitchAsk } from "./harness-switch-choice.ts";
 import type { TurnEvent } from "../engines/events.ts";
 import { settleStoppedTurnContext, stoppedTurnContext, type StoppableWork } from "../gateway/stopped-turn-context.ts";
@@ -40,7 +41,8 @@ type VoicePrompt = Awaited<ReturnType<typeof prepareVoiceAttachments>>;
 type Prepared = { voicePrompt: VoicePrompt; skipped: string[]; stoppedContext: string; threadContext: string; threadClean: boolean; filesNote: string; files: number; savedMemory: () => boolean; noteEvent: (event: TurnEvent) => void };
 type Outcome = { result: Answer } | { skipped: string } | { error: unknown };
 // `stoppable`: tell the queue what a stop of this turn saves for the session's next message.
-type Lane = { signal: AbortSignal; progress: ReturnType<typeof createConversationProgress>; placeholder: Posted | null; stoppable: (work: StoppableWork) => void };
+// `handle`: the turn's queue handle, on which its answer is claimed (gateway/thread-turn-queue.ts).
+type Lane = { signal: AbortSignal; handle: TurnHandle; progress: ReturnType<typeof createConversationProgress>; placeholder: Posted | null; stoppable: (work: StoppableWork) => void };
 type Turn = MessageTurn<undefined, Lane, Prepared, Answer, Outcome>;
 type Connector = {
   post: (payload: { conversationId: string; threadKey: string; text: string; signal: AbortSignal }) => Promise<Posted>;
@@ -162,7 +164,7 @@ export function conversationTurn({
         : sessionsOf(entry.slug).then(sessions => Boolean(sessions[sessionKey]), () => false);
       const stoppable = automation ? null : { replayStoppedTurn: false, stoppedPrompt: String(message.promptText ?? message.text ?? ""), attachments: [] };
       const requestId = currentInboundRequestId();
-      return controls.execute({ message, sessionKey, requestId, origin, queued: reply, recovery: rerun, stoppable, work: async (signal: AbortSignal, noteStoppable?: (work: StoppableWork) => void) => {
+      return controls.execute({ message, sessionKey, requestId, origin, queued: reply, recovery: rerun, stoppable, work: async (signal: AbortSignal, noteStoppable: ((work: StoppableWork) => void) | undefined, handle: TurnHandle) => {
         if (!automation) noteStoppable?.({ replayStoppedTurn: await hadSession });
         if (rerun) {
           let told = false;
@@ -193,7 +195,7 @@ export function conversationTurn({
         }
 
         const progress = createConversationProgress({ connector, message, placeholder, adapter, log });
-        const outcome = await start({ signal, placeholder, progress, stoppable: work => { if (!automation) noteStoppable?.(work); } });
+        const outcome = await start({ signal, handle, placeholder, progress, stoppable: work => { if (!automation) noteStoppable?.(work); } });
         // The turn ended here, so the stopped request it took is spent. A turn that throws is
         // the one a restart re-runs (the durable row stays open): its request stays with it.
         settleStoppedTurnContext(entry.slug, sessionKey, requestId);
@@ -415,6 +417,7 @@ export function conversationTurn({
             },
             requestId: currentInboundRequestId(),
             options: { signal, propagateError: true },
+            handle: lane.handle,
             cancelled: () => signal.aborted,
             closeProgress: () => lane.progress.stop(),
             send: () => deliver(connector, message, placeholder, text, rememberReply, footer, menu),
