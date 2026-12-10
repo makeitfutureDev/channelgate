@@ -169,10 +169,16 @@ function open(ctx: Ctx, id: SectionId, { push = false }: { push?: boolean } = {}
   return true;
 }
 
-// Show one conversation's section, or the list (`channelId` ""). False when the person kept their
-// unsaved changes instead.
-function openChannel(ctx: Ctx, channelId: string, id: SectionId, options: { push?: boolean } = {}): boolean {
+// Show one conversation's section (`channelId` "": the first of the list). False when the person
+// kept their unsaved changes instead.
+function openChannel(ctx: Ctx, channelId: string, id: SectionId, options: { push?: boolean; replace?: boolean } = {}): boolean {
   if (ctx.state.ended) return false;
+  // No conversation named: the first of the list when it is known (else it opens once the list is read).
+  const fallback = channelId ? "" : scope.defaultChannel(ctx.state);
+  if (fallback) {
+    const channel = ctx.state.list?.find(item => item.channelId === fallback) ?? null;
+    return openChannel(ctx, fallback, scope.sectionFor(channel, id), { ...options, replace: true });
+  }
   if (ctx.state.scope === "channel" && channelId === ctx.state.channelId && id === ctx.state.section) return true;
   if (!leaveOk(ctx.state)) { ctx.set({}); return false; }
   scope.show(ctx, channelId, id, options);
@@ -185,7 +191,7 @@ function switchScope(ctx: Ctx, next: Scope): void {
   if (ctx.state.ended || next === ctx.state.scope) return;
   const keep = (list: readonly SettingsSection[]) => list.some(section => section.id === ctx.state.section);
   if (next === "you") { open(ctx, keep(scopeSections(boot.features, "you")) ? ctx.state.section : "general", { push: true }); return; }
-  // The conversation shown last in this tab, if any, else the list.
+  // The conversation shown last in this tab, if any, else the first of the list.
   openChannel(ctx, lastChannel, keep(scopeSections(boot.features, "channel")) ? ctx.state.section : "skills");
 }
 
@@ -313,7 +319,6 @@ const page = definePage<PageState, Record<string, never>>({
       open(ctx, id || "general");
     },
     "settings-scope": (ctx, action) => switchScope(ctx, action.data.tab === "channel" ? "channel" : "you"),
-    "channel-open": (ctx, action) => { action.event.preventDefault(); openChannel(ctx, action.data.channel ?? "", "skills"); },
     // A conversation picked from the selector opens on the section shown, when it has it (a direct
     // message has no Access section: picking one from Access opens its Skills).
     "channel-choose": (ctx, action) => {
@@ -375,6 +380,8 @@ const page = definePage<PageState, Record<string, never>>({
     } else {
       const entered = sectionOf(ctx.state.section).enter?.(settingsPage(ctx));
       if (entered instanceof Promise) entered.catch(error => console.error(error));
+      // The conversations, read ahead, so Channel settings opens its first one without a wait.
+      void scope.loadList(ctx);
     }
     return load(ctx);
   },

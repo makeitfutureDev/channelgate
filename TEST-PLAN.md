@@ -58,8 +58,9 @@
   `/settings/channels` at Connections; `skills#<conversation>` and `skills#me` open the
   conversation's skills and Your settings → Skills; `settings#api` opens channel scope; a 401 on
   the conversation list ends the page; no sideways scroll at 390 px; no policy violation. The
-  conversation selector: before a pick its button reads "Choose a conversation"; after one it names
-  the conversation with a "#" mark; with attention it carries the conversation's red count, and its
+  conversation selector: `settings/channels` with no conversation named opens the first of the list
+  at once (its id in the URL, no list drawn, only that conversation's setup read and no read of
+  every conversation's skills); the button names the conversation with a "#" mark; with attention it carries the conversation's red count, and its
   list (focus in the search) puts the conversation under "Needs attention" saying "2 connections
   need reconnecting · 1 skill request waiting", marked selected; a search with no match says so;
   Escape closes the list and focuses the button, the search is empty on reopening, and a click

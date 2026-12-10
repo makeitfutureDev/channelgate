@@ -240,8 +240,8 @@ test("Settings is a release page for every owner: the same sections, each render
 
     // API tokens moved to the conversation they belong to: an older link opens channel scope.
     await page.goto(`${home}/settings#api`);
-    await page.waitForURL(/\/settings\/channels$/);
-    await page.locator('#settings-panel[data-scope="channel"][data-section="list"]').waitFor();
+    await page.waitForURL(/\/settings\/channels(#|$)/);
+    await page.locator('#settings-panel[data-scope="channel"]').waitFor();
     assert.equal(await page.locator('#settings-menu > .connections-tabs button[aria-pressed="true"]').evaluate((button: any) => button.firstChild?.textContent ?? ""), "Channel settings");
 
     assert.deepEqual(await csp.violations(), [], `${owner}: no violation`);

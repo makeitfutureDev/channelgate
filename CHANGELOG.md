@@ -521,7 +521,9 @@ opens (it applies only migrations newer than the stored version).
   under the switch, from a searchable list that shows each conversation's chat system and puts the
   ones needing attention first, and its sections (Skills, Connections, Email accounts, MCP servers, Variables,
   Models, Access, API tokens) appear in the same menu, the shared ones in the same places as your
-  own. The separate Channels page is gone from the top navigation; its old links open the same
+  own. Channel settings opens your first conversation (your direct messages when you have them)
+  straight away instead of a list of conversations, and reads only the conversation shown, so it
+  loads faster. The separate Channels page is gone from the top navigation; its old links open the same
   conversation and section in Settings. Who may change what is unchanged.
 - Changed: skills on Activity → Settings → Skills and on a conversation's Skills part are drawn
   like Settings → Connections: a grid of cards (initials, name, source and state, description)
