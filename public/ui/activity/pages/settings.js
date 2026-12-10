@@ -5,6 +5,7 @@ import { activitySurface, definePage, mountPage } from "../../kit/page.js";
 import { platformCopy } from "../../kit/platform-copy.js";
 import { mountChrome, SESSION_ENDED } from "../chrome.js";
 import { DISCARD_SKILLS, emptySkillPicker, PERSONAL_SKILLS, skillsDirty } from "../skill-picker.js";
+import { PICKER_ID } from "../settings/conversation-picker.js";
 import { channelDirty, channelHref, channelQuestion, channelScope, emptyChannelScope, LIST_PATH, readChannelHash } from "../settings/channel-scope.js";
 import { connections, initialConnections, stopConnections, viewTabs } from "../settings/connections.js";
 import { email } from "../settings/email.js";
@@ -258,6 +259,7 @@ let popListener = null;
 let unloadGuard = null;
 let attentionListener = null;
 let themeWatch = null;
+let escapeListener = null;
 const start = openedInChannels ? readChannelHash(location.hash) : null;
 // The URL as the page reads it now: your scope's section or a conversation's.
 const readUrl = () => {
@@ -300,10 +302,18 @@ const page = definePage({
         },
         "settings-scope": (ctx, action) => switchScope(ctx, action.data.tab === "channel" ? "channel" : "you"),
         "channel-open": (ctx, action) => { action.event.preventDefault(); openChannel(ctx, action.data.channel ?? "", "skills"); },
-        // A direct message has no Access section: picking one from Access opens its Skills.
-        "channel-pick": (ctx, action) => {
-            if (!openChannel(ctx, action.value, ctx.state.section === "access" ? "skills" : ctx.state.section))
-                action.element.value = ctx.state.channelId;
+        // A conversation picked from the selector opens on the section shown, when it has it (a direct
+        // message has no Access section: picking one from Access opens its Skills).
+        "channel-choose": (ctx, action) => {
+            action.event.preventDefault();
+            const channelId = action.data.channel ?? "";
+            const channel = ctx.state.list?.find(item => item.channelId === channelId) ?? null;
+            if (channelId === ctx.state.channelId) {
+                ctx.set({ pickerOpen: false, query: "" });
+                return;
+            }
+            if (!openChannel(ctx, channelId, scope.sectionFor(channel, ctx.state.section)))
+                ctx.set({ pickerOpen: false });
         },
         "cancel-edit": ctx => ctx.set({ editing: null, formError: null, draft: null }),
     },
@@ -358,6 +368,15 @@ const page = definePage({
         attentionListener = event => { if (!ctx.state.ended)
             ctx.set({ attention: readSettingsAttention(event.detail) }); };
         globalThis.addEventListener(SETTINGS_ATTENTION_EVENT, attentionListener);
+        // Escape closes the conversation selector's list and gives the focus back to its button.
+        escapeListener = event => {
+            if (event.key !== "Escape" || !ctx.state.pickerOpen)
+                return;
+            event.preventDefault();
+            ctx.set({ pickerOpen: false, query: "" });
+            document.getElementById(PICKER_ID)?.focus();
+        };
+        document.addEventListener("keydown", escapeListener);
         // The header's theme switch and General's select show one choice.
         themeWatch = new MutationObserver(() => { if (ctx.state.theme !== currentTheme())
             ctx.set({ theme: currentTheme() }); });
@@ -383,6 +402,8 @@ const page = definePage({
         if (attentionListener)
             globalThis.removeEventListener(SETTINGS_ATTENTION_EVENT, attentionListener);
         themeWatch?.disconnect();
+        if (escapeListener)
+            document.removeEventListener("keydown", escapeListener);
     },
 });
 const mounted = mountPage(chrome.main, page, watched);

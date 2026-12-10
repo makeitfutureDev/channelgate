@@ -152,7 +152,10 @@ test("the list is the person's own conversations, on every chat system they hold
   const channels = listed.body.channels as Loose[];
   assert.deepEqual(channels.map((channel) => channel.channelId).sort(), [DM, GENERAL, LINKED, TEAMS_CHANNEL].sort(), "never a channel they are not in, never another person's direct messages");
   assert.equal(channels[0].channelId, DM, "their own direct messages come first");
-  assert.deepEqual(channels[0], { channelId: DM, name: "Your direct messages", personal: true, linked: false, skills: 0, can: channels[0].can });
+  assert.deepEqual(channels[0], { channelId: DM, name: "Your direct messages", personal: true, linked: false, skills: 0, can: channels[0].can, platform: "slack", platformLabel: "Slack" });
+  // Each conversation says which chat system it is on, by the server's id and label.
+  const teamsRow = channels.find((channel) => channel.channelId === TEAMS_CHANNEL);
+  assert.ok(teamsRow && teamsRow.platform !== "slack" && teamsRow.platformLabel && teamsRow.platformLabel !== "Slack", `the other chat system's: ${JSON.stringify(teamsRow)}`);
   const general = channels.find((channel) => channel.channelId === GENERAL)!;
   assert.deepEqual(general.can, { manage: false, connections: false, admin: false }, "a member who does not manage it");
   assert.equal(channels.find((channel) => channel.channelId === LINKED)!.linked, true);

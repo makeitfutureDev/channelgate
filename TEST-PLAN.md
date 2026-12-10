@@ -57,7 +57,13 @@
   General and "Channel settings" then opens Skills; `channels#<conversation>/connections` opens
   `/settings/channels` at Connections; `skills#<conversation>` and `skills#me` open the
   conversation's skills and Your settings → Skills; `settings#api` opens channel scope; a 401 on
-  the conversation list ends the page; no sideways scroll at 390 px; no policy violation.
+  the conversation list ends the page; no sideways scroll at 390 px; no policy violation. The
+  conversation selector: before a pick its button reads "Choose a conversation"; after one it names
+  the conversation with a "#" mark; with attention it carries the conversation's red count, and its
+  list (focus in the search) puts the conversation under "Needs attention" saying "2 connections
+  need reconnecting · 1 skill request waiting", marked selected; a search with no match says so;
+  Escape closes the list and focuses the button, the search is empty on reopening, and a click
+  outside closes it.
   `test/activity-shell.test.ts`: the release has no Channels page and Settings claims `channels`
   and `settings/channels`.
   Live acceptance (Xavier; a test channel you manage and your direct message; Claude and Codex

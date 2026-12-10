@@ -14,8 +14,30 @@
 .channels-back:hover{color:var(--ink)}
 .channels-title{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px}
 .channels-title h2{margin:0;font-size:16px;overflow-wrap:anywhere}
-.channel-picker{display:flex;flex-direction:column;gap:4px;min-width:0}
-.channel-picker select{width:100%}
+/* The conversation selector (ui/activity/settings/conversation-picker.ts): a button with the
+   conversation's mark, name and chat system; its list opens over the menu. */
+.conversation-mark{display:inline-flex;flex:none;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;background:var(--muted);color:#fff;font-size:14px;font-weight:700;line-height:1}
+.conversation-mark.tone-0{background:#4a154b}.conversation-mark.tone-1{background:#5059c9}.conversation-mark.tone-2{background:#1e8e3e}.conversation-mark.tone-3{background:#b06000}
+.channel-row .conversation-mark{margin-right:12px}
+.channel-row{display:flex;align-items:center}
+.conversation-picker{position:relative;margin:10px 0 4px}
+.conversation-picker-button{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.conversation-picker-button:hover{border-color:var(--line-2)}
+.conversation-picker-button:focus-visible{outline:2px solid var(--orange);outline-offset:1px}
+.conversation-picker-button[disabled]{cursor:default;opacity:.7}
+.conversation-picker-text{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.conversation-picker-name{font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.conversation-picker-meta{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.conversation-picker-meta.urgent{color:var(--danger)}
+.conversation-picker-chevron{flex:none;color:var(--muted);font-size:12px}
+.conversation-picker-backdrop{position:fixed;inset:0;z-index:29}
+.conversation-picker-list{position:absolute;top:calc(100% + 6px);left:0;z-index:30;box-sizing:border-box;width:max(100%,330px);max-height:min(460px,70vh);overflow:auto;padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:0 12px 32px rgba(0,0,0,.16)}
+.conversation-picker-search{width:100%;box-sizing:border-box;margin:0 0 4px}
+.conversation-group-heading{margin:8px 8px 2px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.conversation-option{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:8px;color:var(--ink);text-decoration:none}
+.conversation-option:hover,.conversation-option:focus-visible{background:var(--hover);outline:none}
+.conversation-option.selected{background:var(--panel-2)}
+.conversation-picker-empty{margin:8px;font-size:12.5px;color:var(--muted)}
 .channel-settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px 14px;margin-top:10px}
 .channel-setting{margin-top:10px}
 .channel-settings .channel-setting{margin-top:0}
@@ -35,3 +57,4 @@
 .channel-person.blocked .channel-person-name{color:var(--muted)}
 .channel-people-names{margin:0;padding:0 0 0 18px;font-size:12.5px}
 #channel-apps .connections-tab-current{padding:7px 12px;border-radius:6px;font:12.5px var(--font);color:var(--ink);background:var(--panel-2);box-shadow:0 1px 3px #0002}
+.conversation-option .conversation-picker-meta{white-space:normal}

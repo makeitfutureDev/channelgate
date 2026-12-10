@@ -40,7 +40,8 @@ import { apiTokensSection } from "./api-tokens.ts";
 import { type Scope, scopeSections, type SectionId, type SettingsSection } from "./nav.ts";
 import { card, clearSecrets, empty, formOf, isRecord, type Section, type SectionAction, type SettingsState, text } from "./parts.ts";
 import { variablesSection } from "./variables.ts";
-import { attentionBadge, attentionLabel, conversationAttention, type SettingsAttention } from "../../views/settings-attention.ts";
+import { attentionBadge, conversationAttention, type SettingsAttention } from "../../views/settings-attention.ts";
+import { conversationMark, conversationPicker, PICKER_SEARCH_ID } from "./conversation-picker.ts";
 
 export const LIST_PATH = "/api/channels";
 const NO_ACCESS = "You no longer have access to that conversation.";
@@ -52,6 +53,8 @@ export interface ChannelScopeState {
   list: ChannelSummary[] | null;
   listFailed: string;
   query: string;
+  // The conversation selector's list is open.
+  pickerOpen: boolean;
   // The conversation shown in channel scope ("" for the list).
   channelId: string;
   // Skill requests waiting for a decision, by conversation (from the skills routes).
@@ -72,7 +75,7 @@ export interface PageState extends SettingsState, ChannelScopeState {
 export type Ctx = PageContext<PageState, Record<string, never>>;
 
 export const emptyChannelScope = (channelId = ""): ChannelScopeState => ({
-  list: null, listFailed: "", query: "", channelId, waiting: {}, setup: null, setupFailed: "", models: emptyModels(), access: emptyAccess(), apps: emptyApps(),
+  list: null, listFailed: "", query: "", pickerOpen: false, channelId, waiting: {}, setup: null, setupFailed: "", models: emptyModels(), access: emptyAccess(), apps: emptyApps(),
 });
 
 /** What the channel scope needs of the page that draws it. */
@@ -121,6 +124,7 @@ function readSummary(value: unknown): ChannelSummary | null {
     channelId: value.channelId, name: text(value.name) || value.channelId, personal: value.personal === true, linked: value.linked === true,
     skills: typeof value.skills === "number" && Number.isFinite(value.skills) ? value.skills : 0,
     can: { manage: can.manage === true, connections: can.connections === true, admin: can.admin === true },
+    platform: text(value.platform), platformLabel: text(value.platformLabel),
   };
 }
 
@@ -189,6 +193,8 @@ export interface ChannelScope {
   clear(ctx: Ctx): void;
   // The conversation picker that sits under the scope switch.
   picker(state: PageState, locked: boolean): Child;
+  // The section a conversation opens on when it is picked from `section`.
+  sectionFor(channel: Pick<ChannelSummary, "personal"> | null, section: SectionId): SectionId;
   // The sections the menu lists for what is shown.
   sections(state: PageState): SettingsSection[];
   heading(state: PageState): string;
@@ -291,7 +297,7 @@ export function channelScope(env: ChannelScopeEnv): ChannelScope {
     const same = !fresh && ctx.state.scope === "channel" && channelId === ctx.state.channelId;
     resetSkills(skillsHost(ctx));
     if (same) ctx.set({ section, models: emptyModels(), access: emptyAccess(), editing: null, formError: null, draft: null, notice: "", noticeKind: "" });
-    else { opening++; ctx.set({ scope: "channel", channelId, section, ...cleared(), tokens: emptyTokens(channelId) }); }
+    else { opening++; ctx.set({ scope: "channel", channelId, section, ...cleared(), pickerOpen: false, query: "", tokens: emptyTokens(channelId) }); }
     if (push) globalThis.history?.[same ? "replaceState" : "pushState"]?.(null, "", href(channelId, section));
     if (!channelId) return;
     if (!same) void loadSetup(ctx, channelId);
@@ -344,6 +350,7 @@ export function channelScope(env: ChannelScopeEnv): ChannelScope {
     const terms = state.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const shown = (all ?? []).filter(channel => terms.every(term => channel.name.toLowerCase().includes(term)));
     const rowOf = (channel: ChannelSummary) => h("a", { class: "settings-row channel-row", attrs: { href: href(channel.channelId) }, dataset: { action: "channel-open", channel: channel.channelId, key: channel.channelId } },
+      conversationMark(boot.platforms ?? [], channel),
       h("span", { class: "settings-row-text channel-row-text" },
         h("span", { class: "settings-row-title channel-row-name" }, channel.name, attentionBadge(needs(state, channel.channelId))),
         h("span", { class: "settings-row-meta channel-row-meta" }, badges(channel, state.waiting[channel.channelId] ?? 0).join(" · "))),
@@ -369,21 +376,12 @@ export function channelScope(env: ChannelScopeEnv): ChannelScope {
   };
   const known = (state: PageState) => state.setup ?? state.list?.find(channel => channel.channelId === state.channelId) ?? null;
 
+  // The section a conversation opens on when it is picked from `section`: the same, when it has it.
+  const sectionFor = (channel: Pick<ChannelSummary, "personal"> | null, section: SectionId): SectionId =>
+    (channelSections(boot, channel).some(item => item.id === section) ? section : "skills");
+
   function picker(state: PageState, locked: boolean): Child {
-    const list = state.list ?? [];
-    const name = known(state)?.name ?? "Conversation";
-    // An option is text only: what needs attention there is said in words.
-    const option = (channel: ChannelSummary) => {
-      const count = needs(state, channel.channelId);
-      return h("option", { attrs: { value: channel.channelId, selected: channel.channelId === state.channelId } }, count ? `${channel.name} · ${attentionLabel(count)}` : channel.name);
-    };
-    const mine = list.filter(channel => channel.personal), shared = list.filter(channel => !channel.personal);
-    return h("label", { class: "channel-picker" }, h("span", { class: "settings-label" }, "Conversation"),
-      h("select", { class: "settings-input", attrs: { id: "channels-conversation", disabled: locked || !state.list }, dataset: { action: "channel-pick" } },
-        h("option", { attrs: { value: "", selected: !state.channelId } }, state.list ? "All conversations" : "Loading…"),
-        state.channelId && !list.some(channel => channel.channelId === state.channelId) ? h("option", { attrs: { value: state.channelId, selected: true } }, name) : null,
-        mine.length ? h("optgroup", { attrs: { label: "Your direct messages" } }, mine.map(option)) : null,
-        shared.length ? h("optgroup", { attrs: { label: "Channels and group conversations" } }, shared.map(option)) : null));
+    return conversationPicker(state, { platforms: boot.platforms ?? [], href, sectionFor }, locked);
   }
 
   function sharedNote(setup: ChannelSetup): Child {
@@ -451,10 +449,16 @@ export function channelScope(env: ChannelScopeEnv): ChannelScope {
     ...hosted(modelsActions, modelsHost),
     ...hosted(accessActions, accessHost),
     "channels-search": (ctx, action) => ctx.set({ query: action.value }),
+    "channel-picker-toggle": ctx => {
+      const opening = !ctx.state.pickerOpen;
+      ctx.set({ pickerOpen: opening, query: "" });
+      if (opening) globalThis.requestAnimationFrame?.(() => (globalThis.document?.getElementById(PICKER_SEARCH_ID) as HTMLInputElement | null)?.focus());
+    },
+    "channel-picker-close": ctx => ctx.set({ pickerOpen: false, query: "" }),
   };
 
   return {
-    skillsHost, page, show, enterSection, loadList, clear, picker, panel, heading, actions,
+    skillsHost, page, show, enterSection, loadList, clear, picker, panel, heading, actions, sectionFor,
     sections: state => (state.channelId ? channelSections(boot, known(state)) : []),
   };
 }

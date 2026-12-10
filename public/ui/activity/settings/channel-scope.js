@@ -9,13 +9,14 @@ import { apiTokensSection } from "./api-tokens.js";
 import { scopeSections } from "./nav.js";
 import { card, clearSecrets, empty, formOf, isRecord, text } from "./parts.js";
 import { variablesSection } from "./variables.js";
-import { attentionBadge, attentionLabel, conversationAttention } from "../../views/settings-attention.js";
+import { attentionBadge, conversationAttention } from "../../views/settings-attention.js";
+import { conversationMark, conversationPicker, PICKER_SEARCH_ID } from "./conversation-picker.js";
 export const LIST_PATH = "/api/channels";
 const NO_ACCESS = "You no longer have access to that conversation.";
 const NOT_SAVED = "That change couldn’t be saved. Please try again.";
 export const DISCARD = "Discard your unsaved changes?";
 export const emptyChannelScope = (channelId = "") => ({
-    list: null, listFailed: "", query: "", channelId, waiting: {}, setup: null, setupFailed: "", models: emptyModels(), access: emptyAccess(), apps: emptyApps(),
+    list: null, listFailed: "", query: "", pickerOpen: false, channelId, waiting: {}, setup: null, setupFailed: "", models: emptyModels(), access: emptyAccess(), apps: emptyApps(),
 });
 const variables = variablesSection({
     title: "This conversation’s variables",
@@ -57,6 +58,7 @@ function readSummary(value) {
         channelId: value.channelId, name: text(value.name) || value.channelId, personal: value.personal === true, linked: value.linked === true,
         skills: typeof value.skills === "number" && Number.isFinite(value.skills) ? value.skills : 0,
         can: { manage: can.manage === true, connections: can.connections === true, admin: can.admin === true },
+        platform: text(value.platform), platformLabel: text(value.platformLabel),
     };
 }
 // The setup as this page reads it: every part defaulted when missing.
@@ -214,7 +216,7 @@ export function channelScope(env) {
             ctx.set({ section, models: emptyModels(), access: emptyAccess(), editing: null, formError: null, draft: null, notice: "", noticeKind: "" });
         else {
             opening++;
-            ctx.set({ scope: "channel", channelId, section, ...cleared(), tokens: emptyTokens(channelId) });
+            ctx.set({ scope: "channel", channelId, section, ...cleared(), pickerOpen: false, query: "", tokens: emptyTokens(channelId) });
         }
         if (push)
             globalThis.history?.[same ? "replaceState" : "pushState"]?.(null, "", href(channelId, section));
@@ -269,7 +271,7 @@ export function channelScope(env) {
         const all = state.list;
         const terms = state.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
         const shown = (all ?? []).filter(channel => terms.every(term => channel.name.toLowerCase().includes(term)));
-        const rowOf = (channel) => h("a", { class: "settings-row channel-row", attrs: { href: href(channel.channelId) }, dataset: { action: "channel-open", channel: channel.channelId, key: channel.channelId } }, h("span", { class: "settings-row-text channel-row-text" }, h("span", { class: "settings-row-title channel-row-name" }, channel.name, attentionBadge(needs(state, channel.channelId))), h("span", { class: "settings-row-meta channel-row-meta" }, badges(channel, state.waiting[channel.channelId] ?? 0).join(" · "))), h("span", { class: "settings-button channel-row-open", aria: { hidden: true } }, "Set up"));
+        const rowOf = (channel) => h("a", { class: "settings-row channel-row", attrs: { href: href(channel.channelId) }, dataset: { action: "channel-open", channel: channel.channelId, key: channel.channelId } }, conversationMark(boot.platforms ?? [], channel), h("span", { class: "settings-row-text channel-row-text" }, h("span", { class: "settings-row-title channel-row-name" }, channel.name, attentionBadge(needs(state, channel.channelId))), h("span", { class: "settings-row-meta channel-row-meta" }, badges(channel, state.waiting[channel.channelId] ?? 0).join(" · "))), h("span", { class: "settings-button channel-row-open", aria: { hidden: true } }, "Set up"));
         const mine = shown.filter(channel => channel.personal), shared = shown.filter(channel => !channel.personal);
         return [
             all && all.length > 6 ? h("input", { class: "settings-input channels-search", attrs: { id: "channels-search", type: "search", placeholder: "Search your conversations…", maxlength: 80, value: state.query },
@@ -287,16 +289,10 @@ export function channelScope(env) {
         return counts.connections + counts.skills;
     };
     const known = (state) => state.setup ?? state.list?.find(channel => channel.channelId === state.channelId) ?? null;
+    // The section a conversation opens on when it is picked from `section`: the same, when it has it.
+    const sectionFor = (channel, section) => (channelSections(boot, channel).some(item => item.id === section) ? section : "skills");
     function picker(state, locked) {
-        const list = state.list ?? [];
-        const name = known(state)?.name ?? "Conversation";
-        // An option is text only: what needs attention there is said in words.
-        const option = (channel) => {
-            const count = needs(state, channel.channelId);
-            return h("option", { attrs: { value: channel.channelId, selected: channel.channelId === state.channelId } }, count ? `${channel.name} · ${attentionLabel(count)}` : channel.name);
-        };
-        const mine = list.filter(channel => channel.personal), shared = list.filter(channel => !channel.personal);
-        return h("label", { class: "channel-picker" }, h("span", { class: "settings-label" }, "Conversation"), h("select", { class: "settings-input", attrs: { id: "channels-conversation", disabled: locked || !state.list }, dataset: { action: "channel-pick" } }, h("option", { attrs: { value: "", selected: !state.channelId } }, state.list ? "All conversations" : "Loading…"), state.channelId && !list.some(channel => channel.channelId === state.channelId) ? h("option", { attrs: { value: state.channelId, selected: true } }, name) : null, mine.length ? h("optgroup", { attrs: { label: "Your direct messages" } }, mine.map(option)) : null, shared.length ? h("optgroup", { attrs: { label: "Channels and group conversations" } }, shared.map(option)) : null));
+        return conversationPicker(state, { platforms: boot.platforms ?? [], href, sectionFor }, locked);
     }
     function sharedNote(setup) {
         return setup.sharedWith ? card("Shared setup", `This conversation shares the setup of ${setup.sharedWith}. Change its connections, mailboxes, MCP servers and variables there; what it runs on (Models) is its own.`) : null;
@@ -370,9 +366,16 @@ export function channelScope(env) {
         ...hosted(modelsActions, modelsHost),
         ...hosted(accessActions, accessHost),
         "channels-search": (ctx, action) => ctx.set({ query: action.value }),
+        "channel-picker-toggle": ctx => {
+            const opening = !ctx.state.pickerOpen;
+            ctx.set({ pickerOpen: opening, query: "" });
+            if (opening)
+                globalThis.requestAnimationFrame?.(() => globalThis.document?.getElementById(PICKER_SEARCH_ID)?.focus());
+        },
+        "channel-picker-close": ctx => ctx.set({ pickerOpen: false, query: "" }),
     };
     return {
-        skillsHost, page, show, enterSection, loadList, clear, picker, panel, heading, actions,
+        skillsHost, page, show, enterSection, loadList, clear, picker, panel, heading, actions, sectionFor,
         sections: state => (state.channelId ? channelSections(boot, known(state)) : []),
     };
 }
