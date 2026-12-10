@@ -518,7 +518,8 @@ opens (it applies only migrations newer than the stored version).
   connections you may change, and skill requests waiting for your decision there.
 - Changed: Activity → Settings is the one settings page. A switch at the top of its menu chooses
   **Your settings** or **Channel settings**; in channel settings you pick the conversation right
-  under the switch and its sections (Skills, Connections, Email accounts, MCP servers, Variables,
+  under the switch, from a searchable list that shows each conversation's chat system and puts the
+  ones needing attention first, and its sections (Skills, Connections, Email accounts, MCP servers, Variables,
   Models, Access, API tokens) appear in the same menu, the shared ones in the same places as your
   own. The separate Channels page is gone from the top navigation; its old links open the same
   conversation and section in Settings. Who may change what is unchanged.

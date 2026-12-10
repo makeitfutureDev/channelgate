@@ -163,7 +163,8 @@ test("Settings in channel scope for every owner: the list, a conversation's part
     assert.deepEqual((await navLabels(page)).filter((label: string) => ["Channels", "Settings", "Skills"].includes(label)), ["Settings"]);
     assert.equal(await pressedScope(page), "Channel settings", `${owner}: opened in channel scope`);
     assert.equal(await page.locator("#settings-nav a").count(), 0, `${owner}: no sections before a conversation is picked`);
-    assert.equal(await page.locator("#channels-conversation").inputValue(), "", `${owner}: the picker offers the list`);
+    assert.equal(await page.locator("#channels-conversation .conversation-picker-name").textContent(), "Choose a conversation", `${owner}: the selector offers the list`);
+    assert.equal(await page.locator("#channels-conversation").getAttribute("aria-expanded"), "false");
 
     // The list: the conversation, its skills and what waits there.
     const waiting = ids.here === null ? 1 : 2;
@@ -179,8 +180,9 @@ test("Settings in channel scope for every owner: the list, a conversation's part
     await page.locator("#settings-nav").waitFor();
     assert.deepEqual(await page.locator("#settings-nav a").evaluateAll((links: any[]) => links.map(link => link.firstChild?.textContent ?? "")), PARTS, `${owner}: the parts`);
     assert.deepEqual(await navGroups(page), NAV_GROUPS, `${owner}: Settings' grouped navigation`);
-    assert.equal(await page.locator("#channels-conversation").inputValue(), channelId, `${owner}: the picker under the switch names it`);
-    assert.equal(await page.locator("#settings-menu > *").evaluateAll((nodes: Element[]) => nodes.map(node => node.matches(".connections-tabs") ? "switch" : node.matches(".channel-picker") ? "picker" : node.localName)).then(String), "switch,picker,nav", `${owner}: switch, picker, sections`);
+    assert.match(await page.locator("#channels-conversation .conversation-picker-name").textContent(), /^#skills-room/, `${owner}: the selector under the switch names it`);
+    assert.equal(await page.locator("#channels-conversation .conversation-mark").textContent(), "#", `${owner}: a channel's mark`);
+    assert.equal(await page.locator("#settings-menu > *").evaluateAll((nodes: Element[]) => nodes.map(node => node.matches(".connections-tabs") ? "switch" : node.matches(".conversation-picker") ? "picker" : node.localName)).then(String), "switch,picker,nav", `${owner}: switch, selector, sections`);
     assert.equal(await page.locator("#settings-panel .settings-card h2").first().textContent(), "This conversation’s skills", `${owner}: the skills card of Settings`);
     assert.deepEqual(await navLabels(page, '#settings-nav a[aria-current="page"]'), ["Skills"]);
     assert.equal(decodeURIComponent(new URL(page.url()).hash.slice(1)), channelId, `${owner}: the URL keeps the conversation`);
@@ -404,7 +406,7 @@ test("Settings in channel scope for every owner: the list, a conversation's part
     await scopeTab("Channel settings").click();
     await page.locator('#settings-panel[data-scope="channel"][data-section="connections"]').waitFor();
     assert.equal(decodeURIComponent(new URL(page.url()).hash.slice(1)), `${channelId}/connections`, `${owner}: the same conversation and section`);
-    assert.equal(await page.locator("#channels-conversation").inputValue(), channelId);
+    assert.match(await page.locator("#channels-conversation .conversation-picker-name").textContent(), /^#skills-room/);
     // A section only one scope has: API tokens gives way to General, and General to Skills.
     await openPart(page, "API tokens", "tokens");
     await scopeTab("Your settings").click();
@@ -427,7 +429,29 @@ test("Settings in channel scope for every owner: the list, a conversation's part
     assert.deepEqual(await badgeOf(page.locator('#settings-nav a[data-section="connections"]')), [["2", "2 need attention"]]);
     assert.deepEqual(await badgeOf(page.locator('#settings-nav a[data-section="skills"]')), [["1", "1 needs attention"]]);
     assert.deepEqual(await badgeOf(page.locator('#settings-nav a[data-section="variables"]')), []);
-    assert.match(await page.locator(`#channels-conversation option[value="${channelId}"]`).textContent(), / · 3 need attention$/, `${owner}: the picker says it in words`);
+    assert.deepEqual(await badgeOf(page.locator("#channels-conversation")), [["3", "3 need attention"]], `${owner}: the selector's count`);
+    // The selector's list: what needs attention first, said in words; search; Escape and an outside click close it.
+    await page.locator("#channels-conversation").click();
+    await page.locator("#channels-conversation-list").waitFor();
+    assert.equal(await page.locator("#channels-conversation").getAttribute("aria-expanded"), "true");
+    await page.waitForFunction(() => globalThis.document.activeElement?.id === "channels-picker-search");
+    const urgent = page.locator('#channels-conversation-list [data-key="group:attention"]');
+    assert.equal(await urgent.locator(".conversation-group-heading").textContent(), "Needs attention");
+    const option = urgent.locator(`.conversation-option[data-channel="${channelId}"]`);
+    assert.equal(await option.locator(".conversation-picker-meta").textContent(), "2 connections need reconnecting · 1 skill request waiting", `${owner}: the selector says it in words`);
+    assert.equal(await option.getAttribute("aria-selected"), "true");
+    assert.deepEqual(await badgeOf(option), [["3", "3 need attention"]]);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/settings-conversation-picker-${owner}.png`, fullPage: true });
+    await page.locator("#channels-picker-search").fill("no-such-room");
+    await page.getByText("No conversation matches your search.", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("#channels-conversation-list").waitFor({ state: "detached" });
+    await page.waitForFunction(() => globalThis.document.activeElement?.id === "channels-conversation");
+    await page.locator("#channels-conversation").click();
+    await page.locator("#channels-conversation-list").waitFor();
+    assert.equal(await page.locator("#channels-picker-search").inputValue(), "", `${owner}: the search starts empty again`);
+    await page.mouse.click(900, 600);
+    await page.locator("#channels-conversation-list").waitFor({ state: "detached" });
     const red = await page.locator('#settings-nav a[data-section="connections"] .settings-attention').evaluate((item: any) => globalThis.getComputedStyle(item).backgroundColor);
     const danger = await page.evaluate(() => { const probe = globalThis.document.createElement("span"); probe.style.color = "var(--danger)"; globalThis.document.body.append(probe); const color = globalThis.getComputedStyle(probe).color; probe.remove(); return color; });
     assert.equal(red, danger, `${owner}: the page's alert colour`);

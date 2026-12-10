@@ -4,8 +4,8 @@
 
 Activity → Settings shows a red count where something needs the person: on the top navigation's
 Settings item (on every Activity page), on the Settings menu's scope switch (Your settings |
-Channel settings), on the conversation in the picker (in words: "#ops · 3 need attention") and in
-the conversation list, and on the menu's Connections and Skills entries of the scope or
+Channel settings), on the conversation selector and on the conversation in its list (in words:
+"2 connections need reconnecting · 1 skill request waiting") and in the conversation list, and on the menu's Connections and Skills entries of the scope or
 conversation where it is. The same on Slack, Microsoft Teams and Google Chat; no engine is
 involved. What counts, read only from what the person can already see:
 
@@ -48,9 +48,15 @@ routes under `/activity/<session>/api/channels/…` are unchanged), and no serve
 same on Slack, Microsoft Teams and Google Chat; no engine is involved.
 
 - **The scope switch** at the top of the menu, with Connections' tab component (`viewTabs`):
-  **Your settings** | **Channel settings**. In channel scope the conversation picker (the one the
-  Channels page had, now grouped as Your direct messages / Channels and group conversations, with
-  "All conversations" for the list) sits directly under the switch, and the menu below lists that
+  **Your settings** | **Channel settings**. In channel scope the conversation selector
+  (`ui/activity/settings/conversation-picker.ts`) sits directly under the switch: a button with the
+  conversation's mark ("@" for direct messages, "#" otherwise, toned by its chat system; the page
+  never names a chat system, the label is the server's `platformLabel` on each conversation of
+  `GET …/api/channels`), its name, chat system and red count. It opens a searchable list: the
+  conversations that need attention first, each saying why in words, then Your direct messages,
+  then Channels and group conversations. Picking one keeps the section shown when that
+  conversation has it (a direct message has no Access); the list closes on a pick, a click outside
+  it and Escape, which gives the focus back to the button. The menu below lists that
   conversation's sections; until one is picked the panel lists the conversations as the Channels
   page did (skill counts, requests waiting for approval) and the menu lists none.
 - **One list of sections** (`ui/activity/settings/nav.ts`, `SETTINGS_SECTIONS` with each

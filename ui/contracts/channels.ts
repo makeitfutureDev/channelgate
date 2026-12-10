@@ -35,6 +35,9 @@ export interface ChannelSummary {
   /** Skills picked there. */
   skills: number;
   can: ChannelAbilities;
+  /** The chat system it is on: its id and its declared label ("" when unknown). */
+  platform: string;
+  platformLabel: string;
 }
 
 export interface ChannelList { channels: ChannelSummary[] }

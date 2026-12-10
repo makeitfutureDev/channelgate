@@ -31,6 +31,7 @@ import { activitySurface, definePage, mountPage, type Surface } from "../../kit/
 import { platformCopy } from "../../kit/platform-copy.ts";
 import { mountChrome, SESSION_ENDED } from "../chrome.ts";
 import { DISCARD_SKILLS, emptySkillPicker, PERSONAL_SKILLS, skillsDirty } from "../skill-picker.ts";
+import { PICKER_ID } from "../settings/conversation-picker.ts";
 import { channelDirty, channelHref, channelQuestion, channelScope, type Ctx, emptyChannelScope, LIST_PATH, type PageState, readChannelHash } from "../settings/channel-scope.ts";
 import { connections, initialConnections, stopConnections, viewTabs } from "../settings/connections.ts";
 import { email } from "../settings/email.ts";
@@ -278,6 +279,7 @@ let popListener: (() => void) | null = null;
 let unloadGuard: ((event: BeforeUnloadEvent) => void) | null = null;
 let attentionListener: ((event: Event) => void) | null = null;
 let themeWatch: MutationObserver | null = null;
+let escapeListener: ((event: KeyboardEvent) => void) | null = null;
 const start = openedInChannels ? readChannelHash(location.hash) : null;
 // The URL as the page reads it now: your scope's section or a conversation's.
 const readUrl = (): { scope: Scope; channelId: string; section: SectionId } | null => {
@@ -312,9 +314,14 @@ const page = definePage<PageState, Record<string, never>>({
     },
     "settings-scope": (ctx, action) => switchScope(ctx, action.data.tab === "channel" ? "channel" : "you"),
     "channel-open": (ctx, action) => { action.event.preventDefault(); openChannel(ctx, action.data.channel ?? "", "skills"); },
-    // A direct message has no Access section: picking one from Access opens its Skills.
-    "channel-pick": (ctx, action) => {
-      if (!openChannel(ctx, action.value, ctx.state.section === "access" ? "skills" : ctx.state.section)) (action.element as HTMLSelectElement).value = ctx.state.channelId;
+    // A conversation picked from the selector opens on the section shown, when it has it (a direct
+    // message has no Access section: picking one from Access opens its Skills).
+    "channel-choose": (ctx, action) => {
+      action.event.preventDefault();
+      const channelId = action.data.channel ?? "";
+      const channel = ctx.state.list?.find(item => item.channelId === channelId) ?? null;
+      if (channelId === ctx.state.channelId) { ctx.set({ pickerOpen: false, query: "" }); return; }
+      if (!openChannel(ctx, channelId, scope.sectionFor(channel, ctx.state.section))) ctx.set({ pickerOpen: false });
     },
     "cancel-edit": ctx => ctx.set({ editing: null, formError: null, draft: null }),
   },
@@ -351,6 +358,14 @@ const page = definePage<PageState, Record<string, never>>({
     // The chrome's count of what needs attention, drawn again on the menu.
     attentionListener = event => { if (!ctx.state.ended) ctx.set({ attention: readSettingsAttention((event as CustomEvent).detail) }); };
     globalThis.addEventListener(SETTINGS_ATTENTION_EVENT, attentionListener);
+    // Escape closes the conversation selector's list and gives the focus back to its button.
+    escapeListener = event => {
+      if (event.key !== "Escape" || !ctx.state.pickerOpen) return;
+      event.preventDefault();
+      ctx.set({ pickerOpen: false, query: "" });
+      (document.getElementById(PICKER_ID) as HTMLButtonElement | null)?.focus();
+    };
+    document.addEventListener("keydown", escapeListener);
     // The header's theme switch and General's select show one choice.
     themeWatch = new MutationObserver(() => { if (ctx.state.theme !== currentTheme()) ctx.set({ theme: currentTheme() }); });
     themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
@@ -369,6 +384,7 @@ const page = definePage<PageState, Record<string, never>>({
     if (unloadGuard) globalThis.removeEventListener("beforeunload", unloadGuard);
     if (attentionListener) globalThis.removeEventListener(SETTINGS_ATTENTION_EVENT, attentionListener);
     themeWatch?.disconnect();
+    if (escapeListener) document.removeEventListener("keydown", escapeListener);
   },
 });
 

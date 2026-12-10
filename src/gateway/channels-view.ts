@@ -25,6 +25,8 @@ import { EMAIL_ACCOUNT_LIMIT, listEmailAccounts } from "./email-accounts.js";
 import { canManage as canManageJs } from "./modes.js";
 import { channelSkillGrants } from "./skills/templates.js";
 import type { PersonAccess } from "../platforms/conversation-surface.ts";
+import { platformOfConversation } from "../platforms/ids.js";
+import { platformLabel } from "../platforms/registry.js";
 
 type Meta = ChannelSettings & Record<string, any>;
 type Entry = { channelId: string; slug: string; name?: string; isDM?: unknown; type?: unknown };
@@ -54,6 +56,9 @@ export interface ChannelSummary {
   linked: boolean;
   skills: number;
   can: ChannelAbilities;
+  /** The chat system it is on: its id (for a neutral mark) and its declared label. */
+  platform: string;
+  platformLabel: string;
 }
 
 /** The account's standing, from the gateway's own user records as they are now. */
@@ -64,6 +69,12 @@ export async function rolesOf(userId: string): Promise<Roles> {
 
 function abilities(meta: Meta, roles: Roles): ChannelAbilities {
   return { manage: canManage(meta, roles), connections: canManageChannelConnections(meta, roles), admin: roles.isAdminUser };
+}
+
+// The chat system a conversation is on, as the page shows it.
+function platformOf(entry: Entry): { platform: string; platformLabel: string } {
+  const platform = String(platformOfConversation(entry.channelId) || "");
+  return { platform, platformLabel: String(platformLabel(platform) || "") };
 }
 
 async function nameOf(entry: Entry, suffix = ""): Promise<string> {
@@ -92,6 +103,7 @@ export async function setupChannels(access: PersonAccess, userId: string, { view
         channelId: entry.channelId, name: await nameOf(entry, who.suffix(entry)), personal: dm, linked: Boolean(meta.workspaceLink),
         skills: channelSkillGrants(effectiveMeta({ ...meta, channelId: entry.channelId })).length,
         can: abilities(meta, await standing(viewer.userId)),
+        ...platformOf(entry),
       };
     }));
     rows.push(...batch.filter((row): row is ChannelSummary => row !== null));
@@ -172,6 +184,7 @@ export async function channelSetupView(opened: OpenedConversation): Promise<Chan
     channelId: entry.channelId, name: await nameOf(entry), personal: dm, linked: Boolean(link),
     skills: channelSkillGrants(effectiveMeta({ ...meta, channelId: entry.channelId })).length,
     can,
+    ...platformOf(entry),
     sharedWith: link ? String(link.name || link.slug || "another conversation") : null,
     followsDefault: Boolean(dm && !link && ["user", "admin"].includes(String(meta.template || ""))),
     variables: await channelVariables(meta),
