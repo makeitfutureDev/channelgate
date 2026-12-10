@@ -1,17 +1,7 @@
 /* Activity → Settings in channel scope (ui/activity/settings/channel-scope.ts and
    ui/activity/channels/): the sections are drawn with Settings' own components (layout.css's
-   settings and connections rules, nav.css's menu); this adds only what the conversation list, its
-   picker and the settings-layer forms need. */
-.channels-search{max-width:420px;margin:0 0 14px}
-
-.channel-list{display:flex;flex-direction:column}
-.channel-row{color:var(--ink);text-decoration:none}
-.channel-row:hover .channel-row-name,.channel-row:focus-visible .channel-row-name{color:var(--orange)}
-.channel-row:hover .channel-row-open{border-color:var(--muted)}
-.channel-row-text{display:flex;flex-direction:column;gap:2px}
-.channels-back{font-size:12px;color:var(--muted);text-decoration:none}
-.channels-back::before{content:"‹ "}
-.channels-back:hover{color:var(--ink)}
+   settings and connections rules, nav.css's menu); this adds only what the conversation selector and
+   the settings-layer forms need. */
 .channels-title{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px}
 .channels-title h2{margin:0;font-size:16px;overflow-wrap:anywhere}
 /* The conversation selector (ui/activity/settings/conversation-picker.ts): a button with the

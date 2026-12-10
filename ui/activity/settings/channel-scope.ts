@@ -40,8 +40,8 @@ import { apiTokensSection } from "./api-tokens.ts";
 import { type Scope, scopeSections, type SectionId, type SettingsSection } from "./nav.ts";
 import { card, clearSecrets, empty, formOf, isRecord, type Section, type SectionAction, type SettingsState, text } from "./parts.ts";
 import { variablesSection } from "./variables.ts";
-import { attentionBadge, conversationAttention, type SettingsAttention } from "../../views/settings-attention.ts";
-import { conversationMark, conversationPicker, PICKER_SEARCH_ID } from "./conversation-picker.ts";
+import type { SettingsAttention } from "../../views/settings-attention.ts";
+import { conversationPicker, PICKER_SEARCH_ID } from "./conversation-picker.ts";
 
 export const LIST_PATH = "/api/channels";
 const NO_ACCESS = "You no longer have access to that conversation.";
@@ -57,8 +57,6 @@ export interface ChannelScopeState {
   pickerOpen: boolean;
   // The conversation shown in channel scope ("" for the list).
   channelId: string;
-  // Skill requests waiting for a decision, by conversation (from the skills routes).
-  waiting: Readonly<Record<string, number>>;
   setup: ChannelSetup | null;
   setupFailed: string;
   models: ModelsState;
@@ -75,7 +73,7 @@ export interface PageState extends SettingsState, ChannelScopeState {
 export type Ctx = PageContext<PageState, Record<string, never>>;
 
 export const emptyChannelScope = (channelId = ""): ChannelScopeState => ({
-  list: null, listFailed: "", query: "", pickerOpen: false, channelId, waiting: {}, setup: null, setupFailed: "", models: emptyModels(), access: emptyAccess(), apps: emptyApps(),
+  list: null, listFailed: "", query: "", pickerOpen: false, channelId, setup: null, setupFailed: "", models: emptyModels(), access: emptyAccess(), apps: emptyApps(),
 });
 
 /** What the channel scope needs of the page that draws it. */
@@ -185,7 +183,11 @@ export interface ChannelScope {
   // Show one conversation's section, or the list (`channelId` ""), in channel scope. Unsaved
   // changes are the caller's to ask about.
   // `fresh`: read the conversation even when the state already names it (the page's first show).
-  show(ctx: Ctx, channelId: string, section: SectionId, options?: { push?: boolean; fresh?: boolean }): void;
+  // `replace`: write the URL over the current entry (the conversation opened by default).
+  show(ctx: Ctx, channelId: string, section: SectionId, options?: { push?: boolean; fresh?: boolean; replace?: boolean }): void;
+  // The conversation shown when none is named: the first of the list (the person's own direct
+  // messages when they have one), "" until the list is known or when it is empty.
+  defaultChannel(state: PageState): string;
   // What a section reads when it is opened.
   enterSection(ctx: Ctx): void;
   loadList(ctx: Ctx): Promise<void>;
@@ -292,40 +294,39 @@ export function channelScope(env: ChannelScopeEnv): ChannelScope {
     }
   }
 
-  function show(ctx: Ctx, channelId: string, section: SectionId, { push = true, fresh = false }: { push?: boolean; fresh?: boolean } = {}): void {
+  function show(ctx: Ctx, channelId: string, section: SectionId, { push = true, fresh = false, replace = false }: { push?: boolean; fresh?: boolean; replace?: boolean } = {}): void {
     if (ctx.state.ended) return;
     const same = !fresh && ctx.state.scope === "channel" && channelId === ctx.state.channelId;
     resetSkills(skillsHost(ctx));
     if (same) ctx.set({ section, models: emptyModels(), access: emptyAccess(), editing: null, formError: null, draft: null, notice: "", noticeKind: "" });
     else { opening++; ctx.set({ scope: "channel", channelId, section, ...cleared(), pickerOpen: false, query: "", tokens: emptyTokens(channelId) }); }
-    if (push) globalThis.history?.[same ? "replaceState" : "pushState"]?.(null, "", href(channelId, section));
+    if (push) globalThis.history?.[same || replace ? "replaceState" : "pushState"]?.(null, "", href(channelId, section));
     if (!channelId) return;
     if (!same) void loadSetup(ctx, channelId);
     enterSection(ctx);
   }
 
+  // The conversations the selector offers. Only the list is read here: a conversation's own setup
+  // is read when it is shown, so Channel settings never waits for every conversation's details.
+  // With none named, the first one opens as soon as the list is known.
   async function loadList(ctx: Ctx): Promise<void> {
     try {
       const answer = await api.get(LIST_PATH, { signal: ctx.signal });
       const list = (isRecord(answer) && Array.isArray(answer.channels) ? answer.channels : []).map(readSummary).filter((item): item is ChannelSummary => item !== null);
       ctx.set({ list, listFailed: "" });
-      void loadWaiting(ctx);
+      openDefault(ctx);
     } catch (error) {
       if ((error as Error)?.name === "AbortError" || env.ended()) return;
       ctx.set({ list: ctx.state.list ?? [], listFailed: "Your conversations couldn’t load. Refresh the page to try again." });
     }
   }
 
-  // The skill requests waiting in each conversation: a courtesy on the list, never needed to use it.
-  async function loadWaiting(ctx: Ctx): Promise<void> {
-    try {
-      const answer = await api.get("/api/skills", { signal: ctx.signal });
-      const waiting: Record<string, number> = {};
-      for (const item of isRecord(answer) && Array.isArray(answer.channels) ? answer.channels : []) {
-        if (isRecord(item) && typeof item.channelId === "string" && typeof item.pending === "number" && item.pending > 0) waiting[item.channelId] = item.pending;
-      }
-      if (!ctx.state.ended) ctx.set({ waiting });
-    } catch { /* the list works without it */ }
+  const defaultChannel = (state: PageState): string => state.list?.[0]?.channelId ?? "";
+  function openDefault(ctx: Ctx): void {
+    const state = ctx.state;
+    const first = state.list?.[0];
+    if (state.ended || state.scope !== "channel" || state.channelId || !first) return;
+    show(ctx, first.channelId, sectionFor(first, state.section), { replace: true });
   }
 
   function clear(ctx: Ctx): void {
@@ -337,43 +338,14 @@ export function channelScope(env: ChannelScopeEnv): ChannelScope {
   // ---------------------------------------------------------------------------------------------
   // Views.
 
-  const badges = (channel: ChannelSummary, waiting: number): string[] => [
-    channel.linked ? "Shares another conversation’s setup" : "",
-    channel.personal ? "" : channel.can.admin ? "You’re an admin" : channel.can.manage ? "You manage it" : "",
-    `${channel.skills} ${channel.skills === 1 ? "skill" : "skills"}`,
-    waiting ? `${waiting} skill ${waiting === 1 ? "request" : "requests"} waiting for approval` : "",
-  ].filter(Boolean);
-
-  // The conversations, as Settings lists what is set up: shown until one is picked.
-  function listView(state: PageState): Child[] {
-    const all = state.list;
-    const terms = state.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const shown = (all ?? []).filter(channel => terms.every(term => channel.name.toLowerCase().includes(term)));
-    const rowOf = (channel: ChannelSummary) => h("a", { class: "settings-row channel-row", attrs: { href: href(channel.channelId) }, dataset: { action: "channel-open", channel: channel.channelId, key: channel.channelId } },
-      conversationMark(boot.platforms ?? [], channel),
-      h("span", { class: "settings-row-text channel-row-text" },
-        h("span", { class: "settings-row-title channel-row-name" }, channel.name, attentionBadge(needs(state, channel.channelId))),
-        h("span", { class: "settings-row-meta channel-row-meta" }, badges(channel, state.waiting[channel.channelId] ?? 0).join(" · "))),
-      h("span", { class: "settings-button channel-row-open", aria: { hidden: true } }, "Set up"));
-    const mine = shown.filter(channel => channel.personal), shared = shown.filter(channel => !channel.personal);
-    return [
-      all && all.length > 6 ? h("input", { class: "settings-input channels-search", attrs: { id: "channels-search", type: "search", placeholder: "Search your conversations…", maxlength: 80, value: state.query },
-        aria: { label: "Search your conversations" }, dataset: { action: "channels-search" } }) : null,
-      state.listFailed ? h("p", { class: "settings-error", attrs: { role: "alert" } }, state.listFailed) : null,
-      !all ? empty("Loading your conversations…") : null,
-      all && !all.length && !state.listFailed ? empty("There is no conversation to set up yet. Message the agent in a channel or directly, and it appears here.") : null,
-      all && all.length && !shown.length ? empty("No conversation matches your search.") : null,
-      mine.length ? card("Your direct messages", "What you set up here applies to your direct messages with the agent only.",
-        h("div", { class: "channel-list", attrs: { id: "channels-own" }, aria: { label: "Your direct messages" } }, mine.map(rowOf))) : null,
-      shared.length ? card("Channels and group conversations", "What you set up here applies to everyone’s runs in that conversation.",
-        h("div", { class: "channel-list", attrs: { id: "channels-shared" }, aria: { label: "Channels and group conversations" } }, shared.map(rowOf))) : null,
-    ];
+  // Channel settings before a conversation is shown: the list is being read, could not be, or is
+  // empty. There is no list on the panel: the selector above the menu is how to move.
+  function waitingView(state: PageState): Child[] {
+    if (state.listFailed) return [h("p", { class: "settings-error", attrs: { role: "alert" } }, state.listFailed)];
+    if (state.list && !state.list.length) return [empty("There is no conversation to set up yet. Message the agent in a channel or directly, and it appears here.")];
+    return [empty("Loading your conversations…")];
   }
 
-  const needs = (state: PageState, channelId: string) => {
-    const counts = conversationAttention(state.attention, channelId);
-    return counts.connections + counts.skills;
-  };
   const known = (state: PageState) => state.setup ?? state.list?.find(channel => channel.channelId === state.channelId) ?? null;
 
   // The section a conversation opens on when it is picked from `section`: the same, when it has it.
@@ -389,11 +361,10 @@ export function channelScope(env: ChannelScopeEnv): ChannelScope {
   }
 
   function panel(state: PageState): Child[] {
-    if (!state.channelId) return listView(state);
+    if (!state.channelId) return waitingView(state);
     const setup = state.setup;
     const locked = state.busy || state.ended;
-    const head = h("div", { class: "channels-title" }, h("h2", null, known(state)?.name ?? "Conversation"),
-      h("a", { class: "channels-back", attrs: { href: href("") }, dataset: { action: "channel-open", channel: "" } }, "All conversations"));
+    const head = h("div", { class: "channels-title" }, h("h2", null, known(state)?.name ?? "Conversation"));
     const body = (): Child[] => {
       // The same card and picker as the person's own Skills.
       if (state.section === "skills") return [card("This conversation’s skills", "The skills the agent loads here. Your own skills, which follow you into every conversation, are picked in Your settings."),
@@ -415,7 +386,7 @@ export function channelScope(env: ChannelScopeEnv): ChannelScope {
 
   const heading = (state: PageState): string => {
     const channel = known(state);
-    if (!state.channelId) return "A conversation’s own setup: the skills the agent loads there, what it can connect to, the model it runs on, who may use it and its variables. Pick one to start.";
+    if (!state.channelId) return "A conversation’s own setup: the skills the agent loads there, what it can connect to, the model it runs on, who may use it and its variables.";
     return channel?.personal ? "Your direct messages with the agent. What you set here applies to them only."
       : "What you set here applies to everyone’s runs in this conversation.";
   };
@@ -458,7 +429,7 @@ export function channelScope(env: ChannelScopeEnv): ChannelScope {
   };
 
   return {
-    skillsHost, page, show, enterSection, loadList, clear, picker, panel, heading, actions, sectionFor,
+    skillsHost, page, show, defaultChannel, enterSection, loadList, clear, picker, panel, heading, actions, sectionFor,
     sections: state => (state.channelId ? channelSections(boot, known(state)) : []),
   };
 }

@@ -57,8 +57,12 @@ same on Slack, Microsoft Teams and Google Chat; no engine is involved.
   then Channels and group conversations. Picking one keeps the section shown when that
   conversation has it (a direct message has no Access); the list closes on a pick, a click outside
   it and Escape, which gives the focus back to the button. The menu below lists that
-  conversation's sections; until one is picked the panel lists the conversations as the Channels
-  page did (skill counts, requests waiting for approval) and the menu lists none.
+  conversation's sections. Channel settings never draws a list of conversations and never reads
+  every conversation's details: it reads the list the selector offers (read ahead while Your
+  settings is shown) and opens the conversation shown last in the tab, else the first of the list
+  (the person's own direct messages when they have one), reading only that conversation's setup;
+  each other conversation is read when it is picked. With no conversation to set up the panel says
+  so.
 - **One list of sections** (`ui/activity/settings/nav.ts`, `SETTINGS_SECTIONS` with each
   section's scopes): the sections both scopes have come first, with the same label and in the same
   place in both: Skills, Connections, Email accounts (where the gateway has them on; not for a

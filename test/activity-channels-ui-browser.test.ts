@@ -4,8 +4,8 @@
 // Teams-only and a Google-Chat-only person, each signed in through the real link exchange, against
 // the real routes, served from the checkout's own release (ui/activity/pages/settings.page.json):
 //   - there is no Channels page in the top navigation: the older address opens Settings in
-//     channel scope, at settings/channels; the list shows the person's conversation with its
-//     skill count and the skill requests waiting there;
+//     channel scope, at settings/channels, which opens the first of the person's conversations
+//     at once: no list is drawn, and only the list and that conversation's setup are read;
 //   - Settings' one menu: the scope switch ("Your settings" | "Channel settings", Connections'
 //     tabs), the conversation picker under it, and the conversation's sections (Skills,
 //     Connections, MCP servers, Variables | Runs and access: Models, Access, API tokens) with the
@@ -148,11 +148,15 @@ test("Settings in channel scope for every owner: the list, a conversation's part
     const [channelId] = CHANNELS[owner];
     const { context, page, errors, csp, scripts, answers, logos, home } = await signedIn(browser, f, owner);
     scripts.length = 0;
+    // What the page reads: the list, then only the conversation it shows.
+    const reads: string[] = [];
+    const onRead = (request: any) => { const path = new URL(request.url()).pathname; if (request.method() === "GET" && /\/api\/(channels|skills)(\/|$)/.test(path)) reads.push(path.replace(/^\/activity\/[^/]+/, "")); };
+    page.on("request", onRead);
     const response = await page.goto(`${home}/settings/channels`);
     assert.equal(response.status(), 200);
     assert.match(response.headers()["content-security-policy"], new RegExp(`script-src [^;]*/ui/${rev}/;`), `${owner}: the release's policy`);
-    const listed = page.locator(`.channel-row[data-channel="${channelId}"]`);
-    await listed.waitFor();
+    // No conversation named: the first of the list opens by itself, and no list is drawn.
+    await page.locator("#settings-nav").waitFor();
     assert.ok(scripts.includes(`/ui/${rev}/activity/pages/settings.js`), `${owner}: the entry: ${scripts.join(", ")}`);
     assert.deepEqual(scripts.filter(path => !path.startsWith(`/ui/${rev}/`)), [], `${owner}: nothing from outside the release`);
     assert.equal(await page.title(), "Settings · ChannelGate");
@@ -162,22 +166,14 @@ test("Settings in channel scope for every owner: the list, a conversation's part
     assert.deepEqual(await navLabels(page, '.page-nav a[aria-current="page"]'), ["Settings"]);
     assert.deepEqual((await navLabels(page)).filter((label: string) => ["Channels", "Settings", "Skills"].includes(label)), ["Settings"]);
     assert.equal(await pressedScope(page), "Channel settings", `${owner}: opened in channel scope`);
-    assert.equal(await page.locator("#settings-nav a").count(), 0, `${owner}: no sections before a conversation is picked`);
-    assert.equal(await page.locator("#channels-conversation .conversation-picker-name").textContent(), "Choose a conversation", `${owner}: the selector offers the list`);
     assert.equal(await page.locator("#channels-conversation").getAttribute("aria-expanded"), "false");
-
-    // The list: the conversation, its skills and what waits there.
-    const waiting = ids.here === null ? 1 : 2;
-    const waits = `${waiting} skill ${waiting === 1 ? "request" : "requests"} waiting for approval`;
-    await listed.locator(".channel-row-meta", { hasText: waits }).waitFor();
-    assert.match(await listed.locator(".channel-row-name").textContent(), /^#skills-room/);
-    assert.equal(await listed.evaluate((node: Element) => node.closest(".settings-card")?.querySelector("h2")?.textContent), "Channels and group conversations", `${owner}: listed in a Settings card`);
-    assert.match(await listed.locator(".channel-row-meta").textContent(), /\d+ skills?/);
-    assert.equal(await listed.getAttribute("href"), `${new URL(home).pathname}/settings/channels#${encodeURIComponent(channelId)}`);
-
-    // Opening it: its parts, Skills first, the conversation in the URL.
-    await listed.click();
-    await page.locator("#settings-nav").waitFor();
+    assert.equal(decodeURIComponent(new URL(page.url()).hash.slice(1)), channelId, `${owner}: the first conversation, in the URL`);
+    assert.equal(await page.locator(".channel-row, #channels-own, #channels-shared").count(), 0, `${owner}: no list on the panel`);
+    await page.locator("#skills-tools").waitFor();
+    page.off("request", onRead);
+    const setupReads = reads.filter(path => /^\/api\/channels\/[^/]+$/.test(path));
+    assert.deepEqual(setupReads, [`/api/channels/${encodeURIComponent(channelId)}`], `${owner}: one conversation's setup read: ${reads.join(", ")}`);
+    assert.ok(!reads.includes("/api/skills"), `${owner}: no read of every conversation's skills: ${reads.join(", ")}`);
     assert.deepEqual(await page.locator("#settings-nav a").evaluateAll((links: any[]) => links.map(link => link.firstChild?.textContent ?? "")), PARTS, `${owner}: the parts`);
     assert.deepEqual(await navGroups(page), NAV_GROUPS, `${owner}: Settings' grouped navigation`);
     assert.match(await page.locator("#channels-conversation .conversation-picker-name").textContent(), /^#skills-room/, `${owner}: the selector under the switch names it`);
@@ -189,6 +185,7 @@ test("Settings in channel scope for every owner: the list, a conversation's part
     assert.match(await page.locator(".channels-title h2").textContent(), /^#skills-room/);
 
     // Skills: the requests waiting there, and the organization's skill on and locked.
+    const waiting = ids.here === null ? 1 : 2;
     const box = page.locator("#skills-pending");
     await box.locator("li").first().waitFor();
     const text = await box.innerText();
@@ -456,9 +453,6 @@ test("Settings in channel scope for every owner: the list, a conversation's part
     const danger = await page.evaluate(() => { const probe = globalThis.document.createElement("span"); probe.style.color = "var(--danger)"; globalThis.document.body.append(probe); const color = globalThis.getComputedStyle(probe).color; probe.remove(); return color; });
     assert.equal(red, danger, `${owner}: the page's alert colour`);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/settings-attention-channel-${owner}.png`, fullPage: true });
-    await page.locator(".channels-back").click();
-    await page.locator('#settings-panel[data-section="list"]').waitFor();
-    assert.deepEqual(await badgeOf(page.locator(".channel-row", { hasText: "#" }).filter({ has: page.locator(".settings-attention") })), [["3", "3 need attention"]]);
     await scopeTab("Your settings").click();
     await page.locator('#settings-panel[data-scope="you"]').waitFor();
     assert.deepEqual(await badgeOf(page.locator('#settings-nav a[data-section="connections"]')), [["1", "1 needs attention"]]);
@@ -488,7 +482,7 @@ test("Settings in channel scope for every owner: the list, a conversation's part
     await page.goto(`${home}/settings/channels`);
     await page.waitForFunction((expected: string) => globalThis.document.getElementById("settings-status")?.textContent?.startsWith(expected), SESSION_ENDED);
     assert.equal(await page.locator("#settings-status a").getAttribute("href"), "/activity/login");
-    assert.equal(await page.locator(".channel-row").count(), 0, `${owner}: nothing of the conversations stays on screen`);
+    assert.equal(await page.locator(".channel-row, #channels-conversation").count(), 0, `${owner}: nothing of the conversations stays on screen`);
 
     assert.deepEqual(await csp.violations(), [], `${owner}: no violation`);
     assert.deepEqual(csp.console, [], `${owner}: no policy message`);
