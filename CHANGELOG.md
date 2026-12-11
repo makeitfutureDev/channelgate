@@ -228,6 +228,11 @@ opens (it applies only migrations newer than the stored version).
 - Fixed: the message after a request stopped before its session was saved no longer fails with
   "Claude did not finish this turn (error_during_execution)" on a license that keeps a warm Claude
   Code process; it starts a fresh session with the thread's history, as it already did elsewhere.
+- Fixed (Slack): the 👍 and 👎 under an answer are the thread owner's Done and Later, and a press
+  by anyone else now says so: "Not moved to Later. Only <the person who started the thread> can
+  move it to Later." (and the same for Done). Before, a 👎 that moved nothing was answered "Thanks
+  for the 👎 — reply in this thread with what was off", as if the button were not Later, and a 👍
+  that changed nothing was answered with silence. FEATURES.md "Native 👍/👎 answer feedback".
 - Fixed: the terminal command offered for a Codex session is `codex resume <id>`. The earlier
   `codex exec resume <id>` only printed "No prompt provided" when pasted in a terminal.
 - Fixed: a stop and a turn that is just finishing no longer both win. Once a stop answers

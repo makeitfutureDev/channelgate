@@ -6,6 +6,7 @@ import { logEvent } from "../util/logger.js";
 import { renameSlackThread } from "../gateway/slack-threads.js";
 import { stoppedSessionTarget } from "./agent-sessions.js";
 import { REPLY_FEEDBACK_ACTION_ID, parseFeedbackValue } from "./footer.js";
+import { feedbackOutcome, feedbackReplyText } from "./feedback-reply.ts";
 import { TABLE_ROW_ACTION_ID } from "./tables.js";
 
 export const TABLE_ROW_ACTION_PATTERN = new RegExp(`^${TABLE_ROW_ACTION_ID}(?:$|_)`);
@@ -72,7 +73,8 @@ export function registerAgentInterfaceHandlers(app, {
     });
   });
 
-  // 👍 / 👎 on an answer. Any channel member's verdict counts; it is an opinion, not a privilege.
+  // 👍 / 👎 on an answer: the thread owner's Done and Later. Every press is recorded; only the
+  // owner's changes the conversation, and anyone else is told who can.
   app.action(REPLY_FEEDBACK_ACTION_ID, async ({ ack, body, action, client }) => {
     await ack();
     try {
@@ -90,19 +92,13 @@ export function registerAgentInterfaceHandlers(app, {
         verdict: parsed.verdict,
         requester: parsed.authorId,
       });
-      if (parsed.verdict === "up" && typeof onPositiveFeedback === "function") {
-        await onPositiveFeedback({ client, body, parsed });
-      }
-      const postponed = parsed.verdict === "down" && typeof onNegativeFeedback === "function"
-        ? await onNegativeFeedback({ client, body, parsed }) : false;
-      if (parsed.verdict === "down" && channel && user && typeof client?.chat?.postEphemeral === "function") {
-        await client.chat.postEphemeral({
-          channel,
-          user,
-          ...(threadTs ? { thread_ts: threadTs } : {}),
-          text: postponed ? "🕒 Moved to Later. Resume it from My Activity when you’re ready. Running work continues."
-            : "Thanks for the 👎 — reply in this thread with what was off and I'll fix it.",
-        }).catch(() => {});
+      // The buttons are the thread owner's Done (👍) and Later (👎). A press that changed
+      // nothing is answered with why (feedback-reply.ts); with no action wired, nothing is said.
+      const act = parsed.verdict === "up" ? onPositiveFeedback : onNegativeFeedback;
+      if (typeof act !== "function") return;
+      const text = feedbackReplyText(parsed.verdict, feedbackOutcome(await act({ client, body, parsed })));
+      if (text && channel && user && typeof client?.chat?.postEphemeral === "function") {
+        await client.chat.postEphemeral({ channel, user, ...(threadTs ? { thread_ts: threadTs } : {}), text }).catch(() => {});
       }
     } catch (e) {
       console.error("[slack] reply feedback error:", e?.message || e);

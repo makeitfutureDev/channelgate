@@ -247,31 +247,50 @@ test("the native Stop button stops only that thread for an authorized user and c
   assert.ok(app.events.get("agent_session_title_changed"));
 });
 
-test("👍/👎 feedback is acknowledged, recorded, and a 👎 invites a correction privately", async () => {
+test("👍/👎 feedback is acknowledged, and a press that changed nothing says who can change it", async () => {
   const app = fakeApp();
-  registerAgentInterfaceHandlers(app, { seenEvents: { add: () => true }, authorizedControlEntry: async () => null, stopRunsInChannel: async () => 0 });
+  const presses = [];
+  // The thread belongs to U_OWNER: nobody else's press changes it.
+  const act = async ({ body, parsed }) => {
+    presses.push([body.user.id, parsed.verdict]);
+    return body.user.id === "U_OWNER" ? { changed: true } : { changed: false, reason: "not-owner", ownerId: "U_OWNER" };
+  };
+  registerAgentInterfaceHandlers(app, { seenEvents: { add: () => true }, authorizedControlEntry: async () => null, stopRunsInChannel: async () => 0,
+    onPositiveFeedback: act, onNegativeFeedback: act });
   const ephemerals = [];
   const client = { chat: { postEphemeral: async (payload) => { ephemerals.push(payload); } } };
   let acked = 0;
   const [block] = feedbackBlocks({ channel: "C1", threadTs: "1.1", authorId: "U_REQ" });
   const element = block.elements[0];
-  await app.dispatchAction(REPLY_FEEDBACK_ACTION_ID, {
+  const press = (user, value) => app.dispatchAction(REPLY_FEEDBACK_ACTION_ID, {
     ack: async () => { acked += 1; },
-    body: { user: { id: "U_READER" }, channel: { id: "C1" }, message: { ts: "1.9", thread_ts: "1.1" } },
-    action: { action_id: REPLY_FEEDBACK_ACTION_ID, value: element.negative_button.value },
+    body: { user: { id: user }, channel: { id: "C1" }, message: { ts: "1.9", thread_ts: "1.1" } },
+    action: { action_id: REPLY_FEEDBACK_ACTION_ID, value },
     client,
   });
+  await press("U_READER", element.negative_button.value);
   assert.equal(acked, 1);
   assert.equal(ephemerals.length, 1);
   assert.deepEqual([ephemerals[0].channel, ephemerals[0].user, ephemerals[0].thread_ts], ["C1", "U_READER", "1.1"]);
-  await app.dispatchAction(REPLY_FEEDBACK_ACTION_ID, {
-    ack: async () => { acked += 1; },
+  assert.equal(ephemerals[0].text, "🕒 Not moved to Later. Only <@U_OWNER>, who started this thread, can move it to Later.");
+  await press("U_READER", element.positive_button.value);
+  assert.equal(ephemerals[1].text, "✅ Not marked done. Only <@U_OWNER>, who started this thread, can mark it done.");
+  await press("U_OWNER", element.negative_button.value);
+  assert.match(ephemerals[2].text, /^🕒 Moved to Later\./);
+  await press("U_OWNER", element.positive_button.value);
+  assert.equal(acked, 4);
+  assert.equal(ephemerals.length, 3, "the owner's 👍 shows on the thread and needs no reply");
+  assert.deepEqual(presses, [["U_READER", "down"], ["U_READER", "up"], ["U_OWNER", "down"], ["U_OWNER", "up"]]);
+  assert.ok(!ephemerals.some((e) => /what was off/.test(e.text)), "a press is never answered as an opinion of the answer");
+  // With no Done or Later action wired, a press is acknowledged and nothing is said.
+  const bare = fakeApp();
+  registerAgentInterfaceHandlers(bare, { seenEvents: { add: () => true }, authorizedControlEntry: async () => null, stopRunsInChannel: async () => 0 });
+  let bareAcked = 0;
+  await bare.dispatchAction(REPLY_FEEDBACK_ACTION_ID, { ack: async () => { bareAcked += 1; }, client,
     body: { user: { id: "U_READER" }, channel: { id: "C1" }, message: { ts: "1.9", thread_ts: "1.1" } },
-    action: { action_id: REPLY_FEEDBACK_ACTION_ID, value: element.positive_button.value },
-    client,
-  });
-  assert.equal(acked, 2);
-  assert.equal(ephemerals.length, 1, "a 👍 needs no reply");
+    action: { action_id: REPLY_FEEDBACK_ACTION_ID, value: element.negative_button.value } });
+  assert.equal(bareAcked, 1);
+  assert.equal(ephemerals.length, 3);
   assert.deepEqual(parseFeedbackValue(element.positive_button.value), { verdict: "up", channel: "C1", threadTs: "1.1", authorId: "U_REQ" });
   assert.equal(parseFeedbackValue("meh"), null);
   // Row buttons and composed-reply links are URL buttons: acknowledged, nothing else.
