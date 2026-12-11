@@ -32,7 +32,7 @@ import {
   UPLOAD_LINK_MAX_DOWNLOADS,
 } from "../../gateway/public-file-links.js";
 import { getComposioToken } from "../../config/store.js";
-import { getPublicFileLinksEnabled, getPublicUrl } from "../../config/settings.js";
+import { getComposioMode, getPublicFileLinksEnabled, getPublicUrl } from "../../config/settings.js";
 import { formatBytes } from "../../util/bounded-bytes.js";
 import { logEvent } from "../../util/logger.js";
 import { platformOfConversation } from "../../platforms/ids.js";
@@ -56,13 +56,20 @@ export function describeDuration(minutes) {
 /**
  * Which Composio API key this run may spend, for the identity the caller named.
  *
+ * SDK mode authorizes the current signed identity, then stages with the daemon's SDK project
+ * key. It never falls back to saved personal tokens or environment variables.
+ *
  * Reuses the ONE definition of the identity precedence — `resolveComposioConnections` in run.js,
  * imported lazily so the MCP server does not pull the run orchestrator into every stdio child
  * that never stages a file. The rules it enforces matter here exactly as much as they do when the
  * MCP config is built: a DM has no shared identity, and `composio-agent` is the channel's own key
  * only — there is no organization default.
  */
-export async function resolveComposioKey({ identity, authorId, meta }) {
+export async function resolveComposioKey({ identity, authorId, meta, tool, ctx }) {
+  if (getComposioMode() === "sdk") {
+    const { resolveSdkStaging } = await import("../composio-staging.ts");
+    return (ctx?.resolveSdkStaging || resolveSdkStaging)({ identity, tool, ctx });
+  }
   const { resolveComposioConnections } = await import("../../gateway/run.js");
   const resolved = resolveComposioConnections({
     userToken: await getComposioToken(authorId),
@@ -99,8 +106,8 @@ export function register(server, ctx) {
         tool: z.string().describe("The Composio tool slug the staged file is for, e.g. GOOGLEDRIVE_UPLOAD_FILE."),
         identity: z.enum(["user", "agent"]).describe(
           "Which Composio identity will run that tool: \"user\" = composio-user (the requester's own account), " +
-          "\"agent\" = composio-agent. Must match the identity you then execute the tool with — a file staged " +
-          "on one account's key is not visible to the other.",
+          "\"agent\" = composio-agent. Personal mode uses that identity's key. SDK mode stages in the " +
+          "configured project; executing the destination tool still requires the authorized identity and connected account.",
         ),
         filename: z.string().optional().describe("Override the name Composio records; defaults to the file's own."),
         mimetype: z.string().optional().describe("Override the detected MIME type."),
@@ -110,14 +117,13 @@ export function register(server, ctx) {
       let handle;
       try {
         const meta = await loadMeta();
-        const { key, source } = await resolveComposioKey({ identity, authorId: createdBy, meta });
+        const { key, source, toolkit } = await resolveComposioKey({ identity, authorId: createdBy, meta, tool, ctx });
         if (!key) {
           return text(
             `No Composio API key is available for \`composio-${identity}\` in this conversation (${source}). ` +
             (identity === "user"
               ? "Set yours with set_my_composio_token, then try again."
-              : "An admin sets this channel's Composio token in its Settings.") +
-            "\n\nNote: Composio SDK sessions (Enterprise) do not expose a plain key, so staging is unavailable on those.",
+              : "An admin sets this channel's Composio token in its Settings."),
           );
         }
 
@@ -143,6 +149,7 @@ export function register(server, ctx) {
           apiKey: key,
           handle,
           toolSlug: tool,
+          ...(toolkit ? { toolkitSlug: toolkit } : {}),
           filename: filename || opened.name,
           mimetype,
           mcpUrl: composioUrl(),
@@ -162,7 +169,9 @@ export function register(server, ctx) {
           `Staged \`${opened.relative}\` (${formatBytes(staged.bytes)})${staged.deduplicated ? " — Composio already held these exact bytes" : ""} ` +
           `for ${staged.tool} on \`composio-${identity}\`.\n\n` +
           `Pass this as that tool's file argument, unchanged:\n\`\`\`json\n${JSON.stringify(staged.file, null, 2)}\n\`\`\`\n` +
-          `Run the tool on \`composio-${identity}\` — the key that staged it is the only one that can see it.`,
+          (source.startsWith("sdk-")
+            ? "The file is staged in the configured SDK project. Execute with the explicitly authorized identity and connected account; staging grants no account access."
+            : `Run the tool on \`composio-${identity}\` — the key that staged it is the only one that can see it.`),
         );
       } catch (error) {
         return text(`Staging failed: ${clean(error)}`);

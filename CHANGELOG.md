@@ -2,6 +2,11 @@
 
 ## 0.7.0 — candidate, pending approval
 
+- Composio SDK mode: `stage_file_for_composio` now works in ordinary conversations, without
+  `/sudo` or a personal Composio token. The daemon checks the live signed identity, the Enterprise
+  entitlement, the personal-account pause and the allowed apps, then stages with its SDK project
+  key. File confinement is unchanged; staging grants no access to another person's account.
+
 - Composio calls the gateway refuses now say why (for example a batch's `tools` sent as text
   instead of a list, or a disabled executor and what to use instead), so the agent can correct the
   call. Previously every refusal claimed a channel membership change needed approval. A batch sent

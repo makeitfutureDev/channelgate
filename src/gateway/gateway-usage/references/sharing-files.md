@@ -44,10 +44,11 @@ Two things that will bite you if you skip them:
 
 - **`identity` accepts only `"user"` or `"agent"`.** Use `"user"` for `composio-user` and
   `"agent"` for `composio-agent`; the server names are not accepted argument values.
-  The value must match the identity you then execute with. A file staged with
-  `composio-user`'s key is invisible to `composio-agent`, and vice versa. Decide whose account is
-  doing the upload first (the rules are in the skill's "Tool identities" section — an upload is a
-  write, so the account must be settled, not guessed), then stage on that one.
+  In Personal mode, use the same identity for staging and execution: separate keys have separate
+  storage. In SDK mode the daemon checks the signed identity and stages in its configured project;
+  no personal token, environment API key or `/sudo` is needed. Project storage does not authorize
+  a connected account. Resolve the intended identity and account before the destination write,
+  and preserve the executor's account-ownership and admin checks.
 - **`tool` is the real destination tool slug**, not a guess. Composio scopes the staged file to it.
 
 If the reply says Composio already held those bytes, that is a deduplication hit, not a failure —

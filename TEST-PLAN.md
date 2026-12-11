@@ -8369,6 +8369,21 @@ HTTP MCP server reached through an https URL plus a rewriting `fetch`. Token fix
 
 ## Composio file staging
 
+- [x] SDK regression: `test/composio-staging.test.js` checks signed user/channel identities,
+      expired/missing/withheld grants, untrusted personal scope, personal-owner pauses, entitlement,
+      missing SDK keys without legacy fallback, actual toolkit metadata and allowed apps (including
+      multiword toolkit names), sanitized metadata errors and descriptor-based uploads with confinement.
+      These handler checks are engine-independent.
+- [ ] Live SDK acceptance, separately in Claude Code and Codex: an approved member in an ordinary
+      Slack channel (no `/sudo`, no personal Composio token or API-key environment variable) attaches
+      a workspace `sample.txt` containing `SDK attachment fixture`. Prompt: "Create a draft in my
+      connected Outlook account to my own address with subject SDK attachment fixture and attach
+      sample.txt. Do not send it." Pass: staging returns a file object without a credential, and
+      reading the created draft confirms one attachment with the exact fixture bytes. Repeat using
+      the channel identity with a connected channel account. In a DM or a run with no signed shared
+      identity, requesting the channel identity must fail before any upload. An ordinary member
+      must not gain access to another person's connected account through staging.
+
 - [x] `test/composio-files.test.js` drives the three-step flow against an injected fetch: the
       upload request carries `x-api-key`, the derived toolkit slug, the filename, the detected MIME
       type and the file's md5; the presigned `PUT` carries the bytes and the content type and must
