@@ -1058,6 +1058,10 @@ test("the codex exec argv is unchanged for every recorded input", () => {
   // golden's container literal is read as the placeholder as well.
   const CONTAINER_NODE = "/usr/local/bin/node";
   if (process.execPath === CONTAINER_NODE) golden = JSON.parse(JSON.stringify(golden).split(CONTAINER_NODE).join("<node>"));
+  // Likewise the image's toolchain root: a system-service install checked out at that same path
+  // (`/opt/channelgate`, the documented default) reads the golden's container paths as `<repo>`.
+  const CONTAINER_BUNDLE_ROOT = "/opt/channelgate";
+  if (repoRoot === CONTAINER_BUNDLE_ROOT) golden = JSON.parse(JSON.stringify(golden).split(`${CONTAINER_BUNDLE_ROOT}/`).join("<repo>/"));
   assert.deepEqual(Object.keys(recorded), Object.keys(golden), "the matrix's cases changed");
   for (const name of Object.keys(golden)) assert.deepEqual(recorded[name], golden[name], `argv changed for: ${name}`);
 });
