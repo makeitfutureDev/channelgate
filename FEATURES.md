@@ -1,5 +1,16 @@
 # ChannelGate — Features
 
+## Composio SDK file attachments work in ordinary conversations (0.7.3, 2026-12-11)
+
+`stage_file_for_composio` now supports SDK mode without a personal Composio token, an environment
+API key or `/sudo`. The daemon checks the live signed user/channel identity, Enterprise entitlement,
+personal-account pause and allowed-app policy, then uploads with its configured SDK project key.
+The destination toolkit comes from tool metadata, including toolkit names containing underscores.
+Files still pass workspace confinement and are uploaded from the proven descriptor. SDK storage
+is project-scoped; staging does not authorize another person's connected account. The subsequent
+tool call must independently authorize its identity and account. Personal mode retains its own-key
+behavior, and SDK mode never falls back to stale personal/channel tokens.
+
 ## Activity Settings shows what needs attention (0.7.3, 2026-12-09)
 
 Activity → Settings shows a red count where something needs the person: on the top navigation's
