@@ -1471,7 +1471,7 @@ test("initial membership lookup failure cannot report historical indexing exhaus
 
 
 test("native negative feedback postpones only the owner’s admitted thread and acknowledges privately", async () => {
-  const { postponeThreadFromFeedback } = await import("../src/slack/thread-completion.js");
+  const { postponeThreadFromFeedback, threadFeedbackOutcome } = await import("../src/slack/thread-completion.js");
   const { registerAgentInterfaceHandlers } = await import("../src/slack/agent-interface.js");
   const { feedbackBlocks, REPLY_FEEDBACK_ACTION_ID } = await import("../src/slack/footer.js");
   const c = await channel("G_PRIVATE", "group"); root(c, "100.000001");
@@ -1490,8 +1490,24 @@ test("native negative feedback postpones only the owner’s admitted thread and 
   await setThreadSudo(c.slug, "100.000001", false);
   const actions = new Map(), notices = [];
   client.chat.postEphemeral = async (message) => { notices.push(message); };
-  registerAgentInterfaceHandlers({ event() {}, action: (id, fn) => actions.set(id, fn) }, { onNegativeFeedback: postponeThreadFromFeedback });
-  const value = feedbackBlocks({ channel: c.channelId, threadTs: "100.000001", authorId: "U_MINE" })[0].elements[0].negative_button.value;
+  registerAgentInterfaceHandlers({ event() {}, action: (id, fn) => actions.set(id, fn) }, { onPositiveFeedback: threadFeedbackOutcome, onNegativeFeedback: threadFeedbackOutcome });
+  const buttons = feedbackBlocks({ channel: c.channelId, threadTs: "100.000001", authorId: "U_MINE" })[0].elements[0];
+  const value = buttons.negative_button.value;
+  // Someone who did not start the thread: nothing moves, and the private answer names who can.
+  members.set(c.channelId, ["U_MINE", "U_OTHER"]);
+  const other = { ...body, user: { id: "U_OTHER" } };
+  assert.deepEqual(await threadFeedbackOutcome({ client, body: other, parsed }), { changed: false, reason: "not-owner", ownerId: "U_MINE" });
+  await actions.get(REPLY_FEEDBACK_ACTION_ID)({ ack: async () => {}, body: other, action: { value }, client });
+  await actions.get(REPLY_FEEDBACK_ACTION_ID)({ ack: async () => {}, body: other, action: { value: buttons.positive_button.value }, client });
+  assert.equal(getSlackThread(c.channelId, "100.000001").later_ms, 0);
+  assert.equal(slackThreadStatus(getSlackThread(c.channelId, "100.000001"), new Map()) === "done", false);
+  assert.deepEqual(notices.map((n) => [n.user, n.text]), [
+    ["U_OTHER", "🕒 Not moved to Later. Only <@U_MINE>, who started this thread, can move it to Later."],
+    ["U_OTHER", "✅ Not marked done. Only <@U_MINE>, who started this thread, can mark it done."],
+  ]);
+  // A press the conversation cannot take says so without naming anyone.
+  assert.deepEqual(await threadFeedbackOutcome({ client, body, parsed: { ...parsed, threadTs: "999.000001" } }), { changed: false, reason: "unavailable", ownerId: "" });
+  notices.length = 0;
   let acked = false;
   await actions.get(REPLY_FEEDBACK_ACTION_ID)({ ack: async () => { acked = true; }, body, action: { value }, client });
   assert.ok(acked);

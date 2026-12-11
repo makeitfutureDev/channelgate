@@ -86,7 +86,7 @@ import { registerBusyThreadChoiceActions, slackQueueTransport } from "./busy-thr
 import { registerAgentInterfaceHandlers } from "./agent-interface.js";
 import { isCodeChannelMeta } from "../gateway/code-channels.js";
 import { registerEngineSwitchChoiceActions, slackHarnessTransport } from "./engine-switch-choice.js";
-import { postponeThreadFromFeedback, completeThreadFromFeedback } from "./thread-completion.js";
+import { threadFeedbackOutcome } from "./thread-completion.js";
 import { buildMenuCard, buildMenuResumeView } from "./menu.js";
 // Re-exported for existing importers (tests) — moved to slack/message-pipeline.js.
 export { stripMentions, isIgnorable, fetchThreadContext, deleteThreadMessages };
@@ -345,8 +345,8 @@ export async function connectAndWire(app) {
   // buttons in composed replies / data-table rows.
   registerAgentInterfaceHandlers(app, {
     botUserId, seenEvents, authorizedControlEntry, stopRunsInChannel, setAssistantStatus,
-    onPositiveFeedback: completeThreadFromFeedback,
-    onNegativeFeedback: postponeThreadFromFeedback,
+    onPositiveFeedback: threadFeedbackOutcome,
+    onNegativeFeedback: threadFeedbackOutcome,
     // A thread-less Stop names a code channel's one session (everything running there).
     isCodeChannel: async (channelId) => {
       const entry = await getChannelEntry(channelId);

@@ -13576,6 +13576,27 @@ prompt, Codex enforces read mode in its sandbox, so the live case runs on both.
       says the write was not allowed; on Codex the sandbox refuses the write; the channel stays
       Worker+Auto, and an ordinary Auto turn in the same channel still writes without a card.
 
+## A feedback press that changed nothing says who can change it (0.7.3, 2026-12-11)
+
+Feature (FEATURES.md "Native 👍/👎 answer feedback"): the 👍 and 👎 under an answer are the thread
+owner's Done and Later. A press by anyone else changes nothing and is answered privately with who
+can change it; no press is answered as an opinion of the answer.
+
+- [x] Automated (`test/slack-feedback-reply.test.ts`, `test/slack-agent-sessions.test.js`,
+      `test/home-threads.test.js`): the private answer to a press. The thread owner's 👎 reads
+      "Moved to Later…" and their 👍 says nothing; a press by someone who did not start the thread
+      changes nothing and reads "Not moved to Later. Only <@owner>, who started this thread, can
+      move it to Later." / "Not marked done. Only <@owner>, …"; any other refusal reads "This
+      button works only in a conversation you started and can still use."; an owner id that is not
+      a member id is never written as a mention; no answer contains "what was off".
+- [ ] Live (Slack; engine-independent, the buttons are drawn and answered by the gateway; QA
+      registry `FEEDBACK-NONOWNER-01`): in a QA channel, person A starts a thread with the agent and
+      person B asks a follow-up in it. B presses 👎 under the answer to B's message: B alone sees
+      "Not moved to Later. Only @A, who started this thread, can move it to Later.", the root gets
+      no 🕒 and A's Activity list is unchanged. B presses 👍: B sees "Not marked done. Only @A, …",
+      no ✅ appears. A presses 👎: A sees "Moved to Later…", the root gets 🕒 and A's Activity shows
+      the thread under Later. Pass: all three, and no reply contains "what was off".
+
 ## A stop and a finishing turn decide once (0.7.3, 2026-12-10)
 
 Feature (FEATURES.md "A stop and a finishing turn decide once: "Stopped" means no answer
@@ -23748,10 +23769,11 @@ Claude and on Codex.
       `test/deliver.test.js`, `test/slack-answer-images.test.js`): every stats footer ends with one
       `context_actions` block carrying `feedback_buttons` (`cg_reply_feedback`, 👍 / 👎) on the
       streamed, classic-fallback, unattended and image-bearing answer paths, and `footerBlocks(…,
-      { feedback: false })` leaves it out; a 👎 click is acknowledged, recorded and answered with
-      one ephemeral invitation in the thread, a 👍 is acknowledged and recorded only; the value
+      { feedback: false })` leaves it out; every click is acknowledged and recorded; the value
       decodes to the verdict and the message's channel/thread/requester, and anything else is
       ignored.
+      The private answer to a press is under "A feedback press that changed nothing says who can
+      change it (0.7.3, 2026-12-11)".
 
 ## Storage / SQLite (Slice 9)
 - [x] Automated (OPS-02 regression — the legacy layout is what gets read): a fixture tree in the

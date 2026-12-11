@@ -39,31 +39,43 @@ export async function syncThreadCompletionReaction(client, event, { added = fals
 // The owner's native 👍 feedback also means Done. Its untrusted button value cannot name a
 // different conversation/thread or bypass current admission, private membership or sudo rules.
 export async function completeThreadFromFeedback(input) {
-  return changeThreadFromFeedback(input, "up");
+  return (await changeThreadFromFeedback(input, "up")).changed;
 }
 
 export async function postponeThreadFromFeedback(input) {
-  return changeThreadFromFeedback(input, "down");
+  return (await changeThreadFromFeedback(input, "down")).changed;
 }
+
+// The same press, answered with WHY nothing changed, so the clicker can be told: `not-owner`
+// names the person who started the thread (the root every reader of the thread already sees),
+// `unavailable` covers every other refusal and says nothing about which one.
+export async function threadFeedbackOutcome(input) {
+  const verdict = input?.parsed?.verdict;
+  if (verdict !== "up" && verdict !== "down") return UNAVAILABLE;
+  return changeThreadFromFeedback(input, verdict);
+}
+
+const UNAVAILABLE = Object.freeze({ changed: false, reason: "unavailable", ownerId: "" });
 
 async function changeThreadFromFeedback({ client, body, parsed }, verdict) {
   const channelId = body?.channel?.id || body?.container?.channel_id;
   const threadTs = body?.message?.thread_ts || body?.message?.ts;
   const userId = body?.user?.id;
-  if (parsed?.verdict !== verdict || !channelId || !threadTs || !userId || parsed.channel !== channelId || parsed.threadTs !== threadTs) return false;
+  if (parsed?.verdict !== verdict || !channelId || !threadTs || !userId || parsed.channel !== channelId || parsed.threadTs !== threadTs) return UNAVAILABLE;
   const row = getSlackThread(channelId, threadTs);
-  if (!row || row.starter_id !== userId || !isSlackThreadEligible(row)) return false;
+  if (!row || !isSlackThreadEligible(row)) return UNAVAILABLE;
+  if (row.starter_id !== userId) return { changed: false, reason: "not-owner", ownerId: row.starter_id };
   const version = accessVersion;
   const entry = await getChannelEntry(channelId);
-  if (!entry) return false;
+  if (!entry) return UNAVAILABLE;
   const access = await accessContext(client, userId);
-  if (!await access.allows({ ...entry, channelId }, threadTs)) return false;
+  if (!await access.allows({ ...entry, channelId }, threadTs)) return UNAVAILABLE;
   const page = await client.conversations.replies({ channel: channelId, ts: threadTs, limit: 1 });
   const root = page?.ok !== false && page?.messages?.find((message) => message.ts === threadTs);
-  if (slackThreadRootOwner(channelId, root) !== userId) return false;
+  if (slackThreadRootOwner(channelId, root) !== userId) return UNAVAILABLE;
   const freshAccess = await accessContext(client, userId);
   const freshEntry = await getChannelEntry(channelId);
-  if (!await freshAccess.allows(freshEntry && { ...freshEntry, channelId }, threadTs) || version !== accessVersion) return false;
+  if (!await freshAccess.allows(freshEntry && { ...freshEntry, channelId }, threadTs) || version !== accessVersion) return UNAVAILABLE;
   const changed = verdict === "down" ? setSlackThreadLater(channelId, threadTs, userId, true)
     : setSlackThreadDone(channelId, threadTs, userId, true);
   if (changed) await syncThreadDoneMarker(client, channelId, threadTs);
@@ -80,5 +92,5 @@ async function changeThreadFromFeedback({ client, body, parsed }, verdict) {
       if (code !== "already_reacted") console.error("[slack] liked answer marker failed:", code || "slack_unavailable");
     }
   }
-  return changed;
+  return changed ? { changed: true } : UNAVAILABLE;
 }

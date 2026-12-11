@@ -11379,9 +11379,10 @@ deletions and background outcomes do not resume it. Postponement has no timer an
 running work. Done/Reopen clears it.
 
 The root owner's native **👎 answer-feedback button** also moves the conversation to Later,
-including an explicitly completed conversation, and privately confirms the change. Other readers
-can still leave feedback without changing the owner's list. The existing **👍 feedback → Done**
-behavior is preserved. Button values cannot choose another channel/thread; every mutation checks
+including an explicitly completed conversation, and privately confirms the change. A press by
+anyone else changes nothing and is answered privately with who can: "Not moved to Later. Only
+<the person who started this thread> can move it to Later." The existing **👍 feedback → Done**
+behavior is preserved, with the same private answer for a 👍 by someone who did not start the thread. Button values cannot choose another channel/thread; every mutation checks
 current ownership, conversation admission, private membership and sudo access. Browser changes
 also require the personal Activity session, Origin and CSRF token. Moving to Later adds the bot's
 🕒 (`clock3`) reaction to the main Slack post, including from an answer's 👎 button. Resume,
@@ -13760,10 +13761,17 @@ revisions on failed sync. Details and compatibility limits: `docs/SKILLS.md`.
   carrying `feedback_buttons` (`cg_reply_feedback`) on every streamed, classic, unattended and
   fallback answer that carries the stats footer (not on bare notices such as "🛑 Stopped.").
   The buttons use **Mark as done (thread owner only)** and **Move to Later (thread owner only)** as their text, with matching descriptive
-  screen-reader labels, to explain the thread owner's Activity actions. Any
-  channel member's verdict counts — it is an opinion, not a privilege: the click is acknowledged,
-  recorded as a `reply_feedback` event (channel, thread, message, clicker, verdict, requester) and
-  a 👎 answers the clicker privately, inviting the correction in the thread. If Slack rejects the
+  screen-reader labels, to explain the thread owner's Activity actions. Every press is
+  acknowledged and recorded as a `reply_feedback` event (channel, thread, message, clicker,
+  verdict, requester). Only the press of the person who started the thread changes the
+  conversation: their 👎 is confirmed privately ("Moved to Later…") and their 👍 shows as the Done
+  mark on the thread. A press that changed nothing is answered privately with why
+  (`src/slack/feedback-reply.ts`): someone who did not start the thread is told who did ("Not
+  moved to Later. Only <@owner>, who started this thread, can move it to Later.", "Not marked
+  done. Only <@owner>, …"), and any other refusal (a conversation the gateway does not track,
+  access since removed, a stale button) reads "This button works only in a conversation you
+  started and can still use." No press is answered as an opinion of the answer: the earlier
+  "Thanks for the 👎 — reply in this thread with what was off" line is gone. If Slack rejects the
   block on a terminal write, the footer is retried without it (see the tiered recovery under
   *Composed replies*). → TEST-PLAN: Answer feedback.
 - **Dashboard opens the clicker's personal Activity page** via a private, fresh link reusable for ten minutes,
