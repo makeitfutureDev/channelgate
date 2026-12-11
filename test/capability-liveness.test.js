@@ -213,6 +213,11 @@ test("the host stdio control server applies the same liveness rule through the d
 
   assert.match(await call(), new RegExp(CAPABILITY_IDLE_REASON.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "idle channel: refused with the same sentence");
   const releaseTurn = markLive({ channelId: CHANNEL, ownerId: AUTHOR, kind: "turn", id: "sudo-turn" });
+  const stageCheck = () => daemon.call("capability", { capability: cap, tool: "stage_file_for_composio" });
+  assert.equal((await stageCheck()).personalComposioPaused, false);
+  const releaseOther = markLive({ channelId: CHANNEL, ownerId: "U_OTHER", kind: "turn", id: "other-thread" });
+  try { assert.equal((await stageCheck()).personalComposioPaused, true, "the stdio child receives the daemon's owner check"); }
+  finally { releaseOther(); }
   assert.doesNotMatch(await call(), /capability rejected/i, "a live /sudo turn keeps working");
   const releaseJob = markLive({ channelId: CHANNEL, ownerId: AUTHOR, kind: "job", id: "sudo-job" });
   releaseTurn();
