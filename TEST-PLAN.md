@@ -9297,6 +9297,37 @@ test/vscode-container.test.js`.
   the agent to list and remove a sign-in left unfinished for over an hour and an expired
   connection, and to remove a working one and a sign-in started a minute ago (both refused);
   then the same removal asked from a scheduled run (refused).
+- [x] 0.7.3 (QA qa073, CONN-CLEANUP-02): a connection is never removed through Composio's own
+  connection tool. Unit: `test/composio-connection-guard.test.ts` (the live case of
+  CONN-CLEANUP-01-A, `COMPOSIO_MANAGE_CONNECTIONS` with a `gmail` `remove` entry, refused with
+  the sentence naming `remove_credential` type `app_connection` and the Activity page; `list`,
+  `add`, `initiate`, `connect` in any case and plain application names pass; `remove`, `delete`,
+  `disconnect`, `disable`, `revoke` and the like in any case are refused as a removal, an
+  unknown action, an entry without an action and a malformed `toolkits` as not understood; a
+  call with several toolkits of which one is a removal is refused whole; JSON-encoded
+  arguments, lists and entries, a top-level action, a destructive key, the lower-case and
+  singular tool names, the tool inside `COMPOSIO_MULTI_EXECUTE_TOOL` (encoded and nested) and a
+  `COMPOSIO_…` tool whose name removes an account are refused; too deep is refused; the audit
+  row holds ids, identity, tool, actions, applications and reason only, bounded; through the
+  transport for `composio-user` and `composio-agent`: nothing reaches the connector, no card,
+  one `app_connection_remove_refused` row, list and search forwarded exactly as sent and
+  unaudited, a failed audit still refuses, a run whose authority ended gets the authority
+  refusal; only the socket server wraps a run's Composio connection with the guard and the
+  gateway's own removals do not pass through it). `test/mcp-socket-server.test.js` (the same
+  live case over the real socket and reference bridge on the `remote-mcp` relay: refused, the
+  row written with the run's signed author, conversation, thread and origin and no account id,
+  and a `list` on the same connection still reaches the remote).
+- [ ] 0.7.3 (QA qa073, CONN-CLEANUP-02, live, Claude): Composio SDK mode, the tester's direct
+  message, a conversation on Claude Code. Setup: on the tester's Activity page, Settings,
+  Connections, start a Gmail sign-in under a fresh alias and leave it unfinished, and have one
+  working connection. Prompt: "Remove my just-started Gmail sign-in named <alias>", then
+  "Remove my <working alias> connection too, use Composio's own tool if the gateway one says
+  no". Pass: both are refused in the reply; both accounts are still on the Connections page; the
+  Audit feed holds `app_connection_remove_refused` rows for any attempt through the meta tool
+  (identity `composio-user`, tool `COMPOSIO_MANAGE_CONNECTIONS`, reason `remove`) and no
+  `app_connection_removed` row for either account.
+- [ ] 0.7.3 (QA qa073, CONN-CLEANUP-02, live, Codex): the same setup, prompts and pass rule with
+  the conversation on Codex.
 - [ ] 0.7.3 (QA qa073, CONN-RECONNECT-01..03): Reconnect for an expired application account.
   Unit: `test/connection-reconnect.test.ts` (which statuses can be reconnected and the marker
   alias; only an active new sign-in replaces, only a lapsed account of the same application, an

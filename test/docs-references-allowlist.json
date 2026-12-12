@@ -24,6 +24,10 @@
       "kind": "table",
       "reason": "a gateway.db table the schema and store descriptions name"
     },
+    "app_connection_remove_refused": {
+      "kind": "event",
+      "reason": "audit event of a connection removal refused on Composio's own connection tool (src/mcp/composio-connection-guard.ts)"
+    },
     "approval_card": {
       "kind": "value",
       "reason": "source of a user-approval audit row (src/gateway/user-approval-requests.ts)"

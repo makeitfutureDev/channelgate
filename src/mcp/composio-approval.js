@@ -1,9 +1,12 @@
 // Connector membership changes require a human decision outside the engine's tool policy.
 // This transport sits in front of BOTH token-mode and SDK-mode Composio, on the daemon.
 // Which calls change membership, and what the card shows of each, is one table of chat toolkits
-// (Slack, Microsoft Teams, Google Chat): composio-chat-toolkits.ts.
+// (Slack, Microsoft Teams, Google Chat): composio-chat-toolkits.ts. The same transport refuses,
+// before anything else is asked, a call that would remove or disable an application connection
+// through Composio's own connection tool (composio-connection-guard.ts), and audits the refusal.
 import { createHash } from "node:crypto";
 import { listed, membershipPreview, membershipToolkit, refusal } from "./composio-chat-toolkits.ts";
+import { connectionCallRefusal, connectionRefusalAudit } from "./composio-connection-guard.ts";
 
 const normalize = (name) => String(name || "").toUpperCase().replace(/[^A-Z0-9]+/g, "_");
 const opaque = (name) => /(?:WORKBENCH|REMOTE_BASH|PROXY|EXECUTE_CODE|EXECUTE_SHELL|CUSTOM_API|HTTP_REQUEST|API_REQUEST)/.test(name);
@@ -109,8 +112,12 @@ export function composioRefusalText(stage, error, label = "Slack channel members
   return `Connector action was not executed: this run's gateway authority is no longer valid (the turn, job or session that started it has ended or was revoked), so connector calls are refused. Retrying in this run will not help. ${NO_BYPASS}`;
 }
 
-/** Wrap an MCP Transport without changing its lifecycle or the upstream SDK implementation. */
-export function withComposioApproval(transport, { identity, authorize, requestApproval }) {
+/**
+ * Wrap an MCP Transport without changing its lifecycle or the upstream SDK implementation.
+ * `audit(fields)` records a refused connection removal (the daemon passes the event writer); a
+ * failure to record never lets the call through.
+ */
+export function withComposioApproval(transport, { identity, authorize, requestApproval, audit = null }) {
   let closed = false;
   const waiting = new Map();
   const wrapped = {
@@ -131,8 +138,18 @@ export function withComposioApproval(transport, { identity, authorize, requestAp
         void (async () => {
           let stage = "authority";
           let asked = null;
+          let removal = null;
           try {
             const claims = authorize();
+            // A connection is removed only through the gateway's own tool: never forwarded, never a card.
+            removal = connectionCallRefusal(request.params);
+            if (removal) {
+              stage = "connection";
+              if (typeof audit === "function") {
+                await Promise.resolve().then(() => audit(connectionRefusalAudit(removal, claims, identity))).catch(() => {});
+              }
+              throw new Error("connection removal refused");
+            }
             stage = "shape";
             asked = composioApprovalRequest(request.params, identity);
             if (asked) {
@@ -158,7 +175,7 @@ export function withComposioApproval(transport, { identity, authorize, requestAp
             if (!closed && !pending.cancelled) {
               await transport.send({ jsonrpc: "2.0", id: request.id, result: {
                 isError: true,
-                content: [{ type: "text", text: composioRefusalText(stage, error, asked?.label) }],
+                content: [{ type: "text", text: stage === "connection" ? removal.text : composioRefusalText(stage, error, asked?.label) }],
               } });
             }
           } finally {

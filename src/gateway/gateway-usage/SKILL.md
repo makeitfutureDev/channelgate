@@ -353,7 +353,8 @@ read. See `references/reading.md` before changing search strategy.
    guessing. When they would rather be rid of it, or ask you to clean up dead connections,
    `remove_credential` with the same type removes one that is expired or was left unfinished
    for over an hour (`references/administration.md`); a working connection is never removed
-   that way.
+   that way. Remove a connection ONLY with that tool, never with the `remove` action of
+   `COMPOSIO_MANAGE_CONNECTIONS`: the gateway refuses it and records the attempt.
 
 **In a DM you have no account of your own:** a one-to-one conversation gets only `composio-user`.
 “Your email” cannot be answered there — say so and offer to do it in a channel.

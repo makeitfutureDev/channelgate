@@ -72,6 +72,8 @@ import { runRemoteRelay } from "./remote-relay.js";
 import { getPrivateMcpHosts } from "../config/settings.js";
 import { withComposioApproval } from "./composio-approval.js";
 import { COMPOSIO_EXEC_SERVICE, serveComposioExec } from "./composio-exec.js";
+import { APP_CONNECTION_REMOVE_REFUSED } from "./composio-connection-guard.ts";
+import { logEvent } from "../util/logger.js";
 
 const HELLO_TIMEOUT_MS = 2_000;
 const HELLO_MAX_BYTES = 64 * 1024;
@@ -264,6 +266,8 @@ export function serveMcpConnection(socket, { handlers = {}, secret = () => proce
             return current.claims;
           },
           requestApproval: (body) => daemon.call("approval", body),
+          // A connection removal asked of the meta tool is refused; the attempt is recorded.
+          audit: (fields) => logEvent(APP_CONNECTION_REMOVE_REFUSED, fields),
         });
       }
       if (frame.service === "gateway") {

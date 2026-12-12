@@ -707,6 +707,11 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `composio-read-only.ts` (a pure classifier) calls read only, checks `departmentAuthority` live on
   every request and again right before the call, and audits every use before it and every
   refusal (`department_account_read`, `department_account_refused`).
+  `composio-approval.js` is the transport the socket server puts in front of every run's
+  Composio connection (both identities, SDK and token mode, container and `/sudo`): the
+  membership approval card (`composio-chat-toolkits.ts`) and the refusal of a connection removal
+  asked of Composio's own connection tool (`composio-connection-guard.ts`, a pure decision;
+  audited as `app_connection_remove_refused`).
 - `src/platforms/` — the CHAT-SURFACE layer, to chat platforms what `src/engines/` is to engines.
   `contract.js` (the closed capability spec + fail-closed adapter validation), `registry.js` +
   `adapters.js` + `slack.js`/`googlechat.js`/`msteams.js` (per-platform FACTS: what renders, what

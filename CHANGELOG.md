@@ -2,6 +2,12 @@
 
 ## 0.7.3 — in development
 
+- Fixed: an agent could remove a person's application connection with Composio's own
+  connection tool, skipping every check of the gateway's cleanup (a working connection, a sign-in
+  still in progress, someone else's) and its audit. The gateway now refuses a removal asked of
+  that tool, in either identity and either Composio mode, points the agent at `remove_credential`
+  (type `app_connection`) or the person's Activity page, and records the attempt as
+  `app_connection_remove_refused`. Listing and starting a sign-in work as before.
 - Fixed: Composio SDK file staging now works in ordinary conversations without `/sudo` or a
   personal token. The daemon uses its SDK project key after checking the live signed identity,
   entitlement, personal-owner pause and allowed-app policy. File confinement remains enforced;
