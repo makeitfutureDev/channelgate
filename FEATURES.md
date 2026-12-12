@@ -4915,6 +4915,12 @@ commands start no harness):
   thread is open, the conversation's default (opened by the one-rule section above; before it
   the voice changed one thread only). Mode, Auto and network are no settings of this door; in
   a call that is in no conversation both tools answer in words that one is needed.
+  A conversation's work folder, additional folders, Google Drive folder, VPN, agent description,
+  Lean, approved harnesses and access are shut for the voice door and for a task asked for by voice
+  (the settings layer refuses a delegated origin there). Since 2026-12-12 the voice is told so:
+  asked for one of them it does not dispatch a task that could only be refused, it says that
+  this is not changed by voice and that it is changed in the conversation itself, with its typed
+  command or in its settings. Before, the request was passed on as a task and no refusal was spoken.
 - **Approved limit: GPT-Live has no settings tools.** OpenAI's GPT-Live voice has no tools of
   its own and the gateway's phrase router gets no settings step. There the same request reaches
   the channel agent as a spoken task, and the agent changes the thread with its own

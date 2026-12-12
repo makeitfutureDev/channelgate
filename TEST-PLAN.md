@@ -4240,6 +4240,10 @@ npm run check:static
 npm run test:security-coverage
 ```
 
+- [x] `test/voice-settings-tools.test.ts` (2026-12-12): the voice's instructions name a conversation's
+  work folder, additional folders, Google Drive folder, VPN, agent description, Lean, approved
+  harnesses and access as not changed by voice, tell it not to dispatch a task for them and to say
+  where they are changed (live case f found the request passed on as a task with no spoken refusal).
 - [x] `settings-workspace-directory`: the door matrix of the six settings (voice excluded, the
   agent's card only for a folder added or widened to read-write); the views of an organization
   admin, a manager, an approved member, a direct message's owner (no directory profile), the admin

@@ -139,6 +139,10 @@ test("the voice has the two tools, only the settings whose voice door is open ca
   const gemini = buildSystemInstruction(briefing);
   assert.ok(gemini.includes(voiceSettingsRule()));
   assert.match(voiceSettingsRule(), /changes nothing on its first call/);
+  // A conversation's folders, Drive folder, VPN, agent profile and access are shut for the voice door and for a
+  // task asked by voice: the voice is told to refuse in words, never to pass the request on as a task.
+  assert.match(voiceSettingsRule(), /work folder, additional folders, Google Drive folder, VPN, agent description, Lean, approved harnesses and who may use or manage it are not changed by voice either/);
+  assert.match(voiceSettingsRule(), /do not call run_task for it; say first that this is not changed by voice, then that it is changed in the conversation itself/);
   assert.match(voiceSettingsRule(), /only after they said yes call change_setting again with the same scope, setting and value/);
   assert.match(voiceSettingsRule(), /scope conversation only when the caller asked for the conversation, the channel or the default/);
   assert.match(voiceSettingsRule(), /not a conversation's mode, Auto or network/);
