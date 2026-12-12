@@ -29,7 +29,7 @@ import { isForceStopping } from "./shutdown.js";
 import { runQueue } from "./thread-turn-owner.ts";
 import { hasSavedTurnAnswer } from "./turn-answer.ts";
 
-type Stale = DelegatedRequest & { voiceExecutionStarted?: boolean; replySaved?: boolean };
+type Stale = DelegatedRequest & { voiceExecutionStarted?: boolean; replySaved?: boolean; startedAt?: string | number };
 // How often one request is tried again after its chat system connected: with the default 30 s
 // between passes, about ten minutes of a roster that cannot be read.
 const MAX_ATTEMPTS = 20;
@@ -113,9 +113,12 @@ export function createDelegatedRecovery(stale: Stale[], overrides: Partial<Deps>
     const reservation = resumeDelegatedTurn(deps.queue, rec);
     let preserved = false;
     try {
-      // `posted`: the request line was written in the thread when the request was accepted.
+      // `posted`: the request line was written in the thread when the request was accepted, so
+      // the thread's earlier messages are the ones before `requestedAt`.
+      const requestedAt = new Date(rec.startedAt ?? "").getTime();
       const outcome = await service.run(actor, { runId: rec.id, origin: String(rec.origin), channelId: rec.channelId, slug: rec.slug, isDM: rec.isDM,
-        threadKey: rec.threadKey, shown: rec.text, text: rec.engineText || rec.text, posted: true, taskKind: kind.taskKind, answerAccess: kind.answerAccess, words: kind.words }, reservation);
+        threadKey: rec.threadKey, shown: rec.text, text: rec.engineText || rec.text, posted: true, ...(requestedAt > 0 ? { requestedAt } : {}),
+        taskKind: kind.taskKind, answerAccess: kind.answerAccess, words: kind.words }, reservation);
       if (outcome.preserved) { preserved = true; return true; }
       await deps.report(null, rec, { result: outcome.result, failure: outcome.failure === "stopped" ? "it was stopped" : outcome.failure });
     } finally {

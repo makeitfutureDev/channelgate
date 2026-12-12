@@ -2,6 +2,15 @@
 
 ## 0.7.3 — in development
 
+- Fixed: a request sent into a thread from somewhere else (from a person's direct message with
+  `my_conversations`, or a voice call's task) did not get the thread's earlier messages when its
+  session was new for its author, so it could answer that the thread had no earlier messages with
+  the conversation right above it — for example a member's request into a thread an admin started,
+  on an added Claude Code license. It now gets them the way a message typed in the thread does: up
+  front in a thread that never had a session, otherwise when the gateway starts that author a
+  fresh session. Only what the person may read in that conversation is used, at most the last 20
+  messages. On Slack, Microsoft Teams and Google Chat, with every harness.
+
 - Security: a conversation's agent could read another conversation's memory files. Channel
   memory refused a link in place of a memory file but not a link in place of the memory folder,
   so an agent that replaced that folder with a link got another work folder's Markdown files back

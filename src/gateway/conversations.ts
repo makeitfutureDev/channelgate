@@ -30,11 +30,14 @@ import { platformOfConversation } from "../platforms/ids.js";
 import { platformLabel } from "../platforms/registry.js";
 import { finishActiveRun } from "./active-runs.js";
 import { DELEGATED_SUDO_REFUSAL, isSudoThread } from "./delegated-sudo.ts";
+import { DELEGATED_CONTEXT_FETCH, NO_DELEGATED_CONTEXT, delegatedThreadContext, type DelegatedContext, type RequestCut } from "./delegated-thread-context.ts";
 import { beginDelegatedExecution, reserveDelegatedTurn, type DelegatedRequest, type RequestWords } from "./delegated-turn.ts";
 import { personIdentities, type PersonIdentity } from "./person-identities.ts";
 import { footerText } from "./reply-stats.js";
 import { runMessage } from "./run.js";
+import { hasThreadSession } from "./sessions.js";
 import { isForceStopping } from "./shutdown.js";
+import { getThreadClean } from "./thread-engine.js";
 import { runQueue } from "./thread-turn-owner.ts";
 import { deliverTurnAnswer } from "./turn-answer.ts";
 import { turnReplyCallbacks } from "./turn-replies.ts";
@@ -68,8 +71,12 @@ export type ConversationRequest = {
   shown: string;
   /** What the engine receives; a function is evaluated when the request leaves the queue. */
   text: string | (() => string);
-  /** True when the visible request is already the thread's first message. */
+  /** True when the visible request is already in the thread: its first message (a thread the
+   *  request opened), or, with `requestedAt`, a request posted before a restart. */
   posted?: boolean;
+  /** When an already posted request was accepted (epoch ms): the thread's earlier messages are
+   *  the ones before it. Without it a posted request opened its thread and has none. */
+  requestedAt?: number;
   /** Where the request came from, linked under it in the thread: the hub of the call or chat. */
   via?: Via | null;
   overrides?: Record<string, unknown> | null;
@@ -112,6 +119,10 @@ type Deps = {
   persona?: Surface["persona"]; link?: Surface["link"];
   /** True for a `/sudo` thread, where no delegated request runs. */
   isSudo: (slug: string, threadKey: string) => Promise<boolean>;
+  /** True once the thread has had an engine session (the marker a typed message's replay asks). */
+  hasSession: (slug: string, threadKey: string) => Promise<boolean>;
+  /** True for a `/clean` session, which is handed no earlier messages. */
+  isClean: (slug: string, threadKey: string) => Promise<unknown>;
 };
 
 /** The call or chat a request was sent from, as the thread shows it: "↪ from [voice call](link)". */
@@ -173,7 +184,7 @@ function splitSystem(wanted: string): { name: string; platform: string } {
 export function createConversationService(overrides: Partial<Deps> = {}) {
   const deps: Deps = { runner: runMessage as Deps["runner"], queue: runQueue, record: recordUsage as Deps["record"], post: postNotice as Deps["post"],
     loadEntry: getChannelEntry, loadUser: getUser, channels: listChannels, loadMeta: getChannelMeta, now: Date.now,
-    identities: personIdentities, isSudo: isSudoThread, connection: (platform) => conversationSurface(platform).connection(),
+    identities: personIdentities, isSudo: isSudoThread, hasSession: hasThreadSession, isClean: getThreadClean, connection: (platform) => conversationSurface(platform).connection(),
     // An option passed as undefined means "the default", as it does for a function parameter.
     ...Object.fromEntries(Object.entries(overrides).filter(([, value]) => value !== undefined)) };
   const surfaceOf = (channelId: string) => conversationSurface(platformOfConversation(channelId));
@@ -401,17 +412,32 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
     throw new Error(`You have a direct message with the agent on ${mine.map((entry) => platformLabel(platformOfConversation(entry.channelId))).join(" and ")}. Name the chat system too.`);
   }
 
-  /** The most recent messages of an already admitted thread, oldest first, with people named. */
-  async function messages(person: Person, channelId: string, threadKey: string, { limit }: { limit?: number } = {}) {
-    // A long call keeps the account it was admitted with; the link behind it is asked every time.
-    if (!await linked(person)) throw httpError(403, "You are not authorized to work in that conversation.");
+  /** The most recent messages of a thread as `person` reads them, oldest first, with people named. */
+  async function namedRows(person: Person, channelId: string, threadKey: string, { limit }: { limit?: number } = {}) {
     const rows = await (deps.readThread || surfaceOf(channelId).readThread)(person.client, channelId, threadKey, { ...(limit ? { limit } : {}), botUserId: person.botUserId });
     const names = new Map<string, string>();
     for (const row of rows) {
       if (row.from !== "agent" && !names.has(row.from)) names.set(row.from, clean(row.name || (await deps.loadUser(row.from).catch(() => null))?.name || "Member", 60));
     }
-    const named: NamedMessage[] = rows.map((row) => ({ from: row.from === "agent" ? "Agent" : names.get(row.from) || "Member", text: row.text }));
+    return rows.map((row) => ({ ...row, sender: row.from === "agent" ? "Agent" : names.get(row.from) || "Member" }));
+  }
+
+  /** The most recent messages of an already admitted thread, oldest first, with people named. */
+  async function messages(person: Person, channelId: string, threadKey: string, { limit }: { limit?: number } = {}) {
+    // A long call keeps the account it was admitted with; the link behind it is asked every time.
+    if (!await linked(person)) throw httpError(403, "You are not authorized to work in that conversation.");
+    const named: NamedMessage[] = (await namedRows(person, channelId, threadKey, { limit })).map((row) => ({ from: row.sender, text: row.text }));
     return { messages: named, text: named.map((row) => `${row.from}: ${row.text}`).join("\n") };
+  }
+
+  /** The thread's earlier messages for a delegated turn authored by `person`, the account whose
+   *  access to the thread was just asked again: the excerpt now when the thread has never had a
+   *  session, else a fetcher for the run core to call when it starts this author a fresh session
+   *  (another lane, a harness switch, a healed session). See ./delegated-thread-context.ts. */
+  function threadContext(person: Person, { channelId, slug, threadKey, cut }: { channelId: string; slug: string; threadKey: string; cut: RequestCut }): Promise<DelegatedContext> {
+    return delegatedThreadContext({ slug, threadKey, cut, label: platformLabel(platformOfConversation(channelId)),
+      read: () => namedRows(person, channelId, threadKey, { limit: DELEGATED_CONTEXT_FETCH }),
+      hasSession: deps.hasSession, isClean: deps.isClean });
   }
 
   /** Admit, then read as the admitted account. */
@@ -507,9 +533,13 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
       return { result: null, failure: DELEGATED_SUDO_REFUSAL };
     }
     try {
+      // Where the request sits in the thread: the thread's earlier messages are the ones before it.
+      const postedAt = deps.now();
       const posted = request.posted ? { messageId: threadKey }
         : await deps.post(client, { conversationId: channelId, threadKey, ...(await requestMessage(person, channelId, words, request.shown, request.via || null)) });
       if (!posted?.messageId) throw new Error(`Could not post the ${words.request} in the thread.`);
+      const cut: RequestCut | null = !request.posted ? { messageId: String(posted.messageId), atMs: postedAt }
+        : Number(request.requestedAt) > 0 ? { atMs: Number(request.requestedAt) } : null;
       await (deps.recordRequest || surface.recordRequest)(client, { channelId, threadKey, messageId: posted.messageId, userId, slug: request.slug, text: request.shown, assertCurrent: hooks.assertLive });
       controller.signal.throwIfAborted();
       await acquired;
@@ -533,12 +563,19 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
         // A thread of a channel the person can see, found by a channel-wide search, is asked again by that rule.
         if (!access.ok && await channelAllows(person, channelId, threadKey)) access = { ok: true, unavailable: false };
         if (!access.ok) throw new Error(access.unavailable ? `The ${words.who}'s access to this thread could not be confirmed right now.` : `The ${words.who} no longer has access to this thread.`);
+        // The thread's earlier messages, as a typed message's turn gets them: read now, as the
+        // account just admitted, so they are what this person may read there. A thread the request
+        // opened has none.
+        const context = cut ? await threadContext(person, { channelId, slug: request.slug, threadKey, cut }) : NO_DELEGATED_CONTEXT;
         controller.signal.throwIfAborted();
         if (preserved()) return { preserved: true };
         if (!beginDelegatedExecution(request.runId)) throw new Error(`The ${words.queued} is no longer queued.`);
         result = await deps.runner({
           channelId, authorId: userId, workspaceId: person.workspaceId || "", threadKey,
-          text: typeof request.text === "function" ? request.text() : request.text,
+          text: context.text + (typeof request.text === "function" ? request.text() : request.text),
+          // A session the run core starts fresh in place of this thread's (another lane for this
+          // author, a harness switch, a healed session) is handed the same earlier messages.
+          getFallbackContext: context.fallback,
           ...(request.overrides ? { overrides: request.overrides } : {}),
           // A delegated origin by construction: reserve() admitted the request through
           // reserveDelegatedTurn, which refuses every other one, and runMessage checks it again.
@@ -584,7 +621,7 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
     return (deps.markDone || surfaceOf(channelId).markDone)(actor.client, { channelId, threadKey, userId: actor.userId, assertCurrent });
   }
 
-  return { format, say, parseId, list, listChannel, allowed, admit, refuseSudo, resolveChannel, messages, read, openThread, openNote, link, reserve, release, run, markDone };
+  return { format, say, parseId, list, listChannel, allowed, admit, refuseSudo, resolveChannel, messages, read, threadContext, openThread, openNote, link, reserve, release, run, markDone };
 }
 
 export type ConversationService = ReturnType<typeof createConversationService>;

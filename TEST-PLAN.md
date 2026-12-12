@@ -11,6 +11,55 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A delegated request into a thread gets its earlier messages (0.7.3, 2026-12-12)
+
+Fix (FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/delegated-thread-context.test.ts test/delegated-thread-context-run.test.ts test/conversation-service.test.ts test/dm-conversations.test.ts test/delegated-recovery.test.ts test/delegated-sudo-refusal.test.ts test/thread-conversation-surface.test.ts test/slack-run-recovery.test.ts test/voice-calls.test.js test/voice-chatgpt-settings-confirmation.test.ts test/platform-thread-hydration.test.js test/teams-thread-hydration.test.js test/author-runtime-isolation.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `test/delegated-thread-context-run.test.ts` (Claude Code, real run core, fake runtime): an
+  admin's turn leaves the thread's session in the admin lane; a member's `dm_request` into the
+  thread runs in the project lane with a fresh session whose prompt carries the thread excerpt
+  (the admin's question and the agent's answer, not the request itself); the member's next request
+  resumes (`-r`) and carries no excerpt. Without the fix the first prompt has no excerpt
+  (`"session":"fresh"`).
+- [x] `test/delegated-thread-context.test.ts`: a thread that never had a session gets the excerpt
+  ahead of the request, cut at the request's own message (nothing posted after it), and no
+  fetcher; a thread with a session gets the request alone and a lazy fetcher (nothing read until
+  it is called) returning the same excerpt; a `/clean` session, a thread the request opened and a
+  failed read add nothing; a request posted before a restart is cut at its accepted time; the cut
+  falls back from the message id to the time; a slow read is bounded and logged once. The surface
+  Microsoft Teams and Google Chat share gives the same excerpt through the chat system's own
+  reader, the app's messages named Agent.
+- [x] Updated: `conversation-service`, `dm-conversations`, `voice-calls`,
+  `voice-chatgpt-settings-confirmation` read the request after a leading excerpt;
+  `thread-conversation-surface` expects each row's time.
+
+Live (not yet executed). Setup: on the Slack test workspace, a private test channel whose harness
+is an added Claude Code license, an organization admin and an approved non-admin member both in it.
+Run each case once with the channel's harness on Claude Code and once on Codex (an added Codex
+license, so the lanes keep separate sessions).
+
+- [ ] DELEGATED-CONTEXT-01 (Claude Code, Codex): the admin writes in a new thread "@agent which
+  shell does this channel use?" and waits for the answer. The member, in their direct message with
+  the agent: "send to <link of that thread>: summarize this thread in one sentence". Expected: the
+  request is posted in the thread under the member's name and the answer names the admin's question
+  and the agent's earlier answer; the delegated turn's `run_config` shows `origin` `dm_request` and
+  `isNewSession` true. Pass: the summary reflects the two earlier messages, never "this thread has
+  no earlier messages".
+- [ ] DELEGATED-CONTEXT-02 (Claude Code, Codex): the member sends a second request into the same
+  thread the same way ("send to <link>: what did I ask you just now?"). Expected: `isNewSession`
+  false, and the answer names the member's first request. Pass: answered from the session, with no
+  second copy of the thread in the prompt (the turn's input tokens stay close to the request's).
+- [ ] DELEGATED-CONTEXT-03 (Claude Code, Codex): from the Activity page, the member starts a voice
+  call in a thread only people wrote in (two messages, no agent) and says "summarize this thread".
+  Expected: the answer in the thread reflects the two messages. Pass: it does.
+- [ ] DELEGATED-CONTEXT-04 (engine-independent, Microsoft Teams or Google Chat): repeat 01 in a Teams
+  channel thread or a Google Chat space thread with history reading approved. Pass: as 01.
+
 ## Channel memory and other work-folder reads stay inside the conversation's folder (0.7.3, 2026-12-12)
 
 ```sh

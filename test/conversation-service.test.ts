@@ -151,7 +151,9 @@ test("a request is posted under the person's name, recorded as theirs, run as th
   assert.deepEqual({ ...f.recorded[0], assertCurrent: undefined }, { channelId: "C_WORK", threadKey: "55.000001", messageId: "100.000100", userId: "U_MINE", slug: entry.slug, text: "Run the **tests**", assertCurrent: undefined });
   assert.equal(f.runs.length, 1);
   assert.equal(f.runs[0].authorId, "U_MINE"); assert.equal(f.runs[0].origin, VOICE_CALL_ORIGIN); assert.equal(f.runs[0].workspaceId, "T_WORK");
-  assert.equal(f.runs[0].text, "Run the tests\n\n[note]", "the engine text is resolved when the request leaves the queue");
+  // The thread never had a session, so its earlier messages lead (src/gateway/delegated-thread-context.ts).
+  assert.match(f.runs[0].text, /^\[Thread context — the earlier messages of this EXISTING Slack thread[\s\S]*Tiberiu: Earlier message\n[\s\S]*Agent: Earlier reply\n/);
+  assert.ok(f.runs[0].text.endsWith("[End of earlier thread context.]\n\nRun the tests\n\n[note]"), "the engine text is resolved when the request leaves the queue");
   assert.equal(f.delivered.length, 1); assert.equal(f.delivered[0].threadKey, "55.000001"); assert.equal(f.delivered[0].footer, true);
   assert.equal(f.records[0].taskKind, "voice-task"); assert.equal(f.records[0].authorId, "U_MINE");
   assert.equal(getDb().prepare("SELECT COUNT(*) AS n FROM active_runs WHERE id=?").get("run-1").n, 0, "release finishes the durable row");

@@ -11,6 +11,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
+// A delegated turn into a thread with earlier messages and no session starts with them
+// (src/gateway/delegated-thread-context.ts); what follows the excerpt is the request.
+const requestOf = (text: string) => String(text).replace(/^\[Thread context[\s\S]*?\[End of earlier thread context\.\]\n\n/, "");
 const load = (name: string) => import(name);
 const { getDb } = await load("../src/db/index.js");
 const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await load("../src/config/store.js");
@@ -199,7 +202,7 @@ test("a request into an existing thread is posted under the person's name, run a
   assert.equal(run.origin, DM_REQUEST_ORIGIN);
   assert.equal(run.channelId, "C_WORK");
   assert.equal(run.threadKey, "55.000001");
-  assert.match(run.text, /^Also update the README\.\n\n\[Chat note: Tiberiu sent this request from their direct message with the agent instead of typing it here/);
+  assert.match(requestOf(run.text), /^Also update the README\.\n\n\[Chat note: Tiberiu sent this request from their direct message with the agent instead of typing it here/);
 
   // Durable while it runs: the row names the origin and where the outcome is reported.
   assert.equal(during.length, 1);
@@ -315,7 +318,7 @@ test("a person's requests in flight are capped, and the count is given back when
   open();
   await f.settled(2 * MAX_REQUESTS_IN_FLIGHT);
   assert.equal(f.runs.length, MAX_REQUESTS_IN_FLIGHT, "the thread's own queue ran them one after another");
-  assert.deepEqual(f.runs.map((run) => run.text.split("\n")[0]), ["Request 1", "Request 2", "Request 3", "Request 4", "Request 5"]);
+  assert.deepEqual(f.runs.map((run) => requestOf(run.text).split("\n")[0]), ["Request 1", "Request 2", "Request 3", "Request 4", "Request 5"]);
   await delay(20);
   const again: any = await f.dm.handle(f.body("send", { id: "C_SALES:44.000001", request: "Now there is room" }));
   assert.equal(again.ok, true);
