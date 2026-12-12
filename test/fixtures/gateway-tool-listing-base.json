@@ -2627,7 +2627,7 @@
        "user",
        "agent"
       ],
-      "description": "Which Composio identity will run that tool: \"user\" = composio-user (the requester's own account), \"agent\" = composio-agent. Must match the identity you then execute the tool with — a file staged on one account's key is not visible to the other."
+      "description": "Which Composio identity will run that tool: \"user\" = composio-user (the requester's own account), \"agent\" = composio-agent. Personal mode uses that identity's key. SDK mode stages in the configured project; executing the destination tool still requires the authorized identity and connected account."
      },
      "filename": {
       "description": "Override the name Composio records; defaults to the file's own.",
@@ -3679,7 +3679,7 @@
        "user",
        "agent"
       ],
-      "description": "Which Composio identity will run that tool: \"user\" = composio-user (the requester's own account), \"agent\" = composio-agent. Must match the identity you then execute the tool with — a file staged on one account's key is not visible to the other."
+      "description": "Which Composio identity will run that tool: \"user\" = composio-user (the requester's own account), \"agent\" = composio-agent. Personal mode uses that identity's key. SDK mode stages in the configured project; executing the destination tool still requires the authorized identity and connected account."
      },
      "filename": {
       "description": "Override the name Composio records; defaults to the file's own.",
@@ -4175,7 +4175,7 @@
        "user",
        "agent"
       ],
-      "description": "Which Composio identity will run that tool: \"user\" = composio-user (the requester's own account), \"agent\" = composio-agent. Must match the identity you then execute the tool with — a file staged on one account's key is not visible to the other."
+      "description": "Which Composio identity will run that tool: \"user\" = composio-user (the requester's own account), \"agent\" = composio-agent. Personal mode uses that identity's key. SDK mode stages in the configured project; executing the destination tool still requires the authorized identity and connected account."
      },
      "filename": {
       "description": "Override the name Composio records; defaults to the file's own.",
