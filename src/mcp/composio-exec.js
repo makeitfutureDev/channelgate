@@ -71,6 +71,23 @@ export function safeAccount(item = {}) {
   };
 }
 
+// One page of connected accounts, each reduced to its safe fields (`safeAccount`), WITH the Composio
+// user id that owns it. `@composio/core`'s `connectedAccounts.list` checks every item against a
+// schema that has no `user_id` field and drops it, so an organization-wide listing would name no
+// owner and an admin could not pass the `userId` that reaches that person's account. The SDK's own
+// API client (`getClient()`, the same key and endpoint) returns the API's item unchanged; the
+// typed list stays the fallback for a client that has no raw API.
+export async function listAccountsPage(sdk, { userId = "", toolkit = "", cursor = "" } = {}) {
+  const api = typeof sdk?.getClient === "function" ? sdk.getClient() : null;
+  const response = typeof api?.connectedAccounts?.list === "function"
+    ? await api.connectedAccounts.list({ ...(userId ? { user_ids: [userId] } : {}), ...(toolkit ? { toolkit_slugs: [toolkit] } : {}), ...(cursor ? { cursor } : {}) })
+    : await sdk.connectedAccounts.list({ ...(userId ? { userIds: [userId] } : {}), ...(toolkit ? { toolkitSlugs: [toolkit] } : {}), ...(cursor ? { cursor } : {}) });
+  return {
+    items: (response?.items || []).map(safeAccount),
+    cursor: String(response?.next_cursor || response?.nextCursor || ""),
+  };
+}
+
 const grantIds = (claims) => {
   const out = {};
   for (const grant of claims?.composioSessions || []) {
@@ -168,13 +185,13 @@ export function createComposioExecHandler({
   }
 
   async function accountsFor(sdk, userId, toolkit = "") {
-    const query = { userIds: [userId], ...(toolkit ? { toolkitSlugs: [toolkit] } : {}) };
     const out = [];
-    let cursor;
+    let cursor = "";
     for (let page = 0; page < 20; page += 1) {
-      const response = await sdk.connectedAccounts.list({ ...query, ...(cursor ? { cursor } : {}) });
-      out.push(...(response?.items || []).map(safeAccount));
-      cursor = response?.nextCursor || response?.next_cursor;
+      const response = await listAccountsPage(sdk, { userId, toolkit, cursor });
+      // Asked for one user id: an account the API returned without its owner is still that user's.
+      out.push(...response.items.map((item) => ({ ...item, userId: item.userId || userId })));
+      cursor = response.cursor;
       if (!cursor) break;
     }
     return out;
@@ -210,11 +227,11 @@ export function createComposioExecHandler({
       const toolkit = request.toolkit === undefined ? "" : String(request.toolkit).toLowerCase();
       if (toolkit && !TOOLKIT_RE.test(toolkit)) fail("Invalid toolkit slug.");
       const out = [];
-      let cursor;
+      let cursor = "";
       for (let page = 0; page < 50; page += 1) {
-        const response = await sdk.connectedAccounts.list({ ...(toolkit ? { toolkitSlugs: [toolkit] } : {}), ...(cursor ? { cursor } : {}) });
-        out.push(...(response?.items || []).map(safeAccount));
-        cursor = response?.nextCursor || response?.next_cursor;
+        const response = await listAccountsPage(sdk, { toolkit, cursor });
+        out.push(...response.items);
+        cursor = response.cursor;
         if (!cursor) break;
       }
       return { accounts: out };
