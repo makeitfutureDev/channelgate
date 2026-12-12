@@ -402,9 +402,25 @@ function boardItem(facts, conv, ctx) {
   };
 }
 
+// A schedule shown from a conversation the agent was removed from (automationBoard, to the person
+// who created it): its own settings and its verdict, read only, because changing, running or
+// acknowledging it needs the conversation, and every such request is refused by the endpoint's own
+// conversation check (checkedConversation) whatever the page sends. What its runs left in the
+// conversation is not shown: no thread to open, no run's own text, and a problem keeps its label
+// and fix steps without the run's words. `agentAbsent` tells the page why it is read only.
+function heldItem(item) {
+  return {
+    ...item, agentAbsent: true, canEdit: false, canDelete: false, canRunNow: false, canAcknowledge: false, canEditRoi: false,
+    problem: item.problem ? { ...item.problem, message: item.problem.key === "undeliverable" ? item.problem.message : item.problem.label } : null,
+    lastRun: item.lastRun ? { ...item.lastRun, summary: "", error: "", thread: null } : null,
+  };
+}
+
 // Every automation the viewer may see, with its health verdict, plus the board's totals.
 // `adminConsole` is the admin UI: every conversation on every platform, every DM, sudo rows.
-// Otherwise it is exactly the Activity dashboard's rule (automationChannels above).
+// Otherwise it is exactly the Activity dashboard's rule (automationChannels above), with one
+// addition: in a conversation the agent was removed from, the viewer's OWN schedules, read only
+// (heldItem). Opening such a conversation (its runs, any change) stays refused.
 export async function automationBoard(access, userId, { days = 7, now = new Date(), adminConsole = false, botName = "", teamId = "", windows = BOARD_WINDOWS, viewers } = {}) {
   const windowDays = windows.includes(Number(days)) ? Number(days) : windows.includes(7) ? 7 : windows[0];
   const sinceMs = now.getTime() - windowDays * 86400_000;
@@ -432,10 +448,23 @@ export async function automationBoard(access, userId, { days = 7, now = new Date
     const rowsFor = (as) => ({ shown: isApi ? [] : listForChannel(entry.channelId).filter((s) => visible(s, as.access)), sources: apiSources(as.access, as.userId, entry.channelId) });
     let rows = viewer ? rowsFor(viewer) : null;
     if (rows ? !rows.shown.length && !rows.sources.length : !listForChannel(entry.channelId).length && !apiSourcesForChannel(entry.channelId, { isAdmin: true }).length) continue;
+    let held = false;
     if (!adminConsole && !isApi) {
-      viewer = await who.in(entry, { list: true });
-      if (!viewer) continue;
-      rows = rows || rowsFor(viewer);
+      const admitted = await who.in(entry, { list: true });
+      if (admitted) {
+        viewer = admitted;
+        rows = rows || rowsFor(viewer);
+      } else {
+        // The agent was removed from this conversation, so its member list cannot be read and the
+        // rule above never admits it. Its schedules stop being delivered, and the person who
+        // created one must still be able to see that and how to fix it: the board shows each
+        // viewer the schedules THEIR account created there, while the gateway's own stored rule
+        // still admits that account, read only (heldItem). Nothing else of the conversation.
+        viewer = await who.agentRemoved?.(entry);
+        if (!viewer) continue;
+        held = true;
+        rows = { shown: listForChannel(entry.channelId).filter((s) => visible(s, viewer.access) && Boolean(viewer.userId) && s.createdBy === viewer.userId), sources: [] };
+      }
     }
     const { shown, sources } = rows;
     if (!shown.length && !sources.length) continue;
@@ -452,7 +481,7 @@ export async function automationBoard(access, userId, { days = 7, now = new Date
     const conv = { channelId: entry.channelId, name, personal: dm };
     const ctx = { access: viewer.access, userId: viewer.userId, users, now, sinceMs, historyStart, entry: isApi ? { ...entry, channelId: API_CHANNEL_ID } : entry, botName, liveApiRuns, roiSinceMs, monthSinceMs, defaultRate, apiRoi };
     const items = [...sources.map((src) => boardItem(apiFacts(src, ctx), conv, ctx)), ...shown.map((s) => boardItem(scheduleFacts(s, ctx), conv, ctx))]
-      .map((item) => (item.lastRun ? { ...item, lastRun: withThreadLink(entry.channelId, item.lastRun, teamId) } : item));
+      .map((item) => (held ? heldItem(item) : item.lastRun ? { ...item, lastRun: withThreadLink(entry.channelId, item.lastRun, teamId) } : item));
     automations.push(...items);
     conversations.push({ ...conv, count: items.length, attention: items.filter((a) => a.attention).length });
   }

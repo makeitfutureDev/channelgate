@@ -243,10 +243,19 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
     paint();
   }
   const keyOf = (a: { channelId: string; id: string }) => a.channelId + "/" + a.id;
+  // An automation whose conversation the agent was removed from is read only for everyone the
+  // board shows it to (its creator), whatever their rights would be with the agent there.
+  const HELD_RUNS = "Its runs open again once the bot is back in this conversation.";
+  const botRef = () => state.board?.botName ? "@" + String(state.board.botName).replace(/^@/, "") : "the bot";
+  const heldNote = () => "The bot is no longer in this conversation, so this automation's runs are not posted and it is read only here. Add " + botRef() + " back to the conversation"
+    + (state.board?.botName ? " (/invite " + botRef() + ")" : "") + " to change, run or acknowledge it.";
+  const refusedTitle = (a: AutomationItem) => a.agentAbsent ? "Add the bot back to the conversation first" : "Only the creator or an admin can do this";
   const findItem = (key: string) => state.board?.automations.find(a => keyOf(a) === key) || null;
   async function loadRuns(a: AutomationItem, force?: boolean) {
     const key = keyOf(a);
     if (state.runs.has(key) && !force) return;
+    // Its conversation cannot be opened while the agent is out of it (the server refuses it too).
+    if (a.agentAbsent) { state.runs.set(key, { loading: false, runs: [], error: HELD_RUNS }); paint(); return; }
     state.runs.set(key, { loading: true, runs: [] });
     paint();
     try { state.runs.set(key, { loading: false, runs: (await request<{ runs?: AutomationRun[] }>("GET", itemPath(a, "runs"))).runs || [] }); }
@@ -459,6 +468,7 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
     return pill(a.lastRun ? "Healthy" : "No runs yet", a.lastRun ? "ok" : "idle");
   }
   function asideNote(a: AutomationItem) {
+    if (a.agentAbsent) return "Bot not in the conversation";
     if (a.streak > 1) return a.streak + " in a row";
     if (a.problem?.key === "blocked" && a.problem.since) return "Waiting " + span(Date.now() - Date.parse(a.problem.since));
     if (a.health === "paused") return "";
@@ -526,7 +536,7 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
     const busy = state.busy.has(keyOf(a) + ":update");
     if (a.kind === "API") return null;
     const input = el("input", { type: "checkbox", role: "switch", checked: a.enabled, disabled: !a.canEdit || busy, "aria-label": (a.enabled ? "Pause " : "Turn on ") + a.title,
-      title: a.canEdit ? (a.enabled ? "On — click to pause" : "Paused — click to turn on") : "Only the creator or an admin can change this automation",
+      title: a.canEdit ? (a.enabled ? "On — click to pause" : "Paused — click to turn on") : a.agentAbsent ? "Add the bot back to the conversation first" : "Only the creator or an admin can change this automation",
       onchange: (e: Event) => { e.stopPropagation(); void setEnabled(a, (e.target as HTMLInputElement).checked); }, onclick: (e: Event) => e.stopPropagation() });
     return el("label", { class: "ab-switch", onclick: (e: Event) => e.stopPropagation() }, input, el("span"));
   }
@@ -581,7 +591,7 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
     if (primary) {
       const may = allowed(a, primary.action);
       actions.append(el("button", { type: "button", class: "ab-btn ab-primary", disabled: !may || state.busy.has(keyOf(a) + ":" + (primary.action === "run-now" ? "run" : "update")),
-        title: may ? "" : "Only the creator or an admin can do this", onclick: (e: Event) => { e.stopPropagation(); void doFixAction(a, primary.action); } }, primary.label));
+        title: may ? "" : refusedTitle(a), onclick: (e: Event) => { e.stopPropagation(); void doFixAction(a, primary.action); } }, primary.label));
     }
     if (a.problem && a.canAcknowledge) actions.append(el("button", { type: "button", class: "ab-btn", disabled: ackBusy(a), title: "Already handled? Mark the error as acknowledged so it shows healthy again",
       onclick: (e: Event) => { e.stopPropagation(); void acknowledge(a); } }, icon("check"), "Acknowledge"));
@@ -921,13 +931,15 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
           el("h3", { text: "Marked as handled" }),
           el("p", { text: "The last run’s error (" + ack.label + ") was acknowledged" + (ack.byName ? " by " + ack.byName : "") + " " + rel(ack.at) + ". The automation shows healthy until a new run fails." }),
           a.canAcknowledge ? el("div", { class: "ab-row" }, el("button", { type: "button", class: "ab-btn", disabled: ackBusy(a), onclick: () => acknowledge(a, { runId: ack.runId, undo: true }) }, "Undo"),
-            el("button", { type: "button", class: "ab-btn", onclick: () => openDetail(a, "runs") }, "Open runs")) : null);
+            el("button", { type: "button", class: "ab-btn", onclick: () => openDetail(a, "runs") }, "Open runs")) : null,
+          a.agentAbsent ? el("p", { class: "ab-note", text: heldNote() }) : null);
       }
       return el("section", { class: "ab-panel ab-issue ab-issue-ok" }, el("p", { class: "ab-eyebrow ab-t-ok" }, icon("check"), "No open issue"),
         el("h3", { text: a.health === "paused" ? "Paused" : a.lastRun ? "Running as expected" : "Waiting for its first run" }),
         el("p", { text: a.health === "paused" ? "Nothing runs until it is turned back on." + (a.lastRun ? " Its last run " + runLabel(a.lastRun.status).toLowerCase() + " " + rel(a.lastRun.startedAt) + "." : "")
           : a.lastRun ? "Last run " + rel(a.lastRun.startedAt) + ": " + runLabel(a.lastRun.status) + (a.lastRun.summary ? " — " + a.lastRun.summary : ".") : a.nextRun ? "First run " + rel(a.nextRun) + "." : "" }),
-        a.health === "paused" && a.canEdit ? el("div", { class: "ab-row" }, el("button", { type: "button", class: "ab-btn ab-primary", onclick: () => setEnabled(a, true) }, "Turn back on")) : null);
+        a.health === "paused" && a.canEdit ? el("div", { class: "ab-row" }, el("button", { type: "button", class: "ab-btn ab-primary", onclick: () => setEnabled(a, true) }, "Turn back on")) : null,
+        a.agentAbsent ? el("p", { class: "ab-note", text: heldNote() }) : null);
     }
     const tone = a.health === "broken" ? "fail" : "warn";
     const steps = el("ol", { class: "ab-steps" });
@@ -940,7 +952,7 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
       if (s.action) {
         const action = s.action;
         const may = allowed(a, action);
-        li.append(el("button", { type: "button", class: "ab-btn" + (action === "open-runs" ? "" : " ab-primary"), disabled: !may, title: may ? "" : "Only the creator or an admin can do this", onclick: () => doFixAction(a, action) },
+        li.append(el("button", { type: "button", class: "ab-btn" + (action === "open-runs" ? "" : " ab-primary"), disabled: !may, title: may ? "" : refusedTitle(a), onclick: () => doFixAction(a, action) },
           action === "run-now" ? "Run now (runs the agent again)" : ACTION_LABEL[action]));
       }
       steps.append(li);
@@ -957,7 +969,8 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
         el("div", { class: "ab-row" },
           a.lastRun?.id && (a.openErrors ?? 0) > 1 ? el("button", { type: "button", class: "ab-btn", disabled: ackBusy(a), onclick: () => acknowledge(a, { runId: a.lastRun!.id }) }, "Acknowledge latest") : null,
           el("button", { type: "button", class: "ab-btn ab-primary", disabled: ackBusy(a), onclick: () => acknowledge(a) }, icon("check"), (a.openErrors ?? 0) > 1 ? "Acknowledge all " + a.openErrors + " errors" : "Acknowledge error"))) : null,
-      !a.canEdit && a.kind !== "API" ? el("p", { class: "ab-note", text: "Only " + (a.createdByName || "the person who created it") + " or an admin can change or run this automation, because it runs with their accounts." }) : null);
+      a.agentAbsent ? el("p", { class: "ab-note", text: heldNote() })
+        : !a.canEdit && a.kind !== "API" ? el("p", { class: "ab-note", text: "Only " + (a.createdByName || "the person who created it") + " or an admin can change or run this automation, because it runs with their accounts." }) : null);
   }
   function keyFacts(a: AutomationItem) {
     const notify = notificationFacts(a, state.board?.people?.[a.platform || ""] ?? []);
@@ -1176,7 +1189,7 @@ export function mountAutomationBoard(root: Element, options: AutomationBoardOpti
     });
     syncTiming(); syncDelivery(); syncNotify(); syncFailure();
     form.append(...[
-      ro ? el("p", { class: "ab-note", text: "Read only. Only " + (a.createdByName || "the person who created it") + " or an admin can change this automation, because it runs with their accounts." }) : null,
+      ro ? el("p", { class: "ab-note", text: a.agentAbsent ? heldNote() : "Read only. Only " + (a.createdByName || "the person who created it") + " or an admin can change this automation, because it runs with their accounts." }) : null,
       // On or paused is the header's switch alone, as on the legacy board: the form has no second one.
       el("div", { class: "ab-form-grid" }, field("Name", name), field("Owner", owner, ownership.hint)),
       field(a.kind === "Reminder" ? "Reminder text" : "Instructions", prompt, a.kind === "Reminder" ? "" : "What the agent does on every run. It runs as " + (a.createdByName || "the owner") + ", with their accounts."),

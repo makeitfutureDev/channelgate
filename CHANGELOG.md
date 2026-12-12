@@ -2,6 +2,13 @@
 
 ## 0.7.3 — in development
 
+- Fixed: when the bot was removed from a conversation, the Activity dashboard's Automations board
+  hid every scheduled task there, so the person whose task it was could not see that its results
+  were no longer posted until someone re-invited the bot. The person who created a task in such a
+  conversation now sees it under "Not delivered", read only, with the steps to invite the bot back;
+  nobody else sees anything of that conversation, and every change or run stays refused until the
+  bot is back. The admin console is unchanged.
+
 - Fixed: a Claude Code thread kept answering under the instructions its session started with. A
   switch (Mode, Auto, Lean, Network), a hard rule, the admin's instructions or a channel rule
   changed in the middle of a thread never reached it, because Claude Code replays a session's

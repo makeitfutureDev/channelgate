@@ -11,6 +11,45 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A schedule's creator sees it on the board after the agent was removed (0.7.3, 2026-12-12)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/automation-board-agent-removed.test.ts test/automation-health-board.test.js test/dashboard-viewers.test.ts test/activity-access-matrix.test.ts test/activity-automations.test.js test/dashboard-everywhere.test.ts test/automation-roi.test.js
+node scripts/run-browser-tests.ts test/automation-board-ui-browser.test.ts
+npm run build:ui && npm run check:types && npm run check:static
+```
+
+- [x] `test/automation-board-ui-browser.test.ts` ("a schedule whose conversation the bot was
+  removed from is read only…", Chromium): the held row sits under Not delivered with "Bot not in
+  the conversation"; its switch and the fix step's Run now are disabled with "Add the bot back to
+  the conversation first"; the overview carries the note and a copyable `/invite @ChannelGate`
+  and not the "runs with their accounts" note; Runs says they open again once the bot is back;
+  Save is disabled; the page asks the server for nothing of the conversation and writes nothing.
+- [x] `test/automation-board-agent-removed.test.ts`, on Slack, Microsoft Teams and Google Chat
+  through the real Activity routes: in a conversation the agent was removed from (and whose
+  schedules the scheduler then paused), the creator's board shows their own schedule there and
+  not the other member's, under Not delivered as undeliverable, `agentAbsent`, every `can*` false,
+  its own prompt, no run summary, thread or link; the other member sees only theirs; an account
+  outside the conversation and an admin who created nothing there see none; `…/run`, `…/update`
+  (switch and rename), `…/acknowledge`, `…/roi`, `…/delete`, `…/runs` and the conversation's list
+  answer 403 and the stored schedule is unchanged; the admin console lists both schedules,
+  editable, without the hold; a conversation the agent is in keeps the ordinary rights; after the
+  agent is back the creator edits their own again and its runs open. The stored rule: an account
+  no longer approved, a conversation narrowed to admins and an excluded member see nothing; never
+  a host-access row for a member; `/invite @<bot>` among the fix steps; a conversation archived by
+  its chat system is not a removed agent; an older archive with the agent `absent` is.
+- [ ] Live, engine-independent (QA registry AUT-HEALTH-BOARD-01, needs its definition changed:
+  see the case's notes): in a disposable test channel, an approved non-admin tester creates a
+  daily task E there, then the bot is removed from the channel and E's time passes. The tester
+  opens Activity → Automations. Pass: E is under **Not delivered** as "Bot removed / channel
+  archived" with the numbered fix steps including a copyable `/invite @<bot>`; its card says "Bot
+  not in the conversation"; its switch, Run now and Save are disabled with the note that the bot
+  is no longer in the conversation; its Runs tab says the runs open again once the bot is back; a
+  second tester who is a member of that channel but did not create E does not see E. Re-invite
+  the bot: E becomes editable at once and returns to Healthy after its next successful run.
+
 ## Departments (0.7.3, 2026-12-12)
 
 Automated:
@@ -13026,11 +13065,14 @@ another person, (C) a task in the tester's own DM, (D) a one-time task. Give A a
 ("Post today's date and the word OK"), B any prompt.
 
 Engine-independent (board, verdicts, filters, permissions — no engine turn):
-1. Remove the bot from the channel of B, let B run (or wait for its time). Open Activity →
-   Automations as an approved non-admin. Pass: B is under **Not delivered** as Undeliverable with
-   "How to fix"; its Overview lists the `/invite @<bot>` step with Copy; its switch, Run now and
-   Save are disabled with the "runs with their accounts" note. Re-invite the bot: after B's next
-   successful run it moves to Healthy.
+1. Remove the bot from the channel of a task E the tester created there (a channel of its own),
+   let E run (or wait for its time). Open Activity → Automations as the approved non-admin tester.
+   Pass: E is under **Not delivered** as Undeliverable with "How to fix"; its Overview lists the
+   `/invite @<bot>` step with Copy; its switch, Run now and Save are disabled with the note that
+   the bot is no longer in the conversation; another member who did not create E does not see it
+   (since 2026-12-12: "A schedule's creator sees it on the board after the agent was removed").
+   Re-invite the bot: after E's next successful run it moves to Healthy. B, in a channel the bot
+   is in, is read only with the "runs with their accounts" note.
 2. Views and facets: Needs attention, Not delivered, Failing, Created by me, Paused, Everything
    show the counts the cards confirm; ticking a conversation and a problem narrows the list and
    shows removable chips; Clear all restores; search by a run id from the Runs tab finds its card;
