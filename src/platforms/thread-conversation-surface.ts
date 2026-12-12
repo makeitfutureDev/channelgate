@@ -35,7 +35,7 @@ type Connector = {
   platform?: string; workingText?: string; deliveryIdentity?: string; ready?: () => boolean;
   post: (message: Record<string, unknown>) => Promise<{ messageId?: string; threadKey?: string; conversationId?: string } | null>;
   edit?: (message: Record<string, unknown>) => Promise<unknown>;
-  readHistory?: (args: { conversationId: string; threadKey?: string; limit?: number }) => Promise<Array<{ createTime?: string; sender?: string; fromApp?: boolean; text?: string }>>;
+  readHistory?: (args: { conversationId: string; threadKey?: string; limit?: number }) => Promise<Array<{ id?: string; name?: string; createTime?: string; sender?: string; fromApp?: boolean; text?: string }>>;
   threadFor?: (key: string) => string | null;
   supportsThreads?: (conversationId: string) => boolean;
 };
@@ -184,7 +184,10 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
       .catch((error: any) => { throw refuse(Number(error?.status) || 502, clean(error?.message || `${label} could not read that conversation.`, 400)); });
     return rows.slice(-limit).map((row) => {
       const sender = clean(row.sender, 80) || "Member";
-      return { ts: String(row.createTime || ""), from: row.fromApp === true ? "agent" : sender, name: sender, text: clean(row.text, MESSAGE_CHARS) };
+      // The reader's own message id (what a post returns as `messageId`) and its time.
+      const id = String(row.id || row.name || ""), at = Date.parse(String(row.createTime || ""));
+      return { ts: String(row.createTime || ""), from: row.fromApp === true ? "agent" : sender, name: sender, text: clean(row.text, MESSAGE_CHARS),
+        ...(id ? { id } : {}), ...(Number.isFinite(at) ? { at } : {}) };
     }).filter((row) => row.text);
   }
 

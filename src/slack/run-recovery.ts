@@ -39,6 +39,7 @@ import { clearActiveRun, finishActiveRun, pendingRecoveryRuns, recordActiveRun, 
 import { assertChannelMembership } from "../gateway/channel-membership.js";
 import { beginDelegatedExecution, canResumeDelegated, delegatedKind, isDelegatedOrigin, reportDelegatedResult, type DelegatedRequest } from "../gateway/delegated-turn.ts";
 import { DELEGATED_SUDO_REFUSAL, isSudoThread } from "../gateway/delegated-sudo.ts";
+import { NO_DELEGATED_CONTEXT } from "../gateway/delegated-thread-context.ts";
 import { handledMessage, resumeAdmittedTurn, type MessageTurn } from "../gateway/message-flow.ts";
 import { assertQuestionAccess } from "../gateway/question-access.js";
 import { footerText } from "../gateway/reply-stats.js";
@@ -98,6 +99,8 @@ export interface StoredRun {
   voiceExecutionStarted?: boolean;
   reportTo?: DelegatedRequest["reportTo"];
   requestedBy?: DelegatedRequest["requestedBy"];
+  // When the request was accepted: a delegated request's earlier thread messages are the ones before it.
+  startedAt?: string | number;
 }
 // The queue handle `reserveRecoveryRuns` claimed the thread with at boot.
 type RecoveryHandle = TurnHandle & StoppableWork & { aborted: boolean; controller: AbortController; steered?: boolean };
@@ -527,6 +530,7 @@ function recoveredTurn(entry: Reservation, attempts: number, client: SlackClient
       record(id, { ...rec, id, attempts, recoveryPending: undefined });
       await logEvent("run_recover", { slug: rec.slug, channel: rec.channelId, threadKey: rec.threadKey, attempts });
       lane.runningReaction(startRunningReaction(client, rec.channelId, rec.reactionThreadTs || rec.slackThreadTs || rec.threadKey));
+      let context = NO_DELEGATED_CONTEXT;
       if (delegated) {
         // The thread became a `/sudo` thread while the request waited across the restart: refused
         // here, with nothing posted in that thread; the run core would refuse it as well.
@@ -536,6 +540,14 @@ function recoveredTurn(entry: Reservation, attempts: number, client: SlackClient
           return handledMessage();
         }
         const canRun = !rec.voiceExecutionStarted && await canResumeDelegated(client, rec);
+        // The thread's earlier messages, as the live run would have had them
+        // (gateway/delegated-thread-context.ts), read as the account just re-admitted.
+        const requestedAt = new Date(rec.startedAt ?? "").getTime();
+        if (canRun && requestedAt > 0) {
+          context = await (await import("../gateway/conversations.ts")).conversationService().threadContext(
+            { client, userId: rec.authorId, workspaceId: teamId, botUserId: rec.botUserId || "" },
+            { channelId: rec.channelId, slug: rec.slug, threadKey: rec.threadKey, cut: { atMs: requestedAt } }).catch(() => NO_DELEGATED_CONTEXT);
+        }
         if (aborted()) { lane.markTerminal(); return handledMessage(); }
         if (forceStopping()) return handledMessage();
         if (!canRun || !beginDelegatedExecution(id)) {
@@ -551,7 +563,8 @@ function recoveredTurn(entry: Reservation, attempts: number, client: SlackClient
         authorId: rec.authorId,
         workspaceId: teamId,
         // A delegated request keeps what the engine was to receive beside what the thread shows.
-        text: rec.engineText || rec.text,
+        text: context.text + (rec.engineText || rec.text),
+        ...(context.fallback ? { getFallbackContext: context.fallback } : {}),
         threadKey: rec.threadKey,
         forkSourceSessionId: await recoveryForkSessionId(rec),
         getForkFallbackContext: rec.forkFallback?.sourceThreadTs

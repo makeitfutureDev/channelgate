@@ -15,6 +15,9 @@ import test, { beforeEach } from "node:test";
 import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
+// A delegated turn into a thread with earlier messages and no session starts with them
+// (src/gateway/delegated-thread-context.ts); what follows the excerpt is the request.
+const requestOf = (text: string) => String(text).replace(/^\[Thread context[\s\S]*?\[End of earlier thread context\.\]\n\n/, "");
 const load = (name: string) => import(name);
 const { getDb } = await load("../src/db/index.js");
 const { saveSettings } = await load("../src/config/settings.js");
@@ -139,7 +142,7 @@ test("the GPT-Live briefing asks for a read-back and the caller's yes before a s
 test("the task a GPT-Live call dispatches tells the agent to change a setting only when the caller confirmed it, and otherwise to ask", () => {
   const text = buildVoiceTaskText({ request: CONFIRMED, callerName: "Caller", transcript: SPOKEN, provider: "chatgpt" });
   // The request is first and untouched; the rule is one line of the note, before the spoken exchange it points to.
-  assert.ok(text.startsWith(`${CONFIRMED}\n\n[Voice call note`));
+  assert.ok(requestOf(text).startsWith(`${CONFIRMED}\n\n[Voice call note`));
   const lines = text.split("\n");
   assert.equal(lines.filter((line) => line === VOICE_TASK_SETTINGS_RULE).length, 1);
   assert.ok(lines.indexOf(VOICE_TASK_SETTINGS_RULE) < lines.indexOf("Recent spoken exchange, oldest first:"));
@@ -207,7 +210,7 @@ test("a GPT-Live call: the briefing sent to the voice has the rule, and a settin
   await until(() => f.runs.length === 1, "the confirmed request to run");
   assert.equal(session.responses.find((response) => response.id === "d1")?.response.sent, CONFIRMED, "the voice hears back what was sent");
   const text = typeof f.runs[0].text === "function" ? await f.runs[0].text() : String(f.runs[0].text);
-  assert.ok(text.startsWith(`${CONFIRMED}\n\n[Voice call note`));
+  assert.ok(requestOf(text).startsWith(`${CONFIRMED}\n\n[Voice call note`));
   assert.ok(text.includes(VOICE_TASK_SETTINGS_RULE));
   assert.match(text, /Voice: Change the effort of this thread to high\?\nCaller: Yes\./);
 
@@ -216,9 +219,9 @@ test("a GPT-Live call: the briefing sent to the voice has the rule, and a settin
   session.emit("delegation", { id: "d2", text: "Set the effort of this thread to low" });
   await until(() => f.runs.length === 2, "the unconfirmed request to run");
   const unconfirmed = typeof f.runs[1].text === "function" ? await f.runs[1].text() : String(f.runs[1].text);
-  assert.ok(unconfirmed.startsWith("Set the effort of this thread to low\n\n[Voice call note"));
+  assert.ok(requestOf(unconfirmed).startsWith("Set the effort of this thread to low\n\n[Voice call note"));
   assert.ok(unconfirmed.includes(VOICE_TASK_SETTINGS_RULE));
-  assert.ok(!unconfirmed.split("\n")[0].includes(VOICE_SETTINGS_CONFIRMED_PHRASE));
+  assert.ok(!requestOf(unconfirmed).split("\n")[0].includes(VOICE_SETTINGS_CONFIRMED_PHRASE));
 
   // The gateway itself changed nothing on this voice: the change is the agent's own tool call.
   assert.deepEqual(fx.events("thread_setting_changed"), []);
@@ -238,6 +241,6 @@ test("a Gemini call: the voice is given its settings tools and their rule, and a
   session.emit("tool_call", { id: "t1", name: "run_task", args: { request: "Build the export and run the tests" } });
   await until(() => f.runs.length === 1, "the task to run");
   const text = typeof f.runs[0].text === "function" ? await f.runs[0].text() : String(f.runs[0].text);
-  assert.ok(text.startsWith("Build the export and run the tests\n\n[Voice call note"));
+  assert.ok(requestOf(text).startsWith("Build the export and run the tests\n\n[Voice call note"));
   assert.ok(!text.includes(VOICE_TASK_SETTINGS_RULE) && !text.includes(VOICE_SETTINGS_CONFIRMED_PHRASE));
 });

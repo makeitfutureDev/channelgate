@@ -1,5 +1,44 @@
 # ChannelGate — Features
 
+## A delegated request into a thread gets its earlier messages (0.7.3, 2026-12-12)
+
+Fixed. A request sent into a thread from somewhere else — `my_conversations` action `send` (origin
+`dm_request`) or a voice call's task (origin `voice_call`, also what the Activity page's call
+dispatches) — reached the run core through the conversation service with only the request text.
+A message typed in the thread gets the thread's earlier messages from its own chat system's
+intake (the first turn the thread ever has replays them; a turn whose session the run core
+replaces is handed `getFallbackContext`); a delegated request got neither. So when its session was
+new for its author it answered blind: a member's request into a thread an admin started and the
+agent answered (the member runs in the project lane, where an added Claude Code license, which
+keeps each lane's sessions apart, cannot resume the admin's session) said "this thread has no
+earlier messages" with both messages right above it. The built-in Codex login shares one history
+across lanes, resumed, and was not affected there.
+
+- **One rule in the core** (`src/gateway/delegated-thread-context.ts`, called by the
+  conversation service's `run()` right after the author's access is asked again): a `/clean`
+  session gets nothing; a thread that has never had a session gets the excerpt ahead of the
+  request (and no fetcher, so never twice); any other thread gets only the lazy fetcher, which the
+  run core calls when it does not resume (another lane for this author, a harness switch, a healed
+  session). A thread the request itself opened has nothing earlier and is not read.
+- **What is read** is the target chat system's own conversation surface (`readThread`), as the
+  acting account just admitted, so it is what that person may read there; nothing from a `/sudo`
+  thread, where no delegated request runs. The request's own message and everything posted after
+  it are cut (by the message id each surface now returns beside each row, else by the time it was
+  posted); at most the last 20 messages, 1,000 characters each and 8,000 in all, framed as quoted,
+  untrusted conversation by the shared excerpt formatter. A read that fails or takes over 5 s
+  leaves the turn as before, logged once.
+- **Every chat system and harness**: Slack's surface and the one Microsoft Teams and Google Chat
+  share return the id and time; restart recovery cuts at the time the request was accepted (the
+  conversation service for Teams and Google Chat, Slack's own replay through the same service).
+- A person may notice: a delegated request into a thread with earlier messages that its session
+  has not seen now answers with them in view, which costs those messages' tokens on that turn.
+- Limit (not part of this fix): Slack's `readThread` reads a thread's first page, oldest first
+  (30 messages for this excerpt), so in a thread longer than that the excerpt is the end of that
+  first page, not the messages just before the request. Microsoft Teams and Google Chat read the
+  newest messages.
+- Tests `test/delegated-thread-context.test.ts`, `test/delegated-thread-context-run.test.ts`.
+  → TEST-PLAN: A delegated request into a thread gets its earlier messages.
+
 ## Channel memory and other work-folder reads stay inside the conversation's folder (0.7.3, 2026-12-12)
 
 Security fix. The daemon runs on the host, unconfined, and reads some files beneath a channel's

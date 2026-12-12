@@ -74,6 +74,9 @@ async function readThread(client: unknown, channelId: string, threadKey: string,
   const threadBotId = slackBotIdInMessages(page.messages, botUserId);
   return page.messages.slice(-limit).map((message) => ({
     ts: String(message.ts || ""),
+    // A Slack message's id is its ts (what a post returns as `messageId`); the ts is also its time.
+    id: String(message.ts || ""),
+    ...(Number.isFinite(Number(message.ts)) && Number(message.ts) > 0 ? { at: Math.round(Number(message.ts) * 1000) } : {}),
     // A request the gateway posted under a person's name is that person's, not the agent's.
     from: slackPersonRequestAuthor(message, botUserId, threadBotId)
       || (message.bot_id || (botUserId && message.user === botUserId) ? "agent" : String(message.user || "someone")),

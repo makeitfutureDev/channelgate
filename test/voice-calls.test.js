@@ -5,6 +5,9 @@ import express from "express";
 import { ensureTestEnv } from "./helpers.js";
 import { invalidateConversationMembers } from "../src/slack/members.js";
 ensureTestEnv();
+// A delegated turn into a thread with earlier messages and no session starts with them
+// (src/gateway/delegated-thread-context.ts); what follows the excerpt is the request.
+const requestOf = (text) => String(text).replace(/^\[Thread context[\s\S]*?\[End of earlier thread context\.\]\n\n/, "");
 const { getDb } = await import("../src/db/index.js");
 const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const { saveSettings } = await import("../src/config/settings.js");
@@ -444,7 +447,7 @@ test("run_task posts the spoken request, runs a turn as the caller in the bound 
   assert.equal(typeof listed[0].seconds, "number", "check_tasks says how long each task has run");
   assert.deepEqual(listed.map(({ seconds: _seconds, ...rest }) => rest), [{ task: 1, status: "done", conversation: "#c_work", request: "Build the voice page and run the tests", summary: "Done: I built it and ran the tests." }]);
   // The agent got the request as spoken plus the voice note: mishearings, the spoken-answer shape.
-  assert.match(f.runs[0].text, /^Build the voice page and run the tests\n\n\[Voice call note/);
+  assert.match(requestOf(f.runs[0].text), /^Build the voice page and run the tests\n\n\[Voice call note/);
   assert.match(f.runs[0].text, /spoken by Tiberiu on a live voice call/);
   assert.match(f.runs[0].text, /start with one plain sentence that states the outcome/);
   assert.equal(f.runs[0].overrides, undefined, "normal task speed keeps the thread's own effort");
@@ -1582,7 +1585,7 @@ test("a ChatGPT call waits for the browser's WebRTC offer, routes delegations to
   await tick(15);
   assert.equal(session.responses.at(-1).response.status, "started");
   assert.equal(f.runs.length, 1);
-  assert.match(f.runs[0].text, /^Build the export and run the tests\n\n\[Voice call note/);
+  assert.match(requestOf(f.runs[0].text), /^Build the export and run the tests\n\n\[Voice call note/);
   assert.match(f.runs[0].text, /caller's own words as speech recognition heard them/);
   assert.match(f.runs[0].text, /Tiberiu: Build the export and run the tests/);
   assert.deepEqual(f.runs[0].overrides, { effort: "low" });
@@ -1848,7 +1851,7 @@ test("CALL-SWITCH-01: a spoken remark and a cut-off request are held at the gate
   await until(() => f.runs.length === 1 && session.responses.some((r) => r.id === "r3"), "the complete request");
   assert.deepEqual(session.responses.find((r) => r.id === "r3").response, { status: "started", task: 1, conversation: "#c_sales", sent: marker });
   assert.equal(f.inThread("C_SALES", "44.000001").filter((p) => /voice call\)/.test(p.text)).length, 1);
-  assert.match(f.runs[0].text, new RegExp(`^${marker}`));
+  assert.match(requestOf(f.runs[0].text), new RegExp(`^${marker}`));
   // A remark the caller asks to send anyway goes through once confirmed.
   session.emit("tool_call", { id: "r4", name: "run_task", args: { request: "OK", confirmed: true } });
   await until(() => f.runs.length === 2, "the confirmed remark");

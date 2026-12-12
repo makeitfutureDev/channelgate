@@ -54,8 +54,11 @@ export interface ConversationRow {
   last_message_ms?: number; isDM?: boolean;
 }
 
-/** `from` is "agent" or a person id; `name` is the sender's display name where the chat system gives one. */
-export interface ThreadMessage { ts: string; from: string; text: string; name?: string }
+/** `from` is "agent" or a person id; `name` is the sender's display name where the chat system gives one.
+ *  `id` is the message's own id as this chat system's posts return it (`messageId`) and `at` when it
+ *  was posted (epoch ms), where the chat system gives them: a delegated request's earlier-thread
+ *  context is cut at the request's own message (src/gateway/delegated-thread-context.ts). */
+export interface ThreadMessage { ts: string; from: string; text: string; name?: string; id?: string; at?: number }
 
 /** A per-router cache of a chat system's thread evidence (see `threadReader`). */
 export interface ActivityThreadReader {

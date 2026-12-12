@@ -117,10 +117,10 @@ for (const system of SYSTEMS) {
     assert.deepEqual(f.surface.connection(), { client: f.connector });
 
     assert.deepEqual(await f.surface.readThread(f.connector, system.channel, system.thread, { limit: 10 }), [
-      { ts: "2026-11-29T10:00:00Z", from: "Tiberiu", name: "Tiberiu", text: "Please close the quarter" },
-      { ts: "2026-11-29T10:01:00Z", from: "agent", name: "Agent [app]", text: "Closing." },
+      { ts: "2026-11-29T10:00:00Z", from: "Tiberiu", name: "Tiberiu", text: "Please close the quarter", at: Date.parse("2026-11-29T10:00:00Z") },
+      { ts: "2026-11-29T10:01:00Z", from: "agent", name: "Agent [app]", text: "Closing.", at: Date.parse("2026-11-29T10:01:00Z") },
       // A person whose display name imitates the app label is still a person.
-      { ts: "2026-11-29T10:02:00Z", from: "Eve [app]", name: "Eve [app]", text: "I am a person" }]);
+      { ts: "2026-11-29T10:02:00Z", from: "Eve [app]", name: "Eve [app]", text: "I am a person", at: Date.parse("2026-11-29T10:02:00Z") }]);
     // A client of another chat system (a call's own, or none after a restart) resolves to the live connector.
     assert.equal((await f.surface.readThread({ slack: true }, system.channel, system.thread)).length, 3);
     f.state.ready = false;
