@@ -13,7 +13,7 @@
 // process that could still read an older one survives a container start or a daemon restart. The
 // sweep never follows a symlink — a directory or file an agent replaced with a link is skipped.
 import { lstatSync, readdirSync, unlinkSync } from "node:fs";
-import path from "node:path";
+import { openSharedDir } from "../../gateway/shared-files.ts";
 
 export const STALE_RUN_FILE_MS = 6 * 60 * 60 * 1000;
 
@@ -36,33 +36,43 @@ function isRealDirectory(dir) {
 
 /**
  * Remove stale per-run credential files from one channel's artifact dir. Returns the number of
- * files removed; never throws (a sweep must not fail a container start).
+ * files removed; never throws (a sweep must not fail a container start). Each swept folder is
+ * opened as a real directory (shared-files.ts openSharedDir) and listed, checked and unlinked
+ * through that descriptor: `run/` swapped for a link between the check and the unlink removes
+ * nothing in the folder the link points at.
  */
 export function sweepStaleRunCredentialFiles(artifactDir, { now = Date.now(), maxAgeMs = STALE_RUN_FILE_MS } = {}) {
   if (!artifactDir || !isRealDirectory(artifactDir)) return 0;
   const cutoff = now - maxAgeMs;
   let removed = 0;
   for (const sub of SWEPT_SUBDIRS) {
-    const dir = sub ? path.join(artifactDir, sub) : artifactDir;
-    if (sub && !isRealDirectory(dir)) continue;
-    let names = [];
+    let dir;
     try {
-      names = readdirSync(dir);
+      dir = openSharedDir(artifactDir, sub);
     } catch {
-      continue;
+      continue; // absent, or a link / file planted on the name: nothing of ours is in it
     }
-    for (const name of names) {
-      if (!STALE_RUN_FILE_PATTERNS.some((pattern) => pattern.test(name))) continue;
-      const file = path.join(dir, name);
+    try {
+      let names = [];
       try {
-        const stat = lstatSync(file);
-        if (!stat.isFile() || stat.mtimeMs >= cutoff) continue;
-        // static-check: allow-shared-path — unlink removes the node at this name and never follows it
-        unlinkSync(file); // unlink never follows: a file swapped for a link now removes only the link
-        removed += 1;
+        names = readdirSync(dir.path);
       } catch {
-        /* raced with the run's own cleanup */
+        continue;
       }
+      for (const name of names) {
+        if (!STALE_RUN_FILE_PATTERNS.some((pattern) => pattern.test(name))) continue;
+        const file = `${dir.path}/${name}`;
+        try {
+          const stat = lstatSync(file);
+          if (!stat.isFile() || stat.mtimeMs >= cutoff) continue;
+          unlinkSync(file); // unlink never follows: a file swapped for a link now removes only the link
+          removed += 1;
+        } catch {
+          /* raced with the run's own cleanup */
+        }
+      }
+    } finally {
+      dir.close();
     }
   }
   return removed;

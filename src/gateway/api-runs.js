@@ -41,7 +41,7 @@ import { assertEngineSelectable } from "../engines/selection.js";
 import { isLicenseTemplate, licenseTemplateRefusal, unservedModelReason } from "../engines/registry.js";
 import { runMessage, effectiveMeta, applyRunOverrides } from "./run.js";
 import { ATTACHMENT_MAX_BYTES, oversizeMessage, readBoundedBytes } from "../util/bounded-bytes.js";
-import { ensureRealDir, writeNoFollow, writeStreamNoFollow } from "./safe-fs.js";
+import { mkdirWithin, writeNoFollowWithin, writeStreamNoFollowWithin } from "./safe-fs.js";
 import { assertPublicHttpUrl, resolvePublicHttpUrl } from "../web/security.js";
 import { resolveRuntime } from "../runtimes/resolve.js";
 import { buildResumeCommand as buildThreadResumeCommand } from "./resume-command.ts";
@@ -442,16 +442,16 @@ export async function fetchPublicUrl(input, init = {}, maxRedirects = 3, { fetch
 // symlink planted at uploads/ (or at the destination name) is replaced as a node, never followed.
 // The per-job subdirectory keeps two jobs that upload the same filename from colliding.
 export async function saveAttachment({ cwd, jobId, file, fileUrl, fileName }) {
-  const destDir = await ensureRealDir(cwd, "uploads", `api_${safeName(jobId)}`);
+  // Every write below is contained on the directory the daemon opened (safe-fs.js *Within).
+  const destRel = path.join("uploads", `api_${safeName(jobId)}`);
+  await (await mkdirWithin(cwd, destRel)).close();
 
   const inlineB64 = typeof file?.dataBase64 === "string" ? file.dataBase64 : typeof file === "string" ? file : "";
   if (inlineB64) {
     const buf = Buffer.from(inlineB64, "base64");
     if (!buf.length) throw new Error("file.dataBase64 did not decode to any bytes");
     if (buf.length > MAX_FILE_BYTES) throw new Error(`file ${oversizeMessage(buf.length, MAX_FILE_BYTES)}`);
-    const dest = path.join(destDir, safeName(file?.name || fileName || "upload"));
-    await writeNoFollow(dest, buf);
-    return dest;
+    return writeNoFollowWithin(cwd, path.join(destRel, safeName(file?.name || fileName || "upload")), buf);
   }
 
   if (fileUrl) {
@@ -470,10 +470,8 @@ export async function saveAttachment({ cwd, jobId, file, fileUrl, fileName }) {
       const { res } = await fetchPublicUrl(url, { signal: controller.signal });
       if (!res.ok) throw new Error(`fileUrl fetch failed: HTTP ${res.status}`);
       const base = fileName || decodeURIComponent(url.pathname.split("/").pop() || "") || "download";
-      const dest = path.join(destDir, safeName(base));
       // Streams under the cap straight into the folder — the body never sits in memory whole.
-      await writeStreamNoFollow(dest, res, { maxBytes: MAX_FILE_BYTES });
-      return dest;
+      return (await writeStreamNoFollowWithin(cwd, path.join(destRel, safeName(base)), res, { maxBytes: MAX_FILE_BYTES })).path;
     } catch (e) {
       if (/^fileUrl /.test(e.message)) throw e;
       throw new Error(`fileUrl ${e.message}`);

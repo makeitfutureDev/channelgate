@@ -8,7 +8,7 @@
 // touches the network itself.
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { ensureRealDir, writeStreamNoFollow } from "../gateway/safe-fs.js";
+import { writeStreamNoFollowWithin } from "../gateway/safe-fs.js";
 import { effectiveWorkDir } from "../gateway/folders.js";
 import { ATTACHMENT_MAX_BYTES } from "../util/bounded-bytes.js";
 
@@ -45,7 +45,6 @@ export async function saveInboundAttachments(message, { slug, meta, log = consol
   // group messages (or revisions) can have the same filename and no thread handle. Each intake
   // gets its own directory so one run cannot replace bytes another is transcribing/reading.
   const intake = randomUUID();
-  let destDir = "";
 
   for (const [index, attachment] of message.attachments.entries()) {
     const name = safeFileName(attachment.name, index);
@@ -56,9 +55,9 @@ export async function saveInboundAttachments(message, { slug, meta, log = consol
     try {
       const source = await attachment.download();
       if (!source || (Buffer.isBuffer(source) && !source.length)) { skipped.push(name); continue; }
-      destDir ||= await ensureRealDir(root, "uploads", sub, intake);
-      const dest = path.join(destDir, `${index + 1}-${name}`);
-      const { bytes } = await writeStreamNoFollow(dest, source, { maxBytes });
+      // Contained on the directory the daemon opened (safe-fs.js): a folder on the way swapped for
+      // a link while the body streams redirects nothing.
+      const { bytes, path: dest } = await writeStreamNoFollowWithin(root, path.join("uploads", sub, intake, `${index + 1}-${name}`), source, { maxBytes });
       if (!bytes) { skipped.push(name); continue; }
       paths.push(dest);
       files.push({ path: dest, name, mimetype: typeof attachment.contentType === "string" ? attachment.contentType : "" });

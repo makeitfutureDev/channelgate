@@ -131,7 +131,7 @@ import { readSkillDirectory } from "./skills/import-folder.js";
 import { normalizeSkillFiles, hashSkillFiles } from "./skills/files.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
 import { sanitizeSkillGrantNames, sharedSkillGrants } from "./access-grants.js";
-import { readNoFollow, writeNoFollow, ensureRealDir, copyTreeContained } from "./safe-fs.js";
+import { readNoFollow, readNoFollowWithin, writeNoFollow, copyTreeContained, mkdirWithin, openDirWithin, removeWithin, writeNoFollowWithin } from "./safe-fs.js";
 // Capability reads only — never the registry or the resolver (resolve.js imports THIS module for
 // effectiveWorkDir, so the dependency has to stay one-way). contract.js imports nothing but
 // node:crypto, which is what makes that safe.
@@ -501,19 +501,32 @@ export async function projectInstructionsLayout(cwd) {
 
 // Keep the two gateway-owned names out of `git status` / `git add -A` even in a repository whose
 // .gitignore does not list them — the assembled file carries AGENTS.local.md, which must never be
-// committed. Only ever .git/info/exclude of a real .git directory with a real info directory.
-async function excludeProjectInstructionFiles(cwd) {
-  const gitDir = path.join(cwd, ".git");
-  const infoDir = path.join(gitDir, "info");
-  if (!(await isRealDirectory(gitDir))) return;
-  if ((await pathKind(infoDir)) === null) await mkdir(infoDir).catch(() => {});
-  if (!(await isRealDirectory(infoDir))) return;
-  const file = path.join(infoDir, "exclude");
-  const cur = (await readNoFollow(file)) ?? "";
-  const lines = cur.split("\n").map((l) => l.trim());
-  const missing = ["/CLAUDE.md", `/${PROJECT_OVERRIDE}`].filter((entry) => !lines.includes(entry));
-  if (!missing.length) return;
-  await writeNoFollow(file, `${cur.replace(/\n*$/, cur ? "\n" : "")}${missing.join("\n")}\n`);
+// committed. Only ever .git/info/exclude of a real .git directory with a real info directory, and
+// every step happens in the directories the daemon opened (safe-fs.js openDirWithin): `.git` or
+// `.git/info` swapped for a link between the check and the write creates and writes nothing
+// outside the work folder.
+export async function excludeProjectInstructionFiles(cwd) {
+  if (!(await isRealDirectory(path.join(cwd, ".git")))) return;
+  const gitDir = await openDirWithin(cwd, ".git");
+  if (!gitDir) return;
+  try {
+    // mkdir in the opened .git: an `info` that already exists, as anything, is left as it is.
+    await mkdir(`${gitDir.path}/info`).catch(() => {}); // any error: the check below decides
+    if (!(await isRealDirectory(`${gitDir.path}/info`))) return;
+    const infoDir = await openDirWithin(gitDir.path, "info");
+    if (!infoDir) return;
+    try {
+      const cur = (await readNoFollowWithin(infoDir.path, "exclude")) ?? "";
+      const lines = cur.split("\n").map((l) => l.trim());
+      const missing = ["/CLAUDE.md", `/${PROJECT_OVERRIDE}`].filter((entry) => !lines.includes(entry));
+      if (!missing.length) return;
+      await writeNoFollowWithin(infoDir.path, "exclude", `${cur.replace(/\n*$/, cur ? "\n" : "")}${missing.join("\n")}\n`, { create: false });
+    } finally {
+      await infoDir.close();
+    }
+  } finally {
+    await gitDir.close();
+  }
 }
 
 // Build or refresh the assembled CLAUDE.md and its AGENTS.override.md link. The channel's own
@@ -1029,7 +1042,9 @@ async function prepareWorkspaceSkills(cwd, backupDir) {
     const entry = path.join(cwd, ...parts);
     const info = await entryInfo(entry);
     if (info && !info.isDirectory()) await archiveWorkspaceEntry(entry, backupDir);
-    await ensureRealDir(cwd, ...parts);
+    // Contained (safe-fs.js mkdirWithin): `.claude` swapped for a link after the check above can
+    // draw neither the mkdir nor the replacing unlink of `skills` onto the host.
+    await (await mkdirWithin(cwd, parts.join("/"))).close();
   }
   const skillsDir = path.join(cwd, ".claude", "skills");
   // These two protocols are injected independently of catalog grants. Preserve custom copies
@@ -1261,7 +1276,11 @@ async function renameLegacyManagedSkills(skillsDir) {
 // grant that names nothing in the catalog falls back to the pre-catalog host-folder copy so an
 // un-imported folder keeps working. Managed copies whose grant ended are pruned; a project-owned
 // folder of the same name is preserved only for callers that opt out of authoritative mirroring.
-export async function enableSkills(skillsDir, skillNames, { authoritative = false, backupDir = "", recordMaterializationTime = true, generatedProtocolsFromWorkspace = false } = {}) {
+// `containRoot`: the trusted folder `skillsDir` lies in when a component between them is writable
+// by a container (a run plugin under the artifact dir): the host-folder copy below is contained in
+// it (safe-fs.js), so a component swapped for a link never redirects the copy onto the host.
+export async function enableSkills(skillsDir, skillNames, { authoritative = false, backupDir = "", recordMaterializationTime = true, generatedProtocolsFromWorkspace = false, containRoot = "" } = {}) {
+  const contain = containRoot || skillsDir;
   const sources = skillSourceDirs();
   // Defense at the filesystem sink: web writes and run-time grant resolution already normalize
   // names, but legacy/manual config and direct callers must not turn a grant into `../` traversal.
@@ -1321,7 +1340,7 @@ export async function enableSkills(skillsDir, skillNames, { authoritative = fals
         enabled.push(name);
         continue;
       }
-      await rm(dest, { recursive: true, force: true });
+      await removeWithin(contain, path.relative(contain, dest));
     }
     let copied = false;
     for (const dir of sources) {
@@ -1354,9 +1373,10 @@ export async function enableSkills(skillsDir, skillNames, { authoritative = fals
         // one pointing anywhere else on the host is skipped with a warning, never copied into a
         // folder the channel's container can read.
         await copyTreeContained(src, skillsDir, [name], {
+          root: contain,
           onSkip: (rel) => console.warn(`[skills] ${name}: skipped symlink ${rel} in host skill folder ${src} — its target is outside the skill folder (or missing), so it is not copied`),
         });
-        await writeNoFollow(path.join(dest, MANAGED_SKILL_MARKER), "gateway-owned\n");
+        await writeNoFollowWithin(contain, path.join(path.relative(contain, dest), MANAGED_SKILL_MARKER), "gateway-owned\n");
         enabled.push(name);
         copied = true;
         break;

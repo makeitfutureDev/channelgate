@@ -12,7 +12,7 @@
 // can see anywhere".
 import path from "node:path";
 import { lstat } from "node:fs/promises";
-import { ensureRealDir, writeNoFollow, writeStreamNoFollow } from "../gateway/safe-fs.js";
+import { writeNoFollowWithin, writeStreamNoFollowWithin } from "../gateway/safe-fs.js";
 import { ATTACHMENT_MAX_BYTES, formatBytes, oversizeMessage } from "../util/bounded-bytes.js";
 import { listChannelIds } from "./lists.js";
 import { botApiCall } from "./read.js";
@@ -123,13 +123,13 @@ export async function wasAttachmentDelivered(root, sub, file) {
 //
 // `root` is the channel's work dir (daemon-derived); `sub` the per-thread subfolder. The workspace
 // beneath it is agent-writable, so uploads/<sub> is recreated as REAL directories and each file is
-// published via an exclusive no-follow temp + rename — a symlink planted at any of those paths is
-// replaced as a node, never written through. The bytes never sit in the daemon's memory: each file
+// published via an exclusive no-follow temp + rename inside the directory the daemon opened
+// (safe-fs.js writeStreamNoFollowWithin) — a symlink planted at any of those paths, or swapped in
+// while the file streams, is replaced as a node, never written through. The bytes never sit in the daemon's memory: each file
 // streams into that temp with the cap (ATTACHMENT_MAX_BYTES, or `maxBytes` for a test) enforced per
 // chunk. A refusal names the actual size and the limit.
 export async function downloadSlackFiles(files, botToken, { root, sub, maxBytes = ATTACHMENT_MAX_BYTES, fetchImpl = fetch }) {
   const saved = [];
-  let destDir = "";
   for (const f of files) {
     const url = f.url_private_download || f.url_private;
     if (!url) {
@@ -157,15 +157,11 @@ export async function downloadSlackFiles(files, botToken, { root, sub, maxBytes 
         continue;
       }
       const safeName = attachmentFileName(f);
-      destDir ||= await ensureRealDir(root, "uploads", sub);
-      const dest = path.join(destDir, safeName);
       const source = res.body?.pipeThrough ? inspectSlackDownload(res) : res;
-      const { bytes } = await writeStreamNoFollow(dest, source, { maxBytes });
-      if (bytes > 0) {
-        const history = await ensureRealDir(root, "uploads", sub, ".downloaded");
-        await writeNoFollow(path.join(history, safeName), "delivered\n");
-      }
-      saved.push({ name: safeName, path: dest, mimetype: f.mimetype, bytes });
+      const { bytes, path: dest } = await writeStreamNoFollowWithin(root, path.join("uploads", sub, safeName), source, { maxBytes });
+      if (bytes > 0) await writeNoFollowWithin(root, path.join("uploads", sub, ".downloaded", safeName), "delivered\n");
+      // `root` travels with the file: the local transcriber opens it contained to that folder.
+      saved.push({ name: safeName, path: dest, root, mimetype: f.mimetype, bytes });
     } catch (e) {
       saved.push({ name: f.name, skipped: e.message });
     }

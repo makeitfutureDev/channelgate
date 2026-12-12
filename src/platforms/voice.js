@@ -10,9 +10,11 @@ export function hasVoiceAttachments(message) {
 
 /** @param {ReturnType<typeof import("./inbound.js").makeInbound>} message
  * @param {string[]} paths
- * @param {{signal?: AbortSignal, enabled?: boolean, status?: import("../gateway/whisper-status.ts").WhisperStatus, transcribe?: typeof transcribeAudioFiles, removeProcessed?: ((file: {path: string}) => Promise<boolean>) | null}} options */
+ * @param {{signal?: AbortSignal, enabled?: boolean, status?: import("../gateway/whisper-status.ts").WhisperStatus, transcribe?: typeof transcribeAudioFiles, removeProcessed?: ((file: {path: string}) => Promise<boolean>) | null, root?: string}} options
+ * `root` is the folder the attachments were saved under (the conversation's work folder): the
+ * transcriber opens each clip contained to it (transcribe.js). */
 export async function prepareVoiceAttachments(message, paths, {
-  signal, enabled = undefined, status = undefined, transcribe = transcribeAudioFiles, removeProcessed = null,
+  signal, enabled = undefined, status = undefined, transcribe = transcribeAudioFiles, removeProcessed = null, root = '',
 } = {}) {
   signal?.throwIfAborted();
   // Only an INSTALLED local Whisper can transcribe; "on" with a missing piece names what is missing.
@@ -44,7 +46,7 @@ export async function prepareVoiceAttachments(message, paths, {
   let cleanupFailed = [];
   if (audio.length) {
     try {
-      const result = await transcribe(audio, { signal, removeProcessed });
+      const result = await transcribe(audio, { signal, removeProcessed, root });
       transcripts = (result.transcripts || []).filter((item) => String(item.text || '').trim());
       failed.push(...(result.failed || []));
       cleanupFailed = result.cleanupFailed || [];

@@ -185,7 +185,7 @@ async function materializePlugin({ base, pluginDir, name, description, skillName
   // change their content hash on every turn and retire an otherwise reusable warm process.
   // Omit only that generated observation field here; ordinary workspace materialization keeps
   // its real timestamp, and all revision facts, skill bytes and grants remain fingerprinted.
-  const copied = await enableSkills(skillsDir, skillNames, { recordMaterializationTime: false, generatedProtocolsFromWorkspace: true });
+  const copied = await enableSkills(skillsDir, skillNames, { recordMaterializationTime: false, generatedProtocolsFromWorkspace: true, containRoot: base });
   // A package is delivered through its own explicit native plugin or per-run catalog. Leaving
   // its wrapper here would let recursive engine discovery activate the unsanitized source tree.
   for (const pkg of grantedPluginPackages(skillNames)) removeSharedPath(base, path.join(skillsDir, pkg.slug));

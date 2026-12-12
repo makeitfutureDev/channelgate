@@ -7,9 +7,10 @@
 // gateway. What remains here: the marker that identifies a leftover stub so the materializer can
 // replace it and the workspace provisioner can prune it, the legacy CLAUDE.md favorites-block
 // splitter the instruction-file writer still strips, and the `.agents/skills` link for Codex.
-import { mkdir, readdir, symlink, readlink, lstat, rm, access } from "node:fs/promises";
+import { mkdir, readdir, symlink, readlink, lstat, access } from "node:fs/promises";
 import path from "node:path";
 import { archiveWorkspaceEntry, openWorkspaceDirectory, directoryPath } from "./skills/workspace-backup.js";
+import { removeWithin } from "./safe-fs.js";
 
 const FAV_START = "<!-- SKILLS-MANAGER-FAVORITES:START -->";
 const FAV_END = "<!-- SKILLS-MANAGER-FAVORITES:END -->";
@@ -42,22 +43,29 @@ export function isLibraryStub(dir) {
 }
 
 // Remove every leftover stub folder under a skills dir. Only marker-bearing folders are touched;
-// a real skill folder of any origin is never removed here.
+// a real skill folder of any origin is never removed here. The skills dir is opened component by
+// component without following a link (openWorkspaceDirectory) and every check and removal goes
+// through that descriptor (safe-fs.js removeWithin), so `.claude` or `skills` swapped for a link
+// to another folder removes nothing there.
 export async function pruneLegacyLibraryStubs(skillsDir) {
-  let entries;
+  let handle;
   try {
-    entries = await readdir(skillsDir, { withFileTypes: true });
+    handle = await openWorkspaceDirectory(skillsDir);
   } catch {
-    return 0; // no skills dir yet
+    return 0; // no skills dir yet (or not a real directory: nothing of ours to prune)
   }
   let removed = 0;
-  for (const e of entries) {
-    if (!(e.isDirectory() || e.isSymbolicLink())) continue;
-    const dir = path.join(skillsDir, e.name);
-    if (await isLibraryStub(dir)) {
-      await rm(dir, { recursive: true, force: true });
-      removed++;
+  try {
+    const pinned = directoryPath(handle);
+    for (const e of await readdir(pinned, { withFileTypes: true })) {
+      if (!(e.isDirectory() || e.isSymbolicLink())) continue;
+      if (await isLibraryStub(path.join(pinned, e.name))) {
+        await removeWithin(pinned, e.name);
+        removed++;
+      }
     }
+  } finally {
+    await handle.close();
   }
   return removed;
 }

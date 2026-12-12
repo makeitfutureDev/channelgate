@@ -6,11 +6,12 @@
 // needs them. They keep the Read-mode contract without granting a shell: every path is
 // realpath-confined to effectiveWorkDir, escaping symlinks are rejected, outputs are bounded, and
 // no write operation exists in this module.
-import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
 import { z } from "zod";
 import { channelFileRoot } from "../../gateway/channel-file-root.js";
 import { explorerMounts, MOUNT_SEGMENT, resolveVisiblePath } from "../../gateway/channel-files.ts";
 import { audience } from "../tool-audience.ts";
+import { openFileWithin, readdirWithin } from "../../gateway/safe-fs.js";
 
 const MAX_READ_BYTES = 64 * 1024;
 const MAX_SCAN_FILES = 500;
@@ -20,6 +21,32 @@ const MAX_RESULTS = 100;
 // The working folder plus the channel's additional folders (`@mounts/<name>/…`).
 function workspaceFor(slug, meta) {
   return channelFileRoot(slug, meta);
+}
+
+// Read a resolved file again through the folder the daemon opens and checks (safe-fs.js
+// openFileWithin): a folder on the way swapped for a link after resolveVisiblePath checked it reads
+// as unavailable, never as another folder's file. At most `maxBytes` (+1, to tell it grew) bytes.
+async function readResolved(resolved, maxBytes) {
+  const handle = await openFileWithin(resolved.rootReal, path.relative(resolved.rootReal, resolved.path));
+  if (!handle) throw new Error("That item is no longer available inside the folder.");
+  try {
+    const buffer = Buffer.alloc(maxBytes + 1);
+    let total = 0;
+    while (total < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, total, buffer.length - total, null);
+      if (!bytesRead) break;
+      total += bytesRead;
+    }
+    return buffer.subarray(0, total);
+  } finally {
+    await handle.close();
+  }
+}
+
+// List a resolved folder through the descriptor openDirWithin checks: one swapped for a link out of
+// the folder lists nothing.
+async function listResolved(dir) {
+  return (await readdirWithin(dir.rootReal, path.relative(dir.rootReal, dir.path))) ?? [];
 }
 
 function cleanError(error) {
@@ -33,7 +60,7 @@ async function walkFiles(root, relative = "", state = { files: 0, directories: n
   // forever, and bound empty-directory trees as well as files.
   if (state.directories.has(dir.path) || state.directories.size >= MAX_SCAN_FILES) return [];
   state.directories.add(dir.path);
-  const entries = await readdir(dir.path, { withFileTypes: true });
+  const entries = await listResolved(dir);
   const files = [];
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (state.files >= MAX_SCAN_FILES) break;
@@ -75,7 +102,7 @@ export function register(server, ctx) {
           const suffix = files.length >= MAX_SCAN_FILES ? `\n…limited to ${MAX_SCAN_FILES} files.` : "";
           return text(files.length ? `${files.map((f) => f.relative).join("\n")}${suffix}` : "(empty folder)");
         }
-        const entries = await readdir(dir.path, { withFileTypes: true });
+        const entries = await listResolved(dir);
         const lines = [];
         // Mounted additional folders first at the root, as the Slack explorer shows them.
         if (!dir.relative && !dir.mount) {
@@ -116,7 +143,8 @@ export function register(server, ctx) {
         const root = workspaceFor(slug, await loadMeta());
         const file = await resolveVisiblePath(root, relative, { kind: "file" });
         if (file.stat.size > MAX_READ_BYTES) return text(`Workspace read refused: file exceeds ${MAX_READ_BYTES} bytes.`);
-        const bytes = await readFile(file.path);
+        const bytes = await readResolved(file, MAX_READ_BYTES);
+        if (bytes.length > MAX_READ_BYTES) return text(`Workspace read refused: file exceeds ${MAX_READ_BYTES} bytes.`);
         if (bytes.includes(0)) return text("Workspace read refused: binary files are not returned as text.");
         let content;
         try { content = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
@@ -143,7 +171,9 @@ export function register(server, ctx) {
         for (const file of files) {
           if (matches.length >= MAX_RESULTS || scannedBytes >= MAX_SCAN_BYTES) break;
           if (file.resolved.stat.size > MAX_READ_BYTES || scannedBytes + file.resolved.stat.size > MAX_SCAN_BYTES) continue;
-          const bytes = await readFile(file.resolved.path);
+          let bytes;
+          try { bytes = await readResolved(file.resolved, MAX_READ_BYTES); } catch { continue; }
+          if (bytes.length > MAX_READ_BYTES) continue;
           scannedBytes += bytes.length;
           if (bytes.includes(0)) continue;
           let content;

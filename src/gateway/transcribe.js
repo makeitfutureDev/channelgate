@@ -2,9 +2,11 @@
 // when enabled; completed Slack-generated transcripts provide an optional-install fallback.
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { buildChildEnv } from "../engines/child-env.js";
-import { whisperCliPath, whisperModelPath } from "../config/paths.js";
+import { runTmpDir, whisperCliPath, whisperModelPath } from "../config/paths.js";
+import { openFileWithin, pathWithin } from "./safe-fs.js";
+import { ATTACHMENT_MAX_BYTES, oversizeMessage } from "../util/bounded-bytes.js";
 import { dropWhisperPhantoms } from "./whisper-phantoms.ts";
 import { createSemaphore } from "../util/semaphore.js";
 import { processFailureMessage } from "../util/process-outcome.js";
@@ -269,7 +271,11 @@ function timeoutMs(value = process.env.WHISPER_TIMEOUT_MS) {
   return Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, 30 * 60 * 1000) : DEFAULT_WHISPER_TIMEOUT_MS;
 }
 
-export function runProcess(command, args, { cwd, timeout = DEFAULT_WHISPER_TIMEOUT_MS, maxOutput = MAX_PROCESS_OUTPUT, envExtra = {}, signal = null } = {}) {
+// `inputFd`: a descriptor open in the daemon, handed to the child as its fd 3 (the child reads it as
+// INPUT_FD_PATH), so a tool reads the exact file the daemon opened instead of a path an agent can
+// redirect.
+export const INPUT_FD_PATH = "/proc/self/fd/3";
+export function runProcess(command, args, { cwd, timeout = DEFAULT_WHISPER_TIMEOUT_MS, maxOutput = MAX_PROCESS_OUTPUT, envExtra = {}, signal = null, inputFd = null } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(signal.reason || Object.assign(new Error("Transcription cancelled"), { name: "AbortError" })); return; }
     let child;
@@ -277,7 +283,7 @@ export function runProcess(command, args, { cwd, timeout = DEFAULT_WHISPER_TIMEO
       child = spawn(command, args, {
         cwd,
         env: buildChildEnv(envExtra),
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio: Number.isInteger(inputFd) ? ["ignore", "pipe", "pipe", inputFd] : ["ignore", "pipe", "pipe"],
         shell: false,
       });
     } catch (error) {
@@ -326,6 +332,28 @@ export function runProcess(command, args, { cwd, timeout = DEFAULT_WHISPER_TIMEO
   });
 }
 
+// Open the upload the daemon is about to transcribe. It lives beneath an agent-writable work folder
+// (`root`: the folder the attachment path saved it under), so it is opened through safe-fs.js
+// openFileWithin — every folder on the way checked on the opened descriptor, no link followed at
+// the name — and the tools are handed that descriptor, never the path: swapping `uploads/<thread>`
+// for a link to another conversation's folder cannot make the daemon transcribe that folder's
+// audio. Without a `root` (a direct caller) only the file's own folder is trusted.
+async function openAudioSource(source, root, maxBytes) {
+  let base = path.resolve(root || path.dirname(source));
+  // A folder reached through a link of the operator's (a custom work folder) may have handed back
+  // the upload under its real spelling.
+  if (!pathWithin(base, source)) base = await realpath(base).catch(() => base);
+  if (!pathWithin(base, source) || source === base) throw new Error("The audio file is outside the conversation's folder.");
+  const handle = await openFileWithin(base, path.relative(base, source));
+  if (!handle) throw new Error("The audio file is no longer available in the conversation's folder.");
+  const { size } = await handle.stat();
+  if (size > maxBytes) {
+    await handle.close();
+    throw new Error(`The audio file ${oversizeMessage(size, maxBytes)}.`);
+  }
+  return handle;
+}
+
 async function transcribeCore(filePath, {
   runner = runProcess,
   ffmpegPath = process.env.WHISPER_FFMPEG_PATH || "ffmpeg",
@@ -333,10 +361,22 @@ async function transcribeCore(filePath, {
   modelPath = whisperModelPath(),
   timeout = timeoutMs(),
   signal = null,
+  root = "",
+  maxBytes = ATTACHMENT_MAX_BYTES,
 } = {}) {
   signal?.throwIfAborted();
   const source = path.resolve(filePath);
-  const scratch = await mkdtemp(path.join(path.dirname(source), ".whisper-"));
+  const input = await openAudioSource(source, root, maxBytes);
+  // Scratch lives in the runtime root's run-tmp (never mounted into a container), not beside the
+  // upload: the decoded audio and its folder stay out of the agent-writable tree.
+  let scratch;
+  try {
+    await mkdir(runTmpDir(), { recursive: true, mode: 0o700 });
+    scratch = await mkdtemp(path.join(runTmpDir(), "whisper-"));
+  } catch (error) {
+    await input.close();
+    throw error;
+  }
   const wav = path.join(scratch, "audio.wav");
   const runtimeBin = path.dirname(cliPath);
   const runtimeLib = path.join(path.dirname(runtimeBin), "lib");
@@ -348,8 +388,8 @@ async function transcribeCore(filePath, {
     // Measure the same mono/16 kHz PCM the model receives, including downmix cancellation.
     const decoded = await runner(ffmpegPath, [
       "-nostdin", "-hide_banner", "-nostats", "-loglevel", "info", "-y",
-      "-i", source, "-ar", "16000", "-ac", "1", "-af", "aformat=sample_fmts=s16:sample_rates=16000:channel_layouts=mono,volumedetect", "-c:a", "pcm_s16le", wav,
-    ], { cwd: scratch, timeout, maxOutput: MAX_PROCESS_OUTPUT, signal });
+      "-i", INPUT_FD_PATH, "-ar", "16000", "-ac", "1", "-af", "aformat=sample_fmts=s16:sample_rates=16000:channel_layouts=mono,volumedetect", "-c:a", "pcm_s16le", wav,
+    ], { cwd: scratch, timeout, maxOutput: MAX_PROCESS_OUTPUT, signal, inputFd: input.fd });
     signal?.throwIfAborted();
     const peakMatch = String(decoded?.stderr || "").match(/\[Parsed_volumedetect_\d+ @ [^\]\r\n]+\] max_volume:\s*(-inf|-?\d+(?:\.\d+)?) dB/);
     if (!peakMatch) throw new Error("Local audio level could not be measured.");
@@ -369,6 +409,7 @@ async function transcribeCore(filePath, {
     // Credits and tags Whisper invents from silence are not speech (whisper-phantoms.ts).
     return normalizeTranscript(dropWhisperPhantoms(result?.stdout));
   } finally {
+    await input.close().catch(() => {});
     await rm(scratch, { recursive: true, force: true }).catch(() => {});
   }
 }
@@ -395,7 +436,7 @@ export async function transcribeAudioFiles(files, options = {}) {
         const release = await whisperSemaphore.acquire({ signal: options.signal });
         try { text = await custom(file.path, options); } finally { release(); }
       } else {
-        text = await transcribeAudioFile(file.path, options);
+        text = await transcribeAudioFile(file.path, { ...options, root: file.root || options.root || "" });
       }
       transcripts.push({ name: safeLabel(file.name), text });
       if (typeof options.removeProcessed === "function") {
