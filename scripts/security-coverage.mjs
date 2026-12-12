@@ -37,13 +37,16 @@ const areas = [
   { name: "authorization", floor: [95, 95, 95], include: ["src/gateway/modes.js"], tests: ["test/authorization.test.js", "test/modes.test.js", "test/one-kind-of-user.test.ts"] },
   // Departments: who stands in a department and who manages whom (departmentsOf,
   // departmentAuthority), the live answer later uses of a department authorize on, and the admin
-  // routes that change it. Measured 98.4/93.7/98.4; the uncovered lines and the one uncovered
-  // function are the unique-index backstop for a write another process makes between the name
-  // check and the insert, which no test in one process can reach.
+  // routes that change it, and who may choose a department's skills (setDepartmentSkills) and what
+  // they give whom (departmentSkillsOf). Measured 98.4/93.7/98.4, and 98.7/93.6/98.9 with the
+  // skills; the uncovered lines and the one uncovered function are the unique-index backstop for
+  // a write another process makes between the name check and the insert, and the skills write's
+  // twin (a department deleted by another process between the read and the write), which no
+  // test in one process can reach.
   {
     name: "departments", floor: [97, 90, 98],
     include: ["src/gateway/departments.ts", "src/gateway/departments-store.ts"],
-    tests: ["test/departments.test.ts", "test/departments-store.test.ts", "test/departments-routes.test.ts"],
+    tests: ["test/departments.test.ts", "test/departments-store.test.ts", "test/departments-routes.test.ts", "test/department-skills.test.ts"],
   },
   // Who becomes a ChannelGate user, and who is let into a restricted conversation: the two access
   // cards (their request rules and their executors' authority re-checks), the one entry both
