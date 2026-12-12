@@ -87,7 +87,8 @@ async function pathKind(p) {
 // `.claude/skills`. Keep `.claude/skills` canonical and expose that exact tree to Codex through a
 // relative symlink, so granted skills, channel-memory, and gateway-usage stay in lockstep without
 // duplicate copies. Authoritative workspace callers archive conflicting entries, including
-// symlink nodes without following their targets. Other callers preserve existing project entries.
+// symlink nodes without following their targets (a link out of the workspace is removed instead of
+// archived, never its target — skills/workspace-backup.js). Other callers preserve existing project entries.
 export async function ensureCodexSkillsLink(cwd, { authoritative = false, backupDir = "" } = {}) {
   const claudeSkills = path.join(cwd, ".claude", "skills");
   const agentsDir = path.join(cwd, ".agents");
@@ -101,13 +102,13 @@ export async function ensureCodexSkillsLink(cwd, { authoritative = false, backup
   }
   if (parent && (!parent.isDirectory() || parent.isSymbolicLink())) {
     if (!authoritative) return false;
-    await archiveWorkspaceEntry(agentsDir, backupDir);
+    await archiveWorkspaceEntry(agentsDir, backupDir, { root: cwd });
   }
   if ((await pathKind(codexSkills)) !== null) {
     if (!authoritative) return false;
     const info = await lstat(codexSkills);
     if (info.isSymbolicLink() && (await readlink(codexSkills)) === "../.claude/skills") return false;
-    await archiveWorkspaceEntry(codexSkills, backupDir);
+    await archiveWorkspaceEntry(codexSkills, backupDir, { root: cwd });
   }
 
   await mkdir(agentsDir, { recursive: true });

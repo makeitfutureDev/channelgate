@@ -226,7 +226,7 @@ async function materializeBundleInner(skillsDir, slug, input, { recordMaterializ
 //   { state: "written" | "unchanged", slug }   — the catalog copy is in place
 //   { state: "project", slug }                  — a project-owned folder of that name wins
 //   { state: "staged" | "removed" | "unknown" } — nothing written (no approved revision / tombstoned / not in catalog)
-async function materializeSkillInner(skillsDir, name, { lookup = getSkill, bundleFor = skillBundle, authoritative = false, backupDir = "", recordMaterializationTime = true } = {}) {
+async function materializeSkillInner(skillsDir, name, { lookup = getSkill, bundleFor = skillBundle, authoritative = false, backupDir = "", recordMaterializationTime = true, workspaceRoot = "" } = {}) {
   const skill = lookup(name);
   if (!skill) return { state: "unknown", slug: String(name) };
   if (skill.deleted) return { state: "removed", slug: skill.slug };
@@ -250,7 +250,7 @@ async function materializeSkillInner(skillsDir, name, { lookup = getSkill, bundl
     } finally { await handle?.close(); }
     if (!managed && !stub) {
       if (!authoritative) return { state: "project", slug: skill.slug };
-      await archiveWorkspaceEntry(dest, backupDir);
+      await archiveWorkspaceEntry(dest, backupDir, { root: workspaceRoot });
     }
   }
   const state = await materializeBundle(skillsDir, skill.slug, bundle, { recordMaterializationTime });
@@ -261,7 +261,7 @@ async function materializeSkillInner(skillsDir, name, { lookup = getSkill, bundl
 // folder, a symlink, or a library stub (those have their own pruner). An authoritative caller's
 // archived entries are reported one by one to `onArchived({ name, archivePath })`
 // (skills/displaced.ts decides which of them were skills).
-async function pruneManagedSkillsInner(skillsDir, keep, { authoritative = false, backupDir = "", onArchived = null } = {}) {
+async function pruneManagedSkillsInner(skillsDir, keep, { authoritative = false, backupDir = "", onArchived = null, workspaceRoot = "" } = {}) {
   const wanted = new Set([...keep].map((s) => String(s).toLowerCase()));
   let parent;
   try {
@@ -274,9 +274,10 @@ async function pruneManagedSkillsInner(skillsDir, keep, { authoritative = false,
         await rm(path.join(directoryPath(parent), entry.name), { recursive: true, force: true });
         removed++;
       } else if (authoritative) {
-        const archivePath = await archiveWorkspaceEntry(path.join(skillsDir, entry.name), backupDir);
+        const archivePath = await archiveWorkspaceEntry(path.join(skillsDir, entry.name), backupDir, { root: workspaceRoot });
         removed++;
-        onArchived?.({ name: entry.name, archivePath });
+        // "" — a link out of the conversation's folder, removed rather than archived: nothing to announce.
+        if (archivePath) onArchived?.({ name: entry.name, archivePath });
       }
     }
     return removed;

@@ -2,6 +2,13 @@
 
 ## 0.7.3 — in development
 
+- Fixed: a symbolic link planted where a conversation's skill folders go, pointing at another
+  conversation or anywhere outside the conversation's folder, was kept in the gateway's skill
+  backup folder. It is now removed (the link only, never what it points to) with one log line;
+  links inside the conversation's folder and real files are kept in the backup as before. Existing
+  backups are left alone; `find ~/.channelgate/skill-backups -maxdepth 2 -type l` lists any old
+  links.
+
 - Fixed: an error about a conversation's folder (a skill that could not be synchronized, a memory
   save that failed, the admin page's "workspace skills could not be synchronized" answer) could
   name an internal `/proc/self/fd/…` path. It now names the conversation's own folder.

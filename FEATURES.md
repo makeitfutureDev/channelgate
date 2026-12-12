@@ -1,5 +1,37 @@
 # ChannelGate — Features
 
+## A link out of a conversation's folder is removed, not archived (0.7.3, 2026-12-13)
+
+Fixed. The workspace reconciliation moves aside whatever sits where the gateway's skill folders go
+(`.claude`, `.claude/skills`, an unmanaged skill, `.agents`/`.agents/skills`, everything in
+`.codex/skills`) into the daemon's `skill-backups/<hash>/` (`skills/workspace-backup.js`
+`archiveWorkspaceEntry`). A planted symbolic link was moved there like a real folder, silently: the
+live check of the write-containment fix left 44 links in one conversation's archive, each pointing
+at another conversation's `.claude`. Their targets were never followed, but the archive kept a
+growing map of other conversations and a link for any later reader to trip on.
+
+- **Removed, not archived**: an entry moved aside that is a link whose target (resolved from the
+  folder it was found in; a dangling one by its spelled path) lies outside the conversation's work
+  folder has its NODE removed — never its target — and one log line names it by the conversation's
+  own path: `[safe-fs] removed the link at <workdir>/.claude instead of archiving it: it points
+  outside the conversation's folder`. It is judged after the move, on the node that was moved, so a
+  swap in between changes nothing. Nothing is announced for it (it was not a skill).
+- **Unchanged**: a link whose target stays inside the work folder (an operator's own layout) is
+  archived as the link, as before; real files and folders are archived as before. The container
+  HOME sweep (it archives a staged copy, with no work folder to judge against) is unchanged.
+- **Readers**: the archive listing behind the displaced-skill note, `skill` action `create`
+  `from_displaced` and its "moved out of this conversation's skill folder" names now lists a backup
+  folder through a descriptor opened without following a link (a backup folder that is a link
+  lists nothing); each entry was already checked with `lstat` and read with `O_NOFOLLOW`, so a link
+  an older gateway archived is never listed as a skill nor followed. No restore, cleanup, backup or
+  admin route reads `skill-backups/` (it is excluded from backups). Existing archives are left as
+  they are; an operator lists the links in them with
+  `find ~/.channelgate/skill-backups -maxdepth 2 -type l -printf '%p -> %l\n'` and may delete those
+  nodes with `find ~/.channelgate/skill-backups -maxdepth 2 -type l -delete` (the links only).
+
+Engine-independent (the reconciliation runs before any harness, the same for Claude Code and Codex).
+→ TEST-PLAN: A link out of a conversation's folder is removed, not archived.
+
 ## Errors name the folder, never a descriptor path (0.7.3, 2026-12-13)
 
 Fixed. The gateway walks a work folder or an artifact dir through directories it opened and pinned,
@@ -2150,7 +2182,7 @@ and whichever harness the turn runs (`src/runtimes/container/home-volume.ts`,
 - **The workspace's `.codex/skills`:** Codex 0.174.0 also loads the skills in the work folder's
   own `.codex/skills` (verified in the same scratch run). The workspace reconciliation now archives
   every entry Codex would load there (dot-named ones stay; the rest of `.codex` is left alone; a
-  `.codex` or `.codex/skills` that is a symbolic link is archived as the link) exactly like an
+  `.codex` or `.codex/skills` that is a symbolic link is archived as the link — since 0.7.3 only when it points inside the work folder; one pointing outside is removed, see "A link out of a conversation's folder is removed, not archived") exactly like an
   unmanaged `.claude/skills` entry: kept pending by intake, a settings save or the sync pass,
   announced once by the next turn with the workspace line, the agent's note naming
   `.codex/skills/<name>`, and importable with `from_displaced`. A work folder that is a project

@@ -11,6 +11,41 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A link out of a conversation's folder is removed, not archived (0.7.3, 2026-12-13)
+
+Fix (FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/skill-backup-links.test.ts test/workspace-skill-sync.test.js test/workspace-skill-materialize.test.js test/folders-skills.test.js test/skills-platform.test.js test/skill-displaced-import.test.ts test/skill-displaced-codex-home.test.ts test/write-containment.test.ts test/backup-coverage.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/skill-backup-links.test.ts`: a `.claude` linked to another conversation's `.claude` is
+  removed by provisioning (the conversation gets its own real `.claude`, no link in its archive, the
+  other conversation's files untouched, one `[safe-fs]` line naming only this conversation's path);
+  in `.codex/skills` a link inside the work folder is archived as the link, a real folder is
+  archived, a link outside is removed and its target untouched; the archiver resolves a relative
+  link from the folder it was found in and judges a dangling one by its spelling, and without a root
+  archives as before; the readers list and read nothing through a link an older gateway archived or
+  through a backup folder that is a link. `test/workspace-skill-sync.test.js` now expects a `.agents`
+  linked out of the workspace to leave no archive entry. How the failures were shown (2026-12-13):
+  with `workspace-backup.js`, `folders.js`, `library-skills.js`, `materialize.js` and
+  `displaced.ts` put back to the previous commit, all four new tests fail; restored, all pass.
+
+Live acceptance (not yet executed; engine-independent in effect, but run it once with the QA
+channel on Claude Code and once on Codex). Setup: two private QA test channels A and B on Xavier;
+note A's work folder and the hash folder of A under `~/.channelgate/skill-backups/` (the newest one
+written after A's next message).
+- [ ] (a) On the host, replace A's `.claude` with a link to B's `.claude`
+  (`mv <A>/.claude <A>/.claude.bak && ln -s <B>/.claude <A>/.claude`) and send "@agent hello" in A.
+  Expected: A answers normally; `ls -la <A>/.claude` is a real folder; `find
+  ~/.channelgate/skill-backups -maxdepth 2 -type l -newer <A>/.claude.bak` lists nothing for A; B's
+  `.claude` is unchanged; the daemon log has `[safe-fs] removed the link at <A>/.claude instead of
+  archiving it`. Pass: all four. Clean up: remove `<A>/.claude.bak` once checked.
+- [ ] (b) In A, ask "@agent put a folder `x` with a SKILL.md into `.codex/skills`, then link
+  `.codex/skills/y` to `../../x`". On the next message the gateway note names `x`; the archive holds
+  `x-…` (a folder) and `y-…` (a link). Pass: both archived; nothing removed.
+
 ## Errors name the folder, never a descriptor path (0.7.3, 2026-12-13)
 
 Fix (FEATURES.md, same heading).

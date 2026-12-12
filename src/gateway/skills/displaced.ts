@@ -227,8 +227,15 @@ interface ArchiveRow { name: string; archivePath: string; stamp: number }
 async function archivesIn(backupDirs: readonly string[]): Promise<ArchiveRow[]> {
   const rows: ArchiveRow[] = [];
   for (const dir of [...new Set(backupDirs)]) {
+    // Listed through a descriptor opened without following a link at any component: a backup
+    // folder that is (or sits under) a link lists nothing. Each entry is then checked with lstat
+    // (isSkillShapedArchive) and read with O_NOFOLLOW (readArchivedSkill), so a link archived by an
+    // older gateway is never listed as a skill nor followed.
     let entries: string[];
-    try { entries = await readdir(dir); } catch { continue; }
+    try {
+      const handle = await openWorkspaceDirectory(dir);
+      try { entries = await readdir(directoryPath(handle)); } finally { await handle.close(); }
+    } catch { continue; }
     for (const entry of entries) {
       const match = ARCHIVE_NAME.exec(entry);
       if (match && displaceableName(match[1])) rows.push({ name: match[1], archivePath: path.join(dir, entry), stamp: Number(match[2]) });
