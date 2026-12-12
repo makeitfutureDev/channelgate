@@ -17012,6 +17012,10 @@ refresh is excluded. Native execution remains pending until observed.
 
 Regression: `node --test test/home-tabs.test.js test/home-threads.test.js
  test/home-composio.test.js test/home-nudges.test.js test/app-home-channels.test.js`.
+`test/home-composio.test.js` also holds the storage-failure case (added 2026-12-12): when saving
+the personal Composio key throws, the modal is answered with an error on the key field, nothing is
+stored, Home is not re-published as connected, and neither the error nor the log line carries the
+key.
 Check default Activity, all five labels and selection highlighting, exactly one content loader per
 view, actor-only navigation, invalid/mismatched tab rejection, rejection of non-string actors
 (`17`, `{id}`, `[id]`) and tab values (`["activity"]`) with zero loads and zero publications
