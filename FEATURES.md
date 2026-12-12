@@ -54,6 +54,17 @@ This release stores departments, lets admins manage them and answers, live, who 
   `member`), in `src/gateway/departments-store.ts`.
 → TEST-PLAN: Departments.
 
+## Composio SDK file attachments work in ordinary conversations (0.7.3, 2026-12-11)
+
+`stage_file_for_composio` now supports SDK mode without a personal Composio token, an environment
+API key or `/sudo`. The daemon checks the live signed user/channel identity, Enterprise entitlement,
+personal-account pause and allowed-app policy, then uploads with its configured SDK project key.
+The destination toolkit comes from tool metadata, including toolkit names containing underscores.
+Files still pass workspace confinement and are uploaded from the proven descriptor. SDK storage
+is project-scoped; staging does not authorize another person's connected account. The subsequent
+tool call must independently authorize its identity and account. Personal mode retains its own-key
+behavior, and SDK mode never falls back to stale personal/channel tokens.
+
 ## Activity Settings shows what needs attention (0.7.3, 2026-12-09)
 
 Activity → Settings shows a red count where something needs the person: on the top navigation's
@@ -19529,6 +19540,10 @@ local fixtures are not claims of a production call.
 - **Admin-wide:** when the turn's author is a current organization admin AND the channel has Admin
   mode on (both read live on every request, never from the token), a script may pass any
   `userId` in the organization project and list the project's connected accounts (`users`).
+  Every listed account carries the Composio `userId` that owns it — the value to pass as `userId`.
+  The listings go through the SDK's own API client (`listAccountsPage`), because
+  `@composio/core`'s typed `connectedAccounts.list` drops the API's `user_id` (found 2026-12-12:
+  `users` answered every account with an empty owner).
 - A personal identity (the author's own, or another person's for an admin) is refused while a
   different person has live work in the channel (shared container). Every execute is logged as a
   `composio_exec` event (identity kind; the user id only for admin-wide calls).
