@@ -169,8 +169,9 @@ npm run build:ui && npm run check:types && npm run check:static
   removed from is read only…", Chromium): the held row sits under Not delivered with "Bot not in
   the conversation"; its switch and the fix step's Run now are disabled with "Add the bot back to
   the conversation first"; the overview carries the note and a copyable `/invite @ChannelGate`
-  and not the "runs with their accounts" note; Runs says they open again once the bot is back;
-  Save is disabled; the page asks the server for nothing of the conversation and writes nothing.
+  and not the "runs with their accounts" note; the card has no link and its menu offers only
+  View settings and Runs, even when the item carries a stored run link; Runs says they open again
+  once the bot is back; Save is disabled; the page asks the server for nothing of the conversation and writes nothing.
 - [x] `test/automation-board-agent-removed.test.ts`, on Slack, Microsoft Teams and Google Chat
   through the real Activity routes: in a conversation the agent was removed from (and whose
   schedules the scheduler then paused), the creator's board shows their own schedule there and
@@ -190,7 +191,8 @@ npm run build:ui && npm run check:types && npm run check:static
   opens Activity → Automations. Pass: E is under **Not delivered** as "Bot removed / channel
   archived" with the numbered fix steps including a copyable `/invite @<bot>`; its card says "Bot
   not in the conversation"; its switch, Run now and Save are disabled with the note that the bot
-  is no longer in the conversation; its Runs tab says the runs open again once the bot is back; a
+  is no longer in the conversation; its Runs tab says the runs open again once the bot is back;
+  the card and its ⋯ menu show no link (no "Open last run", no "Open conversation"); a
   second tester who is a member of that channel but did not create E does not see E. Re-invite
   the bot: E becomes editable at once and returns to Healthy after its next successful run.
 
