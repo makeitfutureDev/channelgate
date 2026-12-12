@@ -8032,7 +8032,8 @@ the chat card. → TEST-PLAN: Admin Overview on the dashboard release.
 ## Admin Skills is a page of the dashboard release (0.7.3, 2026-12-06)
 
 The admin dashboard's Skills page (`/skills`, with its tabs Usage, Organization, Templates,
-Catalog, Review, Sources, Sync settings and MCP, each at `/skills#<tab>`) is an admin page of the
+Catalog, Review, Sources, Sync settings and MCP, each at `/skills#<tab>`; Usage, the tab the page
+opens on, keeps the plain `/skills` in the address bar and also opens from `/skills#usage`) is an admin page of the
 versioned dashboard release, built on the kit: `ui/admin-pages/skills.ts` mounts it, with one state
 object (`skills/model.ts`), the panels (`skills/catalog.ts`, `skills/sources.ts`,
 `skills/panels.ts`), one handler per `data-action` (`skills/actions.ts`), the catalog filters
