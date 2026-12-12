@@ -174,7 +174,9 @@ Teams and Google Chat; engine-independent (no turn runs).
   read only here. Add @<bot> back to the conversation (/invite @<bot>) to change, run or
   acknowledge it." on its overview and settings, "Bot not in the conversation" on its card.
   Nothing its runs left in the conversation: no run summary or error text, no thread and no
-  thread link; a problem other than the removal keeps its label without the run's words. Its
+  thread link; a problem other than the removal keeps its label without the run's words. The card
+  and its menu carry no link at all, neither "Open last run" nor "Open conversation" (the
+  conversation cannot be opened, so that link only led to a "not found" page). Its
   Runs tab says the runs open again once the bot is back, without asking the server.
 - **Read only, enforced by the server**: every flag (`canEdit`, `canDelete`, `canRunNow`,
   `canAcknowledge`, `canEditRoi`) is false and the item carries `agentAbsent: true`; the switch,

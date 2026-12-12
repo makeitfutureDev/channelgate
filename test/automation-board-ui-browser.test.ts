@@ -468,7 +468,8 @@ test("Activity: a schedule whose conversation the bot was removed from is read o
       message: "The gateway can no longer post in this conversation: the bot was removed or the channel was archived. Runs that finish are not posted." },
     fix: [{ title: "Add @ChannelGate back to the conversation", body: "Anyone in the conversation can do it.", copy: "/invite @ChannelGate" },
       { title: "Run it again", body: "Runs the automation now.", action: "run-now" }],
-    lastRun: { id: "held-run-1", status: "succeeded", deliveryStatus: "failed", startedAt: iso(-3_600_000), thread: null, summary: "", error: "" },
+    // A stored run link, as an older server could still send it: the page must not draw it.
+    lastRun: { id: "held-run-1", status: "succeeded", deliveryStatus: "failed", startedAt: iso(-3_600_000), thread: null, summary: "", error: "", url: RUN_URL },
     strip: [{ at: iso(-3_600_000), run: "ok", delivery: "fail", status: "succeeded", deliveryStatus: "failed", ack: false }],
   });
   await page.route(new RegExp(`${sessionPath.replace(/[/]/g, "\\/")}/api/automations/board\\?days=\\d+$`), (route: any) =>
@@ -484,6 +485,11 @@ test("Activity: a schedule whose conversation the bot was removed from is read o
   const toggle = page.getByRole("switch", { name: "Pause Standup digest" });
   assert.equal(await toggle.isDisabled(), true);
   assert.equal(await toggle.getAttribute("title"), "Add the bot back to the conversation first");
+  // No link of any kind on a held card: not to its last run, not to the conversation (a 404 there).
+  assert.equal(await card.locator("a").count(), 0, "a held card links nowhere");
+  await card.locator(".ab-menu summary").click();
+  assert.deepEqual(await card.locator(".ab-menu-list [role=menuitem]").allInnerTexts().then((t: string[]) => t.map((x) => x.trim())), ["View settings", "Runs"]);
+  await card.locator(".ab-menu summary").click();
 
   await card.click();
   await page.locator(".ab-detail-title h2", { hasText: "Standup digest" }).waitFor();

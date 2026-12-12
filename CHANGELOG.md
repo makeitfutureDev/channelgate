@@ -50,7 +50,8 @@
   were no longer posted until someone re-invited the bot. The person who created a task in such a
   conversation now sees it under "Not delivered", read only, with the steps to invite the bot back;
   nobody else sees anything of that conversation, and every change or run stays refused until the
-  bot is back. The admin console is unchanged.
+  bot is back. Such a task's card shows no link (its conversation cannot be opened; "Open
+  conversation" led to a "not found" page). The admin console is unchanged.
 
 - Fixed: a Claude Code thread kept answering under the instructions its session started with. A
   switch (Mode, Auto, Lean, Network), a hard rule, the admin's instructions or a channel rule

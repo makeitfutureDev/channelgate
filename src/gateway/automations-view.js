@@ -412,7 +412,7 @@ function heldItem(item) {
   return {
     ...item, agentAbsent: true, canEdit: false, canDelete: false, canRunNow: false, canAcknowledge: false, canEditRoi: false,
     problem: item.problem ? { ...item.problem, message: item.problem.key === "undeliverable" ? item.problem.message : item.problem.label } : null,
-    lastRun: item.lastRun ? { ...item.lastRun, summary: "", error: "", thread: null } : null,
+    lastRun: item.lastRun ? { ...item.lastRun, summary: "", error: "", thread: null, url: undefined } : null,
   };
 }
 

@@ -610,7 +610,9 @@ export function mountAutomationBoard(root, options) {
         return el("a", { class: "ab-link ab-open", href, target: "_blank", title: "Open this run's thread", onclick: (e) => e.stopPropagation() }, icon("ext"), label);
     }
     // The last run's own thread when the server stored a link to it, else its conversation.
-    const lastRunLink = (a) => a.lastRun ? storedLink(a.lastRun.url, "Open last run") || conversationLink(a.channelId, "Open conversation") : null;
+    // A held item (the agent is no longer in its conversation) links nowhere: the conversation
+    // cannot be opened, so a link would only lead to a refusal.
+    const lastRunLink = (a) => a.lastRun && !a.agentAbsent ? storedLink(a.lastRun.url, "Open last run") || conversationLink(a.channelId, "Open conversation") : null;
     function toggle(a) {
         const busy = state.busy.has(keyOf(a) + ":update");
         if (a.kind === "API")
@@ -628,10 +630,10 @@ export function mountAutomationBoard(root, options) {
         items.push(["clock", "Runs", () => openDetail(a, "runs")]);
         if (a.canAcknowledge && (a.problem || a.openErrors))
             items.push(["check", (a.openErrors ?? 0) > 1 ? "Acknowledge all " + a.openErrors + " errors" : "Acknowledge error", () => acknowledge(a)]);
-        const last = storedUrl(a.lastRun?.url);
+        const last = a.agentAbsent ? "" : storedUrl(a.lastRun?.url);
         if (last)
             items.push(["ext", "Open last run", () => globalThis.open(last, "_blank", "noopener")]);
-        const conv = conversationHref(a.channelId);
+        const conv = a.agentAbsent ? "" : conversationHref(a.channelId);
         if (conv)
             items.push(["ext", "Open conversation", () => globalThis.open(conv, "_blank", "noopener")]);
         if (a.canDelete)
