@@ -14153,6 +14153,21 @@ revisions on failed sync. Details and compatibility limits: `docs/SKILLS.md`.
   (schedule, background job, API run, restart recovery) has no Slack requester, so its menu opens
   for whoever clicks it. That grants nothing: every open re-applies the clicker's own live channel
   authorization and binds the modal to that clicker.
+- **A Settings click always answers (0.7.3).** ⚙️ Settings, from a reply or the `/menu` card, opens
+  its window at once, before any Slack read: an empty "Opening Settings…" window that carries
+  nothing of the conversation, into which the clicker's own page is painted once the membership
+  read and the page build are done (the file explorer's loading-window idiom). A refusal found
+  after the window opened (the clicker has left the channel, lost access) is shown in that window,
+  and is not sent again as a private message; a click that never got a window (a button bound to
+  someone else, a trigger Slack let expire) is answered with one private sentence in the thread.
+  Before, the open waited for the membership read and the whole page build — heavier from a
+  reply's footer, which builds that thread's runtime and resume session — so a slow read could
+  outlast Slack's three-second trigger, and the trigger-bound client had no request timeout, so a
+  request Slack never answered left the click with no window, no words and no log line. That
+  client now gives each attempt five seconds (`INTERACTIVE_REQUEST_TIMEOUT_MS`). Opening Settings
+  needs the same standing as before — a plain approved member and a named manager alike; managing
+  rights only decide what the Access page lets them change. → TEST-PLAN: A Settings click always
+  answers.
 - Slack only. Google Chat and Teams receive the plain text of those notices and answers.
 - `/menu` returns only one card with the same **Files, Variables, Settings, Dashboard** buttons, directly
   from the daemon without starting Claude or Codex. The registered slash command is private to its
@@ -15236,10 +15251,17 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   rest of the process after one warning; a per-thread refusal (`not_authorized`) only skips that
   thread and never flips the mode; an ordinary channel thread that only the native surface accepts
   still gets the lifecycle (and the Stop button) while the phrase stays off there. Mid-turn stream
-  rollovers pass `session_status: "processing"` on `chat.stopStream` so a retired message cannot
-  clear the loading state. Both events and `reply_feedback` are logged to the `events` table
+  rollovers (the progress card's and the answer's, and a superseded answer) pass
+  `session_status: "processing"` on `chat.stopStream` so a retired message cannot clear the
+  loading state — on every thread whose session is working on either surface, including a direct
+  message whose session the native methods refuse (`not_authorized`) and the legacy bridge
+  carries (`keepsSessionProcessing`); before 0.7.3 a direct message lost Stop at every rollover
+  until the next status write. The successor message goes live before its predecessor is closed,
+  so at every moment one live message of the turn carries Stop; Stop is cleared only when the
+  answer is delivered. A close Slack refuses for its `session_status` is sent once more without it
+  and that thread stops sending it. Both events and `reply_feedback` are logged to the `events` table
   (`agent_session_stopped`, `agent_session_renamed`). → TEST-PLAN: Slack Agent Sessions & native
-  Stop.
+  Stop; Native Stop across a stream rollover.
 - Slack Agent app (`agent_view`): native status animation (`assistant.threads.setStatus`) with
   progress-tracking phrases in agent threads. As soon as the spawn runtime resolves, the prominent
   loading indicator identifies its configured model through `loading_messages` (for example,

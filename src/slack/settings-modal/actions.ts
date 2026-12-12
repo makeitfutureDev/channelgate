@@ -617,8 +617,12 @@ export async function handleChannelSettingsAction(args: SlackHandlerArgs, deps: 
         ...(body.view.hash ? { hash: body.view.hash } : {}),
         view: buildChannelSettingsErrorView(detail),
       }).catch(() => {});
-    } else if ((body?.channel?.id || command?.c) && clicker) {
-      await client.chat.postEphemeral(fileButtonNoticePayload(body, command, clicker, detail)).catch(() => {});
+    } else if (!(e as Loose)?.shownInView && (body?.channel?.id || command?.c) && clicker) {
+      // A Settings window that opened already shows this refusal (app.js openChannelSettings);
+      // only a click that never got a window is answered privately in the thread.
+      const words = (e as Loose)?.data?.error === "expired_trigger_id"
+        ? "Slack took too long to open Settings. Click Settings again." : detail;
+      await client.chat.postEphemeral(fileButtonNoticePayload(body, command, clicker, words)).catch(() => {});
     }
   }
 }

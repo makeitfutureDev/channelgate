@@ -3779,3 +3779,139 @@ test("a run with no Slack user to stream to never opens a stream and posts its a
   assert.ok(posts.some((text) => text.includes("Classic answer.")), "the whole answer is posted in the thread");
   assert.equal(posts.some((text) => text.includes("recipient_user_id")), false);
 });
+
+// SLACK-NATIVE-STATUS-01: Slack's native Stop is shown while the thread's session is `processing`
+// on the live message. A rollover replaces that message mid-turn. In a direct message the
+// native agents.sessions methods refuse the thread (`not_authorized`) and the session is driven
+// through the legacy assistant.threads bridge, so the gateway never learned it was `processing`
+// and closed the old message WITHOUT `session_status` — Slack marked the session `active` and
+// Stop vanished until the next status write. This fake models exactly those Slack facts and
+// records, after every call, whether the turn showed Stop: session processing AND a live
+// (streaming) message of the turn on screen.
+function stopVisibilityClient({ dm }) {
+  const timeline = [];
+  const streaming = new Set();
+  let session = "idle";
+  let seq = 0;
+  const note = (call, extra = {}) => timeline.push({ call, session, live: streaming.size, ...extra });
+  return {
+    timeline,
+    get session() { return session; },
+    client: {
+      apiCall: async (method, payload) => {
+        if (method === "agents.sessions.setStatus") {
+          if (dm) {
+            note(`${method} (refused)`);
+            throw Object.assign(new Error("not_authorized"), { data: { error: "not_authorized" } });
+          }
+          session = payload.status === "processing" ? "processing" : "active";
+        } else if (method === "assistant.threads.setStatus") {
+          if (!dm) {
+            note(`${method} (refused)`);
+            throw Object.assign(new Error("invalid_thread"), { data: { error: "invalid_thread" } });
+          }
+          session = payload.status ? "processing" : "active";
+        }
+        note(method);
+        return { ok: true };
+      },
+      chatStream: () => {
+        const id = `stream-${++seq}`;
+        const ts = `1797106801.0${String(seq).padStart(5, "0")}`;
+        let started = false;
+        return {
+          get ts() { return started ? ts : undefined; },
+          append: async (payload) => {
+            note(started ? "appendStream" : "startStream", { id });
+            if (!started) { started = true; streaming.add(id); timeline.at(-1).live = streaming.size; }
+            return { ok: true, ts };
+          },
+          stop: async (payload = {}) => {
+            started = true;
+            streaming.delete(id);
+            if (payload.session_status !== "processing" && session === "processing") session = "active";
+            note("stopStream", { id, sessionStatus: payload.session_status || "" });
+            return { ok: true };
+          },
+        };
+      },
+      chat: {
+        postMessage: async () => ({ ts: "1797106801.099999" }),
+        update: async () => ({ ok: true }),
+        delete: async (payload) => { note("delete", { ts: payload.ts }); return { ok: true }; },
+      },
+    },
+  };
+}
+
+for (const surface of ["direct message", "channel"]) {
+  for (const kind of ["progress card", "streamed answer"]) {
+    test(`SLACK-NATIVE-STATUS-01: Stop stays visible across a ${kind} rollover in a ${surface}`, async (t) => {
+      t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+      const dm = surface === "direct message";
+      const fake = stopVisibilityClient({ dm });
+      const channel = `${dm ? "D" : "C"}_STOP_ROLL_${++cardChannelSeq}`;
+      const progress = startProgress("stream", fake.client, channel, "1797106801.072849", {
+        isDM: dm, authorId: "U_MEMBER", teamId: "T1",
+      });
+      progress.onRuntimeResolved({ engine: "claude", model: "claude-opus-4-8", effort: "high" });
+      if (kind === "progress card") progress.onEvent({ kind: "tool_use", id: "sleep", name: "Bash", target: "sleep 330" });
+      else progress.onDelta("A".repeat(300));
+      await cardReady();
+      await cardReady();
+      // The liveness tick first sees the 4.5-minute boundary at 4m40s, as in the live turn.
+      for (let i = 0; i < 14; i += 1) { t.mock.timers.tick(20_000); await cardReady(); }
+      for (let i = 0; i < 6; i += 1) await cardReady();
+      const calls = fake.timeline.map((entry) => entry.call);
+      const stops = fake.timeline.filter((entry) => entry.call === "stopStream");
+      assert.equal(stops.length, 1, `exactly one mid-turn rollover happened: ${calls.join(", ")}`);
+      const retired = stops[0];
+      const order = `${calls.join(", ")}`;
+      assert.equal(retired.sessionStatus, "processing", `closing a message mid-turn keeps the session processing: ${order}`);
+      // From the first moment Stop was shown until the answer is handed to finalize, there is no
+      // recorded moment at which the reader could not stop the turn.
+      const first = fake.timeline.findIndex((entry) => entry.session === "processing" && entry.live > 0);
+      assert.ok(first !== -1, "the turn showed Stop at all");
+      const gaps = fake.timeline.slice(first).filter((entry) => entry.session !== "processing" || entry.live === 0);
+      assert.deepEqual(gaps, [], `Stop must stay visible through the rollover: ${order}`);
+      const successorStart = fake.timeline.findIndex((entry) => entry.call === "startStream" && entry.id !== retired.id);
+      const retiredStop = fake.timeline.indexOf(retired);
+      const retiredDelete = fake.timeline.findIndex((entry) => entry.call === "delete");
+      assert.ok(successorStart !== -1 && successorStart < retiredStop, `the successor is live before its predecessor is closed: ${order}`);
+      assert.ok(retiredDelete > retiredStop, "the retired copy is removed only after it is closed");
+      const before = fake.timeline.length;
+      if (kind === "progress card") progress.onDelta("Done.");
+      await progress.finalize({ content: kind === "progress card" ? "Done." : "A".repeat(300), usage: {} });
+      assert.equal(fake.session, "active", "delivery clears Stop");
+      assert.ok(fake.timeline.length > before);
+    });
+  }
+}
+
+test("a mid-turn close Slack refuses for its session_status is sent once more without it, then never again", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+  const fake = stopVisibilityClient({ dm: true });
+  const stops = [];
+  const realStream = fake.client.chatStream;
+  fake.client.chatStream = (args) => {
+    const stream = realStream(args);
+    const stop = stream.stop;
+    stream.stop = async (payload = {}) => {
+      stops.push(payload.session_status || "");
+      if (payload.session_status) throw Object.assign(new Error("invalid_arguments"), { data: { error: "invalid_arguments" } });
+      return stop(payload);
+    };
+    return stream;
+  };
+  const progress = startProgress("stream", fake.client, `D_STOP_REFUSED_${++cardChannelSeq}`, "1797106801.072850", {
+    isDM: true, authorId: "U_MEMBER", teamId: "T1",
+  });
+  progress.onEvent({ kind: "tool_use", id: "sleep", name: "Bash", target: "sleep 600" });
+  await cardReady();
+  for (let i = 0; i < 28; i += 1) { t.mock.timers.tick(20_000); await cardReady(); await cardReady(); }
+  assert.deepEqual(stops, ["processing", "", ""],
+    "the first close is retried bare and every later close on that thread goes bare");
+  assert.equal(fake.timeline.filter((entry) => entry.call === "delete").length, 2, "both retired copies are removed");
+  progress.onDelta("Done.");
+  await progress.finalize({ content: "Done.", usage: {} });
+});

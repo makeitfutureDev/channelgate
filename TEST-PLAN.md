@@ -18275,6 +18275,28 @@ Engine-independent: none of this is reachable from an engine turn.
   `file explorer error` line with `expired_trigger_id` appears for those clicks; a rate-limited
   open shows the clicker an ephemeral notice, never silence.
 
+## A Settings click always answers (0.7.3, 2026-12-12)
+
+- [x] Automated (`test/admin-menu-controls.test.js`): the real click dispatcher, driven with the
+      reply footer's own ⚙️ Settings button, as the requester who is a plain approved member and
+      as a named manager: `views.open` is the first Slack call (before `conversations.members`),
+      the first paint carries nothing of the channel, and the window ends on the clicker's own
+      page with no private message; when the membership read never answers, the window is already
+      open; a clicker who has left the channel sees "no longer a member" in that window and gets
+      no second private sentence; the trigger client has a request timeout and gives up on a
+      request Slack never answers. Before the fix the membership read came first (a slow read
+      expired the trigger) and a stalled read left the click with no window and no words.
+- [ ] Live (engine-independent: the window opens before any engine runs; run once after a Claude
+      Code answer and once after a Codex answer so both footers are clicked; pending): in a test
+      channel where the approved non-admin QA user is a plain member, that user asks the agent
+      something short, then clicks ⚙️ Settings under the answer twice and ⚙️ Settings on the
+      `/menu` card once. Then make that user a named manager of the channel (admin dashboard →
+      the conversation → Access) and repeat. PASS: every click shows the "Opening Settings…"
+      window at once and then the user's own Settings page; each successful open writes one
+      `channel_settings_opened` event for that user; no click is left without a window or a
+      private sentence. Then remove the user from the channel and click an older answer's
+      Settings: the window says the user is no longer a member, with no extra private message.
+
 ## Admin access to Slack buttons and forms (2026-10-23)
 
 - [x] Automated: `node --test test/admin-menu-controls.test.js test/file-button-actions.test.js
@@ -24318,6 +24340,29 @@ Claude and on Codex.
 - [x] Automated (`test/channelgate-rename.test.js`, `test/slack-agent-sessions.test.js`): the
       manifest subscribes to `agent_session_stopped` and `agent_session_title_changed` (13 bot
       events) and registers `/model`.
+
+### Native Stop across a stream rollover (0.7.3, 2026-12-12)
+- [x] Automated (SLACK-NATIVE-STATUS-01 regression, `test/slack-progress.test.js` "Stop
+      stays visible across a … rollover"): a fake Slack that refuses the native methods in a direct
+      message (`not_authorized`, the legacy bridge carries the session) and accepts them in a
+      channel records, after every call, whether the session is `processing` with a live message
+      of the turn on screen. For the progress card's and the streamed answer's rollover, in a
+      direct message and in a channel: the successor's `startStream` comes before the
+      predecessor's `stopStream`, that close carries `session_status: "processing"`, the retired
+      copy is deleted after it, there is no recorded moment without Stop from the first status
+      write until finalize, and delivery leaves the session `active`. Before the fix the
+      direct-message close carried no `session_status` (the session went `active` while the
+      successor already existed) and, on both surfaces, the predecessor closed before its
+      successor existed. A close Slack refuses for its `session_status` is retried once without
+      it and later closes on that thread go without it.
+- [ ] Live (SLACK-NATIVE-STATUS-01, Claude Code and Codex; pending): as an approved non-admin, in
+      the bot's direct message (agent thread) and then in a channel thread with the bot mentioned,
+      ask the selected harness to run `sleep 330` with its shell tool and then say "done". Watch
+      the thread from the first status until the answer: around 4m40s the progress message is
+      replaced (the old copy shows "Refreshing live progress below…" briefly and is deleted).
+      Pass only if Slack's Stop control is visible at every moment through that replacement on
+      both surfaces, and disappears only when the "done" answer with its footer lands. Repeat
+      with Codex (`codex` directive or `/model`). Record the root and successor timestamps.
 
 ### Answer feedback (👍 / 👎)
 - [x] Automated footer contract: positive button text is `Mark as done (thread owner only)`, negative is

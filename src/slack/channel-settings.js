@@ -1792,6 +1792,19 @@ export function readTemplateForm(view = {}) {
   return String(value || SETTINGS_NONE_VALUE);
 }
 
+// The window a Settings click opens at once, before any Slack read: the trigger behind a click
+// lives three seconds, and a membership check or page build that runs first can outlast it. It
+// carries nothing of the conversation; the admitted page replaces it (or the refusal does).
+export function buildChannelSettingsLoadingView() {
+  return {
+    type: "modal",
+    callback_id: "cg_channel_settings_loading",
+    title: plain("Channel settings"),
+    close: plain("Close"),
+    blocks: [{ type: "section", text: plain("⚙️ Opening Settings…") }],
+  };
+}
+
 export function buildChannelSettingsErrorView(message) {
   return {
     type: "modal",

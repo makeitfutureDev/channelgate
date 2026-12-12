@@ -7,7 +7,7 @@ import { createTtlSet, isSlackInvalidBlocksError, postChunkedReply, MAX_SLACK_CH
 import { startRunningReaction } from "./thread-running-reaction.ts";
 import { footerText, footerButtons, footerBlocks } from "./footer.js";
 import { answerImageBlocks, shareAnswerImageFiles } from "./images.js";
-import { setAgentSessionStatus, nativeSessionStatus, SESSION_STATUS } from "./agent-sessions.js";
+import { setAgentSessionStatus, keepsSessionProcessing, noteSessionStatusRefusedOnStop, SESSION_STATUS } from "./agent-sessions.js";
 import { runtimeStatusLabel } from "../gateway/model-info.js";
 import { describeSilence } from "../engines/watchdog.js";
 import { INITIAL_TURN_STATUS, statusFor } from "../gateway/turn-status.ts";
@@ -75,12 +75,13 @@ export function setAssistantStatus(client, channel, threadTs, status, loadingMes
     });
 }
 
-// A mid-turn rollover closes a live message while the turn goes on. On the native session surface
-// `chat.stopStream` would otherwise mark the session `active` (no Stop button, no loading UX)
-// until the next status heartbeat re-asserts it — keep it `processing` across the rollover, but
-// only on a thread whose session is known to be processing natively.
+// A mid-turn rollover closes a live message while the turn goes on. `chat.stopStream` would
+// otherwise mark the session `active` (no Stop button, no loading UX) until the next status write
+// re-asserts it — keep it `processing` across the rollover on every thread whose session is known
+// to be working, natively or through the legacy bridge a direct message uses (agent-sessions.js
+// keepsSessionProcessing). Before that, a direct message lost Stop at every rollover.
 function rolloverStopArgs(channel, threadTs, args = {}) {
-  return nativeSessionStatus(channel, threadTs) === SESSION_STATUS.processing
+  return keepsSessionProcessing(channel, threadTs)
     ? { ...args, session_status: SESSION_STATUS.processing }
     : args;
 }
@@ -897,6 +898,22 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
     shimmer?.afterMessageActivity?.({ immediate: Boolean(payload?.chunks?.length) });
     return response;
   };
+  // Close a message while the turn goes on (a rollover, a superseded answer), keeping the session
+  // processing. Should Slack refuse the close for its `session_status` (any refusal that is not a
+  // dead stream), it is sent once more without it and the thread stops asking. The SDK keeps the
+  // markdown of a refused stop in its buffer, so the retry never sends that text a second time.
+  const stopMidTurn = async (streamer, args = {}) => {
+    const withStatus = rolloverStopArgs(channel, statusThreadTs, args);
+    try {
+      return await streamer.stop(withStatus);
+    } catch (error) {
+      if (withStatus === args || isDeadStreamError(error)) throw error;
+      const { markdown_text: _kept, ...bare } = args;
+      const response = await streamer.stop(bare);
+      noteSessionStatusRefusedOnStop(channel, statusThreadTs);
+      return response;
+    }
+  };
   const enqueue = (fn) => {
     chain = chain.then(fn).catch((error) => {
       reportStreamFailure("append", error);
@@ -1137,7 +1154,9 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
   };
   // Replace the answer message before Slack's ~5-minute client flag. The successor is a COMPLETE
   // copy of the compiled answer, not a continuation fragment; the separate progress stream has its
-  // own rollover below. Once a successor is durable, the retired message is deleted.
+  // own rollover below. The successor goes live BEFORE its predecessor is closed, so at every
+  // moment one live message of the turn carries Slack's Stop; once it is durable, the retired
+  // message is deleted.
   const maybeRolloverAnswer = () => {
     if (terminal || failed || stopped || rolloverQueued || streamStartedAt === null) return;
     if (Date.now() - streamStartedAt < STREAM_ROLLOVER_MS) return;
@@ -1150,25 +1169,33 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
         const retiringTs = retiring.ts;
         const compiledMarkdown = streamMarkdown;
         const fence = hadAnswer ? activeMarkdownFence(streamMarkdown) : null;
+        answerStreamer = client.chatStream(streamArgs);
+        streamStartedAt = null;
+        streamMarkdown = "";
+        noteBuffered(undefined); // the retired helper's buffer goes out with its stop below; the new one is empty
+        let seedError = null;
         try {
-          await retiring.stop(rolloverStopArgs(channel, statusThreadTs, {
+          // `chunks: []` makes the SDK create the message now even for a short compiled answer it
+          // would otherwise hold in memory: the successor must exist before the predecessor closes.
+          await appendCurrent({
+            ...(compiledMarkdown ? { markdown_text: compiledMarkdown, chunks: [] } : {}),
+          });
+        } catch (error) {
+          seedError = error;
+        }
+        try {
+          await stopMidTurn(retiring, {
             markdown_text: hadAnswer
               ? `${fence ? `\n${fence.marker}` : ""}\n\n_⏳ Refreshing the live reply below…_`
               : "_⏳ Refreshing live progress below…_",
-          }));
+          });
           shimmer?.afterMessageActivity?.({ immediate: true });
         } catch (error) {
           // The fresh stream is what matters. A failed close is diagnostic, but it must not turn
           // a healthy engine run into a failed answer delivery.
           reportStreamFailure("rollover stop", error);
         }
-        answerStreamer = client.chatStream(streamArgs);
-        streamStartedAt = null;
-        streamMarkdown = "";
-        noteBuffered(undefined); // the retired helper's buffer went out with its stop; the new one is empty
-        await appendCurrent({
-          ...(compiledMarkdown ? { markdown_text: compiledMarkdown } : {}),
-        });
+        if (seedError) throw seedError;
         // appendCurrent() must expose a real successor ts before deletion; if a nonstandard client
         // buffers without starting, leave the retired copy intact and retry on the next rollover.
         if (retiringTs && answerStreamer.ts) {
@@ -1194,12 +1221,29 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
         if (terminal || timelineOff || stopped || !timelineStreamer) return;
         const retiring = timelineStreamer;
         const retiringTs = retiring.ts;
-        await retiring.stop(rolloverStopArgs(channel, statusThreadTs, { chunks: timeline.retirementSnapshot() }));
-        shimmer?.afterMessageActivity?.({ immediate: true });
+        // Sealed against what the retiring message has rendered, before the successor resets it.
+        const retirementChunks = timeline.retirementSnapshot();
+        // The successor goes live first, then the predecessor closes with the session kept
+        // processing: at no moment is the turn without a live message that carries Stop.
         timelineStreamer = client.chatStream(streamArgs);
         timelineStartedAt = null;
         timeline.resetDelivered(); // the successor has rendered nothing yet
-        await appendTimeline(timeline.snapshot());
+        let seedError = null;
+        try {
+          await appendTimeline(timeline.snapshot());
+        } catch (error) {
+          seedError = error;
+        }
+        // Closed even when the successor failed: a predecessor left streaming past Slack's age
+        // limit turns into "Something went wrong". A failed close is only diagnostic — the live
+        // successor already carries the whole card, and the retired copy is deleted below.
+        try {
+          await stopMidTurn(retiring, { chunks: retirementChunks });
+          shimmer?.afterMessageActivity?.({ immediate: true });
+        } catch (error) {
+          reportStreamFailure("task-card rollover stop", error);
+        }
+        if (seedError) throw seedError;
         if (retiringTs && timelineStreamer.ts) {
           retiredStreamTs.add(retiringTs);
           await cleanupRetiredStreams();
@@ -1207,9 +1251,9 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
       })
       .catch(async (error) => {
         reportStreamFailure("task-card rollover", error);
-        // Slack got there first and ended the message we were about to retire by hand. The
-        // rollover's own job — a fresh stream carrying the whole snapshot — is still exactly the
-        // right move, so finish it instead of dropping the card.
+        // The successor could not be seeded. A stream Slack ended under it is still a dead
+        // MESSAGE, not a dead card: a fresh stream carrying the whole snapshot is exactly the
+        // rollover's job, so finish it instead of dropping the card.
         if (isDeadStreamError(error)) await reseedTimeline();
         else timelineOff = true;
       })
@@ -1337,7 +1381,7 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
             // A helper with no ts has only buffered text: drop it without stop(), which would
             // create a message containing the very attempt we are discarding.
             if (previous?.ts) {
-              try { await previous.stop(rolloverStopArgs(channel, statusThreadTs)); } catch (error) { reportStreamFailure("superseded answer stop", error); }
+              try { await stopMidTurn(previous); } catch (error) { reportStreamFailure("superseded answer stop", error); }
               retiredStreamTs.add(previous.ts);
               await cleanupRetiredStreams();
             }
