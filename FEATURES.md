@@ -1,5 +1,34 @@
 # ChannelGate — Features
 
+## Errors name the folder, never a descriptor path (0.7.3, 2026-12-13)
+
+Fixed. The gateway walks a work folder or an artifact dir through directories it opened and pinned,
+reaching each one as `/proc/self/fd/<n>` so a link swapped in later cannot redirect it. When a
+filesystem call on such a path failed, its error named the descriptor, and that text reached
+people: the live check saw `Could not synchronize skill "…": ENOTDIR: not a directory, open
+'/proc/self/fd/124/.claude'` in the daemon log, and the same text was the admin API's 503 body
+("Saved, but workspace skills could not be synchronized: …") when a conversation's settings were
+saved.
+
+- **One re-spelling helper** (`src/gateway/descriptor-paths.ts`): a descriptor the module knows
+  becomes its folder plus the rest of the path; any other descriptor path, whole, becomes the path
+  the exported function was asked about. Message, `path`, `dest`, stack and the cause chain.
+- **Applied at each module's exported boundary**: the workspace walk and the skill archiver
+  (`skills/workspace-backup.js`, naming the component that failed), skill materialization
+  (`skills/materialize.js`: read manifest, managed check, write a bundle, materialize, prune), a
+  displaced skill's read (`skills/displaced.ts`, which the `skill` tool's `from_displaced` returns),
+  the Codex skills link and the legacy stub prune (`library-skills.js`), the archive listing in
+  `folders.js` plus a net around `ensureChannelFolder` (anything still naming a descriptor becomes
+  the conversation's work folder), channel memory saves (`channel-memory.js`, "Memory not saved:
+  …") and topic reads (`memory-search.js`), every artifact-dir helper (`shared-files.ts`),
+  Antigravity's run home (`agy-run-home.ts`), the container carry and HOME volume
+  (`runtimes/container/carry.js`, `home-volume.ts`) and the VPN profile reader (`vpn-service.js`).
+  `safe-fs.js` already re-spelled its own errors (`hideDescriptor`) and is unchanged.
+- **The admin API's answer**: still a 503 with the sentence, now naming only the conversation's own
+  folder (the sync is targeted at that one conversation).
+
+Engine-independent (no harness runs). → TEST-PLAN: Errors name the folder, never a descriptor path.
+
 ## A message whose turn could not be set up is answered in words (0.7.3, 2026-12-13)
 
 Fixed. When something before a turn failed — on Slack registering the conversation and preparing its

@@ -36,6 +36,7 @@
 // shared-files.ts (exclusive temporary file, then rename): a link planted anywhere on the way is
 // refused, never followed.
 import path from "node:path";
+import { respelledSync } from "./descriptor-paths.ts";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { MCP_STARTUP_TIMEOUT_SECONDS } from "../engines/mcp-timeouts.js";
 import { STALE_RUN_FILE_MS } from "../runtimes/container/stale-run-files.js";
@@ -288,11 +289,13 @@ function copyPersonalSkills(base: string, source: string, dest: string): string[
     return [];
   }
   try {
-    const names = readdirSync(pinned.path, { withFileTypes: true })
+    const names = respelledSync(path.resolve(base, source), () => readdirSync(pinned.path, { withFileTypes: true }), [[pinned, path.resolve(base, source)]])
       .filter((entry) => entry.isDirectory() && !SHARED_ONLY_SKILLS.has(entry.name))
       .map((entry) => entry.name)
       .sort();
-    for (const name of names) copyTreeIntoShared(base, path.join(dest, name), `${pinned.path}/${name}`, { dirMode: 0o700 });
+    for (const name of names) {
+      respelledSync(path.resolve(base, source, name), () => copyTreeIntoShared(base, path.join(dest, name), `${pinned.path}/${name}`, { dirMode: 0o700 }), [[pinned, path.resolve(base, source)]]);
+    }
     return names;
   } finally {
     pinned.close();
@@ -470,7 +473,7 @@ export function createAgyRunHome(input: AgyRunHomeInput): AgyRunHome {
       if (!file) return null;
       try {
         if (file.size > maxBytes) return null;
-        return { body: readFileSync(file.path), mtimeMs: file.mtime.getTime() };
+        return { body: respelledSync(path.resolve(base, at(homeRelative(relativePath))), () => readFileSync(file.path)), mtimeMs: file.mtime.getTime() };
       } finally {
         file.close();
       }

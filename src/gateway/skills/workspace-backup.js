@@ -5,18 +5,29 @@ import { constants } from "node:fs";
 import { open, mkdir, rename, rm, readdir, lstat, readlink, symlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
+import { respellDescriptors, respelled } from "../descriptor-paths.ts";
 
 export const directoryPath = (handle) => `/proc/self/fd/${handle.fd}`;
 const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 
 // Linux is the supported host. Opening each component relative to an already-open directory
 // prevents an ancestor replacement from redirecting subsequent reads or writes.
+// An error names the component that failed under the caller's own path, never the
+// /proc/self/fd/<n> spelling the walk uses (descriptor-paths.ts).
 export async function openWorkspaceDirectory(value, { create = false, mode = 0o700 } = {}) {
   const absolute = path.resolve(value);
   let handle = await open(path.parse(absolute).root, directoryFlags);
+  let reached = path.parse(absolute).root;
   try {
     for (const segment of absolute.split(path.sep).filter(Boolean)) {
-      const next = await openChildDirectory(handle, segment, { create, mode });
+      const parent = reached;
+      reached = path.join(reached, segment);
+      let next;
+      try {
+        next = await openChildDirectory(handle, segment, { create, mode });
+      } catch (error) {
+        throw respellDescriptors(error, reached, [[handle, parent]]);
+      }
       await handle.close();
       handle = next;
     }
@@ -27,6 +38,8 @@ export async function openWorkspaceDirectory(value, { create = false, mode = 0o7
   }
 }
 
+// `parent` is a pinned directory; its error is the caller's to re-spell (it knows where `parent`
+// is), so a direct caller wraps it with respellDescriptors.
 export async function openChildDirectory(parent, name, { create = false, mode = 0o755 } = {}) {
   const target = path.join(directoryPath(parent), name);
   if (create) {
@@ -120,22 +133,25 @@ export async function archiveWorkspaceEntry(entry, backupDir) {
     const node = path.join(directoryPath(sourceParent), path.basename(source));
     const name = `${path.basename(source).slice(0, 160)}-${Date.now()}-${randomUUID()}`;
     const destination = path.join(directoryPath(archiveRoot), name);
-    try {
-      await rename(node, destination);
-    } catch (error) {
-      if (error?.code !== "EXDEV") throw error;
-      // Cross-device mounts cannot rename. Copy the complete node first, then compare its inode
-      // before removing it. Descriptor-relative traversal cannot follow a planted link.
-      const original = await lstat(node);
+    // Whatever the move or the copy throws names the entry and the archive by their own paths.
+    await respelled(source, async () => {
       try {
-        await copyNode(node, destination);
-        if (!sameNode(original, await lstat(node))) throw new Error("workspace entry changed while archiving");
-      } catch (copyError) {
-        await rm(destination, { recursive: true, force: true });
-        throw copyError;
+        await rename(node, destination);
+      } catch (error) {
+        if (error?.code !== "EXDEV") throw error;
+        // Cross-device mounts cannot rename. Copy the complete node first, then compare its inode
+        // before removing it. Descriptor-relative traversal cannot follow a planted link.
+        const original = await lstat(node);
+        try {
+          await copyNode(node, destination);
+          if (!sameNode(original, await lstat(node))) throw new Error("workspace entry changed while archiving");
+        } catch (copyError) {
+          await rm(destination, { recursive: true, force: true });
+          throw copyError;
+        }
+        await rm(node, { recursive: true, force: true });
       }
-      await rm(node, { recursive: true, force: true });
-    }
+    }, [[sourceParent, parent], [archiveRoot, backup]]);
     return path.join(backup, name);
   } finally {
     await sourceParent.close();

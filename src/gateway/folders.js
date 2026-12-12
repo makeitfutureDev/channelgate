@@ -127,6 +127,7 @@ import { getSkill as getCatalogSkill, listSkills as listCatalogSkills } from "./
 import { withDependencies } from "./skills/resolve.js";
 import { channelSkillGrants } from "./skills/templates.js";
 import { archiveWorkspaceEntry, directoryPath, openWorkspaceDirectory } from "./skills/workspace-backup.js";
+import { respellDescriptors } from "./descriptor-paths.ts";
 import { readSkillDirectory } from "./skills/import-folder.js";
 import { normalizeSkillFiles, hashSkillFiles } from "./skills/files.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
@@ -1089,7 +1090,9 @@ async function archiveWorkspaceCodexSkills(cwd, backupDir) {
   try {
     // Listed through a descriptor opened without following a link, as the archiver opens it.
     const handle = await openWorkspaceDirectory(skillsDir);
-    try { names = await readdir(directoryPath(handle)); } finally { await handle.close(); }
+    try { names = await readdir(directoryPath(handle)); }
+    catch (error) { throw respellDescriptors(error, skillsDir, [[handle, skillsDir]]); }
+    finally { await handle.close(); }
   } catch (error) {
     console.warn(`[skills] could not read ${skillsDir}: ${error?.message || error}`);
     return archived;
@@ -1113,7 +1116,21 @@ async function archiveWorkspaceCodexSkills(cwd, backupDir) {
 // `target` whose runtime has a persistent HOME, that turn also moves aside what was written into
 // the HOME skill folders an engine loads on its own (skills/displaced.ts displaceHomeSkills),
 // announcing a slow container start through `announce` and stopping on `signal`.
-export async function ensureChannelFolder(slug, meta, { runMeta = meta, target = null, workspaceConflictsChecked = false, renamedFrom = /** @type {string | undefined} */ (undefined), takeDisplaced = false, announce = null, signal = null } = {}) {
+// Whatever provisioning throws leaves with no /proc/self/fd path in it (descriptor-paths.ts): the
+// helpers re-spell their own errors with the path they were asked about, and anything that still
+// names a descriptor is re-spelled here with the conversation's work folder. Callers log it, wrap it
+// ("Saved, but workspace skills could not be synchronized", the admin API's 503) or reply with it.
+export async function ensureChannelFolder(slug, meta, options = {}) {
+  try {
+    return await ensureChannelFolderInner(slug, meta, options);
+  } catch (error) {
+    let folder = "the conversation's folder";
+    try { folder = effectiveWorkDir(slug, meta || {}); } catch { /* keep the words */ }
+    throw respellDescriptors(error, folder);
+  }
+}
+
+async function ensureChannelFolderInner(slug, meta, { runMeta = meta, target = null, workspaceConflictsChecked = false, renamedFrom = /** @type {string | undefined} */ (undefined), takeDisplaced = false, announce = null, signal = null } = {}) {
   const { assertWorkspaceSkillsCompatible } = await import("./skills/workspace-sync.js");
   const { getChannelMeta } = await import("../config/store.js");
   const { workspaceSetup } = await import("../config/workspace-links.js");

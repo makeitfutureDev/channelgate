@@ -1,5 +1,6 @@
 // Operator-managed services. Deliberately independent of the engine container lifecycle:
 // cg.service.* labels keep these containers out of the ordinary idle reaper and cg-sweep.
+import { respellDescriptors } from "./descriptor-paths.ts";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
@@ -137,7 +138,7 @@ export async function readPrivate(file, { maxBytes = 256 * 1024, tighten = false
     return buffer.subarray(0,total).toString("utf8");
   } catch (error) {
     if (["ELOOP","ENOTDIR"].includes(error.code)) throw new Error("Service paths must not contain symbolic links.");
-    throw error;
+    throw respellDescriptors(error, path.resolve(file));
   } finally { await handle?.close(); for (const parent of parents.reverse()) await parent.close(); }
 }
 

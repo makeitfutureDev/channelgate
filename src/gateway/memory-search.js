@@ -1,6 +1,8 @@
 // On-demand channel-memory retrieval. Markdown in the channel folder is canonical; SQLite FTS5
 // is a derived cache rebuilt before search so hand edits and admin-UI writes are visible at once.
 import { readdir } from "node:fs/promises";
+import path from "node:path";
+import { respelled } from "./descriptor-paths.ts";
 import { getDb } from "../db/index.js";
 import { memoryFtsPresent } from "../db/fts.js";
 import { openDirWithin, readNoFollow, readNoFollowWithin } from "./safe-fs.js";
@@ -36,7 +38,8 @@ async function documents(cwd) {
       // A channel without topic files simply has no topic documents.
     }
     for (const name of names) {
-      const body = await readNoFollow(`${topics.path}/${name}`);
+      // A real read failure names the topic file, never the descriptor (descriptor-paths.ts).
+      const body = await respelled(path.join(cwd, MEM_DIR, name), () => readNoFollow(`${topics.path}/${name}`), [[topics, path.join(cwd, MEM_DIR)]]);
       if (body?.trim()) docs.push({ source: `${MEM_DIR}/${name}`, title: name.slice(0, -3).replaceAll("-", " "), body });
     }
   } finally {

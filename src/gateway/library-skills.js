@@ -10,6 +10,7 @@
 import { mkdir, readdir, symlink, readlink, lstat, access } from "node:fs/promises";
 import path from "node:path";
 import { archiveWorkspaceEntry, openWorkspaceDirectory, directoryPath } from "./skills/workspace-backup.js";
+import { respellDescriptors, respelled } from "./descriptor-paths.ts";
 import { removeWithin } from "./safe-fs.js";
 
 const FAV_START = "<!-- SKILLS-MANAGER-FAVORITES:START -->";
@@ -57,13 +58,16 @@ export async function pruneLegacyLibraryStubs(skillsDir) {
   let removed = 0;
   try {
     const pinned = directoryPath(handle);
-    for (const e of await readdir(pinned, { withFileTypes: true })) {
-      if (!(e.isDirectory() || e.isSymbolicLink())) continue;
-      if (await isLibraryStub(path.join(pinned, e.name))) {
-        await removeWithin(pinned, e.name);
-        removed++;
+    // A listing that fails names the skills folder, never the descriptor (descriptor-paths.ts).
+    await respelled(skillsDir, async () => {
+      for (const e of await readdir(pinned, { withFileTypes: true })) {
+        if (!(e.isDirectory() || e.isSymbolicLink())) continue;
+        if (await isLibraryStub(path.join(pinned, e.name))) {
+          await removeWithin(pinned, e.name);
+          removed++;
+        }
       }
-    }
+    }, [[handle, skillsDir]]);
   } finally {
     await handle.close();
   }
@@ -113,6 +117,6 @@ export async function ensureCodexSkillsLink(cwd, { authoritative = false, backup
     return true;
   } catch (err) {
     if (err?.code === "EEXIST") return false; // another provisioner won the race
-    throw err;
+    throw respellDescriptors(err, codexSkills, [[handle, agentsDir]]);
   } finally { await handle.close(); }
 }

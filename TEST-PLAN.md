@@ -11,6 +11,35 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Errors name the folder, never a descriptor path (0.7.3, 2026-12-13)
+
+Fix (FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/descriptor-path-errors.test.ts test/folders-skills.test.js test/folders-settings.test.js test/workspace-skill-materialize.test.js test/workspace-skill-sync.test.js test/skills-platform.test.js test/skill-displaced-import.test.ts test/shared-files.test.ts test/channel-memory.test.js test/memory-search.test.js test/agy-run-home.test.ts test/container-carry.test.js test/vpn-service.test.js test/safe-fs-special-files.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `test/descriptor-path-errors.test.ts`: the helper's rule (known descriptor, unknown
+  descriptor, cause chain); the workspace walk through a `.claude` that is a link to another
+  conversation's names `<work>/.claude` and not the other folder; the live error (a skill
+  synchronized through that link, raw and as `enableSkills` wraps it); a write refused inside an
+  opened skills folder; a manifest read; the archiver; three artifact-dir helpers; a memory save; and
+  the admin API path end to end (`syncWorkspaceSkillsOrThrow` after a save whose skill cannot be
+  written: a 503 naming only the conversation's work folder). How the failures were shown
+  (2026-12-13): with the twelve changed modules put back to the previous commit and the new helper
+  kept, eight of the nine fail (the helper's own unit case passes); the end-to-end case then reads
+  `… Could not synchronize skill "fd-sync": EACCES: permission denied, mkdir
+  '/proc/self/fd/25/.gateway-skill-stage-…'`, the live symptom. Restored, all nine pass.
+
+Live acceptance (not yet executed; engine-independent: no harness runs). Setup: a private QA test
+channel on Xavier with one catalog skill granted.
+- [ ] (a) On the host, `chmod 500 <workdir>/.claude/skills` and remove the granted skill's folder
+  in it; in the admin dashboard save the conversation's memory toggle. Expected: the save answers
+  "Saved, but workspace skills could not be synchronized: <slug>: … '<workdir>/.claude/skills/…'"
+  and the daemon log's `[skills] workspace sync failed` line the same. Pass: no `/proc/self/fd` in
+  either, and no other conversation's folder named. Clean up: `chmod 755`, save again.
+
 ## A message whose turn could not be set up is answered in words (0.7.3, 2026-12-13)
 
 Fix (FEATURES.md, same heading).

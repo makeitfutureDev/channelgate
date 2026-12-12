@@ -21,6 +21,7 @@
 import { closeSync, constants, copyFileSync, fchmodSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readlinkSync, readSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
+import { respelledSync } from "./descriptor-paths.ts";
 
 const DIRECTORY = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 const NEW_FILE = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW;
@@ -108,7 +109,7 @@ function openChild(parent: number, name: string, { create = false, mode = 0o700 
  * Open `relative` (a path beneath `base`, or an absolute path inside it) as a real directory,
  * component by component. The caller must close the result.
  */
-export function openSharedDir(base: string, relative = "", options: SharedDirOptions = {}): SharedDir {
+function openSharedDirInner(base: string, relative = "", options: SharedDirOptions = {}): SharedDir {
   const names = components(sharedRelative(base, relative));
   if (options.create) mkdirSync(base, { recursive: true, mode: options.mode ?? 0o700 });
   let fd = openSync(base, constants.O_RDONLY | constants.O_DIRECTORY);
@@ -137,12 +138,12 @@ export function openSharedDir(base: string, relative = "", options: SharedDirOpt
 }
 
 /** Make sure `relative` exists beneath `base` as a real directory (0700 unless `mode` says otherwise). */
-export function ensureSharedDir(base: string, relative: string, { mode = 0o700, enforceMode = true }: SharedDirOptions = {}): void {
+function ensureSharedDirInner(base: string, relative: string, { mode = 0o700, enforceMode = true }: SharedDirOptions = {}): void {
   openSharedDir(base, relative, { create: true, mode, enforceMode }).close();
 }
 
 /** Write one file into an already pinned directory: exclusive temporary file, then rename. */
-export function writeInSharedDir(dir: SharedDir, name: string, body: string | Uint8Array, { mode = 0o600 }: { mode?: number } = {}): void {
+function writeInSharedDirInner(dir: SharedDir, name: string, body: string | Uint8Array, { mode = 0o600 }: { mode?: number } = {}): void {
   const target = `${dir.path}/${leaf(name)}`;
   const temporary = `${dir.path}/.${name}.${randomUUID()}.tmp`;
   const fd = openSync(temporary, NEW_FILE, mode);
@@ -171,7 +172,7 @@ export function writeInSharedDir(dir: SharedDir, name: string, body: string | Ui
 }
 
 /** Write `file` (beneath `base`), creating its directories as real directories on the way. */
-export function writeSharedFile(base: string, file: string, body: string | Uint8Array, { mode = 0o600, dirMode = 0o700 }: { mode?: number; dirMode?: number } = {}): void {
+function writeSharedFileInner(base: string, file: string, body: string | Uint8Array, { mode = 0o600, dirMode = 0o700 }: { mode?: number; dirMode?: number } = {}): void {
   const relative = sharedRelative(base, file);
   const dir = openSharedDir(base, path.posix.dirname(relative), { create: true, mode: dirMode });
   try {
@@ -208,7 +209,7 @@ export interface SharedReadOptions {
 }
 
 /** Read one regular file out of an already pinned directory. null when it is absent, a link or not a file. */
-export function readInSharedDir(dir: SharedDir, name: string, { maxBytes = SHARED_READ_LIMIT, from = "start" }: SharedReadOptions = {}): Buffer | null {
+function readInSharedDirInner(dir: SharedDir, name: string, { maxBytes = SHARED_READ_LIMIT, from = "start" }: SharedReadOptions = {}): Buffer | null {
   let fd: number;
   try {
     fd = openSync(`${dir.path}/${leaf(name)}`, EXISTING_FILE);
@@ -228,7 +229,7 @@ export function readInSharedDir(dir: SharedDir, name: string, { maxBytes = SHARE
  * null when the file or one of its directories is absent, is a link, or is not a regular file —
  * a planted link reads exactly like a missing file.
  */
-export function readSharedFile(base: string, file: string, options: SharedReadOptions = {}): Buffer | null {
+function readSharedFileInner(base: string, file: string, options: SharedReadOptions = {}): Buffer | null {
   const relative = sharedRelative(base, file);
   let dir: SharedDir;
   try {
@@ -258,7 +259,7 @@ export interface SharedFile {
  * null under the same conditions as readSharedFile. The returned path names the opened file
  * itself, so nothing planted on the original name afterwards can change what is copied.
  */
-export function openSharedFile(base: string, file: string): SharedFile | null {
+function openSharedFileInner(base: string, file: string): SharedFile | null {
   const relative = sharedRelative(base, file);
   let dir: SharedDir;
   try {
@@ -292,7 +293,7 @@ export function openSharedFile(base: string, file: string): SharedFile | null {
  * as a link, and a file is copied through a descriptor opened without following one, so a name
  * swapped for a link between the look and the copy is never read through.
  */
-export function copyIntoShared(base: string, file: string, source: string, { keepLink = false, dirMode = 0o700 }: { keepLink?: boolean; dirMode?: number } = {}): void {
+function copyIntoSharedInner(base: string, file: string, source: string, { keepLink = false, dirMode = 0o700 }: { keepLink?: boolean; dirMode?: number } = {}): void {
   const relative = sharedRelative(base, file);
   const name = leaf(path.posix.basename(relative));
   const dir = openSharedDir(base, path.posix.dirname(relative), { create: true, mode: dirMode });
@@ -338,7 +339,7 @@ export function copyIntoShared(base: string, file: string, source: string, { kee
  * arrives as content; a link inside the source is recreated as a link, never followed. Returns
  * the number of files and links written.
  */
-export function copyTreeIntoShared(base: string, dest: string, source: string, { dirMode = 0o700 }: { dirMode?: number } = {}): number {
+function copyTreeIntoSharedInner(base: string, dest: string, source: string, { dirMode = 0o700 }: { dirMode?: number } = {}): number {
   let written = 0;
   const walk = (from: string, to: string): void => {
     const pinned = openSync(from, DIRECTORY);
@@ -364,7 +365,7 @@ export function copyTreeIntoShared(base: string, dest: string, source: string, {
  * Rename one node to another name, both beneath `base`, with both parent directories opened as
  * real directories first. The error of a refused rename (EEXIST, ENOTEMPTY…) is the caller's.
  */
-export function renameShared(base: string, from: string, to: string): void {
+function renameSharedInner(base: string, from: string, to: string): void {
   const source = sharedRelative(base, from);
   const target = sharedRelative(base, to);
   const sourceDir = openSharedDir(base, path.posix.dirname(source));
@@ -381,7 +382,7 @@ export function renameShared(base: string, from: string, to: string): void {
 }
 
 /** Remove `file` (beneath `base`): the node itself, a directory with what is in it. Absent is fine. */
-export function removeSharedPath(base: string, file: string): void {
+function removeSharedPathInner(base: string, file: string): void {
   const relative = sharedRelative(base, file);
   if (!components(relative).length) throw refuse("refusing to remove a shared directory's base", "EOUTSIDE");
   let dir: SharedDir;
@@ -403,7 +404,7 @@ export function removeSharedPath(base: string, file: string): void {
  * Create a uniquely named directory beneath `parent` (itself beneath `base`) and pin it.
  * Returns the pinned directory and the name it was created under; the caller closes it.
  */
-export function makeSharedTempDir(base: string, parent: string, prefix: string, { mode = 0o700 }: { mode?: number } = {}): { dir: SharedDir; name: string } {
+function makeSharedTempDirInner(base: string, parent: string, prefix: string, { mode = 0o700 }: { mode?: number } = {}): { dir: SharedDir; name: string } {
   const holder = openSharedDir(base, parent, { create: true, mode });
   try {
     const name = path.basename(mkdtempSync(`${holder.path}/${leaf(prefix)}`));
@@ -423,7 +424,7 @@ export function makeSharedTempDir(base: string, parent: string, prefix: string, 
  * Every regular file below `relative`, as `/`-separated paths relative to it. A link is never
  * listed and never descended into; sockets, FIFOs and devices are skipped.
  */
-export function listSharedFiles(base: string, relative = "", { maxFiles = 50_000 }: { maxFiles?: number } = {}): string[] {
+function listSharedFilesInner(base: string, relative = "", { maxFiles = 50_000 }: { maxFiles?: number } = {}): string[] {
   let root: SharedDir;
   try {
     root = openSharedDir(base, relative);
@@ -457,4 +458,60 @@ export function listSharedFiles(base: string, relative = "", { maxFiles = 50_000
     root.close();
   }
   return out;
+}
+
+// The exported functions re-spell what they throw (descriptor-paths.ts): the internal
+// /proc/self/fd/<n> spelling of a pinned folder becomes the path the caller asked about (for the
+// two that take an open SharedDir, the file name), so a run failure, a log line or an API answer
+// built from the message never shows a descriptor.
+export function openSharedDir(...a: Parameters<typeof openSharedDirInner>): ReturnType<typeof openSharedDirInner> {
+  return respelledSync(path.resolve(a[0], String(a[1] ?? '')), () => openSharedDirInner(...a));
+}
+
+export function ensureSharedDir(...a: Parameters<typeof ensureSharedDirInner>): ReturnType<typeof ensureSharedDirInner> {
+  return respelledSync(path.resolve(a[0], String(a[1] ?? '')), () => ensureSharedDirInner(...a));
+}
+
+export function writeInSharedDir(...a: Parameters<typeof writeInSharedDirInner>): ReturnType<typeof writeInSharedDirInner> {
+  return respelledSync(String(a[1]), () => writeInSharedDirInner(...a));
+}
+
+export function writeSharedFile(...a: Parameters<typeof writeSharedFileInner>): ReturnType<typeof writeSharedFileInner> {
+  return respelledSync(path.resolve(a[0], String(a[1])), () => writeSharedFileInner(...a));
+}
+
+export function readInSharedDir(...a: Parameters<typeof readInSharedDirInner>): ReturnType<typeof readInSharedDirInner> {
+  return respelledSync(String(a[1]), () => readInSharedDirInner(...a));
+}
+
+export function readSharedFile(...a: Parameters<typeof readSharedFileInner>): ReturnType<typeof readSharedFileInner> {
+  return respelledSync(path.resolve(a[0], String(a[1])), () => readSharedFileInner(...a));
+}
+
+export function openSharedFile(...a: Parameters<typeof openSharedFileInner>): ReturnType<typeof openSharedFileInner> {
+  return respelledSync(path.resolve(a[0], String(a[1])), () => openSharedFileInner(...a));
+}
+
+export function copyIntoShared(...a: Parameters<typeof copyIntoSharedInner>): ReturnType<typeof copyIntoSharedInner> {
+  return respelledSync(path.resolve(a[0], String(a[1])), () => copyIntoSharedInner(...a));
+}
+
+export function copyTreeIntoShared(...a: Parameters<typeof copyTreeIntoSharedInner>): ReturnType<typeof copyTreeIntoSharedInner> {
+  return respelledSync(path.resolve(a[0], String(a[1])), () => copyTreeIntoSharedInner(...a));
+}
+
+export function renameShared(...a: Parameters<typeof renameSharedInner>): ReturnType<typeof renameSharedInner> {
+  return respelledSync(path.resolve(a[0], String(a[1])), () => renameSharedInner(...a));
+}
+
+export function removeSharedPath(...a: Parameters<typeof removeSharedPathInner>): ReturnType<typeof removeSharedPathInner> {
+  return respelledSync(path.resolve(a[0], String(a[1])), () => removeSharedPathInner(...a));
+}
+
+export function makeSharedTempDir(...a: Parameters<typeof makeSharedTempDirInner>): ReturnType<typeof makeSharedTempDirInner> {
+  return respelledSync(path.resolve(a[0], String(a[1])), () => makeSharedTempDirInner(...a));
+}
+
+export function listSharedFiles(...a: Parameters<typeof listSharedFilesInner>): ReturnType<typeof listSharedFilesInner> {
+  return respelledSync(path.resolve(a[0], String(a[1] ?? '')), () => listSharedFilesInner(...a));
 }

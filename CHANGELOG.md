@@ -2,6 +2,10 @@
 
 ## 0.7.3 — in development
 
+- Fixed: an error about a conversation's folder (a skill that could not be synchronized, a memory
+  save that failed, the admin page's "workspace skills could not be synchronized" answer) could
+  name an internal `/proc/self/fd/…` path. It now names the conversation's own folder.
+
 - Fixed: a message whose conversation folder could not be prepared (or that failed in any other
   way before its turn started) got no reply at all on Slack, and a misleading "this request was
   interrupted" notice on Teams and Google Chat. Every chat system now answers in the thread with one
