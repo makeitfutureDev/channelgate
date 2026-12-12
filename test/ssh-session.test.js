@@ -555,6 +555,8 @@ test("MCP grants and session notes stay in the user's runtime during an overlapp
     const note = readFileSync(path.join(dir, "session.md"), "utf8");
     assert.ok(note.includes(`credential/runtime scope is **${t.runtimeScope}**`));
     assert.ok(note.includes("conversation files are shared"));
+    // Only the built-in logins share them: an added license keeps its sessions per runtime (channelHistory false).
+    assert.ok(note.includes("for the built-in Claude Code and Codex logins; a conversation that runs on an added license keeps its sessions in each runtime's own HOME"));
     const mcp = JSON.parse(readFileSync(path.join(dir, "mcp.json"), "utf8")).mcpServers;
     const bundle = JSON.parse(readFileSync(path.join(dir, "codex-secrets.json"), "utf8"));
     return [mcp.gateway.env.CG_GATEWAY_CAPABILITY, bundle.gatewayCapability].map(cap => verifyGatewayCapability(cap, { secret: SECRET }).claims.jti);

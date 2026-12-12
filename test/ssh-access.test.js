@@ -559,6 +559,7 @@ test("show SSH access explains the requester's current-role history scope", asyn
   assert.match(member, /Your SSH credential\/runtime scope: \*\*project\*\*/);
   for (const shown of [admin, member]) {
     assert.match(shown, /conversation files/);
+    assert.match(shown, /an added license keeps its sessions in each runtime's own HOME/);
     assert.match(shown, /role change requires reconnecting/);
   }
 });
