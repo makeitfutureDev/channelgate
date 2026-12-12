@@ -289,6 +289,49 @@ case once with the channel on **Claude** and once on **Codex**:
   works. Pass: both.
 
 
+## A resumed Claude Code session is told when its instructions changed (0.7.3, 2026-12-12)
+
+```sh
+node scripts/run-tests.mjs test/session-instructions.test.ts test/runtime-access-facts.test.js test/run-failover-paths.test.ts test/run-path-function-sizes.test.ts test/lean-managed-block.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/session-instructions.test.ts`: Claude Code and every engine that runs its CLI declare
+  `resumeKeepsInstructions`, Codex does not, Antigravity declares nothing, and a malformed value
+  does not load; a fresh session is told nothing and its digest is recorded at session start; a
+  resumed session whose file changed is told once (the current text between BEGIN/END lines) and
+  not again once a turn completed; an unchanged file produces nothing; a session with nothing
+  recorded is told once; a fork is judged by its source; above 32 KiB the file is not inlined and
+  the agent is told to read it at its path; Codex, `/compact` and an unreadable file get nothing;
+  only the gateway's own sibling link is followed. Through the real orchestrator (stub CLIs, the
+  fake container backend): Claude with Lean off and Lean on, Auto turned off mid-thread — the
+  resumed turn carries the refresh with "Auto: **off**" (from the Lean workspace's file in Lean)
+  and "Auto for THIS attempt: **off**", the next turn carries nothing; a channel rule added
+  mid-thread is carried by a failed turn and again by the next one, then not; Codex gets no
+  refresh and records nothing, but gets the Mode and Auto lines.
+- [x] `test/run-failover-paths.test.ts`: re-recorded for the new Mode and Auto lines (prompt
+  digests only); the refresh is a named prompt part, absent from every recorded path.
+
+Live acceptance (not yet executed; engine-dependent — Claude Code is the case, Codex the control).
+Setup: a private test channel in Worker mode, Network off, Auto off, on Claude Code; an
+organization admin changes the switches (Settings or the admin dashboard) and an approved member
+who is not an admin writes in the thread.
+- [ ] (a) Claude, Lean off. New thread: "reply ok". Admin turns Auto on. Same thread: "According
+  to your gateway instructions for this conversation, what are the values of Mode, Auto, Lean and
+  Network? Answer with the four values only." Expected: worker, on, off, off. Admin turns Auto
+  off; ask again in the same thread. Expected: worker, off, off, off. Pass: both answers right.
+- [ ] (b) Claude, Lean on (admin switches Lean on first): repeat (a) in a new thread. Expected:
+  worker, on, on, off, then worker, off, on, off.
+- [ ] (c) Claude, channel rule. In a new thread: "reply ok". Then, in another thread, ask the
+  agent to save the channel rule "Always end every reply with the word BANANA." (it uses
+  `update_channel_instructions`). Back in the first thread: "What does the last rule of this
+  channel say?" Expected: the reply quotes the BANANA rule and ends with BANANA. Pass: both.
+- [ ] (d) Codex control: (a) and (c) with the channel on Codex. Expected: the same right values
+  and rule (Codex reads the file every turn; it is never sent the refresh block).
+Evidence: the thread replies, the `run_config` events (`isNewSession: false` on the resumed turns)
+and, for Claude, the session transcript's user message containing "[Gateway instructions changed
+for THIS conversation]" on the first resumed turn after each change and not on the turn after.
+
 ## A Lean turn's instruction file carries the managed block (0.7.3, 2026-12-12)
 
 ```sh

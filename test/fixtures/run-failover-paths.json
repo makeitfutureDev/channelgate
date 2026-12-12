@@ -26,7 +26,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "df900c6aa658cfe7",
+              "digest": "a8314668bed4f6f4",
               "parts": [
                 "memoryCatalog"
               ],
@@ -170,7 +170,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "45e8d9c108464a5e",
+              "digest": "1c04b591df3a5b3d",
               "parts": [
                 "memoryCatalog"
               ],
@@ -200,7 +200,7 @@
             "gatewayCapability": "<text#8>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "78cc114e05e9a8b2",
+              "digest": "49b725b26cbdbf36",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -385,7 +385,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "c57d205d0e092759",
+              "digest": "3734069ab67a2fe5",
               "parts": [
                 "memoryCatalog"
               ],
@@ -415,7 +415,7 @@
             "gatewayCapability": "<text#8>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "37d66ae39f8137fd",
+              "digest": "31d9a9e06e6039b8",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -559,7 +559,7 @@
             "gatewayCapability": "<text#11>",
             "onSessionResolved": "<function#3>",
             "prompt": {
-              "digest": "c4743d6f589744d9",
+              "digest": "9ae186dfd4ae77c4",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -779,7 +779,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "c57d205d0e092759",
+              "digest": "3734069ab67a2fe5",
               "parts": [
                 "memoryCatalog"
               ],
@@ -809,7 +809,7 @@
             "gatewayCapability": "<text#8>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "37d66ae39f8137fd",
+              "digest": "31d9a9e06e6039b8",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -953,7 +953,7 @@
             "gatewayCapability": "<text#10>",
             "onSessionResolved": "<function#3>",
             "prompt": {
-              "digest": "e3d802775756d571",
+              "digest": "48de29ab51d52ee9",
               "parts": [],
               "endsWithRequest": true
             }
@@ -1152,7 +1152,7 @@
             "gatewayCapability": "<text#4>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "73761139201b58ec",
+              "digest": "2fdb62057ed39a35",
               "parts": [
                 "memoryCatalog"
               ],
@@ -1182,7 +1182,7 @@
             "gatewayCapability": "<text#7>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "f5b53c9e4ad49c2d",
+              "digest": "1963634a4f106b95",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -1367,7 +1367,7 @@
             "gatewayCapability": "<text#4>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "46a6dc6cdfc1bd28",
+              "digest": "8748959c81b94727",
               "parts": [
                 "memoryCatalog"
               ],
@@ -1397,7 +1397,7 @@
             "gatewayCapability": "<text#7>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "3f180f702bd1baf9",
+              "digest": "13fc0241deff1fdf",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -1429,7 +1429,7 @@
             "gatewayCapability": "<text#11>",
             "onSessionResolved": "<function#3>",
             "prompt": {
-              "digest": "f9526678c9d79e58",
+              "digest": "2278ee27bb88ed46",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -1607,7 +1607,7 @@
             "gatewayCapability": "<text#3>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "46a6dc6cdfc1bd28",
+              "digest": "8748959c81b94727",
               "parts": [
                 "memoryCatalog"
               ],
@@ -1637,7 +1637,7 @@
             "gatewayCapability": "<text#6>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "3f180f702bd1baf9",
+              "digest": "13fc0241deff1fdf",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -1823,7 +1823,7 @@
             "gatewayCapability": "<text#4>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "c57d205d0e092759",
+              "digest": "3734069ab67a2fe5",
               "parts": [
                 "memoryCatalog"
               ],
@@ -1938,7 +1938,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "8360bab3fcecde94",
+              "digest": "6ac07ce48bc915cc",
               "parts": [
                 "memoryCatalog"
               ],
@@ -2080,7 +2080,7 @@
             "gatewayCapability": "<text#4>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "73761139201b58ec",
+              "digest": "2fdb62057ed39a35",
               "parts": [
                 "memoryCatalog"
               ],
@@ -2110,7 +2110,7 @@
             "gatewayCapability": "<text#7>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "f5b53c9e4ad49c2d",
+              "digest": "1963634a4f106b95",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -2295,7 +2295,7 @@
             "gatewayCapability": "<text#4>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "c57d205d0e092759",
+              "digest": "3734069ab67a2fe5",
               "parts": [
                 "memoryCatalog"
               ],
@@ -2411,7 +2411,7 @@
             "gatewayCapability": "<text#4>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "8360bab3fcecde94",
+              "digest": "6ac07ce48bc915cc",
               "parts": [
                 "memoryCatalog"
               ],
@@ -2519,7 +2519,7 @@
             "gatewayCapability": "<text#3>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "46a6dc6cdfc1bd28",
+              "digest": "8748959c81b94727",
               "parts": [
                 "memoryCatalog"
               ],
@@ -2549,7 +2549,7 @@
             "gatewayCapability": "<text#6>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "3f180f702bd1baf9",
+              "digest": "13fc0241deff1fdf",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -2739,7 +2739,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "8360bab3fcecde94",
+              "digest": "6ac07ce48bc915cc",
               "parts": [
                 "memoryCatalog"
               ],
@@ -2769,7 +2769,7 @@
             "gatewayCapability": "<text#8>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "b7c03387ccb8a9c8",
+              "digest": "d46dc3224379374c",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -2954,7 +2954,7 @@
             "gatewayCapability": "<text#4>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "9392eb0048577634",
+              "digest": "4e46fb030f0a0970",
               "parts": [
                 "memoryCatalog"
               ],
@@ -2984,7 +2984,7 @@
             "gatewayCapability": "<text#7>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "2c9d84fe5cc7007d",
+              "digest": "53459f0ae73ce55b",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -3122,7 +3122,7 @@
             "gatewayCapability": "<text#4>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "9392eb0048577634",
+              "digest": "4e46fb030f0a0970",
               "parts": [
                 "memoryCatalog"
               ],
@@ -3152,7 +3152,7 @@
             "gatewayCapability": "<text#7>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "2c9d84fe5cc7007d",
+              "digest": "53459f0ae73ce55b",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -3285,7 +3285,7 @@
             "gatewayCapability": "<text#4>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "c57d205d0e092759",
+              "digest": "3734069ab67a2fe5",
               "parts": [
                 "memoryCatalog"
               ],
@@ -3397,7 +3397,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "f0b8292d54844840",
+              "digest": "ee265125213974ed",
               "parts": [
                 "memoryCatalog"
               ],
@@ -3427,7 +3427,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "f0b8292d54844840",
+              "digest": "ee265125213974ed",
               "parts": [
                 "memoryCatalog"
               ],
@@ -3457,7 +3457,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#3>",
             "prompt": {
-              "digest": "f0b8292d54844840",
+              "digest": "ee265125213974ed",
               "parts": [
                 "memoryCatalog"
               ],
@@ -3639,7 +3639,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "5dfd1dc4f8b67166",
+              "digest": "e71a1c52288ffc0d",
               "parts": [
                 "memoryCatalog"
               ],
@@ -3669,7 +3669,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "5dfd1dc4f8b67166",
+              "digest": "e71a1c52288ffc0d",
               "parts": [
                 "memoryCatalog"
               ],
@@ -3699,7 +3699,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#3>",
             "prompt": {
-              "digest": "5dfd1dc4f8b67166",
+              "digest": "e71a1c52288ffc0d",
               "parts": [
                 "memoryCatalog"
               ],
@@ -3729,7 +3729,7 @@
             "gatewayCapability": "<text#8>",
             "onSessionResolved": "<function#4>",
             "prompt": {
-              "digest": "2ec1f157d7a09184",
+              "digest": "c1e8a267c0a262f9",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -3950,7 +3950,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "bcc77ba690470543",
+              "digest": "710e18f2bd1b0bae",
               "parts": [
                 "memoryCatalog"
               ],
@@ -3980,7 +3980,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "3a31ea884230778d",
+              "digest": "10d8e9f8d1eb2991",
               "parts": [
                 "memoryCatalog"
               ],
@@ -4149,7 +4149,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "df900c6aa658cfe7",
+              "digest": "a8314668bed4f6f4",
               "parts": [
                 "memoryCatalog"
               ],
@@ -4252,7 +4252,7 @@
             "gatewayCapability": "<text#8>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "921a3748a6604186",
+              "digest": "af478d4b51cf01e7",
               "parts": [],
               "endsWithRequest": true
             }
@@ -4280,7 +4280,7 @@
             "gatewayCapability": "<text#8>",
             "onSessionResolved": "<function#3>",
             "prompt": {
-              "digest": "357ab5d985f9d07c",
+              "digest": "64aa1079550b9bc0",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -4461,7 +4461,7 @@
             "gatewayCapability": "<text#4>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "79334de6398c3e55",
+              "digest": "9f6417b8695c68f4",
               "parts": [
                 "memoryCatalog"
               ],
@@ -4573,7 +4573,7 @@
             "gatewayCapability": "<text#4>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "f07628ecae5050ec",
+              "digest": "47f893395271810c",
               "parts": [
                 "memoryCatalog"
               ],
@@ -4685,7 +4685,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "df900c6aa658cfe7",
+              "digest": "a8314668bed4f6f4",
               "parts": [
                 "memoryCatalog"
               ],
@@ -4788,7 +4788,7 @@
             "gatewayCapability": "<text#9>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "c02efb50b39b9583",
+              "digest": "e7716b957133d95a",
               "parts": [],
               "endsWithRequest": true
             }
@@ -4816,7 +4816,7 @@
             "gatewayCapability": "<text#12>",
             "onSessionResolved": "<function#3>",
             "prompt": {
-              "digest": "ba64a9f76d55c748",
+              "digest": "b80161cf98c346c6",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -5037,7 +5037,7 @@
             "gatewayCapability": "<text#4>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "2615749720c2f9ed",
+              "digest": "65624de035bfdfe1",
               "parts": [
                 "memoryCatalog"
               ],
@@ -5067,7 +5067,7 @@
             "gatewayCapability": "<text#4>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "d62ef5ba7b91e4d9",
+              "digest": "6993e73aa134a945",
               "parts": [
                 "capacityContinuation"
               ],
@@ -5268,7 +5268,7 @@
             "gatewayCapability": "<text#4>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "2615749720c2f9ed",
+              "digest": "65624de035bfdfe1",
               "parts": [
                 "memoryCatalog"
               ],
@@ -5298,7 +5298,7 @@
             "gatewayCapability": "<text#4>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "377016eef39e96c4",
+              "digest": "91e85532e5ed7296",
               "parts": [
                 "capacityContinuation"
               ],
@@ -5499,7 +5499,7 @@
             "gatewayCapability": "<text#4>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "b98a1d324089d94c",
+              "digest": "2b50c97bc97ed3c2",
               "parts": [
                 "memoryCatalog"
               ],
@@ -5624,7 +5624,7 @@
             "gatewayCapability": "<text#7>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "671e0bb9737246e1",
+              "digest": "b78f5649ef8f8356",
               "parts": [],
               "endsWithRequest": true
             }
@@ -5652,7 +5652,7 @@
             "gatewayCapability": "<text#7>",
             "onSessionResolved": "<function#3>",
             "prompt": {
-              "digest": "91883e8f5a5a3a6b",
+              "digest": "2d271b6c331fdfb6",
               "parts": [
                 "memoryCatalog",
                 "forkHistory"
@@ -5877,7 +5877,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "df900c6aa658cfe7",
+              "digest": "a8314668bed4f6f4",
               "parts": [
                 "memoryCatalog"
               ],
@@ -5980,7 +5980,7 @@
             "gatewayCapability": "<text#8>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "45dbb91541018b38",
+              "digest": "a4ef3d3213625cd4",
               "parts": [],
               "endsWithRequest": true
             }
@@ -6008,7 +6008,7 @@
             "gatewayCapability": "<text#8>",
             "onSessionResolved": "<function#3>",
             "prompt": {
-              "digest": "59f12dca73d97606",
+              "digest": "05d753800e7442a3",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -6189,7 +6189,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "df900c6aa658cfe7",
+              "digest": "a8314668bed4f6f4",
               "parts": [
                 "memoryCatalog"
               ],
@@ -6423,7 +6423,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "0c9d8a9129553ec6",
+              "digest": "980fff7a8e939e9b",
               "parts": [
                 "memoryCatalog"
               ],
@@ -6589,7 +6589,7 @@
             "gatewayCapability": "<text#4>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "a1397a6dfb2596ab",
+              "digest": "3b1777a0f8ef14ee",
               "parts": [
                 "memoryCatalog"
               ],
@@ -6741,7 +6741,7 @@
             "gatewayCapability": "<text#4>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "c1b24e81219b48f3",
+              "digest": "c91b81a5fbe350d9",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -6997,7 +6997,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "45e8d9c108464a5e",
+              "digest": "1c04b591df3a5b3d",
               "parts": [
                 "memoryCatalog"
               ],
@@ -7027,7 +7027,7 @@
             "gatewayCapability": "<text#8>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "78cc114e05e9a8b2",
+              "digest": "49b725b26cbdbf36",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -7171,7 +7171,7 @@
             "gatewayCapability": "<text#11>",
             "onSessionResolved": "<function#3>",
             "prompt": {
-              "digest": "ae45c2b48bef89ef",
+              "digest": "bc2adc76504be7bf",
               "parts": [
                 "memoryCatalog",
                 "transcript",
@@ -7465,7 +7465,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#1>",
             "prompt": {
-              "digest": "365f8c63f70a0f0f",
+              "digest": "03851523eb3425ee",
               "parts": [
                 "memoryCatalog"
               ],
@@ -7495,7 +7495,7 @@
             "gatewayCapability": "<text#5>",
             "onSessionResolved": "<function#2>",
             "prompt": {
-              "digest": "ddc35a1c2c9bf67b",
+              "digest": "934edb263880305c",
               "parts": [
                 "skillSwapContinuation"
               ],

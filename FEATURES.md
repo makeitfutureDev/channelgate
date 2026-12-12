@@ -141,6 +141,46 @@ Antigravity, and SSH sessions.
   `activity_skills` or `gateway-mcp`).
 → TEST-PLAN: Department skills.
 
+## A resumed Claude Code session is told when its instructions changed (0.7.3, 2026-12-12)
+
+Claude Code hands a session its instruction file (the work folder's `CLAUDE.md`, passed as
+`--append-system-prompt-file`) once, when the session starts, and replays that same text on every
+resume — `claude -r`, a native fork and a warm process alike; the file it is handed on a resume is
+ignored (checked against Claude Code 2.1.341). So a switch (Mode, Auto, Lean, Network), a hard
+rule, the admin's global instructions or a channel rule changed in the middle of a thread never
+reached that thread: it kept answering under the text it started with. Codex reads the file again
+on every turn and was not affected.
+
+- **The engine fact:** an engine whose resumed session keeps the instructions it started with
+  declares `resumeKeepsInstructions: true` (validated by `src/engines/contract.js`, read through
+  `resumeKeepsInstructions()` in the registry). Claude Code declares it, and so does every engine
+  that runs its CLI (the sign-in, provider and Bedrock licenses, the Qwen-family providers); Codex
+  and its licenses declare false; Antigravity declares nothing (not verified) and is never told.
+- **What is recorded:** for every session of such an engine, the digest of the instruction file
+  the session last saw, kept in the database's `_meta` table (no migration). A fresh session
+  records the file it starts with; it is written when an attempt completes, so a failed,
+  interrupted or incomplete attempt records nothing.
+- **What a resumed session is told:** when an attempt resumes such a session (or forks one, whose
+  first prompt it inherits) and the current file's digest differs from the recorded one, the
+  attempt's prompt leads with one block, "[Gateway instructions changed for THIS conversation]",
+  saying the instructions changed since the session started, that the earlier copy no longer
+  applies, and then the whole current file between BEGIN/END lines. Above 32 KiB (32,768 bytes)
+  the file is not repeated: the block names its path in the work folder (the same path inside the
+  container and in a Lean run, whose work folder is the Lean workspace) and tells the agent to read
+  it now, before doing anything else. A session with nothing recorded (one that predates this
+  record, or one adopted with `/resume`) is told once, since what it started with is unknown. The
+  next completed turn records the new digest and the block is not repeated; a turn that failed or
+  was stopped carries it again. It rides the prompt, so it works for cold runs and the warm pool
+  alike, and for every origin that resumes a stored session (chat, background agents, schedules,
+  the run API). A takeover by another license starts its own fresh session and is told nothing;
+  `/compact` is never told; the memory review always starts fresh.
+- **Mode and Auto on every attempt:** beside the Lean and network lines, each attempt's container
+  access facts now state "Mode for THIS attempt" and "Auto for THIS attempt" as the attempt runs
+  them, superseding earlier turns and any earlier copy of the instructions — for every harness.
+Code: `src/gateway/session-instructions.ts`, `src/gateway/run-attempts/attempt.ts`,
+`postureSwitchesNote` in `src/gateway/runtime-access.js`.
+→ TEST-PLAN: A resumed Claude Code session is told when its instructions changed.
+
 ## A Lean turn's instruction file carries the managed block (0.7.3, 2026-12-12)
 
 A Lean turn (the conversation's Lean switch, or a `/clean` thread) runs in the conversation's Lean

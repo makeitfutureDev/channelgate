@@ -203,6 +203,7 @@ const PROMPT_PARTS: Record<string, RegExp> = {
   forkHistory: /Fork history copy/,
   capacityContinuation: /stopped because its selected model was at capacity/,
   skillSwapContinuation: /the model the skill in use prefers/,
+  instructionsRefresh: /\[Gateway instructions changed for THIS conversation\]/,
 };
 
 function attemptFacts(context: Captured, turn: Turn, shapes: ReturnType<typeof shaper>) {
