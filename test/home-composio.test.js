@@ -117,6 +117,40 @@ test("a rejected submission reports the problem in-modal and stores nothing", as
   assert.deepEqual(published, [], "nothing changed, so nothing is re-published");
 });
 
+test("a storage failure is reported in-modal: nothing stored, Home not re-rendered, no key in the log", async () => {
+  const app = makeApp();
+  const published = [];
+  const key = "ak_storefail_0123456789abcdef";
+  registerComposioHomeActions(app, {
+    publishHome: async (_c, u) => published.push(u),
+    savePersonal: async () => { throw new Error("database is locked"); },
+  });
+
+  const acks = [];
+  const logged = [];
+  const realError = console.error;
+  console.error = (...args) => logged.push(args.map(String).join(" "));
+  try {
+    await app.views.get(COMPOSIO_HOME_MODAL)({
+      ack: async (payload) => acks.push(payload),
+      body: { user: { id: "U_HOME_STOREFAIL" } },
+      view: viewState(key, "Work"),
+      client: {},
+    });
+  } finally {
+    console.error = realError;
+  }
+
+  assert.equal(acks.length, 1, "exactly one acknowledgement, and it is the error");
+  assert.equal(acks[0].response_action, "errors");
+  assert.match(acks[0].errors[COMPOSIO_TOKEN_BLOCK], /Couldn't save the key/);
+  assert.ok(!acks[0].errors[COMPOSIO_TOKEN_BLOCK].includes(key), "the error text never carries the key");
+  assert.equal((await getUser("U_HOME_STOREFAIL"))?.composioToken || "", "", "nothing is stored");
+  assert.deepEqual(published, [], "Home is not re-published as connected");
+  assert.equal(logged.length, 1, "the failure is logged once");
+  assert.ok(!logged.join("\n").includes(key), "the log line never carries the key");
+});
+
 test("disconnect clears the key and its label", async () => {
   await setUser("U_HOME_3", { composioToken: "ak_live_bye_123", composioTokenLabel: "old" });
   const app = makeApp();

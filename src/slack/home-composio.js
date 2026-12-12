@@ -113,7 +113,8 @@ const inputValue = (view, blockId, actionId) => view?.state?.values?.[blockId]?.
 
 // `publishHome(client, userId)` re-renders the Home tab: the connection lines the user just changed
 // are part of that view, so a save that doesn't re-publish looks like it didn't happen.
-export function registerComposioHomeActions(app, { publishHome } = {}) {
+// `savePersonal` is the personal settings writer; a test hands in one that throws.
+export function registerComposioHomeActions(app, { publishHome, savePersonal = changePersonalSettings } = {}) {
   const republish = async (client, userId) => {
     if (typeof publishHome !== "function") return;
     try { await publishHome(client, userId); }
@@ -163,7 +164,7 @@ export function registerComposioHomeActions(app, { publishHome } = {}) {
     // them believing they're connected while every run still falls back to the shared account.
     let refused = "";
     try {
-      const result = await changePersonalSettings(appHomeDoor(userId), { "personal.composioToken": token, "personal.composioLabel": label });
+      const result = await savePersonal(appHomeDoor(userId), { "personal.composioToken": token, "personal.composioLabel": label });
       if (!result.ok) refused = result.refusal.text.slice(0, 150);
     } catch (e) {
       console.error("[slack] composio key save error:", e.message);
