@@ -2,6 +2,14 @@
 
 ## 0.7.3 — in development
 
+- Fixed: the ⚙️ Settings button under an answer in Slack could open nothing at all. Settings
+  checked channel membership with Slack and built the whole page before opening its window, and
+  Slack gives a click only three seconds; a slow check lost the window, and a check Slack never
+  answered left the click with no window, no message and no log line. Settings now opens its
+  window at once with "Opening Settings…" and fills it when the page is ready; anything that
+  stops it is said in that window, and a click that cannot get a window gets one private
+  message.
+
 - Security: a conversation's agent could read another conversation's memory files. Channel
   memory refused a link in place of a memory file but not a link in place of the memory folder,
   so an agent that replaced that folder with a link got another work folder's Markdown files back

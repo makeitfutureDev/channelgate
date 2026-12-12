@@ -28,7 +28,7 @@ import { createTtlSet } from "./util.js";
 import { refreshDirectory } from "./directory.js";
 import { checkBotScopes, formatScopeWarning, shouldNotify } from "./scope-check.js";
 import { alertAdmins } from "../gateway/admin-alerts.ts";
-import { editorMetadata } from "./channel-settings.js";
+import { buildChannelSettingsErrorView, buildChannelSettingsLoadingView, editorMetadata } from "./channel-settings.js";
 
 import { registerSlackUiActions } from "./ui-actions.ts";
 import * as explorerHandlers from "./handlers/file-explorer.ts";
@@ -174,31 +174,51 @@ export async function handleMenuResumeAction({ ack, body, action, client }) {
 // a 429 of its own fails at once instead of waiting out a trigger that can't be retried anyway.
 // Transient 5xx/network failures still get two quick retries (well inside the trigger's lifetime),
 // so the post-open repaints that also run here are no less reliable than on the listener client.
+// The Web API client has no request timeout of its own, so a request Slack never answers left a
+// click with no window and no words for as long as the connection stayed up; each attempt here
+// gives up after INTERACTIVE_REQUEST_TIMEOUT_MS and the click is answered with what failed.
+export const INTERACTIVE_REQUEST_TIMEOUT_MS = 5_000;
 let interactiveClient = null;
-export function createInteractiveSlackClient(botToken, { WebClient = webApi.WebClient } = {}) {
+export function createInteractiveSlackClient(botToken, { WebClient = webApi.WebClient, timeout = INTERACTIVE_REQUEST_TIMEOUT_MS } = {}) {
   return new WebClient(botToken, {
     logLevel: LogLevel.INFO,
     rejectRateLimitedCalls: true,
     retryConfig: { retries: 2, factor: 1, minTimeout: 250, maxTimeout: 500 },
+    timeout,
   });
 }
 
 // Open the Settings modal for an admitted clicker. The page and its helpers are ./settings-modal/.
+// The trigger is consumed FIRST, with a window that shows nothing of the conversation: the
+// membership read (a Slack call) and the page build (the thread's runtime and resume session
+// included) used to run before views.open and could outlast Slack's three seconds, leaving the
+// click with no window. The admitted page then replaces the loading window; a refusal found after
+// it opened is shown in that window, and the error is marked so the caller does not say it twice.
 async function openChannelSettings(client, triggerId, { channelId, userId, threadTs = "", tab = "agent" } = {}) {
-  const { entry, meta, userIsAdmin } = await channelSettingsContext(client, {
-    channelId,
-    userId,
-    verifyMembership: true,
-  });
-  const state = { channelId, slug: entry.slug, threadTs, ownerId: userId, tab };
-  const opened = await client.views.open({
-    trigger_id: triggerId,
-    view: await settingsRootView(entry, meta, state, userIsAdmin, { tab }),
-  });
+  const opened = await client.views.open({ trigger_id: triggerId, view: buildChannelSettingsLoadingView() });
+  const viewId = opened?.view?.id;
+  if (!viewId) throw new Error("Slack opened Settings without returning a view id. Click Settings again.");
+  let entry, meta, state, shown;
+  try {
+    const context = await channelSettingsContext(client, { channelId, userId, verifyMembership: true });
+    ({ entry, meta } = context);
+    state = { channelId, slug: entry.slug, threadTs, ownerId: userId, tab };
+    shown = await client.views.update({
+      view_id: viewId,
+      ...(opened.view.hash ? { hash: opened.view.hash } : {}),
+      view: await settingsRootView(entry, meta, state, context.userIsAdmin, { tab }),
+    });
+  } catch (error) {
+    await client.views.update({ view_id: viewId, view: buildChannelSettingsErrorView(error?.message || "Couldn't open Settings.") })
+      .then(() => { if (error && typeof error === "object") error.shownInView = true; }, () => {});
+    throw error;
+  }
+  // The repaints below need the page's own hash; without one they address the view by id alone.
+  const view = shown?.view?.id ? shown.view : { id: viewId };
   // Only a provisioned service needs the status helper; every other conversation already rendered
   // its final "Not configured" row, so opening Settings costs no subprocess and no second update.
-  if (tab === "agent" && channelVpnConfigured(meta) && opened.view?.id) await hydrateChannelVpnSettings(client, opened.view, state);
-  await hydrateComposioSettings(client, opened.view, state);
+  if (tab === "agent" && channelVpnConfigured(meta)) await hydrateChannelVpnSettings(client, view, state);
+  await hydrateComposioSettings(client, view, state);
   await logEvent("channel_settings_opened", { channel: channelId, author: userId, slug: entry.slug });
 }
 

@@ -18226,6 +18226,28 @@ Engine-independent: none of this is reachable from an engine turn.
   `file explorer error` line with `expired_trigger_id` appears for those clicks; a rate-limited
   open shows the clicker an ephemeral notice, never silence.
 
+## A Settings click always answers (0.7.3, 2026-12-12)
+
+- [x] Automated (`test/admin-menu-controls.test.js`): the real click dispatcher, driven with the
+      reply footer's own ⚙️ Settings button, as the requester who is a plain approved member and
+      as a named manager: `views.open` is the first Slack call (before `conversations.members`),
+      the first paint carries nothing of the channel, and the window ends on the clicker's own
+      page with no private message; when the membership read never answers, the window is already
+      open; a clicker who has left the channel sees "no longer a member" in that window and gets
+      no second private sentence; the trigger client has a request timeout and gives up on a
+      request Slack never answers. Before the fix the membership read came first (a slow read
+      expired the trigger) and a stalled read left the click with no window and no words.
+- [ ] Live (engine-independent: the window opens before any engine runs; run once after a Claude
+      Code answer and once after a Codex answer so both footers are clicked; pending): in a test
+      channel where the approved non-admin QA user is a plain member, that user asks the agent
+      something short, then clicks ⚙️ Settings under the answer twice and ⚙️ Settings on the
+      `/menu` card once. Then make that user a named manager of the channel (admin dashboard →
+      the conversation → Access) and repeat. PASS: every click shows the "Opening Settings…"
+      window at once and then the user's own Settings page; each successful open writes one
+      `channel_settings_opened` event for that user; no click is left without a window or a
+      private sentence. Then remove the user from the channel and click an older answer's
+      Settings: the window says the user is no longer a member, with no extra private message.
+
 ## Admin access to Slack buttons and forms (2026-10-23)
 
 - [x] Automated: `node --test test/admin-menu-controls.test.js test/file-button-actions.test.js
