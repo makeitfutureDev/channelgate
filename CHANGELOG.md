@@ -2,6 +2,11 @@
 
 ## 0.7.3 — in development
 
+- Fixed: asked in a voice call to change a conversation's work folder, additional folders,
+  Google Drive folder, VPN, agent description, Lean, approved harnesses or access, the voice now
+  says that these are not changed by voice and where they are changed. It used to pass the request
+  on as a task, which the settings layer refuses for a request asked by voice, so nothing changed
+  and no refusal was spoken.
 - Fixed: Composio SDK file staging now works in ordinary conversations without `/sudo` or a
   personal token. The daemon uses its SDK project key after checking the live signed identity,
   entitlement, personal-owner pause and allowed-app policy. File confinement remains enforced;
