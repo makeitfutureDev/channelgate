@@ -24270,6 +24270,29 @@ Claude and on Codex.
       manifest subscribes to `agent_session_stopped` and `agent_session_title_changed` (13 bot
       events) and registers `/model`.
 
+### Native Stop across a stream rollover (0.7.3, 2026-12-12)
+- [x] Automated (SLACK-NATIVE-STATUS-01 regression, `test/slack-progress.test.js` "Stop
+      stays visible across a … rollover"): a fake Slack that refuses the native methods in a direct
+      message (`not_authorized`, the legacy bridge carries the session) and accepts them in a
+      channel records, after every call, whether the session is `processing` with a live message
+      of the turn on screen. For the progress card's and the streamed answer's rollover, in a
+      direct message and in a channel: the successor's `startStream` comes before the
+      predecessor's `stopStream`, that close carries `session_status: "processing"`, the retired
+      copy is deleted after it, there is no recorded moment without Stop from the first status
+      write until finalize, and delivery leaves the session `active`. Before the fix the
+      direct-message close carried no `session_status` (the session went `active` while the
+      successor already existed) and, on both surfaces, the predecessor closed before its
+      successor existed. A close Slack refuses for its `session_status` is retried once without
+      it and later closes on that thread go without it.
+- [ ] Live (SLACK-NATIVE-STATUS-01, Claude Code and Codex; pending): as an approved non-admin, in
+      the bot's direct message (agent thread) and then in a channel thread with the bot mentioned,
+      ask the selected harness to run `sleep 330` with its shell tool and then say "done". Watch
+      the thread from the first status until the answer: around 4m40s the progress message is
+      replaced (the old copy shows "Refreshing live progress below…" briefly and is deleted).
+      Pass only if Slack's Stop control is visible at every moment through that replacement on
+      both surfaces, and disappears only when the "done" answer with its footer lands. Repeat
+      with Codex (`codex` directive or `/model`). Record the root and successor timestamps.
+
 ### Answer feedback (👍 / 👎)
 - [x] Automated footer contract: positive button text is `Mark as done (thread owner only)`, negative is
       `Move to Later (thread owner only)`; screen-reader labels describe the corresponding conversation action.

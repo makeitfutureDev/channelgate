@@ -41,7 +41,7 @@ function threadState(key) {
     state = null;
   }
   if (!state) {
-    state = { native: "", nativeAt: 0, nativeOff: false, legacyOff: false, touchedAt: now };
+    state = { native: "", nativeAt: 0, nativeOff: false, legacyOff: false, legacyWorking: false, keepOff: false, touchedAt: now };
     threads.set(key, state);
     if (threads.size > 5000) {
       for (const [other, otherState] of threads) {
@@ -147,7 +147,11 @@ async function writeAgentSessionStatus(client, { channel, threadTs, phrase = "",
         ...(loadingMessages.length ? { loading_messages: loadingMessages } : {}),
       });
       legacyAccepted = true;
-    } catch { state.legacyOff = true; }
+      state.legacyWorking = Boolean(phrase);
+    } catch {
+      state.legacyOff = true;
+      state.legacyWorking = false;
+    }
   };
   // The legacy bridge may affect the native lifecycle. A terminal clear must end
   // with native active, never with a compatibility write after it.
@@ -208,6 +212,24 @@ async function writeAgentSessionStatus(client, { channel, threadTs, phrase = "",
 // What a thread's session is known to be, for tests and the stop handler.
 export function nativeSessionStatus(channel, threadTs) {
   return threads.get(`${channel}:${threadTs || ""}`)?.native || "";
+}
+
+// Whether a message closed mid-turn (a stream rollover, a superseded answer) must carry
+// `session_status: processing` on its chat.stopStream so Slack keeps the native Stop up. True
+// while the thread's session is working on EITHER surface: natively, or through the legacy
+// assistant.threads bridge, which is how a direct message carries it where the native methods
+// refuse the thread (`not_authorized`). Without the second half a direct message closed its old
+// message bare, Slack marked the session `active` and Stop vanished until the next status write.
+export function keepsSessionProcessing(channel, threadTs) {
+  const state = threads.get(`${channel}:${threadTs || ""}`);
+  if (!state || state.keepOff) return false;
+  return state.native === SESSION_STATUS.processing || (state.legacyWorking && !state.legacyOff);
+}
+
+// Slack refused a mid-turn close BECAUSE it carried `session_status` (the caller retried it
+// bare and that was accepted): never send it on this thread again.
+export function noteSessionStatusRefusedOnStop(channel, threadTs) {
+  threadState(`${channel}:${threadTs || ""}`).keepOff = true;
 }
 
 // Keep title-write diagnostics useful without retaining request text, tokens, raw exceptions or
