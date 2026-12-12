@@ -18749,7 +18749,7 @@ are retired, bullet by bullet; everything else stands.
   Mandatory switches; source credentials/mode/pin/removal are grouped in collapsible settings;
   Add source offers GitHub or another ChannelGate with kind-specific inputs), separate **Sync settings** (catalog timing,
   publishing, webhook) and **MCP** (endpoint + tokens),
-  selection-first **Templates** with searchable skill/category controls and assignment preview,
+  selection-first **Templates** with skill search, a Source filter and assignment preview,
   and searchable/alphabetic **Usage** with By skill / By channel rollups, compact comparison bars,
   detection provenance and explained context warnings instead of every profile's full skill dump.
   Catalog state filters are enforced in both the API and browser, so newly served static assets do
