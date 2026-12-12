@@ -13640,8 +13640,9 @@ can change it; no press is answered as an opinion of the answer.
       move it to Later." / "Not marked done. Only <@owner>, …"; any other refusal reads "This
       button works only in a conversation you started and can still use."; an owner id that is not
       a member id is never written as a mention; no answer contains "what was off".
-- [ ] Live (Slack; engine-independent, the buttons are drawn and answered by the gateway; QA
-      registry `FEEDBACK-NONOWNER-01`): in a QA channel, person A starts a thread with the agent and
+- [x] Live (Slack; engine-independent, the buttons are drawn and answered by the gateway; QA
+      registry `FEEDBACK-NONOWNER-01`; passed 2026-12-12 on b4bdfe5c with native presses by two
+      test accounts, the thread's state read from its stored row): in a QA channel, person A starts a thread with the agent and
       person B asks a follow-up in it. B presses 👎 under the answer to B's message: B alone sees
       "Not moved to Later. Only @A, who started this thread, can move it to Later.", the root gets
       no 🕒 and A's Activity list is unchanged. B presses 👍: B sees "Not marked done. Only @A, …",
