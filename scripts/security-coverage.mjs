@@ -224,12 +224,14 @@ const areas = [
       "test/ssh-self-grant.test.ts", "test/channel-connections.test.ts"],
   },
   // What a container can reach on the host: shared files, no-follow writes, the additional
-  // folders, the masks over the operator's home. Measured 82.4/82.9/88.6; safe-fs.js is
-  // 47/64/33 under these four tests (its other callers' tests are not in this list).
+  // folders, the masks over the operator's home, reads contained on the opened directory beneath a
+  // work folder. Measured 84.6/83.3/89.8; safe-fs.js is 60/76/62 under these five tests (its
+  // other callers' tests are not in this list).
   {
     name: "host-boundary", floor: [80, 79, 85],
     include: ["src/gateway/shared-files.ts", "src/gateway/safe-fs.js", "src/gateway/extra-folders.js", "src/runtimes/container/operator-home-masks.ts"],
-    tests: ["test/shared-files.test.ts", "test/extra-folders.test.js", "test/operator-home-credential-masks.test.js", "test/container-bind-boundary.test.js"],
+    tests: ["test/shared-files.test.ts", "test/extra-folders.test.js", "test/operator-home-credential-masks.test.js", "test/container-bind-boundary.test.js",
+      "test/memory-read-containment.test.ts"],
   },
   // SSH into a channel container: key, user, channel, grant, then the session. Measured
   // 94.2/79.3/83.0.
@@ -257,7 +259,8 @@ const areas = [
   {
     name: "agy-run-home", floor: [97, 80, 83],
     include: ["src/gateway/agy-run-home.ts", "src/gateway/agy-workspace-guard.ts"],
-    tests: ["test/agy-run-home.test.ts", "test/agy-workspace-guard.test.ts", "test/agy-run-home-wiring.test.ts", "test/agy-approval-hook.test.ts"],
+    tests: ["test/agy-run-home.test.ts", "test/agy-workspace-guard.test.ts", "test/agy-run-home-wiring.test.ts", "test/agy-approval-hook.test.ts",
+      "test/memory-read-containment.test.ts"],
   },
   // Antigravity's approval hook: the one tool posture both harnesses read, the policy that answers
   // every agy tool call (managed paths, the home guard, network, Lean, the remember guard fed by the

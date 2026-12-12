@@ -13,7 +13,6 @@ import { Router } from "express";
 import { getSkill, getTemplate } from "../../gateway/skills/catalog.js";
 import { foreignPersonalSkillError, newForeignPersonalSkillGrants } from "../../gateway/access-grants.js";
 import { createHash } from "node:crypto";
-import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { normalizeExtraFolders } from "../../gateway/extra-folders.js";
 // MEMORY.md and CLAUDE.md live INSIDE the channel's agent-writable working folder, so every read
@@ -21,7 +20,7 @@ import { normalizeExtraFolders } from "../../gateway/extra-folders.js";
 // would otherwise stream the gateway's secrets straight into an admin browser, and the save would
 // write agent-chosen bytes over a host file. Same posture as every other managed path — operate on
 // the NODE, never through it.
-import { ensureRealDir, readNoFollow, writeNoFollow } from "../../gateway/safe-fs.js";
+import { ensureRealDir, readNoFollow, readdirWithin, writeNoFollow } from "../../gateway/safe-fs.js";
 import { workspaceFolder } from "../../config/paths.js";
 import {
   listChannels,
@@ -923,7 +922,9 @@ export function createChannelsRouter({
       const exists = stored !== null;
       let topics = [];
       try {
-        topics = (await readdir(path.join(ctx.workDir, MEM_DIR))).filter((f) => f.endsWith(".md")).sort();
+        // Listed through the contained, opened folder: a `memory` link out of the work folder
+        // lists nothing (safe-fs.js readdirWithin).
+        topics = ((await readdirWithin(ctx.workDir, MEM_DIR)) ?? []).map((entry) => entry.name).filter((f) => f.endsWith(".md")).sort();
       } catch {
         /* no topics dir yet */
       }

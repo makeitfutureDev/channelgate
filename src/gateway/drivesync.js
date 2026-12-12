@@ -30,7 +30,7 @@ import path from "node:path";
 import os from "node:os";
 import { createHash, randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, readFileSync, readdirSync, writeFileSync, chmodSync, realpathSync, statSync, lstatSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, readFileSync, readdirSync, writeFileSync, chmodSync, realpathSync, statSync, lstatSync, openSync, fstatSync, readSync, closeSync, constants as fsConstants } from "node:fs";
 import {
   getDriveSyncEnabled,
   getDriveSyncKeyFile,
@@ -129,11 +129,23 @@ const DRIVE_IGNORE_MAX_BYTES = 64 * 1024;
 export function buildDriveFilters(workDir) {
   const lines = DRIVE_SYNC_EXCLUDES.map((pattern) => `- ${pattern}`);
   let custom = "";
+  // The work folder is agent-writable: `.driveignore` is opened without following a link (one
+  // pointed at a host file would turn its lines into filter patterns, and rclone's errors would
+  // quote them back), must be a regular file, and is read only up to the cap.
+  let fd;
   try {
-    const file = path.join(workDir, DRIVE_IGNORE_FILE);
-    const buf = readFileSync(file);
-    custom = buf.subarray(0, DRIVE_IGNORE_MAX_BYTES).toString("utf8");
-  } catch {}
+    fd = openSync(path.join(workDir, DRIVE_IGNORE_FILE), fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
+    if (fstatSync(fd).isFile()) {
+      const buf = Buffer.alloc(DRIVE_IGNORE_MAX_BYTES);
+      let length = 0;
+      for (let read; length < buf.length && (read = readSync(fd, buf, length, buf.length - length, null)) > 0;) length += read;
+      custom = buf.subarray(0, length).toString("utf8");
+    }
+  } catch {
+    /* absent, a link, or unreadable: no custom patterns */
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
   for (const raw of custom.split(/\r?\n/)) {
     const pattern = raw.trim().replace(/^[+-]\s+/, "");
     if (!pattern || pattern.startsWith("#")) continue;

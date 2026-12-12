@@ -1,31 +1,46 @@
 // On-demand channel-memory retrieval. Markdown in the channel folder is canonical; SQLite FTS5
 // is a derived cache rebuilt before search so hand edits and admin-UI writes are visible at once.
-import path from "node:path";
 import { readdir } from "node:fs/promises";
 import { getDb } from "../db/index.js";
 import { memoryFtsPresent } from "../db/fts.js";
-import { readNoFollow } from "./safe-fs.js";
+import { openDirWithin, readNoFollow, readNoFollowWithin } from "./safe-fs.js";
 import { MEM_DIR, MEM_FILE } from "./channel-memory.js";
 
 const MAX_RESULTS = 20;
 const VALID_TOPIC = /^[a-z0-9][a-z0-9-]*\.md$/i;
 
+// The work folder is agent-writable: `memory` itself may be swapped for a link to another
+// conversation's folder at any moment. The topic folder is opened once, contained on its
+// descriptor (safe-fs.js openDirWithin), and listed and read only through that descriptor, so a
+// link out of the work folder reads as "no topic files" — in the search, the FTS index and the
+// sources it returns alike.
 async function documents(cwd) {
   const docs = [];
-  const index = await readNoFollow(path.join(cwd, MEM_FILE));
+  const index = await readNoFollowWithin(cwd, MEM_FILE);
   if (index?.trim()) docs.push({ source: MEM_FILE, title: "Channel memory index", body: index });
-  let names = [];
+  let topics = null;
   try {
-    names = (await readdir(path.join(cwd, MEM_DIR), { withFileTypes: true }))
-      .filter((entry) => entry.isFile() && VALID_TOPIC.test(entry.name))
-      .map((entry) => entry.name)
-      .sort();
+    topics = await openDirWithin(cwd, MEM_DIR);
   } catch {
-    // A channel without topic files simply has no topic documents.
+    // An unreadable topic folder has no topic documents, as before.
   }
-  for (const name of names) {
-    const body = await readNoFollow(path.join(cwd, MEM_DIR, name));
-    if (body?.trim()) docs.push({ source: `${MEM_DIR}/${name}`, title: name.slice(0, -3).replaceAll("-", " "), body });
+  if (!topics) return docs;
+  try {
+    let names = [];
+    try {
+      names = (await readdir(topics.path, { withFileTypes: true }))
+        .filter((entry) => entry.isFile() && VALID_TOPIC.test(entry.name))
+        .map((entry) => entry.name)
+        .sort();
+    } catch {
+      // A channel without topic files simply has no topic documents.
+    }
+    for (const name of names) {
+      const body = await readNoFollow(`${topics.path}/${name}`);
+      if (body?.trim()) docs.push({ source: `${MEM_DIR}/${name}`, title: name.slice(0, -3).replaceAll("-", " "), body });
+    }
+  } finally {
+    await topics.close();
   }
   return docs;
 }
@@ -106,8 +121,9 @@ export async function searchChannelMemory(cwd, channelSlug, query, limit = 8) {
 
 export async function readChannelMemorySource(cwd, source) {
   const normalized = String(source || "").trim();
-  if (normalized === MEM_FILE) return (await readNoFollow(path.join(cwd, MEM_FILE))) ?? null;
+  if (normalized === MEM_FILE) return (await readNoFollowWithin(cwd, MEM_FILE)) ?? null;
   const match = normalized.match(/^memory\/([a-z0-9][a-z0-9-]*\.md)$/i);
   if (!match) throw new Error("source must be MEMORY.md or memory/<topic>.md");
-  return (await readNoFollow(path.join(cwd, MEM_DIR, match[1]))) ?? null;
+  // Contained on the opened topic folder: a `memory` link out of the work folder is "not found".
+  return (await readNoFollowWithin(cwd, `${MEM_DIR}/${match[1]}`)) ?? null;
 }

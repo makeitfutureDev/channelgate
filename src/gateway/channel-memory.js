@@ -9,14 +9,14 @@
 // search/read tools. Saving is batched and atomic (applyMemoryOperations), and a post-reply
 // background review (memory-review.js)
 // is the backstop for turns where the model never called the tool.
-import { mkdir, access, rm, readdir } from "node:fs/promises";
+import { mkdir, access, rm } from "node:fs/promises";
 import path from "node:path";
 import { constants, openSync, readSync, writeFileSync, closeSync, renameSync, unlinkSync, fstatSync, lstatSync, statSync, realpathSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { getDb } from "../db/index.js";
 import { slugify } from "../config/paths.js";
 import { getAgentMemory } from "../config/settings.js";
-import { readNoFollow, writeNoFollow, createExclusive, ensureRealDir } from "./safe-fs.js";
+import { readNoFollow, readNoFollowWithin, readdirWithin, writeNoFollow, createExclusive, ensureRealDir } from "./safe-fs.js";
 
 // Folder-scoped memory: a MEMORY.md inside the channel folder that the agent reads at task start
 // and updates as it learns durable channel facts. Confinement-safe (single folder, no cross-channel
@@ -498,12 +498,15 @@ export async function updateChannelMemory(cwd, meta, { action, text = "", old = 
 
 // ── Recall: the session-start catalog ─────────────────────────────────────────
 
+// The catalog a fresh session (and the memory review) receives names the topic files. `memory`
+// sits in the agent-writable work folder, so it is listed through its opened, contained
+// descriptor (safe-fs.js readdirWithin): a link to another folder lists nothing.
 export async function readMemorySnapshot(cwd, meta = {}) {
-  const raw = (await readNoFollow(path.join(cwd, MEM_FILE))) ?? "";
+  const raw = (await readNoFollowWithin(cwd, MEM_FILE)) ?? "";
   const index = normalizeIndex(raw).trim() ? normalizeIndex(raw) : "";
   let topics = [];
   try {
-    topics = (await readdir(path.join(cwd, MEM_DIR), { withFileTypes: true }))
+    topics = ((await readdirWithin(cwd, MEM_DIR)) ?? [])
       .filter((d) => d.isFile() && d.name.endsWith(".md"))
       .map((d) => d.name.slice(0, -3))
       .sort();

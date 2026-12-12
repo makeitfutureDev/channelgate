@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { buildSettings, enableSkills } from "./folders.js";
 import { admitCustomMcpsInSettings } from "./custom-mcps.js";
-import { readFileNoFollow } from "./safe-fs.js";
+import { openDirWithin, readFileNoFollow } from "./safe-fs.js";
 import { parseFrontmatter, skillMetadata } from "./skills/frontmatter.js";
 import { grantedPluginPackages, compilePluginPackage, relocatePluginServers, pluginSkillCatalog } from "./plugin-runtime.js";
 import { ENGINE_IDS, requireAdapter } from "../engines/registry.js";
@@ -115,40 +115,63 @@ const isRealDir = async (dir) => {
 // somewhere else entirely (say ~/.ssh), and every `*.md` under it was copied into a plugin the run
 // is then allowed to read — a read escape from the daemon's filesystem into the run. Per-entry lstat closes the same hole
 // one level down (readdir's dirent can go stale between the listing and the copy).
+//
+// The lstat checks look at the LAST component only, and `.claude` above it is agent-writable too:
+// a `.claude` swapped for a link to another conversation's folder after provisioning made the
+// listing and every read land there. So the folder is opened once and contained on its descriptor
+// (safe-fs.js openDirWithin, against the work folder), and listed and read only through it.
 async function copyWorkspaceAgents(base, pluginDir, workspaceAgentsDir) {
   if (!workspaceAgentsDir || !(await isRealDir(workspaceAgentsDir))) return false;
-  let entries;
+  const pinned = await openWorkspaceDir(workspaceAgentsDir);
+  if (!pinned) return false; // left the work folder, or vanished — deliver the plugin without agents
   try {
-    entries = await readdir(workspaceAgentsDir, { withFileTypes: true });
+    let entries;
+    try {
+      entries = await readdir(pinned.path, { withFileTypes: true });
+    } catch {
+      return false; // vanished between the check and the read — deliver the plugin without agents
+    }
+    const agentsDir = path.join(pluginDir, "agents");
+    let copied = false;
+    for (const entry of entries) {
+      // Agent definitions are `<name>.md` files; ignore anything else so a stray directory or
+      // dotfile can't smuggle content into the plugin.
+      if (!entry.isFile() || entry.name.startsWith(".") || !entry.name.toLowerCase().endsWith(".md")) continue;
+      const source = `${pinned.path}/${entry.name}`;
+      let info;
+      try {
+        info = await lstat(source);
+      } catch {
+        continue; // vanished — nothing to copy
+      }
+      if (!info.isFile()) continue; // a symlink swapped in after readdir listed a plain file
+      const destination = path.join(agentsDir, entry.name);
+      if (await exists(destination)) continue;
+      let body;
+      try {
+        body = await readFileNoFollow(source); // a link swapped in after the lstat above is refused, not read
+      } catch {
+        continue;
+      }
+      writeSharedFile(base, destination, body, { mode: 0o644 });
+      copied = true;
+    }
+    return copied;
+  } finally {
+    await pinned.close();
+  }
+}
+
+// `workspaceSkillsDir` / `workspaceAgentsDir` are always `<work folder>/.claude/<name>` (the turn's
+// grants stage and an SSH session's skills): open it, or `child` below it, contained in that work
+// folder — or null.
+async function openWorkspaceDir(dir, child = "") {
+  const root = path.resolve(dir, "..", "..");
+  try {
+    return await openDirWithin(root, path.join(path.relative(root, path.resolve(dir)), child));
   } catch {
-    return false; // vanished between the check and the read — deliver the plugin without agents
+    return null; // unreadable — nothing is copied from it
   }
-  const agentsDir = path.join(pluginDir, "agents");
-  let copied = false;
-  for (const entry of entries) {
-    // Agent definitions are `<name>.md` files; ignore anything else so a stray directory or
-    // dotfile can't smuggle content into the plugin.
-    if (!entry.isFile() || entry.name.startsWith(".") || !entry.name.toLowerCase().endsWith(".md")) continue;
-    const source = path.join(workspaceAgentsDir, entry.name);
-    let info;
-    try {
-      info = await lstat(source);
-    } catch {
-      continue; // vanished — nothing to copy
-    }
-    if (!info.isFile()) continue; // a symlink swapped in after readdir listed a plain file
-    const destination = path.join(agentsDir, entry.name);
-    if (await exists(destination)) continue;
-    let body;
-    try {
-      body = await readFileNoFollow(source); // a link swapped in after the lstat above is refused, not read
-    } catch {
-      continue;
-    }
-    writeSharedFile(base, destination, body, { mode: 0o644 });
-    copied = true;
-  }
-  return copied;
 }
 
 // `base` is the artifact root the plugin is built under. A container can write there as the
@@ -190,7 +213,15 @@ async function materializePlugin({ base, pluginDir, name, description, skillName
     const source = path.join(workspaceSkillsDir, skillName);
     const destination = path.join(skillsDir, skillName);
     if (!(await isRealDir(source)) || await exists(destination)) continue;
-    copyTreeIntoShared(base, destination, source, { dirMode: 0o755 });
+    // Walked from its contained, opened descriptor: a `.claude` (or `skills`) swapped for a link
+    // out of the work folder after the checks above copies nothing.
+    const pinned = await openWorkspaceDir(workspaceSkillsDir, skillName);
+    if (!pinned) continue;
+    try {
+      copyTreeIntoShared(base, destination, `${pinned.path}/.`, { dirMode: 0o755 });
+    } finally {
+      await pinned.close();
+    }
     if ((await lstat(path.join(destination, "SKILL.md")).catch(() => null))?.isFile()) generatedSkills.push(skillName);
   }
   const hasAgents = await copyWorkspaceAgents(base, pluginDir, workspaceAgentsDir);

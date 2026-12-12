@@ -36,6 +36,7 @@ import { lstat, open, readdir, readlink, realpath } from "node:fs/promises";
 import path from "node:path";
 import { getChannelMeta, isAdmin, patchChannelMeta } from "../config/store.js";
 import { redactLogValue } from "../util/redact.js";
+import { openDirWithin } from "./safe-fs.js";
 
 export const AGY_WORKSPACE_CONFIG_ACTION = "agy_workspace_config";
 export const AGY_WORKSPACE_REFUSAL_CODE = "agy_workspace_config";
@@ -134,40 +135,68 @@ async function readRegular(file: string): Promise<Buffer | null> {
   }
 }
 
+// Read `file` through its directory opened and contained in `boundary` (safe-fs.js openDirWithin):
+// the realpath checks below look at paths, and the folder is agent-writable, so a directory on the
+// way swapped for a link after a check must not put another folder's bytes on an admin card.
+// A directory that is absent, leaves `boundary`, or cannot be opened is null (nothing to read).
+async function openContained(boundary: string, relative: string): Promise<{ path: string; close(): Promise<void> } | null> {
+  try {
+    return await openDirWithin(boundary, relative);
+  } catch {
+    return null;
+  }
+}
+
+async function readContained(boundary: string, file: string): Promise<Buffer | null> {
+  const dir = await openContained(boundary, path.relative(boundary, path.dirname(file)));
+  if (!dir) return null;
+  try {
+    return await readRegular(`${dir.path}/${path.basename(file)}`);
+  } finally {
+    await dir.close();
+  }
+}
+
 // A directory's content as one digest: every name and every file's bytes. A link anywhere inside
 // makes the tree unapprovable (`link` names it): its target is content the digest would not cover,
 // so the approved tree could change under it with no new card. A directory is walked only while it
 // really is inside the folder (a link swapped in is refused).
-async function treeDigest(dir: string, realRoot: string): Promise<{ sha256: string; listing: string[]; link?: string } | null> {
+async function treeDigest(dir: string, boundary: string): Promise<{ sha256: string; listing: string[]; link?: string } | null> {
   const hash = createHash("sha256");
   const listing: string[] = [];
   let files = 0;
   let total = 0;
   let link = "";
+  // `current` lies beneath `boundary` (both as the candidate was named, or both resolved); each
+  // directory is opened and contained on its descriptor, then listed and read only through it.
   const walk = async (current: string, relative: string): Promise<boolean> => {
-    const real = await realpath(current).catch(() => null);
-    if (!real || !within(realRoot, real)) return false;
-    const entries = (await readdir(current, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1));
-    for (const entry of entries) {
-      const rel = relative ? `${relative}/${entry.name}` : entry.name;
-      const full = path.join(current, entry.name);
-      if (++files > MAX_TREE_FILES) return false;
-      listing.push(rel);
-      if (entry.isSymbolicLink()) {
-        link = `${rel} -> ${await readlink(full).catch(() => "?")}`;
-        return false;
-      } else if (entry.isDirectory()) {
-        hash.update(`d:${rel}\0`);
-        if (!(await walk(full, rel))) return false;
-      } else if (entry.isFile()) {
-        const body = await readRegular(full);
-        if (!body) return false;
-        total += body.length;
-        if (total > MAX_TREE_BYTES) return false;
-        hash.update(`f:${rel}\0${sha256(body)}\0`);
-      } else hash.update(`o:${rel}\0`);
+    const pinned = await openContained(boundary, path.relative(boundary, current));
+    if (!pinned) return false;
+    try {
+      const entries = (await readdir(pinned.path, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1));
+      for (const entry of entries) {
+        const rel = relative ? `${relative}/${entry.name}` : entry.name;
+        const full = `${pinned.path}/${entry.name}`;
+        if (++files > MAX_TREE_FILES) return false;
+        listing.push(rel);
+        if (entry.isSymbolicLink()) {
+          link = `${rel} -> ${await readlink(full).catch(() => "?")}`;
+          return false;
+        } else if (entry.isDirectory()) {
+          hash.update(`d:${rel}\0`);
+          if (!(await walk(path.join(current, entry.name), rel))) return false;
+        } else if (entry.isFile()) {
+          const body = await readRegular(full);
+          if (!body) return false;
+          total += body.length;
+          if (total > MAX_TREE_BYTES) return false;
+          hash.update(`f:${rel}\0${sha256(body)}\0`);
+        } else hash.update(`o:${rel}\0`);
+      }
+      return true;
+    } finally {
+      await pinned.close();
     }
-    return true;
   };
   if (await walk(dir, "")) return { sha256: hash.digest("hex"), listing };
   return link ? { sha256: `tree-link:${sha256(link)}`, listing, link } : null;
@@ -203,7 +232,10 @@ async function inspect(file: string, root: string): Promise<GuardEntry | null> {
   const realParent = await realpath(path.dirname(file)).catch(() => null);
   if (!realParent) return null;
   if (!within(realRoot, realParent)) return { path: file, kind: "link", sha256: `link:${sha256(realParent)}`, loads: true, approvable: false, preview: `reached through a link to ${realParent}, outside the folder` };
+  // `node` is read below through `nodeBoundary`: the lexical boundary for the candidate's own
+  // path, the real root for a link's resolved target.
   let node = file;
+  let nodeBoundary = root;
   let nodeInfo = info;
   if (info.isSymbolicLink()) {
     const target = await readlink(file).catch(() => "");
@@ -216,19 +248,20 @@ async function inspect(file: string, root: string): Promise<GuardEntry | null> {
     }
     if (!within(realRoot, real)) return { path: file, kind: "link", sha256: `link:${sha256(target)}`, loads: true, approvable: false, preview: `a link to ${target}, outside the folder` };
     node = real;
+    nodeBoundary = realRoot;
     const resolved = await lstat(real).catch(() => null);
     if (!resolved) return null;
     nodeInfo = resolved;
   }
   if (nodeInfo.isFile()) {
     if (nodeInfo.size > MAX_FILE_BYTES) return { path: file, kind: "large", sha256: `large:${nodeInfo.size}:${nodeInfo.mtimeMs}`, loads: true, approvable: false, preview: `a ${nodeInfo.size}-byte file` };
-    const body = await readRegular(node);
+    const body = await readContained(nodeBoundary, node);
     if (!body) return { path: file, kind: "other", sha256: `unreadable:${nodeInfo.mtimeMs}`, loads: true, approvable: false, preview: "a file the gateway could not read" };
     const text = body.toString("utf8");
     return { path: file, kind: "file", sha256: sha256(body), loads: true, approvable: true, preview: maskPreview(text.length > PREVIEW_CHARS ? `${text.slice(0, PREVIEW_CHARS)}\n… (${text.length - PREVIEW_CHARS} more characters)` : text) };
   }
   if (nodeInfo.isDirectory()) {
-    const tree = await treeDigest(node, realRoot).catch(() => null);
+    const tree = await treeDigest(node, nodeBoundary).catch(() => null);
     if (!tree) return { path: file, kind: "large", sha256: `tree:${nodeInfo.mtimeMs}`, loads: true, approvable: false, preview: "a directory too large to review" };
     if (tree.link) return { path: file, kind: "link", sha256: tree.sha256, loads: true, approvable: false, preview: `a directory holding a link (${maskPreview(tree.link)}); links inside it cannot be approved` };
     return { path: file, kind: "dir", sha256: tree.sha256, loads: tree.listing.length > 0, approvable: true, preview: maskPreview(tree.listing.slice(0, 60).join("\n") || "(empty)") };
