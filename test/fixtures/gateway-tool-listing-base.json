@@ -1942,7 +1942,7 @@
   },
   "skill_grants": {
    "name": "skill_grants",
-   "description": "Which catalog skills load: in this conversation (scope `channel`, any member), in your own runs everywhere (scope `personal`), or in every conversation (scope `organization`, admins; adding one asks an admin to approve). Whatever a granted skill requires loads with it as a dependency, not as a grant of its own. Changes take effect on the next message; nothing else needs an approval.\nActions:\n- `show`: the skills active here: grants by tier (organization / this channel / your personal), dependencies pulled in automatically, anything missing or awaiting review, compatibility notes and the estimated always-on context cost\n- `add`: grant skills (`slugs`) in a `scope`; at channel scope it also turns a deactivated template or channel skill back on\n- `remove`: remove skills (`slugs`) from a `scope`. At channel scope an explicit grant is removed, and a skill this channel's template or its own section brings in is turned off for this conversation only — it stays in the catalog (what \"delete this skill\" means for a channel member); organization grants, and skills that load only because another one requires them, are not removed there",
+   "description": "Which catalog skills load: in this conversation (scope `channel`, any member), in your own runs everywhere (scope `personal`), for the people of a department everywhere (scope `department`, its managers and admins), or in every conversation (scope `organization`, admins; adding one asks an admin to approve). Whatever a granted skill requires loads with it as a dependency, not as a grant of its own. Changes take effect on the next message; nothing else needs an approval.\nActions:\n- `show`: the skills active here: grants by tier (organization / this channel / your departments / your personal), dependencies pulled in automatically, anything missing or awaiting review, compatibility notes and the estimated always-on context cost; with `department`, that department's always-active and available skills\n- `add`: grant skills (`slugs`) in a `scope`; at channel scope it also turns a deactivated template or channel skill back on; at department scope name the `department` and the `level` (`active` or `available`)\n- `remove`: remove skills (`slugs`) from a `scope`. At channel scope an explicit grant is removed, and a skill this channel's template or its own section brings in is turned off for this conversation only — it stays in the catalog (what \"delete this skill\" means for a channel member); organization grants, and skills that load only because another one requires them, are not removed there. At department scope the skills are switched off for the `department` (neither active nor available)",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1954,14 +1954,20 @@
        "remove"
       ]
      },
+     "department": {
+      "description": "Optional: a department you are in or manage (id or exact name) — shows its always-active and available skills instead of what is active here.",
+      "type": "string",
+      "maxLength": 200
+     },
      "scope": {
       "type": "string",
       "enum": [
        "channel",
        "personal",
-       "organization"
+       "organization",
+       "department"
       ],
-      "description": "channel: this conversation (any member). personal: your own runs in every conversation. organization: every conversation (organization admins)."
+      "description": "channel: this conversation (any member). personal: your own runs in every conversation. organization: every conversation (organization admins). department: the people of one department, in every conversation (its managers and organization admins; name it in `department`)."
      },
      "slugs": {
       "minItems": 1,
@@ -1970,6 +1976,14 @@
        "type": "string"
       },
       "description": "Skill slugs (skill_catalog action `list`)"
+     },
+     "level": {
+      "description": "Scope `department`, action `add` only: `active` = always active for every person of the department (they cannot switch it off); `available` = each of them can switch it on for themselves. Adding a skill at the other level moves it.",
+      "type": "string",
+      "enum": [
+       "active",
+       "available"
+      ]
      }
     },
     "required": [
@@ -2882,7 +2896,7 @@
   },
   "skill_grants~2": {
    "name": "skill_grants",
-   "description": "Which catalog skills load: in this conversation (scope `channel`, any member), in your own runs everywhere (scope `personal`), or in every conversation (scope `organization`, admins; adding one asks an admin to approve). Whatever a granted skill requires loads with it as a dependency, not as a grant of its own. Changes take effect on the next message; nothing else needs an approval.\nActions:\n- `show`: the skills active here: grants by tier (organization / this channel / your personal), dependencies pulled in automatically, anything missing or awaiting review, compatibility notes and the estimated always-on context cost\n- `add`: grant skills (`slugs`) in a `scope`; at channel scope it also turns a deactivated template or channel skill back on\n- `remove`: remove skills (`slugs`) from a `scope`. At channel scope an explicit grant is removed, and a skill this channel's template or its own section brings in is turned off for this conversation only — it stays in the catalog (what \"delete this skill\" means for a channel member); organization grants, and skills that load only because another one requires them, are not removed there",
+   "description": "Which catalog skills load: in this conversation (scope `channel`, any member), in your own runs everywhere (scope `personal`), for the people of a department everywhere (scope `department`, its managers and admins), or in every conversation (scope `organization`, admins; adding one asks an admin to approve). Whatever a granted skill requires loads with it as a dependency, not as a grant of its own. Changes take effect on the next message; nothing else needs an approval.\nActions:\n- `show`: the skills active here: grants by tier (organization / this channel / your departments / your personal), dependencies pulled in automatically, anything missing or awaiting review, compatibility notes and the estimated always-on context cost; with `department`, that department's always-active and available skills\n- `add`: grant skills (`slugs`) in a `scope`; at channel scope it also turns a deactivated template or channel skill back on; at department scope name the `department` and the `level` (`active` or `available`)\n- `remove`: remove skills (`slugs`) from a `scope`. At channel scope an explicit grant is removed, and a skill this channel's template or its own section brings in is turned off for this conversation only — it stays in the catalog (what \"delete this skill\" means for a channel member); organization grants, and skills that load only because another one requires them, are not removed there. At department scope the skills are switched off for the `department` (neither active nor available)",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -2894,13 +2908,19 @@
        "remove"
       ]
      },
+     "department": {
+      "description": "Optional: a department you are in or manage (id or exact name) — shows its always-active and available skills instead of what is active here.",
+      "type": "string",
+      "maxLength": 200
+     },
      "scope": {
       "type": "string",
       "enum": [
        "channel",
-       "personal"
+       "personal",
+       "department"
       ],
-      "description": "channel: this conversation (any member). personal: your own runs in every conversation. organization: every conversation (organization admins)."
+      "description": "channel: this conversation (any member). personal: your own runs in every conversation. organization: every conversation (organization admins). department: the people of one department, in every conversation (its managers and organization admins; name it in `department`)."
      },
      "slugs": {
       "minItems": 1,
@@ -2909,6 +2929,14 @@
        "type": "string"
       },
       "description": "Skill slugs (skill_catalog action `list`)"
+     },
+     "level": {
+      "description": "Scope `department`, action `add` only: `active` = always active for every person of the department (they cannot switch it off); `available` = each of them can switch it on for themselves. Adding a skill at the other level moves it.",
+      "type": "string",
+      "enum": [
+       "active",
+       "available"
+      ]
      }
     },
     "required": [
