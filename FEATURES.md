@@ -15197,10 +15197,17 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   rest of the process after one warning; a per-thread refusal (`not_authorized`) only skips that
   thread and never flips the mode; an ordinary channel thread that only the native surface accepts
   still gets the lifecycle (and the Stop button) while the phrase stays off there. Mid-turn stream
-  rollovers pass `session_status: "processing"` on `chat.stopStream` so a retired message cannot
-  clear the loading state. Both events and `reply_feedback` are logged to the `events` table
+  rollovers (the progress card's and the answer's, and a superseded answer) pass
+  `session_status: "processing"` on `chat.stopStream` so a retired message cannot clear the
+  loading state — on every thread whose session is working on either surface, including a direct
+  message whose session the native methods refuse (`not_authorized`) and the legacy bridge
+  carries (`keepsSessionProcessing`); before 0.7.3 a direct message lost Stop at every rollover
+  until the next status write. The successor message goes live before its predecessor is closed,
+  so at every moment one live message of the turn carries Stop; Stop is cleared only when the
+  answer is delivered. A close Slack refuses for its `session_status` is sent once more without it
+  and that thread stops sending it. Both events and `reply_feedback` are logged to the `events` table
   (`agent_session_stopped`, `agent_session_renamed`). → TEST-PLAN: Slack Agent Sessions & native
-  Stop.
+  Stop; Native Stop across a stream rollover.
 - Slack Agent app (`agent_view`): native status animation (`assistant.threads.setStatus`) with
   progress-tracking phrases in agent threads. As soon as the spawn runtime resolves, the prominent
   loading indicator identifies its configured model through `loading_messages` (for example,

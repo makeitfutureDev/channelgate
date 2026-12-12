@@ -2,6 +2,15 @@
 
 ## 0.7.3 — in development
 
+- Fixed: in a Slack direct message, Slack's Stop control disappeared for a moment each time a
+  long turn replaced its progress message (about every four and a half minutes), and came back
+  only with the next status update. The gateway closed the old message without telling Slack the
+  turn was still working, because it only knew that for threads where Slack's newer session
+  methods were accepted, and direct messages refuse them. The old message is now closed with the
+  turn kept working wherever the thread shows a working status, and the new message goes live
+  before the old one is closed, so Stop stays visible for the whole turn in direct messages and
+  channels and is cleared only when the answer is delivered.
+
 - Security: a conversation's agent could read another conversation's memory files. Channel
   memory refused a link in place of a memory file but not a link in place of the memory folder,
   so an agent that replaced that folder with a link got another work folder's Markdown files back
