@@ -26549,6 +26549,10 @@ Documentation-only, engine-independent: no gateway runtime or Microsoft grants c
   held/current MCP grants without revoking the same user's grants in another runtime.
 - [x] Automated: `test/ssh-access.test.js` checks current-role history guidance; existing
   author-isolation and SSH home-mount refusal regressions remain required.
+- [x] Automated (2026-12-12): `test/ssh-access.test.js` and `test/ssh-session.test.js` check that
+  the SSH access description and the session note say only the built-in Claude Code and Codex
+  logins share conversation files, and that an added license keeps its sessions in each
+  runtime's own HOME (live case SSH-SCOPE-01-A found the texts claiming it for every license).
 
 ### Shared channel history across roles
 

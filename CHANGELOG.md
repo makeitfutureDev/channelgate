@@ -2,6 +2,10 @@
 
 ## 0.7.3 — in development
 
+- Fixed: the SSH access description and the session note said Claude and Codex conversation
+  files are shared between the admin and project runtimes without exception. Only the built-in
+  Claude Code and Codex logins share them; a conversation on an added license keeps its sessions
+  in each runtime's own HOME, and the texts now say so.
 - Fixed: an agent could remove a person's application connection with Composio's own
   connection tool, skipping every check of the gateway's cleanup (a working connection, a sign-in
   still in progress, someone else's) and its audit. The gateway now refuses a removal asked of

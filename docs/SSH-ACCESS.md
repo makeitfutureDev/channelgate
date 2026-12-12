@@ -174,7 +174,9 @@ image spec 1.5.1), with the same environment an engine turn gets and the channel
 `/home/agent` for their runtime scope (installed tools, `gh`/`vercel`/`supabase` logins, Claude and
 Codex history). Current organization admins use the admin container and legacy HOME (`cg-…`);
 members use the separate project container and HOME (`cgp2-…`). The work folder is
-shared, and Claude/Codex conversation files are shared across both roles. CLI logins, settings,
+shared, and Claude/Codex conversation files are shared across both roles for the built-in Claude
+Code and Codex logins (an added license keeps its sessions in each role's own HOME, the adapter
+fact `channelHistory`). CLI logins, settings,
 MCP payloads and native background-job databases stay separate. "Show SSH access" names the
 requester's scope. SSH rechecks roles while connected; a scope change disconnects the session
 before preparing more credentials, and reconnecting selects the current scope. The existing

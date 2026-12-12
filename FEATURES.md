@@ -17296,7 +17296,10 @@ are retired, bullet by bullet; everything else stands.
   gone as a miss (filename scan, then an empty baseline) instead of aborting the resume, and a
   probe failure names its exit code plus an allowlisted category (`missing-file`,
   `permission-denied`, `state-database`, `timed-out`, `container-unavailable`, `unknown`) while
-  the reducer's stderr stays in the daemon log.
+  the reducer's stderr stays in the daemon log. Only the built-in Claude Code and Codex logins
+  share history (the adapter fact `channelHistory`): a conversation on an added license keeps its
+  sessions in each runtime's own HOME, and the SSH access description, the session note and the
+  agent guide say so (since 2026-12-12; they used to claim sharing for every license).
   → TEST-PLAN: SSH runtime scope and history parity.
 - **Developers SSH into a channel container, not into the host** (`docs/SSH-ACCESS.md`). A person
   registers ONE public key once from chat (`add_credential` with type
