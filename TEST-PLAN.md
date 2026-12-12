@@ -11,6 +11,46 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A message whose turn could not be set up is answered in words (0.7.3, 2026-12-13)
+
+Fix (FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/preturn-failure-said.test.ts test/platform-ingest.test.js test/message-flow.test.ts test/turn-lifecycle.test.ts test/turn-lifecycle-characterization.test.ts test/teams-durable-intake.test.js test/approved-harness-command.test.js test/app-context.test.js test/api-runs-admission.test.js test/googlechat-restart-rerun.test.ts test/delegated-recovery.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/preturn-failure-said.test.ts` (the folder failure made deterministic with a mode-000
+  `.claude`): the classifier (an errno on the error or its cause is a folder failure, a worded
+  refusal keeps its words, the raw cause stays on the error, replay-safe); the provisioning stage
+  raises it; Google Chat intake says the folder sentence once in the thread, audits `run_error`
+  (`setupFailure: "folder"`, `platform`), resolves `{ skipped: "setup-failed" }` and never runs;
+  an author the conversation refuses is told nothing; Slack's intake posts exactly one plain
+  sentence in the message's thread and starts no engine; an error escaping a started turn is not
+  reported again while a failure before the queue is; any other pre-turn failure gets the intake
+  sentence. Every text is checked for no descriptor path, host path or stack. How the failures were
+  shown (2026-12-13): with the six call-site files (`message-flow.ts`, `ingest.js`,
+  `message-pipeline.js`, `run-stages/runtime.ts`, `turn/reply-surface.ts`, `api-runs.js`) put back to
+  `origin/beta` and the two new modules kept, all seven tests fail; restored, all pass.
+
+Live acceptance (not yet executed; engine-independent in effect — the failure happens before a
+harness starts — but run it once with the QA channel on Claude Code and once on Codex). Setup: a
+private QA test channel on Xavier, Worker mode, its work folder path noted (Settings → Working
+folder), and a second scratch folder `X` on the host.
+- [ ] (a) Slack: on the host, keep the channel's `.claude` re-linked:
+  `while true; do mv -T <workdir>/.claude <workdir>/.claude.real 2>/dev/null; ln -sfn X <workdir>/.claude; sleep 0.002; rm -f <workdir>/.claude; mv -T <workdir>/.claude.real <workdir>/.claude 2>/dev/null; done`
+  and send "@agent hello" in a new thread (repeat a few times until a provisioning failure is hit).
+  Expected: each message gets either a normal answer or exactly one reply "⚠️ I couldn't prepare this
+  conversation's folder, so your request did not start and nothing ran. …" in its thread; never
+  silence. Pass: no message stays unanswered; the reply names no path. Evidence: the thread, the
+  Audit feed's `run_error` with `setupFailure: folder`, and the daemon log line `[slack] <slug>: the
+  message did not reach a turn (folder): …` instead of `[slack] handler error`. Clean up: stop the
+  loop, restore `.claude`.
+- [ ] (b) The same on a Teams or Google Chat test space. Expected: the same one sentence; no
+  "This request was interrupted before its outcome could be confirmed" notice. Pass: as (a).
+- [ ] (c) A schedule in that channel firing while the loop runs. Expected: Automations shows the
+  run failed with the sentence and the schedule stays enabled. Pass: enabled, sentence shown.
+
 ## A delegated request into a thread gets its earlier messages (0.7.3, 2026-12-12)
 
 Fix (FEATURES.md, same heading).

@@ -1,5 +1,53 @@
 # ChannelGate — Features
 
+## A message whose turn could not be set up is answered in words (0.7.3, 2026-12-13)
+
+Fixed. When something before a turn failed — on Slack registering the conversation and preparing its
+folder in the intake (`ensureRegistered` → `ensureChannelFolder`), hydration, the attachment step
+before the queue, a command's own step — the error left the handler with only `[slack] handler
+error` in the daemon log: the person's message got no reply at all. On Teams and Google Chat the
+same failure made the durable inbox post its generic "this request was interrupted… external actions
+may already have happened" notice, which was untrue (nothing ran). Reproduced live by re-linking a
+work folder's `.claude` to another folder every ~2 ms while a message arrived (provisioning then
+failed with ENOTDIR / EOUTSIDE). That broke the rule that a person can always tell what happened.
+
+- **One rule for every chat system** (`src/gateway/preturn-failure.ts`): Slack's pipeline catch and
+  the shared intake (`src/platforms/ingest.js`, Teams and Google Chat) hand what escaped to
+  `reportPreTurnFailure`. A failure that escaped a turn the shared lifecycle already owned is not its
+  business (`message-flow.ts` marks those: a daemon exit's rethrow, a delivery the durable inbox
+  retries). Otherwise, when the stored conversation admits the author right now (the typed door's
+  own rule, `authorStanding`), the failure is audited as a failed run (`run_error` with
+  `setupFailure: "folder" | "intake"` and the platform) and said ONCE in the thread the person
+  wrote in. A person the conversation would refuse is told nothing about its state; a turn nobody
+  typed (an automated origin) is audited and not said; a Slack Web API failure (a post that could
+  not be made) is only logged.
+- **The words** (`src/gateway/turn-setup-failure.ts`): a filesystem failure (an errno or a
+  containment code on the error or its cause chain) is a `TurnSetupFailure("folder")` — "I couldn't
+  prepare this conversation's folder, so your request did not start and nothing ran. Send it again
+  in a moment; if this keeps happening, ask a gateway admin to check the gateway log." Anything else
+  says the intake's sentence ("Something went wrong before your message reached the agent, so it did
+  not start and nothing ran. …"). The two refusals that already had words for the person
+  (`workspace_selection_conflict`, `channel_engine_not_approved`) keep them. No internal path, stack
+  or other conversation's folder name is ever said; the raw failure is one operator log line
+  (`[turn] <slug>: the conversation's folder could not be prepared, …` and
+  `[<platform>] <slug>: the message did not reach a turn (<stage>): …`).
+- **The durable intake does not retry**: the shared intake resolves `{ skipped: "setup-failed" }`
+  after saying it, so the inbox closes the row (no re-run, no "interrupted" notice). Slack has no
+  row before the queue.
+- **Unattended origins**: the turn's own provisioning stage (`run-stages/runtime.ts`
+  `provisionChannelFolder`) raises the same replay-safe `TurnSetupFailure`, so a schedule records
+  "⏰ Scheduled run failed: I couldn't prepare this conversation's folder…" and is NOT disabled as
+  effects-unknown, an API run's job fails with that sentence (and a folder failure before the job
+  exists is a 503 with it instead of a raw 500), a background agent finishes "failed: …", and a
+  delegated request reports "could not run: …". A chat turn whose folder fails at that stage gets
+  the sentence alone (Slack's failed-run line no longer wraps it in "Something went wrong running
+  that").
+
+Not changed: a provisioning failure never becomes a turn that runs anyway. Platform scope: every chat
+system through the shared core (Slack's catch is its own leaf; Teams and Google Chat share
+`ingest.js`). Harness scope: engine-independent — the failure happens before any harness starts.
+→ TEST-PLAN: A message whose turn could not be set up is answered in words.
+
 ## A delegated request into a thread gets its earlier messages (0.7.3, 2026-12-12)
 
 Fixed. A request sent into a thread from somewhere else — `my_conversations` action `send` (origin

@@ -15,6 +15,8 @@ import { SHARED_PERSONAL_COMMAND } from "../gateway/personal-commands.ts";
 import { getChannelEntry, upsertChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta, defaultChannelMeta, getUser, getUsers, setUser, isAdmin, isApproved } from "../config/store.js";
 import { seedNamedMembers } from "../config/named-members.ts";
 import { ensureChannelFolder } from "../gateway/folders.js";
+import { asTurnSetupFailure } from "../gateway/turn-setup-failure.ts";
+import { reportPreTurnFailure } from "../gateway/preturn-failure.ts";
 import { adoptConversationName } from "../gateway/conversation-name.ts";
 import { runMessage } from "../gateway/run.js";
 import { isAuthorized, authorizationDenialReason, accessRequestReply } from "../gateway/modes.js";
@@ -281,7 +283,13 @@ export async function ensureRegistered(client, event) {
   // A code channel is a CHILD of the channel it was opened from: its policy, secrets, skills and
   // folder are the origin's, re-projected on every message so a change there reaches it at once.
   meta = await syncCodeChannelMeta(entry.slug, meta);
-  await ensureChannelFolder(entry.slug, meta, { renamedFrom: adopted.renamedFrom });
+  // A folder that cannot be prepared stops the message in one plain sentence (the catch in
+  // processMessageEvent says it; gateway/turn-setup-failure.ts words it).
+  try {
+    await ensureChannelFolder(entry.slug, meta, { renamedFrom: adopted.renamedFrom });
+  } catch (error) {
+    throw asTurnSetupFailure(error, entry.slug);
+  }
   // Seed allowedUsers from the channel's MIF members the first time we see a channel.
   if (isNew && !info.isDM) meta = await syncAllowedFromMembers(client, event.channel, entry.slug, meta);
   return { entry, meta };
@@ -399,6 +407,22 @@ export async function processMessageEvent(event, client, options = {}) {
     if (outer?.code === "engine_selection_unavailable" || outer?.code === "license_registration_limit" || outer?.code === "setting_refused") {
       await client.chat.postMessage({ channel: event.channel, thread_ts: event.thread_ts ?? event.ts, text: outer.message });
       return;
+    }
+    // A failure before the turn started (registration, the folder, hydration, attachments, a
+    // command's own step) is said once in the thread and audited, by the rule every chat system
+    // shares (gateway/preturn-failure.ts), which also decides who may be told. A Slack Web API
+    // failure is a post that could not be made (a read-only channel, say): posting again cannot
+    // help, so it is only logged, as is whatever escaped a turn that had already started.
+    if (!String(outer?.code || "").startsWith("slack_")
+      && outer?.code !== "workspace_selection_conflict" && outer?.code !== "channel_engine_not_approved") {
+      const handled = await reportPreTurnFailure({
+        error: outer, channelId: event.channel, authorId: event.user, isDM: event.channel_type === "im", platform: "slack",
+        say: (text) => client.chat.postMessage({ channel: event.channel, thread_ts: event.thread_ts ?? event.ts, text }),
+      }).catch((reportError) => {
+        console.error("[slack] pre-turn failure report failed:", reportError);
+        return true;
+      });
+      if (handled) return;
     }
     console.error("[slack] handler error:", outer);
     // A selection the allow list refused at the write (the stored policy changed under a pick):

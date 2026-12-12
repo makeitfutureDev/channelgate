@@ -2,6 +2,14 @@
 
 ## 0.7.3 — in development
 
+- Fixed: a message whose conversation folder could not be prepared (or that failed in any other
+  way before its turn started) got no reply at all on Slack, and a misleading "this request was
+  interrupted" notice on Teams and Google Chat. Every chat system now answers in the thread with one
+  plain sentence saying the request did not start and nothing ran, the failure appears in the
+  Audit feed as a failed run, and the message is not retried. Schedules, API runs, background
+  agents and delegated requests record the same sentence; a schedule is no longer switched off by
+  such a failure.
+
 - Fixed: a request sent into a thread from somewhere else (from a person's direct message with
   `my_conversations`, or a voice call's task) did not get the thread's earlier messages when its
   session was new for its author, so it could answer that the thread had no earlier messages with

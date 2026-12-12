@@ -15,6 +15,8 @@ import { accessRequestReply, authorizationDenialReason } from "../gateway/modes.
 import { requestAccessOnRefusal } from "../gateway/access-requests.ts";
 import { markAgentPresent } from "../gateway/conversation-presence.ts";
 import { autoApproveUser } from "../gateway/user-auto-approval.js";
+import { reportPreTurnFailure } from "../gateway/preturn-failure.ts";
+import { isForceStopping } from "../gateway/shutdown.js";
 import { upsertChannelEntry, getChannelEntry, getChannelMeta, saveChannelMeta, defaultChannelMeta, getUser, setUser } from "../config/store.js";
 import { getDefaultChannelAccess, applyChannelTemplate, getDefaultNudges, getEngineFallbackMode, voiceCallsAvailable } from "../config/settings.js";
 import { effectiveWorkDir, ensureChannelFolder } from "../gateway/folders.js";
@@ -128,9 +130,28 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
   // `questionAnswer` is set only by the transport's intake of a submitted question form
   // (question-forms.ts): { id }. Its text is the form's answers, never a command or a directive,
   // and it runs only as the requester's own answers in the session the form was asked in.
-  return async function ingest(message, { serviceUrl = '', queuedNoticeOnly = false, position = 0, isQueued = null, queuedEvent = null, onWorking = null, interruptedWorking = null, fork = null, automation = null, harnessChoice = null, replay = null, questionAnswer = null } = {}) {
+  // A failure before the turn started (registering the conversation, preparing its folder, a
+  // command's own step) is said once in the thread and audited (gateway/preturn-failure.ts); the
+  // durable inbox then closes the row instead of re-running or re-announcing it. What escaped a
+  // turn that had started, or the daemon's exit, is rethrown as it always was.
+  return async function ingest(message, options = {}) {
     if (message.platform !== adapter.id) throw new Error(`${adapter.id} ingest received a ${message.platform} message`);
-    if (automation && !AUTOMATED_ORIGINS.has(automation.origin)) throw new Error(`${adapter.id} ingest received an unknown automated origin`);
+    if (options.automation && !AUTOMATED_ORIGINS.has(options.automation.origin)) throw new Error(`${adapter.id} ingest received an unknown automated origin`);
+    try {
+      return await ingestMessage(message, options);
+    } catch (error) {
+      if (isForceStopping()) throw error;
+      const handled = await reportPreTurnFailure({
+        error, channelId: message.conversationId, authorId: message.userId, isDM: message.isDM, platform: adapter.id,
+        automated: Boolean(options.automation), log,
+        say: (text) => connector.post({ conversationId: message.rawConversationId, threadKey: message.threadKey, text }),
+      });
+      if (!handled) throw error;
+      return { skipped: "setup-failed" };
+    }
+  };
+
+  async function ingestMessage(message, { serviceUrl = '', queuedNoticeOnly = false, position = 0, isQueued = null, queuedEvent = null, onWorking = null, interruptedWorking = null, fork = null, automation = null, harnessChoice = null, replay = null, questionAnswer = null } = {}) {
     const automated = Boolean(automation);
     if (serviceUrl) connector.rememberServiceUrl?.(message.rawConversationId, serviceUrl);
 
@@ -459,5 +480,5 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
           ? { scheduledQuestion: true, verifyQuestionAccess: () => verifyQuestionContinuation(question, connector) } : {}) } : {}),
       }));
     }
-  };
+  }
 }
