@@ -1375,7 +1375,9 @@ export function withDaemonCapabilityLiveness(verify, { token, daemon, timeoutMs 
     try {
       if (!daemon?.available?.("capability")) return { ok: false, reason: CAPABILITY_UNCONFIRMED_REASON };
       const answer = await daemon.call("capability", { capability: token, tool: String(tool || "").slice(0, 80) }, { timeoutMs });
-      if (answer?.ok === true) return checked;
+      if (answer?.ok === true) return tool === "stage_file_for_composio"
+        ? { ...checked, personalComposioPaused: typeof answer.personalComposioPaused === "boolean" ? answer.personalComposioPaused : undefined }
+        : checked;
       return { ok: false, reason: typeof answer?.reason === "string" && answer.reason ? answer.reason.slice(0, 200) : CAPABILITY_UNCONFIRMED_REASON };
     } catch {
       return { ok: false, reason: CAPABILITY_UNCONFIRMED_REASON };

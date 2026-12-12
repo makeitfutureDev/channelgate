@@ -2,6 +2,11 @@
 
 ## 0.7.3 — in development
 
+- Fixed: Composio SDK file staging now works in ordinary conversations without `/sudo` or a
+  personal token. The daemon uses its SDK project key after checking the live signed identity,
+  entitlement, personal-owner pause and allowed-app policy. File confinement remains enforced;
+  staging does not grant access to another person's connected account.
+
 0.7.1 and 0.7.2 were never released: this section covers everything integrated since 0.7.0. The
 candidate record is [docs/releases/0.7.3.md](docs/releases/0.7.3.md). `package.json` stays at
 0.7.0 until the exact candidate is approved for promotion.
