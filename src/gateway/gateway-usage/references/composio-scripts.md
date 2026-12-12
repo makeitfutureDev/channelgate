@@ -103,7 +103,7 @@ connected accounts. The MCP tools run in a tool-router session scoped to this th
 - **Admin, in an Admin-mode channel:** the requester, when they are an organization admin and this
   channel has Admin mode on, may also act as ANY user id in the organization project — pass
   `userId` instead of `identity` (`whoami` reports `adminWide: true`; `users` lists the project's
-  connected accounts). Both conditions are re-checked by the daemon on every call. Use another
+  connected accounts, each with the `userId` that owns it — pass that value). Both conditions are re-checked by the daemon on every call. Use another
   person's connections only when the admin explicitly asked for that person's account, say whose
   account a result came from, and never make that the default.
 - **Your own Composio project key (not needed):** a project API key in the run's credential
