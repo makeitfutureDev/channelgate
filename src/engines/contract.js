@@ -99,6 +99,15 @@ export function validateEngineAdapter(adapter) {
   if (adapter.capacityContinuation !== undefined && typeof adapter.capacityContinuation !== "boolean") {
     throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed capacityContinuation fact`);
   }
+  // OPTIONAL: `resumeKeepsInstructions` true says a RESUMED session of this harness keeps the
+  // instruction text it was started with: the CLI replays the session's first system prompt and
+  // ignores the instruction file handed to the resume. The gateway then tells such a session, in
+  // its next prompt, when that file has changed since (gateway/session-instructions.ts). False or
+  // absent: the harness reads the file again on every turn. Declared → a boolean; a license built
+  // by spreading a base adapter inherits it, which is right while it runs that base's CLI.
+  if (adapter.resumeKeepsInstructions !== undefined && typeof adapter.resumeKeepsInstructions !== "boolean") {
+    throw new TypeError(`EngineAdapter ${adapter.id || "?"} declares a malformed resumeKeepsInstructions fact`);
+  }
   // OPTIONAL: `mcpSelection` names the shape a selected catalog connection is stored in for this
   // license (gateway/mcp-discovery.js persistedSelectionForEngine): "pattern" ({name, match,
   // namespace}, the default) or "inventory" ({id, name, kind, serverName, toolPrefix?}, a runtime

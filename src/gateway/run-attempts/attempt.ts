@@ -13,6 +13,7 @@
 // ones repeated before EVERY spawn because a turn can wait a long time between its admission and
 // this point: a forced shutdown, a revoked sudo authority, a harness the channel no longer
 // approves, a spending limit reached in the meantime.
+import path from "node:path";
 import { getChannelMeta } from "../../config/store.js";
 import { isEngineEnabled } from "../../config/settings.js";
 import { validateRunContext } from "../../engines/contract.js";
@@ -25,6 +26,9 @@ import { threadLoopPreamble } from "../loops.js";
 import { perplexityResearchPreamble } from "../perplexity-research.js";
 import { annotateProcessLimit } from "../process-limit.js";
 import { runtimeAccessPreamble } from "../runtime-access.js";
+import { channelMode } from "../modes.js";
+import { planInstructionsRefresh, recordInstructionsDigest } from "../session-instructions.ts";
+import type { InstructionsRefresh } from "../session-instructions.ts";
 import { runtimeIdentityPreamble } from "../runtime-identity.js";
 import { getSession } from "../sessions.js";
 import { recordSessionSkillOffer, sessionSkillPreamble } from "../skills/session-offers.ts";
@@ -123,7 +127,7 @@ const rememberedSession = (plan: AttemptPlan): string => (plan.session.fresh ? p
 // here, from the plan alone.
 // The runtime facts belong to THIS attempt, including a model retry or a session heal. They are
 // kept per prompt even in Lean: they expose no memory, optional skills or connectors.
-async function assemblePrompt(turn: AttemptLoopTurn, plan: AttemptPlan): Promise<string> {
+async function assemblePrompt(turn: AttemptLoopTurn, plan: AttemptPlan, instructions: InstructionsRefresh): Promise<string> {
   const { ctx, io } = turn;
   const { clean, meta, dangerouslySkip } = ctx;
   if (plan.compact) return plan.request;
@@ -135,8 +139,9 @@ async function assemblePrompt(turn: AttemptLoopTurn, plan: AttemptPlan): Promise
   return (memoryCatalog ? ctx.memoryPrefix : "") + ctx.composioIdentityPrefix + (clean ? "" : await io.composioScriptPrefix()) + ctx.channelCredentialsPrefix + ctx.linkedGuidePrefix + ctx.displacedSkillPrefix
     + sessionSkillPreamble(ctx.entry.slug, rememberedSession(plan), ctx.skillOffer)
     + threadLoopPreamble(ctx.channelId, ctx.threadKey)
+    + instructions.preamble
     + runtimeIdentityPreamble({ engine: plan.engine, model: plan.model, effort: plan.effort, fresh: plan.session.fresh })
-    + runtimeAccessPreamble(plan.target, { clean, allowNetwork: Boolean(meta.allowNetwork), dangerouslySkip })
+    + runtimeAccessPreamble(plan.target, { clean, allowNetwork: Boolean(meta.allowNetwork), dangerouslySkip, mode: channelMode(meta), autoMode: Boolean(meta.autoMode) })
     + (perplexityResearchPreamble as Untyped)(plan.target, { clean })
     + codeChannelPreamble(meta)
     + (plan.kind === "takeover" && plan.handOver ? handOverPreamble(plan.handOver) : "")
@@ -154,8 +159,14 @@ export async function runAttempt(turn: AttemptLoopTurn, plan: AttemptPlan): Prom
   // the budget is asked again; a takeover after it, once the candidate is marked as spawning.
   // (Assembling it writes the turn's Composio script grant on first use.)
   let prompt = "";
+  // A resumed session of a harness that keeps the instructions it started with is told when its
+  // instruction file changed since (../session-instructions.ts); the file is the one handed below.
+  const instructions = await planInstructionsRefresh({
+    slug: entry.slug, engine: plan.engine, file: path.join(ctx.cwd, plan.adapter.instructionFile),
+    session: plan.session, forkSourceSessionId: plan.forkSourceSessionId, compact: plan.compact,
+  });
   if (plan.kind === "own") {
-    prompt = await assemblePrompt(turn, plan);
+    prompt = await assemblePrompt(turn, plan, instructions);
     if (plan.compact && (plan.session.fresh || await getSession(entry.slug, threadKey) !== plan.session.id || !isEngineEnabled(plan.engine))) {
       throw new Error("The existing session is no longer available to compact. Send a normal message first, then use /compact.");
     }
@@ -164,7 +175,7 @@ export async function runAttempt(turn: AttemptLoopTurn, plan: AttemptPlan): Prom
   state.engineStarted = true;
   if (plan.kind === "takeover") {
     plan.walk.spawned = true;
-    prompt = await assemblePrompt(turn, plan);
+    prompt = await assemblePrompt(turn, plan, instructions);
   } else {
     state.nativeCompacted = false;
   }
@@ -189,6 +200,9 @@ export async function runAttempt(turn: AttemptLoopTurn, plan: AttemptPlan): Prom
   if (!plan.compact && !attemptResult.engineError) {
     const sessionId = mintsOwnSessionId(plan.engine) || plan.forkSourceSessionId ? attemptResult.sessionId ?? plan.session.id : plan.session.id;
     recordSessionSkillOffer(entry.slug, String(sessionId || ""), ctx.skillOffer);
+    // The instructions this session has now seen: only once the attempt really completed, so an
+    // interrupted or incomplete one carries the refresh again.
+    if (!attemptResult.interrupted && attemptResult.completed !== false) recordInstructionsDigest(entry.slug, String(sessionId || ""), instructions.digest);
   }
   if (plan.compact && state.nativeCompacted && !attemptResult.engineError && attemptResult.completed !== false && !attemptResult.content?.trim()) {
     // Only the native boundary proves compaction; a blank successful result alone does not.

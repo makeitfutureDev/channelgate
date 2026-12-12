@@ -78,6 +78,11 @@ const claude = validateEngineAdapter({
     { label: "Sonnet 5.5", value: "claude-sonnet-5-5", description: "Current Sonnet model for everyday work." },
     { label: "Haiku 4.5", value: "claude-haiku-4-5", description: "Current Haiku model for fast, low-cost work." },
   ], mintsOwnSessionId: false,
+  // `claude -r` (and `-r --fork-session`) replays the session's first system prompt, recorded in
+  // its transcript, and ignores the --append-system-prompt-file it is handed (Claude Code 2.1.3xx,
+  // checked 2026-12-12). A warm process holds its launch prompt the same way. Its licenses (sign-in,
+  // provider, Bedrock) run the same CLI and inherit this by spreading.
+  resumeKeepsInstructions: true,
   // Provider-failure kinds (stream.js claudeProviderError) the orchestrator may replay IN PLACE on
   // this engine: the provider did not answer the request. Never the limit/credential kinds (their
   // own failover) and never the catch-all "provider" (a rejected request fails the same way twice).
@@ -240,6 +245,8 @@ const makeQwenAdapter = (entry) => validateEngineAdapter({
   // one, so a model QwenCloud adds tomorrow is selectable without a release.
   modelCatalogSource: "fallback",
   mintsOwnSessionId: false,
+  // Claude Code's own CLI: a resume replays the session's first system prompt (see claude above).
+  resumeKeepsInstructions: true,
   optIn: true,
   // The key and endpoint this provider is configured with; removing the license deletes both.
   ownCredential: Object.freeze({ kind: "api-key", settingsKeys: Object.freeze([entry.settings.apiKey, entry.settings.baseUrl]) }),
@@ -356,6 +363,10 @@ const codex = validateEngineAdapter({
     })),
     ...["codex", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5"].map((value) => ({ label: value === "codex" ? "Codex" : value.toUpperCase().replace("GPT-", "GPT-"), value, description: `${value} model.` })),
   ], mintsOwnSessionId: true,
+  // `codex exec` is a new process per message and reads AGENTS.md again on each, a resume included
+  // (live QA 2026-12-12: a switch changed mid-thread was answered with its new value). Its variants
+  // and licenses inherit this by spreading.
+  resumeKeepsInstructions: false,
   // The runner's own "the provider did not answer" kind (classifyCodexFailure), replayable in place.
   transientKinds: Object.freeze(["transient"]),
   // A capacity refusal after tools ran continues in the same session (contract.js). Its variants

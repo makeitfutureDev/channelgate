@@ -7,6 +7,7 @@ import { networkEnforcedFor } from "../engines/network-policy.js";
 import { describeExtraFolders, extraFolderDirectories } from "./extra-folders.js";
 import { agentSshDir } from "../config/agent-ssh.js";
 import { describePidsUse } from "../runtimes/container/pids-pressure.js";
+import { MODE_NOTES, autoNote } from "./modes.js";
 
 function canonicalHostPath(value) {
   try { return realpathSync(value); } catch { return path.resolve(value); }
@@ -50,6 +51,18 @@ function cleanModeNote(clean) {
     return "Clean mode for this attempt: **disabled**. Clean mode is not suppressing optional capabilities for this attempt. This does not prove that any optional account is configured or connected; inspect the actually exposed tools and their results before making that claim.";
   }
   return "Clean mode for this attempt is unknown because the resolved run mode was not supplied. Do not infer it from missing tools alone.";
+}
+
+// The conversation's Mode and Auto switches as THIS attempt runs them, beside the Lean and network
+// lines. A resumed Claude Code session keeps the instruction file's managed block from the turn it
+// started on (engines/contract.js `resumeKeepsInstructions`), so without this a switch changed
+// mid-thread was answered with its old value; the per-attempt fact supersedes that copy.
+export function postureSwitchesNote(mode, autoMode) {
+  if (!Object.hasOwn(MODE_NOTES, mode || "") || typeof autoMode !== "boolean") {
+    return "Mode and Auto for this attempt are unknown because the resolved switches were not supplied. Do not infer them from earlier turns or from the tools you see.";
+  }
+  return `Mode for THIS attempt: **${mode}** — ${MODE_NOTES[mode]}. Auto for THIS attempt: **${autoMode ? "on" : "off"}** — ${autoNote(autoMode)}. `
+    + "These are this conversation's current switches; they supersede earlier turns and any earlier copy of the gateway instructions in this session.";
 }
 
 export function agentSshAccessNote(target) {
@@ -144,7 +157,7 @@ export function permissionBypassNote(dangerouslySkip) {
     + "Permission bypass and filesystem mount reach are separate facts.\n";
 }
 
-export function runtimeAccessPreamble(target, { clean, allowNetwork, dangerouslySkip } = {}) {
+export function runtimeAccessPreamble(target, { clean, allowNetwork, dangerouslySkip, mode, autoMode } = {}) {
   return "[Gateway container access for THIS attempt]\n"
     + "These current access facts supersede earlier turns and generic claims about host isolation. "
     + "Answer access questions from this resolved runtime, even when the conversation previously said otherwise.\n"
@@ -154,6 +167,7 @@ export function runtimeAccessPreamble(target, { clean, allowNetwork, dangerously
     + gatewayStoreAccessNote(target) + "\n"
     + agentSshAccessNote(target) + "\n"
     + "Respect the user's requested scope when checking access. For requests limited to existence, metadata or permission checks, use resolved mount facts and non-mutating metadata checks only. Do not read file contents or create, modify, or delete probe files, even temporarily. If metadata cannot establish write access, report it as unverified; do not upgrade an access-check request into a write test.\n"
+    + postureSwitchesNote(mode, autoMode) + "\n"
     + cleanModeNote(clean) + "\n"
     + networkPolicyNote(allowNetwork, { host: target?.backend === "host", enforced: networkEnforcedFor(target), rawNetwork: target?.container?.egress?.rawNetwork === true }) + "\n"
     + "Environment secrets, when injected into a run, are usable by its process and CLI. Write-only means masked listing/reveal surfaces and redacted outputs; it does not mean the process cannot read its environment. Do not print secret values.\n"

@@ -22,6 +22,19 @@ export const MODES = Object.keys(BASE_MODE_FLAGS);
 export const MODE_FLAGS = BASE_MODE_FLAGS;
 const LABELS = { read: "Read-only", worker: "Worker", admin: "Admin" };
 
+// What each mode and the Auto switch actually grant, in the agent's own terms — the label alone
+// ("Worker") does not tell a model what it may do. Read by the instruction file's managed block
+// (folders.js channelSwitchesNote) and by each attempt's posture facts (runtime-access.js).
+export const MODE_NOTES = Object.freeze({
+  read: "read-only tools; anything else asks this conversation for approval first",
+  worker: "shell commands and file writes inside this conversation's container",
+  auto: "autonomous — permission prompts are auto-approved, so nothing stops to ask",
+  admin: "every tool with permission prompts bypassed, for an admin author's live turns",
+});
+export function autoNote(on) {
+  return on ? "tool requests are automatically approved for every authorized member" : "tools outside the mode allowlist require approval";
+}
+
 export function channelMode(meta = {}) {
   if (meta.adminMode) return "admin";
   if (meta.allowBash || meta.autoMode) return "worker";

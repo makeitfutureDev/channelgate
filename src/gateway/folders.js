@@ -116,7 +116,7 @@ function warnWorkDirOnce(slug, workDir, message) {
 import { allowMatchesFor, gatewayToolRefs, namespacesFor } from "./mcp-catalog.js";
 import { applyGatewayGuide } from "./guide.js";
 import { DEFAULT_PLATFORM, PLATFORM_IDS, platformOr } from "../platforms/registry.js";
-import { channelMode, networkState } from "./modes.js";
+import { MODE_NOTES, autoNote, channelMode, networkState } from "./modes.js";
 import { NETWORK_ADVISORY_NOTE, networkEnforcedFor } from "../engines/network-policy.js";
 import { getAgentsFile, getAgentsInstructions, getComposioMode, getOrgAccessGrants } from "../config/settings.js";
 import { memoryEnabled, MEM_FILE, applyChannelMemory } from "./channel-memory.js";
@@ -177,15 +177,6 @@ const GW_NOTE = `> ⚙️ Gateway-managed block: do NOT edit between these marke
 > asked for a channel-wide rule, use \`update_channel_instructions\`; task procedures and automation
 > changes belong in their relevant skill or schedule.`;
 
-// What each mode actually grants, in the agent's own terms — the label alone ("Bash") does not
-// tell a model what it may do.
-const MODE_NOTE = {
-  read: "read-only tools; anything else asks this conversation for approval first",
-  worker: "shell commands and file writes inside this conversation's container",
-  auto: "autonomous — permission prompts are auto-approved, so nothing stops to ask",
-  admin: "every tool with permission prompts bypassed, for an admin author's live turns",
-};
-
 // The conversation's OWN switches, stated to the engine. Nothing used to: a run could read the
 // operating manual, its channel instructions and its session config and still find no statement of
 // whether this channel was meant to use the network — so it guessed, and guessed differently each
@@ -206,8 +197,8 @@ export function channelSwitchesNote(meta = {}) {
       : `**off** — this conversation is NOT meant to use the internet: don't fetch, install, push or call out; say the switch is off instead. ${enforced ? "The gateway's egress proxy enforces this: only the engine endpoints and this conversation's selected connectors are reachable, and any other request is refused." : `The switch is ${NETWORK_ADVISORY_NOTE}, so a request may still succeed — that is not permission.`}`.trim();
   return [
     "**This conversation's switches** (an admin sets them; they apply from the next message):",
-    `- Mode: **${mode}** — ${MODE_NOTE[mode]}.`,
-    `- Auto: **${meta.autoMode ? "on" : "off"}** — ${meta.autoMode ? "tool requests are automatically approved for every authorized member" : "tools outside the mode allowlist require approval"}.`,
+    `- Mode: **${mode}** — ${MODE_NOTES[mode]}.`,
+    `- Auto: **${meta.autoMode ? "on" : "off"}** — ${autoNote(meta.autoMode)}.`,
     `- Lean: **${meta.cleanMode ? "on" : "off"}** — ${meta.cleanMode ? "bare model without skills or connectors" : "configured skills and connectors are available"}.`,
     `- Skill model swap: **${meta.skillRuntimeSwap ? "on" : "off"}**${meta.skillRuntimeSwap ? " — a skill's preferred model takes over when `use_skill` says so" : ""}.`,
     `- Network: ${networkLine}`,

@@ -15,6 +15,9 @@ export function requireAdapter(engine) { return engineRegistry.require(engine); 
 export function adapterOr(engine, fallbackId = "claude") { return adapterFor(engine) || requireAdapter(fallbackId); }
 export function engineSupports(engine, capability) { return Boolean(adapterFor(engine)?.supports?.[capability]); }
 export function mintsOwnSessionId(engine) { return Boolean(adapterFor(engine)?.mintsOwnSessionId); }
+// A resumed session of this license keeps the instruction text it started with (contract.js
+// `resumeKeepsInstructions`): a changed instruction file must be told to it in the prompt.
+export function resumeKeepsInstructions(engine) { return adapterFor(engine)?.resumeKeepsInstructions === true; }
 // How this license is handed the run's MCP servers (contract.js MCP_TRANSPORTS): "file" (a 0600
 // config file the CLI is pointed at), "argv" (overrides built from the runtime bag) or
 // "home-file" (a config file inside a private per-run HOME, gateway/agy-run-home.ts).

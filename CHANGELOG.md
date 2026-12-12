@@ -2,6 +2,14 @@
 
 ## 0.7.3 — in development
 
+- Fixed: a Claude Code thread kept answering under the instructions its session started with. A
+  switch (Mode, Auto, Lean, Network), a hard rule, the admin's instructions or a channel rule
+  changed in the middle of a thread never reached it, because Claude Code replays a session's
+  first system prompt on every resume. A resumed session is now told, once, that the instructions
+  changed, with the current text (or, above 32 KiB, an order to read the file first), and every
+  turn on every harness states Mode and Auto for that turn beside Lean and Network. Codex reads its
+  instructions every turn and was not affected.
+
 - Fixed: the SSH access description and the session note said Claude and Codex conversation
   files are shared between the admin and project runtimes without exception. Only the built-in
   Claude Code and Codex logins share them; a conversation on an added license keeps its sessions
