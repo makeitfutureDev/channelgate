@@ -49,6 +49,10 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = Object.freeze({
   department_renamed: "Department renamed",
   department_deleted: "Department deleted",
   department_people_changed: "Department people changed",
+  // A department's manager reading one of its people's connected accounts through the Composio
+  // script relay (read only; the person is not notified), and an attempt the relay refused.
+  department_account_read: "Department account read by a manager",
+  department_account_refused: "Department account read refused",
   platform_connect: "Platform connected",
   platform_disconnect: "Platform disconnected",
   unauthorized_message: "Unauthorized message",

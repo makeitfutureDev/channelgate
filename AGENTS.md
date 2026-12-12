@@ -690,6 +690,15 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   `egress-forwarder.js` is the container-side half of the egress proxy (127.0.0.1:3128 → the
   channel's egress socket), copied into the image verbatim like `socket-bridge.js`;
   `egress-connect.js` is the SSH `ProxyCommand` over that forwarder (`CONNECT host:port`).
+  `composio-exec.js` is the Composio SCRIPT RELAY (SDK mode only): the socket's `composio-exec`
+  service, opened only by a `composio-exec`-scoped capability (`src/gateway/composio-exec-grant.js`
+  writes it per turn, signed with the run's Composio workspace), runs app tools for a container
+  script with the daemon's organization key, as `identity` `user`/`agent`, an admin's `userId` (a
+  current admin in an Admin-mode channel) or a department's `member` (below), with the bundled
+  client `gateway-usage/scripts/composio.mjs`. The `member` path admits only what
+  `composio-read-only.ts` (a pure classifier) calls read only, checks `departmentAuthority` live on
+  every request and again right before the call, and audits every use and refusal
+  (`department_account_read`, `department_account_refused`).
 - `src/platforms/` — the CHAT-SURFACE layer, to chat platforms what `src/engines/` is to engines.
   `contract.js` (the closed capability spec + fail-closed adapter validation), `registry.js` +
   `adapters.js` + `slack.js`/`googlechat.js`/`msteams.js` (per-platform FACTS: what renders, what
@@ -1020,6 +1029,17 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   the account or scope. Writes/sends/state changes require the intended identity and connected
   account; reuse established choices and clarify only unresolved mutation identity. Independent
   authorized reads can continue while that clarification is pending.
+  **One owner-approved exception (2026-12-12): a department's manager READS its people's
+  accounts.** A trusted principal (a person's own turn, or their own schedule or background agent;
+  never the run API, agent mail or an automated chat-system turn) who manages a department right
+  now may, in any conversation, run READ-ONLY app tools on the Composio identity of a person in
+  that department — only through the Composio script relay's `member` selector in SDK mode
+  (`src/mcp/composio-exec.js`), never as an MCP identity, a session, the Workbench or file staging.
+  Read only is the classifier `src/mcp/composio-read-only.ts` (connector tag `readOnlyHint`, no
+  write hint, no write verb in the slug, no chosen version, no meta or pass-through tool) and
+  fails closed. `departmentAuthority` is read live on every request and again right before the
+  call; the same-person, other-person-live and account-ownership rules still apply. The people are
+  not told; every use and every refused attempt is audited. Nothing else relaxes this rule.
 - **Composio is the only external Slack MCP.** There is NO hosted per-user Slack MCP and no
   `connect_slack`/`xoxp` OAuth (removed). Slack actions beyond the gateway's own bot tools —
   cross-channel search, sending elsewhere, scheduled sends, canvases, reactions — go through the

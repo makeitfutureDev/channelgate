@@ -8,9 +8,10 @@ person of a department is one or the other (a manager is one of the department's
 a person may be in several departments. Engine-independent: no turn runs. People on Slack,
 Microsoft Teams and Google Chat are chosen and listed alike.
 
-What a department GIVES is not built yet: department skills (always active or available to its
-people) and a manager's read access to the department's connected accounts are later changes.
-This release stores departments, lets admins manage them and answers, live, who stands where.
+What a department gives: a manager's READ-ONLY access to the department's people's connected
+accounts from a script (Composio SDK mode; "A department's manager reads its people's connected
+accounts" under the Composio script relay). Department skills (always active or available to its
+people) are a later change.
 
 - **The page** (`ui/admin-pages/departments.ts`, a release page mounted by the shell with its
   dialogs and its names for the chat systems): a table of every department by name (its managers
@@ -19551,6 +19552,55 @@ local fixtures are not claims of a production call.
   `scripts/*.mjs`). The SDK block of `references/composio-scripts.md`, the per-run identity line
   and the `channelgate` skill describe the relay; Personal mode is unchanged (Workbench, or the
   account's own project key).
+
+### A department's manager reads its people's connected accounts (0.7.3, 2026-12-12)
+
+The owner's exception to "Composio identities stay distinct": a department's manager may READ the
+connected accounts of that department's people (for example a script that reports on everyone's
+email), in any conversation. Members are not told; every use is in the admin audit log. Claude
+and Codex alike (the relay is engine-independent; the engine only writes the script). SDK mode
+only; Personal mode refuses as before.
+
+- **Selector:** `member: "<gateway user id>"` on `accounts`, `schema` and `execute` (CLI
+  `--member <id>`), identity kind `department`. It cannot be combined with `identity` or `userId`
+  ("Pass only one of identity, userId or member."). The admin-wide `userId` path is unchanged.
+- **Who:** the capability's author must be a trusted principal (`principalTrusted`: a person's own
+  turn, or their own schedule or background agent — never the run API's principal, agent mail or
+  an automated chat-system turn) AND `departmentAuthority(author, member)` must name a department,
+  read live on every request and again right before the call (a role lost while a call is
+  prepared stops it). Naming oneself, or one's own linked account, is refused with words pointing
+  at `identity: "user"`. A manager also reads the department's other managers (they are its
+  people).
+- **Read only** (`src/mcp/composio-read-only.ts`, fail closed): the tool definition's `tags`
+  include exactly `readOnlyHint` and no write hint (`createHint`, `updateHint`, `destructiveHint`,
+  matched in any case and spelling), AND no whole word of the slug is a write verb (the verified
+  list plus publish, approve, restore, watch, pin, mute, transfer, reset, save, notify and the
+  like; the app prefix is checked too, so an app named with a verb word is refused); no tags → refused;
+  `version` refused; `COMPOSIO_*` tools, Composio's own apps and generic pass-throughs (proxy, raw
+  HTTP/API request, code, shell, SQL) refused; a call the chat-membership table flags is refused,
+  never carded. `schema` answers `departmentReadable` (and `departmentRefusal`).
+- **Kept:** the allowed-apps policy; the account must be an ACTIVE account of the member's
+  identity; refused while a different person's work is live in the conversation; file staging
+  (`stage_file_for_composio`) never takes a department identity.
+- **Whose identity:** the member's own chat system decides it. The workspace the run's own
+  identities use is signed into the grant (`composioWorkspace` claim). A member on the same kind
+  of workspace as the conversation is named in it; a Microsoft Teams or Google Chat member is
+  named in the gateway's tenant or project from any conversation; a Slack member read from a
+  Teams or Google Chat conversation (the Slack team is only a Slack conversation's) and a Google
+  Chat member whose `users/<id>` was never recorded are refused in words — never a deployment
+  default.
+- **`departments` op:** the departments the requester manages now and each one's people
+  (`id`, `name`, `role`) with the accounts a `member` request may name (the person's own, then
+  linked accounts), each `readable` or with `why` not. No account data. Someone who manages
+  nothing gets `{departments: [], message}`.
+- **Audit** (Admin → Activity, shown in the default admin view): `department_account_read`
+  (`op` accounts or execute, manager as author, `member`, `department`, tool, toolkit, account,
+  `ok`) and `department_account_refused` (`op`, `member`, `department` when known, tool,
+  `reason` class); an executed call also writes `composio_exec` with `identity: "department"`,
+  `member`, `department`. Never arguments or results.
+- **Discovery:** the turn's grant line adds one sentence only when the requester manages a
+  department; `references/composio-scripts.md` carries a department-report example and the limits.
+→ TEST-PLAN: A department's manager reads its people's connected accounts.
 
 ## Operating guide follows the Composio mode (2026-11-24)
 

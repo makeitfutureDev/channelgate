@@ -103,6 +103,24 @@ also makes no licensing request — it simply runs on the no-key limits.
 and the report). Both are readable in this repository; the outbound payloads are built by
 `buildUsageReport()` and the `verifyLicense()` request body and by nothing else.
 
+## Department managers can read their people's connected accounts
+
+Since 0.7.3, in Composio SDK mode, a person an organization admin made a **manager** of a
+department (Admin → Departments) can read the connected accounts (email, calendar, files, chat
+messages and whatever else the person connected through Composio) of everyone in that
+department — members and the department's other managers — from a script in any conversation,
+including their own schedules and background agents. Access is read only (tools the connector
+marks read only and whose name names no write), is checked against the live department and
+approval records on every call, and is refused while another person's work runs in the same
+conversation. **The people whose accounts are read are not notified.** Every read and every
+refused attempt is recorded in the gateway's `events` table (`department_account_read`,
+`department_account_refused`; an executed call also `composio_exec`) with the manager, the person,
+the department, the tool and the outcome — never the arguments or the data read — and shown on
+Admin → Activity. The data read passes through the manager's run like any other tool result: it
+reaches the model provider and may be written to the conversation's work folder, replies and
+backups. Operators who enable departments with managers must tell the people concerned under
+their own policies; removing a manager's role (or the department) stops access at the next call.
+
 ## Runtime boundary and credential retention
 
 Rootless per-conversation containers isolate filesystem and processes, with a private durable home,

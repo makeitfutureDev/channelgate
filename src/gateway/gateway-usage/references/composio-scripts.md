@@ -106,6 +106,35 @@ connected accounts. The MCP tools run in a tool-router session scoped to this th
   connected accounts, each with the `userId` that owns it — pass that value). Both conditions are re-checked by the daemon on every call. Use another
   person's connections only when the admin explicitly asked for that person's account, say whose
   account a result came from, and never make that the default.
+- **A department's manager — read only:** a person who manages a department (admin dashboard →
+  Departments) may READ the connected accounts of that department's people from a script, in any
+  conversation: pass `member: "<their gateway user id>"` instead of `identity` (the turn's grant
+  line says when the requester manages one). Use it only when the manager asked for their
+  department's people's data, never for "my" accounts (that is `identity: "user"`). A department
+  report:
+
+  ```js
+  const { departments } = await composio.departments();      // [] with a message: manages none
+  for (const dept of departments) for (const person of dept.people) for (const acct of person.accounts) {
+    if (!acct.readable) { console.log(person.name, acct.why); continue; }
+    const { accounts } = await composio.accounts({ member: acct.id, toolkit: "gmail" });
+    for (const a of accounts.filter((x) => x.status === "ACTIVE")) {
+      const r = await composio.execute({ member: acct.id, tool: "GMAIL_FETCH_EMAILS",
+        arguments: { max_results: 20 }, account: a.id });
+      // summarise r.data for the report; name whose account each result came from
+    }
+  }
+  ```
+
+  (shell: `departments`, `accounts --member <id>`, `schema <TOOL> --member <id>`, `execute <TOOL>
+  --member <id> --args '{…}'`). Limits, checked by the daemon on every call: SDK mode only; READ
+  ONLY — only tools Composio marks read only whose name names no write (no send, create, delete,
+  label, mark, share, move…; `schema` answers `departmentReadable`), no `version`, no `COMPOSIO_*`
+  tool, Workbench or Remote Bash, no file staging; the requester must manage a department the
+  person is in, both approved, right now (a lost role stops the next call, mid-script too); refused
+  while another person's turn is running in this conversation; a person whose account is on a chat
+  system this conversation cannot name (`why` says so) is skipped. The people are **not notified**;
+  every call and every refused attempt is in the admin audit log.
 - **Your own Composio project key (not needed):** a project API key in the run's credential
   inventory can also drive `@composio/core` directly, but it can act as ANY user in its project
   for anyone who can talk in that channel. Prefer the relay; do not recommend adding such a key.
