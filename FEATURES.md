@@ -141,6 +141,27 @@ Antigravity, and SSH sessions.
   `activity_skills` or `gateway-mcp`).
 → TEST-PLAN: Department skills.
 
+## A Lean turn's instruction file carries the managed block (0.7.3, 2026-12-12)
+
+A Lean turn (the conversation's Lean switch, or a `/clean` thread) runs in the conversation's Lean
+workspace under the runtime root (`clean-workspaces/<platform>/<slug>`), and that folder's
+`CLAUDE.md` (Claude Code's `--append-system-prompt-file`; Codex reads it as `AGENTS.md`) is now
+block-managed like the default work folder's: the gateway-managed block on top — the do-not-edit
+note, this conversation's switches with "Lean: on", and the hard rules — refreshed in place when a
+switch changes, with the channel's own section below it, seeded from the channel's stored
+instructions or the gateway's seed stub. The block in Lean never carries the admin's global
+instructions, and Lean still writes no channel memory into that folder. Before, the folder was
+treated as a custom project folder: it got a create-once copy of the channel's instructions, or of
+the admin's global instructions when the channel had none, never refreshed, and no block at all —
+so neither engine was told the switches or the hard rules in Lean (since 2026-08-04, when Lean
+moved out of the default work folder). An existing Lean file without a block is migrated on the
+next Lean turn: a copy of the current global instructions or a generated stub is replaced by the
+seed, anything else is kept as the channel's own section. `update_channel_instructions` on a Lean
+conversation edits that section and keeps the block. An admin author's own turn in an Admin-mode
+Lean conversation runs in the default work folder (full context) and is unchanged, as are non-Lean
+turns and custom project folders. Code: `isDefaultWorkDir` in `src/gateway/folders.js`.
+→ TEST-PLAN: A Lean turn's instruction file carries the managed block.
+
 ## Composio SDK file attachments work in ordinary conversations (0.7.3, 2026-12-11)
 
 `stage_file_for_composio` now supports SDK mode without a personal Composio token, an environment
@@ -18362,7 +18383,8 @@ are retired, bullet by bullet; everything else stands.
   cleanup goes through `npm run runtime:storage`, with `-- --apply` only when an admin asks — stated here
   because a skill body is read only when the model opens it, and one engine reliably did not
   (retest, 2026-09-06; the prune rule after a 2026-09-25 run that skipped the skill and recommended
-  both prunes). They ride clean mode too, are engine-neutral,
+  both prunes). They ride clean mode too (the Lean workspace's `CLAUDE.md` carries the block
+  since 0.7.3, without the admin's global instructions), are engine-neutral,
   and stay under 4 KB with the switches so the always-on prompt weight is read rather than skimmed
   (4,085 bytes in the measured configuration after the prune rule — the header note, the rules'
   intro and the network line were tightened to make room; the longest switch combination, Admin +

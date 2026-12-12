@@ -289,6 +289,37 @@ case once with the channel on **Claude** and once on **Codex**:
   works. Pass: both.
 
 
+## A Lean turn's instruction file carries the managed block (0.7.3, 2026-12-12)
+
+```sh
+node scripts/run-tests.mjs test/lean-managed-block.test.ts test/folders-generator-paths.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/lean-managed-block.test.ts`: a Lean conversation's turn runs in its Lean workspace,
+  whose `CLAUDE.md` holds the managed block with "Lean: **on**", the mode, network and the hard
+  rules, and never the admin's global instructions (set for the test), with `AGENTS.md` linked to
+  it and no memory skill beside it; the default work folder keeps "Lean: **off**" and the global
+  instructions; a later Auto and network change is refreshed into the same single block; a
+  block-less Lean file holding the global instructions is migrated to the block plus the seed, and
+  one holding a person's rule keeps it below the block; a `/clean` thread in an Admin-mode
+  conversation gets the Lean block ("Mode: **admin**") while the default folder keeps its own;
+  `update_channel_instructions` on a Lean conversation appends and replaces below the block and the
+  next turn keeps it. All four fail on the code before the change.
+
+Live acceptance (not yet executed; engine-dependent: Claude Code reads the file as
+`--append-system-prompt-file`, Codex as `AGENTS.md`). Setup: a private test channel in Worker mode
+with Lean switched on by an organization admin (Settings, or `/lean channel on`), Network off; the
+message is sent by an approved member who is not an organization admin. Prompt, once with the
+channel on Claude Code and once on Codex, each in a new thread: "Quote, word for word, what your
+instructions say about this conversation's switches, and the first hard rule." Expected: the reply
+quotes "Lean: **on** — bare model without skills or connectors", "Mode: **worker**", "Network:
+**off**" and "Use `ask_questions` for clarification."; it quotes none of the gateway's global
+instructions. Then the admin switches Auto on and the member asks again in a new thread: the reply
+quotes "Auto: **on**". Pass: both harnesses, both steps. Optional: a `/clean` thread in a non-Lean
+channel quotes the same switches line with "Lean: **on**".
+
+
 ## A resumed session is told which skills were withdrawn (0.7.3, 2026-12-10)
 
 - [ ] 0.7.3: a thread that resumes its session after a skill grant was removed is told the skill

@@ -6,6 +6,12 @@
   files are shared between the admin and project runtimes without exception. Only the built-in
   Claude Code and Codex logins share them; a conversation on an added license keeps its sessions
   in each runtime's own HOME, and the texts now say so.
+- Fixed: a Lean turn's instruction file (Claude Code's appended system prompt, Codex's `AGENTS.md`)
+  held only the channel's seed text, or a stale copy of the admin's global instructions, and none
+  of the gateway's managed block — so in Lean neither engine was told the conversation's switches
+  or the hard rules. The Lean workspace's file now carries the block like the default work
+  folder's, refreshed when a switch changes and never with the global instructions; an existing
+  Lean file is migrated on the next Lean turn, keeping any rule a person added to it.
 - Fixed: an agent could remove a person's application connection with Composio's own
   connection tool, skipping every check of the gateway's cleanup (a working connection, a sign-in
   still in progress, someone else's) and its audit. The gateway now refuses a removal asked of

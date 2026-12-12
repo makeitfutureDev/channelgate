@@ -559,7 +559,8 @@ export async function projectChannelRules(cwd) {
 }
 
 // Ensure CLAUDE.md (read by Claude) exists with AGENTS.md symlinked to it (read by Codex), so the
-// same instructions reach both engines. For gateway-owned default folders the file is:
+// same instructions reach both engines. For gateway-owned folders (the default workspace and the
+// Lean workspace, isDefaultWorkDir) the file is:
 //   [gateway-managed block: global instructions + Slack guide + memory note]  ← refreshed on change
 //   [the channel's OWN instructions]                                          ← NEVER touched
 // The channel section is seeded once (from legacy meta.instructions or a stub) and then belongs to
@@ -688,10 +689,16 @@ function instructionsFingerprint(file, content) {
   return createHash("sha256").update(JSON.stringify([file, content])).digest("hex");
 }
 
-// Is `cwd` the conversation's gateway-owned default workspace (the folder whose CLAUDE.md carries
-// the managed block)?
+// Is `cwd` a gateway-owned workspace whose CLAUDE.md carries the managed block: the conversation's
+// default workspace, or its Lean (clean-mode) workspace under the runtime root? The Lean workspace
+// is the cwd of every Lean turn — Claude's --append-system-prompt-file and Codex's AGENTS.md are
+// read there — so the switches and the hard rules must be written there too (they "ride clean
+// mode"; gatewayInstructionsBlock already leaves the admin's global instructions out of it). Until
+// 0.7.3 it fell to the custom-folder branch and got a create-once copy of the channel's seed, or
+// of the admin's global instructions, with no managed block at all.
 function isDefaultWorkDir(cwd, slug, meta) {
-  return cwd === workspaceFolder(meta?.workspaceLink?.slug || slug, meta?.workspaceLink?.platform || meta?.platform);
+  if (cwd === workspaceFolder(meta?.workspaceLink?.slug || slug, meta?.workspaceLink?.platform || meta?.platform)) return true;
+  return Boolean(meta?.cleanMode) && cwd === cleanWorkspaceFolder(slug, meta?.platform);
 }
 
 export async function assertChannelNotArchived(slug, meta) {
