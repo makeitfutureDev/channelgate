@@ -27,6 +27,7 @@ import { platformLabel, platformSupports } from "../platforms/registry.js";
 import { conversationSurface, hasConversationSurface, type PersonAccess } from "../platforms/conversation-surface.ts";
 import { getChannelMeta } from "../config/store.js";
 import { isAuthorized } from "./modes.js";
+import { agentRemovedFrom } from "./conversation-presence.ts";
 import { personIdentities, type PersonIdentity } from "./person-identities.ts";
 
 /** The account a conversation is opened with, and that account's own access. */
@@ -43,6 +44,15 @@ export interface ConversationViewers {
   in(entry: Entry | null | undefined, options?: { list?: boolean }): Promise<Viewer | null>;
   /** What a conversation's name carries when it is on another chat system (" · Microsoft Teams"), else "". */
   suffix(entry: Entry): string;
+  /**
+   * A conversation the agent was REMOVED from, which `in` never admits: with the agent gone the
+   * chat system's member list cannot be read for it. The account this person holds on its chat
+   * system, approved or an admin, when the gateway's OWN stored rule for the conversation (its
+   * access policy, named members and exclusions) still admits that account; else null. It proves
+   * no membership, so a caller shows through it only what that account itself created there (the
+   * Automations board's own schedules, automations-view.js) and changes nothing through it.
+   */
+  agentRemoved(entry: Entry | null | undefined): Promise<Viewer | null>;
 }
 
 export interface ViewerDeps {
@@ -128,6 +138,27 @@ export async function conversationViewers(access: PersonAccess, userId: string, 
           else remembered.delete(key);
           if (allowed) return viewer;
         } catch { remembered.delete(key); /* an access check that failed is not an answer: not shown */ }
+      }
+      return null;
+    },
+    async agentRemoved(entry) {
+      if (!entry?.channelId || !entry.slug || entry.disabled || entry.deleted) return null;
+      const meta = await getChannelMeta(entry.slug).catch(() => null);
+      if (!meta || meta.disabled || meta.deleted || !agentRemovedFrom(meta)) return null;
+      const isDM = Boolean(entry.isDM || meta.isDM);
+      const admitted = (viewer: Viewer) => {
+        const user = viewer.access.user;
+        return (user?.approved === true || user?.isAdmin === true)
+          && isAuthorized(meta, viewer.userId, isDM, { isAdminUser: user?.isAdmin === true, isApprovedUser: user?.approved === true });
+      };
+      if (own(entry)) return admitted(signedIn) ? signedIn : null;
+      const platform = platformOfConversation(entry.channelId);
+      for (const identity of group) {
+        if (identity.userId === userId || identity.platform !== platform) continue;
+        const theirs = await accessOf(identity);
+        if (!theirs) continue;
+        const viewer = { access: theirs, userId: identity.userId };
+        if (admitted(viewer)) return viewer;
       }
       return null;
     },

@@ -59,6 +59,13 @@ export function agentPresentPatch() {
 
 // Archived because the agent was removed, the only archive a presence signal undoes.
 const removedAgent = (current: Lifecycle | null | undefined): current is Lifecycle => Boolean(current?.archived && current.archivedReason === AGENT_REMOVED_REASON);
+
+/**
+ * The conversation is archived because the agent is no longer in it (not because its chat system
+ * closed it). A record archived before the reason was stored counts when it says the agent is absent.
+ */
+export const agentRemovedFrom = (meta: Lifecycle | null | undefined): boolean =>
+  Boolean(meta?.archived && (meta.archivedReason === AGENT_REMOVED_REASON || (!meta.archivedReason && meta.botMembership === "absent")));
 // The group reference belongs to the archive and goes with it.
 const restoredPatch = (current: Lifecycle) => ({ ...agentPresentPatch(), ...(current.archivedGroups ? { archivedGroups: null } : {}) });
 

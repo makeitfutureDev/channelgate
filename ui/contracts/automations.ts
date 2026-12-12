@@ -87,6 +87,12 @@ export interface AutomationItem {
   failureDelivery: AutomationFailureDestination; failureThread: string; failureWebhookHost: string; failurePing: string; failurePingUserId: string;
   createdBy: string; createdByName: string; mine: boolean;
   canEdit: boolean; canDelete: boolean; canRunNow: boolean; canAcknowledge: boolean; canEditRoi: boolean;
+  /**
+   * The agent was removed from this automation's conversation: shown to its creator only, read
+   * only (every can* is false and the endpoints refuse), without its runs' text or threads. Its
+   * runs open again once the agent is back.
+   */
+  agentAbsent?: boolean;
   engine: { engine: string; model: string } | null;
   health: "broken" | "degraded" | "healthy" | "paused"; group: string; attention: boolean; running?: boolean; streak: number;
   problem: AutomationProblem | null; openErrors?: number;

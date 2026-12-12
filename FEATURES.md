@@ -1,5 +1,50 @@
 # ChannelGate — Features
 
+## A schedule's creator sees it on the board after the agent was removed (0.7.3, 2026-12-12)
+
+When the agent is removed from a conversation, the Activity dashboard's Automations board hid the
+whole conversation from everyone but the admin console: the dashboard's access rule reads the
+conversation's live member list, which the chat system no longer gives once the agent is out. So
+the person whose scheduled task lives there could not see that its runs were no longer delivered,
+nor how to fix it, until the agent was back. The board now shows each viewer the schedules THEIR
+OWN account created in such a conversation, and nothing else of it. The same on Slack, Microsoft
+Teams and Google Chat; engine-independent (no turn runs).
+
+- **Who sees what** (`automationBoard`, `src/gateway/automations-view.js`; the seam is
+  `ConversationViewers.agentRemoved`, `src/gateway/dashboard-viewers.ts`): only in a conversation
+  archived because the agent was removed (`agentRemovedFrom`, `src/gateway/conversation-presence.ts`:
+  the stored `bot_removed` archive, or an older record archived with the agent `absent`; a
+  conversation its chat system archived or deleted is not one), only for the viewer's account on
+  that conversation's chat system (their own, or a linked one as for any other conversation), and
+  only while the gateway's OWN stored rule still admits that account there: approved or an
+  organization admin, the conversation's access policy, named members and exclusions. Of that
+  conversation the viewer then sees exactly the schedules whose stored creator is that account —
+  never another person's, never a host-access (`sudo`) row for a member, never an API source. The
+  creator is the one fact the gateway itself recorded that ties them to the conversation; nobody
+  learns of a conversation they could not see before. An organization admin's Activity board
+  follows the same rule (their own schedules there); the admin console is unchanged and still
+  shows every schedule of the conversation, editable.
+- **What the row shows**: its verdict as the admin console computes it (after its next due fire
+  the scheduler pauses it and it is **Not delivered** as "Bot removed / channel archived", with
+  the numbered fix steps and a copyable `/invite @<bot>` when the bot's name is known), the
+  schedule's own name, instructions and settings, the conversation's stored name, and the note
+  "The bot is no longer in this conversation, so this automation's runs are not posted and it is
+  read only here. Add @<bot> back to the conversation (/invite @<bot>) to change, run or
+  acknowledge it." on its overview and settings, "Bot not in the conversation" on its card.
+  Nothing its runs left in the conversation: no run summary or error text, no thread and no
+  thread link; a problem other than the removal keeps its label without the run's words. Its
+  Runs tab says the runs open again once the bot is back, without asking the server.
+- **Read only, enforced by the server**: every flag (`canEdit`, `canDelete`, `canRunNow`,
+  `canAcknowledge`, `canEditRoi`) is false and the item carries `agentAbsent: true`; the switch,
+  Run now, Save, Acknowledge, ROI and Delete are disabled with "Add the bot back to the
+  conversation first". The endpoints are unchanged: each opens the conversation with
+  `checkedConversation`, which does not admit it, so a direct call to `…/update`, `…/run`,
+  `…/acknowledge`, `…/roi`, `…/delete`, `…/runs` or the conversation's own list is refused (403)
+  and changes nothing.
+- When the agent is back the conversation is an ordinary one again: the ordinary rule, rights
+  and run history, at once.
+→ TEST-PLAN: A schedule's creator sees it on the board after the agent was removed.
+
 ## Departments (0.7.3, 2026-12-12)
 
 An organization admin groups the gateway's people into **departments** on the admin dashboard's

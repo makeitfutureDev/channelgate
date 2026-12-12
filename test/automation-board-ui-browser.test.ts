@@ -444,3 +444,68 @@ test("Activity: a confirmation dialog survives a repaint, and a refused write of
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test("Activity: a schedule whose conversation the bot was removed from is read only, says why and how to fix it, and opens nothing of the conversation", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+  const f = await activityApp(t, { source: overlaySource() });
+  const browser = await launchBrowser(t);
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error: Error) => errors.push(error.message));
+  const csp = await cspCollector(page);
+  await page.goto(await f.link("slack"));
+  await page.waitForURL(/\/activity\/[A-Za-z0-9_-]{16}$/);
+  const home = page.url();
+  const sessionPath = new URL(home).pathname;
+  const { seen } = await fixtures(page, `${sessionPath}/api/automations`, { admin: () => false });
+  // The server's held row (automations-view.js heldItem): the viewer's own, every right off.
+  const held = item("held", {
+    title: "Standup digest", createdBy: "U_ME", createdByName: "Me", mine: true, agentAbsent: true,
+    canEdit: false, canDelete: false, canRunNow: false, canAcknowledge: false, canEditRoi: false,
+    health: "broken", group: "not-delivered", attention: true,
+    problem: { key: "undeliverable", label: "Bot removed / channel archived", outcome: "delivery", since: iso(-3_600_000), code: "",
+      message: "The gateway can no longer post in this conversation: the bot was removed or the channel was archived. Runs that finish are not posted." },
+    fix: [{ title: "Add @ChannelGate back to the conversation", body: "Anyone in the conversation can do it.", copy: "/invite @ChannelGate" },
+      { title: "Run it again", body: "Runs the automation now.", action: "run-now" }],
+    lastRun: { id: "held-run-1", status: "succeeded", deliveryStatus: "failed", startedAt: iso(-3_600_000), thread: null, summary: "", error: "" },
+    strip: [{ at: iso(-3_600_000), run: "ok", delivery: "fail", status: "succeeded", deliveryStatus: "failed", ack: false }],
+  });
+  await page.route(new RegExp(`${sessionPath.replace(/[/]/g, "\\/")}/api/automations/board\\?days=\\d+$`), (route: any) =>
+    route.fulfill({ json: { ...board(7), botName: "ChannelGate", automations: [held], counts: { broken: 1, degraded: 0, healthy: 0, paused: 0 }, attention: 1,
+      conversations: [{ channelId: "C_BOARD", name: "#reports", count: 1, attention: 1 }] } }));
+  const asked: string[] = [];
+  page.on("request", (request: any) => { if (/\/api\/automations\/C_BOARD\//.test(request.url())) asked.push(request.url()); });
+
+  await page.goto(`${home}/automations`);
+  const card = page.locator('section.ab-group[aria-label="Not delivered"] .ab-card', { hasText: "Standup digest" });
+  await card.waitFor();
+  assert.match(await card.innerText(), /Bot not in the conversation/);
+  const toggle = page.getByRole("switch", { name: "Pause Standup digest" });
+  assert.equal(await toggle.isDisabled(), true);
+  assert.equal(await toggle.getAttribute("title"), "Add the bot back to the conversation first");
+
+  await card.click();
+  await page.locator(".ab-detail-title h2", { hasText: "Standup digest" }).waitFor();
+  const issue = page.locator(".ab-issue");
+  assert.match(await issue.innerText(), /The bot is no longer in this conversation[\s\S]*\/invite @ChannelGate/);
+  assert.equal(await issue.locator(".ab-copy code", { hasText: "/invite @ChannelGate" }).count(), 1, "the invite step is copyable");
+  const again = issue.getByRole("button", { name: "Run now (runs the agent again)" });
+  assert.equal(await again.isDisabled(), true);
+  assert.equal(await again.getAttribute("title"), "Add the bot back to the conversation first");
+  assert.equal(await page.locator(".ab-detail-actions").getByRole("button", { name: "Run now" }).count(), 0);
+  assert.doesNotMatch(await issue.innerText(), /runs with their accounts/);
+
+  await page.getByRole("tab", { name: /Runs/ }).click();
+  await page.getByText("Its runs open again once the bot is back in this conversation.").waitFor();
+  await page.getByRole("tab", { name: /Settings/ }).click();
+  assert.equal(await page.getByRole("button", { name: "Save changes" }).isDisabled(), true);
+  assert.match(await page.locator(".ab-note").first().innerText(), /The bot is no longer in this conversation/);
+
+  assert.deepEqual(asked, [], "nothing of the conversation is asked for");
+  assert.deepEqual(seen, []);
+  assert.deepEqual(await csp.violations(), []);
+  assert.deepEqual(csp.console, []);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
