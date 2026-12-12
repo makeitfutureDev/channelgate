@@ -1,0 +1,33 @@
+/* Admin → Departments (ui/admin-pages/departments.ts). The page's look is the admin stylesheet's
+   users rules (utable, userlayout, drawer, ud-*, add-user, user-picker); these add what that
+   page has no element for: the name row with its Rename button, the counts, the read-only skills,
+   the note on people without standing and the delete, in the dashboard's own colour tokens. */
+#add-department-toggle { white-space: nowrap; }
+.dept-status:empty { display: none; }
+.dept-status { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
+.dept-add .dept-add-error { align-self: center; font-size: 12px; }
+.utable td.dept-count { font-variant-numeric: tabular-nums; color: var(--muted); }
+.utable td.dept-managers-cell { color: var(--muted); }
+.utable .dept-lacking { margin-left: 6px; color: var(--warn); border-color: rgba(232, 176, 75, .45); }
+.drawer .dept-name-row { display: flex; gap: 8px; align-items: center; }
+.drawer .dept-name-row .ud-name { flex: 1; min-width: 0; }
+.drawer .dept-name-row .dept-rename { flex: none; }
+.drawer .dept-directory-error, .drawer .dept-standing-note { margin: 0 0 12px; font-size: 12px; line-height: 1.5; }
+.drawer .dept-standing-note { color: var(--warn); }
+.drawer .dept-people-foot { margin: 0 0 18px; }
+.drawer .dept-skills { border-top: 1px solid var(--line-soft); padding-top: 14px; }
+.drawer .dept-skills-line { margin: 0 0 4px; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.drawer .dept-skills-line strong { color: var(--ink); font-weight: 500; }
+.drawer .dept-danger { border-top: 1px solid var(--line-soft); padding-top: 14px; }
+.drawer .dept-delete { color: var(--danger); border-color: rgba(229, 96, 77, .5); }
+.drawer .dept-delete:hover:not(:disabled) { background: rgba(229, 96, 77, .14); }
+/* The people pickers' result lists open over what follows rather than pushing it down: closing a
+   list on the way to Save people would otherwise move the button from under the pointer. */
+.dept-drawer .user-picker { position: relative; max-width: none; }
+.dept-drawer .user-picker-results { position: absolute; left: 0; right: 0; z-index: 5; box-shadow: 0 10px 28px rgba(0, 0, 0, .45); }
+/* A narrow screen stacks the head and lets the search take the row, as the Users page does. */
+@media (max-width: 760px) {
+  #view-departments .dash-head { flex-direction: column; }
+  #view-departments .dash-tools { width: 100%; flex-wrap: wrap; }
+  #view-departments .user-search { flex: 1 1 220px; width: auto; }
+}

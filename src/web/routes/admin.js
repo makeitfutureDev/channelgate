@@ -25,6 +25,7 @@ import { createApiTokensRouter } from "./api-tokens.js";
 import { createSubscriptionsRouter } from "./subscriptions.js";
 import { createLicensesRouter } from "./licenses.js";
 import { createGatewayGuideRouter } from "./gateway-guide.ts";
+import { createDepartmentsRouter } from "./departments.ts";
 import { PLATFORM_IDS, platformFor } from "../../platforms/registry.js";
 
 export function createAdminRouter({
@@ -47,6 +48,8 @@ export function createAdminRouter({
   router.use(createSchedulesRouter({ slack }));
   router.use(createChannelsRouter({ slack, testMakeToolbox }));
   router.use(createUsersRouter({ slack }));
+  // Departments: named groups of people with managers (src/gateway/departments.ts).
+  router.use(createDepartmentsRouter());
   router.use(createSkillsRouter());
   router.use(createApiTokensRouter());
   router.use(createLicensesRouter());

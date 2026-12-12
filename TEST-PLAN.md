@@ -11,6 +11,57 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Departments (0.7.3, 2026-12-12)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/departments-store.test.ts test/departments.test.ts test/departments-routes.test.ts test/ui-admin-departments.test.ts test/migrations.test.js test/ui-admin-events.test.ts test/admin-navigation.test.js
+CG_BROWSER_MODULE=<playwright index.mjs> CG_BROWSER_TESTS=1 node scripts/run-tests.mjs test/admin-departments-browser.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/departments-store.test.ts`: rows round-trip with their JSON data; the name index
+  refuses an ASCII case variant; replacing people keeps first-added times and changes a role in
+  place; the role CHECK; delete cascades to the department's people only.
+- [x] `test/departments.test.ts`: name rules (empty, 81 characters, control characters, line
+  breaks; 80 accented characters accepted; duplicates in any case and script); rename to the same
+  name writes nothing; an id in both lists is a manager; only approved users and admins are added,
+  someone already in may stay unapproved; 500 people at most; one audit row per change with ids
+  only, none when nothing moved; `departmentsOf` / `managedDepartments` across a linked account,
+  a removed link and a lost approval; `departmentAuthority` for managers over members and
+  co-managers, never over the same person's accounts, ending at once on lost approval or removal.
+- [x] `test/departments-routes.test.ts`: the five routes and their answers, `no-store`; 400/404/409
+  with the logic's words and code and nothing changed; audit rows naming the admin with
+  `source: "admin-ui"`; signed-out, unlinked and demoted sessions get `/api/users`' own refusal.
+- [x] `test/ui-admin-departments.test.ts`: the page's model (reading partial answers, picker
+  eligibility and chat-system labels, the save lists, the search, the delete wording) and the four
+  audit labels.
+- [x] `test/admin-departments-browser.test.ts` (real Chromium, the working tree's release): nav
+  entry after Users, empty state, add (empty and taken names refused in words), managers and
+  members chosen by pointer and keyboard across chat systems, unapproved people not offered, save,
+  rename (and a taken name refused), local search, a person who lost approval flagged and kept,
+  unsaved input kept across a visit, delete cancelled then confirmed, a narrow screen without
+  sideways overflow, an unreadable directory said in words; X-CG-Request on every request, no
+  inline style, no page error, no CSP violation.
+
+Live acceptance (not yet executed; Xavier, an organization admin signed in to the admin
+dashboard; engine-independent: no turn runs, so the cases hold for Claude and Codex alike):
+
+- [ ] (a) Admin → Departments: add "QA Department A"; as managers choose one approved Slack test
+  account and the linked Microsoft Teams test account of another person; as members choose a
+  Google Chat test account and one more approved account; Save people. Add "QA Department B" with
+  one manager and one member. Pass: both rows show the managers by name and the member counts;
+  Admin → Activity (admin events) shows `department_created` and `department_people_changed`
+  rows naming the admin and the ids added; a screenshot of the page.
+- [ ] (b) Try to add "qa department a" and to add an unapproved test account to B. Pass: the
+  page says "There is already a department named “QA Department A”." and "Only approved users
+  and admins can be added …", and nothing changed (reload).
+- [ ] (c) Rename B to "QA Department B2", then delete it: the dialog names it and says how many
+  managers and members lose their place; cancel once, then confirm. Pass: the row is gone after a
+  reload, `department_renamed` and `department_deleted` rows are in Admin → Activity, and the
+  people are still on the Users page.
+
 ## A resumed session is told which skills were withdrawn (0.7.3, 2026-12-10)
 
 - [ ] 0.7.3: a thread that resumes its session after a skill grant was removed is told the skill
@@ -13599,8 +13650,9 @@ can change it; no press is answered as an opinion of the answer.
       move it to Later." / "Not marked done. Only <@owner>, …"; any other refusal reads "This
       button works only in a conversation you started and can still use."; an owner id that is not
       a member id is never written as a mention; no answer contains "what was off".
-- [ ] Live (Slack; engine-independent, the buttons are drawn and answered by the gateway; QA
-      registry `FEEDBACK-NONOWNER-01`): in a QA channel, person A starts a thread with the agent and
+- [x] Live (Slack; engine-independent, the buttons are drawn and answered by the gateway; QA
+      registry `FEEDBACK-NONOWNER-01`; passed 2026-12-12 on b4bdfe5c with native presses by two
+      test accounts, the thread's state read from its stored row): in a QA channel, person A starts a thread with the agent and
       person B asks a follow-up in it. B presses 👎 under the answer to B's message: B alone sees
       "Not moved to Later. Only @A, who started this thread, can move it to Later.", the root gets
       no 🕒 and A's Activity list is unchanged. B presses 👍: B sees "Not marked done. Only @A, …",

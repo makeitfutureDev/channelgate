@@ -1,0 +1,7 @@
+{
+  "view": "departments",
+  "label": "Departments",
+  "order": 65,
+  "paths": ["departments"],
+  "requires": ["admin"]
+}

@@ -155,7 +155,7 @@ rollback to 0.7.0 leaves behind.
 
 *Rolling back to 0.7.0*
 
-A rollback restores the code, not runtime data: the database stays at schema 75, which 0.7.0
+A rollback restores the code, not runtime data: the database stays at schema 76, which 0.7.0
 opens (it applies only migrations newer than the stored version).
 
 - Migrations 66 to 69 add tables 0.7.0 does not read (Slack running reactions, thread turn owners
@@ -178,6 +178,9 @@ opens (it applies only migrations newer than the stored version).
   takes off only ✅ and 🕒): remove it by hand where it is in the way.
 - Migration 75 adds `session_skill_offers` (which skills each engine session was offered, so a
   resumed session can be told which were withdrawn), which 0.7.0 does not read: no effect.
+- Migration 76 adds `departments` and `department_members` (the admin Departments page), which
+  0.7.0 does not read: the departments stay stored but have no page and no effect until 0.7.3 is
+  back.
 - Not a migration, also kept: the named-member cleanup of step 3, and the one list of catalog
   connections a conversation is stored with once 0.7.3 writes it (0.7.0 reads a separate Codex
   list, so such a conversation's Codex turns have no catalog connections on 0.7.0 until they are
@@ -185,6 +188,13 @@ opens (it applies only migrations newer than the stored version).
 - A rollback onto 0.7.0 is verified as 0.7.0 verifies it: Slack and the health endpoint only.
   Check Microsoft Teams, Google Chat and the dashboards by hand afterwards.
 
+- Added: **Departments**, a new admin dashboard page after Users. An organization admin groups
+  people into departments, each with managers and members chosen from the user directory (approved
+  users and admins, on any chat system; a person may be in several departments), renames and
+  deletes them. Every change is audited (`department_created`, `department_renamed`,
+  `department_deleted`, `department_people_changed`, ids only). A department gives its people
+  nothing yet: department skills and a manager's access come in later changes. FEATURES.md
+  "Departments".
 - Fixed: a skill whose grant was removed (a person's own, a conversation's, a thread's or the
   organization's) is no longer offered by a thread that resumes its earlier session. Delivery
   already stopped, but Claude Code still listed the skill from the conversation's own history.

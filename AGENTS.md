@@ -114,7 +114,7 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   after their own authority check).
 - `src/db/` — `index.js` (the one lazy `node:sqlite` connection: WAL, `busy_timeout`,
   `foreign_keys`, migrations on open, the one-time legacy JSON import behind `_meta` flags),
-  `migrations.js` (versioned on `PRAGMA user_version`, currently 75 — append, never edit), the
+  `migrations.js` (versioned on `PRAGMA user_version`, currently 76 — append, never edit), the
   data rewrites a numbered migration calls (`*-migration.ts`; `retired-tool-cards-migration.ts` is
   the one-time pass that translates or closes approval cards saved under a retired gateway tool
   name and removes "approve forever" grants of one), `import-legacy.js`, `fts.js` (the optional
@@ -371,6 +371,19 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   idempotency window, in-flight cap, `api_jobs`; the key is an admin credential and every run acts
   as the fixed admin `api` principal with no personal scope — the caller-supplied author is
   attribution only, never trusted for personal tokens or admin state).
+- `src/gateway/departments.ts` + `departments-store.ts` + `src/web/routes/departments.ts` —
+  **departments**: named groups of people an organization admin defines on the admin dashboard's
+  Departments page (`ui/admin-pages/departments.ts`, contract `ui/contracts/departments.ts`), each
+  person a manager or a member of it (`departments`, `department_members`, migration 76; a
+  department's later fields, its skills, ride its JSON `data`). The logic validates the admin's
+  writes (names unique without regard to case, only approved users and admins added, at most 500
+  people) and audits them with ids only (`department_created`, `department_renamed`,
+  `department_deleted`, `department_people_changed`). It also holds the standing helpers every use
+  of a department asks — `departmentsOf`, `managedDepartments`, `departmentAuthority` — which read
+  the store and the user records on every call and cache nothing: a person stands in a department
+  only while approved or an admin, under their own account or a linked one
+  (`person-identities.ts`), and never has authority over themself. People are stored by account id
+  on whichever chat system it is; nothing compares a chat system.
 - `src/gateway/conversations.ts` + `delegated-turn.ts` + `src/platforms/conversation-surface.ts` —
   one person's own conversations, worked from somewhere else (a voice call, the Activity page,
   their direct message): list, search, read, send a request into a thread, mark Done. The service
@@ -855,7 +868,7 @@ through the control MCP.
 
 - **To evolve the schema, append a new migration, never edit an old one.** `git pull` + restart
   auto-applies pending migrations on any machine.
-- Tables: identity and conversations (`users`, `channels`, `channel_meta`, `channel_meta_version`, `sessions`,
+- Tables: identity and conversations (`users`, `departments`, `department_members`, `channels`, `channel_meta`, `channel_meta_version`, `sessions`,
   `thread_overrides`, `conversation_reply_sessions`, `platform_own_messages`, `session_skill_offers`, `active_runs`, `stopped_turns`,
   `inbound_events`, `teams_graph_subscriptions`); automation (`schedules`, `acks`,
   `followup_threads`, `followup_done`, `followup_digest_messages`, `bg_jobs`, `api_jobs`, `api_conversations`, `schedule_runs`,

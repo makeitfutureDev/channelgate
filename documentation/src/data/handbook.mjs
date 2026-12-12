@@ -552,6 +552,16 @@ export const featureGroups = [
         ]
       },
       {
+        "slug": "departments",
+        "label": "Departments",
+        "description": "Group people into departments with managers and members.",
+        "sources": [
+          "src/gateway/departments.ts",
+          "src/web/routes/departments.ts",
+          "ui/admin-pages/departments.ts"
+        ]
+      },
+      {
         "slug": "settings-search-and-conflicts",
         "label": "Settings search and conflicts",
         "description": "Find settings quickly and handle concurrent edits without overwriting unrelated changes.",

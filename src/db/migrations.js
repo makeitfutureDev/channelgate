@@ -1716,4 +1716,28 @@ export const migrations = [
       `);
     },
   },
+  {
+    version: 76,
+    up(db) {
+      // Departments: named groups of people an organization admin defines, each person a manager
+      // or a member of it (src/gateway/departments.ts over departments-store.ts). People are
+      // stored by the account id the user records use; linked accounts on other chat systems are
+      // resolved when standing is read, never stored here. `data` holds the department's later
+      // fields (its skills) as JSON, so they need no migration of their own.
+      db.exec(`
+        CREATE TABLE departments (
+          id TEXT PRIMARY KEY, name TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}',
+          created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL
+        );
+        CREATE UNIQUE INDEX idx_departments_name ON departments(name COLLATE NOCASE);
+        CREATE TABLE department_members (
+          department_id TEXT NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+          user_id TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('manager','member')),
+          added_ms INTEGER NOT NULL,
+          PRIMARY KEY(department_id, user_id)
+        );
+        CREATE INDEX idx_department_members_user ON department_members(user_id);
+      `);
+    },
+  },
 ];

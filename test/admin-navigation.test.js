@@ -28,6 +28,7 @@ const EXPECTED = {
   dashboard: "/overview",
   channels: "/conversations",
   users: "/users",
+  departments: "/departments",
   schedules: "/automations",
   roi: "/roi",
   audit: "/activity",

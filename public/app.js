@@ -244,6 +244,15 @@ function usersHost() {
     },
   };
 }
+// Departments (ui/admin-pages/departments.ts): the shell's dialogs and its names for the chat
+// systems of linked accounts, as the Users page gets them.
+function departmentsHost() {
+  return {
+    confirm: confirmDialog,
+    info: infoDialog,
+    accountLabel: (platform) => (platform === "msteams" ? "Microsoft Teams" : platform === "googlechat" ? "Google Chat" : ""),
+  };
+}
 // Conversations (ui/admin-pages/channels.ts): the list, its filters and the open conversation's
 // editors are the release's. The page tells the shell which lists it read (the folder picker and
 // the people pages use them), a row opens through the shell's selection (which asks before leaving
@@ -548,7 +557,7 @@ function settingsHost() {
     engines: SETTINGS_ENGINES,
   };
 }
-const RELEASE_PAGE_HOSTS = { subscriptions: subscriptionsHost, api: apiDocsHost, dashboard: dashboardHost, skills: skillsHost, users: usersHost, channels: conversationsHost, settings: settingsHost };
+const RELEASE_PAGE_HOSTS = { subscriptions: subscriptionsHost, api: apiDocsHost, dashboard: dashboardHost, skills: skillsHost, users: usersHost, departments: departmentsHost, channels: conversationsHost, settings: settingsHost };
 
 // One mount per release page and tab, by the kit the release ships (ui/kit/modules.ts loads only
 // manifest entries; ui/kit/page.ts mounts a page on the admin surface, which it creates once per

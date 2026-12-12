@@ -13,7 +13,7 @@ export const functionalityAreas = [
   area(10, 'Human control, approvals, and questions', 'features/collaboration-and-steering features/approvals features/interactive-questions features/chat-commands'),
   area(11, 'Files and workspace management', 'features/shared-workspaces features/files-and-editor features/file-sharing features/public-file-links features/attachments-and-voice features/image-understanding features/voice-prompts'),
   area(12, 'Slack settings and app surfaces', 'features/slack-settings features/slack-app-home features/model-picker features/progress-and-streaming'),
-  area(13, 'Admin web application', 'features/admin-dashboard features/conversation-administration features/user-administration features/live-sessions features/activity-and-audit features/settings-search-and-conflicts features/system-health features/run-api'),
+  area(13, 'Admin web application', 'features/admin-dashboard features/conversation-administration features/user-administration features/departments features/live-sessions features/activity-and-audit features/settings-search-and-conflicts features/system-health features/run-api'),
   area(14, 'Progress and native reports', 'features/progress-and-streaming features/report-artifacts features/slack-tables features/slack-charts features/slack-lists features/slack-canvases'),
   area(15, 'Usage, cost visibility, and auditing', 'features/usage-and-costs features/pricing-and-usage-repair features/activity-and-audit'),
   area(16, 'HTTP automation API', 'features/run-api configuration/notifications-and-automation'),

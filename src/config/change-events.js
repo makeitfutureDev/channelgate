@@ -9,8 +9,9 @@
 // connection and this emitter never sees those (they are refreshed by the periodic tick).
 import { EventEmitter } from "node:events";
 
-// `thread-settings` names one thread's settings section (gateway/thread-settings.js).
-export const CONFIG_CHANGE_KINDS = Object.freeze(["channel-meta", "user", "org-env", "thread-settings"]);
+// `thread-settings` names one thread's settings section (gateway/thread-settings.js); `department`
+// one department's name or people (gateway/departments.ts).
+export const CONFIG_CHANGE_KINDS = Object.freeze(["channel-meta", "user", "org-env", "thread-settings", "department"]);
 
 const emitter = new EventEmitter();
 emitter.setMaxListeners(50);
