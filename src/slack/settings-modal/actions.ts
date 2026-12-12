@@ -23,6 +23,7 @@ import { sanitizeSkillGrantNames } from "../../gateway/access-grants.js";
 import { listSkills } from "../../gateway/skills/catalog.js";
 import { applyChannelSkillSelection } from "../../gateway/skills/channel-picker.js";
 import { detachDmTemplateForSkills } from "../../gateway/skills-view.js";
+import { addedThroughDepartment } from "../../gateway/user-settings.js";
 import { assertNewConnectionSelections, connectionListChoice, connectionListChoices, listAfterToggle, oneConnectionList } from "../../gateway/connection-selection.ts";
 import { assertCanManageChannelConnections } from "../../gateway/channel-connections.ts";
 import { channelVpnConfigured } from "../../gateway/channel-vpn-control.js";
@@ -404,12 +405,16 @@ async function skillsSelect({ action, clicker, entry, meta: current, state, user
 
 async function mySkillsSelect({ action, clicker, userIsAdmin, repaint }: SettingsClick) {
   const picked = selected(action);
-  const mine = sanitizeSkillGrantNames((await getUser(clicker))?.skills || []);
+  const picker = await mySkillPicker(clicker, userIsAdmin);
+  // Grants this select does not show stay as they are: a lapsed department grant (it loads again
+  // if a department offers the skill again) and a skill a department makes always active.
+  const untouched = new Set([...(picker.lapsed || []), ...(picker.departmentActive || []).map((grant: Loose) => grant.key)].map((slug: string) => slug.toLowerCase()));
+  const mine = sanitizeSkillGrantNames((await getUser(clicker))?.skills || []).filter((slug: string) => !untouched.has(slug.toLowerCase()));
   const { added, removed } = pickerDiff(mine, picked);
-  const allowed = new Set((await mySkillPicker(clicker, userIsAdmin)).options.map((option: Loose) => option.key.toLowerCase()));
+  const allowed = new Set(picker.options.map((option: Loose) => option.key.toLowerCase()));
   const refused = added.find((slug: string) => !allowed.has(slug.toLowerCase()));
   if (refused) throw new Error(`${refused} is not available to you.`);
-  if (added.length) await grantSkillsToUser(clicker, added);
+  if (added.length) await grantSkillsToUser(clicker, added, { throughDepartment: addedThroughDepartment(picker, added) });
   if (removed.length) await revokeSkillsFromUser(clicker, removed);
   await logEvent("user_skills_updated", { user: clicker, added, removed });
   await repaint({}, { notice: "✅ Your skills are saved. They apply to the next run you start." });

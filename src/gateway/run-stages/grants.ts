@@ -7,7 +7,7 @@ import { isEngineEnabled } from "../../config/settings.js";
 import { isChannelEngineApproved } from "../channel-engines.js";
 import { createRunGrantArtifacts } from "../run-grant-artifacts.js";
 import { skippedSkillGrantsWarning } from "../access-grants.js";
-import { skillGrantLists } from "../skill-grant-lists.ts";
+import { skillGrantLists, stableUserSkillPlugin } from "../skill-grant-lists.ts";
 import { memorySnapshotPrefix } from "../channel-memory.js";
 import { linkedWorkspaceGuidePreamble } from "../guide.js";
 import { displacedSkillPreamble, displacedSkillWarning } from "../skills/displaced.ts";
@@ -30,6 +30,9 @@ export async function prepareGrantArtifacts(ctx: AfterPosture): Promise<GrantsFa
     slug: entry.slug,
     meta,
     userSkills,
+    // A department person's user-only skills that anyone here could read anyway are published
+    // content-addressed, so their Claude turns stay warm (skill-grant-lists.ts).
+    stableUserSkills: stableUserSkillPlugin(runGrants, userSkills as string[]),
     sharedSkills: skillGrantLists(runGrants, { clean }).sharedSkills,
     // Gateway-generated operating skills remain part of every Slack turn, including clean mode;
     // clean only removes org/channel/user/library grants and MCPs. The artifact copier imports

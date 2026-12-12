@@ -314,17 +314,19 @@ test("a hidden tool answers in words; only a name nothing registers gets the pro
 
 // A value can be narrower than its action: skill_grants `add`/`remove` serve everyone at channel
 // and personal scope, and an organization grant is an admin's. The listing drops the value from
-// the `scope` enum for anyone else, and the gate still refuses it when it is called anyway.
+// the `scope` enum for anyone else, and the gate still refuses it when it is called anyway. The
+// department scope is listed for everyone: a department's manager need not be an admin, and the
+// handler refuses whoever manages none of it (test/department-skills.test.ts).
 test("skill_grants offers the organization scope to admins only, and the gate still refuses it to anyone else", async () => {
   const scopes = async (claims: Record<string, unknown>) => withGatewayClient(claims, async (client) => {
     const tool = ((await client.listTools()).tools as any[]).find((entry) => entry.name === "skill_grants");
     return { actions: tool.inputSchema.properties.action.enum, scope: tool.inputSchema.properties.scope.enum };
   });
   for (const place of places) {
-    assert.deepEqual(await scopes({ ...place.channel, authorId: LISTING_ADMIN }), { actions: ["show", "add", "remove"], scope: ["channel", "personal", "organization"] }, `${place.platform}: admin`);
+    assert.deepEqual(await scopes({ ...place.channel, authorId: LISTING_ADMIN }), { actions: ["show", "add", "remove"], scope: ["channel", "personal", "organization", "department"] }, `${place.platform}: admin`);
     const others: Record<string, unknown>[] = [{ ...place.channel, authorId: LISTING_MANAGER }, { ...place.channel, authorId: LISTING_MEMBER }, { ...place.dm, authorId: LISTING_MEMBER }, { ...place.channel, authorId: LISTING_MEMBER, toolset: SSH_TOOLSET, origin: "ssh_session" }];
     for (const claims of others) {
-      assert.deepEqual(await scopes(claims), { actions: ["show", "add", "remove"], scope: ["channel", "personal"] }, `${place.platform}: ${String(claims.authorId)} ${String(claims.toolset || "")}`);
+      assert.deepEqual(await scopes(claims), { actions: ["show", "add", "remove"], scope: ["channel", "personal", "department"] }, `${place.platform}: ${String(claims.authorId)} ${String(claims.toolset || "")}`);
     }
     const approvals: any[] = [];
     await withGatewayClient({ ...place.channel, authorId: LISTING_MEMBER }, async (client) => {

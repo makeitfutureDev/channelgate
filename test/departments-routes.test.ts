@@ -7,7 +7,10 @@
 //     with `source: "admin-ui"`;
 //   - a signed-out caller, an unlinked session and a demoted admin's session get exactly the
 //     answer every other admin route gives them, and change nothing;
-//   - a request without the dashboard's X-CG-Request marker is refused like any admin write.
+//   - a request without the dashboard's X-CG-Request marker is refused like any admin write;
+//   - PUT …/skills makes a department's skills exactly the two lists (an admin may choose any
+//     enabled catalog skill nobody owns, hidden ones included), audited `department_skills_changed`
+//     with `via: "admin-ui"`; the listing carries the catalog's `skillOptions`.
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -25,7 +28,9 @@ const { createAdminAccount, ensureUserAdminAccount } = await import("../src/conf
 const { createAdminSession } = await import("../src/web/auth.js");
 const { createWebApp } = await import("../src/web/app.js");
 const { readEvents } = await import("../src/util/logger.js");
-const { listDepartments } = await import("../src/gateway/departments.ts");
+const { listDepartments, getDepartment } = await import("../src/gateway/departments.ts");
+const catalog: any = await import("../src/gateway/skills/catalog.js");
+const authoring: any = await import("../src/gateway/skills/authoring.js");
 
 const ADMIN = "UDEPTROUTESADMIN";
 saveSettings({ adminPassword: "departments-routes-test-password", publicUrl: "" });
@@ -140,7 +145,7 @@ test("signed-out, unlinked and demoted callers get every admin route's own refus
   const before = JSON.stringify(await listDepartments());
   const [first] = await listDepartments();
   const routes = [["GET", "/api/departments"], ["POST", "/api/departments"], ["PATCH", `/api/departments/${first.id}`],
-    ["DELETE", `/api/departments/${first.id}`], ["PUT", `/api/departments/${first.id}/people`]] as const;
+    ["DELETE", `/api/departments/${first.id}`], ["PUT", `/api/departments/${first.id}/people`], ["PUT", `/api/departments/${first.id}/skills`]] as const;
   const body = (method: string) => (method === "GET" || method === "DELETE" ? undefined : { name: "Hijacked", managers: [], members: [] });
   const reference = async (method: string, cookie: string) =>
     call(method === "GET" ? "GET" : "PUT", method === "GET" ? "/api/users" : "/api/users/someone", { cookie, body: method === "GET" ? undefined : {} });
@@ -164,4 +169,42 @@ test("signed-out, unlinked and demoted callers get every admin route's own refus
   const unmarked = await call("POST", "/api/departments", { body: { name: "Unmarked" }, marker: false });
   assert.ok(unmarked.status >= 400, `unmarked write refused (${unmarked.status})`);
   assert.equal(JSON.stringify(await listDepartments()), before);
+});
+
+test("an admin gives a department its skills: any enabled catalog skill nobody owns, audited, and the listing offers them", async () => {
+  const md = (name: string) => [{ path: "SKILL.md", content: `---\nname: ${name}\ndescription: Routes fixture ${name}.\n---\nFollow ${name}.\n` }];
+  catalog.putSkillRevision({ files: md("dr-style"), ownerKind: "local" });
+  catalog.putSkillRevision({ files: md("dr-hidden"), ownerKind: "local" });
+  catalog.setSkillDiscoverable("dr-hidden", false);
+  await authoring.createLocalSkill({ files: md("dr-own"), createdBy: ADMIN, personal: true, publish: false });
+  const id = (await call("POST", "/api/departments", { body: { name: "Skilled" } })).json.department.id;
+
+  const listed = await call("GET", "/api/departments");
+  const keys = listed.json.skillOptions.map((option: any) => option.key);
+  assert.ok(keys.includes("dr-style") && keys.includes("dr-hidden"), "an admin may give a hidden skill");
+  assert.equal(keys.includes("dr-own"), false, "never a personal skill");
+  assert.deepEqual(listed.json.skillOptions.find((option: any) => option.key === "dr-style"), { key: "dr-style", name: "dr-style", description: "Routes fixture dr-style." });
+
+  const seen = departmentEvents().length;
+  const saved = await call("PUT", `/api/departments/${id}/skills`, { body: { active: ["DR-Style"], available: ["dr-hidden"] } });
+  assert.equal(saved.status, 200);
+  assert.deepEqual([saved.json.ok, saved.json.department.activeSkills, saved.json.department.availableSkills], [true, ["dr-style"], ["dr-hidden"]]);
+  const [row]: any[] = departmentEvents();
+  assert.equal(departmentEvents().length, seen + 1);
+  assert.deepEqual([row.event, row.department, row.activeAdded, row.availableAdded, row.source, row.via, row.userId], ["department_skills_changed", id, ["dr-style"], ["dr-hidden"], "admin-ui", "admin-ui", ADMIN]);
+
+  const before = JSON.stringify(await getDepartment(id));
+  for (const [route, body, status, code] of [
+    [`/api/departments/${id}/skills`, { active: ["dr-own"] }, 400, "invalid"],
+    [`/api/departments/${id}/skills`, { available: ["no-such-skill"] }, 400, "invalid"],
+    [`/api/departments/${id}/skills`, { active: "dr-style" }, 400, "invalid"],
+    ["/api/departments/dep-ffffffffffff/skills", { active: [] }, 404, "not-found"],
+  ] as const) {
+    const answer = await call("PUT", route, { body });
+    assert.deepEqual([answer.status, answer.json.ok, answer.json.code], [status, false, code], `${route} ${JSON.stringify(body)}`);
+  }
+  assert.match((await call("PUT", `/api/departments/${id}/skills`, { body: { active: ["dr-own"] } })).json.error, /is a personal skill and cannot be given to a department/);
+  assert.equal(JSON.stringify(await getDepartment(id)), before, "a refusal changes nothing");
+  assert.equal(departmentEvents().length, seen + 1);
+  await call("DELETE", `/api/departments/${id}`);
 });

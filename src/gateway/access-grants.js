@@ -1,7 +1,9 @@
-// Effective tool grants are a live union of three independently managed tiers:
-// organization defaults + conversation grants + the active user's grants. The union is resolved
-// for every run, so changing the organization tier immediately affects existing channels; nothing
-// is copied when the bot joins a channel.
+// Effective tool grants are a live union of independently managed tiers: organization defaults +
+// conversation grants (+ a thread's additions) + the active user's own grants + the skills the
+// active user's DEPARTMENTS make always active for them (skills only). The union is resolved for
+// every run, so changing the organization tier immediately affects existing channels; nothing is
+// copied when the bot joins a channel. The thread, user and department tiers belong to one run's
+// author and never reach the conversation's durable (shared) skills.
 //
 // `allowedMcps` is the ONE list of selected catalog connections a tier holds, whichever harness
 // runs (config/connection-list.ts). A tier that still carries the retired per-harness twin is read
@@ -154,15 +156,27 @@ export function sharedSkillGrants({ organization = [], channel = [], lookupSkill
 }
 
 // The note a run carries when grants were skipped. Personal-tier skips are the author's own
-// grants; shared-tier skips are a channel/organization setting an admin must fix.
+// grants; department-tier skips are a department's choice its managers must fix; shared-tier skips
+// are a channel/organization setting an admin must fix. A personal grant that lapsed because no
+// department makes its hidden skill available any more is named as that, never as foreign.
 export function skippedSkillGrantsWarning(skipped = []) {
   if (!skipped.length) return "";
   const item = (entry) => entry.reason === "foreign-personal-dependency" ? `${entry.name} (requires ${entry.dependency})` : entry.name;
   const it = (n) => (n === 1 ? "it" : "them");
   const lines = [];
-  const mine = skipped.filter((entry) => (entry.tier || "user") === "user");
+  const mine = skipped.filter((entry) => (entry.tier || "user") === "user" && entry.reason !== "department-unavailable");
   if (mine.length) {
     lines.push(`⚠️ Skipped ${mine.length === 1 ? "a skill" : `${mine.length} skills`} in your personal grants: ${mine.map(item).join(", ")} — ${mine.length === 1 ? "it is" : "they are"} another person's personal skill. An admin can remove ${it(mine.length)} under Users, or the author can make ${it(mine.length)} an organization skill. Continuing without ${it(mine.length)}.`);
+  }
+  const lapsed = skipped.filter((entry) => (entry.tier || "user") === "user" && entry.reason === "department-unavailable");
+  if (lapsed.length) {
+    lines.push(`⚠️ Not loading ${lapsed.length === 1 ? "a skill" : `${lapsed.length} skills`} you added for yourself: ${lapsed.map(item).join(", ")} — you added ${it(lapsed.length)} while one of your departments made ${it(lapsed.length)} available, and none does now. ${lapsed.length === 1 ? "It loads" : "They load"} again if a department makes ${it(lapsed.length)} available to you; remove ${it(lapsed.length)} from your skills if you no longer want ${it(lapsed.length)}. Continuing without ${it(lapsed.length)}.`);
+  }
+  const department = skipped.filter((entry) => entry.tier === "department");
+  if (department.length) {
+    const names = [...new Set(department.flatMap((entry) => (entry.departments || []).map((source) => source.name)))];
+    const from = names.length ? `your department${names.length === 1 ? "" : "s"} ${names.join(", ")}` : "your departments";
+    lines.push(`⚠️ Skipped ${department.length === 1 ? "a skill" : `${department.length} skills`} that ${from} make${names.length === 1 ? "s" : ""} always active: ${department.map(item).join(", ")} — a personal skill loads only for its author. A manager of the department or an admin can remove ${it(department.length)} there, or the author can make ${it(department.length)} an organization skill. Continuing without ${it(department.length)}.`);
   }
   for (const tier of ["thread", "channel", "organization"]) {
     const shared = skipped.filter((entry) => entry.tier === tier);
@@ -183,6 +197,16 @@ export function skippedSkillGrantsWarning(skipped = []) {
 // — so a thread's skills ride the per-run overlay and its MCP additions the per-run config, and a
 // sibling thread never sees either. Its skills are filtered exactly like a shared tier: no
 // personal skill, directly or through `requires:`.
+//
+// `loadDepartmentSkills(authorId)` → `{ active, available }` (gateway/departments.ts
+// departmentSkillsOf): what the author's departments give them, read live. Like the personal tier
+// it is loaded only for a trusted principal and joins `effective` only, so the active skills ride
+// the author's own per-run path and another author in the same conversation never gets them. They
+// are filtered like a shared tier (owner ""): a department never carries a personal skill, directly
+// or through `requires:`. `available` decides one thing here: a personal grant the author made
+// while a department made a hidden skill available to them (`departmentSkillGrants` on the user
+// record) lapses — skipped, reason `department-unavailable` — while no department of theirs offers
+// it any more and they could not otherwise see it; it loads again if one does.
 export async function resolveRunAccessGrants({
   organization = {},
   channel = {},
@@ -190,23 +214,55 @@ export async function resolveRunAccessGrants({
   authorId = "",
   untrustedPrincipal = false,
   loadUser = async () => null,
+  loadDepartmentSkills = async () => ({ active: [], available: [] }),
   lookupSkill = () => null,
 } = {}) {
   const storedUser = untrustedPrincipal ? {} : ((await loadUser(authorId)) || {});
+  const departments = untrustedPrincipal || !authorId ? { active: [], available: [] } : ((await loadDepartmentSkills(authorId)) || { active: [], available: [] });
   const userSkills = filterSkillGrants(storedUser.skills, authorId, lookupSkill, "user");
-  const user = { ...storedUser, skills: userSkills.names };
+  const lapsed = lapsedDepartmentGrants(userSkills.names, storedUser, departments, lookupSkill);
+  const user = { ...storedUser, skills: userSkills.names.filter((name) => !lapsed.has(name.toLowerCase())) };
+  const departmentSkills = filterSkillGrants((departments.active || []).map((grant) => grant.name), "", lookupSkill, "department");
+  const sources = new Map((departments.active || []).map((grant) => [String(grant.name).toLowerCase(), grant.departments || []]));
+  const departmentSkipped = departmentSkills.skipped.map((entry) => ({ ...entry, departments: sources.get(entry.name.toLowerCase()) || [] }));
+  const departmentTier = { skills: departmentSkills.names };
   const shared = sharedSkillGrants({ organization: organization?.skills, channel: channel?.skills, lookupSkill });
   const org = { ...organization, skills: shared.organization };
   const chan = { ...channel, skills: shared.channel };
   const threadSkills = filterSkillGrants(thread?.skills, "", lookupSkill, "thread");
   const threadTier = { ...thread, skills: threadSkills.names };
+  const lapsedSkipped = userSkills.names.filter((name) => lapsed.has(name.toLowerCase())).map((name) => ({ name, tier: "user", reason: "department-unavailable" }));
   return {
     shared: resolveAccessGrants({ organization: org, channel: chan }),
-    effective: resolveAccessGrants({ organization: org, channel: chan, thread: threadTier, user }),
+    effective: resolveAccessGrants({ organization: org, channel: chan, thread: threadTier, user: { ...user, skills: unionGrantEntries(user.skills, departmentTier.skills) } }),
     user: resolveAccessGrants({ user }),
     thread: resolveAccessGrants({ thread: threadTier }),
-    skippedSkills: [...shared.skipped, ...threadSkills.skipped, ...userSkills.skipped],
+    // The author's department skills that load, each with the departments it comes from.
+    department: {
+      skills: departmentSkills.names,
+      sources: departmentSkills.names.map((name) => ({ name, departments: sources.get(name.toLowerCase()) || [] })),
+    },
+    skippedSkills: [...shared.skipped, ...threadSkills.skipped, ...userSkills.skipped, ...lapsedSkipped, ...departmentSkipped],
   };
+}
+
+// The author's personal grants that came through a department's availability and lapsed: the
+// user record lists the ones made that way (`departmentSkillGrants`, lower-case names); one lapses
+// while none of the author's departments offers it (active or available) and the author could not
+// see it otherwise — it is not discoverable (an admin sees everything; isAdmin on the record). A
+// grant of a skill the author could find anyway never lapses: anyone could make it again.
+export function lapsedDepartmentGrants(names, storedUser, departments, lookupSkill) {
+  const marked = new Set(sanitizeSkillGrantNames(storedUser?.departmentSkillGrants).map((name) => name.toLowerCase()));
+  const lapsed = new Set();
+  if (!marked.size || storedUser?.isAdmin === true) return lapsed;
+  const offered = new Set([...(departments.active || []), ...(departments.available || [])].map((grant) => String(grant.name).toLowerCase()));
+  for (const name of names) {
+    const key = name.toLowerCase();
+    if (!marked.has(key) || offered.has(key)) continue;
+    const skill = lookupSkill(name);
+    if (skill && skill.visibility !== "personal" && !skill.discoverable) lapsed.add(key);
+  }
+  return lapsed;
 }
 
 export async function resolveRunUserIdentity({

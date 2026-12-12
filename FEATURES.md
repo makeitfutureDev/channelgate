@@ -8,10 +8,9 @@ person of a department is one or the other (a manager is one of the department's
 a person may be in several departments. Engine-independent: no turn runs. People on Slack,
 Microsoft Teams and Google Chat are chosen and listed alike.
 
-What a department gives: a manager's READ-ONLY access to the department's people's connected
-accounts from a script (Composio SDK mode; "A department's manager reads its people's connected
-accounts" under the Composio script relay). Department skills (always active or available to its
-people) are a later change.
+A department gives its people **department skills** (below), and gives its managers READ-ONLY
+access to the department's people's connected accounts from a script (Composio SDK mode; "A
+department's manager reads its people's connected accounts" under the Composio script relay).
 
 - **The page** (`ui/admin-pages/departments.ts`, a release page mounted by the shell with its
   dialogs and its names for the chat systems): a table of every department by name (its managers
@@ -22,7 +21,7 @@ people) are a later change.
   and **Members**, each the shared people picker over the user directory (search by name or id,
   pointer or keyboard; an account on another chat system carries its chat system's name), which
   offers only approved users and admins; **Save people** (someone chosen in both lists is saved as
-  a manager); the department's skills shown read-only; and **Delete department**, which asks
+  a manager); the department's skills (below); and **Delete department**, which asks
   first, naming the department, how many managers and members lose their place in it, that the
   people stay users and that it cannot be undone. Refusals are shown in the server's words. An
   editor with unsaved input survives leaving the page and coming back. If the user directory
@@ -44,16 +43,103 @@ people) are a later change.
   `Cache-Control: no-store`): `GET /api/departments` → `{departments}`; `POST /api/departments
   {name}` → 201 `{department}`; `PATCH /api/departments/:id {name}`; `DELETE /api/departments/:id`
   → `{deleted: {id, name}}`; `PUT /api/departments/:id/people {managers, members}` (replaces both
-  lists). A refusal is `{ok: false, error, code}`: 400 `invalid` or `unknown-user`, 404
-  `not-found`, 409 `duplicate`. Contract: `ui/contracts/departments.ts`.
+  lists); `PUT /api/departments/:id/skills {active, available}` (below). A refusal is
+  `{ok: false, error, code}`: 400 `invalid` or `unknown-user`, 403 `forbidden`, 404 `not-found`,
+  409 `duplicate`. Contract: `ui/contracts/departments.ts`.
 - **Audit** (Admin → Activity, admin events): `department_created`, `department_renamed` (with the
   former name), `department_deleted` (with the counts) and `department_people_changed`
   (`managersAdded`, `managersRemoved`, `membersAdded`, `membersRemoved`), each naming the admin
   (`admin:<account>` and the linked user id) and `source: "admin-ui"`; ids and names only.
-- **Storage**: migration 76, tables `departments` (with a JSON `data` for the department's later
-  fields) and `department_members` (one row per person per department, role `manager` or
+- **Storage**: migration 76, tables `departments` (with a JSON `data` holding the department's
+  skill lists) and `department_members` (one row per person per department, role `manager` or
   `member`), in `src/gateway/departments-store.ts`.
 → TEST-PLAN: Departments.
+
+### Department skills (0.7.3, 2026-12-12)
+
+A department's managers choose skills for everyone in it — "an organization skill, enforced for
+the team". Each catalog skill is **Off**, **Available** or **Always active** for a department
+(stored as `availableSkills` / `activeSkills` in its data; a name in both is active). Cross
+platform and cross harness: Slack, Microsoft Teams and Google Chat; Claude Code, Codex and
+Antigravity, and SSH sessions.
+
+- **Always active** skills load on every turn a person of the department authors, in any
+  conversation, read live through `departmentsOf` (a linked account on another chat system counts;
+  a person who lost approval gets none). They travel the per-author path, never the shared one:
+  the per-run plugin dir for Claude Code, the per-turn catalog for Codex, the private run home for
+  Antigravity, and an SSH session's own copy; they are never written to the conversation's
+  `.claude/skills`, so nobody else in the conversation gets them. The person cannot switch them off;
+  an untrusted principal (the run API, an unvouched caller) gets none; Lean drops them as it drops
+  every optional skill. A disabled (deleted) skill is not delivered, as for every tier; a skill
+  that is, or requires, someone's personal skill is skipped and named with its department.
+- **Available** skills are the department's people's to switch on for themselves (Settings →
+  Skills, Slack's Settings → You, `skill_grants` `add` scope `personal`), and to find
+  (`skill_catalog` `list` / `info` / `file`) even when the skill is not listed for everyone.
+  Nobody outside the department sees a hidden one through this.
+- **Never moved to anyone else.** A skill a department gives a person — always active, or available
+  and switched on — is theirs, never a conversation's: what a conversation may receive (`skill_grants`
+  `add` scope `channel`, the conversation pickers of Activity, Slack's Settings → Skills and the
+  Teams / Google Chat settings card, and a skill's `update`, `delete`, `scope` and `publish`) is
+  judged on what that conversation already has — the organization and channel (template) tiers —
+  and the person's rank, never on their own tier. A department person cannot add a hidden department
+  skill to a channel, a template (admins only) or the organization tier (admins only).
+- **When availability ends** (the skill is switched off for the department, or the person leaves
+  it): a personal grant made only because a department offered a hidden skill (marked on the user
+  record, `departmentSkillGrants`) **lapses** — kept, not loaded, and named wherever the person's
+  skills are listed (Settings → Skills, Slack's Settings → You and App Home, `skill_grants show`,
+  the turn's skipped-skills note), so it loads again by itself if a department offers it again; the
+  person may remove it. A skill that is discoverable anyway, and a grant an admin made, never lapse.
+  The lapse holds everywhere, not only in runs: one function answers which of a person's stored
+  grants are in force (`personalGrantsInForce`, `src/gateway/skills/grants-in-force.ts`), and the
+  skill tools, a personal catalog token (`/mcp/skills`) and the personal pickers read it, so a former
+  member can no longer read, list or reach the hidden skill, nor add it to a channel. Adding a
+  marked grant again (say in a conversation where the skill is active anyway) keeps the mark.
+- **Who may choose**: a current manager of the department (under this account or a linked one) or
+  an organization admin, checked live right before the write (`setDepartmentSkills` in
+  `src/gateway/departments.ts`, the one logic function every door calls). **Which skills**: an
+  enabled catalog skill that is nobody's personal skill. A manager who is not an admin newly
+  chooses only what they could pick for a conversation they are in — a discoverable skill —
+  never a hidden one, even one another of their departments makes available; a skill already the
+  department's may move between levels or be switched off whatever has happened to it since.
+- **Doors**: the admin Departments drawer (a searchable list, each skill with Off / Available /
+  Always active, **Save skills**; `PUT /api/departments/:id/skills`, the listing carries
+  `skillOptions`); Activity → Settings → Skills for a manager (a "Your skills" / one tab per
+  managed department switch above the picker, each department's skills as cards with the level
+  choice and one save; `src/web/activity-departments.ts`: session, then the session's CSRF token
+  and the session again right before the write, 403 for anyone who does not manage that
+  department; a person who manages nothing sees nothing new); and the gateway tool
+  `skill_grants` with `scope: "department"`, `department` (id or exact name) and, on `add`,
+  `level` (`active` or `available`) — refused in words unless the caller manages the department or
+  is an admin, and unless a person's own message started the turn (the run's signed origin,
+  `personMessage`): a schedule, a background agent or job, a loop, a continuation, a diagnosis, a
+  memory review, a voice call's task, a request sent from another conversation and the run API are
+  refused ("A department's skills change only when its manager or an organization admin asks for it
+  in a message of their own … Ask for it in a message of your own, or change it on the Activity
+  page"), and nothing is written; `show` with `department` reads a department the caller is in or
+  manages, from any origin. Authority is checked before existence on every door: someone who may
+  not choose gets the same refusal for a real department and an unknown id; an admin gets
+  not-found.
+- **Where a skill comes from** is named everywhere, never as "personal": Activity → Settings →
+  Skills (always active ones locked on and badged "Always active · <department>", available ones
+  "Available · <department>"), Slack's Settings → You and App Home, `skill_grants show` ("always
+  active for you from your department Sales"), and the skipped-skills note.
+- **Warm sessions**: any per-author skill used to make every Claude turn of that author start
+  cold (the per-run plugin is deleted after the run). A department's always active skills that are
+  all discoverable — readable in the catalog by anyone a conversation admits — are now published
+  content-addressed under the artifact dir's `department-plugins/<digest>`, so those turns keep
+  the warm pool. That copy lives in the channel's artifact root, which a run can write: it is
+  checked at turn start (a real directory, no link at its name, hashing to its name) and a copy
+  that fails is removed and published again from the catalog; a change made during a turn is
+  not caught until the next one. It is safe to share that way only because it holds nothing but
+  skills everyone the conversation admits can read anyway. A hidden or personal skill among the
+  author's skills keeps the per-run copy and the cold start.
+- **Session offers**: a department skill is offered to a session as the author's own, so one
+  added mid-session is offered on the next turn and one taken away is named as withdrawn to that
+  author only.
+- **Audit**: `department_skills_changed` (`department`, `name`, `activeAdded`, `activeRemoved`,
+  `availableAdded`, `availableRemoved`, the actor, `source` and `via`: `admin-ui`,
+  `activity_skills` or `gateway-mcp`).
+→ TEST-PLAN: Department skills.
 
 ## Composio SDK file attachments work in ordinary conversations (0.7.3, 2026-12-11)
 

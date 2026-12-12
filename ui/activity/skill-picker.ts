@@ -21,7 +21,10 @@ import { type Child, h } from "../kit/dom.ts";
 import { markClean } from "../kit/release.ts";
 import { cardIcon, cardText, viewTabs } from "./settings/connections.ts";
 
-const SOURCE: Readonly<Record<string, string>> = { channel: "Added here", organization: "Organization", template: "Template", repository: "Repository", personal: "Only me" };
+const SOURCE: Readonly<Record<string, string>> = { channel: "Added here", organization: "Organization", template: "Template", repository: "Repository", personal: "Only me", department: "Department", "department-available": "Department" };
+// A department skill is badged with its department(s), never as the person's own.
+const badgeOf = (skill: SkillRow): string => (skill.department && skill.source.startsWith("department")
+  ? `${skill.source === "department" ? "Always active" : "Available"} · ${skill.department}` : SOURCE[skill.source] ?? "");
 // The views: the skills that load here (on, always-on included) and every skill available.
 type Tab = "active" | "all";
 /** The id of the person's own skills. */
@@ -69,9 +72,11 @@ function readView(value: unknown): SkillsView {
     linked: isRecord(value.linked) ? { name: text(value.linked.name) } : null,
     template: text(value.template), dmTemplate: value.dmTemplate === true,
     notLoaded: Array.isArray(value.notLoaded) ? value.notLoaded.map(text).filter(Boolean) : [],
+    lapsed: Array.isArray(value.lapsed) ? value.lapsed.map(text).filter(Boolean) : [],
     pending: records<PendingSkillApproval>(value.pending),
     skills: records<SkillRow>(value.skills).filter(skill => typeof skill.key === "string" && skill.key)
-      .map(skill => ({ key: skill.key, name: text(skill.name) || skill.key, description: text(skill.description), selected: skill.selected === true, locked: skill.locked === true, source: text(skill.source) })),
+      .map(skill => ({ key: skill.key, name: text(skill.name) || skill.key, description: text(skill.description), selected: skill.selected === true, locked: skill.locked === true, source: text(skill.source),
+        ...(text(skill.department) ? { department: text(skill.department) } : {}) })),
   };
 }
 
@@ -147,7 +152,12 @@ function pendingView(state: SkillPickerState): Child {
 function infoView(data: SkillsView | null, personal: boolean): Child {
   const lines: string[] = [];
   if (data) {
-    if (data.kind === "personal") lines.push("Skills you pick here load into every run you start, in any conversation. Nobody else’s runs use them.");
+    if (data.kind === "personal") {
+      lines.push("Skills you pick here load into every run you start, in any conversation. Nobody else’s runs use them.");
+      if (data.skills.some(skill => skill.source === "department")) lines.push("Skills marked Always active come from your department: they are on in every run you start and only its managers can change that.");
+      if (data.skills.some(skill => skill.source === "department-available")) lines.push("Skills marked Available come from your department: switch them on here to use them.");
+      if (data.lapsed?.length) lines.push(`Not loaded: ${data.lapsed.join(", ")} — you added ${data.lapsed.length === 1 ? "it" : "them"} while one of your departments made ${data.lapsed.length === 1 ? "it" : "them"} available, and none does now. ${data.lapsed.length === 1 ? "It loads" : "They load"} again if a department makes ${data.lapsed.length === 1 ? "it" : "them"} available to you.`);
+    }
     else if (data.linked) lines.push(`This conversation shares the setup of ${data.linked.name}. Change its skills there.`);
     else {
       lines.push(personal ? "Skills picked here load for your runs in your direct messages with the agent, and nowhere else."
@@ -162,7 +172,8 @@ function infoView(data: SkillsView | null, personal: boolean): Child {
 
 // Why a locked skill is on, in words.
 const lockedWhy = (skill: SkillRow) => (skill.source === "organization" ? "Always on for the whole organization."
-  : `Comes from this conversation’s ${skill.source === "template" ? "skill template" : "repository"}.`);
+  : skill.source === "department" ? `Always active for the people of ${skill.department || "your department"}.`
+    : `Comes from this conversation’s ${skill.source === "template" ? "skill template" : "repository"}.`);
 
 // One skill as a card of the grid (Connections' card): its initials, its name, where it comes from
 // and whether it is on, its description, and the switch that turns it on or off. A locked skill's
@@ -170,7 +181,8 @@ const lockedWhy = (skill: SkillRow) => (skill.source === "organization" ? "Alway
 function skillCard(state: SkillPickerState, skill: SkillRow, editable: boolean, visible: boolean): HTMLElement {
   const key = lower(skill.key);
   const on = skill.locked || state.picked.includes(key);
-  const badge = skill.locked || on ? SOURCE[skill.source] : undefined;
+  // A skill a department makes available is badged even while off: that is where it comes from.
+  const badge = skill.locked || on || skill.source === "department-available" ? badgeOf(skill) : undefined;
   return h("label", { class: { "connection-app-card": true, "skill-card": true, locked: skill.locked, on }, attrs: { hidden: !visible, title: skill.locked ? lockedWhy(skill) : null }, dataset: { key: `skill:${key}` } },
     cardIcon(skill.name),
     cardText([skill.name, lower(skill.name) !== key ? h("code", null, skill.key) : null],
@@ -257,6 +269,6 @@ export const skillPickerActions: Readonly<Record<string, SkillPickerAction>> = {
     await loadSkills(host, id);
     const fresh = host.get().data;
     host.set({ notice });
-    if (fresh) host.saved?.(id, fresh.skills.filter(skill => skill.selected && skill.source !== "organization").length);
+    if (fresh) host.saved?.(id, fresh.skills.filter(skill => skill.selected && skill.source !== "organization" && skill.source !== "department").length);
   },
 };

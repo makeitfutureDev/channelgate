@@ -212,16 +212,33 @@ async function materializePlugin({ base, pluginDir, name, description, skillName
 // return that path. Content-addressed and immutable: identical content lands on the path that
 // already exists (the staging copy is dropped), so a process holding an older digest keeps reading
 // exactly what it started with. `base` is the artifact root both sit under (shared-files.ts).
-export async function publishContentAddressedPlugin(base, stagingDir, parentDir) {
+//
+// `verify`: an existing digest dir is used only when its tree still hashes to that digest (the
+// artifact root is writable from inside the container); one that does not is replaced by the
+// staging copy. "" (the staging copy left where it is, for the caller to use instead) only when a
+// concurrent turn's copy under that name fails the same check.
+export async function publishContentAddressedPlugin(base, stagingDir, parentDir, { verify = false } = {}) {
   const digest = await treeDigest(stagingDir);
   const published = path.join(parentDir, digest);
   ensureSharedDir(base, path.relative(base, parentDir));
-  if (await exists(published)) removeSharedPath(base, stagingDir);
-  else {
-    try { renameShared(base, stagingDir, published); } catch (error) {
-      if (!["EEXIST", "ENOTEMPTY"].includes(error?.code) || !(await exists(published))) throw error;
+  // `verify`: the copy under that name must still be a real directory that hashes to it. A run can
+  // write the artifact root, so a copy that does not is removed (no-follow: a link at the name is
+  // unlinked, never followed, and nothing inside is descended through a link) and this turn's fresh
+  // copy is published in its place.
+  const intact = async () => !verify || ((await isRealDir(published)) && (await treeDigest(published).catch(() => "")) === digest);
+  if (await exists(published)) {
+    if (await intact()) {
       removeSharedPath(base, stagingDir);
+      return published;
     }
+    console.warn(`[skills] ${path.relative(base, published)} no longer matches its content digest; replacing it with a fresh copy`);
+    removeSharedPath(base, published);
+  }
+  try { renameShared(base, stagingDir, published); } catch (error) {
+    if (!["EEXIST", "ENOTEMPTY"].includes(error?.code) || !(await exists(published))) throw error;
+    // Another turn published the same digest first: use it only when it is intact.
+    if (!(await intact())) return "";
+    removeSharedPath(base, stagingDir);
   }
   return published;
 }
@@ -269,6 +286,10 @@ export async function createRunGrantArtifacts({
   slug,
   meta = {},
   userSkills = [],
+  // The author's user-only skills are all department skills anyone admitted here could read in
+  // the catalog anyway (skill-grant-lists.ts stableUserSkillPlugin): publish them content-addressed
+  // so the Claude warm pool can keep this author's process between turns.
+  stableUserSkills = false,
   sharedSkills = [],
   workspaceSkillsDir = "",
   workspaceAgentsDir = "",
@@ -380,7 +401,11 @@ export async function createRunGrantArtifacts({
     }
 
     // User grants differ by author, so they remain per-run and make only those Claude turns cold.
-    // They are deleted after the process exits.
+    // They are deleted after the process exits. The one exception is `stableUserSkills` (see the
+    // parameter): such a plugin holds nothing another author here could not read, so it is
+    // published under `<artifactRoot>/department-plugins/<digest>` like the shared plugin and the
+    // turn stays eligible for the warm pool. A published copy that no longer hashes to its name
+    // (edited from inside the container) is not used: the turn falls back to the per-run copy.
     claudePluginDirs.push(...(pluginRuntime.claude?.dirs || []));
     let claudePluginEphemeral = personalPackages.length > 0;
     if (userSkills.length > 0) {
@@ -392,9 +417,13 @@ export async function createRunGrantArtifacts({
       missingSkills = [...new Set([...missingSkills, ...personal.missing])];
       for (const name of personal.invalidSkillFolders) invalidSkillFolders.add(name);
       if (personal.populated) {
-        claudePluginDirs.push(pluginDir);
-        claudePluginEphemeral = true;
-        const personalDir = path.join(pluginDir, "skills");
+        const stable = stableUserSkills && personalPackages.length === 0
+          ? await publishContentAddressedPlugin(artifactRoot, pluginDir, path.join(artifactRoot, "department-plugins"), { verify: true })
+          : "";
+        const userPluginDir = stable || pluginDir;
+        claudePluginDirs.push(userPluginDir);
+        if (!stable) claudePluginEphemeral = true;
+        const personalDir = path.join(userPluginDir, "skills");
         personalSkillsDir = personalDir;
         for (const entry of (await readdir(personalDir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
           if (!entry.isDirectory()) continue;

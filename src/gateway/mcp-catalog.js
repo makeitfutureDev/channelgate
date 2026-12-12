@@ -116,8 +116,8 @@ export const GATEWAY_ACTION_TOOL_BASES = Object.freeze({
   // add_/remove_channel_skills, add_/remove_my_skills and add_/remove_org_skills.
   skill_grants: Object.freeze({
     show: { basis: "read-only", why: "What loads here, by tier, with its context cost; changes nothing." },
-    add: { basis: "gateway-gated", why: "Channel scope: the conversation's members, checked by the handler; personal: the verified author only; organization: admins at the gate, behind its approval card." },
-    remove: { basis: "gateway-gated", why: "Channel scope: the conversation's members; personal: the verified author only; organization: admins at the gate. Only takes grants away." },
+    add: { basis: "gateway-gated", why: "Channel scope: the conversation's members, checked by the handler; personal: the verified author only; department: the department's current managers and organization admins, checked live by the department logic before it writes; organization: admins at the gate, behind its approval card." },
+    remove: { basis: "gateway-gated", why: "Channel scope: the conversation's members; personal: the verified author only; department: its current managers and organization admins; organization: admins at the gate. Only takes grants away." },
   }),
   // Skill authoring (src/mcp/tools/skills.js), merged in 0.7.3 from create_skill, update_skill,
   // delete_skill, publish_skill, set_skill_scope and set_skill_governance.

@@ -17,7 +17,7 @@ import { patch } from "../kit/patch.js";
 import { markClean, markDirty } from "../kit/release.js";
 import { confirmDialog } from "../views/confirm-dialog.js";
 import { buildDrawer } from "./departments/drawer.js";
-import { filterDepartments, namesPreview, plural, readChange, readDepartments, readPeopleDirectory, withoutStanding, } from "./departments/model.js";
+import { filterDepartments, namesPreview, plural, readChange, readDepartments, readPeopleDirectory, readSkillOptions, withoutStanding, } from "./departments/model.js";
 export const LIST = "/api/departments";
 function renderTable(departments, all, query, selected) {
     if (!departments.length) {
@@ -38,6 +38,7 @@ export function mountAdmin(root, surface, host = {}) {
     const left = new AbortController();
     let departments = [];
     let directory = null;
+    let skillOptions = [];
     let directoryError = "";
     let loaded = false;
     let query = "";
@@ -76,6 +77,7 @@ export function mountAdmin(root, surface, host = {}) {
             ...(host.accountLabel ? { accountLabel: host.accountLabel } : {}),
             directory: () => directory,
             directoryError: () => directoryError,
+            skillOptions: () => skillOptions,
             close: closeDrawer,
             saved: async (updated) => {
                 departments = departments.map((entry) => (entry.id === updated.id ? updated : entry))
@@ -109,6 +111,7 @@ export function mountAdmin(root, surface, host = {}) {
         if (left.signal.aborted)
             return;
         departments = readDepartments(list);
+        skillOptions = readSkillOptions(list);
         directory = users.value;
         directoryError = users.error;
         loaded = true;

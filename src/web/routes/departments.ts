@@ -8,19 +8,29 @@
 //   PATCH  /api/departments/:id        { name }             rename it
 //   DELETE /api/departments/:id                             delete it (its people stay users)
 //   PUT    /api/departments/:id/people { managers, members } replace both lists
+//   PUT    /api/departments/:id/skills { active, available } replace its skills (always active / available)
+//
+// The list carries `skillOptions`: every catalog skill a department can be given (enabled and
+// nobody's personal skill), for the drawer's skills editor; an admin may choose any of them.
 //
 // A door to src/gateway/departments.ts, never a second implementation: every rule (names, who may
 // be added, the size bound) and the audit rows are the logic's. A refusal answers the logic's own
-// sentence with its code: 400 `invalid` / `unknown-user`, 404 `not-found`, 409 `duplicate`.
+// sentence with its code: 400 `invalid` / `unknown-user`, 403 `forbidden`, 404 `not-found`, 409 `duplicate`.
 import { Router, type Request, type Response, type NextFunction } from "express";
-import type { DepartmentChange, DepartmentDeleted, DepartmentRefusal, DepartmentsList } from "../../../ui/contracts/departments.ts";
+import type { DepartmentChange, DepartmentDeleted, DepartmentRefusal, DepartmentSkillOption, DepartmentsList } from "../../../ui/contracts/departments.ts";
 import {
-  createDepartment, type DepartmentActor, DepartmentError, deleteDepartment, listDepartments, renameDepartment, setDepartmentPeople,
+  createDepartment, type DepartmentActor, DepartmentError, deleteDepartment, departmentSkillRows, listDepartments, renameDepartment, setDepartmentPeople,
+  setDepartmentSkills,
 } from "../../gateway/departments.ts";
 import { adminSession } from "../auth.js";
 import { adminActorOf } from "../admin-runtime-door.ts";
 
-const STATUS: Record<DepartmentError["code"], number> = { invalid: 400, "unknown-user": 400, "not-found": 404, duplicate: 409 };
+const STATUS: Record<DepartmentError["code"], number> = { invalid: 400, "unknown-user": 400, forbidden: 403, "not-found": 404, duplicate: 409 };
+
+// Every catalog skill an admin may give a department (departments.ts departmentSkillRows with no
+// department: what is choosable, nothing chosen yet).
+const skillOptions = (): DepartmentSkillOption[] => departmentSkillRows({ activeSkills: [], availableSkills: [] }, { admin: true })
+  .map((row) => ({ key: row.key, name: row.name, description: row.description }));
 
 // Who acted, as the other admin routes name an admin: `admin:<account>`, and the chat user the
 // account is linked to, when it is.
@@ -44,7 +54,7 @@ export function createDepartmentsRouter() {
 
   router.get("/departments", async (_req, res, next) => {
     try {
-      const answer: DepartmentsList = { ok: true, departments: await listDepartments() };
+      const answer: DepartmentsList = { ok: true, departments: await listDepartments(), skillOptions: skillOptions() };
       res.json(answer);
     } catch (error) { fail(res, next, error); }
   });
@@ -74,6 +84,16 @@ export function createDepartmentsRouter() {
     try {
       const { managers, members } = body(req);
       const answer: DepartmentChange = { ok: true, department: await setDepartmentPeople(req.params.id, { managers, members }, whoActs(req)) };
+      res.json(answer);
+    } catch (error) { fail(res, next, error); }
+  });
+
+  // The admin session is the authority here (the admin stack proved it for this request); the
+  // logic still audits who acted and refuses what cannot be stored.
+  router.put("/departments/:id/skills", async (req, res, next) => {
+    try {
+      const { active, available } = body(req);
+      const answer: DepartmentChange = { ok: true, department: await setDepartmentSkills(req.params.id, { active, available }, { ...whoActs(req), adminSession: true, via: "admin-ui" }) };
       res.json(answer);
     } catch (error) { fail(res, next, error); }
   });

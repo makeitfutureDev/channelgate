@@ -78,9 +78,10 @@ removed (the Skills view, `skill_sources` action `exclude`, a migrated Skills Ma
 
 ## Channel profiles (no tokens)
 
-A conversation's active skills are the union of three grant tiers, resolved on every message:
+A conversation's active skills are the union of four grant tiers, resolved on every message:
 the mandatory organization tier, the conversation's own grants
-(Conversations → Skills, or the chat verbs), and the requester's personal grants. Dependencies
+(Conversations → Skills, or the chat verbs), the always active skills of the requester's
+departments, and the requester's personal grants. Dependencies
 named in `requires:` load with the skill that requires them, on every message — they are resolved,
 never stored: a grant list holds only what was explicitly granted, so a dependency stays reported
 as *required by* its parent rather than as a grant of that tier, and revoking the parent takes it
@@ -93,7 +94,9 @@ every prompt; the bodies do not). A soft cap (default 6000 tokens, Settings) fla
 The chat verbs are two gateway tools with an `action` (since 0.7.3). `skill_grants` shows the
 profile (`show`) and adds or removes grants (`add` / `remove` with `slugs` and a `scope`:
 `channel` for this conversation, any member; `personal` for the requester's own runs, never an
-HTTP API run; `organization` for every conversation, admins only and offered to admins only).
+HTTP API run; `organization` for every conversation, admins only and offered to admins only;
+`department` for the people of one department, named in `department`, with `level` `active` or
+`available` on `add`, by its managers and organization admins).
 `skill_catalog` searches the catalog (`list`), shows one skill's metadata (`info`) or a file
 (`file`) without granting it, and reports usage (`usage`). The eleven older skill tool names no
 longer work (the manual's renamed-tools page,
@@ -335,6 +338,60 @@ MCP. A `promote` proposal, once approved, turns a personal skill into an organiz
 publishes it). Any approved member can also carry organization skills in their own runs with
 `skill_grants` `add` / `remove` at `scope: "personal"` — the user tier of the grant union, no
 approval card, and never for an HTTP API run (it has no personal tier).
+
+### Department skills
+
+A department (admin Departments page) gives its people skills at two levels. **Always active**:
+loaded in every run a person of the department authors, in any conversation, on every chat
+system and harness, read live from the department (a linked account counts; a person who lost
+approval gets none). They are the requester's own like personal grants — the per-run plugin dir
+for Claude, the per-turn catalog for Codex, the private run home for Antigravity, an SSH
+session's own copy — never written to the conversation's `.claude/skills`, and the person cannot
+switch them off; an HTTP API run and an unvouched caller get none. **Available**: the department's
+people may find the skill in the catalog (`skill_catalog` `list` / `info` / `file`) and switch it
+on for themselves (Settings → Skills, `skill_grants` `add` at scope `personal`) even when it is
+not discoverable. A grant made only through that availability is marked on the person's record
+(`departmentSkillGrants`) and **lapses** — kept, not loaded, named in the profile — while no
+department offers the hidden skill; it loads again by itself when one does. One function answers
+which of a person's stored grants are in force (`personalGrantsInForce`,
+`src/gateway/skills/grants-in-force.ts`); the skill tools, a personal catalog token and the
+personal pickers read it, so a lapsed grant reaches nothing anywhere. Adding a marked grant again
+keeps the mark.
+
+A department's skills are the person's own and never move to anyone else: every decision about
+what a conversation receives (`skill_grants` `add` scope `channel`, the conversation pickers, a
+skill's `update`, `delete`, `scope` and `publish`) reads only the organization and channel
+(template) tiers and the person's rank, never their own tier, so a department person cannot put
+a hidden department skill into a channel.
+
+The skills are chosen by a current manager of the department or an organization admin, on the
+admin Departments drawer (`PUT /api/departments/:id/skills`), on Activity → Settings → Skills (one
+tab per department the person manages) or with `skill_grants` at scope `department`; the rule is
+checked live right before the write (`setDepartmentSkills`, `src/gateway/departments.ts`), before
+the department's existence (someone else gets the same refusal for an unknown id). Through the
+tool, a change is accepted only from a turn a person's own message started (the signed origin's
+`personMessage`); schedules, background work, continuations, diagnoses, memory reviews, voice
+tasks, requests from another conversation and the run API are refused in words, and may still
+`show` it. Any
+enabled catalog skill that is nobody's personal skill can be given; a manager who is not an admin
+newly chooses only discoverable ones (what they could pick for a conversation). The governance
+flags apply as to every tier: a disabled (deleted) skill is not delivered, Discoverable is not
+needed for Always active (Available exists to make a hidden skill reachable by one department),
+and Mandatory stays the organization tier. `requires:` resolves as for any grant; a department
+skill that is, or requires, someone's personal skill is skipped and named with its department.
+Each change is audited `department_skills_changed`.
+
+A per-author skill makes a Claude turn start cold, because its plugin dir is deleted after the
+run. When an author's per-author skills are all department skills that are discoverable (and so
+is everything they require), the plugin is published content-addressed under the artifact dir's
+`department-plugins/<digest>`, as the shared plugin is under `claude-plugins/`, and the warm
+process is kept. The copy sits in the artifact root a run can write; it is checked at turn start
+and a copy that is not a real directory hashing to its name is removed (never followed) and
+published again. It holds only skills everyone the conversation admits can read anyway.
+
+`departmentSkillsOf` is on every turn's path: a person no department with skills names is answered
+by one statement before the full standing read, and a failure to read is logged and answered with
+no department skills (a turn never fails on it; a department person's turn runs without them).
 
 ### On Antigravity (Beta)
 

@@ -208,6 +208,10 @@
       "kind": "event",
       "reason": "audit event of the admin Departments page (src/gateway/departments.ts)"
     },
+    "department_skills_changed": {
+      "kind": "event",
+      "reason": "audit event of department skills (src/gateway/departments.ts setDepartmentSkills)"
+    },
     "dm_request": {
       "kind": "value",
       "reason": "turn origin of a request from a direct message (src/gateway/delegated-turn.ts)"

@@ -61,6 +61,7 @@ import { accountBinding, activityAutomationPath, activityCallPath, bindingPlatfo
 import { gatewayIndexesThreads, platformActivityThread, platformActivitySnapshot } from './activity-platforms.js';
 import { activityThreadSettings } from './activity-thread-settings.ts';
 import { activityChannels } from './activity-channels.ts';
+import { activityDepartments } from './activity-departments.ts';
 import { activityAttention } from "./activity-attention.ts";
 import { activityConnectionInventory } from "../gateway/activity-connections.js";
 import { loadComposioInventory } from "../gateway/composio-inventory.js";
@@ -913,6 +914,9 @@ export function createActivityRouter({
     context, csrfOk, unavailable, access: homeAccess,
     conversation: (access, ownerId, channelId) => checkedConversation(access, ownerId, channelId),
   }, { service: settingsService, inventory: async (input) => attention.noteChannel(input.id, await loadComposioInventory(input)) }));
+  // Departments the person manages: their skills (activity-departments.ts). The page supplies its
+  // session checks; who may choose a department's skills is src/gateway/departments.ts's rule.
+  router.use("/:id/api/departments", activityDepartments({ context, csrfOk, unavailable }));
   // Settings' red badges: what needs the person in their own settings and in the conversations
   // they may set up (activity-attention.ts), counted only from what those pages already show them.
   router.use("/:id/api/settings/attention", attention.router);

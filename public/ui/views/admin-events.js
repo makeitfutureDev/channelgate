@@ -40,6 +40,7 @@ export const EVENT_LABELS = Object.freeze({
     department_renamed: "Department renamed",
     department_deleted: "Department deleted",
     department_people_changed: "Department people changed",
+    department_skills_changed: "Department skills changed",
     // A department's manager reading one of its people's connected accounts through the Composio
     // script relay (read only; the person is not notified), and an attempt the relay refused.
     department_account_read: "Department account read by a manager",

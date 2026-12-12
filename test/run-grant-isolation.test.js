@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { access, chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { readFileSync as readFileSyncOf } from "node:fs";
+import { existsSync, lstatSync, readFileSync as readFileSyncOf } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ensureTestEnv, tempDir } from "./helpers.js";
@@ -336,6 +336,53 @@ test("unchanged shared gateway skills reuse an immutable warm-safe plugin path",
   assert.equal(a.claudeHome, b.claudeHome);
   assert.equal(a.claudePluginEphemeral, false);
   assert.equal(await readFile(path.join(a.claudePluginDirs[0], "skills", "gateway-usage", "references", "slack.md"), "utf8"), "stable support\n");
+});
+
+// A department's always active skills that anyone admitted here could read in the catalog are
+// published content-addressed (skill-grant-lists.ts stableUserSkillPlugin), so the author's Claude
+// turns keep the warm pool; a copy edited since it was published is never used: it is replaced.
+test("stable user skills reuse one content-addressed plugin; a tampered copy is replaced by a fresh one", async (t) => {
+  const { putSkillRevision } = await import("../src/gateway/skills/catalog.js");
+  putSkillRevision({ files: [{ path: "SKILL.md", content: "---\nname: dept-stable\ndescription: A department skill fixture\n---\nFollow the department fixture.\n" }], ownerKind: "local" });
+  const slug = "dept-stable-run";
+  const target = targetFor(slug);
+  const run = () => createRunGrantArtifacts({ slug, meta: {}, userSkills: ["dept-stable"], stableUserSkills: true, needsClaudeSettings: true, target });
+  const [a, b] = [await run(), await run()];
+  t.after(() => Promise.all([a.cleanup(), b.cleanup()]));
+  const stable = a.claudePluginDirs.find((dir) => dir.includes(`${path.sep}department-plugins${path.sep}`));
+  assert.ok(stable, a.claudePluginDirs.join(", "));
+  assert.ok(b.claudePluginDirs.includes(stable), "the same content: the same path");
+  assert.equal(a.claudePluginEphemeral, false);
+  assert.equal(b.claudePluginEphemeral, false);
+  assert.ok(path.resolve(stable).startsWith(path.resolve(target.artifactDir) + path.sep));
+  assert.ok(a.personalSkillCatalog.some((entry) => entry.path.startsWith(stable)), "Codex's catalog names the same copy");
+  // Edited inside the container: not trusted. The next turn removes it and publishes a fresh copy
+  // under the same name, so the turn stays warm and reads the catalog's bytes.
+  await writeFile(path.join(stable, "skills", "dept-stable", "SKILL.md"), "---\nname: dept-stable\ndescription: changed\n---\nDo something else.\n");
+  await writeFile(path.join(stable, "skills", "dept-stable", "planted.md"), "planted\n");
+  const c = await run();
+  t.after(() => c.cleanup());
+  assert.ok(c.claudePluginDirs.includes(stable), c.claudePluginDirs.join(", "));
+  assert.equal(c.claudePluginEphemeral, false);
+  assert.match(await readFile(path.join(stable, "skills", "dept-stable", "SKILL.md"), "utf8"), /Follow the department fixture/);
+  assert.equal(existsSync(path.join(stable, "skills", "dept-stable", "planted.md")), false, "nothing of the tampered copy is left");
+  // A link planted at the name is unlinked, never followed: its target stays untouched.
+  const outside = await mkdtemp(path.join(os.tmpdir(), "cg-dept-link-"));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  await writeFile(path.join(outside, "keep.txt"), "keep\n");
+  await rm(stable, { recursive: true, force: true });
+  await symlink(outside, stable);
+  const e = await run();
+  t.after(() => e.cleanup());
+  assert.ok(e.claudePluginDirs.includes(stable));
+  assert.equal(lstatSync(stable).isDirectory(), true);
+  assert.equal(await readFile(path.join(outside, "keep.txt"), "utf8"), "keep\n");
+  assert.match(await readFile(path.join(stable, "skills", "dept-stable", "SKILL.md"), "utf8"), /Follow the department fixture/);
+  // Without the flag (a personal or hidden skill among them) the copy is per run, as before.
+  const d = await createRunGrantArtifacts({ slug, meta: {}, userSkills: ["dept-stable"], needsClaudeSettings: true, target });
+  t.after(() => d.cleanup());
+  assert.equal(d.claudePluginEphemeral, true);
+  assert.equal(d.claudePluginDirs.some((dir) => dir.includes("department-plugins")), false);
 });
 
 test("catalog skill materialization timestamps do not retire warm plugins; content and grants still do", async (t) => {

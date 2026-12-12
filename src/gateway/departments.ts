@@ -15,15 +15,38 @@
 // chat system is special here. A person's linked accounts on other chat systems
 // (./person-identities.ts) share their standing: being named under any of them counts, but only
 // while the account asking is itself approved or an admin.
+//
+// A department's SKILLS (its row's `data`: `activeSkills`, `availableSkills`) are chosen by its
+// managers and by organization admins (setDepartmentSkills, the one write every door calls). What
+// they give a person is read live, per author, by departmentSkillsOf: the run's grant resolution
+// (./access-grants.js, the `department` tier) loads the active ones for that author only, and the
+// available ones become visible and self-grantable for them (./skills/authoring.js canSeeSkill).
 import { randomBytes } from "node:crypto";
 import { emitConfigChange } from "../config/change-events.js";
 import { getUsers, userRolesNow } from "../config/store.js";
 import { logEvent } from "../util/logger.js";
+import { sanitizeSkillGrantNames } from "./access-grants.js";
 import {
   deleteDepartmentRow, type DepartmentRole, type DepartmentRow, insertDepartment, readDepartment, readDepartmentMembers,
-  readDepartments, readMembershipsOf, renameDepartmentRow, replaceDepartmentMembers,
+  mayHaveDepartmentSkills, readDepartments, readMembershipsOf, renameDepartmentRow, replaceDepartmentMembers, writeDepartmentData,
 } from "./departments-store.ts";
 import { personIdentities } from "./person-identities.ts";
+import { canSeeSkill as canSeeSkillJs } from "./skills/authoring.js";
+import { getSkill as getSkillJs, listSkills as listSkillsJs } from "./skills/catalog.js";
+
+/** What the skills catalog says about one skill, as far as departments read it. */
+interface CatalogSkill {
+  slug: string;
+  name: string;
+  description: string;
+  visibility: string;
+  discoverable: boolean;
+  deleted: boolean;
+  createdBy: string;
+}
+const getSkill = getSkillJs as (key: string) => CatalogSkill | null;
+const listSkills = listSkillsJs as (options: { viewer?: string }) => CatalogSkill[];
+const canSeeSkill = canSeeSkillJs as (skill: CatalogSkill, options: { userId?: string; isAdmin?: boolean; active?: boolean }) => boolean;
 
 export type { DepartmentRole } from "./departments-store.ts";
 
@@ -41,9 +64,9 @@ export interface Department {
   name: string;
   managers: DepartmentPerson[];
   members: DepartmentPerson[];
-  /** Skills always active for the department's people (written by a later release; [] until then). */
+  /** Skills always active for the department's people (setDepartmentSkills). */
   activeSkills: string[];
-  /** Skills available to the department's people. */
+  /** Skills available to the department's people, to switch on for themselves (never one of `activeSkills`). */
   availableSkills: string[];
   createdMs: number;
   updatedMs: number;
@@ -64,7 +87,7 @@ export interface DepartmentActor {
   userId?: string;
 }
 
-export type DepartmentErrorCode = "invalid" | "duplicate" | "not-found" | "unknown-user";
+export type DepartmentErrorCode = "invalid" | "duplicate" | "not-found" | "unknown-user" | "forbidden";
 
 /** A refused change, in words a person can act on; `code` is what a door maps to its status. */
 export class DepartmentError extends Error {
@@ -139,13 +162,14 @@ function existing(id: string): DepartmentRow {
 function shape(row: DepartmentRow, people: { userId: string; role: DepartmentRole }[], users: Record<string, any>): Department {
   const person = (id: string): DepartmentPerson => ({ id, name: String(users[id]?.name || id), standing: Boolean(users[id]?.approved || users[id]?.isAdmin) });
   const of = (role: DepartmentRole) => people.filter((entry) => entry.role === role).map((entry) => person(entry.userId)).sort(byName);
+  const levels = levelsOf(row.data);
   return {
     id: row.id,
     name: row.name,
     managers: of("manager"),
     members: of("member"),
-    activeSkills: strings(row.data.activeSkills),
-    availableSkills: strings(row.data.availableSkills),
+    activeSkills: levels.active,
+    availableSkills: levels.available,
     createdMs: row.createdMs,
     updatedMs: row.updatedMs,
   };
@@ -325,4 +349,223 @@ export async function departmentAuthority(managerId: string, memberId: string): 
   const memberIn = new Set(standingOf(memberAccounts, memberId).map((entry) => entry.id));
   const found = managed.find((entry) => memberIn.has(entry.id));
   return found ? { id: found.id, name: found.name } : null;
+}
+
+// ── Skills ──────────────────────────────────────────────────────────────────────────────────────
+
+/** Where one skill stands in one department. */
+export type DepartmentSkillLevel = "off" | "available" | "active";
+
+/** At most this many skills in each of a department's two lists. */
+export const DEPARTMENT_SKILLS_MAX = 200;
+const SKILL_KEY_MAX = 160;
+
+/** Who changes a department's skills, for the authority check and the audit row. */
+export interface DepartmentSkillsActor extends DepartmentActor {
+  /**
+   * The door proved an organization admin's dashboard session for this very request (the admin
+   * REST routes). Every other door names the person in `userId`, whose standing is read live.
+   */
+  adminSession?: boolean;
+  /** The door, as `via` on the audit row (e.g. `activity_skills`, `gateway-mcp`). */
+  via?: string;
+}
+
+const lowerSet = (names: readonly string[]) => new Set(names.map((name) => name.toLowerCase()));
+const levelsOf = (data: Record<string, unknown>) => {
+  const active = sanitizeSkillGrantNames(strings(data.activeSkills)) as string[];
+  const activeKeys = lowerSet(active);
+  // A skill in both lists is active; it is stored once, in `activeSkills`.
+  const available = (sanitizeSkillGrantNames(strings(data.availableSkills)) as string[]).filter((name) => !activeKeys.has(name.toLowerCase()));
+  return { active, available };
+};
+
+function skillList(value: unknown, label: string): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > DEPARTMENT_SKILLS_MAX
+    || !value.every((item) => typeof item === "string" && item.trim() && item.length <= SKILL_KEY_MAX)) {
+    throw new DepartmentError("invalid", `${label} must be a list of at most ${DEPARTMENT_SKILLS_MAX} skill names.`);
+  }
+  return sanitizeSkillGrantNames(value) as string[];
+}
+
+/**
+ * Whether `by` may choose department `id`'s skills right now, read live: an admin dashboard
+ * session, an organization admin, or a person who currently manages the department (under this
+ * account or a linked one). → `{ admin }` when allowed, null when not.
+ */
+export async function departmentSkillsAuthority(id: string, by: DepartmentSkillsActor): Promise<{ admin: boolean } | null> {
+  if (by?.adminSession === true) return { admin: true };
+  const userId = typeof by?.userId === "string" ? by.userId : "";
+  if (!userId) return null;
+  const managed = (await managedDepartments(userId)).some((entry) => entry.id === id);
+  // The rank is read after every await, in the same tick as the caller's write.
+  const admin = userRolesNow(userId).isAdmin === true;
+  return admin || managed ? { admin } : null;
+}
+
+/**
+ * Whether `skill` may be newly chosen for a department by someone with this rank. A catalog skill
+ * that is enabled and nobody's personal skill; a non-admin chooses as a conversation's member
+ * picks its skills (skills/channel-picker.js): what they can see — a discoverable skill — and
+ * nothing hidden from them, even one another of their departments makes available.
+ */
+function choosable(skill: CatalogSkill | null, { admin, userId }: { admin: boolean; userId: string }): boolean {
+  if (!skill || skill.deleted || skill.visibility === "personal") return false;
+  return admin || canSeeSkill(skill, { userId, isAdmin: false, active: false });
+}
+
+/**
+ * Make one department's skills exactly these lists: `active` always active for its people,
+ * `available` theirs to switch on (a name in both lists is active). The one write every door
+ * calls (the admin page, the Activity page, the agent tool). The authority is checked here, live,
+ * right before the write: a current manager of this department or an organization admin
+ * (departmentSkillsAuthority). Only a skill NEW to the department is checked against the catalog
+ * (`choosable`); one already in either list may move between the levels or go, whatever has
+ * happened to it since, so a deleted skill never blocks the next edit.
+ */
+export async function setDepartmentSkills(id: string, input: { active?: unknown; available?: unknown }, by: DepartmentSkillsActor): Promise<Department> {
+  // Authority first, before the input and before existence: someone who may not choose this
+  // department's skills gets the same answer for a real department and an unknown id; an
+  // organization admin learns it is gone (existing, below).
+  const authority = await departmentSkillsAuthority(id, by);
+  if (!authority) throw new DepartmentError("forbidden", "Only this department's managers or an organization admin can choose its skills.");
+  const wantedActive = skillList(input?.active, "Always active skills");
+  const wantedAvailable = skillList(input?.available, "Available skills");
+
+  // From here to the write: one tick, so what is checked is what is stored.
+  const row = existing(id);
+  const before = levelsOf(row.data);
+  const had = lowerSet([...before.active, ...before.available]);
+  const viewer = { admin: authority.admin, userId: typeof by.userId === "string" ? by.userId : "" };
+  const canonical = (name: string): string => {
+    if (had.has(name.toLowerCase())) return [...before.active, ...before.available].find((stored) => stored.toLowerCase() === name.toLowerCase()) ?? name;
+    const skill = getSkill(name);
+    if (!skill || !choosable(skill, viewer)) {
+      throw new DepartmentError("invalid", skill && !skill.deleted && skill.visibility === "personal"
+        ? `“${name}” is a personal skill and cannot be given to a department. Its author can make it an organization skill first.`
+        : `“${name}” is not a catalog skill you can choose for a department.`);
+    }
+    return skill.slug;
+  };
+  const active = [...new Map(wantedActive.map(canonical).map((name) => [name.toLowerCase(), name])).values()];
+  const activeKeys = lowerSet(active);
+  const available = [...new Map(wantedAvailable.map(canonical).filter((name) => !activeKeys.has(name.toLowerCase())).map((name) => [name.toLowerCase(), name])).values()];
+  const delta = (next: string[], prev: string[]) => ({
+    added: next.filter((name) => !lowerSet(prev).has(name.toLowerCase())),
+    removed: prev.filter((name) => !lowerSet(next).has(name.toLowerCase())),
+  });
+  const activeDelta = delta(active, before.active);
+  const availableDelta = delta(available, before.available);
+  if (activeDelta.added.length || activeDelta.removed.length || availableDelta.added.length || availableDelta.removed.length) {
+    if (!writeDepartmentData(row.id, { ...row.data, activeSkills: active, availableSkills: available })) {
+      throw new DepartmentError("not-found", "There is no such department. It may have been deleted; reload the page.");
+    }
+    await audit("department_skills_changed", by, {
+      department: row.id, name: row.name,
+      activeAdded: activeDelta.added, activeRemoved: activeDelta.removed,
+      availableAdded: availableDelta.added, availableRemoved: availableDelta.removed,
+      ...(by.via ? { via: by.via } : {}),
+    });
+    changed(row.id);
+  }
+  return (await getDepartment(row.id))!;
+}
+
+/** One department a skill comes from. */
+export interface DepartmentSkillSource { id: string; name: string }
+/** One skill a person's departments give them, with every department that gives it (by name). */
+export interface DepartmentSkillGrant { name: string; departments: DepartmentSkillSource[] }
+/** What a person's departments give them right now. */
+export interface DepartmentSkillsOfPerson {
+  /** Always active in every run they start (a skill active in one department and available in another is active). */
+  active: DepartmentSkillGrant[];
+  /** Theirs to switch on for themselves, even when the organization does not list the skill for everyone. */
+  available: DepartmentSkillGrant[];
+}
+
+const NO_DEPARTMENT_SKILLS = (): DepartmentSkillsOfPerson => ({ active: [], available: [] });
+
+/**
+ * The skills `userId`'s departments give them right now (departmentsOf: this account and its linked
+ * accounts, only while approved or an admin). Read live on every call; empty for anyone else.
+ *
+ * On every turn's path and every skill tool call, so a person no department with skills names is
+ * answered by one statement (departments-store.ts mayHaveDepartmentSkills) before the full standing
+ * read. A failure to read is logged and answered with NO department skills, never thrown: a turn of
+ * someone in no department must not fail because this table cannot be read, and for someone in one
+ * it fails closed — their department skills are missing for that turn (and a grant they made through
+ * a department's availability lapses with them, access-grants.js lapsedDepartmentGrants), never
+ * widened or someone else's.
+ */
+export async function departmentSkillsOf(userId: string): Promise<DepartmentSkillsOfPerson> {
+  try {
+    if (typeof userId !== "string" || !userId || !mayHaveDepartmentSkills(userId)) return NO_DEPARTMENT_SKILLS();
+    return await readDepartmentSkillsOf(userId);
+  } catch (error) {
+    console.warn(`[departments] could not read the department skills of ${userId}; this turn runs without them: ${(error as Error)?.message || error}`);
+    return NO_DEPARTMENT_SKILLS();
+  }
+}
+
+async function readDepartmentSkillsOf(userId: string): Promise<DepartmentSkillsOfPerson> {
+  const standing = await departmentsOf(userId);
+  if (!standing.length) return NO_DEPARTMENT_SKILLS();
+  const ids = new Set(standing.map((entry) => entry.id));
+  const active = new Map<string, DepartmentSkillGrant>();
+  const available = new Map<string, DepartmentSkillGrant>();
+  const add = (into: Map<string, DepartmentSkillGrant>, name: string, row: DepartmentRow) => {
+    const key = name.toLowerCase();
+    const grant = into.get(key) ?? { name, departments: [] };
+    grant.departments.push({ id: row.id, name: row.name });
+    into.set(key, grant);
+  };
+  // readDepartments is by name, so every list of departments below is too.
+  for (const row of readDepartments().filter((entry) => ids.has(entry.id))) {
+    const levels = levelsOf(row.data);
+    for (const name of levels.active) add(active, name, row);
+    for (const name of levels.available) add(available, name, row);
+  }
+  for (const key of active.keys()) available.delete(key);
+  return { active: [...active.values()], available: [...available.values()] };
+}
+
+/** One skill row of a department's skills editor. */
+export interface DepartmentSkillRow {
+  key: string;
+  name: string;
+  description: string;
+  level: DepartmentSkillLevel;
+  /** Chosen for the department but no longer a catalog skill it can load (deleted, personal or gone): it can only be switched off. */
+  unavailable: boolean;
+}
+
+/**
+ * The rows of one department's skills editor for someone who may choose them (the caller checked
+ * that with departmentSkillsAuthority): every catalog skill they could choose now, and every skill
+ * the department already has whatever has happened to it since. By level (active, available,
+ * off), then name.
+ */
+export function departmentSkillRows(department: Pick<Department, "activeSkills" | "availableSkills">, viewer: { admin: boolean; userId?: string }): DepartmentSkillRow[] {
+  const levels = levelsOf({ activeSkills: department.activeSkills, availableSkills: department.availableSkills });
+  const levelOf = new Map<string, DepartmentSkillLevel>([
+    ...levels.available.map((name) => [name.toLowerCase(), "available"] as const),
+    ...levels.active.map((name) => [name.toLowerCase(), "active"] as const),
+  ]);
+  const options = { admin: viewer.admin, userId: viewer.userId || "" };
+  const rows = new Map<string, DepartmentSkillRow>();
+  for (const skill of listSkills({ viewer: viewer.admin ? "*" : options.userId })) {
+    if (!choosable(skill, options) && !levelOf.has(skill.slug.toLowerCase())) continue;
+    const loadable = !skill.deleted && skill.visibility !== "personal";
+    rows.set(skill.slug.toLowerCase(), { key: skill.slug, name: skill.name || skill.slug, description: String(skill.description || "").slice(0, 600), level: levelOf.get(skill.slug.toLowerCase()) ?? "off", unavailable: !loadable });
+  }
+  for (const [key, level] of levelOf) {
+    if (rows.has(key)) continue;
+    const name = [...levels.active, ...levels.available].find((stored) => stored.toLowerCase() === key) ?? key;
+    const skill = getSkill(name);
+    const loadable = Boolean(skill && !skill.deleted && skill.visibility !== "personal");
+    rows.set(key, { key: skill?.slug || name, name: skill?.name || name, description: String(skill?.description || "").slice(0, 600), level, unavailable: !loadable });
+  }
+  const order: Record<DepartmentSkillLevel, number> = { active: 0, available: 1, off: 2 };
+  return [...rows.values()].sort((a, b) => order[a.level] - order[b.level] || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }

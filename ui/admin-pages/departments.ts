@@ -18,8 +18,8 @@ import { markClean, markDirty } from "../kit/release.ts";
 import { confirmDialog, type DialogOptions } from "../views/confirm-dialog.ts";
 import { buildDrawer } from "./departments/drawer.ts";
 import {
-  type AdminDepartmentsHost, type Department, filterDepartments, namesPreview, type PeopleDirectory, plural, readChange, readDepartments,
-  readPeopleDirectory, withoutStanding,
+  type AdminDepartmentsHost, type Department, type DepartmentSkillOption, filterDepartments, namesPreview, type PeopleDirectory, plural, readChange, readDepartments,
+  readPeopleDirectory, readSkillOptions, withoutStanding,
 } from "./departments/model.ts";
 
 export type { AdminDepartmentsHost } from "./departments/model.ts";
@@ -63,6 +63,7 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminDepartmen
 
   let departments: Department[] = [];
   let directory: PeopleDirectory | null = null;
+  let skillOptions: DepartmentSkillOption[] = [];
   let directoryError = "";
   let loaded = false;
   let query = "";
@@ -114,6 +115,7 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminDepartmen
       ...(host.accountLabel ? { accountLabel: host.accountLabel } : {}),
       directory: () => directory,
       directoryError: () => directoryError,
+      skillOptions: () => skillOptions,
       close: closeDrawer,
       saved: async (updated) => {
         departments = departments.map((entry) => (entry.id === updated.id ? updated : entry))
@@ -148,6 +150,7 @@ export function mountAdmin(root: Element, surface: Surface, host: AdminDepartmen
     ]);
     if (left.signal.aborted) return;
     departments = readDepartments(list);
+    skillOptions = readSkillOptions(list);
     directory = users.value;
     directoryError = users.error;
     loaded = true;

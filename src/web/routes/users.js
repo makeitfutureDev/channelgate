@@ -342,6 +342,15 @@ export function createUsersRouter({ slack, composioInventory = loadComposioInven
       if (patch.skills) {
         const foreign = newForeignPersonalSkillGrants(patch.skills, (await getUser(userId))?.skills, { ownerId: userId, lookupSkill: getSkill });
         if (foreign.length) return res.status(400).json({ error: foreignPersonalSkillError(foreign) });
+        // A grant the admin adds here is the admin's, not one made through a department's
+        // availability: it never lapses with the department (access-grants.js). Grants the person
+        // already held keep their record.
+        const stored = await getUser(userId);
+        if (Array.isArray(stored?.departmentSkillGrants)) {
+          const before = new Set((stored.skills || []).map((name) => String(name).toLowerCase()));
+          const after = new Set(patch.skills.map((name) => String(name).toLowerCase()));
+          patch.departmentSkillGrants = stored.departmentSkillGrants.filter((name) => before.has(String(name).toLowerCase()) && after.has(String(name).toLowerCase()));
+        }
       }
       if (patch.allowedMcps) {
         const current = await getUser(userId);

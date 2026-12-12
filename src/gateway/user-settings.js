@@ -18,7 +18,8 @@ import { CUSTOM_MCP_LIMIT } from "./custom-mcps.js";
 import { listUserCustomMcps, removeUserCustomMcp, saveUserCustomMcp } from "./custom-mcp-store.js";
 import { listUserEmailAccounts, removeUserEmailAccount, saveUserEmailAccount } from "./email-account-store.js";
 import { canSeeSkill, grantSkillsToUser, revokeSkillsFromUser } from "./skills/authoring.js";
-import { isForeignPersonalSkill, sanitizeSkillGrantNames } from "./access-grants.js";
+import { isForeignPersonalSkill } from "./access-grants.js";
+import { personalGrantsInForce } from "./skills/grants-in-force.ts";
 import { getSkill, listSkills } from "./skills/catalog.js";
 import { MAX_KEYS_PER_USER, addSshKey, exportHostAuthorizedKeys, listSshKeys, removeSshKey } from "./ssh-access.js";
 import { logEvent } from "../util/logger.js";
@@ -46,27 +47,62 @@ function voiceProvidersView() {
 const str = (value, max = 4096) => typeof value === "string" ? value.trim().slice(0, max) : "";
 const fail = (message, field = "") => { throw new UserSettingsError(message, { field }); };
 
-/** The skills a person may add to their own runs, those already added, and stale foreign grants. */
+/**
+ * The skills a person may add to their own runs, those already added, and what is not loaded.
+ *
+ *   options    the skills they may switch on: what they can see, including a hidden skill one of
+ *              their departments makes available (`departments` names those departments, and
+ *              `viaDepartment` says it is visible to them only through that);
+ *   selected   their own grants among the options;
+ *   foreign    stored grants of someone else's personal skill (never loaded);
+ *   lapsed     own grants made through a department's availability that no department offers any
+ *              more (access-grants.js lapsedDepartmentGrants): kept, not loaded, loading again if a
+ *              department offers the skill again;
+ *   departmentActive  the skills their departments make always active, with the departments: on
+ *              in every run they start, and not theirs to switch off (never among the options).
+ */
 export async function personalSkillPicker(userId, isAdmin) {
-  const stored = sanitizeSkillGrantNames((await getUser(userId))?.skills || []);
+  const { stored, inForce, lapsed: lapsedKeys, departments } = await personalGrantsInForce(userId, { isAdmin: Boolean(isAdmin) });
   const mine = new Set(stored.map((slug) => slug.toLowerCase()));
+  const held = new Set(inForce.map((slug) => slug.toLowerCase()));
+  const activeFrom = new Map(departments.active.map((grant) => [grant.name.toLowerCase(), grant.departments.map((source) => source.name)]));
+  const availableFrom = new Map(departments.available.map((grant) => [grant.name.toLowerCase(), grant.departments.map((source) => source.name)]));
   const rows = listSkills({ viewer: isAdmin ? "*" : userId })
-    .filter((skill) => canSeeSkill(skill, { userId, isAdmin, active: mine.has(skill.slug.toLowerCase()) }) && (skill.visibility !== "personal" || skill.createdBy === userId));
+    .filter((skill) => !activeFrom.has(skill.slug.toLowerCase()))
+    .filter((skill) => canSeeSkill(skill, { userId, isAdmin, active: held.has(skill.slug.toLowerCase()), available: availableFrom.has(skill.slug.toLowerCase()) })
+      && (skill.visibility !== "personal" || skill.createdBy === userId));
   // Stored grants of someone else's personal skill are never offered; they are named so the
   // person knows why they are not loaded (the run skips them — src/gateway/access-grants.js).
   const offered = new Set(rows.map((skill) => skill.slug.toLowerCase()));
   const foreign = stored.filter((slug) => !offered.has(slug.toLowerCase()) && isForeignPersonalSkill(getSkill(slug), userId));
+  const departmentActive = departments.active.map((grant) => {
+    const skill = getSkill(grant.name);
+    return { key: skill?.slug || grant.name, label: skill?.slug || grant.name, description: skill?.description || "", departments: activeFrom.get(grant.name.toLowerCase()) || [] };
+  });
   return {
-    options: rows.map((skill) => ({ key: skill.slug, label: skill.slug, description: skill.description || "" })),
+    options: rows.map((skill) => {
+      const key = skill.slug.toLowerCase();
+      const viaDepartment = !isAdmin && availableFrom.has(key) && skill.visibility !== "personal" && !skill.discoverable;
+      return { key: skill.slug, label: skill.slug, description: skill.description || "", departments: availableFrom.get(key) || [], viaDepartment };
+    }),
     selected: rows.filter((skill) => mine.has(skill.slug.toLowerCase())).map((skill) => skill.slug),
     foreign,
+    lapsed: stored.filter((slug) => lapsedKeys.has(slug.toLowerCase())),
+    departmentActive,
   };
+}
+
+/** The names among `added` the person could pick only because a department makes them available (grantSkillsToUser `throughDepartment`). */
+export function addedThroughDepartment(picker, added) {
+  const via = new Set((picker?.options || []).filter((option) => option.viaDepartment).map((option) => option.key.toLowerCase()));
+  return added.filter((slug) => via.has(String(slug).toLowerCase()));
 }
 
 /**
  * Make `selected` the person's own skill grants. Only skills `personalSkillPicker` offers can be
- * added; anything else is refused before a write. `authorize` re-checks the caller right before
- * the write. → `{ added, removed }`.
+ * added; anything else is refused before a write. Grants the picker does not show (another
+ * person's personal skill, a lapsed department grant, a skill a department makes always active)
+ * are left as they are. `authorize` re-checks the caller right before the write. → `{ added, removed }`.
  */
 export async function savePersonalSkills(userId, isAdmin, selected, { authorize = async () => {}, via = "activity_settings" } = {}) {
   if (!Array.isArray(selected) || selected.length > 200 || !selected.every((slug) => typeof slug === "string")) fail("Choose skills from the list.");
@@ -79,7 +115,7 @@ export async function savePersonalSkills(userId, isAdmin, selected, { authorize 
   const added = picked.filter((slug) => !current.has(slug)).map((slug) => allowed.get(slug));
   const removed = picker.selected.filter((slug) => !picked.includes(slug.toLowerCase()));
   await authorize();
-  if (added.length) await grantSkillsToUser(userId, added);
+  if (added.length) await grantSkillsToUser(userId, added, { throughDepartment: addedThroughDepartment(picker, added) });
   if (removed.length) await revokeSkillsFromUser(userId, removed);
   await logEvent("user_skills_updated", { user: userId, added, removed, via });
   return { added, removed };
@@ -106,7 +142,7 @@ export async function userSettingsSnapshot(userId) {
     listUserEnv(userId).catch(() => []),
     listUserCustomMcps(userId).catch(() => []),
     listUserEmailAccounts(userId).catch(() => []),
-    personalSkillPicker(userId, isAdmin).catch(() => ({ options: [], selected: [], foreign: [] })),
+    personalSkillPicker(userId, isAdmin).catch(() => ({ options: [], selected: [], foreign: [], lapsed: [], departmentActive: [] })),
     listSshKeys(userId).catch(() => []),
     personalViews(userId).catch(() => []),
   ]);
