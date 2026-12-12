@@ -10486,6 +10486,32 @@ provider by the gateway's connected workspace. The agent's manual
 (`gateway-usage` SKILL.md, connection discovery, point 5; `references/administration.md`) says
 when to offer it. → TEST-PLAN: 0.7.3 (QA qa073, CONN-CLEANUP-01).
 
+That tool is the only way an agent removes a connection. A run's Composio identities cannot
+remove one through Composio's own connection tool: the daemon's Composio transport
+(`src/mcp/composio-approval.js`), which every run's `composio-user` and `composio-agent` pass
+through in SDK mode (the `composio-sdk` socket service) and in token mode (the `remote-mcp`
+relay), in a container and in a `/sudo` thread, for Claude Code, Codex and Antigravity alike,
+refuses a `COMPOSIO_MANAGE_CONNECTIONS` call before anything is sent unless every toolkit entry
+names an action that reads or starts a sign-in (`list`, `add`, `initiate`, `connect`, any case;
+the older form of plain application names passes too). A `remove`, `delete`, `disconnect`,
+`disable`, `revoke` or similar action or key is refused as a removal; any other action, an entry
+without an action, or a malformed `toolkits` is refused as not understood. One such entry
+refuses the whole call, also inside `COMPOSIO_MULTI_EXECUTE_TOOL` and JSON-encoded, and so does
+any `COMPOSIO_…` tool whose name removes an account (`src/mcp/composio-connection-guard.ts`). The
+engine is told to use `remove_credential` with type `app_connection`, or that the person deletes
+a working connection on their Activity page, Settings, Connections; no approval card is offered.
+Each refusal writes `app_connection_remove_refused` (author, conversation, thread, origin,
+identity, tool, actions, applications, reason; never an account id or alias). Listing and
+starting a sign-in are forwarded exactly as sent. The gateway's own removals (the Activity page's
+delete and this tool) call the provider directly and are not affected; the Composio script relay
+already runs no `COMPOSIO_…` tool. Limits, where the daemon is not in the path: an engine in a
+`/sudo` thread runs as the daemon's account and can read the organization's Composio key and
+call the provider with a shell command; code sent to `COMPOSIO_REMOTE_WORKBENCH` or
+`COMPOSIO_REMOTE_BASH_TOOL` runs at the provider unread, as before; and a Composio key someone
+stored as a conversation secret (`COMPOSIO_API_KEY`) or added as a custom MCP connection reaches
+the provider directly through the egress proxy or the custom relay, which do not judge the
+request. → TEST-PLAN: 0.7.3 (QA qa073, CONN-CLEANUP-02).
+
 SDK users can open Add connection, search and page through native and user-visible custom apps,
 choose an alias and continue to Composio's hosted authorization page. The gateway's app allowlist,
 account limits and Enterprise entitlement apply. No-auth apps need no connection. New connections

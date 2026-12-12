@@ -372,6 +372,38 @@ test("remote-mcp relays tools/list and tools/call through the reference bridge w
   assert.deepEqual(remote.calls.map((p) => p.name), ["COMPOSIO_SEARCH_TOOLS"]);
 });
 
+// The live defect of 2026-12-12 (QA CONN-CLEANUP-01-A): an agent removed a person's connection
+// through Composio's own connection tool, skipping the gateway's cleanup checks and its audit. The
+// daemon's Composio transport refuses that on this relay (token mode) exactly as on the SDK
+// service: both are wrapped by withComposioApproval (src/mcp/composio-connection-guard.ts).
+test("remote-mcp composio-user: a connection removal through the meta tool is refused and audited; list still reaches the remote", async (t) => {
+  const { readEvents } = await import("../src/util/logger.js");
+  const { CONNECTION_REFUSAL_TEXT } = await import("../src/mcp/composio-connection-guard.ts");
+  const remote = fakeRemote();
+  const socketPath = await serverOn(t, {}, { connectRemote: remote.connectRemote });
+  const jti = "relay-jti-connection-remove";
+  registerRemoteMcps({ jti, exp: Date.now() + 60_000, servers: { "composio-user": RELAYED["composio-user"] } });
+  t.after(() => clearRemoteMcps(jti));
+  const cap = capability({ remoteMcps: ["composio-user"], jti });
+  const remove = { name: "COMPOSIO_MANAGE_CONNECTIONS", arguments: { toolkits: [{ name: "gmail", action: "remove", account_id: "ca_just_started_secret_id" }] } };
+  const list = { name: "COMPOSIO_MANAGE_CONNECTIONS", arguments: { toolkits: [{ name: "gmail", action: "list" }] } };
+  const answers = await withBridgeClient(socketPath, { CG_GATEWAY_CAPABILITY: cap, CG_MCP_SERVICE: "remote-mcp", CG_ENGINE: "claude" }, async (client) => ({
+    remove: await client.callTool(remove),
+    list: await client.callTool(list),
+  }), ["composio-user"]);
+  assert.equal(answers.remove.isError, true);
+  assert.equal(answers.remove.content[0].text, CONNECTION_REFUSAL_TEXT.remove);
+  assert.deepEqual(remote.calls, [list], "only the list reached the remote");
+  const rows = readEvents({ limit: 50 }).filter((row) => row.event === "app_connection_remove_refused");
+  assert.equal(rows.length, 1);
+  assert.deepEqual({ ...rows[0], ts: undefined }, {
+    ts: undefined, event: "app_connection_remove_refused", channel: CHANNEL, author: AUTHOR, slug: SLUG,
+    thread: "1700000000.000100", origin: "slack_foreground", identity: "composio-user",
+    tool: "COMPOSIO_MANAGE_CONNECTIONS", actions: ["remove"], apps: ["gmail"], reason: "remove",
+  });
+  assert.doesNotMatch(JSON.stringify(rows), /ca_just_started_secret_id|ck_relay_user_secret/);
+});
+
 test("remote-mcp refuses an unregistered jti, a name outside the claim, and an expired registration", async (t) => {
   const remote = fakeRemote();
   const socketPath = await serverOn(t, {}, { connectRemote: remote.connectRemote });

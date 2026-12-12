@@ -58,6 +58,14 @@ const areas = [
     include: ["src/mcp/composio-exec.js", "src/mcp/composio-read-only.ts"],
     tests: ["test/composio-exec.test.js", "test/composio-read-only.test.ts"],
   },
+  // The daemon's transport in front of every run's Composio connection: the membership approval
+  // card and the refusal of a connection removal asked of Composio's own connection tool, which
+  // would skip the gateway's cleanup checks and audit. Measured 100/95.7/95.1 on 2026-12-12.
+  {
+    name: "composio-transport", floor: [99, 93, 93],
+    include: ["src/mcp/composio-approval.js", "src/mcp/composio-connection-guard.ts"],
+    tests: ["test/composio-connection-guard.test.ts", "test/composio-approval.test.js", "test/composio-chat-toolkits.test.ts"],
+  },
   // Who becomes a ChannelGate user, and who is let into a restricted conversation: the two access
   // cards (their request rules and their executors' authority re-checks), the one entry both
   // intake paths call, and the one approval write the Users page shares with the card.
