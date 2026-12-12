@@ -308,15 +308,19 @@ export async function revokeSkillsFromChannel(channelSlug, slugs, { deactivate =
 // `throughDepartment`: the names among `slugs` the person could add only because one of their
 // departments makes the (otherwise hidden) skill available to them. They are recorded on the user
 // record (`departmentSkillGrants`, lower-case) so the run lets such a grant lapse while no
-// department offers the skill any more (access-grants.js lapsedDepartmentGrants). A name granted
-// again without it (an admin, or the skill became discoverable) is no longer recorded.
+// department offers the skill any more (access-grants.js lapsedDepartmentGrants). Only a name NEW
+// to the person's tier is marked or unmarked: granting a name they already hold again changes
+// nothing, so re-adding a marked grant where the skill happens to be visible anyway (active in
+// the conversation) cannot turn it into one that never lapses.
 export async function grantSkillsToUser(userId, slugs, { throughDepartment = [] } = {}) {
   const user = (await getUser(userId)) || {};
+  const held = new Set(sanitizeSkillGrantNames(user.skills || []).map((name) => name.toLowerCase()));
   const result = resolveGrantSlugs(slugs, sanitizeSkillGrantNames(user.skills || []));
   const via = new Set(sanitizeSkillGrantNames(throughDepartment).map((name) => name.toLowerCase()));
   const marked = new Set(sanitizeSkillGrantNames(user.departmentSkillGrants || []).map((name) => name.toLowerCase()));
   for (const name of sanitizeSkillGrantNames(slugs)) {
     const key = (getSkill(name)?.slug || name).toLowerCase();
+    if (held.has(key) || held.has(name.toLowerCase())) continue;
     if (via.has(name.toLowerCase()) || via.has(key)) marked.add(key);
     else marked.delete(key);
   }

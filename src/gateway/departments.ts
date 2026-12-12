@@ -28,7 +28,7 @@ import { logEvent } from "../util/logger.js";
 import { sanitizeSkillGrantNames } from "./access-grants.js";
 import {
   deleteDepartmentRow, type DepartmentRole, type DepartmentRow, insertDepartment, readDepartment, readDepartmentMembers,
-  readDepartments, readMembershipsOf, renameDepartmentRow, replaceDepartmentMembers, writeDepartmentData,
+  mayHaveDepartmentSkills, readDepartments, readMembershipsOf, renameDepartmentRow, replaceDepartmentMembers, writeDepartmentData,
 } from "./departments-store.ts";
 import { personIdentities } from "./person-identities.ts";
 import { canSeeSkill as canSeeSkillJs } from "./skills/authoring.js";
@@ -425,11 +425,13 @@ function choosable(skill: CatalogSkill | null, { admin, userId }: { admin: boole
  * happened to it since, so a deleted skill never blocks the next edit.
  */
 export async function setDepartmentSkills(id: string, input: { active?: unknown; available?: unknown }, by: DepartmentSkillsActor): Promise<Department> {
-  const wantedActive = skillList(input?.active, "Always active skills");
-  const wantedAvailable = skillList(input?.available, "Available skills");
-  existing(id);
+  // Authority first, before the input and before existence: someone who may not choose this
+  // department's skills gets the same answer for a real department and an unknown id; an
+  // organization admin learns it is gone (existing, below).
   const authority = await departmentSkillsAuthority(id, by);
   if (!authority) throw new DepartmentError("forbidden", "Only this department's managers or an organization admin can choose its skills.");
+  const wantedActive = skillList(input?.active, "Always active skills");
+  const wantedAvailable = skillList(input?.available, "Available skills");
 
   // From here to the write: one tick, so what is checked is what is stored.
   const row = existing(id);
@@ -482,13 +484,33 @@ export interface DepartmentSkillsOfPerson {
   available: DepartmentSkillGrant[];
 }
 
+const NO_DEPARTMENT_SKILLS = (): DepartmentSkillsOfPerson => ({ active: [], available: [] });
+
 /**
  * The skills `userId`'s departments give them right now (departmentsOf: this account and its linked
  * accounts, only while approved or an admin). Read live on every call; empty for anyone else.
+ *
+ * On every turn's path and every skill tool call, so a person no department with skills names is
+ * answered by one statement (departments-store.ts mayHaveDepartmentSkills) before the full standing
+ * read. A failure to read is logged and answered with NO department skills, never thrown: a turn of
+ * someone in no department must not fail because this table cannot be read, and for someone in one
+ * it fails closed — their department skills are missing for that turn (and a grant they made through
+ * a department's availability lapses with them, access-grants.js lapsedDepartmentGrants), never
+ * widened or someone else's.
  */
 export async function departmentSkillsOf(userId: string): Promise<DepartmentSkillsOfPerson> {
+  try {
+    if (typeof userId !== "string" || !userId || !mayHaveDepartmentSkills(userId)) return NO_DEPARTMENT_SKILLS();
+    return await readDepartmentSkillsOf(userId);
+  } catch (error) {
+    console.warn(`[departments] could not read the department skills of ${userId}; this turn runs without them: ${(error as Error)?.message || error}`);
+    return NO_DEPARTMENT_SKILLS();
+  }
+}
+
+async function readDepartmentSkillsOf(userId: string): Promise<DepartmentSkillsOfPerson> {
   const standing = await departmentsOf(userId);
-  if (!standing.length) return { active: [], available: [] };
+  if (!standing.length) return NO_DEPARTMENT_SKILLS();
   const ids = new Set(standing.map((entry) => entry.id));
   const active = new Map<string, DepartmentSkillGrant>();
   const available = new Map<string, DepartmentSkillGrant>();

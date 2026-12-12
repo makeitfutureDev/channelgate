@@ -40,7 +40,7 @@ Inspect package metadata without loading the body.
 
 **Result:** Owner, visibility, category, version, tags, dependencies, effective revision, files and revision statuses.
 
-**Restrictions:** The package must be visible to the author. No approved revision means no active file bundle.
+**Restrictions:** The package must be visible to the author: listed for everyone, active in this conversation, held in force by the author (a grant made through a department's availability that no department offers any more is not), or given by one of their departments. No approved revision means no active file bundle.
 
 ### `file`
 
@@ -55,7 +55,7 @@ Read one file from the effective package revision without granting it.
 
 **Result:** Bounded text content or a binary-file description.
 
-**Restrictions:** Uses the effective revision, including a pin. Text is clipped at 12,000 characters; binary bytes are not returned by this chat tool.
+**Restrictions:** The same visibility as `info`. Uses the effective revision, including a pin. Text is clipped at 12,000 characters; binary bytes are not returned by this chat tool.
 
 ### `usage`
 
@@ -101,7 +101,7 @@ Activate or reactivate catalog packages in this conversation.
 
 **Result:** Added/reactivated names, ignored inputs, dependencies, context estimate and warnings.
 
-**Restrictions:** Personal packages cannot be conversation grants. Missing, deleted or invisible packages are ignored. Approved eligible packages load on the next message.
+**Restrictions:** Personal packages cannot be conversation grants. Missing, deleted or invisible packages are ignored; visibility here is what the conversation already has (organization and conversation grants) or the catalog lists for everyone, never what the author holds for themself, so a hidden skill a department gives the author is refused. Approved eligible packages load on the next message.
 
 ### `remove, scope channel`
 
@@ -183,7 +183,7 @@ Give a department's people catalog skills, always active or available to switch 
 | `slugs` | Yes | Nonempty array of catalog slugs. |
 | `level` | Yes | `active` (always active for its people, who cannot switch it off) or `available` (each can switch it on for themselves). A skill at the other level moves. |
 
-**Authority and scope:** A current manager of the department or an organization administrator, checked right before the write. No approval card; announce the change. Not for an HTTP API run.
+**Authority and scope:** A current manager of the department or an organization administrator, checked right before the write, and only from a request their own message started. A scheduled, background, continued, diagnosis, memory-review, voice or delegated request, and an HTTP API run, is refused and changes nothing. No approval card; announce the change.
 
 **Result:** The department's always active and available skills after the change.
 
@@ -198,7 +198,7 @@ Switch skills off for a department.
 | `department` | Yes | The department's id or exact name. |
 | `slugs` | Yes | Nonempty array of slugs. |
 
-**Authority and scope:** A current manager of the department or an organization administrator. No approval card. Not for an HTTP API run.
+**Authority and scope:** A current manager of the department or an organization administrator, only from a request their own message started (as for `add`). No approval card. Not for an HTTP API run.
 
 **Result:** The department's always active and available skills after the change.
 

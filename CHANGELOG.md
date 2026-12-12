@@ -202,8 +202,12 @@ opens (it applies only migrations newer than the stored version).
   system and harness; they cannot switch them off) or Available (theirs to switch on, even when
   the skill is not listed for everyone) — on the admin Departments page, on the Activity page
   (Settings → Skills) and through `skill_grants` with scope `department`. Nobody else in a
-  conversation gets them. Audited as `department_skills_changed`. A department person's Claude
-  turns keep the warm session when their department skills are all listed in the catalog.
+  conversation gets them, and a department person cannot add a hidden one to a conversation. A
+  grant switched on through a department lapses when the department stops offering it, in runs
+  and in the catalog alike. Through the agent, a department's skills change only from the
+  manager's or admin's own message, never from a schedule, background work or a delegated
+  request. Audited as `department_skills_changed`. A department person's Claude turns keep the
+  warm session when their department skills are all listed in the catalog.
   FEATURES.md "Department skills".
 - Fixed: a skill whose grant was removed (a person's own, a conversation's, a thread's or the
   organization's) is no longer offered by a thread that resumes its earlier session. Delivery

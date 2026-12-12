@@ -16,7 +16,7 @@
 import { Router, type Request, type RequestHandler, type Response } from "express";
 import type { DepartmentSkillsSaved, DepartmentSkillsView, DepartmentsManaged } from "../../ui/contracts/departments.ts";
 import {
-  DepartmentError, departmentSkillRows, departmentSkillsAuthority, getDepartment, isDepartmentId, managedDepartments, setDepartmentSkills,
+  DepartmentError, departmentSkillRows, departmentSkillsAuthority, getDepartment, managedDepartments, setDepartmentSkills,
 } from "../gateway/departments.ts";
 
 type Session = { ownerId: string };
@@ -31,6 +31,7 @@ export interface ActivityDepartmentsPage {
 }
 
 const NOT_YOURS = "Only this department's managers or an organization admin can choose its skills.";
+const NO_SUCH_DEPARTMENT = "There is no such department. It may have been deleted; reload the page.";
 const statusOf = (error: unknown): number => {
   const status = (error as { status?: unknown } | null)?.status;
   return status === 401 || status === 403 ? status : 503;
@@ -55,9 +56,12 @@ export function activityDepartments(page: ActivityDepartmentsPage): RequestHandl
     try {
       const { session } = await page.context(req);
       const id = String(req.params.departmentId || "");
-      const authority = isDepartmentId(id) ? await departmentSkillsAuthority(id, by(session)) : null;
-      const department = authority ? await getDepartment(id) : null;
-      if (!authority || !department) return res.status(403).json({ error: NOT_YOURS });
+      const authority = await departmentSkillsAuthority(id, by(session));
+      // Authority before existence: anyone else gets the same answer for a real department and an
+      // unknown id; an organization admin learns it is gone.
+      if (!authority) return res.status(403).json({ error: NOT_YOURS });
+      const department = await getDepartment(id);
+      if (!department) return res.status(404).json({ error: NO_SUCH_DEPARTMENT });
       await page.context(req);
       const answer: DepartmentSkillsView = {
         department: { id: department.id, name: department.name },
@@ -75,7 +79,6 @@ export function activityDepartments(page: ActivityDepartmentsPage): RequestHandl
     } catch (error) { return page.unavailable(res, statusOf(error)); }
     try {
       const id = String(req.params.departmentId || "");
-      if (!isDepartmentId(id)) return res.status(403).json({ error: NOT_YOURS });
       const body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body as Record<string, unknown> : {};
       // The session again, from nothing, right before the write; the logic re-checks the standing.
       const current = await page.context(req);

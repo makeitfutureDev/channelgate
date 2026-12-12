@@ -46,7 +46,7 @@ const areas = [
   {
     name: "departments", floor: [97, 90, 98],
     include: ["src/gateway/departments.ts", "src/gateway/departments-store.ts"],
-    tests: ["test/departments.test.ts", "test/departments-store.test.ts", "test/departments-routes.test.ts", "test/department-skills.test.ts"],
+    tests: ["test/departments.test.ts", "test/departments-store.test.ts", "test/departments-routes.test.ts", "test/department-skills.test.ts", "test/department-skills-boundaries.test.ts"],
   },
   // Who becomes a ChannelGate user, and who is let into a restricted conversation: the two access
   // cards (their request rules and their executors' authority re-checks), the one entry both

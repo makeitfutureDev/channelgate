@@ -332,7 +332,11 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   (`--plugin-dir`) for Claude and an explicit per-turn catalog for Codex, removed after the run and
   invisible to other authors (department skills that are all discoverable are published
   content-addressed under the artifact dir's `department-plugins/` instead, so the author's warm
-  Claude process survives). The catalog's own MCP endpoint (`POST /mcp/skills`, `src/web/skills-mcp.js`) and its
+  Claude process survives). Which of a person's stored personal grants are in force (a grant made
+  through a department's availability lapses when no department offers it) is answered once, by
+  `skills/grants-in-force.ts`, for runs, tools, tokens and pickers alike; what a CONVERSATION may
+  receive is judged on its organization and channel tiers only, never on the author's own. The
+  catalog's own MCP endpoint (`POST /mcp/skills`, `src/web/skills-mcp.js`) and its
   access tokens sit outside the admin session.
 - `src/gateway/channel-memory.js` + `memory-search.js` + `memory-review.js` — channel memory:
   `MEMORY.md` + `memory/<topic>.md` are the UNCAPPED, portable source of truth (I/O bounds only),

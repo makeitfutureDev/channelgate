@@ -97,6 +97,24 @@ test("a current manager and an admin choose a department's skills; a stranger an
   assert.equal(await departments.departmentSkillsAuthority(sales.id, managerBy("U_DS_OUT")), null);
 });
 
+test("authority is checked before existence: a non-manager cannot tell a real department from an unknown id", async () => {
+  const unknown = "dep-000000000000";
+  assert.ok(departments.isDepartmentId(unknown));
+  const forbidden = refusal("forbidden", /Only this department's managers or an organization admin/);
+  for (const userId of ["U_DS_OUT", "U_DS_MEM", "U_DS_MGR"]) {
+    for (const id of [unknown, "not-an-id"]) {
+      await assert.rejects(departments.setDepartmentSkills(id, { active: [] }, managerBy(userId)), forbidden, `${userId} ${id}`);
+    }
+    // Input the write would refuse is not looked at before the authority either.
+    await assert.rejects(departments.setDepartmentSkills(unknown, { active: "nonsense" }, managerBy(userId)), forbidden);
+  }
+  await assert.rejects(departments.setDepartmentSkills(sales.id, { active: "nonsense" }, managerBy("U_DS_OUT")), forbidden, "a real one answers the same");
+  // An organization admin (by record or by a dashboard session) learns that it is gone.
+  for (const by of [managerBy("U_DS_ADMIN"), { actor: "admin:acct", source: "admin-ui", adminSession: true }]) {
+    await assert.rejects(departments.setDepartmentSkills(unknown, { active: [] }, by), refusal("not-found", /There is no such department/));
+  }
+});
+
 test("only an enabled catalog skill nobody owns can be given; a manager chooses what they can see", async () => {
   await reset();
   await assert.rejects(departments.setDepartmentSkills(sales.id, { active: ["ds-mine"] }, ADMIN_BY), refusal("invalid", /is a personal skill and cannot be given to a department/));
@@ -400,6 +418,16 @@ test("Activity: a member and a manager of another department see nothing of it; 
   sessions.set("other", { ownerId: "U_DS_OUT" });
   assert.equal((await call("GET", `/${sales.id}/skills`, "other")).status, 403);
   assert.equal((await call("GET", "/not-an-id/skills", "mgr")).status, 403);
+  // Authority before existence: anyone who may not choose gets 403 for an unknown id too; an admin gets 404.
+  for (const session of ["mgr", "mem", "other"]) {
+    assert.equal((await call("GET", "/dep-000000000000/skills", session)).status, 403, session);
+    const write = await call("POST", "/dep-000000000000/skills", session, { body: { active: [] } });
+    assert.deepEqual([write.status, write.json.error], [403, "Only this department's managers or an organization admin can choose its skills."], session);
+  }
+  for (const id of ["dep-000000000000", "not-an-id"]) {
+    assert.deepEqual(await call("GET", `/${id}/skills`, "admin").then((r) => [r.status, r.json.error]), [404, "There is no such department. It may have been deleted; reload the page."], id);
+    assert.equal((await call("POST", `/${id}/skills`, "admin", { body: { active: [] } })).status, 404, id);
+  }
   assert.equal((await call("GET", "/", "nobody")).status, 401);
   assert.equal((await call("POST", `/${sales.id}/skills`, "nobody", { body: {} })).status, 401);
   // An admin who manages nothing gets no list, but may open a department by its id (the admin rule).

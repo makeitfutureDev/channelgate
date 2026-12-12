@@ -75,6 +75,33 @@ export function readMembershipsOf(userIds: readonly string[]): DepartmentMemberR
   return rows.map(member);
 }
 
+/**
+ * A cheap first answer to "can this person's departments give them any skill?", asked before the
+ * full standing read (which parses every user record twice): false when no department that has a
+ * skill names this account, an account it links, the account that links it, or another account
+ * that one links. One statement: the member rows through `idx_department_members_user`, and the
+ * link lists read inside SQLite. It may say true where the full read says no (an unapproved
+ * account, a link that no longer passes its checks), never false where the full read says yes.
+ */
+export function mayHaveDepartmentSkills(userId: string): boolean {
+  if (typeof userId !== "string" || !userId) return false;
+  const row = getDb().prepare(`
+    WITH owners(id, data) AS (
+      SELECT user_id, data FROM users
+      WHERE json_valid(data) AND json_type(data, '$.activityIdentities') = 'array'
+        AND (user_id = ?1 OR EXISTS (SELECT 1 FROM json_each(users.data, '$.activityIdentities') WHERE value = ?1))
+    ),
+    accounts(id) AS (
+      SELECT ?1 UNION SELECT id FROM owners
+      UNION SELECT linked.value FROM owners, json_each(owners.data, '$.activityIdentities') AS linked
+    )
+    SELECT 1 AS found FROM department_members AS m JOIN departments AS d ON d.id = m.department_id
+    WHERE m.user_id IN (SELECT id FROM accounts) AND json_valid(d.data)
+      AND (json_array_length(d.data, '$.activeSkills') > 0 OR json_array_length(d.data, '$.availableSkills') > 0)
+    LIMIT 1`).get(userId) as { found?: number } | undefined;
+  return Boolean(row?.found);
+}
+
 /** Add a department. The unique name index refuses a name that differs from a stored one only in ASCII case. */
 export function insertDepartment(row: { id: string; name: string; data?: Record<string, unknown> }, now = Date.now()): void {
   getDb().prepare("INSERT INTO departments(id, name, data, created_ms, updated_ms) VALUES (?, ?, ?, ?, ?)")

@@ -17,7 +17,7 @@ import { isAuthorized } from "../modes.js";
 import { sanitizeSkillGrantNames } from "../access-grants.js";
 import { withTemplateSkills, channelScopedSkills } from "./templates.js";
 import { skillTier } from "./authoring.js";
-import { departmentSkillsOf } from "../departments.ts";
+import { personalGrantsInForce } from "./grants-in-force.ts";
 
 const lower = (s) => String(s || "").toLowerCase();
 
@@ -56,9 +56,11 @@ export async function userTokenScope(token) {
     for (const s of sanitizeSkillGrantNames(withTemplateSkills(meta)?.skills || [])) reachable.add(lower(s));
     for (const s of channelScopedSkills(channelId)) reachable.add(lower(s));
   }
-  for (const s of sanitizeSkillGrantNames(user.skills || [])) reachable.add(lower(s));
-  const departments = await departmentSkillsOf(ownerId);
-  for (const grant of [...departments.active, ...departments.available]) reachable.add(lower(grant.name));
+  // Only the owner's grants in force now: one made through a department's availability that no
+  // department offers any more reaches nothing (./grants-in-force.ts).
+  const personal = await personalGrantsInForce(ownerId, { user, isAdmin: admin });
+  for (const s of personal.inForce) reachable.add(lower(s));
+  for (const grant of [...personal.departments.active, ...personal.departments.available]) reachable.add(lower(grant.name));
   const own = (skill) => skill.visibility === "personal" && skill.createdBy === ownerId;
   const inReach = (skill) => {
     if (!skill || skill.deleted) return false;

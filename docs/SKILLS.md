@@ -352,12 +352,27 @@ people may find the skill in the catalog (`skill_catalog` `list` / `info` / `fil
 on for themselves (Settings → Skills, `skill_grants` `add` at scope `personal`) even when it is
 not discoverable. A grant made only through that availability is marked on the person's record
 (`departmentSkillGrants`) and **lapses** — kept, not loaded, named in the profile — while no
-department offers the hidden skill; it loads again by itself when one does.
+department offers the hidden skill; it loads again by itself when one does. One function answers
+which of a person's stored grants are in force (`personalGrantsInForce`,
+`src/gateway/skills/grants-in-force.ts`); the skill tools, a personal catalog token and the
+personal pickers read it, so a lapsed grant reaches nothing anywhere. Adding a marked grant again
+keeps the mark.
+
+A department's skills are the person's own and never move to anyone else: every decision about
+what a conversation receives (`skill_grants` `add` scope `channel`, the conversation pickers, a
+skill's `update`, `delete`, `scope` and `publish`) reads only the organization and channel
+(template) tiers and the person's rank, never their own tier, so a department person cannot put
+a hidden department skill into a channel.
 
 The skills are chosen by a current manager of the department or an organization admin, on the
 admin Departments drawer (`PUT /api/departments/:id/skills`), on Activity → Settings → Skills (one
 tab per department the person manages) or with `skill_grants` at scope `department`; the rule is
-checked live right before the write (`setDepartmentSkills`, `src/gateway/departments.ts`). Any
+checked live right before the write (`setDepartmentSkills`, `src/gateway/departments.ts`), before
+the department's existence (someone else gets the same refusal for an unknown id). Through the
+tool, a change is accepted only from a turn a person's own message started (the signed origin's
+`personMessage`); schedules, background work, continuations, diagnoses, memory reviews, voice
+tasks, requests from another conversation and the run API are refused in words, and may still
+`show` it. Any
 enabled catalog skill that is nobody's personal skill can be given; a manager who is not an admin
 newly chooses only discoverable ones (what they could pick for a conversation). The governance
 flags apply as to every tier: a disabled (deleted) skill is not delivered, Discoverable is not
@@ -370,7 +385,13 @@ A per-author skill makes a Claude turn start cold, because its plugin dir is del
 run. When an author's per-author skills are all department skills that are discoverable (and so
 is everything they require), the plugin is published content-addressed under the artifact dir's
 `department-plugins/<digest>`, as the shared plugin is under `claude-plugins/`, and the warm
-process is kept; a copy that no longer hashes to its name is not used.
+process is kept. The copy sits in the artifact root a run can write; it is checked at turn start
+and a copy that is not a real directory hashing to its name is removed (never followed) and
+published again. It holds only skills everyone the conversation admits can read anyway.
+
+`departmentSkillsOf` is on every turn's path: a person no department with skills names is answered
+by one statement before the full standing read, and a failure to read is logged and answered with
+no department skills (a turn never fails on it; a department person's turn runs without them).
 
 ### On Antigravity (Beta)
 

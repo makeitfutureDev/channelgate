@@ -18,8 +18,8 @@ import { CUSTOM_MCP_LIMIT } from "./custom-mcps.js";
 import { listUserCustomMcps, removeUserCustomMcp, saveUserCustomMcp } from "./custom-mcp-store.js";
 import { listUserEmailAccounts, removeUserEmailAccount, saveUserEmailAccount } from "./email-account-store.js";
 import { canSeeSkill, grantSkillsToUser, revokeSkillsFromUser } from "./skills/authoring.js";
-import { isForeignPersonalSkill, lapsedDepartmentGrants, sanitizeSkillGrantNames } from "./access-grants.js";
-import { departmentSkillsOf } from "./departments.ts";
+import { isForeignPersonalSkill } from "./access-grants.js";
+import { personalGrantsInForce } from "./skills/grants-in-force.ts";
 import { getSkill, listSkills } from "./skills/catalog.js";
 import { MAX_KEYS_PER_USER, addSshKey, exportHostAuthorizedKeys, listSshKeys, removeSshKey } from "./ssh-access.js";
 import { logEvent } from "../util/logger.js";
@@ -62,16 +62,14 @@ const fail = (message, field = "") => { throw new UserSettingsError(message, { f
  *              in every run they start, and not theirs to switch off (never among the options).
  */
 export async function personalSkillPicker(userId, isAdmin) {
-  const user = (await getUser(userId)) || {};
-  const stored = sanitizeSkillGrantNames(user.skills || []);
+  const { stored, inForce, lapsed: lapsedKeys, departments } = await personalGrantsInForce(userId, { isAdmin: Boolean(isAdmin) });
   const mine = new Set(stored.map((slug) => slug.toLowerCase()));
-  const departments = await departmentSkillsOf(userId).catch(() => ({ active: [], available: [] }));
+  const held = new Set(inForce.map((slug) => slug.toLowerCase()));
   const activeFrom = new Map(departments.active.map((grant) => [grant.name.toLowerCase(), grant.departments.map((source) => source.name)]));
   const availableFrom = new Map(departments.available.map((grant) => [grant.name.toLowerCase(), grant.departments.map((source) => source.name)]));
-  const lapsedKeys = lapsedDepartmentGrants(stored, { ...user, isAdmin: Boolean(isAdmin) }, departments, getSkill);
   const rows = listSkills({ viewer: isAdmin ? "*" : userId })
     .filter((skill) => !activeFrom.has(skill.slug.toLowerCase()))
-    .filter((skill) => canSeeSkill(skill, { userId, isAdmin, active: mine.has(skill.slug.toLowerCase()) && !lapsedKeys.has(skill.slug.toLowerCase()), available: availableFrom.has(skill.slug.toLowerCase()) })
+    .filter((skill) => canSeeSkill(skill, { userId, isAdmin, active: held.has(skill.slug.toLowerCase()), available: availableFrom.has(skill.slug.toLowerCase()) })
       && (skill.visibility !== "personal" || skill.createdBy === userId));
   // Stored grants of someone else's personal skill are never offered; they are named so the
   // person knows why they are not loaded (the run skips them — src/gateway/access-grants.js).

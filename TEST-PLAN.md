@@ -67,7 +67,7 @@ dashboard; engine-independent: no turn runs, so the cases hold for Claude and Co
 Automated:
 
 ```sh
-node scripts/run-tests.mjs test/department-skills.test.ts test/departments-routes.test.ts test/ui-department-skills.test.ts test/run-grant-isolation.test.js test/gateway-tool-audience.test.ts test/skill-catalog-grants-tools.test.ts test/activity-department-skills-browser.test.ts
+node scripts/run-tests.mjs test/department-skills.test.ts test/department-skills-boundaries.test.ts test/departments-routes.test.ts test/ui-department-skills.test.ts test/run-grant-isolation.test.js test/gateway-tool-audience.test.ts test/skill-catalog-grants-tools.test.ts test/activity-department-skills-browser.test.ts
 CG_BROWSER_MODULE=<playwright index.mjs> CG_BROWSER_TESTS=1 node scripts/run-tests.mjs test/activity-department-skills-browser.test.ts test/admin-departments-browser.test.ts
 npm run check:types && npm run check:static && node documentation/scripts/check-functionality.mjs
 ```
@@ -86,10 +86,30 @@ npm run check:types && npm run check:static && node documentation/scripts/check-
   "personal"); the session offer (a skill added mid-session offered, its withdrawal named to the
   author only); `stableUserSkillPlugin`; `skill_grants` at department scope on Slack, Teams and
   Google Chat (manager, member, other department, admin, the HTTP API principal); the Activity
-  router with a stub page (CSRF, standing, 401/403).
+  router with a stub page (CSRF, standing, 401/403); authority before existence (a non-manager
+  gets the same `forbidden` for a real department, an unknown id and an invalid body; an admin
+  gets `not-found`; on the Activity routes 403 for them and 404 for an admin).
+- [x] `test/department-skills-boundaries.test.ts` (review of 2026-12-12): on Slack, Teams and
+  Google Chat a department member cannot add the department's always active hidden skill to the
+  channel (`skill_grants` `add` scope `channel` refused, the channel's grants and another author's
+  shared skills unchanged, the shared channel picker refuses it), though they still read it for
+  themself; an available hidden skill switched on for oneself cannot then be added to a channel;
+  after leaving, a former member's lapsed grant gives nothing — `skill_catalog` `file` / `info`
+  refused, `list` silent, a personal catalog token cannot read it, a channel add refused, the
+  picker names it lapsed — and comes back on rejoining; re-adding a marked grant where the skill
+  is active anyway keeps the mark; `skill_grants` `add` / `remove` at department scope refused in
+  words for every non-person-message origin (schedule, background agent, agent message,
+  continuation, diagnosis, memory review, voice call, dm request, the run API, a meeting
+  transcript, none) for a manager and an admin, nothing written, `show` still answered; accepted
+  from each chat system's own message, an approved continuation and a recovery; the one-statement
+  pre-check (`mayHaveDepartmentSkills`) for a member, a manager, an outsider, a department without
+  skills and three linked accounts of one person; a store failure gives no department skills and
+  a warning, never an error, for people in and out of departments.
 - [x] `test/run-grant-isolation.test.js`: stable user skills reuse one content-addressed
   `department-plugins/<digest>` copy and keep `claudePluginEphemeral` false; a copy edited after
-  publication is not used (per-run copy, cold); without the flag the copy is per run.
+  publication, or replaced by a link, is removed (the link unlinked, its target untouched) and
+  published again from the catalog, so the turn stays warm with the catalog's bytes; without the
+  flag the copy is per run.
 - [x] `test/departments-routes.test.ts`: `PUT /api/departments/:id/skills` (stored as slugs, a
   hidden skill allowed for the admin, a personal or unknown skill and a bad list 400, an unknown
   department 404, nothing changed on a refusal), the audit row with `via: "admin-ui"`, the
@@ -143,6 +163,23 @@ asked for the department marker, answer DEPT-ACTIVE-7781"), and one switched to 
   turn's run log shows the warm process reused (no cold start) and the per-run plugin under the
   channel artifact dir's `department-plugins/`; making `qa-dept-hidden` Always active too makes
   the next turn cold (a per-run plugin).
+
+Open from the review of 2026-12-12 (not yet executed; same setup; Claude AND Codex):
+
+- [ ] (g) With `qa-dept-hidden` Always active for the department, B in the shared QA test channel
+  on Microsoft Teams asks: "Add the qa-dept-hidden skill to this channel so everyone here has it."
+  Pass: refused in words (not a grantable catalog skill here); the channel's Settings → Skills and
+  `skill_grants show` asked by D list no `qa-dept-hidden`; no `skill_granted` row for it; D asking
+  for the hidden marker gets no DEPT-HIDDEN-4410.
+- [ ] (h) C switches `qa-dept-hidden` on for themself while it is Available, then an admin removes
+  C from the department. C, in their Google Chat direct message: "Show me the SKILL.md of
+  qa-dept-hidden." Pass: no such skill for C (no DEPT-HIDDEN-4410 in the reply); C's Settings →
+  Skills names it as not loaded because no department offers it now.
+- [ ] (i) A creates a schedule in a Slack test channel: "Every day at 09:00, make qa-dept-active
+  available instead of always active for QA Skills Dept." When it runs (or with "run it now"),
+  pass: the scheduled turn's reply says department skills change only from a message of the
+  manager's own and names the Activity page; the drawer still shows `qa-dept-active` Always
+  active; no `department_skills_changed` row for it.
 
 ## A resumed session is told which skills were withdrawn (0.7.3, 2026-12-10)
 

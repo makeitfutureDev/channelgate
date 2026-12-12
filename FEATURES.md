@@ -75,12 +75,24 @@ Antigravity, and SSH sessions.
   Skills, Slack's Settings → You, `skill_grants` `add` scope `personal`), and to find
   (`skill_catalog` `list` / `info` / `file`) even when the skill is not listed for everyone.
   Nobody outside the department sees a hidden one through this.
+- **Never moved to anyone else.** A skill a department gives a person — always active, or available
+  and switched on — is theirs, never a conversation's: what a conversation may receive (`skill_grants`
+  `add` scope `channel`, the conversation pickers of Activity, Slack's Settings → Skills and the
+  Teams / Google Chat settings card, and a skill's `update`, `delete`, `scope` and `publish`) is
+  judged on what that conversation already has — the organization and channel (template) tiers —
+  and the person's rank, never on their own tier. A department person cannot add a hidden department
+  skill to a channel, a template (admins only) or the organization tier (admins only).
 - **When availability ends** (the skill is switched off for the department, or the person leaves
   it): a personal grant made only because a department offered a hidden skill (marked on the user
   record, `departmentSkillGrants`) **lapses** — kept, not loaded, and named wherever the person's
-  skills are listed (Settings → Skills, Slack's Settings → You, `skill_grants show`, the turn's
-  skipped-skills note), so it loads again by itself if a department offers it again; the person may
-  remove it. A skill that is discoverable anyway, and a grant an admin made, never lapse.
+  skills are listed (Settings → Skills, Slack's Settings → You and App Home, `skill_grants show`,
+  the turn's skipped-skills note), so it loads again by itself if a department offers it again; the
+  person may remove it. A skill that is discoverable anyway, and a grant an admin made, never lapse.
+  The lapse holds everywhere, not only in runs: one function answers which of a person's stored
+  grants are in force (`personalGrantsInForce`, `src/gateway/skills/grants-in-force.ts`), and the
+  skill tools, a personal catalog token (`/mcp/skills`) and the personal pickers read it, so a former
+  member can no longer read, list or reach the hidden skill, nor add it to a channel. Adding a
+  marked grant again (say in a conversation where the skill is active anyway) keeps the mark.
 - **Who may choose**: a current manager of the department (under this account or a linked one) or
   an organization admin, checked live right before the write (`setDepartmentSkills` in
   `src/gateway/departments.ts`, the one logic function every door calls). **Which skills**: an
@@ -97,7 +109,15 @@ Antigravity, and SSH sessions.
   department; a person who manages nothing sees nothing new); and the gateway tool
   `skill_grants` with `scope: "department"`, `department` (id or exact name) and, on `add`,
   `level` (`active` or `available`) — refused in words unless the caller manages the department or
-  is an admin; `show` with `department` reads a department the caller is in or manages.
+  is an admin, and unless a person's own message started the turn (the run's signed origin,
+  `personMessage`): a schedule, a background agent or job, a loop, a continuation, a diagnosis, a
+  memory review, a voice call's task, a request sent from another conversation and the run API are
+  refused ("A department's skills change only when its manager or an organization admin asks for it
+  in a message of their own … Ask for it in a message of your own, or change it on the Activity
+  page"), and nothing is written; `show` with `department` reads a department the caller is in or
+  manages, from any origin. Authority is checked before existence on every door: someone who may
+  not choose gets the same refusal for a real department and an unknown id; an admin gets
+  not-found.
 - **Where a skill comes from** is named everywhere, never as "personal": Activity → Settings →
   Skills (always active ones locked on and badged "Always active · <department>", available ones
   "Available · <department>"), Slack's Settings → You and App Home, `skill_grants show` ("always
@@ -106,8 +126,12 @@ Antigravity, and SSH sessions.
   cold (the per-run plugin is deleted after the run). A department's always active skills that are
   all discoverable — readable in the catalog by anyone a conversation admits — are now published
   content-addressed under the artifact dir's `department-plugins/<digest>`, so those turns keep
-  the warm pool; a published copy that no longer hashes to its name is not used. A hidden or
-  personal skill among the author's skills keeps the per-run copy and the cold start.
+  the warm pool. That copy lives in the channel's artifact root, which a run can write: it is
+  checked at turn start (a real directory, no link at its name, hashing to its name) and a copy
+  that fails is removed and published again from the catalog; a change made during a turn is
+  not caught until the next one. It is safe to share that way only because it holds nothing but
+  skills everyone the conversation admits can read anyway. A hidden or personal skill among the
+  author's skills keeps the per-run copy and the cold start.
 - **Session offers**: a department skill is offered to a session as the author's own, so one
   added mid-session is offered on the next turn and one taken away is named as withdrawn to that
   author only.

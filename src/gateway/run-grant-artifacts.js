@@ -214,22 +214,31 @@ async function materializePlugin({ base, pluginDir, name, description, skillName
 // exactly what it started with. `base` is the artifact root both sit under (shared-files.ts).
 //
 // `verify`: an existing digest dir is used only when its tree still hashes to that digest (the
-// artifact root is writable from inside the container); otherwise "" is returned and the staging
-// copy is left where it is for the caller to use instead.
+// artifact root is writable from inside the container); one that does not is replaced by the
+// staging copy. "" (the staging copy left where it is, for the caller to use instead) only when a
+// concurrent turn's copy under that name fails the same check.
 export async function publishContentAddressedPlugin(base, stagingDir, parentDir, { verify = false } = {}) {
   const digest = await treeDigest(stagingDir);
   const published = path.join(parentDir, digest);
   ensureSharedDir(base, path.relative(base, parentDir));
+  // `verify`: the copy under that name must still be a real directory that hashes to it. A run can
+  // write the artifact root, so a copy that does not is removed (no-follow: a link at the name is
+  // unlinked, never followed, and nothing inside is descended through a link) and this turn's fresh
+  // copy is published in its place.
+  const intact = async () => !verify || ((await isRealDir(published)) && (await treeDigest(published).catch(() => "")) === digest);
   if (await exists(published)) {
-    if (verify && (await isRealDir(published)) && (await treeDigest(published).catch(() => "")) !== digest) return "";
-    if (verify && !(await isRealDir(published))) return "";
-    removeSharedPath(base, stagingDir);
-  }
-  else {
-    try { renameShared(base, stagingDir, published); } catch (error) {
-      if (!["EEXIST", "ENOTEMPTY"].includes(error?.code) || !(await exists(published))) throw error;
+    if (await intact()) {
       removeSharedPath(base, stagingDir);
+      return published;
     }
+    console.warn(`[skills] ${path.relative(base, published)} no longer matches its content digest; replacing it with a fresh copy`);
+    removeSharedPath(base, published);
+  }
+  try { renameShared(base, stagingDir, published); } catch (error) {
+    if (!["EEXIST", "ENOTEMPTY"].includes(error?.code) || !(await exists(published))) throw error;
+    // Another turn published the same digest first: use it only when it is intact.
+    if (!(await intact())) return "";
+    removeSharedPath(base, stagingDir);
   }
   return published;
 }

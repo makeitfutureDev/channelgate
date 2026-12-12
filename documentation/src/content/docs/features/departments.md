@@ -38,7 +38,11 @@ Who chooses them:
 Make the pricing-guide skill always active for the Sales department.
 ```
 
-A person's own skills page shows which skills come from which department. If a department stops offering a hidden skill that someone had switched on through it, the skill stays on their list marked as not loaded, and comes back by itself if a department offers it again. A skill that is someone's personal skill can never be given to a department.
+A person's own skills page shows which skills come from which department. If a department stops offering a hidden skill that someone had switched on through it, the skill stays on their list marked as not loaded, and comes back by itself if a department offers it again; until then they cannot read it in the catalog or reach it with a personal catalog token either. A skill that is someone's personal skill can never be given to a department.
+
+A department skill belongs to its people only. Nobody can add a hidden department skill to a conversation, so other people in the conversation never receive it through them.
+
+In chat, a department's skills change only when a manager or an administrator asks in a message of their own. A scheduled task, background work, an automatic continuation, a voice call's task or a request sent from another conversation is refused and changes nothing; it can still show the department's skills.
 
 Changes apply from each person's next message. Every change appears in **Activity** as `department_skills_changed`.
 

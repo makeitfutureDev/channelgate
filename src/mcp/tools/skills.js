@@ -58,6 +58,8 @@ import { logEvent } from "../../util/logger.js";
 import { patchSkillRoi, getSkillRoi, getDefaultRoiRate, roiMinutes, roiRate, ROI_MAX_MINUTES, ROI_MAX_RATE } from "../../gateway/roi.js";
 import { audience } from "../tool-audience.ts";
 import { DepartmentError, departmentSkillsAuthority, departmentSkillsOf, departmentsOf, getDepartment, listDepartments, managedDepartments, setDepartmentSkills } from "../../gateway/departments.ts";
+import { personalGrantsInForce } from "../../gateway/skills/grants-in-force.ts";
+import { isPersonMessageOrigin, originFacts } from "../../gateway/origins.ts";
 import { actionTool } from "../tool-actions.ts";
 import { retiredMentionsWarning, retiredToolMentions } from "../tool-names.ts";
 
@@ -232,25 +234,39 @@ export function register(server, ctx) {
   const { isAdminUser, approvedAuthor, personalAuthor } = authorChecks(ctx);
   // What the author's departments give them (gateway/departments.ts), read live: only for a person
   // the gateway vouched for, never the HTTP API principal (the same rule as personal grants).
-  const myDepartmentSkills = async () => (createdBy && !ctx.apiPrincipal && !ctx.unvouchedPrincipal
-    ? departmentSkillsOf(createdBy)
-    : { active: [], available: [] });
-  const activeSkillSlugs = async () => {
+  const NO_DEPARTMENT_SKILLS = { active: [], available: [] };
+  const vouchedPerson = () => Boolean(createdBy) && !ctx.apiPrincipal && !ctx.unvouchedPrincipal;
+  const myDepartmentSkills = async () => (vouchedPerson() ? departmentSkillsOf(createdBy) : NO_DEPARTMENT_SKILLS);
+  const lower = (value) => String(value).toLowerCase();
+  // Which catalog skills the author may see, read ONCE per tool call (the departments included)
+  // and asked per skill with `see`:
+  //   shared  what this conversation has: the organization and channel (with its template) tiers.
+  //           Every decision about what OTHER people receive — adding to this conversation,
+  //           moving a skill to a channel, editing, publishing, deleting — is judged on this and
+  //           the author's rank alone, never on what the author holds for themself, so a skill a
+  //           department shows its people (always active or available) never leaves that way.
+  //   own     `shared` plus the author's personal grants in force now (gateway/skills/
+  //           grants-in-force.ts: a grant made through a department's availability that no
+  //           department offers any more is not) and their departments' always active skills;
+  //   available  hidden skills their departments let them switch on.
+  // `see(key, { forMe: true })` is the author's own reading and choosing (list, info, file, scope
+  // `personal`); without it, the conversation's.
+  const skillSight = async () => {
+    const admin = await isAdminUser();
     const stored = (await loadMeta()) || {};
-    const user = createdBy ? (await getUser(createdBy)) || {} : {};
-    const departments = await myDepartmentSkills();
-    const tiers = resolveAccessGrants({ organization: getOrgAccessGrants(), channel: withTemplateSkills(stored), user }).skills;
-    return new Set([...tiers, ...departments.active.map((grant) => grant.name)].map((s) => String(s).toLowerCase()));
+    const shared = new Set(resolveAccessGrants({ organization: getOrgAccessGrants(), channel: withTemplateSkills(stored) }).skills.map(lower));
+    const personal = vouchedPerson() ? await personalGrantsInForce(createdBy, { isAdmin: admin }) : { inForce: [], departments: NO_DEPARTMENT_SKILLS };
+    const own = new Set([...shared, ...personal.inForce.map(lower), ...personal.departments.active.map((grant) => lower(grant.name))]);
+    const available = new Set(personal.departments.available.map((grant) => lower(grant.name)));
+    const see = (key, { forMe = false } = {}) => {
+      const skill = getSkill(key);
+      if (!skill) return null;
+      const slugKey = lower(skill.slug);
+      return canSeeSkill(skill, { userId: createdBy, isAdmin: admin, active: forMe ? own.has(slugKey) : shared.has(slugKey), available: forMe && available.has(slugKey) }) ? skill : null;
+    };
+    return { admin, shared, own, available, see };
   };
-  // `forMe`: the author asks for their OWN use (the catalog, a personal grant), so a hidden skill
-  // one of their departments makes available counts as visible. A conversation's skills are never
-  // chosen through that (canSeeSkill `available`).
-  const visibleSkill = async (key, { forMe = false } = {}) => {
-    const skill = getSkill(key);
-    if (!skill) return null;
-    const available = forMe && (await myDepartmentSkills()).available.some((grant) => grant.name.toLowerCase() === skill.slug.toLowerCase());
-    return canSeeSkill(skill, { userId: createdBy, isAdmin: await isAdminUser(), active: (await activeSkillSlugs()).has(skill.slug.toLowerCase()), available }) ? skill : null;
-  };
+  const visibleSkill = async (key, options) => (await skillSight()).see(key, options);
 
   // The conversation's profile: organization + channel grants (durable) plus the requester's own.
   const channelProfile = async () => {
@@ -285,10 +301,11 @@ export function register(server, ctx) {
   // src/mcp/tool-names.ts), and still checks who the author is itself.
 
   const listSkillsAction = async ({ query = "", category = "", source = "", limit = 60 }) => {
-    const admin = await isAdminUser();
-    const active = admin ? new Set() : await activeSkillSlugs();
-    // Hidden skills one of the author's departments makes available are theirs to find.
-    for (const grant of admin ? [] : (await myDepartmentSkills()).available) active.add(grant.name.toLowerCase());
+    const sight = await skillSight();
+    const admin = sight.admin;
+    // What the author may see for themself: hidden skills they hold in force, or that one of their
+    // departments makes always active or available, are theirs to find.
+    const active = new Set([...sight.own, ...sight.available]);
     const sourceRow = source ? listSources().find((s) => String(s.id) === source || s.label.toLowerCase() === source.toLowerCase()) : null;
     if (source && !sourceRow) return text(`No skill source named "${source}".`);
     const usage = usageCountsBySlug({ since: new Date(Date.now() - 30 * 86400000).toISOString() });
@@ -440,7 +457,21 @@ export function register(server, ctx) {
     if (opened.refusal) return text(opened.refusal);
     return text(`${departmentSummary(opened.department)}\nAlways active skills load in every run its people start, in any conversation; available ones they can switch on for themselves (scope \`personal\`).`);
   };
+  // Changing a department's skills changes what every one of its people's runs load, so it is done
+  // only from a turn a person's own message started (the run capability's signed origin,
+  // gateway/origins.ts `personMessage`, as my_conversations `send` requires), by a person the
+  // gateway vouched for. A schedule, a background agent or job, a loop, a continuation, a
+  // diagnosis, a memory review, a voice call's task, a request sent from another conversation and
+  // the run API are refused in words; reading a department's skills (`show`) stays open to them.
+  const departmentChangeRefusal = () => {
+    if (!vouchedPerson() || ctx.principalTrusted !== true) return DEPARTMENT_PERSON_ONLY;
+    if (isPersonMessageOrigin(ctx.origin)) return "";
+    const startedBy = originFacts(ctx.origin)?.startedBy;
+    return `A department's skills change only when its manager or an organization admin asks for it in a message of their own. ${startedBy ? `This turn was started by ${startedBy}` : "This turn was not started by your own message"}, so nothing changed. Ask for it in a message of your own, or change it on the Activity page (Settings → Skills, the department's tab).`;
+  };
   const changeDepartment = async ({ department: key, slugs, level }, adding) => {
+    const refusal = departmentChangeRefusal();
+    if (refusal) return text(`🚫 ${refusal}`);
     if (adding && level !== "active" && level !== "available") return text("Say how the department gets these skills: `level: \"active\"` (always active for its people, they cannot switch it off) or `level: \"available\"` (each person can switch it on for themselves).");
     const opened = await openDepartment(key, { manage: true });
     if (opened.refusal) return text(opened.refusal);
@@ -463,8 +494,10 @@ export function register(server, ctx) {
     if (!(await memberHere())) return text("Only people allowed in this conversation can change its skills.");
     const known = [];
     const unknown = [];
+    // Judged on what this conversation already has (skillSight `shared`), never on the author's own.
+    const sight = await skillSight();
     for (const s of slugs) {
-      const skill = await visibleSkill(s);
+      const skill = sight.see(s);
       if (skill && !skill.deleted && skill.visibility !== "personal") known.push(skill.slug);
       else unknown.push(s);
     }
@@ -501,15 +534,16 @@ export function register(server, ctx) {
     if (!(await personalAuthor())) return text("Only approved members have personal skill grants.");
     const known = [];
     const unknown = [];
-    const admin = await isAdminUser();
+    const sight = await skillSight();
     const throughDepartment = [];
     for (const s of slugs) {
-      const skill = await visibleSkill(s, { forMe: true });
+      const skill = sight.see(s, { forMe: true });
       // An admin can SEE everyone's personal skills, but may only hold their own.
       if (skill && !skill.deleted && !isForeignPersonalSkill(skill, createdBy)) {
         known.push(skill.slug);
         // Visible to the author only because a department makes it available (access-grants.js).
-        if (!admin && skill.visibility !== "personal" && !skill.discoverable && !(await activeSkillSlugs()).has(skill.slug.toLowerCase())) throughDepartment.push(skill.slug);
+        // A name they already hold keeps whatever it was (authoring.js grantSkillsToUser).
+        if (!sight.admin && skill.visibility !== "personal" && !skill.discoverable && !sight.own.has(lower(skill.slug))) throughDepartment.push(skill.slug);
       } else unknown.push(s);
     }
     if (!known.length) return text(`None of those are catalog skills you can add: ${unknown.join(", ")}. Another person's personal skill must be made an organization skill first.`);
@@ -546,7 +580,7 @@ export function register(server, ctx) {
   const ADD_GRANTS = { channel: addChannelGrants, personal: addPersonalGrants, organization: addOrganizationGrants, department: (args) => changeDepartment(args, true) };
   const REMOVE_GRANTS = { channel: removeChannelGrants, personal: removePersonalGrants, organization: removeOrganizationGrants, department: (args) => changeDepartment(args, false) };
   const GRANT_SLUGS = z.array(z.string()).min(1).describe("Skill slugs (skill_catalog action `list`)");
-  const GRANT_SCOPE = z.enum(["channel", "personal", "organization", "department"]).describe("channel: this conversation (any member). personal: your own runs in every conversation. organization: every conversation (organization admins). department: the people of one department, in every conversation (its managers and organization admins; name it in `department`).");
+  const GRANT_SCOPE = z.enum(["channel", "personal", "organization", "department"]).describe("channel: this conversation (any member). personal: your own runs in every conversation. organization: every conversation (organization admins). department: the people of one department, in every conversation (its managers and organization admins, only from a message of their own; name it in `department`).");
   const GRANT_DEPARTMENT = z.string().max(200).optional().describe("Scope `department` only: the department's id (dep-…) or its exact name.");
   const GRANT_LEVEL = z.enum(["active", "available"]).optional().describe("Scope `department`, action `add` only: `active` = always active for every person of the department (they cannot switch it off); `available` = each of them can switch it on for themselves. Adding a skill at the other level moves it.");
   // An organization grant is an admin's: offered (listed) to admins only. The gate decides it.

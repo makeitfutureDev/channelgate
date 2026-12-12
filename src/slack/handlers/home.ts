@@ -13,9 +13,9 @@ import {
   getComposioMode, getComposioSdkApiKey, getContextWindow, getEngine, getOrgAccessGrants, getPublicUrl, userNudgesEnabled,
 } from "../../config/settings.js";
 import { userReplyMentionsEnabled, userVoiceAutoStartEnabled } from "../../config/user-preferences.js";
-import { departmentSkillsOf } from "../../gateway/departments.ts";
 import { HOME_CONVERSATION_LIST_MAX, usableConversations, visibleConversations, type HomeConversation } from "../../gateway/home-conversations.ts";
 import { modeLabel } from "../../gateway/modes.js";
+import { personalGrantsInForce } from "../../gateway/skills/grants-in-force.ts";
 import { eligibleSlackThreadsForUser } from "../../gateway/slack-threads.js";
 import { appContextObservedAt } from "../app-context.js";
 import { activityHomeActions } from "../home-activity.js";
@@ -233,14 +233,17 @@ async function renderHomeView(client: unknown, userId: string, homeView: HomeVie
       ],
     connections: () => connectionsSection(userId),
     skills: async () => {
-      const personalSkills = Array.isArray(homeUser.skills) ? homeUser.skills : [];
+      // Their own grants as the gateway applies them (gateway/skills/grants-in-force.ts): a grant
+      // made through a department's availability that no department offers any more is named as lapsed.
+      const personal = await personalGrantsInForce(userId, { user: homeUser, isAdmin: admin });
+      const personalSkills = personal.stored;
       const orgSkills = Array.isArray(getOrgAccessGrants().skills) ? getOrgAccessGrants().skills : [];
       let lines = personalSkills.length
-        ? personalSkills.slice(0, 8).map((name: string) => `• *${name}*`).join("\n") + (personalSkills.length > 8 ? `\n_+ ${personalSkills.length - 8} more_` : "")
+        ? personalSkills.slice(0, 8).map((name: string) => `• *${name}*${personal.lapsed.has(name.toLowerCase()) ? " _(lapsed: no department offers it now)_" : ""}`).join("\n") + (personalSkills.length > 8 ? `\n_+ ${personalSkills.length - 8} more_` : "")
         : '_No personal skills yet — ask me "add the X skill for me" in any thread, or browse the catalog with "list skills"._';
       if (orgSkills.length) lines += `\n_Organization-wide: ${orgSkills.length} skill(s) every conversation gets._`;
       // A department's skills are named as the department's, never as personal ones.
-      const fromDepartments = await departmentSkillsOf(userId).catch(() => ({ active: [], available: [] }));
+      const fromDepartments = personal.departments;
       const named = (grants: { name: string; departments: { name: string }[] }[]) => grants.slice(0, 8).map((grant) => `*${grant.name}* (${grant.departments.map((entry) => entry.name).join(", ")})`).join(", ") + (grants.length > 8 ? ` + ${grants.length - 8} more` : "");
       if (fromDepartments.active.length) lines += `\n_Always active from your departments:_ ${named(fromDepartments.active)}`;
       if (fromDepartments.available.length) lines += `\n_Available from your departments (switch on in Settings → You):_ ${named(fromDepartments.available)}`;

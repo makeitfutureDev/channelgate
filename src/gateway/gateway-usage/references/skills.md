@@ -57,7 +57,8 @@ ones load in every run its people start, in any conversation, and they cannot sw
 **available** ones each of them may switch on for themselves (`skill_grants` `add`, scope
 `personal`), even when the catalog does not list them for everyone. These are the requester's own,
 never this conversation's: never call a department skill "personal", and name its department when
-you say where a skill comes from (`show` does).
+you say where a skill comes from (`show` does). They cannot be added to this conversation (scope
+`channel`) unless everyone may see them anyway; a hidden one is refused, so do not offer to.
 
 Personal and channel changes never wait for anyone: no Approve card, no "are you sure?". When
 the user asks you to create or update a skill, do it — don't ask again for confirmation, and
@@ -77,10 +78,12 @@ applies at once.
 - `skill_grants` action `remove` with `scope: "department"`, `department` and `slugs` — switch the
   skills off for the department.
 
-Only a current manager of that department or an organization admin can do this; anyone else is
-refused in words. A manager who is not an admin newly chooses only skills the catalog lists for
-everyone; nobody's personal skill can be given. No approval card; the change applies to the
-department's people from their next message. Announce it in your reply.
+Only a current manager of that department or an organization admin can do this, and only when
+their own message started this turn; anyone else, and a schedule, background work, a continuation
+or a request sent from another conversation, is refused in words (tell them to ask in a message of
+their own or use the Activity page). A manager who is not an admin newly chooses only skills the
+catalog lists for everyone; nobody's personal skill can be given. No approval card; the change
+applies to the department's people from their next message. Announce it in your reply.
 
 ## Your own grants (any approved member)
 
