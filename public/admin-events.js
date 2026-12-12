@@ -41,6 +41,11 @@ export const EVENT_LABELS = Object.freeze({
   // page and kept, or replaced by the shipped page.
   gateway_guide_kept: "Chat operating manual page kept",
   gateway_guide_reset: "Chat operating manual page reset",
+  // Departments (admin Departments page): named groups of people with managers and members.
+  department_created: "Department added",
+  department_renamed: "Department renamed",
+  department_deleted: "Department deleted",
+  department_people_changed: "Department people changed",
   platform_connect: "Platform connected",
   platform_disconnect: "Platform disconnected",
   unauthorized_message: "Unauthorized message",

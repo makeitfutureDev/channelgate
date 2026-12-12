@@ -8,6 +8,7 @@ export const ADMIN_VIEWS = Object.freeze({
   dashboard: Object.freeze({ path: "/overview", title: "Overview" }),
   channels: Object.freeze({ path: "/conversations", title: "Conversations" }),
   users: Object.freeze({ path: "/users", title: "Users" }),
+  departments: Object.freeze({ path: "/departments", title: "Departments" }),
   schedules: Object.freeze({ path: "/automations", title: "Automations" }),
   roi: Object.freeze({ path: "/roi", title: "ROI" }),
   audit: Object.freeze({ path: "/activity", title: "Activity" }),

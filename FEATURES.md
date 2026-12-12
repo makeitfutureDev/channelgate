@@ -1,5 +1,59 @@
 # ChannelGate — Features
 
+## Departments (0.7.3, 2026-12-12)
+
+An organization admin groups the gateway's people into **departments** on the admin dashboard's
+**Departments** page (after Users). A department has a name, **managers** and **members**; each
+person of a department is one or the other (a manager is one of the department's people too), and
+a person may be in several departments. Engine-independent: no turn runs. People on Slack,
+Microsoft Teams and Google Chat are chosen and listed alike.
+
+What a department GIVES is not built yet: department skills (always active or available to its
+people) and a manager's read access to the department's connected accounts are later changes.
+This release stores departments, lets admins manage them and answers, live, who stands where.
+
+- **The page** (`ui/admin-pages/departments.ts`, a release page mounted by the shell with its
+  dialogs and its names for the chat systems): a table of every department by name (its managers
+  by name, the member count, the skill count, and "N not approved" when some of its people have
+  no standing), a local search over department names and people's names and ids, and **+ Add
+  department** (an inline name field; the new department's editor opens at once). A row opens the
+  editor beside the table, like a person on the Users page: **Name** with **Rename**; **Managers**
+  and **Members**, each the shared people picker over the user directory (search by name or id,
+  pointer or keyboard; an account on another chat system carries its chat system's name), which
+  offers only approved users and admins; **Save people** (someone chosen in both lists is saved as
+  a manager); the department's skills shown read-only; and **Delete department**, which asks
+  first, naming the department, how many managers and members lose their place in it, that the
+  people stay users and that it cannot be undone. Refusals are shown in the server's words. An
+  editor with unsaved input survives leaving the page and coming back. If the user directory
+  cannot be read the list still works and the editor says people cannot be chosen now.
+- **Rules** (`src/gateway/departments.ts`): a name is trimmed, 1–80 characters, without control
+  characters or line breaks, and unique without regard to case in any script (409 when taken); a
+  person newly added must be an approved user or an admin right now (refused, naming the ids,
+  otherwise); someone already in a department who later loses approval stays in it, flagged on
+  the page, so the next edit of the department still saves; at most 500 people per department.
+  Deleting a department removes its people's places in it and nothing else.
+- **Standing**, read live on every question and never cached, for the later uses of a
+  department: `departmentsOf(user)` (the departments a person stands in and as what),
+  `managedDepartments(user)` and `departmentAuthority(manager, member)` (the first department, by
+  name, the first person currently manages and the second is currently in). A person stands in a
+  department only while their account is approved or an admin; being named under a linked account
+  of theirs on another chat system counts the same; two accounts of one person never give each
+  other authority.
+- **API** (admin session, Origin guard and `X-CG-Request` of the admin router; every answer
+  `Cache-Control: no-store`): `GET /api/departments` → `{departments}`; `POST /api/departments
+  {name}` → 201 `{department}`; `PATCH /api/departments/:id {name}`; `DELETE /api/departments/:id`
+  → `{deleted: {id, name}}`; `PUT /api/departments/:id/people {managers, members}` (replaces both
+  lists). A refusal is `{ok: false, error, code}`: 400 `invalid` or `unknown-user`, 404
+  `not-found`, 409 `duplicate`. Contract: `ui/contracts/departments.ts`.
+- **Audit** (Admin → Activity, admin events): `department_created`, `department_renamed` (with the
+  former name), `department_deleted` (with the counts) and `department_people_changed`
+  (`managersAdded`, `managersRemoved`, `membersAdded`, `membersRemoved`), each naming the admin
+  (`admin:<account>` and the linked user id) and `source: "admin-ui"`; ids and names only.
+- **Storage**: migration 76, tables `departments` (with a JSON `data` for the department's later
+  fields) and `department_members` (one row per person per department, role `manager` or
+  `member`), in `src/gateway/departments-store.ts`.
+→ TEST-PLAN: Departments.
+
 ## Activity Settings shows what needs attention (0.7.3, 2026-12-09)
 
 Activity → Settings shows a red count where something needs the person: on the top navigation's

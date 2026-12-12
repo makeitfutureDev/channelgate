@@ -176,6 +176,26 @@
       "kind": "external",
       "reason": "Hermes Agent failure type, described in the research note"
     },
+    "department_created": {
+      "kind": "event",
+      "reason": "audit event of the admin Departments page (src/gateway/departments.ts)"
+    },
+    "department_deleted": {
+      "kind": "event",
+      "reason": "audit event of the admin Departments page (src/gateway/departments.ts)"
+    },
+    "department_members": {
+      "kind": "table",
+      "reason": "a gateway.db table the schema and store descriptions name"
+    },
+    "department_people_changed": {
+      "kind": "event",
+      "reason": "audit event of the admin Departments page (src/gateway/departments.ts)"
+    },
+    "department_renamed": {
+      "kind": "event",
+      "reason": "audit event of the admin Departments page (src/gateway/departments.ts)"
+    },
     "dm_request": {
       "kind": "value",
       "reason": "turn origin of a request from a direct message (src/gateway/delegated-turn.ts)"

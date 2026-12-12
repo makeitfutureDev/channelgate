@@ -185,6 +185,23 @@
         ]
       },
       {
+        "view": "departments",
+        "label": "Departments",
+        "order": 65,
+        "paths": [
+          "departments"
+        ],
+        "requires": [
+          "admin"
+        ],
+        "entry": "admin-pages/departments.js",
+        "styles": [
+          "kit/kit.css",
+          "views/confirm-dialog.css",
+          "admin-pages/departments.css"
+        ]
+      },
+      {
         "view": "audit",
         "label": "Activity",
         "order": 70,
@@ -359,6 +376,10 @@
     "admin-pages/dashboard/approvals.js": "e45f3f83e71ef092f9347acdf2fb021678afb72fb4de1b70ea83d43c66874cfb",
     "admin-pages/dashboard/charts.js": "8a9db90523208dd146c08ca685060aa5d7ae32898fedaf1ab67e32d6a947602b",
     "admin-pages/dashboard/model.js": "63959062197a75beb378989de54c5cfab27a215b34dd8b4e0fe52f9d4dfbb40e",
+    "admin-pages/departments.css": "a8134debd05b25522ec5b167f54dec685e35998fd8a29af21e2f5c63bb56d9cc",
+    "admin-pages/departments.js": "692bbf92ce6c9da5dab3d29e1cd54929b2c05cce61e9238ec38ae8e066e491f3",
+    "admin-pages/departments/drawer.js": "59373d159c45d753371d2ef48d100326b6a4848d42cb10afb4b1511767884ef5",
+    "admin-pages/departments/model.js": "a2b1d17e6a84aefb1f596db923d2f15d9f1571164049de87d06043841378d0ee",
     "admin-pages/settings.css": "e2310809cdbd4ff0f2743bc0f557250ac8e3eadc29ea3cbde77891180dd62c28",
     "admin-pages/settings.js": "36caf6379ec13892f2eb380f7d1420aa44e48392709c05b9825be6145579aa93",
     "admin-pages/settings/access.js": "4319e65257e1a586b93633cf5f5c1354e300157cc021e0600ea44d7f22bbeae7",
@@ -409,6 +430,7 @@
     "contracts/channels.js": "72797ada3916bb876f52a9870ea3cf3d00d99e22514782f6aedbd06b285f2383",
     "contracts/connections.js": "b95fa33be6eff1f3b89c508b0434aa4beb5252a5792d59a58c42c98699875604",
     "contracts/dashboard.js": "36fb2b7a911a5bd752dcd9b49676dd1b1fc5f2c6d1c655f16060b8677c3185f2",
+    "contracts/departments.js": "0f98ab9907f8faa3197923f1d80865642c28261b7b7a2559fab45ea71737ffc1",
     "contracts/feed.js": "453bf44c2c38ca3fb401781d6dc5f63f6e3f4ab4ce8abc2edd25a8caeba69aaa",
     "contracts/gateway-guide.js": "2487e2190e868b3060ce432aa61f34e61267ce04ec7d02ee9639d89cab82f26a",
     "contracts/settings.js": "d17bd1f766393ad8ff307016874d4b76f846117aa479f5f0e4bac576d42c263b",
@@ -430,7 +452,7 @@
     "kit/release.js": "10dcf26fae7fb2a038401dfbdd69fc995cbacee16723c17e9d6a53e958fb9ec5",
     "kit/store.js": "9f1dc17e25873e9d8f303baa4a5744be3365b5e7878c003756aebad26484bb4f",
     "kit/styles.js": "1490e7b38d748e5fc5bd54daf5281c28fe3c2a7e7ec8aded3c5a0141f73af1f7",
-    "views/admin-events.js": "95613ea2523abb5aea1ef6f0ee1247676950cfe71406cac4bfbc6643362944a4",
+    "views/admin-events.js": "e2e6bd3718f2e0791ee680bc18df089e48fb2df4563e3d594d9f4a922a18bcd9",
     "views/automation-attention.js": "f18d1710747ded8b96651d38fce613de76f01de068873efc3dcf27baa96dcdbc",
     "views/automation-board.css": "3307b266ea64b132242a5bddb2d6c0bddb387a715aa085b823b1653f254ed276",
     "views/automation-board.js": "c552dee242b651cc49f0bb338e0192db9532b0d90883352fc1bd6ca999e16046",
