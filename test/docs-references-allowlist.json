@@ -128,6 +128,10 @@
       "kind": "Codex tool",
       "reason": "Codex's built-in apps MCP server, which an SSH session switches off"
     },
+    "composio_exec": {
+      "kind": "event",
+      "reason": "audit event of an executed Composio script relay call (src/mcp/composio-exec.js)"
+    },
     "composio_sessions": {
       "kind": "table",
       "reason": "a gateway.db table the schema and store descriptions name"
@@ -175,6 +179,14 @@
     "delivery_timeout": {
       "kind": "external",
       "reason": "Hermes Agent failure type, described in the research note"
+    },
+    "department_account_read": {
+      "kind": "event",
+      "reason": "audit event of a department manager reading a person's connected account (src/mcp/composio-exec.js)"
+    },
+    "department_account_refused": {
+      "kind": "event",
+      "reason": "audit event of a refused department account read (src/mcp/composio-exec.js)"
     },
     "department_created": {
       "kind": "event",

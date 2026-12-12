@@ -17,6 +17,12 @@
 //   node composio.mjs --grant <file> execute GMAIL_FETCH_EMAILS --identity user --args '{"max_results":5}' [--account ca_…]
 //   node composio.mjs --grant <file> users [--toolkit gmail]          (admin, Admin-mode channel)
 //   node composio.mjs --grant <file> execute SLUG --user-id <composio user id> --args '{…}'   (admin)
+//
+// A department's manager (read only; every use is logged, the person is not notified):
+//   node composio.mjs --grant <file> departments                       (my departments and their people)
+//   node composio.mjs --grant <file> accounts --member <user id> [--toolkit gmail]
+//   node composio.mjs --grant <file> schema GMAIL_FETCH_EMAILS --member <user id>   (departmentReadable)
+//   node composio.mjs --grant <file> execute GMAIL_FETCH_EMAILS --member <user id> --args '{"max_results":5}'
 import net from "node:net";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -63,7 +69,8 @@ export async function connectComposio({ grant = process.env.CG_COMPOSIO_GRANT ||
     whoami: () => call("whoami"),
     accounts: (options = {}) => call("accounts", options),
     users: (options = {}) => call("users", options),
-    schema: (tool) => call("schema", { tool }),
+    departments: () => call("departments"),
+    schema: (tool, options = {}) => call("schema", { ...options, tool }),
     execute: (options) => call("execute", options),
     close: () => socket.end(),
   };
@@ -86,13 +93,15 @@ async function cli() {
   const who = {
     ...(typeof args.identity === "string" ? { identity: args.identity } : {}),
     ...(typeof args["user-id"] === "string" ? { userId: args["user-id"] } : {}),
+    ...(typeof args.member === "string" ? { member: args.member } : {}),
   };
   try {
     let result;
     if (op === "whoami") result = await composio.whoami();
     else if (op === "accounts") result = await composio.accounts({ ...who, ...(typeof args.toolkit === "string" ? { toolkit: args.toolkit } : {}) });
     else if (op === "users") result = await composio.users(typeof args.toolkit === "string" ? { toolkit: args.toolkit } : {});
-    else if (op === "schema") result = await composio.schema(tool);
+    else if (op === "departments") result = await composio.departments();
+    else if (op === "schema") result = await composio.schema(tool, who);
     else if (op === "execute") {
       result = await composio.execute({
         ...who, tool,
@@ -100,7 +109,7 @@ async function cli() {
         ...(typeof args.account === "string" ? { account: args.account } : {}),
         ...(typeof args.version === "string" ? { version: args.version } : {}),
       });
-    } else throw new Error("Usage: composio.mjs --grant <file> whoami | accounts | users | schema <TOOL> | execute <TOOL> --identity user|agent --args '{…}'");
+    } else throw new Error("Usage: composio.mjs --grant <file> whoami | accounts | departments | users | schema <TOOL> | execute <TOOL> (--identity user|agent | --member <user id>) --args '{…}'  (--member: a department you manage, read only, every use logged)");
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } finally {
     composio.close();

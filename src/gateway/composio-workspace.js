@@ -14,6 +14,8 @@ const GOOGLE_CHAT_USER = /^users\/[A-Za-z0-9_-]{1,128}$/;
 // value comes from, and what to tell a person when it is unknown.
 const WORKSPACES = Object.freeze({
   "slack-team": Object.freeze({
+    // Supplied by the run (the conversation's own team), with the deployment's default behind it.
+    fromRun: true,
     resolve: ({ slackTeamId }) => String(slackTeamId || process.env.CG_SLACK_TEAM_ID || "").trim(),
     missing: "The Slack workspace identity required for Composio SDK connections is not available.",
   }),
@@ -31,6 +33,18 @@ const NO_IDENTITY = "The Composio identity for this conversation is not availabl
 // The capabilities of the chat system an identity subject belongs to.
 const subjectCapabilities = ({ kind = "", id = "" } = {}) => capabilitiesFor(composioSubjectPlatform({ kind, id }));
 const workspaceOf = (subject) => WORKSPACES[subjectCapabilities(subject).composioWorkspace] || null;
+
+// The kind of workspace (`slack-team`, `entra-tenant`, `gcp-project`) the subject's chat system
+// names Composio identities in, or "" when it names none.
+export function composioWorkspaceKind({ kind = "", id = "" } = {}) {
+  return workspaceOf({ kind, id }) ? String(subjectCapabilities({ kind, id }).composioWorkspace) : "";
+}
+
+// Is that workspace one only a run can supply (a conversation's own Slack team), rather than one
+// the gateway's settings hold for every conversation of its chat system?
+export function composioWorkspaceFromRun({ kind = "", id = "" } = {}) {
+  return workspaceOf({ kind, id })?.fromRun === true;
+}
 
 export function composioWorkspaceId({ kind = "", id = "", slackTeamId = "" } = {}) {
   const workspace = workspaceOf({ kind, id });

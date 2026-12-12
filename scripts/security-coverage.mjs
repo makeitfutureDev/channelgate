@@ -45,6 +45,16 @@ const areas = [
     include: ["src/gateway/departments.ts", "src/gateway/departments-store.ts"],
     tests: ["test/departments.test.ts", "test/departments-store.test.ts", "test/departments-routes.test.ts"],
   },
+  // The Composio script relay: a container script acts as a Composio identity with the daemon's
+  // organization key — the run's own, an admin's any user id, or (owner exception 2026-12-12) a
+  // department member's, read only (composio-read-only.ts). Measured 97.7/84.4/92.2 on 2026-12-12;
+  // the uncovered lines are the production SDK client, the membership table refusing a call outright and
+  // the socket's oversized-line guard.
+  {
+    name: "composio-relay", floor: [96, 82, 90],
+    include: ["src/mcp/composio-exec.js", "src/mcp/composio-read-only.ts"],
+    tests: ["test/composio-exec.test.js", "test/composio-read-only.test.ts"],
+  },
   // Who becomes a ChannelGate user, and who is let into a restricted conversation: the two access
   // cards (their request rules and their executors' authority re-checks), the one entry both
   // intake paths call, and the one approval write the Users page shares with the card.

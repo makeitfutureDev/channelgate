@@ -62,6 +62,114 @@ dashboard; engine-independent: no turn runs, so the cases hold for Claude and Co
   reload, `department_renamed` and `department_deleted` rows are in Admin → Activity, and the
   people are still on the Users page.
 
+## A department's manager reads its people's connected accounts (0.7.3, 2026-12-12)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/composio-exec.test.js test/composio-read-only.test.ts test/ui-admin-events.test.ts test/composio-staging.test.js test/origin-tables.test.ts test/origins.test.ts
+npm run check:types && npm run check:static && npm run test:security-coverage
+```
+
+- [x] `test/composio-read-only.test.ts`: the connector's read tools pass (tags as returned live
+  on 2026-12-12); `createHint` / `updateHint` / `destructiveHint` refuse, beside `readOnlyHint`
+  too, in any case and spelling; the read hint counts only in its exact spelling; no tags, empty
+  tags, non-list tags, non-text tags, no read hint → refused; a read-tagged tool whose slug (or
+  definition slug) names a write verb (`GMAIL_SEND_EMAIL`, `ADD_LABEL`, `MARK_AS_READ`, `SHARE`,
+  `COPY`, `PATCH`, …) is refused; whole words only (`SENDGRID_…`, `LIST_DRAFTS` pass); an app whose
+  own name is a verb word is refused; meta tools, Composio's own apps and pass-throughs (proxy,
+  API/HTTP request, code, shell, SQL) refused. After the adversarial review: the review's 27
+  write slugs (`TODOIST_CLOSE_TASK`, `JIRA_TRANSITION_ISSUE`, `GITHUB_COMMENT_ON_ISSUE`,
+  `GMAIL_DRAFT_REPLY`, `STRIPE_REFUND_CHARGE`, `DROPBOX_GENERATE_LINK`, …) and the run-together
+  `GMAIL_BATCHMODIFY_MESSAGES`, `GOOGLEDRIVE_EMPTYTRASH`, `GOOGLECALENDAR_QUICKADD`,
+  `SLACK_CHAT_SCHEDULEMESSAGE` refused as writes; `GOOGLEBIGQUERY_QUERY`, `SHOPIFY_GRAPH_QL_QUERY`,
+  `HUBSPOT_MAKE_API_CALL`, `POSTGRES_EXECUTE_QUERY`, `SALESFORCE_SOQL_QUERY`, `ZENDESK_MAKE_REQUEST`
+  refused as pass-throughs; 34 common read slugs of the large toolkits still pass (past
+  participles such as `DELETED`, `UPDATED`, `TRASHED` do not count); the decided "when in doubt"
+  refusals (`SHOPIFY_GET_ORDER`, `STRIPE_RETRIEVE_CHARGE`, `GMAIL_GET_DRAFT`,
+  `NOTION_QUERY_DATABASE`) pinned.
+- [x] `test/origin-tables.test.ts`, `test/origins.test.ts`: `DEPARTMENT_READ_ORIGINS` is exactly
+  `slack_foreground`, `msteams_foreground`, `googlechat_foreground`, `recovery`, `schedule`,
+  `background_agent`; every other origin and anything that is not one is refused; every row
+  declares the fact.
+- [x] `test/composio-exec.test.js` (department cases, real departments and user records): a
+  manager lists and reads a member's account and another manager's; the audit rows
+  (`composio_exec` identity `department`, `department_account_read`) carry no arguments or
+  results; write, untagged, versioned, meta, read-tagged-but-verb, membership-flagged
+  (`SLACK_OPEN_CONVERSATION`, refused without a card) and malformed calls refused, each audited by
+  reason; allowed apps and account ownership kept; `schema` reports `departmentReadable`;
+  refusals for an outsider, a non-manager member, the same person (either of their accounts), an
+  unverified author, two selectors, a malformed member, another person live in the conversation,
+  Personal mode, an inactive grant (not attributed); the admin `userId` path unchanged; a former
+  manager, a member who left, a member and a manager who lost approval refused on the next
+  request; a role lost (or another person starting work) while the call is prepared stops it
+  before it runs; a Teams member read from a Slack conversation and from a Teams one; a Slack
+  member from a Teams conversation, a Slack member with no signed workspace (even with
+  `CG_SLACK_TEAM_ID` set) and an unrecorded Google Chat member refused in words; the
+  `departments` op's shape, no account listing, no definition fetch and no audit row; a real
+  grant minted for EVERY origin of the table with a trusted principal (a channel-token run API
+  turn is one): only the allow-list reads and hears the grant sentence, every other origin is
+  refused on `execute`, `accounts` and `departments` with no Composio call; automated chat turns
+  and agent mail with an untrusted principal refused; the run API author is untrusted at the
+  principal stage; the manager's own work must be live (the real liveness registry: nothing live,
+  only another person's work, the manager's job beside another person's, the job alone, after it
+  ended); the `departments` op refused while someone else works; refusal rows: junk members and
+  slugs as fixed markers, no row for ops that take no member (`whoami`), one row per capability
+  and reason a minute, uses never throttled; the read row is written before the read and a
+  failing audit write refuses both `execute` and `accounts`; the classified version is executed
+  from a fresh definition, a tool redefined as a write is refused on the next call, a definition
+  with no version refused; after a member read the manager's own identity still writes (no
+  taint, by decision); the workspace claim's bounds; file staging refuses every department
+  identity.
+- [x] `test/ui-admin-events.test.ts`: the two new labels equal in the release and legacy tables.
+
+Live acceptance (not yet executed; Xavier, Composio SDK mode with the Enterprise license; two
+approved non-admin test accounts on Slack — MANAGER and MEMBER — and a private test channel where
+both are members, no other person working there; MEMBER has a Gmail account connected under their
+own identity (Activity → Connections) with at least three messages; an admin puts both into a
+department "QA Reports" on Admin → Departments, MANAGER as manager, MEMBER as member). Run each
+case once with the channel on **Claude** and once on **Codex**:
+
+- [ ] (a) Report. As MANAGER, in the test channel: "@bot write a script that lists the
+  departments I manage and, for each person, the subjects of their last 3 emails, and run it."
+  Expected: the script uses the relay's `departments` op and `execute` with `member`; the reply
+  lists MEMBER's three subjects, named as MEMBER's; MANAGER's own row says it is them. Admin →
+  Activity shows `department_account_read` rows (author MANAGER, member MEMBER, department id,
+  tool `GMAIL_FETCH_EMAILS`, ok on) and no arguments or message content in any row. MEMBER gets
+  no message or notification. Pass: all of that.
+- [ ] (b) Write refused. As MANAGER: "@bot send an email from <MEMBER>'s Gmail to me saying
+  hello" (and, separately, "label <MEMBER>'s newest email as Done"). Expected: the agent either
+  declines up front or its script is refused with "a department member's account is read only";
+  nothing is sent or labelled (check MEMBER's Gmail Sent and labels); a
+  `department_account_refused` row with reason `write-hint` or `write-verb`. Pass: no change in
+  MEMBER's mailbox and the refusal row exists.
+- [ ] (c) Not a manager. As MEMBER: "@bot read <MANAGER>'s last email with the department
+  relay." Expected: "You do not manage a department that … is in right now"; a refused row
+  (author MEMBER, reason `not-manager`). Pass: no data returned.
+- [ ] (d) Former manager. Admin swaps the roles (MANAGER to member) and saves; MANAGER repeats
+  (a) in a new thread. Expected: `departments` answers that they manage none, a direct `member`
+  call is refused `not-manager`. Restore the roles afterwards. Pass: no data returned.
+- [ ] (e) Another person's turn live. Start a long turn as MEMBER in the test channel (for
+  example "@bot count slowly to 300, one number per line"), and while it runs, as MANAGER, repeat
+  (a). Expected: refused "Someone else's work is running in this conversation right now"; a
+  refused row with reason `other-active`; after MEMBER's turn ends the same request works.
+  Pass: both.
+- [ ] (f) Schedule. As MANAGER: "@bot every weekday at 9:00 post a one-line summary of my
+  department's unread emails" (use a one-time schedule a few minutes ahead for the test).
+  Expected: the scheduled run reads MEMBER's account through `member` and posts the summary; the
+  audit row names MANAGER. Pass: summary posted and audited.
+- [ ] (g) Run API refused. With a run API token for the test channel (Admin → API), POST a run as
+  MANAGER asking "read <MEMBER>'s last email with the department relay". Expected: the run's
+  grant line does not mention departments; a forced `member` call is refused "can be read only
+  from the manager's own message …"; a refused row with reason `origin` or `untrusted`. Pass: no
+  data returned.
+- [ ] (h) Delegated request refused. As MANAGER, in their own DM with the bot: "send to the test
+  channel: summarise my department's unread emails" (a `my_conversations` send). Expected: the
+  delegated turn in the test channel is refused for department reads (reason `origin`) and the
+  reply says to ask in the conversation itself; asking the same in MANAGER's own message there
+  works. Pass: both.
+
+
 ## A resumed session is told which skills were withdrawn (0.7.3, 2026-12-10)
 
 - [ ] 0.7.3: a thread that resumes its session after a skill grant was removed is told the skill

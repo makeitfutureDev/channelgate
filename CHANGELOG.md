@@ -195,6 +195,21 @@ opens (it applies only migrations newer than the stored version).
   `department_deleted`, `department_people_changed`, ids only). A department gives its people
   nothing yet: department skills and a manager's access come in later changes. FEATURES.md
   "Departments".
+- Added: **a department's manager reads its people's connected accounts** (owner decision,
+  2026-12-12; Composio SDK mode). A script in any conversation of a person who manages a
+  department can READ the connected accounts of that department's people through the Composio
+  script relay (`member: "<user id>"`, op `departments` to list them), for example a report on
+  everyone's email. Read only and fail closed: only tools Composio tags `readOnlyHint` with no
+  write hint, then a second filter by name (no write verb or run-together write stem, no query or
+  pass-through tool); the classified version is the one executed; no meta tool, Workbench or file
+  staging. Only from the manager's own message, its restart rerun, or their own schedule or
+  background agent (the origin fact `departmentReads`), while that work is live in the
+  conversation; never the run API, agent mail, voice or other delegated requests, continuations
+  or automated turns. The manager's standing is checked live on every call; refused while another
+  person's work is running in the conversation. **Members are not notified.** Every use is
+  recorded before it runs (no row, no read) and refused attempts are recorded, throttled, in the
+  admin audit (`department_account_read`, `department_account_refused`, shown in Admin → Activity's
+  default view). FEATURES.md "A department's manager reads its people's connected accounts".
 - Fixed: a skill whose grant was removed (a person's own, a conversation's, a thread's or the
   organization's) is no longer offered by a thread that resumes its earlier session. Delivery
   already stopped, but Claude Code still listed the skill from the conversation's own history.

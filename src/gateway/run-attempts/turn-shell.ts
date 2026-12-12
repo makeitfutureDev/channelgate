@@ -204,7 +204,7 @@ function ownMcp(ctx: RunContext, request: TurnShellRequest, state: AttemptLoopSt
 
 /** The token-bearing files this turn writes under its artifact dir, every one swept at the end. */
 function mcpFiles(ctx: RunContext, request: TurnShellRequest, notes: { reportRejectedMcps: TurnIo["reportRejectedMcps"]; announceAnswerNote: (note: string) => void }) {
-  const { target, cwd, entry, origin, engine, untrustedPrincipal, composioUserEndpoint, composioEndpoint, meta, clean, grantArtifacts, isolatedRuntime } = ctx;
+  const { target, cwd, entry, origin, engine, untrustedPrincipal, composioUserEndpoint, composioEndpoint, meta, clean, grantArtifacts, isolatedRuntime, workspaceId } = ctx;
   const { channelId, authorId, threadKey } = request;
   // Tokens must never ride on argv — `ps` can read a process's args for its whole life (minutes,
   // for a warm session). The per-run MCP config (which embeds the author's tokens) is written to a
@@ -277,7 +277,7 @@ function mcpFiles(ctx: RunContext, request: TurnShellRequest, notes: { reportRej
       composioScript = (await (writeComposioExecGrant as Untyped)({
         target, artifactRoot: runArtifactRoot(target), cwd,
         channelId, slug: entry.slug, authorId, threadKey, origin, engine,
-        principalTrusted: !untrustedPrincipal, composioUserEndpoint, composioEndpoint,
+        principalTrusted: !untrustedPrincipal, composioUserEndpoint, composioEndpoint, workspaceId,
       }).catch((error: Error) => {
         console.warn(`[gateway] Composio script grant unavailable: ${error.message}`);
         return null;
