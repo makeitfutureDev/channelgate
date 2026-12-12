@@ -9313,6 +9313,10 @@ local fixtures are not claims of a production call.
 - **Admin-wide:** when the turn's author is a current organization admin AND the channel has Admin
   mode on (both read live on every request, never from the token), a script may pass any
   `userId` in the organization project and list the project's connected accounts (`users`).
+  Every listed account carries the Composio `userId` that owns it — the value to pass as `userId`.
+  The listings go through the SDK's own API client (`listAccountsPage`), because
+  `@composio/core`'s typed `connectedAccounts.list` drops the API's `user_id` (found 2026-12-12:
+  `users` answered every account with an empty owner).
 - A personal identity (the author's own, or another person's for an admin) is refused while a
   different person has live work in the channel (shared container). Every execute is logged as a
   `composio_exec` event (identity kind; the user id only for admin-wide calls).

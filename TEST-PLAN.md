@@ -516,6 +516,16 @@ node --test test/nested-claude-login.test.js test/ssh-session.test.js test/vscod
   account in the org project, then read the latest Gmail subject of user <colleague id>" — works
   and names whose account it used. Turn Admin mode off (or ask as a non-admin): the same request is
   refused with "only be used by an admin, in a channel with Admin mode on". Pass on both engines.
+- Owner ids in listings (2026-12-12). Automated: `test/composio-exec.test.js` → "an
+  organization-wide listing names each account's Composio user id (real SDK client)" drives the
+  real `@composio/core` client against a local API fixture: the typed list drops `user_id`, the
+  relay's `users` and `accounts` keep it, no auth state leaves the daemon. Fails on the previous
+  relay. Live, Claude and Codex, admin in an Admin-mode Slack test channel, gateway in SDK mode,
+  a colleague with a connected Gmail: "run the Composio relay's `users` for gmail and tell me
+  whose accounts they are". Expected: every account shows a non-empty `userId`
+  (`slack:<team>:user:<id>`); then "read the latest Gmail subject of <that userId>" works without
+  any Composio API key in the channel's variables and names whose account it used. Pass on both
+  engines.
 
 ## Operating guide follows the Composio mode (2026-11-24)
 

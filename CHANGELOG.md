@@ -7,6 +7,12 @@
   entitlement, the personal-account pause and the allowed apps, then stages with its SDK project
   key. File confinement is unchanged; staging grants no access to another person's account.
 
+- Composio script relay (SDK mode): connected-account listings name each account's owner again.
+  `users` (an admin in an Admin-mode channel) returned every account with an empty `userId`,
+  because the Composio SDK's typed list drops the API's `user_id`, so an admin could not reach a
+  colleague's connection without a project API key. The relay now lists through the SDK's own API
+  client, with the same key, filters and safe fields.
+
 - Composio calls the gateway refuses now say why (for example a batch's `tools` sent as text
   instead of a list, or a disabled executor and what to use instead), so the agent can correct the
   call. Previously every refusal claimed a channel membership change needed approval. A batch sent
