@@ -267,6 +267,99 @@ export async function containedLinkTarget(realRoot, link) {
   return pathWithin(realRoot, target) ? target : null;
 }
 
+// ── Reads beneath an agent-writable folder, contained on the OPENED directory ────────────────
+// O_NOFOLLOW refuses a link at the LAST path component only: every directory on the way is still
+// resolved by path, so `memory -> <another conversation's folder>` made readNoFollow(cwd/memory/x.md)
+// read the other folder's x.md. The helpers below open the directory that holds the name, then ask
+// the kernel where that DESCRIPTOR really is (/proc/self/fd — Linux is the only supported host) and
+// refuse it unless it is `root` itself or beneath it. Every later read and listing goes through the
+// descriptor, so swapping a component for a link after the check redirects nothing. A link whose
+// target stays inside `root` is followed, as ensureRealDir keeps it (an operator's own layout in a
+// custom work folder). `root` must be daemon-derived (a work folder, an artifact dir); `relative`
+// may never climb out of it. A directory that leaves `root` reads exactly like a missing one: null,
+// never an error that names where the link pointed.
+function relativeSegments(relative) {
+  const names = String(relative ?? "").split(/[\\/]+/).filter((name) => name && name !== ".");
+  if (path.isAbsolute(String(relative ?? "")) || names.some((name) => name === ".." || name.includes("\0"))) {
+    throw Object.assign(new Error(`refusing the relative path ${JSON.stringify(String(relative))}`), { code: "EOUTSIDE" });
+  }
+  return names;
+}
+
+// Open root/…relativeDir as a directory that really is inside root. Resolves { path, close() } —
+// `path` (/proc/self/fd/<n>) names that exact directory whatever later happens to the name — or
+// null when it is absent, not a directory, or outside root. The caller must close() it.
+export async function openDirWithin(root, relativeDir = "") {
+  const names = relativeSegments(relativeDir);
+  let rootReal;
+  try {
+    rootReal = await realpath(root);
+  } catch (error) {
+    if (ABSENT_CODES.has(error?.code)) return null;
+    throw error;
+  }
+  const wanted = path.join(root, ...names);
+  let handle;
+  try {
+    // O_DIRECTORY: a FIFO or device squatting on a component fails (ENOTDIR) without being opened.
+    handle = await open(wanted, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NONBLOCK);
+  } catch (error) {
+    if (ABSENT_CODES.has(error?.code)) return null;
+    // A real failure (EACCES…) is reported only for a directory that is ours; one reached through
+    // a link out of root is "absent", so the error cannot confirm anything about the link's target.
+    const resolved = await realpath(wanted).catch(() => null);
+    if (!resolved || !pathWithin(rootReal, resolved)) return null;
+    throw error;
+  }
+  try {
+    const opened = await realpath(`/proc/self/fd/${handle.fd}`);
+    if (!pathWithin(rootReal, opened)) {
+      console.warn(`[safe-fs] refusing ${wanted}: it is reached through a link that leaves ${rootReal}`);
+      await handle.close();
+      return null;
+    }
+  } catch (error) {
+    await handle.close().catch(() => {});
+    throw error;
+  }
+  let closed = false;
+  return {
+    path: `/proc/self/fd/${handle.fd}`,
+    async close() {
+      if (closed) return;
+      closed = true;
+      await handle.close();
+    },
+  };
+}
+
+// readNoFollow for root/…relativeFile with every parent component contained (openDirWithin): the
+// same null for absent, a link at the file, or any directory on the way that leaves root.
+export async function readNoFollowWithin(root, relativeFile) {
+  const names = relativeSegments(relativeFile);
+  if (!names.length) return null;
+  const dir = await openDirWithin(root, names.slice(0, -1).join("/"));
+  if (!dir) return null;
+  try {
+    return await readNoFollow(`${dir.path}/${names[names.length - 1]}`);
+  } finally {
+    await dir.close();
+  }
+}
+
+// readdir(root/…relativeDir, { withFileTypes: true }) through the verified directory; null when
+// the directory is absent or leaves root. Entry names are real; read them back with the same
+// openDirWithin handle (or readNoFollowWithin) — never by joining them onto the original path.
+export async function readdirWithin(root, relativeDir = "") {
+  const dir = await openDirWithin(root, relativeDir);
+  if (!dir) return null;
+  try {
+    return await readdir(dir.path, { withFileTypes: true });
+  } finally {
+    await dir.close();
+  }
+}
+
 // Read a regular file without following a symlink at its final component (the caller has already
 // resolved and vetted any link). Throws on a non-regular file.
 export async function readFileNoFollow(file) {

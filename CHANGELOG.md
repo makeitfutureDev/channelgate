@@ -2,6 +2,15 @@
 
 ## 0.7.3 — in development
 
+- Security: a conversation's agent could read another conversation's memory files. Channel
+  memory refused a link in place of a memory file but not a link in place of the memory folder,
+  so an agent that replaced that folder with a link got another work folder's Markdown files back
+  from the memory tools, search and the session catalog. The gateway now checks where the opened
+  folder really is and treats one outside the conversation's work folder as empty. The same fix
+  covers the copy of a channel's own Claude agents and generated skills into a run, the
+  Antigravity workspace check's card previews, and `.driveignore`, which is no longer read through
+  a link.
+
 - Fixed: when the bot was removed from a conversation, the Activity dashboard's Automations board
   hid every scheduled task there, so the person whose task it was could not see that its results
   were no longer posted until someone re-invited the bot. The person who created a task in such a

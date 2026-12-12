@@ -1,5 +1,44 @@
 # ChannelGate — Features
 
+## Channel memory and other work-folder reads stay inside the conversation's folder (0.7.3, 2026-12-12)
+
+Security fix. The daemon runs on the host, unconfined, and reads some files beneath a channel's
+work folder, which the channel's agent can rewrite at any moment. Those reads refused a link at the
+file's own name (`O_NOFOLLOW`) but resolved every folder on the way by path, so an agent that
+replaced its `memory` folder with a link to another conversation's work folder got that folder's
+`.md` files back from `read_channel_memory`, and their names and contents through
+`search_channel_memory`, the FTS index and the memory catalog a fresh session and the memory review
+receive. Writes were already contained (`applyMemoryOperations` pins its folders).
+
+- **The rule** (`src/gateway/safe-fs.js`): `openDirWithin(root, relative)` opens the folder that
+  holds a name, asks the kernel where that DESCRIPTOR really is (`/proc/self/fd`) and refuses it
+  unless it is the work folder or beneath it; `readNoFollowWithin` reads a file through it with
+  `O_NOFOLLOW` at the name, and `readdirWithin` lists through it. Every later read goes through the
+  descriptor, so a folder swapped for a link after the check redirects nothing. A link that stays
+  inside the work folder is still followed (an operator's own layout, as `ensureRealDir` keeps it).
+  A folder reached through a link that leaves the work folder reads exactly like a missing one —
+  "Memory source not found", no topics, no hits — and never as an error naming the link's target.
+- **What reads through it now**: channel memory (`read_channel_memory`, `search_channel_memory`
+  and the FTS rebuild in `src/gateway/memory-search.js`; the session catalog and the memory
+  review's topic list, `readMemorySnapshot`; the admin dashboard's memory topic list,
+  `GET /api/channels/:id/memory`); the plugin copy of a channel's own `.claude/agents` and of the
+  gateway-generated `gateway-usage` / `channel-memory` skills (`src/gateway/run-grant-artifacts.js`;
+  a `.claude` linked to another folder contributed that folder's agents and skills to the run's
+  plugin); and the Antigravity workspace guard's reads (`src/gateway/agy-workspace-guard.ts`: a
+  folder swapped for a link between its path check and the read could put another folder's file
+  on the admin approval card's preview).
+- **`.driveignore`** (`buildDriveFilters`, `src/gateway/drivesync.js`) is opened without following
+  a link at its own name and read only when it is a regular file: a link to a host file turned its
+  lines into rclone filter patterns, which rclone's errors could quote back. A `.driveignore` that
+  is a link is now ignored.
+
+Not changed: what the agent can do inside its own folder, and every top-level instruction file
+read (`CLAUDE.md`, `AGENTS.md`, `MEMORY.md`), which has no folder of the agent's on the way.
+Platform scope: independent of the chat surface. Harness scope: engine-independent in effect —
+the memory tools and the copies run in the daemon; the engine only decides whether its agent plants
+the link (Codex did, in the reproduction).
+→ TEST-PLAN: Channel memory and other work-folder reads stay inside the conversation's folder.
+
 ## A schedule's creator sees it on the board after the agent was removed (0.7.3, 2026-12-12)
 
 When the agent is removed from a conversation, the Activity dashboard's Automations board hid the

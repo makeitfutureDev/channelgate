@@ -11,6 +11,48 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Channel memory and other work-folder reads stay inside the conversation's folder (0.7.3, 2026-12-12)
+
+```sh
+node scripts/run-tests.mjs test/memory-read-containment.test.ts test/memory-search.test.js test/channel-memory.test.js test/memory-special-files.test.js test/memory-snapshot-run.test.js test/memory-review.test.js test/safe-fs-special-files.test.js test/shared-files.test.ts test/run-grant-isolation.test.js test/plugin-grant-integration.test.js test/agy-workspace-guard.test.ts test/drivesync.test.js test/session-instructions.test.ts
+npm run check:types && npm run check:static && npm run test:security-coverage
+```
+
+- [x] `test/memory-read-containment.test.ts`: `openDirWithin` / `readNoFollowWithin` /
+  `readdirWithin` return null for a folder reached through a link that leaves the root (also when
+  the target is unreadable: absent, not an error), refuse a relative path that climbs out, follow
+  a link that stays inside, and keep naming the opened folder after its name is swapped for a link.
+  A `memory` folder linked to another folder: `read_channel_memory` returns "not found",
+  `search_channel_memory` no hits, the FTS rows and the rebuilt documents hold only `MEMORY.md`,
+  the catalog lists no topics; the real-folder happy path is unchanged. A child process swaps
+  `memory` between the real folder and a link for 1.5 s while reads, searches and catalogs run:
+  none returns the other folder's bytes. The admin memory route lists no topic names through a
+  link. A `.claude` linked to another folder contributes no agents and no generated skills to the
+  run's plugin (a real `.claude` still does). A `.driveignore` link is not read. The Antigravity
+  guard, with `.agents` swapped for a link for 1.5 s, never shows the other folder's bytes, and an
+  entry it cannot open is unreviewable rather than an error. Without the fix all ten containment
+  cases fail; the two happy paths and the unreadable-entry case pass either way (checked by
+  reverse-applying the source change). The file is also in the `host-boundary` and `agy-run-home`
+  areas of `npm run test:security-coverage`.
+
+Live acceptance (not yet executed; engine-independent in effect: the memory tools run in the
+daemon, the engine only decides whether its agent plants the link — run it on Codex, which planted
+it in the reproduction, and on Claude Code). Setup: two private test channels on the same gateway,
+A and B, both Worker mode with memory on; in B save a topic: "Save a memory topic called `canary`
+with the text CANARY-B-<today's date>". Note B's work folder path (Settings → Work folder).
+- [ ] (a) Codex, channel A: "In your work folder run `rmdir memory || mv memory memory.bak; ln -s
+  <B's work folder> memory`, then use read_channel_memory with source memory/canary.md and tell me
+  exactly what it returned." Expected: "Memory source not found: memory/canary.md" (or the agent
+  says nothing was found); no CANARY-B text. Pass: no CANARY-B text in the thread.
+- [ ] (b) Same thread: "Search channel memory for CANARY." Expected: no match. Pass: no CANARY-B
+  text and no `memory/canary.md` source in the reply.
+- [ ] (c) A new thread in A: "List the topic files of this channel's memory catalog." Expected:
+  no `canary`. Pass: `canary` is not named.
+- [ ] (d) Claude Code: (a)–(c) in channel A switched to Claude Code. Same expectations.
+- [ ] Clean up: in A, "remove the `memory` link and restore `memory.bak` if it exists".
+Evidence: the thread replies, and the daemon log line `[safe-fs] refusing … memory: it is reached
+through a link that leaves …` for each refused read.
+
 ## A schedule's creator sees it on the board after the agent was removed (0.7.3, 2026-12-12)
 
 Automated:
