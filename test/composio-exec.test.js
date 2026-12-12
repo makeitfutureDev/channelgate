@@ -149,6 +149,40 @@ test("any user id only for a current admin in an Admin-mode channel", async () =
   await assert.rejects(handle({ op: "execute", identity: "user", userId: OTHER, tool: "GMAIL_FETCH_EMAILS" }), /either identity or userId/);
 });
 
+// The real `@composio/core` client against a local API fixture: its typed `connectedAccounts.list`
+// drops `user_id`, so the listing must name each account's owner through the raw API client — the
+// `userId` an admin then passes to reach that person's account, with no project API key of their own.
+test("an organization-wide listing names each account's Composio user id (real SDK client)", async (t) => {
+  const http = await import("node:http");
+  const { Composio } = await import("@composio/core");
+  const OWNER = "slack:T1:user:U_OWNER";
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    requests.push(req.url);
+    res.setHeader("content-type", "application/json");
+    if (!req.url.startsWith("/api/v3.1/connected_accounts")) { res.statusCode = 404; return res.end("{}"); }
+    res.end(JSON.stringify({
+      items: [{
+        id: "ca_owner", user_id: OWNER, word_id: null, alias: "Work", status: "ACTIVE", status_reason: null, is_disabled: false,
+        created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z", toolkit: { slug: "gmail" },
+        auth_config: { id: "ac_1", auth_scheme: "OAUTH2", is_composio_managed: true, is_disabled: false },
+        state: { authScheme: "OAUTH2", val: { status: "ACTIVE", access_token: "SECRET-TOKEN" } }, data: { refresh_token: "SECRET" },
+      }],
+      next_cursor: null, total_pages: 1, current_page: 1, total_items: 1,
+    }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const sdk = new Composio({ apiKey: "fixture-key", baseURL: `http://127.0.0.1:${server.address().port}`, disableVersionCheck: true, allowTracking: false });
+  assert.equal((await sdk.connectedAccounts.list({ toolkitSlugs: ["gmail"] })).items[0].userId, undefined, "the typed SDK list drops the owner (why the raw client is used)");
+  const { handle } = handler({ sdk, admin: true, adminMode: true });
+  const { accounts } = await handle({ op: "users", toolkit: "gmail" });
+  assert.deepEqual(accounts, [{ id: "ca_owner", toolkit: "gmail", status: "ACTIVE", userId: OWNER, alias: "Work", createdAt: "2026-12-01T00:00:00Z" }]);
+  assert.ok(!JSON.stringify(accounts).includes("SECRET"), "no auth state leaves the daemon");
+  assert.equal((await handle({ op: "accounts", identity: "user", toolkit: "gmail" })).accounts[0].userId, OWNER, "an owned listing keeps the id the API returned");
+  assert.ok(requests.some((url) => url.includes("user_ids=")), "a per-identity listing filters by that user id");
+});
+
 test("Slack membership changes need the one-use approval card", async () => {
   const sdk = fakeSdk({ accounts: { [USER_ID]: [{ id: "ca_s", status: "ACTIVE", toolkit: { slug: "slack" } }] } });
   const denied = handler({ sdk });
