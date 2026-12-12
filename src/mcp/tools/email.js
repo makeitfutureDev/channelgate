@@ -13,7 +13,7 @@ import { z } from "zod";
 import { effectiveWorkDir } from "../../gateway/folders.js";
 import { channelFileRoot } from "../../gateway/channel-file-root.js";
 import { openConfinedFile } from "../../gateway/confined-file.js";
-import { ensureRealDir, writeStreamNoFollow } from "../../gateway/safe-fs.js";
+import { writeStreamNoFollowWithin } from "../../gateway/safe-fs.js";
 import { getUser } from "../../config/store.js";
 import { getEmailAccountsEnabled } from "../../config/settings.js";
 import { resolveEmailAccountsForRun, selectEmailAccount } from "../../gateway/email-accounts.js";
@@ -201,9 +201,8 @@ export function register(server, ctx) {
         const meta = await loadMeta();
         const root = effectiveWorkDir(slug, { ...(meta || {}), _slug: slug });
         const saved = await client.downloadAttachment(chosen, { mailbox, uid, part }, async (stream, info) => {
-          const dir = await ensureRealDir(root, "uploads", "email", chosen.name);
-          const file = path.join(dir, `${uid}-${safeFileName(info.filename, `part-${info.part}`)}`);
-          const { bytes } = await writeStreamNoFollow(file, stream, { maxBytes: mailClient.EMAIL_ATTACHMENT_MAX_BYTES });
+          const { bytes, path: file } = await writeStreamNoFollowWithin(root, path.join("uploads", "email", chosen.name, `${uid}-${safeFileName(info.filename, `part-${info.part}`)}`),
+            stream, { maxBytes: mailClient.EMAIL_ATTACHMENT_MAX_BYTES });
           return { file, bytes, filename: info.filename, type: info.type };
         });
         const relative = path.relative(root, saved.file);

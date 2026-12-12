@@ -39,6 +39,70 @@ the memory tools and the copies run in the daemon; the engine only decides wheth
 the link (Codex did, in the reproduction).
 → TEST-PLAN: Channel memory and other work-folder reads stay inside the conversation's folder.
 
+### Writes, removals and transcription stay inside the folder too (0.7.3, 2026-12-12)
+
+The write side of the same gap. `ensureRealDir` checked each folder on the way and handed back a
+PATH; the write that followed resolved every folder again, so an agent that swapped a folder for a
+link in that instant made the unconfined daemon create, overwrite, rename, chmod or delete files
+wherever the link pointed (another conversation's folder, the operator's home). What is written is
+gateway text or a person's own upload, but a redirected write is a host file write.
+
+- **The rule** (`src/gateway/safe-fs.js`): `mkdirWithin(root, rel)` walks `rel` one folder at a
+  time, each opened relative to the descriptor of the one before (`/proc/self/fd/<n>/<name>`), keeps
+  a link only when it lands on a folder inside `root` (an operator's own layout, as before) and
+  replaces any other link or squatting file as a NODE in its opened parent; `writeNoFollowWithin`,
+  `writeStreamNoFollowWithin` and `createExclusiveWithin` write through it (exclusive temp + rename
+  inside the opened folder, never following a link at the name; `create: false` refuses a missing
+  or escaping folder with `EOUTSIDE`) and resolve the path spelled under `root`; `openFileWithin`
+  opens one regular file for reading; `removeWithin` is a contained `rm -rf` (descriptors opened
+  with `O_NOFOLLOW` all the way down; a link inside is removed as a link). `removeRegularFileWithin`
+  and `copyTreeContained` (new `root` option) unlink and write in opened folders too.
+- **Errors**: where an opened folder is, is read from the kernel's record of the descriptor
+  (`readlink`), never resolved again: a folder moved while a read is in flight reads as absent
+  instead of failing with an ENOENT, and no error from the family names a `/proc/self/fd` path —
+  each is reported under the path the caller passed.
+- **Moved onto it**: attachment saves on every chat system (Slack's `uploads/<thread>/` and its
+  delivery markers, the Teams and Google Chat `uploads/<thread>/<intake>/`, the run API's
+  `uploads/api_<job>/`, mail attachments' `uploads/email/<account>/`); the gateway-written
+  `channel-memory` and `gateway-usage` skills (writes, and the guide's prune, which listed and
+  deleted through a swapped `references/` — host `.md`, `.py` and `.mjs` files in a linked folder
+  could be deleted); turning memory off (a `.claude` linked to another conversation's folder
+  removed that folder's memory skill without any race); `.claude/skills` creation; legacy library
+  stub pruning; the project-instructions `.git/info/exclude`; a code channel's `.worktrees/` line
+  (written only into a git directory inside the folder and never through a link: before, a
+  `.git/info/exclude` link or a `.git` file naming an outside repository appended the line to
+  whatever file that was); the host-folder skill copy into a run plugin (contained in the artifact
+  dir, not in the plugin's own path); the stale per-run credential sweep of the artifact dir's
+  `run/`; the browser file editor's save (temp, rename and mode now in the opened folder, the mode
+  set on the descriptor before the rename) and the explorer's folder creation; the processed-audio
+  cleanup.
+- **Transcription** (`src/gateway/transcribe.js`, shared by all chat systems): the daemon opens the
+  clip itself with `openFileWithin`, contained to the folder the attachment was saved under (each
+  saved file and the voice path carry that `root`), checks it against the attachment cap, and hands
+  ffmpeg the descriptor as its fd 3 (`-i /proc/self/fd/3`), never the path. The scratch folder
+  moved from beside the upload (`uploads/<thread>/.whisper-*`) to the runtime root's `run-tmp/`,
+  which no container mounts.
+- **Workspace read tools** (`workspace_list`, `workspace_read`, `workspace_search`; registered for no
+  shipped harness) list and read through `readdirWithin` / `openFileWithin`.
+
+Already contained, unchanged: memory topic and index writes (pinned descriptors), skills
+materialization and archiving (`openWorkspaceDirectory`), everything under the artifact dir written
+through `shared-files.ts` (MCP configs, plugins, Codex secret bundles and answer files, Antigravity
+homes, carry staging, SSH and VS Code files, job logs), browser uploads and new files
+(`writeNewFileInBoundDirectory`), and every write of a top-level file of the work folder
+(`CLAUDE.md`, `AGENTS.md`, `MEMORY.md`), which has no folder of the agent's on the way.
+Behaviour an operator can see: no `.whisper-*` folder appears in `uploads/`; a clip that vanished
+before transcription fails with "The audio file is no longer available in the conversation's
+folder." instead of ffmpeg's error; a code channel in a repository whose git directory is outside
+its folder gets no `.worktrees/` exclude line; legacy stubs under a `.claude` reached through a
+link are no longer pruned (skills materialization already refused such a path).
+Not changed: a code channel still runs `git` on the host in a repository the agent can rewrite
+(its hooks and configured commands are not disabled there) — recorded as open.
+Platform scope: independent of the chat surface (the attachment paths of all three go through the
+same helpers). Harness scope: engine-independent in effect — the writes run in the daemon; the
+engine only decides whether its agent plants the link.
+→ TEST-PLAN: Writes, removals and transcription stay inside the folder too.
+
 ## A schedule's creator sees it on the board after the agent was removed (0.7.3, 2026-12-12)
 
 When the agent is removed from a conversation, the Activity dashboard's Automations board hid the

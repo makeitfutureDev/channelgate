@@ -10,7 +10,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { statSync } from "node:fs";
-import { appendFile, readFile } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
+import { readNoFollowWithin, writeNoFollowWithin } from "./safe-fs.js";
 import path from "node:path";
 import { getChannelMeta, patchChannelMeta } from "../config/store.js";
 import { effectiveWorkDir } from "./folders.js";
@@ -136,12 +137,25 @@ async function baseRefFor(root) {
   return (await git(root, ["rev-parse", "HEAD"])).trim();
 }
 
+// `.worktrees/` goes into the exclude file of the repository's own git directory. git names that
+// directory (`--git-common-dir`), and `.git` is the agent's to rewrite — a `gitdir:` file or a
+// link can point it anywhere on the host — so the file is written only when that directory is
+// inside the origin folder, and through the directories the daemon opened there (safe-fs.js
+// writeNoFollowWithin, `create: false`): never through a link at `info` or `exclude`, never
+// outside the folder. A repository whose git directory lives elsewhere (a linked worktree of an
+// outside checkout) is left without the line, which only makes `.worktrees/` visible in
+// `git status`.
 async function excludeWorktreesDir(root) {
   try {
     const gitDir = (await git(root, ["rev-parse", "--git-common-dir"])).trim();
-    const exclude = path.resolve(root, gitDir, "info", "exclude");
-    const current = await readFile(exclude, "utf8").catch(() => "");
-    if (!current.split("\n").includes(`${CODE_CHANNEL_WORKTREES_DIR}/`)) await appendFile(exclude, `${current && !current.endsWith("\n") ? "\n" : ""}${CODE_CHANNEL_WORKTREES_DIR}/\n`);
+    const rootReal = await realpath(root);
+    const commonReal = await realpath(path.resolve(root, gitDir));
+    const relative = path.relative(rootReal, commonReal);
+    if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return;
+    const excludeRel = path.join(relative, "info", "exclude");
+    const current = (await readNoFollowWithin(rootReal, excludeRel)) ?? "";
+    if (current.split("\n").includes(`${CODE_CHANNEL_WORKTREES_DIR}/`)) return;
+    await writeNoFollowWithin(rootReal, excludeRel, `${current}${current && !current.endsWith("\n") ? "\n" : ""}${CODE_CHANNEL_WORKTREES_DIR}/\n`, { create: false });
   } catch {
     /* best-effort; a visible .worktrees/ in git status is cosmetic */
   }

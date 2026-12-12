@@ -4,7 +4,11 @@ import os from "node:os";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import {
+import { ensureTestEnv } from "./helpers.js";
+
+// The transcriber's scratch folder lives in the runtime root's run-tmp: pin it to a scratch root.
+ensureTestEnv();
+const {
   MAX_TRANSCRIPT_CHARS,
   composeVoicePrompt,
   isAudioFile,
@@ -15,7 +19,7 @@ import {
   transcribeAudioFile,
   transcribeAudioFiles,
   transcribeSlackAudioFiles,
-} from "../src/gateway/transcribe.js";
+} = await import("../src/gateway/transcribe.js");
 
 test("bounded process runner terminates commands that exceed their timeout", async () => {
   await assert.rejects(
@@ -90,8 +94,9 @@ test("transcription uses argv arrays, truncates output, and cleans temporary aud
   });
 
   assert.equal(calls.length, 2);
-  assert.equal(calls[0].args.includes(source), true);
-  assert.equal(calls[0].args.some((arg) => arg.includes("touch nope") && arg !== source), false);
+  // ffmpeg reads the descriptor the daemon opened (fd 3), never the path beneath the work folder.
+  assert.equal(calls[0].args.includes("/proc/self/fd/3"), true);
+  assert.equal(calls[0].args.some((arg) => arg.includes("touch nope")), false);
   assert.deepEqual(calls[1].args.slice(0, 2), ["-m", "/models/large.bin"]);
   // whisper-cli defaults to English; a Romanian clip must stay Romanian, never be translated.
   assert.deepEqual(calls[1].args.slice(2, 4), ["-l", "auto"]);
@@ -347,6 +352,7 @@ for (const text of ["you", "Thank you.", "Please summarize the report."]) {
       }
       return { stdout: text, stderr: "" };
     };
+    await writeFile(path.join(dir, "word.wav"), "encoded audible audio");
     assert.equal(await transcribeAudioFile(path.join(dir, "word.wav"), {
       runner, ffmpegPath: "ffmpeg", cliPath: "whisper", modelPath: "model",
     }), text);
@@ -356,6 +362,7 @@ for (const text of ["you", "Thank you.", "Please summarize the report."]) {
 test("missing audio-level analysis fails locally instead of trusting an unchecked model transcript", async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "cg-whisper-unmeasured-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(path.join(dir, "word.wav"), "encoded audio");
   await assert.rejects(() => transcribeAudioFile(path.join(dir, "word.wav"), {
     runner: async command => {
       assert.equal(command, "ffmpeg");

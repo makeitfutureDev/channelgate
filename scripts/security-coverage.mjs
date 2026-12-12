@@ -224,14 +224,14 @@ const areas = [
       "test/ssh-self-grant.test.ts", "test/channel-connections.test.ts"],
   },
   // What a container can reach on the host: shared files, no-follow writes, the additional
-  // folders, the masks over the operator's home, reads contained on the opened directory beneath a
-  // work folder. Measured 84.6/83.3/89.8; safe-fs.js is 60/76/62 under these five tests (its
-  // other callers' tests are not in this list).
+  // folders, the masks over the operator's home, reads and writes contained on the opened
+  // directory beneath a work folder. Measured 91.4/82.1/86.3 with the write helpers; safe-fs.js
+  // is 86/78/70 under these six tests (its other callers' tests are not in this list).
   {
     name: "host-boundary", floor: [80, 79, 85],
     include: ["src/gateway/shared-files.ts", "src/gateway/safe-fs.js", "src/gateway/extra-folders.js", "src/runtimes/container/operator-home-masks.ts"],
     tests: ["test/shared-files.test.ts", "test/extra-folders.test.js", "test/operator-home-credential-masks.test.js", "test/container-bind-boundary.test.js",
-      "test/memory-read-containment.test.ts"],
+      "test/memory-read-containment.test.ts", "test/write-containment.test.ts"],
   },
   // SSH into a channel container: key, user, channel, grant, then the session. Measured
   // 94.2/79.3/83.0.

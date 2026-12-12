@@ -2,6 +2,17 @@
 
 ## 0.7.3 — in development
 
+- Security: a conversation's agent could make the gateway write or delete files outside its
+  folder. When the gateway saved an attachment, refreshed its own skills in the folder, wrote a
+  git exclude file, saved a file edited in the browser, cleaned up a processed voice note or
+  removed stale run files, it checked the folders on the way and then wrote by name; an agent that
+  swapped one of those folders for a link at that moment redirected the write, and turning memory
+  off could delete another conversation's memory skill without any timing at all. Every such write
+  now happens inside the folder the gateway opened and checked, and local transcription reads the
+  voice note the gateway opened itself, with its scratch files kept outside the conversation's
+  folder. A folder moved while the gateway reads it now reads as missing instead of failing with
+  an internal path in the error.
+
 - Security: a conversation's agent could read another conversation's memory files. Channel
   memory refused a link in place of a memory file but not a link in place of the memory folder,
   so an agent that replaced that folder with a link got another work folder's Markdown files back

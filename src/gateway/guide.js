@@ -17,7 +17,7 @@ import path from "node:path";
 import { containerAccessNote } from "./runtime-access.js";
 import { getComposioMode, getEmailAccountsEnabled } from "../config/settings.js";
 import { gatewayRoot } from "../config/paths.js";
-import { readNoFollow, writeNoFollow, ensureRealDir } from "./safe-fs.js";
+import { mkdirWithin, readNoFollowWithin, readdirWithin, removeWithin, writeNoFollowWithin } from "./safe-fs.js";
 import { DEFAULT_PLATFORM, platformOr, platformSupports, isPlatformId } from "../platforms/registry.js";
 import { renamedToolsTable } from "../mcp/tool-names.ts";
 import { passMemo } from "./skills/pass-scope.ts";
@@ -258,39 +258,33 @@ export async function guideIsOverridden() {
   return (await listGuideFiles(overrideGuideDir())).length > 0;
 }
 
-// All existing managed-content files under a materialized skill folder, as relative paths.
+// All existing managed-content files under a materialized skill folder, as relative paths. `skillDir`
+// is the pinned folder (a /proc/self/fd path from mkdirWithin): every listing goes through it, so a
+// subfolder swapped for a link out of the folder lists nothing and nothing out there is pruned.
 async function listSkillFolderFiles(skillDir) {
   const out = [];
-  try {
-    for (const e of await readdir(skillDir, { withFileTypes: true })) {
-      if (e.isFile() && e.name.endsWith(".md")) out.push(e.name);
+  const list = async (rel, keep) => {
+    try {
+      for (const e of (await readdirWithin(skillDir, rel)) ?? []) {
+        if (e.isFile() && keep(e.name)) out.push(rel ? `${rel}/${e.name}` : e.name);
+      }
+    } catch {
+      /* none */
     }
-  } catch {
-    return out;
-  }
-  try {
-    for (const e of await readdir(path.join(skillDir, "references"), { withFileTypes: true })) {
-      if (e.isFile() && e.name.endsWith(".md")) out.push(`references/${e.name}`);
-    }
-  } catch {
-    /* none */
-  }
-  try {
-    for (const e of await readdir(path.join(skillDir, "scripts"), { withFileTypes: true })) {
-      if (e.isFile() && (e.name.endsWith(".py") || e.name.endsWith(".mjs"))) out.push(`scripts/${e.name}`);
-    }
-  } catch {
-    /* none */
-  }
+  };
+  await list("", (name) => name.endsWith(".md"));
+  await list("references", (name) => name.endsWith(".md"));
+  await list("scripts", (name) => name.endsWith(".py") || name.endsWith(".mjs"));
   return out;
 }
 
 // No-follow on both sides — the skill folder sits in the agent-writable workspace, so a planted
 // symlink reads as "missing" and is replaced as a node (exclusive temp + rename), never written
-// through. Callers pre-create the (verified-real) parent directory.
-async function writeIfChanged(file, content) {
-  if ((await readNoFollow(file)) === content) return;
-  await writeNoFollow(file, content);
+// through. `dir` is the pinned skill folder (mkdirWithin); `rel`'s own subfolder is opened (or
+// created) contained in it, so a subfolder swapped for a link never redirects the write.
+async function writeIfChanged(dir, rel, content) {
+  if ((await readNoFollowWithin(dir, rel)) === content) return;
+  await writeNoFollowWithin(dir, rel, content);
 }
 
 // The folder's pages, in the resolved order: [targetRel, content], content null for a source that
@@ -325,24 +319,25 @@ export async function applyGatewayGuide(cwd, { platform = DEFAULT_PLATFORM, targ
   const files = await passMemo(`guide:files:${adapter.id}`, () => resolvedGuideFiles(adapter.id));
   const facts = { access: containerAccessNote(target), renamed: passRenamedToolsTable() };
   const pages = await passMemo(`guide:pages:${adapter.id}:${facts.access}`, () => renderGuidePages(files, adapter, facts));
-  // Recreate the managed path as REAL directories (a swapped-in symlink would redirect every
-  // write below), then sync file-by-file with no-follow writes.
-  await ensureRealDir(cwd, ".claude", "skills", SKILL);
-  await writeIfChanged(path.join(skillDir, MARKER), "");
-
-  const keep = new Set();
-  for (const [rel, content] of pages) {
-    if (content === null) continue; // unreadable source — skip (don't prune the existing copy either)
-    keep.add(rel);
-    // ensureRealDir takes ONE segment per argument — it mkdirs each without `recursive`. Passing
-    // "references/deep" as a single segment made mkdir throw ENOENT on the missing parent, and the
-    // rejection propagated out of applyGatewayGuide into every message. Split the relative path.
-    if (rel.includes("/")) await ensureRealDir(skillDir, ...path.dirname(rel).split("/"));
-    await writeIfChanged(path.join(skillDir, rel), content);
-  }
-  // Prune files we no longer ship (but never a source we merely failed to read this run).
-  for (const rel of await listSkillFolderFiles(skillDir)) {
-    if (!keep.has(rel)) await rm(path.join(skillDir, rel), { force: true });
+  // Recreate the managed path as REAL directories and pin it (safe-fs.js mkdirWithin): every
+  // write, listing and prune below goes through that opened folder, so `.claude`, `skills` or the
+  // skill folder swapped for a link at any moment redirects nothing onto the host.
+  const pinned = await mkdirWithin(cwd, path.join(".claude", "skills", SKILL));
+  try {
+    await writeIfChanged(pinned.path, MARKER, "");
+    const keep = new Set();
+    for (const [rel, content] of pages) {
+      if (content === null) continue; // unreadable source — skip (don't prune the existing copy either)
+      keep.add(rel);
+      await writeIfChanged(pinned.path, rel, content);
+    }
+    // Prune files we no longer ship (but never a source we merely failed to read this run). The
+    // unlink happens in the pinned subfolder, never through a link.
+    for (const rel of await listSkillFolderFiles(pinned.path)) {
+      if (!keep.has(rel)) await removeWithin(pinned.path, rel);
+    }
+  } finally {
+    await pinned.close();
   }
 }
 

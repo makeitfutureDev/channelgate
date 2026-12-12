@@ -213,6 +213,7 @@ export function conversationTurn({
         () => connector.directory?.(message.rawConversationId) ?? Promise.resolve({ map: new Map(), maxWords: 1 }));
       const voicePrompt = await voice({ ...message, text: promptText }, saved.paths, {
         signal,
+        root: effectiveWorkDir(entry.slug, meta),
         removeProcessed: (file: { path: string }) => removeRegularFileWithin(
           path.join(effectiveWorkDir(entry.slug, meta), "uploads"),
           file.path,

@@ -12,8 +12,9 @@
 import path from "node:path";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import type { Stats } from "node:fs";
-import { chmod, constants, mkdir, open, readdir, realpath, rename, rm, stat, writeFile, type FileHandle } from "node:fs/promises";
+import { constants, lstat, mkdir, open, readdir, realpath, rename, rm, stat, type FileHandle } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
+import { hideDescriptor, openDirWithin } from "./safe-fs.js";
 
 // The largest file a chat explorer shares or a browser upload accepts (Slack's upload module
 // re-exports it for its own limit).
@@ -468,15 +469,34 @@ export async function createVisibleDirectory(root: ExplorerRoot, relative: unkno
   if (isProtectedResolvedPath(parent)) throw readOnlyError(parent);
   const name = normalizeNewFolderName(requestedName);
   const createdRelative = parent.relative ? `${parent.relative}/${name}` : name;
-  const destination = path.join(parent.path, name);
   try {
-    await mkdir(destination, { mode: 0o755 });
+    await mkdirInResolved(parent, name);
   } catch (error) {
     if ((error as CodedError | null)?.code === "EEXIST") throw new Error(`An item named ${name} already exists in this folder.`);
     throw error;
   }
   const created = await resolveVisiblePath(root, createdRelative, { kind: "directory" });
   return { ...created, name };
+}
+
+// The resolved directory, opened again contained in its root (safe-fs.js openDirWithin): what a
+// write does next happens in this opened folder, so a parent swapped for a link after
+// resolveVisiblePath checked it redirects nothing. A folder that now leaves the root is refused.
+async function openResolvedDirectory(directory: ResolvedPath): Promise<{ path: string; close(): Promise<void> }> {
+  const opened = await openDirWithin(directory.rootReal, path.relative(directory.rootReal, directory.path));
+  if (!opened) throw new Error("That folder changed while it was being written; reload and try again.");
+  return opened;
+}
+
+async function mkdirInResolved(parent: ResolvedPath, name: string): Promise<void> {
+  const dir = await openResolvedDirectory(parent);
+  try {
+    await mkdir(`${dir.path}/${name}`, { mode: 0o755 });
+  } catch (error) {
+    throw hideDescriptor(error, parent.rootReal, path.join(path.relative(parent.rootReal, parent.path), name));
+  } finally {
+    await dir.close();
+  }
 }
 
 // Bind the final relative open to a child process cwd. `spawn` resolves cwd to a directory object
@@ -633,7 +653,7 @@ async function resolveOrCreateUploadDirectory(root: ExplorerRoot, baseRelative: 
       throw new Error("Protected/internal channel folders are read-only. Upload project .claude files inside a project folder.");
     }
     try {
-      await mkdir(path.join(directory.path, name), { mode: 0o755 });
+      await mkdirInResolved(directory, name);
     } catch (error) {
       if ((error as CodedError | null)?.code !== "EEXIST") throw error;
     }
@@ -773,17 +793,34 @@ async function commitEditableFile(root: ExplorerRoot, relative: unknown, expecte
   const current = await readEditableFile(root, relative, options);
   if (!expectedHash || current.hash !== expectedHash) throw conflictError();
 
-  const temp = path.join(path.dirname(current.path), `.gateway-edit-${randomUUID()}`);
+  // The temporary file, the rename and the mode change all happen in the file's folder as the daemon
+  // opened it (openResolvedDirectory): a parent swapped for a link after the read above cannot put
+  // the person's text, or the mode, on a file outside the folder. The mode is set on the temporary
+  // file's descriptor before the rename, never by path afterwards (a path would follow a link
+  // planted at the name).
+  const dir = await openResolvedDirectory({ ...current, path: path.dirname(current.path) });
+  const name = path.basename(current.path);
+  const temp = `${dir.path}/.gateway-edit-${randomUUID()}`;
+  let info: Stats;
   try {
-    await writeFile(temp, bytes, { mode: current.stat.mode & 0o777 });
+    const handle = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+    try {
+      await handle.writeFile(bytes);
+      await handle.chmod(current.stat.mode & 0o777);
+    } finally {
+      await handle.close();
+    }
     // Narrow the external-writer race: verify once more after preparing the replacement, directly
     // before the atomic rename. This is optimistic concurrency, not a filesystem-wide lock.
     const latest = await readEditableFile(root, relative, options);
     if (latest.path !== current.path || latest.hash !== expectedHash) throw conflictError();
-    await rename(temp, current.path);
-    await chmod(current.path, current.stat.mode & 0o777);
+    await rename(temp, `${dir.path}/${name}`);
+    info = await lstat(`${dir.path}/${name}`);
+  } catch (error) {
+    throw hideDescriptor(error, current.rootReal, path.relative(current.rootReal, current.path));
   } finally {
     await rm(temp, { force: true }).catch(() => {});
+    await dir.close();
   }
-  return { ...current, bytes, text: content, hash: contentHash(bytes), stat: await stat(current.path) };
+  return { ...current, bytes, text: content, hash: contentHash(bytes), stat: info };
 }

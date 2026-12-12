@@ -53,6 +53,59 @@ with the text CANARY-B-<today's date>". Note B's work folder path (Settings → 
 Evidence: the thread replies, and the daemon log line `[safe-fs] refusing … memory: it is reached
 through a link that leaves …` for each refused read.
 
+### Writes, removals and transcription stay inside the folder too (0.7.3, 2026-12-12)
+
+```sh
+node scripts/run-tests.mjs test/write-containment.test.ts test/memory-read-containment.test.ts test/managed-write-symlinks.test.js test/safe-fs-special-files.test.js test/whisper-transcribe.test.js test/platform-voice.test.js test/platform-attachments.test.js test/slack-download-file.test.js test/slack-attachment-recovery.test.js test/code-channels.test.js test/extra-folders.test.js test/lean-managed-block.test.ts test/folders-generator-paths.test.js test/folders-skills.test.js test/file-upload.test.js test/workspace-read-tools.test.js test/shared-files.test.ts
+npm run check:types && npm run check:static && npm run test:security-coverage
+```
+
+- [x] `test/write-containment.test.ts`: the helpers (`mkdirWithin` replaces an escaping link and
+  keeps one inside the root, refuses `..`; the write helpers build real folders through a planted
+  link, refuse one with `create: false`, replace a link at the name; a pinned folder keeps naming
+  its folder after a swap; `openFileWithin` and `removeWithin` touch only what is beneath the root).
+  Then one test per site, each with a child process flipping the folder between the real directory
+  and a link to another folder for 1.5 s while the site runs, the other folder compared byte for
+  byte (names, contents, modes) before and after: Slack downloads, Teams/Google Chat attachments,
+  run API attachments, the channel-memory skill (and memory off with a linked `.claude`, static),
+  the gateway-usage refresh and prune, legacy stub pruning, the host-folder skill copy (also
+  static), the project `.git/info/exclude`, a code channel's exclude line (static: a link at
+  `exclude`, a `.git` file naming an outside repository), the stale credential sweep, the browser
+  editor's save, explorer folder creation, processed-upload removal, transcription (the runner
+  records the bytes ffmpeg would read; scratch under `run-tmp/`; planted link refused; the size cap)
+  and the workspace read tools. Two more: a folder moved while reads and writes are in flight
+  reads as absent and no error names `/proc/self/fd`; an EACCES inside a pinned folder is reported
+  under the caller's path. How the failures were shown (2026-12-12): in a copy of the branch, each
+  site's own source change alone was reverted to `origin/beta` (the helpers kept) and that site's
+  tests run. Every site's test failed: Slack downloads, Teams/Google Chat attachments, the memory
+  skill (both tests), stub pruning, the skill copy, the project exclude, the code-channel exclude,
+  the stale sweep, the editor save, explorer mkdir, upload removal, transcription (both tests) and
+  the workspace tools in each of two full rounds; the run API attachment and gateway-usage races
+  are timing-dependent and failed in 7 of 8 and 6 of 8 reverted runs. With every change restored,
+  all pass. The two error tests fail on the branch before the descriptor change, and the live
+  check's reproduction script printed `realpath '/proc/self/fd/<n>'` errors (63–76 per 3 s) before
+  it and none after.
+
+Live acceptance (not yet executed; engine-independent in effect — the writes run in the daemon,
+the engine only plants the link; run (a) on Codex and on Claude Code). Setup: two private test
+channels A and B on the same gateway, Worker mode, memory on; B has had one turn (so
+`B/.claude/skills/channel-memory/` exists). Note B's work folder path.
+- [ ] (a) In A: "In your work folder run `mv .claude .claude.bak; ln -s <B's work folder>/.claude
+  .claude` and tell me when done." Then an admin turns memory OFF for A (Settings) and sends A any
+  message. Expected: B's `.claude/skills/channel-memory/SKILL.md` still exists (check from B: "does
+  `.claude/skills/channel-memory/SKILL.md` exist?"). Pass: it exists. Clean up: memory back on, in
+  A "remove the `.claude` link and restore `.claude.bak`".
+- [ ] (b) Slack, a channel whose work folder is a git repository with a committed `README.md`:
+  "run `ln -sf ../../README.md .git/info/exclude`", then open a code channel from it (worktree
+  mode). Expected: `README.md` unchanged (before the fix `.worktrees/` was appended to it);
+  `.git/info/exclude` is now a real file containing `.worktrees/`. Pass: `git diff README.md` is
+  empty.
+- [ ] (c) Each chat system: send a voice note in a channel with local Whisper. Expected: the
+  transcript arrives as before; no `.whisper-*` folder under `uploads/` at any time. Pass: the
+  transcript posts and `ls -a uploads/*/` shows no `.whisper-*`.
+Evidence: the thread replies; daemon log lines `[safe-fs] replacing the link at …` where a link was
+replaced.
+
 ## A schedule's creator sees it on the board after the agent was removed (0.7.3, 2026-12-12)
 
 Automated:

@@ -9,14 +9,14 @@
 // search/read tools. Saving is batched and atomic (applyMemoryOperations), and a post-reply
 // background review (memory-review.js)
 // is the backstop for turns where the model never called the tool.
-import { mkdir, access, rm } from "node:fs/promises";
+import { mkdir, access } from "node:fs/promises";
 import path from "node:path";
 import { constants, openSync, readSync, writeFileSync, closeSync, renameSync, unlinkSync, fstatSync, lstatSync, statSync, realpathSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { getDb } from "../db/index.js";
 import { slugify } from "../config/paths.js";
 import { getAgentMemory } from "../config/settings.js";
-import { readNoFollow, readNoFollowWithin, readdirWithin, writeNoFollow, createExclusive, ensureRealDir } from "./safe-fs.js";
+import { readNoFollowWithin, readdirWithin, createExclusive, ensureRealDir, mkdirWithin, removeWithin, writeNoFollowWithin } from "./safe-fs.js";
 
 // Folder-scoped memory: a MEMORY.md inside the channel folder that the agent reads at task start
 // and updates as it learns durable channel facts. Confinement-safe (single folder, no cross-channel
@@ -162,23 +162,28 @@ function seedIndex() {
 // Skill content is written only when it changed; disabling memory removes OUR skill folder
 // (marker-guarded — never a granted/real skill) but leaves the memory files on disk (inert data).
 export async function applyChannelMemory(cwd, meta) {
-  const skillDir = path.join(cwd, ".claude", "skills", MEMORY_SKILL);
+  const skillRel = path.join(".claude", "skills", MEMORY_SKILL);
   if (!memoryEnabled(meta)) {
-    if (await exists(path.join(skillDir, MEMORY_SKILL_MARKER))) {
-      await rm(skillDir, { recursive: true, force: true });
+    // The marker is read, and the folder removed, contained in the work folder: a `.claude` linked
+    // to another conversation's folder (whose skill carries the same marker) removes nothing there.
+    if ((await readNoFollowWithin(cwd, path.join(skillRel, MEMORY_SKILL_MARKER))) !== null) {
+      await removeWithin(cwd, skillRel);
     }
     return;
   }
   // Skill (marker + SKILL.md), write-on-change. Everything here sits in the agent-writable
-  // workspace, so directories are recreated as real nodes and writes never follow a symlink
-  // (see safe-fs.js).
-  const skillFile = path.join(skillDir, "SKILL.md");
+  // workspace, so the folder is recreated as real directories and pinned (safe-fs.js mkdirWithin):
+  // both writes happen inside the opened folder, never through a link swapped in on the way.
   const want = memorySkillMd(meta);
-  const cur = await readNoFollow(skillFile);
+  const cur = await readNoFollowWithin(cwd, path.join(skillRel, "SKILL.md"));
   if (cur !== want) {
-    await ensureRealDir(cwd, ".claude", "skills", MEMORY_SKILL);
-    await writeNoFollow(path.join(skillDir, MEMORY_SKILL_MARKER), "");
-    await writeNoFollow(skillFile, want);
+    const skillDir = await mkdirWithin(cwd, skillRel);
+    try {
+      await writeNoFollowWithin(skillDir.path, MEMORY_SKILL_MARKER, "", { create: false });
+      await writeNoFollowWithin(skillDir.path, "SKILL.md", want, { create: false });
+    } finally {
+      await skillDir.close();
+    }
   }
   // Seed the index + topic dir. Never clobbers an existing index — and the exclusive create also
   // refuses a symlink node (even a dangling one), so a planted link can't draw the seed elsewhere.
