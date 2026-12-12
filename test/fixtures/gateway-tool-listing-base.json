@@ -1967,7 +1967,7 @@
        "organization",
        "department"
       ],
-      "description": "channel: this conversation (any member). personal: your own runs in every conversation. organization: every conversation (organization admins). department: the people of one department, in every conversation (its managers and organization admins; name it in `department`)."
+      "description": "channel: this conversation (any member). personal: your own runs in every conversation. organization: every conversation (organization admins). department: the people of one department, in every conversation (its managers and organization admins, only from a message of their own; name it in `department`)."
      },
      "slugs": {
       "minItems": 1,
@@ -2920,7 +2920,7 @@
        "personal",
        "department"
       ],
-      "description": "channel: this conversation (any member). personal: your own runs in every conversation. organization: every conversation (organization admins). department: the people of one department, in every conversation (its managers and organization admins; name it in `department`)."
+      "description": "channel: this conversation (any member). personal: your own runs in every conversation. organization: every conversation (organization admins). department: the people of one department, in every conversation (its managers and organization admins, only from a message of their own; name it in `department`)."
      },
      "slugs": {
       "minItems": 1,
