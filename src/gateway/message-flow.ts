@@ -4,6 +4,7 @@ import { authorStanding } from "./stored-author.ts";
 import { getThreadSudo } from "./thread-engine.js";
 import { auditTurnStart, createTurnUsageBank, deliverTurn, refuseEmptyResult, settleRunError, type TurnAnswer, type TurnFacts, type TurnStart, type TurnSurface } from "./turn-lifecycle.ts";
 import { runWithAutoResume } from "./turn-resume.ts";
+import { markTurnStarted } from "./preturn-failure.ts";
 import type { DeathRecovery } from "../engines/process-death.ts";
 
 type Awaitable<T> = T | Promise<T>;
@@ -76,6 +77,20 @@ async function processTurn<Before = undefined, Lane = undefined, Prepared = unde
   const before = await turn.prepareForQueue?.();
   if (wasHandled(before)) return before.value;
   await auditTurnStart(turn.facts, turn.start, "accepted", before as Before);
+  // From here the lifecycle owns the turn: whatever still escapes (a daemon exit's rethrow, a
+  // delivery the durable inbox retries) was reported or is rethrown on purpose, so the intake's
+  // pre-turn report (preturn-failure.ts) must not say a second thing about it.
+  try {
+    return await queuedTurn(turn, before as Before);
+  } catch (error) {
+    markTurnStarted(error);
+    throw error;
+  }
+}
+
+function queuedTurn<Before, Lane, Prepared, Answer extends TurnAnswer, Result>(
+  turn: MessageTurn<Before, Lane, Prepared, Answer, Result>, before: Before,
+): Awaitable<Result> {
   return turn.withQueue(before as Before, async lane => {
     const surface = turn.surface(lane, before as Before);
     const bankUsage = createTurnUsageBank<Answer>(turn.facts, surface.recordUsage);

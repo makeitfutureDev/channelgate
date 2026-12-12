@@ -33,6 +33,7 @@ import path from "node:path";
 import { ENGINE_IDS, engineCodexHome } from "../../engines/registry.js";
 import { shellQuote } from "./carry.js";
 import { ensureSharedDir, openSharedDir } from "../../gateway/shared-files.ts";
+import { respelledSync } from "../../gateway/descriptor-paths.ts";
 
 // A move inside one volume, plus one copy across to the bind mount: bounded like a carry.
 export const HOME_SKILLS_TIMEOUT_MS = 60_000;
@@ -187,7 +188,7 @@ function sweepTime(id: string): number {
 function sharedNames(artifactDir: string, dir: string): string[] {
   let pinned;
   try { pinned = openSharedDir(artifactDir, dir); } catch { return []; }
-  try { return readdirSync(pinned.path); } finally { pinned.close(); }
+  try { return respelledSync(path.resolve(artifactDir, dir), () => readdirSync(pinned.path), [[pinned, path.resolve(artifactDir, dir)]]); } finally { pinned.close(); }
 }
 
 // Remove `name` in the pinned `parent` only when it is an empty directory (rmdir(2): a link, a

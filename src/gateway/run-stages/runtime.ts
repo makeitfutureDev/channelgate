@@ -7,6 +7,7 @@ import { isEngineEnabled } from "../../config/settings.js";
 import { runtimeSupports } from "../../runtimes/contract.js";
 import { codexHarnessFor } from "../channel-codex-paths.js";
 import { ensureChannelFolder } from "../folders.js";
+import { asTurnSetupFailure } from "../turn-setup-failure.ts";
 import { requireProductLicenseAdmission } from "./product-license.ts";
 import { hostRuntimeRefusal, runsOnHost } from "../../engines/registry.js";
 import { refuse } from "./pipeline.ts";
@@ -85,6 +86,15 @@ export async function provisionChannelFolder(ctx: AfterRuntime): Promise<FolderF
   const announce = (text: string) => {
     try { onEvent?.({ kind: "notice", scope: "gateway", text }); } catch { /* best-effort progress */ }
   };
-  const { cwd, settingsFile, adminSettingsFile, displaced } = await (ensureChannelFolder as Untyped)(entry.slug, provisionMeta, { runMeta: meta, target, takeDisplaced: true, announce, signal });
+  // A folder that cannot be prepared (a component the agent keeps swapping for a link, a full
+  // disk) ends the turn before anything runs, in one plain sentence for every caller — chat
+  // turns, schedules, API runs, background agents, delegated requests (turn-setup-failure.ts).
+  let folder;
+  try {
+    folder = await (ensureChannelFolder as Untyped)(entry.slug, provisionMeta, { runMeta: meta, target, takeDisplaced: true, announce, signal });
+  } catch (error) {
+    throw asTurnSetupFailure(error, entry.slug);
+  }
+  const { cwd, settingsFile, adminSettingsFile, displaced } = folder;
   return { cwd, settingsFile, adminSettingsFile, displacedSkills: (displaced || []) as DisplacedSkill[] };
 }

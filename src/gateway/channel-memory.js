@@ -9,6 +9,7 @@
 // search/read tools. Saving is batched and atomic (applyMemoryOperations), and a post-reply
 // background review (memory-review.js)
 // is the backstop for turns where the model never called the tool.
+import { respellDescriptors } from "./descriptor-paths.ts";
 import { mkdir, access } from "node:fs/promises";
 import path from "node:path";
 import { constants, openSync, readSync, writeFileSync, closeSync, renameSync, unlinkSync, fstatSync, lstatSync, statSync, realpathSync } from "node:fs";
@@ -320,7 +321,9 @@ export async function applyMemoryOperations(cwd, meta, operations) {
     return result;
   } catch (error) {
     db.exec("ROLLBACK");
-    throw error;
+    // The tool returns the message ("Memory not saved: …"): it names the work folder and its
+    // memory folder, never the descriptors they were reached through (descriptor-paths.ts).
+    throw respellDescriptors(error, cwd, directories ? [[directories.root, cwd], [directories.topics, path.join(cwd, MEM_DIR)]] : []);
   } finally { directories?.close(); }
 }
 
@@ -367,6 +370,8 @@ function pinMemoryDirectories(cwd, includeTopics) {
     assertCurrent();
     return { root, topics, assertCurrent, close: () => { for (const fd of opened.reverse()) closeSync(fd); } };
   } catch (error) {
+    // Re-spelled while the descriptors are still open (descriptor-paths.ts).
+    respellDescriptors(error, cwd, opened.length ? [[opened[0], cwd]] : []);
     for (const fd of opened.reverse()) closeSync(fd);
     throw error;
   }

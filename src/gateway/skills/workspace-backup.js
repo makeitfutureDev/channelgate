@@ -2,21 +2,32 @@
 // rewritten by an agent: directory descriptors pin every component and symlinks are archived
 // as nodes, never read through. A failed archive leaves the original entry available.
 import { constants } from "node:fs";
-import { open, mkdir, rename, rm, readdir, lstat, readlink, symlink } from "node:fs/promises";
+import { open, mkdir, rename, rm, readdir, lstat, readlink, realpath, symlink, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
+import { respellDescriptors, respelled } from "../descriptor-paths.ts";
 
 export const directoryPath = (handle) => `/proc/self/fd/${handle.fd}`;
 const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 
 // Linux is the supported host. Opening each component relative to an already-open directory
 // prevents an ancestor replacement from redirecting subsequent reads or writes.
+// An error names the component that failed under the caller's own path, never the
+// /proc/self/fd/<n> spelling the walk uses (descriptor-paths.ts).
 export async function openWorkspaceDirectory(value, { create = false, mode = 0o700 } = {}) {
   const absolute = path.resolve(value);
   let handle = await open(path.parse(absolute).root, directoryFlags);
+  let reached = path.parse(absolute).root;
   try {
     for (const segment of absolute.split(path.sep).filter(Boolean)) {
-      const next = await openChildDirectory(handle, segment, { create, mode });
+      const parent = reached;
+      reached = path.join(reached, segment);
+      let next;
+      try {
+        next = await openChildDirectory(handle, segment, { create, mode });
+      } catch (error) {
+        throw respellDescriptors(error, reached, [[handle, parent]]);
+      }
       await handle.close();
       handle = next;
     }
@@ -27,6 +38,8 @@ export async function openWorkspaceDirectory(value, { create = false, mode = 0o7
   }
 }
 
+// `parent` is a pinned directory; its error is the caller's to re-spell (it knows where `parent`
+// is), so a direct caller wraps it with respellDescriptors.
 export async function openChildDirectory(parent, name, { create = false, mode = 0o755 } = {}) {
   const target = path.join(directoryPath(parent), name);
   if (create) {
@@ -96,7 +109,29 @@ async function copyNode(source, destination) {
   }
 }
 
-export async function archiveWorkspaceEntry(entry, backupDir) {
+// Is `node` a symbolic link whose target (resolved from `realParent`, the folder it was found in)
+// lies outside `root`? A target that does not exist is judged by its spelled path.
+async function linkPointsOutside(node, realParent, root) {
+  const info = await lstat(node).catch(() => null);
+  if (!info?.isSymbolicLink()) return false;
+  const text = await readlink(node);
+  const spelled = path.resolve(realParent, text);
+  const target = await realpath(spelled).catch(() => spelled);
+  const realRoot = await realpath(root).catch(() => path.resolve(root));
+  const relative = path.relative(realRoot, target);
+  return relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
+}
+
+// A link the reconciliation moves aside is judged by where it points. One that stays inside the
+// conversation's own folder (`root`: an operator's own layout) is archived like any entry. One that
+// points outside it — another conversation's `.claude`, a host folder — is not worth keeping and
+// must not be kept: an archive full of links into other conversations is a map of them and a trap
+// for whoever reads it later. Its NODE is removed (never its target), one log line names the
+// entry by the conversation's own path, and the answer is "" (nothing archived). The judgment is
+// made on the node AFTER it was moved into the archive, so a swap between a check and the move
+// cannot change what is judged. Without `root` (the container HOME sweep, which archives a staged
+// copy) every entry is archived as before.
+export async function archiveWorkspaceEntry(entry, backupDir, { root = "" } = {}) {
   if (!backupDir || !path.isAbsolute(backupDir)) throw new Error("an absolute backupDir is required before replacing local skills");
   const source = path.resolve(entry);
   const backup = path.resolve(backupDir);
@@ -118,23 +153,33 @@ export async function archiveWorkspaceEntry(entry, backupDir) {
   try {
     archiveRoot = await openWorkspaceDirectory(backup, { create: true });
     const node = path.join(directoryPath(sourceParent), path.basename(source));
+    // Where the entry's folder really is, for resolving a relative link text; read before the move.
+    const realParent = root ? await realpath(directoryPath(sourceParent)).catch(() => parent) : parent;
     const name = `${path.basename(source).slice(0, 160)}-${Date.now()}-${randomUUID()}`;
     const destination = path.join(directoryPath(archiveRoot), name);
-    try {
-      await rename(node, destination);
-    } catch (error) {
-      if (error?.code !== "EXDEV") throw error;
-      // Cross-device mounts cannot rename. Copy the complete node first, then compare its inode
-      // before removing it. Descriptor-relative traversal cannot follow a planted link.
-      const original = await lstat(node);
+    // Whatever the move or the copy throws names the entry and the archive by their own paths.
+    await respelled(source, async () => {
       try {
-        await copyNode(node, destination);
-        if (!sameNode(original, await lstat(node))) throw new Error("workspace entry changed while archiving");
-      } catch (copyError) {
-        await rm(destination, { recursive: true, force: true });
-        throw copyError;
+        await rename(node, destination);
+      } catch (error) {
+        if (error?.code !== "EXDEV") throw error;
+        // Cross-device mounts cannot rename. Copy the complete node first, then compare its inode
+        // before removing it. Descriptor-relative traversal cannot follow a planted link.
+        const original = await lstat(node);
+        try {
+          await copyNode(node, destination);
+          if (!sameNode(original, await lstat(node))) throw new Error("workspace entry changed while archiving");
+        } catch (copyError) {
+          await rm(destination, { recursive: true, force: true });
+          throw copyError;
+        }
+        await rm(node, { recursive: true, force: true });
       }
-      await rm(node, { recursive: true, force: true });
+    }, [[sourceParent, parent], [archiveRoot, backup]]);
+    if (root && await linkPointsOutside(destination, realParent, root)) {
+      await respelled(source, () => unlink(destination), [[archiveRoot, backup]]);
+      console.warn(`[safe-fs] removed the link at ${source} instead of archiving it: it points outside the conversation's folder`);
+      return "";
     }
     return path.join(backup, name);
   } finally {

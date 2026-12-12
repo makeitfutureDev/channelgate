@@ -127,6 +127,7 @@ import { getSkill as getCatalogSkill, listSkills as listCatalogSkills } from "./
 import { withDependencies } from "./skills/resolve.js";
 import { channelSkillGrants } from "./skills/templates.js";
 import { archiveWorkspaceEntry, directoryPath, openWorkspaceDirectory } from "./skills/workspace-backup.js";
+import { respellDescriptors } from "./descriptor-paths.ts";
 import { readSkillDirectory } from "./skills/import-folder.js";
 import { normalizeSkillFiles, hashSkillFiles } from "./skills/files.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
@@ -1041,7 +1042,7 @@ async function prepareWorkspaceSkills(cwd, backupDir) {
   for (const parts of [[".claude"], [".claude", "skills"]]) {
     const entry = path.join(cwd, ...parts);
     const info = await entryInfo(entry);
-    if (info && !info.isDirectory()) await archiveWorkspaceEntry(entry, backupDir);
+    if (info && !info.isDirectory()) await archiveWorkspaceEntry(entry, backupDir, { root: cwd });
     // Contained (safe-fs.js mkdirWithin): `.claude` swapped for a link after the check above can
     // draw neither the mkdir nor the replacing unlink of `skills` onto the host.
     await (await mkdirWithin(cwd, parts.join("/"))).close();
@@ -1053,7 +1054,7 @@ async function prepareWorkspaceSkills(cwd, backupDir) {
     const entry = path.join(skillsDir, name);
     const info = await entryInfo(entry);
     if (info && (!info.isDirectory() || (await readNoFollow(path.join(entry, marker))) === null)) {
-      await archiveWorkspaceEntry(entry, backupDir);
+      await archiveWorkspaceEntry(entry, backupDir, { root: cwd });
     }
   }
   return skillsDir;
@@ -1064,15 +1065,18 @@ async function prepareWorkspaceSkills(cwd, backupDir) {
 // so whatever is in `.codex/skills` was put there by hand or by an agent and is unmanaged: every
 // entry Codex would load (a dot-named one it does not) is archived into `backupDir` like an
 // unmanaged `.claude/skills` entry, and comes back labelled with its folder. A `.codex` or
-// `.codex/skills` that is a symbolic link is archived as the link (Codex would follow it; its
-// target is never touched). The rest of `.codex` is left as it is. One entry that cannot be
+// `.codex/skills` that is a symbolic link is archived as the link when it points inside the work
+// folder, and removed when it points outside it (Codex would follow it; its target is never
+// touched — workspace-backup.js). The rest of `.codex` is left as it is. One entry that cannot be
 // archived is logged and stays; it never fails the reconciliation.
 export const WORKSPACE_CODEX_SKILLS = ".codex/skills";
 async function archiveWorkspaceCodexSkills(cwd, backupDir) {
   const archived = [];
   const archive = async (entry, name) => {
     try {
-      archived.push({ name, archivePath: await archiveWorkspaceEntry(entry, backupDir), folder: WORKSPACE_CODEX_SKILLS });
+      // A link out of the conversation's folder is removed, not archived ("" — nothing to report).
+      const archivePath = await archiveWorkspaceEntry(entry, backupDir, { root: cwd });
+      if (archivePath) archived.push({ name, archivePath, folder: WORKSPACE_CODEX_SKILLS });
     } catch (error) {
       console.warn(`[skills] could not move ${entry} aside: ${error?.message || error}`);
     }
@@ -1089,7 +1093,9 @@ async function archiveWorkspaceCodexSkills(cwd, backupDir) {
   try {
     // Listed through a descriptor opened without following a link, as the archiver opens it.
     const handle = await openWorkspaceDirectory(skillsDir);
-    try { names = await readdir(directoryPath(handle)); } finally { await handle.close(); }
+    try { names = await readdir(directoryPath(handle)); }
+    catch (error) { throw respellDescriptors(error, skillsDir, [[handle, skillsDir]]); }
+    finally { await handle.close(); }
   } catch (error) {
     console.warn(`[skills] could not read ${skillsDir}: ${error?.message || error}`);
     return archived;
@@ -1113,7 +1119,21 @@ async function archiveWorkspaceCodexSkills(cwd, backupDir) {
 // `target` whose runtime has a persistent HOME, that turn also moves aside what was written into
 // the HOME skill folders an engine loads on its own (skills/displaced.ts displaceHomeSkills),
 // announcing a slow container start through `announce` and stopping on `signal`.
-export async function ensureChannelFolder(slug, meta, { runMeta = meta, target = null, workspaceConflictsChecked = false, renamedFrom = /** @type {string | undefined} */ (undefined), takeDisplaced = false, announce = null, signal = null } = {}) {
+// Whatever provisioning throws leaves with no /proc/self/fd path in it (descriptor-paths.ts): the
+// helpers re-spell their own errors with the path they were asked about, and anything that still
+// names a descriptor is re-spelled here with the conversation's work folder. Callers log it, wrap it
+// ("Saved, but workspace skills could not be synchronized", the admin API's 503) or reply with it.
+export async function ensureChannelFolder(slug, meta, options = {}) {
+  try {
+    return await ensureChannelFolderInner(slug, meta, options);
+  } catch (error) {
+    let folder = "the conversation's folder";
+    try { folder = effectiveWorkDir(slug, meta || {}); } catch { /* keep the words */ }
+    throw respellDescriptors(error, folder);
+  }
+}
+
+async function ensureChannelFolderInner(slug, meta, { runMeta = meta, target = null, workspaceConflictsChecked = false, renamedFrom = /** @type {string | undefined} */ (undefined), takeDisplaced = false, announce = null, signal = null } = {}) {
   const { assertWorkspaceSkillsCompatible } = await import("./skills/workspace-sync.js");
   const { getChannelMeta } = await import("../config/store.js");
   const { workspaceSetup } = await import("../config/workspace-links.js");
@@ -1172,7 +1192,7 @@ export async function ensureChannelFolder(slug, meta, { runMeta = meta, target =
       // catalog delivers real files now, and a leftover stub would shadow a same-named skill.
       await pruneLegacyLibraryStubs(skillsDir);
       await renameLegacyManagedSkills(skillsDir);
-      const skillSync = await enableSkills(skillsDir, skills, { authoritative: true, backupDir });
+      const skillSync = await enableSkills(skillsDir, skills, { authoritative: true, backupDir, workspaceRoot: cwd });
       // The gateway-usage skill (the chat operating manual) is injected in EVERY mode — including
       // clean mode — since the bot always replies into a conversation. Resolved for the channel's
       // PLATFORM, so a Teams channel is never told to post a Slack List. Marker-guarded +
@@ -1279,7 +1299,9 @@ async function renameLegacyManagedSkills(skillsDir) {
 // `containRoot`: the trusted folder `skillsDir` lies in when a component between them is writable
 // by a container (a run plugin under the artifact dir): the host-folder copy below is contained in
 // it (safe-fs.js), so a component swapped for a link never redirects the copy onto the host.
-export async function enableSkills(skillsDir, skillNames, { authoritative = false, backupDir = "", recordMaterializationTime = true, generatedProtocolsFromWorkspace = false, containRoot = "" } = {}) {
+// `workspaceRoot`: the conversation's folder, when `skillsDir` is its `.claude/skills` — an entry
+// moved aside that is a link out of it is removed instead of archived (workspace-backup.js).
+export async function enableSkills(skillsDir, skillNames, { authoritative = false, backupDir = "", recordMaterializationTime = true, generatedProtocolsFromWorkspace = false, containRoot = "", workspaceRoot = "" } = {}) {
   const contain = containRoot || skillsDir;
   const sources = skillSourceDirs();
   // Defense at the filesystem sink: web writes and run-time grant resolution already normalize
@@ -1318,7 +1340,7 @@ export async function enableSkills(skillsDir, skillNames, { authoritative = fals
     if ((authoritative || generatedProtocolsFromWorkspace) && reserved.has(name.toLowerCase())) continue;
     let result;
     try {
-      result = await materializeSkill(skillsDir, name, { authoritative, backupDir, recordMaterializationTime });
+      result = await materializeSkill(skillsDir, name, { authoritative, backupDir, recordMaterializationTime, workspaceRoot });
     } catch (err) {
       if (authoritative) throw new Error(`Could not synchronize skill "${name}": ${err?.message || err}`, { cause: err });
       result = { state: "error", slug: name, error: err?.message || String(err) };
@@ -1360,7 +1382,7 @@ export async function enableSkills(skillsDir, skillNames, { authoritative = fals
           const hash = hashSkillFiles(files);
           const revision = { id: `host:${hash}`, contentHash: hash, revisionNo: 1, version: "" };
           const fallback = await materializeSkill(skillsDir, name, {
-            authoritative, backupDir, recordMaterializationTime, lookup: () => ({ slug: name }), bundleFor: () => ({ revision, files }),
+            authoritative, backupDir, recordMaterializationTime, workspaceRoot, lookup: () => ({ slug: name }), bundleFor: () => ({ revision, files }),
           });
           states[name] = fallback.state;
           enabled.push(name);
@@ -1392,7 +1414,7 @@ export async function enableSkills(skillsDir, skillNames, { authoritative = fals
   // The archived entries that were skills come back as `displaced` (skills/displaced.ts), so the
   // turn can say they were moved instead of letting them vanish silently.
   const archived = [];
-  await pruneManagedSkills(skillsDir, authoritative ? [...enabled, ...reserved] : enabled, { authoritative, backupDir, onArchived: (entry) => archived.push(entry) });
+  await pruneManagedSkills(skillsDir, authoritative ? [...enabled, ...reserved] : enabled, { authoritative, backupDir, workspaceRoot, onArchived: (entry) => archived.push(entry) });
   const displaced = archived.length ? await displacedSkillsOf(archived) : [];
   return { enabled, missing, states, displaced };
 }

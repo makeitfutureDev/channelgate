@@ -1,5 +1,114 @@
 # ChannelGate — Features
 
+## A link out of a conversation's folder is removed, not archived (0.7.3, 2026-12-13)
+
+Fixed. The workspace reconciliation moves aside whatever sits where the gateway's skill folders go
+(`.claude`, `.claude/skills`, an unmanaged skill, `.agents`/`.agents/skills`, everything in
+`.codex/skills`) into the daemon's `skill-backups/<hash>/` (`skills/workspace-backup.js`
+`archiveWorkspaceEntry`). A planted symbolic link was moved there like a real folder, silently: the
+live check of the write-containment fix left 44 links in one conversation's archive, each pointing
+at another conversation's `.claude`. Their targets were never followed, but the archive kept a
+growing map of other conversations and a link for any later reader to trip on.
+
+- **Removed, not archived**: an entry moved aside that is a link whose target (resolved from the
+  folder it was found in; a dangling one by its spelled path) lies outside the conversation's work
+  folder has its NODE removed — never its target — and one log line names it by the conversation's
+  own path: `[safe-fs] removed the link at <workdir>/.claude instead of archiving it: it points
+  outside the conversation's folder`. It is judged after the move, on the node that was moved, so a
+  swap in between changes nothing. Nothing is announced for it (it was not a skill).
+- **Unchanged**: a link whose target stays inside the work folder (an operator's own layout) is
+  archived as the link, as before; real files and folders are archived as before. The container
+  HOME sweep (it archives a staged copy, with no work folder to judge against) is unchanged.
+- **Readers**: the archive listing behind the displaced-skill note, `skill` action `create`
+  `from_displaced` and its "moved out of this conversation's skill folder" names now lists a backup
+  folder through a descriptor opened without following a link (a backup folder that is a link
+  lists nothing); each entry was already checked with `lstat` and read with `O_NOFOLLOW`, so a link
+  an older gateway archived is never listed as a skill nor followed. No restore, cleanup, backup or
+  admin route reads `skill-backups/` (it is excluded from backups). Existing archives are left as
+  they are; an operator lists the links in them with
+  `find ~/.channelgate/skill-backups -maxdepth 2 -type l -printf '%p -> %l\n'` and may delete those
+  nodes with `find ~/.channelgate/skill-backups -maxdepth 2 -type l -delete` (the links only).
+
+Engine-independent (the reconciliation runs before any harness, the same for Claude Code and Codex).
+→ TEST-PLAN: A link out of a conversation's folder is removed, not archived.
+
+## Errors name the folder, never a descriptor path (0.7.3, 2026-12-13)
+
+Fixed. The gateway walks a work folder or an artifact dir through directories it opened and pinned,
+reaching each one as `/proc/self/fd/<n>` so a link swapped in later cannot redirect it. When a
+filesystem call on such a path failed, its error named the descriptor, and that text reached
+people: the live check saw `Could not synchronize skill "…": ENOTDIR: not a directory, open
+'/proc/self/fd/124/.claude'` in the daemon log, and the same text was the admin API's 503 body
+("Saved, but workspace skills could not be synchronized: …") when a conversation's settings were
+saved.
+
+- **One re-spelling helper** (`src/gateway/descriptor-paths.ts`): a descriptor the module knows
+  becomes its folder plus the rest of the path; any other descriptor path, whole, becomes the path
+  the exported function was asked about. Message, `path`, `dest`, stack and the cause chain.
+- **Applied at each module's exported boundary**: the workspace walk and the skill archiver
+  (`skills/workspace-backup.js`, naming the component that failed), skill materialization
+  (`skills/materialize.js`: read manifest, managed check, write a bundle, materialize, prune), a
+  displaced skill's read (`skills/displaced.ts`, which the `skill` tool's `from_displaced` returns),
+  the Codex skills link and the legacy stub prune (`library-skills.js`), the archive listing in
+  `folders.js` plus a net around `ensureChannelFolder` (anything still naming a descriptor becomes
+  the conversation's work folder), channel memory saves (`channel-memory.js`, "Memory not saved:
+  …") and topic reads (`memory-search.js`), every artifact-dir helper (`shared-files.ts`),
+  Antigravity's run home (`agy-run-home.ts`), the container carry and HOME volume
+  (`runtimes/container/carry.js`, `home-volume.ts`) and the VPN profile reader (`vpn-service.js`).
+  `safe-fs.js` already re-spelled its own errors (`hideDescriptor`) and is unchanged.
+- **The admin API's answer**: still a 503 with the sentence, now naming only the conversation's own
+  folder (the sync is targeted at that one conversation).
+
+Engine-independent (no harness runs). → TEST-PLAN: Errors name the folder, never a descriptor path.
+
+## A message whose turn could not be set up is answered in words (0.7.3, 2026-12-13)
+
+Fixed. When something before a turn failed — on Slack registering the conversation and preparing its
+folder in the intake (`ensureRegistered` → `ensureChannelFolder`), hydration, the attachment step
+before the queue, a command's own step — the error left the handler with only `[slack] handler
+error` in the daemon log: the person's message got no reply at all. On Teams and Google Chat the
+same failure made the durable inbox post its generic "this request was interrupted… external actions
+may already have happened" notice, which was untrue (nothing ran). Reproduced live by re-linking a
+work folder's `.claude` to another folder every ~2 ms while a message arrived (provisioning then
+failed with ENOTDIR / EOUTSIDE). That broke the rule that a person can always tell what happened.
+
+- **One rule for every chat system** (`src/gateway/preturn-failure.ts`): Slack's pipeline catch and
+  the shared intake (`src/platforms/ingest.js`, Teams and Google Chat) hand what escaped to
+  `reportPreTurnFailure`. A failure that escaped a turn the shared lifecycle already owned is not its
+  business (`message-flow.ts` marks those: a daemon exit's rethrow, a delivery the durable inbox
+  retries). Otherwise, when the stored conversation admits the author right now (the typed door's
+  own rule, `authorStanding`), the failure is audited as a failed run (`run_error` with
+  `setupFailure: "folder" | "intake"` and the platform) and said ONCE in the thread the person
+  wrote in. A person the conversation would refuse is told nothing about its state; a turn nobody
+  typed (an automated origin) is audited and not said; a Slack Web API failure (a post that could
+  not be made) is only logged.
+- **The words** (`src/gateway/turn-setup-failure.ts`): a filesystem failure (an errno or a
+  containment code on the error or its cause chain) is a `TurnSetupFailure("folder")` — "I couldn't
+  prepare this conversation's folder, so your request did not start and nothing ran. Send it again
+  in a moment; if this keeps happening, ask a gateway admin to check the gateway log." Anything else
+  says the intake's sentence ("Something went wrong before your message reached the agent, so it did
+  not start and nothing ran. …"). The two refusals that already had words for the person
+  (`workspace_selection_conflict`, `channel_engine_not_approved`) keep them. No internal path, stack
+  or other conversation's folder name is ever said; the raw failure is one operator log line
+  (`[turn] <slug>: the conversation's folder could not be prepared, …` and
+  `[<platform>] <slug>: the message did not reach a turn (<stage>): …`).
+- **The durable intake does not retry**: the shared intake resolves `{ skipped: "setup-failed" }`
+  after saying it, so the inbox closes the row (no re-run, no "interrupted" notice). Slack has no
+  row before the queue.
+- **Unattended origins**: the turn's own provisioning stage (`run-stages/runtime.ts`
+  `provisionChannelFolder`) raises the same replay-safe `TurnSetupFailure`, so a schedule records
+  "⏰ Scheduled run failed: I couldn't prepare this conversation's folder…" and is NOT disabled as
+  effects-unknown, an API run's job fails with that sentence (and a folder failure before the job
+  exists is a 503 with it instead of a raw 500), a background agent finishes "failed: …", and a
+  delegated request reports "could not run: …". A chat turn whose folder fails at that stage gets
+  the sentence alone (Slack's failed-run line no longer wraps it in "Something went wrong running
+  that").
+
+Not changed: a provisioning failure never becomes a turn that runs anyway. Platform scope: every chat
+system through the shared core (Slack's catch is its own leaf; Teams and Google Chat share
+`ingest.js`). Harness scope: engine-independent — the failure happens before any harness starts.
+→ TEST-PLAN: A message whose turn could not be set up is answered in words.
+
 ## A delegated request into a thread gets its earlier messages (0.7.3, 2026-12-12)
 
 Fixed. A request sent into a thread from somewhere else — `my_conversations` action `send` (origin
@@ -2073,7 +2182,7 @@ and whichever harness the turn runs (`src/runtimes/container/home-volume.ts`,
 - **The workspace's `.codex/skills`:** Codex 0.174.0 also loads the skills in the work folder's
   own `.codex/skills` (verified in the same scratch run). The workspace reconciliation now archives
   every entry Codex would load there (dot-named ones stay; the rest of `.codex` is left alone; a
-  `.codex` or `.codex/skills` that is a symbolic link is archived as the link) exactly like an
+  `.codex` or `.codex/skills` that is a symbolic link is archived as the link — since 0.7.3 only when it points inside the work folder; one pointing outside is removed, see "A link out of a conversation's folder is removed, not archived") exactly like an
   unmanaged `.claude/skills` entry: kept pending by intake, a settings save or the sync pass,
   announced once by the next turn with the workspace line, the agent's note naming
   `.codex/skills/<name>`, and importable with `from_displaced`. A work folder that is a project

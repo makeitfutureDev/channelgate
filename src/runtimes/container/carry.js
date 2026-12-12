@@ -19,6 +19,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { carrySegments, expandCarryEntry, hasWildcard, splitCarryPath } from "../copy.js";
 import { copyIntoShared, copyTreeIntoShared, ensureSharedDir, listSharedFiles, openSharedFile, removeSharedPath, writeSharedFile } from "../../gateway/shared-files.ts";
+import { respelledSync } from "../../gateway/descriptor-paths.ts";
 
 // A carry copies transcripts, not a repository: generous, but never unbounded.
 export const CARRY_TIMEOUT_MS = 120_000;
@@ -253,7 +254,7 @@ export function createContainerCarry({ exec, lifecycle, log = () => {} } = {}) {
           // What copy.js copyCarryPair does for a file — overwrite, keep the times — from the
           // opened descriptor instead of the staged name.
           mkdirSync(path.dirname(to), { recursive: true });
-          copyFileSync(staged.path, to);
+          respelledSync(path.resolve(target.artifactDir, stagingDir, rel), () => copyFileSync(staged.path, to));
           utimesSync(to, staged.atime, staged.mtime);
           copied += 1;
         } finally {

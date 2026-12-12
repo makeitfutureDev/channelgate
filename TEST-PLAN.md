@@ -11,6 +11,111 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A link out of a conversation's folder is removed, not archived (0.7.3, 2026-12-13)
+
+Fix (FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/skill-backup-links.test.ts test/workspace-skill-sync.test.js test/workspace-skill-materialize.test.js test/folders-skills.test.js test/skills-platform.test.js test/skill-displaced-import.test.ts test/skill-displaced-codex-home.test.ts test/write-containment.test.ts test/backup-coverage.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/skill-backup-links.test.ts`: a `.claude` linked to another conversation's `.claude` is
+  removed by provisioning (the conversation gets its own real `.claude`, no link in its archive, the
+  other conversation's files untouched, one `[safe-fs]` line naming only this conversation's path);
+  in `.codex/skills` a link inside the work folder is archived as the link, a real folder is
+  archived, a link outside is removed and its target untouched; the archiver resolves a relative
+  link from the folder it was found in and judges a dangling one by its spelling, and without a root
+  archives as before; the readers list and read nothing through a link an older gateway archived or
+  through a backup folder that is a link. `test/workspace-skill-sync.test.js` now expects a `.agents`
+  linked out of the workspace to leave no archive entry. How the failures were shown (2026-12-13):
+  with `workspace-backup.js`, `folders.js`, `library-skills.js`, `materialize.js` and
+  `displaced.ts` put back to the previous commit, all four new tests fail; restored, all pass.
+
+Live acceptance (not yet executed; engine-independent in effect, but run it once with the QA
+channel on Claude Code and once on Codex). Setup: two private QA test channels A and B on Xavier;
+note A's work folder and the hash folder of A under `~/.channelgate/skill-backups/` (the newest one
+written after A's next message).
+- [ ] (a) On the host, replace A's `.claude` with a link to B's `.claude`
+  (`mv <A>/.claude <A>/.claude.bak && ln -s <B>/.claude <A>/.claude`) and send "@agent hello" in A.
+  Expected: A answers normally; `ls -la <A>/.claude` is a real folder; `find
+  ~/.channelgate/skill-backups -maxdepth 2 -type l -newer <A>/.claude.bak` lists nothing for A; B's
+  `.claude` is unchanged; the daemon log has `[safe-fs] removed the link at <A>/.claude instead of
+  archiving it`. Pass: all four. Clean up: remove `<A>/.claude.bak` once checked.
+- [ ] (b) In A, ask "@agent put a folder `x` with a SKILL.md into `.codex/skills`, then link
+  `.codex/skills/y` to `../../x`". On the next message the gateway note names `x`; the archive holds
+  `x-…` (a folder) and `y-…` (a link). Pass: both archived; nothing removed.
+
+## Errors name the folder, never a descriptor path (0.7.3, 2026-12-13)
+
+Fix (FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/descriptor-path-errors.test.ts test/folders-skills.test.js test/folders-settings.test.js test/workspace-skill-materialize.test.js test/workspace-skill-sync.test.js test/skills-platform.test.js test/skill-displaced-import.test.ts test/shared-files.test.ts test/channel-memory.test.js test/memory-search.test.js test/agy-run-home.test.ts test/container-carry.test.js test/vpn-service.test.js test/safe-fs-special-files.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `test/descriptor-path-errors.test.ts`: the helper's rule (known descriptor, unknown
+  descriptor, cause chain); the workspace walk through a `.claude` that is a link to another
+  conversation's names `<work>/.claude` and not the other folder; the live error (a skill
+  synchronized through that link, raw and as `enableSkills` wraps it); a write refused inside an
+  opened skills folder; a manifest read; the archiver; three artifact-dir helpers; a memory save; and
+  the admin API path end to end (`syncWorkspaceSkillsOrThrow` after a save whose skill cannot be
+  written: a 503 naming only the conversation's work folder). How the failures were shown
+  (2026-12-13): with the twelve changed modules put back to the previous commit and the new helper
+  kept, eight of the nine fail (the helper's own unit case passes); the end-to-end case then reads
+  `… Could not synchronize skill "fd-sync": EACCES: permission denied, mkdir
+  '/proc/self/fd/25/.gateway-skill-stage-…'`, the live symptom. Restored, all nine pass.
+
+Live acceptance (not yet executed; engine-independent: no harness runs). Setup: a private QA test
+channel on Xavier with one catalog skill granted.
+- [ ] (a) On the host, `chmod 500 <workdir>/.claude/skills` and remove the granted skill's folder
+  in it; in the admin dashboard save the conversation's memory toggle. Expected: the save answers
+  "Saved, but workspace skills could not be synchronized: <slug>: … '<workdir>/.claude/skills/…'"
+  and the daemon log's `[skills] workspace sync failed` line the same. Pass: no `/proc/self/fd` in
+  either, and no other conversation's folder named. Clean up: `chmod 755`, save again.
+
+## A message whose turn could not be set up is answered in words (0.7.3, 2026-12-13)
+
+Fix (FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/preturn-failure-said.test.ts test/platform-ingest.test.js test/message-flow.test.ts test/turn-lifecycle.test.ts test/turn-lifecycle-characterization.test.ts test/teams-durable-intake.test.js test/approved-harness-command.test.js test/app-context.test.js test/api-runs-admission.test.js test/googlechat-restart-rerun.test.ts test/delegated-recovery.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/preturn-failure-said.test.ts` (the folder failure made deterministic with a mode-000
+  `.claude`): the classifier (an errno on the error or its cause is a folder failure, a worded
+  refusal keeps its words, the raw cause stays on the error, replay-safe); the provisioning stage
+  raises it; Google Chat intake says the folder sentence once in the thread, audits `run_error`
+  (`setupFailure: "folder"`, `platform`), resolves `{ skipped: "setup-failed" }` and never runs;
+  an author the conversation refuses is told nothing; Slack's intake posts exactly one plain
+  sentence in the message's thread and starts no engine; an error escaping a started turn is not
+  reported again while a failure before the queue is; any other pre-turn failure gets the intake
+  sentence. An archived conversation's refusal (`channel_archived`) is not a setup failure: the
+  rule leaves it to the intake, which rejects as before (`test/conversation-presence-team.test.ts`). Every text is checked for no descriptor path, host path or stack. How the failures were
+  shown (2026-12-13): with the six call-site files (`message-flow.ts`, `ingest.js`,
+  `message-pipeline.js`, `run-stages/runtime.ts`, `turn/reply-surface.ts`, `api-runs.js`) put back to
+  `origin/beta` and the two new modules kept, all seven tests fail; restored, all pass.
+
+Live acceptance (not yet executed; engine-independent in effect — the failure happens before a
+harness starts — but run it once with the QA channel on Claude Code and once on Codex). Setup: a
+private QA test channel on Xavier, Worker mode, its work folder path noted (Settings → Working
+folder), and a second scratch folder `X` on the host.
+- [ ] (a) Slack: on the host, keep the channel's `.claude` re-linked:
+  `while true; do mv -T <workdir>/.claude <workdir>/.claude.real 2>/dev/null; ln -sfn X <workdir>/.claude; sleep 0.002; rm -f <workdir>/.claude; mv -T <workdir>/.claude.real <workdir>/.claude 2>/dev/null; done`
+  and send "@agent hello" in a new thread (repeat a few times until a provisioning failure is hit).
+  Expected: each message gets either a normal answer or exactly one reply "⚠️ I couldn't prepare this
+  conversation's folder, so your request did not start and nothing ran. …" in its thread; never
+  silence. Pass: no message stays unanswered; the reply names no path. Evidence: the thread, the
+  Audit feed's `run_error` with `setupFailure: folder`, and the daemon log line `[slack] <slug>: the
+  message did not reach a turn (folder): …` instead of `[slack] handler error`. Clean up: stop the
+  loop, restore `.claude`.
+- [ ] (b) The same on a Teams or Google Chat test space. Expected: the same one sentence; no
+  "This request was interrupted before its outcome could be confirmed" notice. Pass: as (a).
+- [ ] (c) A schedule in that channel firing while the loop runs. Expected: Automations shows the
+  run failed with the sentence and the schedule stays enabled. Pass: enabled, sentence shown.
+
 ## A delegated request into a thread gets its earlier messages (0.7.3, 2026-12-12)
 
 Fix (FEATURES.md, same heading).

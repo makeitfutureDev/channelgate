@@ -10,6 +10,7 @@
 import { mkdir, readdir, symlink, readlink, lstat, access } from "node:fs/promises";
 import path from "node:path";
 import { archiveWorkspaceEntry, openWorkspaceDirectory, directoryPath } from "./skills/workspace-backup.js";
+import { respellDescriptors, respelled } from "./descriptor-paths.ts";
 import { removeWithin } from "./safe-fs.js";
 
 const FAV_START = "<!-- SKILLS-MANAGER-FAVORITES:START -->";
@@ -57,13 +58,16 @@ export async function pruneLegacyLibraryStubs(skillsDir) {
   let removed = 0;
   try {
     const pinned = directoryPath(handle);
-    for (const e of await readdir(pinned, { withFileTypes: true })) {
-      if (!(e.isDirectory() || e.isSymbolicLink())) continue;
-      if (await isLibraryStub(path.join(pinned, e.name))) {
-        await removeWithin(pinned, e.name);
-        removed++;
+    // A listing that fails names the skills folder, never the descriptor (descriptor-paths.ts).
+    await respelled(skillsDir, async () => {
+      for (const e of await readdir(pinned, { withFileTypes: true })) {
+        if (!(e.isDirectory() || e.isSymbolicLink())) continue;
+        if (await isLibraryStub(path.join(pinned, e.name))) {
+          await removeWithin(pinned, e.name);
+          removed++;
+        }
       }
-    }
+    }, [[handle, skillsDir]]);
   } finally {
     await handle.close();
   }
@@ -83,7 +87,8 @@ async function pathKind(p) {
 // `.claude/skills`. Keep `.claude/skills` canonical and expose that exact tree to Codex through a
 // relative symlink, so granted skills, channel-memory, and gateway-usage stay in lockstep without
 // duplicate copies. Authoritative workspace callers archive conflicting entries, including
-// symlink nodes without following their targets. Other callers preserve existing project entries.
+// symlink nodes without following their targets (a link out of the workspace is removed instead of
+// archived, never its target — skills/workspace-backup.js). Other callers preserve existing project entries.
 export async function ensureCodexSkillsLink(cwd, { authoritative = false, backupDir = "" } = {}) {
   const claudeSkills = path.join(cwd, ".claude", "skills");
   const agentsDir = path.join(cwd, ".agents");
@@ -97,13 +102,13 @@ export async function ensureCodexSkillsLink(cwd, { authoritative = false, backup
   }
   if (parent && (!parent.isDirectory() || parent.isSymbolicLink())) {
     if (!authoritative) return false;
-    await archiveWorkspaceEntry(agentsDir, backupDir);
+    await archiveWorkspaceEntry(agentsDir, backupDir, { root: cwd });
   }
   if ((await pathKind(codexSkills)) !== null) {
     if (!authoritative) return false;
     const info = await lstat(codexSkills);
     if (info.isSymbolicLink() && (await readlink(codexSkills)) === "../.claude/skills") return false;
-    await archiveWorkspaceEntry(codexSkills, backupDir);
+    await archiveWorkspaceEntry(codexSkills, backupDir, { root: cwd });
   }
 
   await mkdir(agentsDir, { recursive: true });
@@ -113,6 +118,6 @@ export async function ensureCodexSkillsLink(cwd, { authoritative = false, backup
     return true;
   } catch (err) {
     if (err?.code === "EEXIST") return false; // another provisioner won the race
-    throw err;
+    throw respellDescriptors(err, codexSkills, [[handle, agentsDir]]);
   } finally { await handle.close(); }
 }

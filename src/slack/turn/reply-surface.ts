@@ -8,6 +8,7 @@ import { slackAnswer, slackDeliveryIdentity } from "../../gateway/turn-answer.ts
 import { handledMessage, type Handled } from "../../gateway/message-flow.ts";
 import type { TurnDelivery, TurnSurface, TurnUsageBank } from "../../gateway/turn-lifecycle.ts";
 import { runtimeSwitchHint } from "../../gateway/runtime-switch-hint.ts";
+import { TurnSetupFailure } from "../../gateway/turn-setup-failure.ts";
 import { isEmptyResult } from "../../gateway/run.js";
 import { runAdmissionRefusalKind } from "../../gateway/run-admission-result.js";
 import { recordSlackThreadOutcome } from "../../gateway/slack-threads.js";
@@ -74,6 +75,8 @@ export function modelRemedyHint(err: Failure) {
 // response body is never what a person reads (plainFailureText unwraps the sentence inside it),
 // and a failure whose remedy is known says the remedy.
 export function runFailureText(err: Failure, { resumable = false }: { resumable?: boolean } = {}) {
+  // A turn that could not be set up (its folder could not be prepared) already is the sentence.
+  if (err instanceof TurnSetupFailure) return `⚠️ ${err.message}`;
   const sentence = plainFailureText(err?.message, 400) || "the run failed";
   const advice = resumable
     ? "\n_The session survived — send `continue` to pick up where it left off._"

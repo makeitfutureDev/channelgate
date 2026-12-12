@@ -52,6 +52,7 @@ import { maybeQueueMemoryReview } from "./memory-review.js";
 import { ensureChannelFolder, effectiveWorkDir } from "./folders.js";
 import { auditApiRunStart } from "./api-run-audit.ts";
 import { channelGateRefusal } from "./membership-refusal.ts";
+import { TurnSetupFailure, asTurnSetupFailure } from "./turn-setup-failure.ts";
 import { getEngine, ENGINES, getProgressView } from "../config/settings.js";
 import { recordUsage } from "./usage.js";
 import { logEvent } from "../util/logger.js";
@@ -830,6 +831,11 @@ async function startClaimedRun({ author, channel, file, fileUrl, fileName, webho
   } catch (error) {
     const refusal = channelGateRefusal(error);
     if (refusal) return { ok: false, code: refusal.status, error: refusal.error };
+    // A folder that cannot be prepared: a retryable 503 in the plain sentence a chat turn gets
+    // (turn-setup-failure.ts), never the raw filesystem error; audited as every start refusal is
+    // (api-run-audit.ts `api_run_refused`).
+    const setup = asTurnSetupFailure(error, slug);
+    if (setup instanceof TurnSetupFailure) return { ok: false, code: 503, error: setup.message };
     throw error;
   }
   const cwd = effectiveWorkDir(slug, meta);

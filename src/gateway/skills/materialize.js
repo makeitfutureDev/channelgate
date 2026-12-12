@@ -16,6 +16,7 @@ import { getSkill, skillBundle } from "./catalog.js";
 import { normalizeSkillFiles, SkillFileError } from "./files.js";
 import { withSkillRuntimeHeader } from "../skill-runtime.js";
 import { archiveWorkspaceEntry, directoryPath, openWorkspaceDirectory, openChildDirectory } from "./workspace-backup.js";
+import { respelled } from "../descriptor-paths.ts";
 
 // Shared with folders.js (the same marker the pre-catalog copies used, so an existing channel's
 // managed folders are recognized and upgraded in place).
@@ -88,7 +89,7 @@ async function manifestAt(dir) {
   } catch { return null; }
 }
 
-export async function readSkillManifest(dir) {
+async function readSkillManifestInner(dir) {
   let handle;
   try {
     handle = await openWorkspaceDirectory(dir);
@@ -100,7 +101,7 @@ export async function readSkillManifest(dir) {
 }
 
 // Is this folder one the gateway materialized (marker present)? Symlinked folders never count.
-export async function isManagedSkillDir(dir) {
+async function isManagedSkillDirInner(dir) {
   let handle;
   try {
     handle = await openWorkspaceDirectory(dir);
@@ -191,7 +192,7 @@ async function writeBundleFile(root, file) {
 
 // Stage the complete validated tree before replacing the prior node. All traversal is relative
 // to pinned directory descriptors, including comparisons of agent-writable files.
-export async function materializeBundle(skillsDir, slug, input, { recordMaterializationTime = true } = {}) {
+async function materializeBundleInner(skillsDir, slug, input, { recordMaterializationTime = true } = {}) {
   validateSlug(slug);
   const bundle = validateBundle(input);
   const parent = await openWorkspaceDirectory(skillsDir);
@@ -225,7 +226,7 @@ export async function materializeBundle(skillsDir, slug, input, { recordMaterial
 //   { state: "written" | "unchanged", slug }   — the catalog copy is in place
 //   { state: "project", slug }                  — a project-owned folder of that name wins
 //   { state: "staged" | "removed" | "unknown" } — nothing written (no approved revision / tombstoned / not in catalog)
-export async function materializeSkill(skillsDir, name, { lookup = getSkill, bundleFor = skillBundle, authoritative = false, backupDir = "", recordMaterializationTime = true } = {}) {
+async function materializeSkillInner(skillsDir, name, { lookup = getSkill, bundleFor = skillBundle, authoritative = false, backupDir = "", recordMaterializationTime = true, workspaceRoot = "" } = {}) {
   const skill = lookup(name);
   if (!skill) return { state: "unknown", slug: String(name) };
   if (skill.deleted) return { state: "removed", slug: skill.slug };
@@ -249,7 +250,7 @@ export async function materializeSkill(skillsDir, name, { lookup = getSkill, bun
     } finally { await handle?.close(); }
     if (!managed && !stub) {
       if (!authoritative) return { state: "project", slug: skill.slug };
-      await archiveWorkspaceEntry(dest, backupDir);
+      await archiveWorkspaceEntry(dest, backupDir, { root: workspaceRoot });
     }
   }
   const state = await materializeBundle(skillsDir, skill.slug, bundle, { recordMaterializationTime });
@@ -260,7 +261,7 @@ export async function materializeSkill(skillsDir, name, { lookup = getSkill, bun
 // folder, a symlink, or a library stub (those have their own pruner). An authoritative caller's
 // archived entries are reported one by one to `onArchived({ name, archivePath })`
 // (skills/displaced.ts decides which of them were skills).
-export async function pruneManagedSkills(skillsDir, keep, { authoritative = false, backupDir = "", onArchived = null } = {}) {
+async function pruneManagedSkillsInner(skillsDir, keep, { authoritative = false, backupDir = "", onArchived = null, workspaceRoot = "" } = {}) {
   const wanted = new Set([...keep].map((s) => String(s).toLowerCase()));
   let parent;
   try {
@@ -273,9 +274,10 @@ export async function pruneManagedSkills(skillsDir, keep, { authoritative = fals
         await rm(path.join(directoryPath(parent), entry.name), { recursive: true, force: true });
         removed++;
       } else if (authoritative) {
-        const archivePath = await archiveWorkspaceEntry(path.join(skillsDir, entry.name), backupDir);
+        const archivePath = await archiveWorkspaceEntry(path.join(skillsDir, entry.name), backupDir, { root: workspaceRoot });
         removed++;
-        onArchived?.({ name: entry.name, archivePath });
+        // "" — a link out of the conversation's folder, removed rather than archived: nothing to announce.
+        if (archivePath) onArchived?.({ name: entry.name, archivePath });
       }
     }
     return removed;
@@ -283,4 +285,28 @@ export async function pruneManagedSkills(skillsDir, keep, { authoritative = fals
     if (absentCodes.has(error?.code) && !parent) return 0;
     throw error;
   } finally { await parent?.close(); }
+}
+
+// The exported entry points re-spell whatever their pinned-directory fs calls throw with the
+// folder they were asked about (descriptor-paths.ts): a caller logs, wraps or returns the message
+// ("Could not synchronize skill …" in folders.js, the admin API's 503), and the internal
+// /proc/self/fd/<n> spelling must never reach it.
+export function readSkillManifest(dir) {
+  return respelled(String(dir), () => readSkillManifestInner(dir));
+}
+
+export function isManagedSkillDir(dir) {
+  return respelled(String(dir), () => isManagedSkillDirInner(dir));
+}
+
+export function materializeBundle(skillsDir, slug, input, options) {
+  return respelled(String(skillsDir), () => materializeBundleInner(skillsDir, slug, input, options));
+}
+
+export function materializeSkill(skillsDir, name, options) {
+  return respelled(String(skillsDir), () => materializeSkillInner(skillsDir, name, options));
+}
+
+export function pruneManagedSkills(skillsDir, keep, options) {
+  return respelled(String(skillsDir), () => pruneManagedSkillsInner(skillsDir, keep, options));
 }

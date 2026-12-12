@@ -75,7 +75,9 @@ test("authoritative Codex alias archives conflicting directories and symlink par
     assert.equal(await ensureCodexSkillsLink(root, { authoritative: true, backupDir }), true);
     assert.equal(await readlink(path.join(root, ".agents", "skills")), "../.claude/skills");
     assert.equal(await ensureCodexSkillsLink(root, { authoritative: true, backupDir }), false);
-    assert.equal((await readdir(backupDir)).length, 1);
+    // A real conflicting folder is archived; a `.agents` linked out of the workspace is removed
+    // (its node only) instead of being kept in the archive (skills/workspace-backup.js).
+    assert.equal((await readdir(backupDir).catch(() => [])).length, parentLink ? 0 : 1);
     if (parentLink) assert.deepEqual(await readdir(outside), ["untouched"]);
     else assert.equal(await readFile(path.join(root, ".agents", "other.txt"), "utf8"), "other");
   }
