@@ -222,7 +222,9 @@ export function createWebApp({
     const tool = typeof req.body?.tool === "string" ? req.body.tool.slice(0, 80) : "";
     const verify = withCapabilityLiveness(() => verifyGatewayCapability(capability, { secret: process.env.CG_APPROVAL_SECRET || "" }));
     const checked = verify({ tool });
-    res.json(checked.ok ? { ok: true } : { ok: false, reason: checked.reason });
+    res.json(checked.ok
+      ? { ok: true, ...(tool === "stage_file_for_composio" ? { personalComposioPaused: checked.personalComposioPaused === true } : {}) }
+      : { ok: false, reason: checked.reason });
   });
 
   // Internal IPC (not behind admin auth): the gateway MCP server's permission_prompt tool calls

@@ -2,6 +2,17 @@
 
 ## 0.7.0 — candidate, pending approval
 
+- Composio SDK mode: `stage_file_for_composio` now works in ordinary conversations, without
+  `/sudo` or a personal Composio token. The daemon checks the live signed identity, the Enterprise
+  entitlement, the personal-account pause and the allowed apps, then stages with its SDK project
+  key. File confinement is unchanged; staging grants no access to another person's account.
+
+- Composio script relay (SDK mode): connected-account listings name each account's owner again.
+  `users` (an admin in an Admin-mode channel) returned every account with an empty `userId`,
+  because the Composio SDK's typed list drops the API's `user_id`, so an admin could not reach a
+  colleague's connection without a project API key. The relay now lists through the SDK's own API
+  client, with the same key, filters and safe fields.
+
 - Composio calls the gateway refuses now say why (for example a batch's `tools` sent as text
   instead of a list, or a disabled executor and what to use instead), so the agent can correct the
   call. Previously every refusal claimed a channel membership change needed approval. A batch sent

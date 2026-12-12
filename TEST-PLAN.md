@@ -516,6 +516,16 @@ node --test test/nested-claude-login.test.js test/ssh-session.test.js test/vscod
   account in the org project, then read the latest Gmail subject of user <colleague id>" — works
   and names whose account it used. Turn Admin mode off (or ask as a non-admin): the same request is
   refused with "only be used by an admin, in a channel with Admin mode on". Pass on both engines.
+- Owner ids in listings (2026-12-12). Automated: `test/composio-exec.test.js` → "an
+  organization-wide listing names each account's Composio user id (real SDK client)" drives the
+  real `@composio/core` client against a local API fixture: the typed list drops `user_id`, the
+  relay's `users` and `accounts` keep it, no auth state leaves the daemon. Fails on the previous
+  relay. Live, Claude and Codex, admin in an Admin-mode Slack test channel, gateway in SDK mode,
+  a colleague with a connected Gmail: "run the Composio relay's `users` for gmail and tell me
+  whose accounts they are". Expected: every account shows a non-empty `userId`
+  (`slack:<team>:user:<id>`); then "read the latest Gmail subject of <that userId>" works without
+  any Composio API key in the channel's variables and names whose account it used. Pass on both
+  engines.
 
 ## Operating guide follows the Composio mode (2026-11-24)
 
@@ -8368,6 +8378,21 @@ HTTP MCP server reached through an https URL plus a rewriting `fetch`. Token fix
       leaves the table unfiltered until Enter, then it filters. Re-run green.
 
 ## Composio file staging
+
+- [x] SDK regression: `test/composio-staging.test.js` checks signed user/channel identities,
+      expired/missing/withheld grants, untrusted personal scope, personal-owner pauses, entitlement,
+      missing SDK keys without legacy fallback, actual toolkit metadata and allowed apps (including
+      multiword toolkit names), sanitized metadata errors and descriptor-based uploads with confinement.
+      These handler checks are engine-independent.
+- [ ] Live SDK acceptance, separately in Claude Code and Codex: an approved member in an ordinary
+      Slack channel (no `/sudo`, no personal Composio token or API-key environment variable) attaches
+      a workspace `sample.txt` containing `SDK attachment fixture`. Prompt: "Create a draft in my
+      connected Outlook account to my own address with subject SDK attachment fixture and attach
+      sample.txt. Do not send it." Pass: staging returns a file object without a credential, and
+      reading the created draft confirms one attachment with the exact fixture bytes. Repeat using
+      the channel identity with a connected channel account. In a DM or a run with no signed shared
+      identity, requesting the channel identity must fail before any upload. An ordinary member
+      must not gain access to another person's connected account through staging.
 
 - [x] `test/composio-files.test.js` drives the three-step flow against an injected fetch: the
       upload request carries `x-api-key`, the derived toolkit slug, the filename, the detected MIME
