@@ -2,6 +2,9 @@
 
 ## 0.7.3 — in development
 
+- Documented: two Codex limits of a channel's shared session history over SSH (`docs/SSH-ACCESS.md`):
+  the other role's session appears in `codex resume`'s picker only after it was opened once by
+  id, and archiving a session inside a channel container fails with a cross-device error.
 - Fixed: Composio SDK file staging now works in ordinary conversations without `/sudo` or a
   personal token. The daemon uses its SDK project key after checking the live signed identity,
   entitlement, personal-owner pause and allowed-app policy. File confinement remains enforced;
