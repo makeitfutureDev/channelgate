@@ -16,6 +16,7 @@ import { CONTAINER_SOCKET_FILE } from "../runtimes/container/image-paths.js";
 import { runtimeSupports } from "../runtimes/contract.js";
 import { composioWorkspaceId } from "./composio-workspace.js";
 import { managedDepartments } from "./departments.ts";
+import { isDepartmentReadOrigin } from "./origins.ts";
 
 export const COMPOSIO_CLIENT_REL = ".claude/skills/gateway-usage/scripts/composio.mjs";
 
@@ -52,9 +53,11 @@ export async function writeComposioExecGrant({
   writeSharedFile(artifactRoot, file, `${JSON.stringify({ v: 1, socket, capability })}\n`, { mode: 0o600 });
   const kinds = composioSessions.map((grant) => (grant.kind === "user" ? '"user"' : '"agent"')).join(" and ");
   const client = cwd ? path.join(cwd, COMPOSIO_CLIENT_REL) : COMPOSIO_CLIENT_REL;
-  // Only a requester who manages a department right now hears of the department path (the relay
-  // checks again on every request): one sentence, so every other run pays nothing for it.
-  const manages = principalTrusted === true && (await Promise.resolve(loadManagedDepartments(authorId)).catch(() => [])).length > 0;
+  // Only a requester who manages a department right now, in a run that may use the path, hears of
+  // it (the relay checks again on every request): one sentence, so every other run pays nothing.
+  // Only from an origin a department read may come from (origins.ts), never the run API, agent
+  // mail, a delegated request or an automatic turn.
+  const manages = principalTrusted === true && isDepartmentReadOrigin(origin) && (await Promise.resolve(loadManagedDepartments(authorId)).catch(() => [])).length > 0;
   const department = manages
     ? " The requester manages a department: when they ask for their department's people's data, the relay can READ (never write) those people's connected accounts with `member` (op `departments` lists them; every use is logged); never for the requester's own (\"my\") accounts."
     : "";

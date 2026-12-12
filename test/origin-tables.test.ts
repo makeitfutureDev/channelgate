@@ -82,6 +82,20 @@ test("the foreground origin of each chat system", () => {
   assert.equal(threadForkOrigin(undefined), "");
 });
 
+test("the origins a department's manager may read its people's connected accounts from (an allow-list)", async () => {
+  const origins = await import("../src/gateway/origins.ts");
+  // Owner decision 2026-12-12 plus its review: the person's own foreground turn, its restart
+  // recovery, their own schedule (loop ticks run as schedules) or background agent. Every run API
+  // origin, agent mail, delegated requests, continuations, automated turns, SSH, diagnosis and the
+  // memory review are refused.
+  assert.deepEqual(sorted(origins.DEPARTMENT_READ_ORIGINS), ["background_agent", "googlechat_foreground", "msteams_foreground", "recovery", "schedule", "slack_foreground"]);
+  assert.ok(Object.isFrozen(origins.DEPARTMENT_READ_ORIGINS));
+  for (const refused of ["api_foreground", "agent_message", "voice_call", "dm_request", "continuation", "approved_continuation", "msteams_meeting_transcript", "ssh_session", "diagnosis", "memory_review", "toString", "constructor", "", undefined, null, 7]) {
+    assert.equal(origins.isDepartmentReadOrigin(refused), false, String(refused));
+  }
+  for (const origin of origins.RUN_ORIGINS) assert.equal(typeof origins.ORIGIN_TABLE[origin].departmentReads, "boolean", origin);
+});
+
 test("the origins a person's own message started (only these may send into their other conversations)", async () => {
   const origins = await import("../src/gateway/origins.ts");
   // ssh_session and approved_continuation since the owner decision of 2026-12-07.

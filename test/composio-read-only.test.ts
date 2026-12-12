@@ -116,3 +116,52 @@ test("the lists hold what the brief verified, and nothing reads as a hint by acc
   for (const read of ["GET", "LIST", "FETCH", "FIND", "SEARCH", "READ", "DOWNLOAD", "EXPORT", "QUERY", "VIEW"]) assert.ok(!WRITE_VERBS.has(read), read);
   assert.deepEqual([...WRITE_HINTS].sort(), ["create", "destructive", "update"]);
 });
+
+// The adversarial review of 2026-12-12 named these as tools a connector could tag read only
+// while they change data or pass a request through; each must be refused by its name alone.
+const REVIEW_WRITES = [
+  "TODOIST_CLOSE_TASK", "TODOIST_REOPEN_TASK", "JIRA_TRANSITION_ISSUE", "GITHUB_FOLLOW_USER", "TWITTER_USER_LIKE", "ASANA_COMPLETE_TASK",
+  "LINEAR_RESOLVE_ISSUE", "NOTION_UPSERT_ROW", "GOOGLESHEETS_REPLACE_VALUES", "GMAIL_BATCHMODIFY_MESSAGES", "GOOGLEDRIVE_EMPTYTRASH",
+  "GITHUB_COMMENT_ON_ISSUE", "GMAIL_DRAFT_REPLY", "STRIPE_REFUND_CHARGE", "SLACK_DISMISS", "GITHUB_TOGGLE", "SALESFORCE_CONVERT_LEAD",
+  "GOOGLECALENDAR_QUICKADD", "SLACK_CHAT_SCHEDULEMESSAGE", "DROPBOX_GENERATE_LINK", "GOOGLEDRIVE_CREATE_PERMISSION",
+  "GITHUB_CREATE_A_FORK", "VERCEL_DEPLOY", "SHOPIFY_CHECKOUT", "CALENDLY_BOOK_EVENT", "GITHUB_REVERT_COMMIT", "PAGERDUTY_ACKNOWLEDGE_INCIDENT",
+];
+const REVIEW_PASS_THROUGHS = ["GOOGLEBIGQUERY_QUERY", "SHOPIFY_GRAPH_QL_QUERY", "HUBSPOT_MAKE_API_CALL", "POSTGRES_EXECUTE_QUERY", "GITHUB_GRAPHQL", "SALESFORCE_SOQL_QUERY", "ZENDESK_MAKE_REQUEST"];
+// Common read tools of the large toolkits: they must keep passing.
+const COMMON_READS = [
+  "GMAIL_FETCH_EMAILS", "GMAIL_LIST_THREADS", "GMAIL_GET_PROFILE", "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID", "GMAIL_LIST_DRAFTS", "GMAIL_LIST_LABELS",
+  "GOOGLECALENDAR_EVENTS_LIST", "GOOGLECALENDAR_FIND_EVENT", "GOOGLECALENDAR_LIST_CALENDARS", "GOOGLECALENDAR_FIND_FREE_SLOTS",
+  "SLACK_SEARCH_MESSAGES", "SLACK_LIST_ALL_CHANNELS", "SLACK_FETCH_CONVERSATION_HISTORY", "SLACK_LIST_SCHEDULED_MESSAGES",
+  "GOOGLEDRIVE_FIND_FILE", "GOOGLEDRIVE_DOWNLOAD_FILE", "GOOGLEDRIVE_LIST_FILES", "GOOGLEDRIVE_LIST_RECENTLY_CREATED", "GOOGLESHEETS_BATCH_GET",
+  "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "HUBSPOT_GET_REPORT", "OUTLOOK_LIST_MESSAGES", "OUTLOOK_GET_MESSAGE",
+  "GITHUB_LIST_PULL_REQUESTS", "GITHUB_GET_A_PULL_REQUEST", "NOTION_FETCH_COMMENTS", "LINEAR_LIST_LINEAR_ISSUES", "JIRA_GET_ISSUE",
+  "SLACK_LIST_UPDATED_CHANNELS", "GMAIL_LIST_DELETED_MESSAGES", "GOOGLEDRIVE_LIST_TRASHED_FILES", "GITHUB_LIST_COMMENTS_ON_ISSUE", "SHOPIFY_LIST_ORDERS",
+];
+
+test("the review's write and pass-through tools are refused by name, even tagged read only", () => {
+  for (const slug of REVIEW_WRITES) assert.equal(reason(slug, ["readOnlyHint"]), "write-verb", slug);
+  for (const slug of REVIEW_PASS_THROUGHS) assert.equal(reason(slug, ["readOnlyHint"]), "opaque-tool", slug);
+});
+
+test("common read tools of the large toolkits still pass", () => {
+  for (const slug of COMMON_READS) assert.equal(reason(slug, ["readOnlyHint", "openWorldHint"]), "ok", slug);
+});
+
+test("run-together write stems are found inside a word; a past participle is not a write", () => {
+  assert.deepEqual(writeVerbsIn("GMAIL_BATCHMODIFY_MESSAGES"), ["MODIFY"]);
+  assert.deepEqual(writeVerbsIn("GOOGLEDRIVE_EMPTYTRASH"), ["TRASH"]);
+  assert.deepEqual(writeVerbsIn("GOOGLECALENDAR_QUICKADD"), ["QUICKADD"]);
+  assert.deepEqual(writeVerbsIn("SLACK_CHAT_SCHEDULEMESSAGE"), ["SCHEDULEMESSAGE"]);
+  assert.deepEqual(writeVerbsIn("SLACK_CHAT_POSTMESSAGE"), ["POSTMESSAGE"]);
+  assert.deepEqual(writeVerbsIn("GMAIL_LIST_DELETED_MESSAGES"), []);
+  assert.deepEqual(writeVerbsIn("SLACK_LIST_UPDATED_CHANNELS"), []);
+  assert.deepEqual(writeVerbsIn("GOOGLEDRIVE_LIST_TRASHED_FILES"), []);
+  assert.deepEqual(writeVerbsIn("GOOGLEDRIVE_LIST_RECENTLY_CREATED"), []);
+});
+
+test("when in doubt, refuse: a read named with a verb that is also a noun, or a search named QUERY", () => {
+  // Decided 2026-12-12: these are reads, refused because their names carry a write word or a
+  // query language. A manager reads them through the member's own session instead.
+  for (const slug of ["SHOPIFY_GET_ORDER", "STRIPE_RETRIEVE_CHARGE", "GMAIL_GET_DRAFT"]) assert.equal(reason(slug, ["readOnlyHint"]), "write-verb", slug);
+  for (const slug of ["NOTION_QUERY_DATABASE", "AIRTABLE_QUERY_RECORDS"]) assert.equal(reason(slug, ["readOnlyHint"]), "opaque-tool", slug);
+});

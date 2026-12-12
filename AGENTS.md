@@ -695,10 +695,11 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   writes it per turn, signed with the run's Composio workspace), runs app tools for a container
   script with the daemon's organization key, as `identity` `user`/`agent`, an admin's `userId` (a
   current admin in an Admin-mode channel) or a department's `member` (below), with the bundled
-  client `gateway-usage/scripts/composio.mjs`. The `member` path admits only what
+  client `gateway-usage/scripts/composio.mjs`. The `member` path admits only the origins
+  `origins.ts` marks `departmentReads`, while the author's own work is live, only what
   `composio-read-only.ts` (a pure classifier) calls read only, checks `departmentAuthority` live on
-  every request and again right before the call, and audits every use and refusal
-  (`department_account_read`, `department_account_refused`).
+  every request and again right before the call, and audits every use before it and every
+  refusal (`department_account_read`, `department_account_refused`).
 - `src/platforms/` — the CHAT-SURFACE layer, to chat platforms what `src/engines/` is to engines.
   `contract.js` (the closed capability spec + fail-closed adapter validation), `registry.js` +
   `adapters.js` + `slack.js`/`googlechat.js`/`msteams.js` (per-platform FACTS: what renders, what
@@ -1030,16 +1031,23 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   account; reuse established choices and clarify only unresolved mutation identity. Independent
   authorized reads can continue while that clarification is pending.
   **One owner-approved exception (2026-12-12): a department's manager READS its people's
-  accounts.** A trusted principal (a person's own turn, or their own schedule or background agent;
-  never the run API, agent mail or an automated chat-system turn) who manages a department right
-  now may, in any conversation, run READ-ONLY app tools on the Composio identity of a person in
-  that department — only through the Composio script relay's `member` selector in SDK mode
-  (`src/mcp/composio-exec.js`), never as an MCP identity, a session, the Workbench or file staging.
-  Read only is the classifier `src/mcp/composio-read-only.ts` (connector tag `readOnlyHint`, no
-  write hint, no write verb in the slug, no chosen version, no meta or pass-through tool) and
-  fails closed. `departmentAuthority` is read live on every request and again right before the
-  call; the same-person, other-person-live and account-ownership rules still apply. The people are
-  not told; every use and every refused attempt is audited. Nothing else relaxes this rule.
+  accounts.** A trusted principal who manages a department right now may, in any conversation,
+  run READ-ONLY app tools on the Composio identity of a person in that department — only through
+  the Composio script relay's `member` selector in SDK mode (`src/mcp/composio-exec.js`), never as
+  an MCP identity, a session, the Workbench or file staging. Only from a run whose SIGNED origin
+  has the `departmentReads` fact (`src/gateway/origins.ts`, an allow-list: the person's own
+  Slack, Teams or Google Chat turn, its restart `recovery`, their own `schedule` — loop ticks
+  included — or `background_agent`); every run API origin (channel token or organization key),
+  agent mail, a delegated or voice request, a continuation, an SSH session, an automated
+  chat-system turn, a diagnosis and the memory review are refused, and their grants do not
+  mention the path. Only while the author's OWN work is live in the conversation and nobody
+  else's is (the egress liveness registry). Read only is the classifier
+  `src/mcp/composio-read-only.ts` (connector tag `readOnlyHint`, no write hint, then a second
+  filter by name: no write verb or run-together write stem, no meta, query or pass-through tool)
+  and fails closed; the version that runs is the one classified. `departmentAuthority` is read
+  live on every request and again right before the call; the same-person and account-ownership
+  rules still apply. The people are not told; every use is audited BEFORE it happens (no row, no
+  read) and refused attempts are audited, throttled. Nothing else relaxes this rule.
 - **Composio is the only external Slack MCP.** There is NO hosted per-user Slack MCP and no
   `connect_slack`/`xoxp` OAuth (removed). Slack actions beyond the gateway's own bot tools —
   cross-channel search, sending elsewhere, scheduled sends, canvases, reactions — go through the

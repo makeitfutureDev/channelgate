@@ -23,6 +23,17 @@ export async function logEvent(event, fields = {}) {
   console.log(`[run] ${event} ${brief}`);
 }
 
+// The same row, for a caller that must not act unless the row is stored (a department manager's
+// read of a person's account, src/mcp/composio-exec.js: "every use is audited" holds only if the
+// use waits for its row). Throws when the row cannot be written; never swallows.
+export function logEventStrict(event, fields = {}) {
+  const { channel = "", author = "", slug = "", ...rest } = fields;
+  getDb()
+    .prepare("INSERT INTO events(ts, event, channel, author, slug, data) VALUES(?, ?, ?, ?, ?, ?)")
+    .run(new Date().toISOString(), event, channel || "", author || "", slug || "", Object.keys(rest).length ? JSON.stringify(rest) : null);
+  console.log(`[run] ${event} channel=${channel} author=${author} slug=${slug}`);
+}
+
 // Recent events, newest-first, flattened back to the { ts, event, ...fields } shape the Audit feed
 // expects. Powers GET /api/audit/events.
 export function readEvents({ limit = 200 } = {}) {

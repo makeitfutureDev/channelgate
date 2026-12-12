@@ -12,7 +12,7 @@ const { EXEMPT_ORIGINS } = await import("../src/ee/limits.js");
 const { MEETING_TRANSCRIPT_ORIGIN } = await import("../src/platforms/msteams/meeting-transcripts.ts");
 
 test("every row declares every fact, and the table cannot be edited at run time", () => {
-  const facts = ["principalKind", "interactive", "escalatable", "foregroundOf", "automated", "delegated", "runTaskKind", "personMessage", "startedBy"];
+  const facts = ["principalKind", "interactive", "escalatable", "foregroundOf", "automated", "delegated", "runTaskKind", "personMessage", "departmentReads", "startedBy"];
   for (const origin of origins.RUN_ORIGINS) {
     assert.deepEqual(Object.keys(origins.ORIGIN_TABLE[origin]).sort(), [...facts].sort(), origin);
     assert.ok(Object.isFrozen(origins.ORIGIN_TABLE[origin]), origin);

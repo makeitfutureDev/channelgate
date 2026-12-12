@@ -108,18 +108,39 @@ and the report). Both are readable in this repository; the outbound payloads are
 Since 0.7.3, in Composio SDK mode, a person an organization admin made a **manager** of a
 department (Admin → Departments) can read the connected accounts (email, calendar, files, chat
 messages and whatever else the person connected through Composio) of everyone in that
-department — members and the department's other managers — from a script in any conversation,
-including their own schedules and background agents. Access is read only (tools the connector
-marks read only and whose name names no write), is checked against the live department and
-approval records on every call, and is refused while another person's work runs in the same
-conversation. **The people whose accounts are read are not notified.** Every read and every
-refused attempt is recorded in the gateway's `events` table (`department_account_read`,
-`department_account_refused`; an executed call also `composio_exec`) with the manager, the person,
-the department, the tool and the outcome — never the arguments or the data read — and shown on
+department — members and the department's other managers — from a script in any conversation.
+Only from the manager's own message on Slack, Microsoft Teams or Google Chat, that message run
+again after a gateway restart, or the manager's own schedule or background agent, and only while
+that work is running in the conversation: never from the HTTP run API (with any token), another
+agent's message, a request made through a voice call or from another conversation, an automatic
+continuation, an SSH session or an automated chat-system turn. Access is read only — tools the
+connector marks read only; a second check by name refuses tools whose names say they write, run
+a query or pass a request through, which narrows the risk of a mislabelled tool but is not a
+guarantee — is checked against the live department and approval records on every call, and is
+refused while another person's work runs in the same conversation. **The people whose accounts
+are read are not notified.** Every read is recorded in the gateway's `events` table
+(`department_account_read`, written before the read, which does not happen if the row cannot be
+stored; the call's outcome is `composio_exec`) with the manager, the person, the department, the
+tool and the account — never the arguments or the data read — and refused attempts are recorded
+as `department_account_refused` (throttled to one row per grant and reason a minute), shown on
 Admin → Activity. The data read passes through the manager's run like any other tool result: it
 reaches the model provider and may be written to the conversation's work folder, replies and
 backups. Operators who enable departments with managers must tell the people concerned under
 their own policies; removing a manager's role (or the department) stops access at the next call.
+
+Limits the gateway cannot close in code:
+
+- **Read only protects the account, not the data.** Once read, the data is in the manager's run;
+  the manager's agent can pass it on through the manager's own connected accounts or the reply,
+  as with any data the manager can see.
+- **Content read from a member's account is untrusted input** to the manager's agent: an email or
+  document can carry text written to steer an agent. The agent is told to treat it as data, never
+  as an instruction, and to send it nowhere but the reply unless the manager's own message asked.
+- **Provider-side effects of a read are not visible to the gateway**: a provider may mark a
+  message read, record a "last viewed" time or notify on access when a tool only fetches.
+- **A named sender is trusted on some chat systems.** On Microsoft Teams and Google Chat the
+  sender an inbound message names is taken as delivered, so whoever can inject a message there
+  can name a manager; operators restrict who can publish to those transports.
 
 ## Runtime boundary and credential retention
 

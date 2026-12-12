@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import net from "node:net";
 import path from "node:path";
 import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { ensureTestEnv, trackTempDir } from "./helpers.js";
 
 ensureTestEnv();
@@ -26,7 +27,11 @@ const sessions = [
   { kind: "user", url: "https://backend.composio.dev/tool_router/u/mcp", id: USER_ID },
   { kind: "channel", url: "https://backend.composio.dev/tool_router/c/mcp", id: AGENT_ID },
 ];
-const claims = (over = {}) => ({ channelId: CHANNEL, slug: "exec", authorId: "U_AUTHOR", threadKey: "1.1", principalTrusted: true, composioSessions: sessions, ...over });
+// A person's own Slack turn by default, each capability with its own id (refusal rows are
+// throttled per capability id and reason).
+const claims = (over = {}) => ({ channelId: CHANNEL, slug: "exec", authorId: "U_AUTHOR", threadKey: "1.1", origin: "slack_foreground", principalTrusted: true, composioSessions: sessions, jti: randomUUID(), ...over });
+// The version every fake tool definition says it is (a department read executes exactly it).
+const TOOL_VERSION = "20251201_01";
 
 // Tool definitions carry the hint tags the live connector returned on 2026-12-12 (read tools
 // `readOnlyHint`, writes `createHint` / `destructiveHint`); a slug missing from `tags` has none.
@@ -38,19 +43,24 @@ const TAGS = {
   SLACK_OPEN_CONVERSATION: ["readOnlyHint"],
   SLACK_JOIN_CONVERSATION: ["readOnlyHint"],
 };
-function fakeSdk({ accounts = {}, toolkits = { GMAIL_FETCH_EMAILS: "gmail", GMAIL_SEND_EMAIL: "gmail", GMAIL_DELETE_MESSAGE: "gmail", GMAIL_ADD_LABEL_TO_EMAIL: "gmail", GMAIL_LIST_DRAFTS: "gmail", SLACK_JOIN_CONVERSATION: "slack", SLACK_OPEN_CONVERSATION: "slack", NOTION_SEARCH: "notion" }, tags = TAGS } = {}) {
+function fakeSdk({ accounts = {}, toolkits = { GMAIL_FETCH_EMAILS: "gmail", GMAIL_SEND_EMAIL: "gmail", GMAIL_DELETE_MESSAGE: "gmail", GMAIL_ADD_LABEL_TO_EMAIL: "gmail", GMAIL_LIST_DRAFTS: "gmail", SLACK_JOIN_CONVERSATION: "slack", SLACK_OPEN_CONVERSATION: "slack", NOTION_SEARCH: "notion" }, tags = TAGS, version = TOOL_VERSION } = {}) {
   const calls = [];
+  // Every account listing and definition fetch, so a test can prove an op touched none.
+  const listCalls = [];
+  const definitionCalls = [];
   return {
-    calls,
+    calls, listCalls, definitionCalls,
     tools: {
       async getRawComposioToolBySlug(slug) {
+        definitionCalls.push(slug);
         if (!toolkits[slug]) throw new Error("not found");
-        return { slug, name: slug, toolkit: { slug: toolkits[slug] }, inputParameters: { type: "object" }, ...(tags[slug] ? { tags: tags[slug] } : {}) };
+        return { slug, name: slug, toolkit: { slug: toolkits[slug] }, inputParameters: { type: "object" }, ...(tags[slug] ? { tags: tags[slug] } : {}), ...(version ? { version } : {}) };
       },
       async execute(slug, body) { calls.push({ slug, body }); return { successful: true, data: { ok: slug }, error: null }; },
     },
     connectedAccounts: {
       async list(query) {
+        listCalls.push(query);
         const users = query.userIds || Object.keys(accounts);
         const items = users.flatMap((u) => (accounts[u] || []).map((a) => ({ ...a, user_id: u, state: { access_token: "SECRET-TOKEN" }, data: { refresh: "SECRET" } })))
           .filter((a) => !query.toolkitSlugs || query.toolkitSlugs.includes(a.toolkit.slug));
@@ -60,7 +70,7 @@ function fakeSdk({ accounts = {}, toolkits = { GMAIL_FETCH_EMAILS: "gmail", GMAI
   };
 }
 
-function handler({ sdk = fakeSdk(), claimsOver = {}, admin = false, adminMode = false, other = false, allowedApps = null, mode = "sdk", ok = true, approval = { allow: false }, logs = null, seams = {}, verify = null } = {}) {
+function handler({ sdk = fakeSdk(), claimsOver = {}, admin = false, adminMode = false, other = false, ownerLive = true, allowedApps = null, mode = "sdk", ok = true, approval = { allow: false }, logs = null, seams = {}, verify = null } = {}) {
   const approvals = [];
   const handle = createComposioExecHandler({
     verify: verify || (() => (ok ? { ok: true, claims: claims(claimsOver) } : { ok: false, reason: "idle" })),
@@ -72,7 +82,9 @@ function handler({ sdk = fakeSdk(), claimsOver = {}, admin = false, adminMode = 
     loadMeta: async () => ({ adminMode }),
     loadIsAdmin: async () => admin,
     otherPersonActive: typeof other === "function" ? other : () => other,
+    ownerLive: typeof ownerLive === "function" ? ownerLive : () => ownerLive,
     log: logs ? (event, fields) => { logs.push({ event, ...fields }); } : () => {},
+    logStrict: logs ? (event, fields) => { logs.push({ event, ...fields }); } : () => {},
     ...seams,
   });
   return { handle, sdk, approvals };
@@ -285,7 +297,7 @@ const deptHandler = (options = {}) => {
   return { ...handler({ sdk, logs, ...options, claimsOver: managerClaims(options.claimsOver) }), logs };
 };
 const refusedRows = (logs) => logs.filter((row) => row.event === "department_account_refused");
-const noSecretsIn = (rows) => assert.doesNotMatch(JSON.stringify(rows), /max_results|SECRET|"data"|ok: GMAIL|arguments/);
+const noSecretsIn = (rows) => assert.doesNotMatch(JSON.stringify(rows), /max_results|SECRET|"data"|arguments/);
 
 test("a manager reads a member's account with a read-only tool; the call is audited without arguments or results", async () => {
   const { handle, sdk, logs } = deptHandler();
@@ -296,13 +308,17 @@ test("a manager reads a member's account with a read-only tool; the call is audi
   const r = await handle({ op: "execute", member: MEMBER, tool: "GMAIL_FETCH_EMAILS", arguments: { max_results: 3 } });
   assert.equal(r.successful, true);
   assert.equal(r.userId, MEMBER_ID);
-  assert.deepEqual(sdk.calls.at(-1), { slug: "GMAIL_FETCH_EMAILS", body: { userId: MEMBER_ID, connectedAccountId: "ca_m", arguments: { max_results: 3 }, dangerouslySkipVersionCheck: true } });
+  // The version that runs is the one the read-only check classified, never "latest".
+  assert.deepEqual(sdk.calls.at(-1), { slug: "GMAIL_FETCH_EMAILS", body: { userId: MEMBER_ID, connectedAccountId: "ca_m", arguments: { max_results: 3 }, version: TOOL_VERSION } });
   const exec = logs.find((row) => row.event === "composio_exec");
   assert.deepEqual(exec, { event: "composio_exec", channel: CHANNEL, slug: "exec", author: MANAGER, identity: "department", member: MEMBER, department: sales.id, tool: "GMAIL_FETCH_EMAILS", ok: true });
+  // The read rows are written BEFORE each read; the executed call's outcome is `composio_exec`.
   const reads = logs.filter((row) => row.event === "department_account_read");
-  assert.deepEqual(reads.map((row) => [row.op, row.author, row.member, row.department, row.ok]), [["accounts", MANAGER, MEMBER, sales.id, true], ["execute", MANAGER, MEMBER, sales.id, true]]);
+  assert.deepEqual(reads.map((row) => [row.op, row.author, row.member, row.department]), [["accounts", MANAGER, MEMBER, sales.id], ["execute", MANAGER, MEMBER, sales.id]]);
   assert.equal(reads[1].tool, "GMAIL_FETCH_EMAILS");
   assert.equal(reads[1].account, "ca_m");
+  assert.equal(reads[1].version, TOOL_VERSION);
+  assert.ok(logs.indexOf(reads[1]) < logs.indexOf(exec), "the read row precedes the call's outcome row");
   noSecretsIn(logs);
   // A manager over another manager of the same department (a manager is one of its people).
   const other = deptHandler({ sdk: fakeSdk({ accounts: { "slack:T1:user:UMGRTWO": [gmail("ca_2")] } }) });
@@ -385,7 +401,9 @@ test("who may: not a manager, same person, untrusted principal, two selectors, s
   const busy = deptHandler({ other: true });
   await assert.rejects(busy.handle({ op: "execute", member: MEMBER, tool: "GMAIL_FETCH_EMAILS" }), /Someone else's work is running in this conversation right now/);
   await assert.rejects(busy.handle({ op: "accounts", member: MEMBER }), /Someone else's work is running/);
-  assert.deepEqual(refusedRows(busy.logs).map((row) => [row.reason, row.department]), [["other-active", sales.id], ["other-active", sales.id]]);
+  // Refused before anyone's standing is looked up: no department is named in the row.
+  assert.deepEqual(refusedRows(busy.logs).map((row) => [row.reason, row.department]), [["other-active", undefined], ["other-active", undefined]]);
+  await assert.rejects(busy.handle({ op: "departments" }), /Someone else's work is running/, "the roster is not answered either");
   // Personal (token) mode refuses the relay as today, and the attempt is audited.
   const personal = deptHandler({ mode: "personal" });
   await assert.rejects(personal.handle({ op: "execute", member: MEMBER, tool: "GMAIL_FETCH_EMAILS" }), /only when the gateway runs Composio in SDK mode/);
@@ -486,54 +504,177 @@ test("the departments op lists what the manager manages, each person's accounts 
   assert.match(byId[CHAT_MEMBER].accounts[0].why, /cannot be formed/);
   assert.deepEqual(byId.UMANAGER.accounts.map((account) => [account.id, account.readable]), [[MANAGER, false], ["29:manager-teams", false]]);
   assert.match(byId.UMANAGER.accounts[0].why, /This is you/);
+  // The fake SDK records every account listing and definition fetch: the roster touched none.
   assert.equal(sdk.calls.length, 0);
+  assert.deepEqual(sdk.listCalls, [], "no connected-account listing");
+  assert.deepEqual(sdk.definitionCalls, [], "no tool definition");
   assert.equal(logs.length, 0, "listing people reads no account and writes no audit row");
 });
 
-test("schedules and background agents a manager owns get the path; untrusted origins do not (real grants)", async (t) => {
+test("the department path follows the signed origin: a grant is minted for every real origin, and only the allow-list reads", async (t) => {
+  const origins = await import("../src/gateway/origins.ts");
+  const { markLive } = await import("../src/gateway/egress/liveness.js");
+  const DEPT_CHANNEL = "C_DEPTORIGIN";
   const dir = trackTempDir(mkdtempSync("/tmp/cgexec-dept-"));
   const userSession = { mode: "sdk", url: sessions[0].url, identityId: "slack:T1:user:UMANAGER" };
-  const agentSession = { mode: "sdk", url: sessions[1].url, identityId: AGENT_ID };
-  const live = [];
-  t.after(() => { for (const release of live) release(); });
-  for (const origin of ["schedule", "background_agent", "slack_foreground"]) {
-    const grant = await writeComposioExecGrant({
-      artifactRoot: dir, channelId: CHANNEL, slug: "exec", authorId: MANAGER, threadKey: "1.1", origin, engine: "codex", workspaceId: "T1",
-      composioUserEndpoint: userSession, composioEndpoint: agentSession,
-    });
+  const agentSession = { mode: "sdk", url: sessions[1].url, identityId: "slack:T1:channel:C_DEPTORIGIN" };
+  // The manager's own work is live in that conversation (the real registry), nobody else's.
+  const release = markLive({ channelId: DEPT_CHANNEL, ownerId: MANAGER, kind: "turn", id: "dept-origin-turn" });
+  t.after(release);
+  const mint = (origin, principalTrusted) => writeComposioExecGrant({
+    artifactRoot: dir, channelId: DEPT_CHANNEL, slug: "dept", authorId: MANAGER, threadKey: "1.1", origin, engine: "codex", workspaceId: "T1",
+    principalTrusted, composioUserEndpoint: userSession, composioEndpoint: agentSession,
+  });
+  const read = async (grant) => {
     const capability = JSON.parse(readFileSync(grant.file, "utf8")).capability;
-    const checked = verifyGatewayCapability(capability, { secret: SECRET, scope: "composio-exec" });
-    assert.equal(checked.claims.composioWorkspace, "T1", "the run's workspace is signed into the grant");
-    assert.equal(checked.claims.principalTrusted, true);
-    assert.match(grant.prefix, /The requester manages a department: .*READ \(never write\).*`member`/, origin);
     const sdk = fakeSdk({ accounts: { [MEMBER_ID]: [gmail("ca_m")] } });
-    const { handle } = handler({ sdk, verify: () => verifyGatewayCapability(capability, { secret: SECRET, scope: "composio-exec" }) });
-    assert.equal((await handle({ op: "execute", member: MEMBER, tool: "GMAIL_FETCH_EMAILS" })).successful, true, origin);
+    // Real liveness: `ownerLive` and `otherPersonActive` read the registry, not a stub.
+    const { handle } = handler({ sdk, verify: () => verifyGatewayCapability(capability, { secret: SECRET, scope: "composio-exec" }), seams: { ownerLive: undefined, otherPersonActive: undefined } });
+    return { handle, sdk, claims: verifyGatewayCapability(capability, { secret: SECRET, scope: "composio-exec" }).claims };
+  };
+  const allowed = [];
+  // Every origin, with the most permissive principal a run of it could carry: a TRUSTED author.
+  // The run API with a channel token is exactly this (api-runs.js: a user-kind token is trusted).
+  for (const origin of origins.RUN_ORIGINS) {
+    const grant = await mint(origin, true);
+    const { handle, sdk, claims: signed } = await read(grant);
+    assert.equal(signed.origin, origin);
+    assert.equal(signed.composioWorkspace, "T1", "the run's workspace is signed into the grant");
+    if (origins.isDepartmentReadOrigin(origin)) {
+      allowed.push(origin);
+      assert.match(grant.prefix, /The requester manages a department: .*READ \(never write\).*`member`/, origin);
+      assert.equal((await handle({ op: "execute", member: MEMBER, tool: "GMAIL_FETCH_EMAILS" })).successful, true, origin);
+      assert.equal((await handle({ op: "departments" })).departments.some((entry) => entry.id === sales.id), true, origin);
+    } else {
+      assert.doesNotMatch(grant.prefix, /manages a department/, origin);
+      await assert.rejects(handle({ op: "execute", member: MEMBER, tool: "GMAIL_FETCH_EMAILS" }), /can be read only from the manager's own message/, origin);
+      await assert.rejects(handle({ op: "departments" }), /can be read only from the manager's own message/, origin);
+      await assert.rejects(handle({ op: "accounts", member: MEMBER }), /can be read only from the manager's own message/, origin);
+      assert.equal(sdk.calls.length + sdk.listCalls.length, 0, origin);
+    }
   }
-  // A run whose author the gateway did not verify: the run API's principal, another channel's
-  // agent (agent mail), an automated chat-system turn. Only the channel identity is granted.
-  for (const origin of ["api_foreground", "agent_message", "msteams_meeting_transcript"]) {
-    const grant = await writeComposioExecGrant({
-      artifactRoot: dir, channelId: CHANNEL, slug: "exec", authorId: MANAGER, threadKey: "1.1", origin, engine: "claude", workspaceId: "T1",
-      principalTrusted: false, composioUserEndpoint: userSession, composioEndpoint: agentSession,
-    });
+  assert.deepEqual(allowed.sort(), ["background_agent", "googlechat_foreground", "msteams_foreground", "recovery", "schedule", "slack_foreground"]);
+  // An automated chat-system turn keeps its chat system's foreground origin but runs with an
+  // untrusted principal (platforms/conversation-turn.ts), as agent mail does (agent-mail.js):
+  // refused by the principal, and its grant carries only the channel identity.
+  for (const origin of ["slack_foreground", "msteams_foreground", "agent_message"]) {
+    const grant = await mint(origin, false);
     assert.doesNotMatch(grant.prefix, /manages a department/, origin);
-    const capability = JSON.parse(readFileSync(grant.file, "utf8")).capability;
-    const { handle } = handler({ sdk: fakeSdk({ accounts: { [MEMBER_ID]: [gmail("ca_m")] } }), verify: () => verifyGatewayCapability(capability, { secret: SECRET, scope: "composio-exec" }) });
+    const { handle, claims: signed } = await read(grant);
+    assert.equal(signed.principalTrusted, false);
+    assert.deepEqual(signed.composioSessions.map((entry) => entry.kind), ["channel"]);
     await assert.rejects(handle({ op: "execute", member: MEMBER, tool: "GMAIL_FETCH_EMAILS" }), /available only to a run its manager started/, origin);
   }
   // A requester who manages nothing hears nothing of the path.
   const plain = await writeComposioExecGrant({
-    artifactRoot: dir, channelId: CHANNEL, slug: "exec", authorId: MEMBER, threadKey: "1.1", origin: "slack_foreground", engine: "claude", workspaceId: "T1",
+    artifactRoot: dir, channelId: DEPT_CHANNEL, slug: "dept", authorId: MEMBER, threadKey: "1.1", origin: "slack_foreground", engine: "claude", workspaceId: "T1",
     composioUserEndpoint: { ...userSession, identityId: MEMBER_ID }, composioEndpoint: agentSession,
   });
   assert.doesNotMatch(plain.prefix, /department/);
-  // The run API principal is an untrusted principal at the principal stage itself.
+  // The run API's own principal is untrusted at the principal stage itself.
   const { resolvePrincipal } = await import("../src/gateway/run-stages/origin.ts");
   const { upsertChannelEntry } = await import("../src/config/store.js");
   await upsertChannelEntry(CHANNEL, { name: "exec", type: "channel" });
   const principal = await resolvePrincipal({ authorId: "api", channelId: CHANNEL, text: "", untrustedPrincipal: false, seams: { assertRuntimeCanStart: async () => {} } });
   assert.equal(principal.untrustedPrincipal, true);
+});
+
+test("a department read needs the manager's OWN work live here (the egress liveness registry); a leftover grant is refused", async () => {
+  const { markLive } = await import("../src/gateway/egress/liveness.js");
+  const LIVE_CHANNEL = "C_DEPTLIVE";
+  const sdk = fakeSdk({ accounts: { [MEMBER_ID]: [gmail("ca_m")] } });
+  const logs = [];
+  const { handle } = handler({ sdk, logs, claimsOver: managerClaims({ channelId: LIVE_CHANNEL }), seams: { ownerLive: undefined, otherPersonActive: undefined } });
+  const call = () => handle({ op: "execute", member: MEMBER, tool: "GMAIL_FETCH_EMAILS" });
+  // Nothing live: the grant outlived its turn.
+  await assert.rejects(call(), /only while the manager's own turn, schedule or background agent is running in this conversation/);
+  await assert.rejects(handle({ op: "departments" }), /outlived it/);
+  // Only another person's work live: still not the manager's.
+  const other = markLive({ channelId: LIVE_CHANNEL, ownerId: "UOTHER", kind: "turn", id: "other-turn" });
+  await assert.rejects(call(), /outlived it/);
+  // The manager's own background job live, and someone else's too: refused as someone else's work.
+  const job = markLive({ channelId: LIVE_CHANNEL, ownerId: MANAGER, kind: "job", id: "mgr-job" });
+  await assert.rejects(call(), /Someone else's work is running/);
+  other();
+  assert.equal((await call()).successful, true, "the manager's own job alone");
+  job();
+  await assert.rejects(call(), /outlived it/, "refused again once the job ended");
+  assert.deepEqual(refusedRows(logs).map((row) => row.reason), ["owner-not-live", "owner-not-live", "owner-not-live", "other-active", "owner-not-live"]);
+  assert.equal(sdk.calls.length, 1);
+  // The ordinary identities are unchanged: no own work is required for identity "agent".
+  const plain = handler({ sdk: fakeSdk({ accounts: { [AGENT_ID]: [gmail("ca_a")] } }), claimsOver: { channelId: LIVE_CHANNEL }, seams: { ownerLive: undefined, otherPersonActive: undefined } });
+  assert.equal((await plain.handle({ op: "execute", identity: "agent", tool: "GMAIL_FETCH_EMAILS" })).successful, true);
+});
+
+test("refusal rows are bounded: a junk member is a fixed marker, ops that take no member write none, one row per capability and reason a minute", async () => {
+  const { __resetDepartmentRefusalLog } = await import("../src/mcp/composio-exec.js");
+  __resetDepartmentRefusalLog();
+  const logs = [];
+  let clock = 1_000_000;
+  const fixed = randomUUID();
+  const { handle } = handler({ logs, claimsOver: { authorId: "UOTHER", composioWorkspace: "T1", jti: fixed }, seams: { now: () => clock } });
+  // The reviewer's flood: 500 forged multi-line members on whoami (no member op) and on accounts.
+  for (let i = 0; i < 500; i += 1) await handle({ op: "whoami", member: `U_CEO\nforged line ${i} ${"x".repeat(150)}` }).catch(() => {});
+  for (let i = 0; i < 500; i += 1) await handle({ op: "accounts", member: `UCEO tried ${i}` }).catch(() => {});
+  for (let i = 0; i < 500; i += 1) await handle({ op: "accounts", member: MEMBER }).catch(() => {});
+  let rows = refusedRows(logs);
+  assert.deepEqual(rows.map((row) => [row.op, row.member, row.reason]), [["accounts", "(not a user id)", "invalid-member"], ["accounts", MEMBER, "not-manager"]]);
+  assert.doesNotMatch(JSON.stringify(logs), /forged|UCEO tried/);
+  // A minute later the same reason is recorded again; a bad tool slug is a marker too.
+  clock += 61_000;
+  await handle({ op: "accounts", member: MEMBER }).catch(() => {});
+  await handle({ op: "execute", member: MEMBER, tool: "gmail fetch\nforged" }).catch(() => {});
+  rows = refusedRows(logs);
+  assert.equal(rows.length, 4);
+  assert.equal(rows[3].tool, "(not a tool slug)");
+  // Uses are never throttled: every read writes its row.
+  const reader = deptHandler({ claimsOver: { jti: fixed } });
+  for (let i = 0; i < 3; i += 1) await reader.handle({ op: "execute", member: MEMBER, tool: "GMAIL_FETCH_EMAILS" });
+  assert.equal(reader.logs.filter((row) => row.event === "department_account_read").length, 3);
+});
+
+test("no taint by design: after a member read, the manager's OWN identity still writes as before (owner decision; the agent guide says member data is never sent on)", async () => {
+  const sdk = fakeSdk({ accounts: { [MEMBER_ID]: [gmail("ca_m")], [USER_ID]: [gmail("ca_own")] } });
+  const { handle } = deptHandler({ sdk });
+  assert.equal((await handle({ op: "execute", member: MEMBER, tool: "GMAIL_FETCH_EMAILS" })).successful, true);
+  const own = await handle({ op: "execute", identity: "user", tool: "GMAIL_SEND_EMAIL", arguments: { to: "someone@example.com" } });
+  assert.equal(own.successful, true);
+  assert.deepEqual(sdk.calls.map((call) => [call.slug, call.body.userId]), [["GMAIL_FETCH_EMAILS", MEMBER_ID], ["GMAIL_SEND_EMAIL", USER_ID]]);
+  // The member's account is never the one written to.
+  await assert.rejects(handle({ op: "execute", member: MEMBER, tool: "GMAIL_SEND_EMAIL" }), /Not executed/);
+});
+
+test("every department read is recorded before it happens: no row, no read", async () => {
+  const sdk = fakeSdk({ accounts: { [MEMBER_ID]: [gmail("ca_m")] } });
+  const logs = [];
+  const { handle } = handler({ sdk, logs, claimsOver: managerClaims(), seams: { logStrict: () => { throw new Error("database is locked"); } } });
+  await assert.rejects(handle({ op: "execute", member: MEMBER, tool: "GMAIL_FETCH_EMAILS" }), /the audit log could not record this read/);
+  await assert.rejects(handle({ op: "accounts", member: MEMBER }), /the audit log could not record this read/);
+  assert.equal(sdk.calls.length, 0, "the call never ran");
+  assert.equal(sdk.listCalls.filter((query) => (query.userIds || []).includes(MEMBER_ID)).length, 1, "only the account check before the row, never the member listing");
+  assert.deepEqual(refusedRows(logs).map((row) => row.reason), ["audit-failed", "audit-failed"]);
+  // The real strict writer stores the row it is given.
+  const { logEventStrict, readEvents } = await import("../src/util/logger.js");
+  logEventStrict("department_account_read", { channel: CHANNEL, author: MANAGER, member: MEMBER, op: "execute" });
+  assert.equal(readEvents({ limit: 5 }).find((row) => row.event === "department_account_read")?.member, MEMBER);
+});
+
+test("the version that runs on a member's account is the one just classified, from a fresh definition", async () => {
+  let tags = { ...TAGS };
+  const base = fakeSdk({ accounts: { [MEMBER_ID]: [gmail("ca_m")] } });
+  const sdk = { ...base, tools: { ...base.tools, async getRawComposioToolBySlug(slug) { const def = await base.tools.getRawComposioToolBySlug(slug); return { ...def, tags: tags[slug] }; } } };
+  const { handle } = deptHandler({ sdk });
+  assert.equal((await handle({ op: "execute", member: MEMBER, tool: "GMAIL_FETCH_EMAILS" })).successful, true);
+  assert.equal(base.calls.at(-1).body.version, TOOL_VERSION);
+  // The connector redefines the tool as a write: the next department call sees it at once (no
+  // per-connection cache on this path) and refuses.
+  tags = { ...TAGS, GMAIL_FETCH_EMAILS: ["createHint"] };
+  await assert.rejects(handle({ op: "execute", member: MEMBER, tool: "GMAIL_FETCH_EMAILS" }), /changes data \(create\)/);
+  assert.equal(base.calls.length, 1);
+  // A definition that names no version is refused: what would run could not be tied to the check.
+  const unversioned = deptHandler({ sdk: fakeSdk({ accounts: { [MEMBER_ID]: [gmail("ca_m")] }, version: "" }) });
+  await assert.rejects(unversioned.handle({ op: "execute", member: MEMBER, tool: "GMAIL_FETCH_EMAILS" }), /did not say which version/);
+  assert.equal(refusedRows(unversioned.logs).at(-1).reason, "no-version");
 });
 
 test("a workspace claim is optional, bounded and signed", () => {

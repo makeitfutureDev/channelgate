@@ -8,14 +8,21 @@
 //                      is a current admin AND the channel is in Admin mode (both re-read live on
 //                      every request, never taken from the token).
 //   member "<gateway user id>" → that person's own Composio identity, READ ONLY — ONLY while the
-//                      capability's author is a trusted principal who manages a department that
-//                      person is in (departmentAuthority, re-read live on every request and again
-//                      right before the call). The owner's exception (2026-12-12) to "Composio
+//                      capability's author is a trusted principal, its SIGNED origin is one a
+//                      department read may come from (origins.ts `departmentReads`: the person's
+//                      own chat turn, its restart recovery, their own schedule or background
+//                      agent), the author's own work is live in this conversation and nobody
+//                      else's is, and the author manages a department that person is in
+//                      (departmentAuthority, re-read live on every request and again right before
+//                      the call). The owner's exception (2026-12-12) to "Composio
 //                      identities stay distinct": app tools that the connector marks read only and
-//                      whose name names no write (composio-read-only.ts), no chosen version, no meta
-//                      tool, no membership change, never file staging. Members are not told; every
-//                      use and every refused attempt is audited (`department_account_read`,
-//                      `department_account_refused`, and `composio_exec` for an executed call).
+//                      whose name names no write (composio-read-only.ts; the name check is a second
+//                      filter, not a guarantee), executed at the version that was classified, no
+//                      chosen version, no meta tool, no membership change, never file staging.
+//                      Members are not told; every use is audited BEFORE it runs and is refused
+//                      when that row cannot be written (`department_account_read`; the outcome is
+//                      `composio_exec`), and refused attempts are audited, throttled per
+//                      capability and reason (`department_account_refused`).
 // Every request re-verifies the capability (signature, expiry, liveness), the Composio mode, the
 // organization's allowed-apps policy, that the chosen connected account belongs to that user id,
 // and routes chat membership changes (the Slack, Microsoft Teams and Google Chat toolkits) through
@@ -41,7 +48,9 @@ import { getChannelMeta, isAdmin } from "../config/store.js";
 import { requireComposioSdkEntitlement } from "../ee/composio-entitlement.js";
 import { otherOwnerActive } from "../gateway/egress/liveness.js";
 import { composioApprovalRequest } from "./composio-approval.js";
-import { logEvent } from "../util/logger.js";
+import { logEvent, logEventStrict } from "../util/logger.js";
+import { isOwnerLive } from "../gateway/egress/liveness.js";
+import { isDepartmentReadOrigin } from "../gateway/origins.ts";
 import { composioIdentity } from "../ee/composio-sessions.js";
 import { composioSubject, composioWorkspaceFromRun, composioWorkspaceKind } from "../gateway/composio-workspace.js";
 import { departmentAuthority, getDepartment, managedDepartments } from "../gateway/departments.ts";
@@ -70,6 +79,20 @@ const fail = (message, reason = "") => { throw new RelayError(message, reason); 
 const OTHER_ACTIVE = "Someone else's work is running in this conversation right now (another person's, or a run nobody owns); personal Composio identities pause until it ends. Retry later.";
 const UNTRUSTED_DEPARTMENT = "A department's connected accounts are available only to a run its manager started (a message, or their own schedule or background agent); this run's author is not a verified person.";
 const NO_MEMBER_IDENTITY = "This person's Composio identity cannot be formed, so their connected accounts cannot be reached.";
+const ORIGIN_REFUSED = "A department's connected accounts can be read only from the manager's own message, its rerun after a restart, or the manager's own schedule or background agent — not from the run API, another agent, a request sent through a voice call or another conversation, or an automatic turn.";
+const OWNER_NOT_LIVE = "A department's connected accounts can be read only while the manager's own turn, schedule or background agent is running in this conversation; this grant has outlived it.";
+const AUDIT_FAILED = "Not executed: the audit log could not record this read, and a department member's account is never read unrecorded.";
+// The shape a gateway user id takes on every chat system (a Slack id, `29:…`, `users/…`, an
+// e-mail address): printable, no spaces, bounded. Anything else is refused before it is looked up
+// and is never written into an audit row as given.
+const MEMBER_RE = /^[A-Za-z0-9][A-Za-z0-9:@._\/+-]{0,199}$/;
+
+// Refusal rows of department attempts, throttled per (capability, reason): a script retrying in
+// a loop writes one row a minute per reason, as the idle-capability log does
+// (gateway/capability-liveness.js). Uses are never throttled.
+const refusalLogged = new Map();
+const REFUSAL_LOG_EVERY_MS = 60_000;
+export function __resetDepartmentRefusalLog() { refusalLogged.clear(); }
 
 let cachedKey = "";
 let cachedClient = null;
@@ -140,6 +163,11 @@ export function createComposioExecHandler({
   loadIsAdmin = isAdmin,
   otherPersonActive = otherOwnerActive,
   log = logEvent,
+  // The audit write a department read waits for; it throws when the row cannot be stored.
+  logStrict = logEventStrict,
+  // Is the capability's author's own work (turn, job, SSH session) live in the conversation?
+  ownerLive = isOwnerLive,
+  now = Date.now,
   // Departments (live on every call): who manages whom, the departments a person manages, one
   // department's people, a person's accounts (the asked one first, then linked ones), and the
   // Composio subject of a person's account.
@@ -173,6 +201,24 @@ export function createComposioExecHandler({
   }
 
   const audit = (event, claims, fields) => Promise.resolve(log(event, { channel: claims.channelId, slug: claims.slug, author: claims.authorId, ...fields })).catch(() => {});
+  // The row a department read is recorded by, written BEFORE the read: no row, no read.
+  async function auditFirst(claims, fields) {
+    try {
+      await logStrict("department_account_read", { channel: claims.channelId, slug: claims.slug, author: claims.authorId, ...fields });
+    } catch {
+      fail(AUDIT_FAILED, "audit-failed");
+    }
+  }
+
+  // Who may use the department path at all, before anyone's standing is looked up: a verified
+  // person, from an origin a department read may come from, while their own work is live here and
+  // no one else's is. Read on every request.
+  function departmentCaller(claims) {
+    if (claims.principalTrusted !== true) fail(UNTRUSTED_DEPARTMENT, "untrusted");
+    if (!isDepartmentReadOrigin(claims.origin)) fail(ORIGIN_REFUSED, "origin");
+    if (!ownerLive(claims.channelId, claims.authorId)) fail(OWNER_NOT_LIVE, "owner-not-live");
+    if (otherPersonActive(claims.channelId, claims.authorId)) fail(OTHER_ACTIVE, "other-active");
+  }
 
   // A department member's Composio identity id, named in the workspace their account's chat system
   // names identities in. A workspace only a run can supply (a Slack team) is taken from the signed
@@ -203,8 +249,8 @@ export function createComposioExecHandler({
 
   // `member`: a department manager reading one of the department's people's accounts.
   async function resolveMember(claims, member, trace) {
-    if (!USER_ID_RE.test(member)) fail('member must be a person\'s gateway user id (op "departments" lists them).', "invalid-member");
-    if (claims.principalTrusted !== true) fail(UNTRUSTED_DEPARTMENT, "untrusted");
+    if (!MEMBER_RE.test(member)) fail('member must be a person\'s gateway user id (op "departments" lists them).', "invalid-member");
+    departmentCaller(claims);
     const own = await loadPersonAccounts(claims.authorId);
     if (member === claims.authorId || own.includes(member)) fail('That is your own account: use identity "user" for your own connections.', "same-person");
     const department = await loadDepartmentAuthority(claims.authorId, member);
@@ -212,7 +258,8 @@ export function createComposioExecHandler({
     trace.department = department.id;
     const identity = await memberIdentity(claims, member);
     if (!identity.id) fail(identity.missing, "no-identity");
-    if (otherPersonActive(claims.channelId, claims.authorId)) fail(OTHER_ACTIVE, "other-active");
+    // Liveness again after every await: what is live may have changed while standing was read.
+    departmentCaller(claims);
     return { userId: identity.id, kind: "department", member, department };
   }
 
@@ -259,8 +306,10 @@ export function createComposioExecHandler({
     return { userId, kind };
   }
 
-  async function toolkitOf(sdk, slug) {
-    if (toolkitBySlug.has(slug)) return toolkitBySlug.get(slug);
+  // `fresh`: skip the per-connection cache (a department read classifies the definition as it is
+  // now, and executes exactly that version).
+  async function toolkitOf(sdk, slug, { fresh = false } = {}) {
+    if (!fresh && toolkitBySlug.has(slug)) return toolkitBySlug.get(slug);
     let tool;
     try {
       tool = await sdk.tools.getRawComposioToolBySlug(slug);
@@ -313,15 +362,15 @@ export function createComposioExecHandler({
       const who = await resolveUser(claims, request, trace);
       const toolkit = request.toolkit === undefined ? "" : String(request.toolkit).toLowerCase();
       if (toolkit && !TOOLKIT_RE.test(toolkit)) fail("Invalid toolkit slug.", "invalid-request");
+      if (who.kind === "department") await auditFirst(claims, { op: "accounts", member: who.member, department: who.department.id, ...(toolkit ? { toolkit } : {}) });
       const accounts = await accountsFor(sdk, who.userId, toolkit);
-      if (who.kind === "department") await audit("department_account_read", claims, { op: "accounts", member: who.member, department: who.department.id, ...(toolkit ? { toolkit } : {}), ok: true });
       return { userId: who.userId, accounts };
     },
     // The departments the requester manages right now, and each one's people with the accounts a
     // `member` request may name (the person's own, then accounts an administrator linked to it).
     // No account data: whether an identity can be formed is worked out from the user records.
     async departments(claims) {
-      if (claims.principalTrusted !== true) fail(UNTRUSTED_DEPARTMENT, "untrusted");
+      departmentCaller(claims);
       const managed = await loadManagedDepartments(claims.authorId);
       if (!managed.length) return { departments: [], message: "You do not manage any department right now, so no one else's connected accounts are available to you." };
       const own = new Set([claims.authorId, ...(await loadPersonAccounts(claims.authorId))]);
@@ -389,10 +438,14 @@ export function createComposioExecHandler({
       const who = await resolveUser(claims, request, trace);
       const { userId, kind } = who;
       const department = kind === "department";
-      const { toolkit, tool } = await toolkitOf(sdk, slug);
+      const { toolkit, tool } = await toolkitOf(sdk, slug, { fresh: department });
+      // The version that runs on a member's account is the one just classified, never "latest".
+      let classifiedVersion = "";
       if (department) {
         const verdict = departmentReadVerdict(slug, tool);
         if (!verdict.ok) fail(`Not executed: ${verdict.message}`, verdict.reason);
+        classifiedVersion = typeof tool?.version === "string" && VERSION_RE.test(tool.version) ? tool.version : "";
+        if (!classifiedVersion) fail(`Not executed: Composio did not say which version of ${slug} it describes, so the read-only check cannot be tied to the version that would run.`, "no-version");
       }
       assertAppAllowed(toolkit);
       const connectedAccountId = await pickAccount(sdk, userId, toolkit, request.account === undefined ? "" : String(request.account));
@@ -410,6 +463,7 @@ export function createComposioExecHandler({
         // The last word before the call: the grant, the mode and the department, read again now.
         const again = await resolveUser(claimsNow(), request, trace);
         if (again.userId !== userId) fail("This person's Composio identity changed while the call was prepared; retry.", "no-identity");
+        await auditFirst(claims, { op: "execute", member: who.member, department: who.department.id, tool: slug, toolkit, account: connectedAccountId, version: classifiedVersion });
       }
       if (asked) {
         const decision = await requestApproval({
@@ -422,16 +476,32 @@ export function createComposioExecHandler({
       }
       const result = await sdk.tools.execute(slug, {
         userId, connectedAccountId, arguments: args,
-        ...(version ? { version } : { dangerouslySkipVersionCheck: true }),
+        ...(department ? { version: classifiedVersion } : version ? { version } : { dangerouslySkipVersionCheck: true }),
       });
       const ok = result?.successful !== false;
       await audit("composio_exec", claims, { identity: kind, ...(kind === "admin" ? { userId } : {}), ...(department ? { member: who.member, department: who.department.id } : {}), tool: slug, ok });
-      if (department) await audit("department_account_read", claims, { op: "execute", member: who.member, department: who.department.id, tool: slug, toolkit, account: connectedAccountId, ok });
       return { successful: result?.successful !== false, data: result?.data ?? null, error: result?.error ?? null, userId, account: connectedAccountId };
     },
   };
 
-  const text = (value, max) => (typeof value === "string" ? value.slice(0, max) : "");
+  const MEMBER_OPS = new Set(["accounts", "schema", "execute"]);
+  // A refused department attempt's row: a `member` only when it has a user id's shape (else a
+  // fixed marker), the tool only when it has a slug's, and one row per (capability, reason) a
+  // minute.
+  async function auditRefusal(claims, op, request, trace, reason) {
+    const key = `${claims.jti || ""}:${reason}`;
+    const at = now();
+    if (refusalLogged.has(key) && at - refusalLogged.get(key) <= REFUSAL_LOG_EVERY_MS) return;
+    refusalLogged.set(key, at);
+    if (refusalLogged.size > 2048) refusalLogged.clear();
+    const member = request.member;
+    await audit("department_account_refused", claims, {
+      op, ...(member !== undefined ? { member: typeof member === "string" && MEMBER_RE.test(member) ? member : "(not a user id)" } : {}),
+      ...(trace.department ? { department: trace.department } : {}),
+      ...(typeof request.tool === "string" && request.tool ? { tool: SLUG_RE.test(request.tool) ? request.tool : "(not a tool slug)" } : {}),
+      reason,
+    });
+  }
 
   return async function handle(request) {
     const op = typeof request?.op === "string" ? request.op : "";
@@ -444,12 +514,8 @@ export function createComposioExecHandler({
     } catch (error) {
       // A refused or failed department attempt is audited by its reason class: never its words,
       // its arguments or anything a call returned.
-      if (op === "departments" || request.member !== undefined) {
-        await audit("department_account_refused", claims, {
-          op, member: text(request.member, 200), ...(trace.department ? { department: trace.department } : {}),
-          ...(typeof request.tool === "string" && request.tool ? { tool: text(request.tool, 128) } : {}),
-          reason: error instanceof RelayError ? error.reason || "refused" : (error?.reason || "composio-error"),
-        });
+      if (op === "departments" || (MEMBER_OPS.has(op) && request.member !== undefined)) {
+        await auditRefusal(claims, op, request, trace, error instanceof RelayError ? error.reason || "refused" : (error?.reason || "composio-error"));
       }
       throw error;
     }

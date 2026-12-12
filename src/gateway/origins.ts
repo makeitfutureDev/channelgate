@@ -46,62 +46,73 @@ export type OriginFacts = {
    * (gateway/dm-conversations.ts).
    */
   readonly personMessage: boolean;
+  /**
+   * A department's manager may READ the department's people's connected accounts from a run of
+   * this origin (the Composio script relay's `member`, src/mcp/composio-exec.js; owner decision
+   * 2026-12-12). An allow-list: the person's own foreground turn on a chat system, that message
+   * run again after a restart, and their own schedule (loop ticks included) or background agent.
+   * Never a run API turn (whatever its token), agent mail, a request through an intermediary
+   * (voice, DM request), an automatic continuation, an automated chat-system turn, a diagnosis or
+   * a memory review. The relay reads it from the capability's SIGNED origin; anything that is not
+   * an origin is refused.
+   */
+  readonly departmentReads: boolean;
   /** What started a turn of this origin, in words a person reads ("a schedule"). */
   readonly startedBy: string;
 };
 
 // Row order is the order RUN_ORIGINS lists the origins in (runMessage's refusal message).
 const TABLE = {
-  slack_foreground: { principalKind: "user", interactive: true, escalatable: true, foregroundOf: "slack", automated: false, delegated: false, runTaskKind: "interactive", personMessage: true, startedBy: "your own message" },
+  slack_foreground: { principalKind: "user", interactive: true, escalatable: true, foregroundOf: "slack", automated: false, delegated: false, runTaskKind: "interactive", personMessage: true, departmentReads: true, startedBy: "your own message" },
   // A Google Chat / Teams turn is a person's own live turn, like a Slack one. It is a separate
   // origin rather than a shared "chat_foreground" so the audit trail says which surface a run came
   // from. Every chat system's foreground turn is escalatable: an admin's own turn has the same
   // standing on every chat system (gateway/run-stages/escalation.ts originMayEscalate, which also binds the origin to
   // a conversation of its own chat system).
-  googlechat_foreground: { principalKind: "user", interactive: true, escalatable: true, foregroundOf: "googlechat", automated: false, delegated: false, runTaskKind: "interactive", personMessage: true, startedBy: "your own message" },
-  msteams_foreground: { principalKind: "user", interactive: true, escalatable: true, foregroundOf: "msteams", automated: false, delegated: false, runTaskKind: "interactive", personMessage: true, startedBy: "your own message" },
+  googlechat_foreground: { principalKind: "user", interactive: true, escalatable: true, foregroundOf: "googlechat", automated: false, delegated: false, runTaskKind: "interactive", personMessage: true, departmentReads: true, startedBy: "your own message" },
+  msteams_foreground: { principalKind: "user", interactive: true, escalatable: true, foregroundOf: "msteams", automated: false, delegated: false, runTaskKind: "interactive", personMessage: true, departmentReads: true, startedBy: "your own message" },
   // A Teams meeting transcript summary (platforms/msteams/meeting-transcripts.ts): attributed to the
   // meeting organizer, but started by Graph delivering a transcript nobody typed, so it always runs
   // as an untrusted principal — no admin tier, no personal scope, never escalatable.
-  msteams_meeting_transcript: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: true, delegated: false, runTaskKind: "interactive", personMessage: false, startedBy: "a meeting transcript" },
+  msteams_meeting_transcript: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: true, delegated: false, runTaskKind: "interactive", personMessage: false, departmentReads: false, startedBy: "a meeting transcript" },
   // The HTTP run API: its key is an admin credential, and it escalates only as the API principal.
   // Not the foreground turn of any chat system.
-  api_foreground: { principalKind: "user", interactive: true, escalatable: true, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: false, startedBy: "the run API" },
+  api_foreground: { principalKind: "user", interactive: true, escalatable: true, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: false, departmentReads: false, startedBy: "the run API" },
   // A task the caller dispatched by voice (gateway/voice/calls.js): the person was authenticated
   // by their Activity session and authorized like a poster in the bound thread. It is a live user
   // turn for progress and queueing, but deliberately NOT escalatable: an admin's spoken request
   // runs as Worker and answers tool prompts through the thread's cards.
-  voice_call: { principalKind: "user", interactive: true, escalatable: false, foregroundOf: null, automated: false, delegated: true, runTaskKind: "interactive", personMessage: false, startedBy: "a task from a voice call" },
+  voice_call: { principalKind: "user", interactive: true, escalatable: false, foregroundOf: null, automated: false, delegated: true, runTaskKind: "interactive", personMessage: false, departmentReads: false, startedBy: "a task from a voice call" },
   // A request the person sent from their own direct message into one of their threads
   // (gateway/dm-conversations.ts): the same standing as a spoken one, and not escalatable either.
-  dm_request: { principalKind: "user", interactive: true, escalatable: false, foregroundOf: null, automated: false, delegated: true, runTaskKind: "interactive", personMessage: false, startedBy: "a request sent on your behalf from another conversation" },
+  dm_request: { principalKind: "user", interactive: true, escalatable: false, foregroundOf: null, automated: false, delegated: true, runTaskKind: "interactive", personMessage: false, departmentReads: false, startedBy: "a request sent on your behalf from another conversation" },
   // An interactive SSH / VS Code Remote-SSH session inside a channel container. The developer was
   // authenticated by their registered key and authorized like a poster (gateway/ssh-broker.js);
   // the gateway prepares the session the way it prepares a turn, so its tool calls are theirs —
   // and what they type there is their own request (owner decision 2026-12-07).
-  ssh_session: { principalKind: "user", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: true, startedBy: "an SSH session" },
+  ssh_session: { principalKind: "user", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: true, departmentReads: false, startedBy: "an SSH session" },
   // Escalates only as a separately validated explicit sudo schedule (mayEscalate), never by origin.
-  schedule: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "scheduled", personMessage: false, startedBy: "a schedule" },
-  background_agent: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "background-agent", personMessage: false, startedBy: "a background agent" },
+  schedule: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "scheduled", personMessage: false, departmentReads: true, startedBy: "a schedule" },
+  background_agent: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "background-agent", personMessage: false, departmentReads: true, startedBy: "a background agent" },
   // A message another channel's agent sent here (gateway/agent-mail.js), delivered by the daemon
   // and answered as that agent's own fixed principal — no person, no rank.
-  agent_message: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "agent-message", personMessage: false, startedBy: "another channel's agent" },
+  agent_message: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "agent-message", personMessage: false, departmentReads: false, startedBy: "another channel's agent" },
   // The automatic turn after a background job's or agent's report, another agent's answer, or a
   // server approval for a secret (background.js, agent-mail.js, secret-host-continuation.js): no
   // person wrote it, whoever clicked an approval.
-  continuation: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: false, startedBy: "an automatic continuation of earlier work" },
+  continuation: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: false, departmentReads: false, startedBy: "an automatic continuation of earlier work" },
   // The continuation after a server approval for a secret of a turn a person's own message
   // started (secret-host-continuation.js): the same automatic turn as `continuation` in every
   // fact but one — it goes on with that person's own request. Chosen only when the paused turn's
   // origin, recorded by the daemon with the approval, was a person-message origin; anything else
   // (a schedule's, an agent's, a delegated request's, an approval saved before the origin was
   // recorded) continues as `continuation`.
-  approved_continuation: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: true, startedBy: "your own message, continued after an approval" },
+  approved_continuation: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: true, departmentReads: false, startedBy: "your own message, continued after an approval" },
   // A person's own foreground message run again after a restart (slack/run-recovery.ts,
   // platforms/conversation-turn.ts). A delegated request and an automated turn keep their own origin.
-  recovery: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: true, startedBy: "your own message, run again after a restart" },
-  diagnosis: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: false, startedBy: "the failure diagnosis" },
-  memory_review: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: false, startedBy: "the memory review" },
+  recovery: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: true, departmentReads: true, startedBy: "your own message, run again after a restart" },
+  diagnosis: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: false, departmentReads: false, startedBy: "the failure diagnosis" },
+  memory_review: { principalKind: "daemon", interactive: false, escalatable: false, foregroundOf: null, automated: false, delegated: false, runTaskKind: "interactive", personMessage: false, departmentReads: false, startedBy: "the memory review" },
 } as const satisfies Record<string, OriginFacts>;
 
 /** Every origin a run may carry. */
@@ -114,6 +125,7 @@ export type EscalatableOrigin = OriginsWhere<"escalatable", true>;
 export type AutomatedOrigin = OriginsWhere<"automated", true>;
 export type DelegatedOrigin = OriginsWhere<"delegated", true>;
 export type PersonMessageOrigin = OriginsWhere<"personMessage", true>;
+export type DepartmentReadOrigin = OriginsWhere<"departmentReads", true>;
 
 for (const facts of Object.values(TABLE)) Object.freeze(facts);
 export const ORIGIN_TABLE: Readonly<Record<Origin, OriginFacts>> = Object.freeze(TABLE);
@@ -128,6 +140,7 @@ export const AUTOMATED_ORIGINS = where<AutomatedOrigin>((facts) => facts.automat
 export const DELEGATED_ORIGINS = where<DelegatedOrigin>((facts) => facts.delegated);
 export const FOREGROUND_ORIGINS = where<ForegroundOrigin>((facts) => facts.foregroundOf !== null);
 export const PERSON_MESSAGE_ORIGINS = where<PersonMessageOrigin>((facts) => facts.personMessage);
+export const DEPARTMENT_READ_ORIGINS = where<DepartmentReadOrigin>((facts) => facts.departmentReads);
 export const PRINCIPAL_KIND_BY_ORIGIN: Readonly<Record<Origin, OriginPrincipalKind>> = Object.freeze(
   Object.fromEntries(RUN_ORIGINS.map((origin) => [origin, TABLE[origin].principalKind])) as Record<Origin, OriginPrincipalKind>,
 );
@@ -147,6 +160,8 @@ export const isAutomatedOrigin = (origin: unknown): origin is AutomatedOrigin =>
 export const isDelegatedOrigin = (origin: unknown): origin is DelegatedOrigin => originFacts(origin)?.delegated === true;
 /** A person's own message started a turn of this origin (false for anything that is not an origin). */
 export const isPersonMessageOrigin = (origin: unknown): origin is PersonMessageOrigin => originFacts(origin)?.personMessage === true;
+/** A department's manager may read its people's accounts from a run of this origin (false for anything that is not an origin). */
+export const isDepartmentReadOrigin = (origin: unknown): origin is DepartmentReadOrigin => originFacts(origin)?.departmentReads === true;
 /** The usage task kind the orchestrator records for a run of this origin ("interactive" when unknown). */
 export const runTaskKindOf = (origin: unknown): OriginFacts["runTaskKind"] => originFacts(origin)?.runTaskKind ?? "interactive";
 
