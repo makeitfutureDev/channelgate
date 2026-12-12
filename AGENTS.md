@@ -324,12 +324,15 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   revisions holding the exact bytes of every file; owners `bundled` / `folder` (the operator's
   `~/.claude/skills`, `~/.agents/skills`, `GATEWAY_SKILL_SOURCES`) / `git` (tarball sync, webhook,
   publish back) / peer gateways; grants as the union organization ∪ channel (own + assigned
-  template) ∪ personal, `requires:` resolved per message; governance flags Enabled / Discoverable
+  template) ∪ department (the always active skills of the author's departments, read live) ∪
+  personal, `requires:` resolved per message; governance flags Enabled / Discoverable
   / Mandatory; plugin packages (`.claude-plugin` / `.codex-plugin`) stored as one revision, their
   hooks admitted only on an authorized live admin turn. Shared grants materialize durably into
-  `.claude/skills/`; personal grants become a per-run temporary plugin dir (`--plugin-dir`) for
-  Claude and an explicit per-turn catalog for Codex, removed after the run and invisible to other
-  authors. The catalog's own MCP endpoint (`POST /mcp/skills`, `src/web/skills-mcp.js`) and its
+  `.claude/skills/`; personal and department grants become a per-run temporary plugin dir
+  (`--plugin-dir`) for Claude and an explicit per-turn catalog for Codex, removed after the run and
+  invisible to other authors (department skills that are all discoverable are published
+  content-addressed under the artifact dir's `department-plugins/` instead, so the author's warm
+  Claude process survives). The catalog's own MCP endpoint (`POST /mcp/skills`, `src/web/skills-mcp.js`) and its
   access tokens sit outside the admin session.
 - `src/gateway/channel-memory.js` + `memory-search.js` + `memory-review.js` — channel memory:
   `MEMORY.md` + `memory/<topic>.md` are the UNCAPPED, portable source of truth (I/O bounds only),

@@ -73,19 +73,21 @@ Report recorded skill use in this conversation.
 
 ## skill_grants
 
-Show and change which skills are active: one tool with an `action` (`show`, `add`, `remove`) and, for `add` and `remove`, a `scope` (`channel`, `personal` or `organization`). Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update. The `organization` scope is listed only to organization admins, and adding an organization grant posts the admin approval card.
+Show and change which skills are active: one tool with an `action` (`show`, `add`, `remove`) and, for `add` and `remove`, a `scope` (`channel`, `personal`, `organization` or `department`). Older tool names no longer work: a call by one runs nothing and is answered with the tool, action and fields to use now, and an approval card saved under one before the upgrade is carried over to the new call by the update. The `organization` scope is listed only to organization admins, and adding an organization grant posts the admin approval card.
 
 ### `show`
 
-Inspect the effective skill profile for this request.
+Inspect the effective skill profile for this request, or one department's skills.
 
-**Arguments:** none.
+| Argument | Required | Meaning and default |
+| --- | --- | --- |
+| `department` | No | A department's id or exact name: show its always active and available skills instead. |
 
-**Authority and scope:** Available to an admitted request in its current conversation; catalog visibility is checked for the verified author.
+**Authority and scope:** Available to an admitted request in its current conversation; catalog visibility is checked for the verified author. With `department`: a department the author is in or manages, or any department for an organization administrator.
 
-**Result:** Grants labeled by tier, template, dependencies, staged/missing/removed skills, compatibility notes and context estimate.
+**Result:** Grants labeled by tier (department skills name their department), template, dependencies, staged/missing/removed skills, lapsed department availability, compatibility notes and context estimate.
 
-**Restrictions:** Includes the current author’s personal grants. Estimated context is a soft warning, not a permission limit.
+**Restrictions:** Includes the current author’s personal grants and their departments’ always active skills. Estimated context is a soft warning, not a permission limit.
 
 ### `add, scope channel`
 
@@ -170,6 +172,37 @@ Stop organization-wide grants.
 **Result:** Removed names, remaining organization grants and still-required dependencies.
 
 **Restrictions:** Other conversation/personal grants remain. Dependencies still required by another organization grant cannot be detached alone.
+
+### `add, scope department`
+
+Give a department's people catalog skills, always active or available to switch on.
+
+| Argument | Required | Meaning and default |
+| --- | --- | --- |
+| `department` | Yes | The department's id or exact name. |
+| `slugs` | Yes | Nonempty array of catalog slugs. |
+| `level` | Yes | `active` (always active for its people, who cannot switch it off) or `available` (each can switch it on for themselves). A skill at the other level moves. |
+
+**Authority and scope:** A current manager of the department or an organization administrator, checked right before the write. No approval card; announce the change. Not for an HTTP API run.
+
+**Result:** The department's always active and available skills after the change.
+
+**Restrictions:** Enabled catalog skills that are nobody's personal skill. A manager who is not an administrator newly chooses only skills the catalog lists for everyone. Applies to the department's people from their next message, in every conversation. Audited as `department_skills_changed`.
+
+### `remove, scope department`
+
+Switch skills off for a department.
+
+| Argument | Required | Meaning and default |
+| --- | --- | --- |
+| `department` | Yes | The department's id or exact name. |
+| `slugs` | Yes | Nonempty array of slugs. |
+
+**Authority and scope:** A current manager of the department or an organization administrator. No approval card. Not for an HTTP API run.
+
+**Result:** The department's always active and available skills after the change.
+
+**Restrictions:** A personal grant a person made while the department offered a hidden skill stays on their list but is not loaded until a department offers it again.
 
 ## skill_templates
 

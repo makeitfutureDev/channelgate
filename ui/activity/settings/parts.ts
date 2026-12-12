@@ -11,6 +11,7 @@ import { formatDate } from "../../kit/format.ts";
 import type { platformCopy } from "../../kit/platform-copy.ts";
 import type { SkillPickerState } from "../skill-picker.ts";
 import type { ConnectionsState } from "./connections.ts";
+import type { DepartmentSkillsState } from "./department-skills.ts";
 import type { SectionId } from "./nav.ts";
 
 export type Theme = "system" | "light" | "dark";
@@ -48,6 +49,8 @@ export interface SettingsState {
   connections: ConnectionsState;
   // The person's own skills (Settings → Skills), or a conversation's on the Channels page.
   skills: SkillPickerState;
+  // The departments the person manages and the one whose skills are shown (Settings → Skills).
+  departments: DepartmentSkillsState;
 }
 
 // What a section's actions may do. The page implements it.

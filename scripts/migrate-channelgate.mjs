@@ -997,7 +997,7 @@ export async function rewriteConfigJson(root, rules, { dryRun = false, log = () 
 // anyway. They are pure caches — deleting them is both correct and vastly cheaper than rewriting
 // (on this project's production install they hold ~95k of the ~99k path occurrences in the
 // channels tree). The next run recreates whatever it needs, with the new paths.
-export const REGENERABLE_RUNTIME_DIRS = Object.freeze(["claude-settings", "claude-plugins"]);
+export const REGENERABLE_RUNTIME_DIRS = Object.freeze(["claude-settings", "claude-plugins", "department-plugins"]);
 
 // Does anything under this tree still mention a moved path? Only `--repath` asks: during the
 // one-time migration every cache holds the old paths by definition, but a repath that dropped every

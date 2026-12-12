@@ -1,6 +1,6 @@
 /* Admin → Departments (ui/admin-pages/departments.ts). The page's look is the admin stylesheet's
    users rules (utable, userlayout, drawer, ud-*, add-user, user-picker); these add what that
-   page has no element for: the name row with its Rename button, the counts, the read-only skills,
+   page has no element for: the name row with its Rename button, the counts, the skills editor,
    the note on people without standing and the delete, in the dashboard's own colour tokens. */
 #add-department-toggle { white-space: nowrap; }
 .dept-status:empty { display: none; }
@@ -31,3 +31,18 @@
   #view-departments .dash-tools { width: 100%; flex-wrap: wrap; }
   #view-departments .user-search { flex: 1 1 220px; width: auto; }
 }
+/* The skills editor: a search, then one row per skill with its level for the department. */
+.drawer .dept-skills-tools { display: flex; gap: 10px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+.drawer .dept-skills-search { flex: 1 1 200px; min-width: 0; box-sizing: border-box; background: var(--panel-2); border: 1px solid var(--line); color: var(--ink); padding: 8px 12px; border-radius: 8px; font: inherit; }
+.drawer .dept-skills-all-label { display: inline-flex; gap: 6px; align-items: center; margin: 0; }
+.drawer .dept-skill-list { display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow: auto; }
+.drawer .dept-skill-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 6px 8px; border: 1px solid var(--line-soft); border-radius: 7px; }
+.drawer .dept-skill-row.level-active { border-color: rgba(232, 128, 60, .55); }
+.drawer .dept-skill-row.level-available { border-color: rgba(96, 150, 229, .55); }
+.drawer .dept-skill-text { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.drawer .dept-skill-name { font-size: 12.5px; color: var(--ink); overflow-wrap: anywhere; }
+.drawer .dept-skill-name code { margin-left: 6px; font-size: 11px; color: var(--muted); }
+.drawer .dept-skill-desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+.drawer .dept-skill-level { flex: none; background: var(--panel-2); border: 1px solid var(--line); color: var(--ink); padding: 5px 8px; border-radius: 7px; font: inherit; font-size: 12.5px; }
+.drawer .dept-skills-empty:empty { display: none; }
+.drawer .dept-skills-foot { margin: 0 0 18px; }

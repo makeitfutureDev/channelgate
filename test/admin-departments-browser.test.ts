@@ -15,7 +15,10 @@
 //   - rename saves; the local search narrows by department and by person; the delete asks first,
 //     naming the department and its people, and a cancel changes nothing;
 //   - leaving the page and coming back keeps an open editor's unsaved input;
-//   - the skills are shown read-only; no inline style attribute, no page error, zero CSP violations.
+//   - the skills editor: a search over the catalog's skills (never a personal one), each with Off /
+//     Available / Always active, saved with Save skills into the department's two lists; a skill
+//     is listed first once chosen;
+//   - no inline style attribute, no page error, zero CSP violations.
 // Needs a browser: CG_BROWSER_MODULE=<playwright index.mjs>. CG_SCREENSHOTS=<folder> saves screenshots.
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
@@ -34,6 +37,8 @@ const { createAdminSession } = await import("../src/web/auth.js");
 const { createWebApp }: Record<string, any> = await import("../src/web/app.js");
 const { getDb }: Record<string, any> = await import("../src/db/index.js");
 const departments = await import("../src/gateway/departments.ts");
+const catalog: Record<string, any> = await import("../src/gateway/skills/catalog.js");
+const authoring: Record<string, any> = await import("../src/gateway/skills/authoring.js");
 const { cspCollector, launchBrowser, overlaySource } = await import("./ui-browser-fixture.ts");
 
 const SHOTS = process.env.CG_SCREENSHOTS || "";
@@ -51,8 +56,18 @@ const PEOPLE = [
 ];
 const PENDING = { id: "U_DEPT_PENDING", name: "Pending Person" };
 
+const skillFiles = (name: string, description: string) => [{ path: "SKILL.md", content: `---\nname: ${name}\ndescription: ${description}\n---\nFollow ${name}.\n` }];
+let skillsSeeded = false;
+
 async function adminApp(t: any) {
   saveSettings({ publicUrl: "", adminPassword: PASSWORD });
+  if (!skillsSeeded) {
+    skillsSeeded = true;
+    catalog.putSkillRevision({ files: skillFiles("pricing-guide", "How we quote prices to customers"), ownerKind: "local" });
+    catalog.putSkillRevision({ files: skillFiles("support-glossary", "The words support uses"), ownerKind: "local" });
+    catalog.putSkillRevision({ files: skillFiles("release-notes", "Writes the changelog"), ownerKind: "local" });
+    await authoring.createLocalSkill({ files: skillFiles("ana-private", "Somebody's own"), createdBy: "U_DEPT_ANA", personal: true, publish: false });
+  }
   await setUser(ADMIN, { name: "Fixture administrator", isAdmin: true, approved: true });
   for (const person of PEOPLE) await setUser(person.id, { name: person.name, approved: true, ...person.extra });
   await setUser(PENDING.id, { name: PENDING.name, approved: false });
@@ -194,12 +209,33 @@ test("the Departments page adds, staffs, renames, searches and deletes departmen
   await drawer.locator(".ud-close").click();
   assert.equal(await drawer.isHidden(), true);
 
-  // The table, both departments by name; the skills are read-only in the editor.
+  // The table, both departments by name; the skills editor in the department's editor.
   assert.deepEqual(await page.locator("#departments tbody tr strong").allTextContents(), ["Customer Success", "Field Operations"]);
   await row.click();
   await drawer.locator(".dept-skills").getByText("Always active: none").waitFor();
-  assert.equal(await drawer.locator(".dept-skills input, .dept-skills button").count(), 0, "no skill control yet");
+  await drawer.locator(".dept-skills-empty").getByText(/The department gives no skill yet/).waitFor();
+  assert.equal(await drawer.locator(".dept-save-skills").isDisabled(), true, "nothing to save yet");
+  // A search finds a skill; a personal skill is never offered.
+  await drawer.locator(".dept-skills-search").fill("ana-private");
+  await drawer.locator(".dept-skills-empty").getByText("No skills match your search.").waitFor();
+  await drawer.locator(".dept-skills-search").fill("pricing");
+  await drawer.getByRole("combobox", { name: "pricing-guide: for the department" }).selectOption("active");
+  await drawer.locator(".dept-skills-search").fill("");
+  await drawer.locator(".dept-skills-all").check();
+  await drawer.getByRole("combobox", { name: "support-glossary: for the department" }).selectOption("available");
+  await drawer.locator(".dept-skills-state").getByText("Unsaved: 1 to make always active · 1 to make available").waitFor();
+  const skillsSaved = page.waitForResponse((r: any) => r.url().endsWith("/skills") && r.request().method() === "PUT");
+  await drawer.locator(".dept-save-skills").click();
+  assert.equal((await skillsSaved).status(), 200);
+  await drawer.locator(".dept-skills-state").getByText("✓ saved").waitFor();
+  const skilled = (await stored("Customer Success"))!;
+  assert.deepEqual([skilled.activeSkills, skilled.availableSkills], [["pricing-guide"], ["support-glossary"]]);
+  await drawer.locator(".dept-skills").getByText("pricing-guide", { exact: false }).first().waitFor();
+  // The chosen skills are listed first and alone until a search or "Show all skills".
+  assert.deepEqual(await drawer.locator(".dept-skill-row").evaluateAll((rows: Element[]) => rows.map((r) => (r as HTMLElement).dataset.key)), ["pricing-guide", "support-glossary"]);
+  assert.equal(await row.locator("td.dept-count").last().textContent(), "2");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/admin-departments.png`, fullPage: true });
+  if (SHOTS) await drawer.screenshot({ path: `${SHOTS}/admin-department-skills-drawer.png` });
 
   // The search: by department name and by person.
   await page.locator("#departments-search").fill("finn");
@@ -278,6 +314,7 @@ test("a user directory that cannot be read leaves the list usable and says so", 
   const drawer = f.page.locator("#department-drawer");
   await drawer.locator(".dept-directory-error").getByText(/The user directory could not be read, so people cannot be chosen now: directory unavailable\./).waitFor();
   assert.equal(await drawer.locator(".dept-save-people").isDisabled(), true);
-  assert.equal(await drawer.getByRole("combobox").count(), 0);
+  // No people picker (its search box is the combobox input; the skills' level selects stay).
+  assert.equal(await drawer.locator('input[role="combobox"]').count(), 0);
   assert.deepEqual(f.errors, []);
 });

@@ -17,6 +17,7 @@ import { isAuthorized } from "../modes.js";
 import { sanitizeSkillGrantNames } from "../access-grants.js";
 import { withTemplateSkills, channelScopedSkills } from "./templates.js";
 import { skillTier } from "./authoring.js";
+import { departmentSkillsOf } from "../departments.ts";
 
 const lower = (s) => String(s || "").toLowerCase();
 
@@ -56,6 +57,8 @@ export async function userTokenScope(token) {
     for (const s of channelScopedSkills(channelId)) reachable.add(lower(s));
   }
   for (const s of sanitizeSkillGrantNames(user.skills || [])) reachable.add(lower(s));
+  const departments = await departmentSkillsOf(ownerId);
+  for (const grant of [...departments.active, ...departments.available]) reachable.add(lower(grant.name));
   const own = (skill) => skill.visibility === "personal" && skill.createdBy === ownerId;
   const inReach = (skill) => {
     if (!skill || skill.deleted) return false;

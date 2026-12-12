@@ -1,18 +1,22 @@
 // Departments → one department's editor (the drawer beside the table): its name, its managers and
 // members chosen from the user directory, the people who have no standing right now, its skills
-// (read-only for now) and the delete. Built afresh each time it opens, from the list the page last
-// read, like the Users drawer.
+// (each catalog skill Off, Available or Always active) and the delete. Built afresh each time it
+// opens, from the list the page last read, like the Users drawer.
 //
-// Three separate saves, each the server's own write: Rename sends the name, Save people both
-// lists, Delete asks first. A save answers the department as stored now, and the page reopens the
-// drawer on it.
+// Four separate saves, each the server's own write: Rename sends the name, Save people both
+// lists, Save skills both skill lists, Delete asks first. A save answers the department as stored
+// now, and the page reopens the drawer on it.
 import type { Api } from "../../kit/api.ts";
 import { h } from "../../kit/dom.ts";
 import { markClean, markDirty } from "../../kit/release.ts";
 import type { DialogOptions } from "../../views/confirm-dialog.ts";
 import { mountUserPicker } from "../../views/user-picker.ts";
 import {
-  type Department, deleteDialog, eligibleId, type PeopleDirectory, peopleChange, pickerUsers, plural, readChange, samePeople, withoutStanding,
+  changeSummary, DEPARTMENT_SKILL_LEVELS, type DepartmentSkillLevel, isLevel, LEVEL_HELP, LEVEL_LABEL, levelOf, levelsDirty, levelsFrom, listsFrom, skillMatches,
+} from "../../views/department-skills.ts";
+import {
+  type Department, deleteDialog, type DepartmentSkillOption, eligibleId, type PeopleDirectory, peopleChange, pickerUsers, plural, readChange, samePeople,
+  skillEditorRows, withoutStanding,
 } from "./model.ts";
 
 export interface DrawerContext {
@@ -22,6 +26,8 @@ export interface DrawerContext {
   // The user directory, or the reason it could not be read.
   directory: () => PeopleDirectory | null;
   directoryError: () => string;
+  // The catalog skills a department can be given (the listing's `skillOptions`).
+  skillOptions: () => readonly DepartmentSkillOption[];
   // Close the drawer.
   close: () => void;
   // The department as a save answered it: the page stores it and reopens the drawer; resolves to the new drawer.
@@ -42,6 +48,55 @@ function readOnlyPeople(list: Department["managers"]) {
 
 function skillsLine(label: string, skills: readonly string[]) {
   return h("p", { class: "dept-skills-line" }, h("strong", null, `${label}: `), skills.length ? skills.join(", ") : "none");
+}
+
+// The skills editor: a search over the catalog and, per skill, its level for this department. The
+// chosen skills are listed first; the rest show while searching (or with "Show all skills").
+function skillsEditor(department: Department, options: readonly DepartmentSkillOption[], onChange: () => void) {
+  const rows = skillEditorRows(department, options);
+  const original = levelsFrom(department.activeSkills, department.availableSkills);
+  const levels: Record<string, DepartmentSkillLevel> = { ...original };
+  const search = h("input", { class: "dept-skills-search", attrs: { type: "search", placeholder: "Search skills to add…", autocomplete: "off", maxlength: 120 }, aria: { label: "Search skills" } });
+  const showAll = h("input", { class: "dept-skills-all", attrs: { type: "checkbox" } });
+  const list = h("div", { class: "dept-skill-list", attrs: { id: "dept-skill-list", role: "list" } });
+  const empty = h("p", { class: "hint dept-skills-empty" });
+  const render = () => {
+    const query = search.value;
+    const shown = rows.filter((row) => skillMatches(row, query)
+      && (levelOf(levels, row.key) !== "off" || levelOf(original, row.key) !== "off" || showAll.checked || query.trim() !== ""));
+    list.replaceChildren(...shown.map((row) => {
+      const level = levelOf(levels, row.key);
+      const select = h("select", { class: "dept-skill-level", attrs: { title: LEVEL_HELP[level] }, aria: { label: `${row.name}: for the department` }, dataset: { skill: row.key.toLowerCase() } },
+        DEPARTMENT_SKILL_LEVELS.filter((option) => !row.unavailable || option === "off" || option === level)
+          .map((option) => h("option", { attrs: { value: option, selected: option === level } }, LEVEL_LABEL[option])));
+      select.addEventListener("change", () => {
+        const key = row.key.toLowerCase();
+        if (!isLevel(select.value)) return;
+        if (select.value === "off") delete levels[key]; else levels[key] = select.value;
+        onChange();
+        render();
+      });
+      return h("div", { class: ["dept-skill-row", `level-${level}`], attrs: { role: "listitem" }, dataset: { key: row.key.toLowerCase() } },
+        h("div", { class: "dept-skill-text" },
+          h("span", { class: "dept-skill-name" }, row.name, row.name.toLowerCase() !== row.key.toLowerCase() ? h("code", null, row.key) : null),
+          row.unavailable ? h("span", { class: "hint" }, "No longer a skill a department can load: it can only be switched off.")
+            : row.description ? h("span", { class: "hint dept-skill-desc", attrs: { title: row.description } }, row.description) : null),
+        select);
+    }));
+    empty.textContent = shown.length ? "" : query.trim() ? "No skills match your search." : rows.length ? "The department gives no skill yet. Search above, or show all skills, to choose some." : "There are no catalog skills to choose yet.";
+  };
+  search.addEventListener("input", render);
+  showAll.addEventListener("change", render);
+  render();
+  const element = h("div", { class: "dept-skills-editor" },
+    h("div", { class: "dept-skills-tools" }, search, h("label", { class: "hint dept-skills-all-label" }, showAll, " Show all skills")),
+    list, empty);
+  return {
+    element,
+    dirty: () => levelsDirty(levels, original),
+    summary: () => changeSummary(levels, original),
+    lists: () => listsFrom(levels, rows.map((row) => row.key)),
+  };
 }
 
 export function buildDrawer(department: Department, context: DrawerContext): HTMLElement {
@@ -66,6 +121,15 @@ export function buildDrawer(department: Department, context: DrawerContext): HTM
       `Not approved right now, so the department gives them nothing: ${lacking.map((person) => person.name).join(", ")}. `,
       "Approve them on the Users page, or remove them here.")
     : null;
+
+  const skillsState = h("span", { class: "saved dept-skills-state", attrs: { role: "status" } });
+  const saveSkills = h("button", { class: "dept-save-skills", attrs: { type: "button", disabled: true } }, "Save skills");
+  const skills = skillsEditor(department, context.skillOptions(), () => {
+    const dirty = skills.dirty();
+    if (dirty) markDirty(saveSkills); else markClean(saveSkills);
+    saveSkills.disabled = !dirty;
+    skillsState.textContent = dirty ? `Unsaved: ${skills.summary()}` : "";
+  });
 
   const remove = h("button", { class: "ghost dept-delete", attrs: { type: "button" } }, "Delete department");
   const deleteState = h("span", { class: "saved dept-delete-state", attrs: { role: "status" } });
@@ -96,7 +160,9 @@ export function buildDrawer(department: Department, context: DrawerContext): HTM
       h("label", { class: "fldlab" }, "Skills"),
       skillsLine("Always active", department.activeSkills),
       skillsLine("Available", department.availableSkills),
-      h("p", { class: "hint" }, "Shown here for reference: department skills cannot be chosen yet.")),
+      h("p", { class: "hint" }, "Always active: on in every run its people start, in any conversation, and they cannot switch it off. Available: each of them can switch it on for themselves. Nobody else in a conversation gets them. The department's managers can choose these too, on their Activity page."),
+      skills.element),
+    h("div", { class: "drawer-foot dept-skills-foot" }, saveSkills, " ", skillsState),
     h("div", { class: "drawer-foot dept-danger" }, remove, " ", deleteState));
   name.id = "dept-name-input";
 
@@ -136,7 +202,23 @@ export function buildDrawer(department: Department, context: DrawerContext): HTM
   close.addEventListener("click", () => {
     markClean(name);
     markClean(managersHost);
+    markClean(saveSkills);
     context.close();
+  });
+
+  saveSkills.addEventListener("click", async () => {
+    skillsState.textContent = "saving…";
+    saveSkills.disabled = true;
+    try {
+      const updated = readChange(await api.put(`${departmentPath(department.id)}/skills`, skills.lists()));
+      markClean(saveSkills);
+      const reopened = await context.saved(updated);
+      const note = reopened?.querySelector<HTMLElement>(".dept-skills-state");
+      if (note) note.textContent = "✓ saved";
+    } catch (error) {
+      skillsState.textContent = failure(error);
+      saveSkills.disabled = false;
+    }
   });
 
   rename.addEventListener("click", async () => {
@@ -177,6 +259,7 @@ export function buildDrawer(department: Department, context: DrawerContext): HTM
       await api.del(departmentPath(department.id));
       markClean(name);
       markClean(managersHost);
+      markClean(saveSkills);
       context.deleted(department);
     } catch (error) {
       remove.disabled = false;

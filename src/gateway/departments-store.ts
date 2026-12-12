@@ -12,7 +12,7 @@ export type DepartmentRole = "manager" | "member";
 export interface DepartmentRow {
   id: string;
   name: string;
-  /** The department's later fields (its skills), as stored. */
+  /** The department's own fields beyond its name: `activeSkills` and `availableSkills`, as stored. */
   data: Record<string, unknown>;
   createdMs: number;
   updatedMs: number;
@@ -84,6 +84,14 @@ export function insertDepartment(row: { id: string; name: string; data?: Record<
 /** Rename one department. False when there is no such department. */
 export function renameDepartmentRow(id: string, name: string, now = Date.now()): boolean {
   return Number(getDb().prepare("UPDATE departments SET name = ?, updated_ms = ? WHERE id = ?").run(name, now, id).changes) > 0;
+}
+
+/**
+ * Replace one department's `data` blob (its skills). The caller read the row, decided and hands
+ * over the whole blob in the same tick. False when there is no such department.
+ */
+export function writeDepartmentData(id: string, data: Record<string, unknown>, now = Date.now()): boolean {
+  return Number(getDb().prepare("UPDATE departments SET data = ?, updated_ms = ? WHERE id = ?").run(JSON.stringify(data ?? {}), now, id).changes) > 0;
 }
 
 /** Delete one department; its people's rows go with it (ON DELETE CASCADE). False when there was none. */

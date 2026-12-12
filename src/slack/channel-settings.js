@@ -1408,6 +1408,20 @@ function apiTokensPage(snapshot, state) {
   return blocks;
 }
 
+// What the person's departments give them (gateway/user-settings.js personalSkillPicker): the
+// always-active skills, which are not theirs to switch off and are never listed as personal, the
+// available ones the picker above offers, and own grants that lapsed with a department.
+function departmentSkillLines(picker = {}) {
+  const lines = [];
+  const from = (names = []) => escapeMrkdwn(names.join(", "));
+  const active = picker.departmentActive || [];
+  if (active.length) lines.push(context(`*Always active from your departments* (you cannot switch these off): ${active.map((grant) => `\`${escapeMrkdwn(grant.key)}\` _(${from(grant.departments)})_`).join(", ")}`));
+  const available = (picker.options || []).filter((option) => (option.departments || []).length);
+  if (available.length) lines.push(context(`*Available from your departments* (switch them on above): ${available.map((option) => `\`${escapeMrkdwn(option.key)}\` _(${from(option.departments)})_`).join(", ")}`));
+  if ((picker.lapsed || []).length) lines.push(context(`⚠️ Not loaded: ${picker.lapsed.map((slug) => `\`${escapeMrkdwn(slug)}\``).join(", ")} — you added it while one of your departments made it available, and none does now. It loads again if a department makes it available to you.`));
+  return lines;
+}
+
 // ── You ──────────────────────────────────────────────────────────────────────────────────────
 function youPage(snapshot, state, opts) {
   return [
@@ -1417,6 +1431,7 @@ function youPage(snapshot, state, opts) {
     ...variableRows(snapshot, state, "p", { editable: true }),
     header("Skills"),
     ...skillPicker(CHANNEL_SETTINGS_MY_SKILLS_SELECT_ACTION_ID, snapshot.mySkillPicker, "Add a skill for your runs…"),
+    ...departmentSkillLines(snapshot.mySkillPicker),
     ...((snapshot.mySkillPicker?.foreign || []).length
       ? [context(`⚠️ Not loaded: ${snapshot.mySkillPicker.foreign.map((slug) => `\`${escapeMrkdwn(slug)}\``).join(", ")} — another person's personal skill. Only its author can use it; ask them to make it an organization skill. Your next skill change here removes it.`)]
       : []),

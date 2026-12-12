@@ -709,6 +709,9 @@ export function buildControlPlane(ctx) {
     // skill_grants: a grant at organization scope is an admin's, and adding one keeps its card
     // (the former add_org_skills); removing one is automatic (remove_org_skills). Channel and
     // personal scope are any member's own, with no card; the handler checks who the author is.
+    // Department scope is its managers' and admins' (no card: a manager choosing their own
+    // department's skills is the decision itself); gateway/departments.ts setDepartmentSkills
+    // checks the author's live standing right before it writes.
     ["skill_grants", gateByAction({
       show: { authz: "any", details: AUTOMATIC },
       add: {

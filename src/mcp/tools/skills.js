@@ -57,6 +57,7 @@ import { syncOneSource, runScheduledSkillSync } from "../../gateway/skills/index
 import { logEvent } from "../../util/logger.js";
 import { patchSkillRoi, getSkillRoi, getDefaultRoiRate, roiMinutes, roiRate, ROI_MAX_MINUTES, ROI_MAX_RATE } from "../../gateway/roi.js";
 import { audience } from "../tool-audience.ts";
+import { DepartmentError, departmentSkillsAuthority, departmentSkillsOf, departmentsOf, getDepartment, listDepartments, managedDepartments, setDepartmentSkills } from "../../gateway/departments.ts";
 import { actionTool } from "../tool-actions.ts";
 import { retiredMentionsWarning, retiredToolMentions } from "../tool-names.ts";
 
@@ -229,15 +230,26 @@ export function register(server, ctx) {
 
   // Who the author is here: a person, an approved one, one with a personal scope (authorChecks).
   const { isAdminUser, approvedAuthor, personalAuthor } = authorChecks(ctx);
+  // What the author's departments give them (gateway/departments.ts), read live: only for a person
+  // the gateway vouched for, never the HTTP API principal (the same rule as personal grants).
+  const myDepartmentSkills = async () => (createdBy && !ctx.apiPrincipal && !ctx.unvouchedPrincipal
+    ? departmentSkillsOf(createdBy)
+    : { active: [], available: [] });
   const activeSkillSlugs = async () => {
     const stored = (await loadMeta()) || {};
     const user = createdBy ? (await getUser(createdBy)) || {} : {};
-    return new Set(resolveAccessGrants({ organization: getOrgAccessGrants(), channel: withTemplateSkills(stored), user }).skills.map((s) => String(s).toLowerCase()));
+    const departments = await myDepartmentSkills();
+    const tiers = resolveAccessGrants({ organization: getOrgAccessGrants(), channel: withTemplateSkills(stored), user }).skills;
+    return new Set([...tiers, ...departments.active.map((grant) => grant.name)].map((s) => String(s).toLowerCase()));
   };
-  const visibleSkill = async (key) => {
+  // `forMe`: the author asks for their OWN use (the catalog, a personal grant), so a hidden skill
+  // one of their departments makes available counts as visible. A conversation's skills are never
+  // chosen through that (canSeeSkill `available`).
+  const visibleSkill = async (key, { forMe = false } = {}) => {
     const skill = getSkill(key);
     if (!skill) return null;
-    return canSeeSkill(skill, { userId: createdBy, isAdmin: await isAdminUser(), active: (await activeSkillSlugs()).has(skill.slug.toLowerCase()) }) ? skill : null;
+    const available = forMe && (await myDepartmentSkills()).available.some((grant) => grant.name.toLowerCase() === skill.slug.toLowerCase());
+    return canSeeSkill(skill, { userId: createdBy, isAdmin: await isAdminUser(), active: (await activeSkillSlugs()).has(skill.slug.toLowerCase()), available }) ? skill : null;
   };
 
   // The conversation's profile: organization + channel grants (durable) plus the requester's own.
@@ -247,7 +259,7 @@ export function register(server, ctx) {
     const template = templateOfMeta(stored);
     const user = createdBy ? (await getUser(createdBy)) || {} : {};
     // The same resolution a run uses, so personal skills that would be skipped are not shown active.
-    const { shared, effective, skippedSkills } = await resolveRunAccessGrants({ organization: getOrgAccessGrants(), channel: meta, authorId: createdBy, loadUser: async () => user, lookupSkill: getSkill });
+    const { shared, effective, skippedSkills, department } = await resolveRunAccessGrants({ organization: getOrgAccessGrants(), channel: meta, authorId: createdBy, loadUser: async () => user, loadDepartmentSkills: myDepartmentSkills, lookupSkill: getSkill });
     const warnTokens = getSkillsContextWarnTokens();
     return {
       meta,
@@ -256,6 +268,8 @@ export function register(server, ctx) {
       shared,
       effective,
       skippedSkills,
+      // Skill (lower-case) → the names of the author's departments that make it always active.
+      departmentSkills: new Map((department?.sources || []).map((source) => [source.name.toLowerCase(), source.departments.map((entry) => entry.name)])),
       profile: resolveSkillProfile(effective.skills, { warnTokens }),
       sharedProfile: resolveSkillProfile(shared.skills, { warnTokens }),
       orgSkills: new Set((getOrgAccessGrants().skills || []).map((s) => String(s).toLowerCase())),
@@ -273,6 +287,8 @@ export function register(server, ctx) {
   const listSkillsAction = async ({ query = "", category = "", source = "", limit = 60 }) => {
     const admin = await isAdminUser();
     const active = admin ? new Set() : await activeSkillSlugs();
+    // Hidden skills one of the author's departments makes available are theirs to find.
+    for (const grant of admin ? [] : (await myDepartmentSkills()).available) active.add(grant.name.toLowerCase());
     const sourceRow = source ? listSources().find((s) => String(s.id) === source || s.label.toLowerCase() === source.toLowerCase()) : null;
     if (source && !sourceRow) return text(`No skill source named "${source}".`);
     const usage = usageCountsBySlug({ since: new Date(Date.now() - 30 * 86400000).toISOString() });
@@ -286,7 +302,7 @@ export function register(server, ctx) {
   };
 
   const skillInfoAction = async ({ skill: key }) => {
-    const skill = await visibleSkill(key);
+    const skill = await visibleSkill(key, { forMe: true });
     if (!skill) return text(`No catalog skill named "${key}". See skill_catalog action \`list\`.`);
     const rev = effectiveRevisionFor(skill);
     const revs = listRevisions(skill.id);
@@ -306,7 +322,7 @@ export function register(server, ctx) {
   };
 
   const skillFileAction = async ({ skill: key, file = "SKILL.md" }) => {
-    const skill = await visibleSkill(key);
+    const skill = await visibleSkill(key, { forMe: true });
     if (!skill) return text(`No catalog skill named "${key}". See skill_catalog action \`list\`.`);
     const bundle = skillBundle(skill);
     if (!bundle) return text(`\`${skill.slug}\` has no approved revision yet${skill.stagedCount ? ` (${skill.stagedCount} staged for admin review)` : ""}.`);
@@ -357,8 +373,9 @@ export function register(server, ctx) {
     },
   });
 
-  const showGrants = async () => {
-    const { meta, template, profile, orgSkills, channelSkills, templateSkills, sectionSkills, effective, skippedSkills } = await channelProfile();
+  const showGrants = async ({ department: departmentKey } = {}) => {
+    if (departmentKey !== undefined) return showDepartmentGrants(departmentKey);
+    const { meta, template, profile, orgSkills, channelSkills, templateSkills, sectionSkills, departmentSkills, effective, skippedSkills } = await channelProfile();
     if (!effective.skills.length) return text("No skills are granted here yet. Any member can make it follow a template (skill_templates action `list`, then `apply`) or add skills by slug (skill_grants action `add`, scope `channel`); you can add skills for your own runs with scope `personal`.");
     const tier = (e) => {
       const k = e.slug.toLowerCase();
@@ -367,11 +384,17 @@ export function register(server, ctx) {
       if (channelSkills.has(k)) return "added to this channel";
       if (sectionSkills.has(k)) return "this channel's section of the skills repository";
       if (templateSkills.has(k)) return `template ${template?.name || meta.skillTemplate}`;
+      // Always active for you through your departments: yours only, never switched off by you.
+      if (departmentSkills.has(k)) return `always active for you from your department${departmentSkills.get(k).length === 1 ? "" : "s"} ${departmentSkills.get(k).join(", ")}`;
       return "your personal grant";
     };
     const lines = profile.active.map((e) => `• \`${e.slug}\` — ${tier(e)}${e.revision?.version ? `, v${e.revision.version}` : ""}${skillModelPreference(e.skill) ? `, prefers ${skillModelPreference(e.skill).model}` : ""} (~${e.tokens} tokens)`);
     const extra = [];
-    if (skippedSkills.length) extra.push(`Not loaded — a personal skill loads only for its author: ${skippedSkills.map((s) => `\`${s.name}\` (${s.tier === "user" ? "your personal grant" : s.tier}${s.dependency ? `, requires ${s.dependency}` : ""})`).join(", ")}. Remove it from that tier, or have the author make it an organization skill.`);
+    const skippedLabel = (s) => s.tier === "user" ? "your personal grant" : s.tier === "department" ? `from your department${(s.departments || []).length === 1 ? "" : "s"} ${(s.departments || []).map((d) => d.name).join(", ")}` : s.tier;
+    const foreignSkips = skippedSkills.filter((s) => s.reason !== "department-unavailable");
+    const lapsedSkips = skippedSkills.filter((s) => s.reason === "department-unavailable");
+    if (foreignSkips.length) extra.push(`Not loaded — a personal skill loads only for its author: ${foreignSkips.map((s) => `\`${s.name}\` (${skippedLabel(s)}${s.dependency ? `, requires ${s.dependency}` : ""})`).join(", ")}. Remove it from that tier, or have the author make it an organization skill.`);
+    if (lapsedSkips.length) extra.push(`Not loaded — you added ${lapsedSkips.length === 1 ? "it" : "them"} while one of your departments made ${lapsedSkips.length === 1 ? "it" : "them"} available, and none does now: ${lapsedSkips.map((s) => `\`${s.name}\``).join(", ")}. ${lapsedSkips.length === 1 ? "It loads" : "They load"} again if a department makes ${lapsedSkips.length === 1 ? "it" : "them"} available to you; skill_grants \`remove\` (scope \`personal\`) drops ${lapsedSkips.length === 1 ? "it" : "them"}.`);
     if (profile.unknown.length) extra.push(`Not in the catalog (materialized from a host folder if one exists): ${profile.unknown.map((s) => `\`${s}\``).join(", ")}`);
     if (profile.staged.length) extra.push(`Awaiting admin review, not active yet: ${profile.staged.map((s) => `\`${s.slug}\``).join(", ")}`);
     if (profile.removed.length) extra.push(`Removed from their source (tombstoned): ${profile.removed.map((s) => `\`${s.slug}\``).join(", ")}`);
@@ -383,6 +406,56 @@ export function register(server, ctx) {
     const overlaps = profile.overlaps.length ? `\nOverlapping triggers: ${profile.overlaps.map((o) => `\`${o.a}\` ↔ \`${o.b}\``).join(", ")}` : "";
     const head = template ? `This channel follows the **${template.name}** template (${templateSkills.size} skill(s) from it; skill_grants \`add\` adds on top).\n` : "This channel follows no template (skill_templates action `apply` assigns one).\n";
     return text(clipText(`${head}${lines.join("\n")}\n\n${cost}${overlaps}${extra.length ? `\n\n${extra.join("\n")}` : ""}`));
+  };
+
+  // ── Department scope: a department's skills (gateway/departments.ts) ──────────────────────
+  // Chosen by a current manager of that department or an organization admin, from a person's own
+  // message: setDepartmentSkills checks that again, live, right before it writes. Always active
+  // skills load in every run its people start, anywhere; available ones are theirs to switch on.
+  const DEPARTMENT_PERSON_ONLY = "Department skills are chosen by a person — a manager of the department or an organization admin — from their own message.";
+  const findDepartment = async (key) => {
+    const wanted = String(key || "").trim();
+    if (!wanted) return null;
+    return (await listDepartments()).find((entry) => entry.id === wanted || entry.name.toLowerCase() === wanted.toLowerCase()) || null;
+  };
+  const departmentBy = () => ({ actor: createdBy, source: "gateway-mcp", userId: createdBy, via: "gateway-mcp" });
+  const departmentSummary = (department) => `**${department.name}** — always active: ${department.activeSkills.map((s) => `\`${s}\``).join(", ") || "(none)"}; available: ${department.availableSkills.map((s) => `\`${s}\``).join(", ") || "(none)"}.`;
+  // The department named, when the author may see its skills: its people, and its managers and admins.
+  const openDepartment = async (key, { manage }) => {
+    if (!createdBy || ctx.apiPrincipal || ctx.unvouchedPrincipal) return { refusal: DEPARTMENT_PERSON_ONLY };
+    const department = await findDepartment(key);
+    const mine = department ? (await departmentsOf(createdBy)).some((entry) => entry.id === department.id) : false;
+    const authority = department ? await departmentSkillsAuthority(department.id, departmentBy()) : null;
+    // A department the author may not see is answered like one that does not exist.
+    if (!department || !(authority || (!manage && mine))) {
+      const managed = await managedDepartments(createdBy);
+      return { refusal: manage
+        ? `You cannot choose skills for a department named "${String(key || "")}": only its managers and organization admins can.${managed.length ? ` You manage: ${managed.map((entry) => entry.name).join(", ")}.` : ""}`
+        : `No department named "${String(key || "")}" that you are in or manage.` };
+    }
+    return { department };
+  };
+  const showDepartmentGrants = async (key) => {
+    const opened = await openDepartment(key, { manage: false });
+    if (opened.refusal) return text(opened.refusal);
+    return text(`${departmentSummary(opened.department)}\nAlways active skills load in every run its people start, in any conversation; available ones they can switch on for themselves (scope \`personal\`).`);
+  };
+  const changeDepartment = async ({ department: key, slugs, level }, adding) => {
+    if (adding && level !== "active" && level !== "available") return text("Say how the department gets these skills: `level: \"active\"` (always active for its people, they cannot switch it off) or `level: \"available\"` (each person can switch it on for themselves).");
+    const opened = await openDepartment(key, { manage: true });
+    if (opened.refusal) return text(opened.refusal);
+    const department = opened.department;
+    const named = new Set(slugs.map((slug) => (getSkill(slug)?.slug || slug).toLowerCase()).concat(slugs.map((slug) => String(slug).toLowerCase())));
+    const keep = (list) => list.filter((name) => !named.has(name.toLowerCase()));
+    const next = { active: keep(department.activeSkills), available: keep(department.availableSkills) };
+    if (adding) next[level].push(...slugs);
+    try {
+      const updated = await setDepartmentSkills(department.id, next, departmentBy());
+      return text(`✅ ${departmentSummary(updated)}\nIts people get the change on their next message, in any conversation.`);
+    } catch (error) {
+      if (error instanceof DepartmentError) return text(`🚫 ${error.message}`);
+      throw error;
+    }
   };
 
   // Channel scope: any member of this conversation.
@@ -428,14 +501,19 @@ export function register(server, ctx) {
     if (!(await personalAuthor())) return text("Only approved members have personal skill grants.");
     const known = [];
     const unknown = [];
+    const admin = await isAdminUser();
+    const throughDepartment = [];
     for (const s of slugs) {
-      const skill = await visibleSkill(s);
+      const skill = await visibleSkill(s, { forMe: true });
       // An admin can SEE everyone's personal skills, but may only hold their own.
-      if (skill && !skill.deleted && !isForeignPersonalSkill(skill, createdBy)) known.push(skill.slug);
-      else unknown.push(s);
+      if (skill && !skill.deleted && !isForeignPersonalSkill(skill, createdBy)) {
+        known.push(skill.slug);
+        // Visible to the author only because a department makes it available (access-grants.js).
+        if (!admin && skill.visibility !== "personal" && !skill.discoverable && !(await activeSkillSlugs()).has(skill.slug.toLowerCase())) throughDepartment.push(skill.slug);
+      } else unknown.push(s);
     }
     if (!known.length) return text(`None of those are catalog skills you can add: ${unknown.join(", ")}. Another person's personal skill must be made an organization skill first.`);
-    const r = await grantSkillsToUser(createdBy, known);
+    const r = await grantSkillsToUser(createdBy, known, { throughDepartment });
     // Match the personal picker audit: verified owner and actual grant delta only, never
     // skill contents or caller-supplied identity. Retries that change nothing add no receipt.
     if (r.added.length) await logEvent("user_skills_updated", { user: createdBy, author: createdBy, channel: channelId, slug, source: "gateway-mcp", added: r.added, removed: [] });
@@ -465,36 +543,44 @@ export function register(server, ctx) {
     return text(`🗑️ Removed ${r.removed.length} organization grant(s)${r.removed.length ? `: ${r.removed.join(", ")}` : ""}. Organization-wide now: ${r.names.join(", ") || "(none)"}.${stillRequiredLine(r.stillRequired)}`);
   };
 
-  const ADD_GRANTS = { channel: addChannelGrants, personal: addPersonalGrants, organization: addOrganizationGrants };
-  const REMOVE_GRANTS = { channel: removeChannelGrants, personal: removePersonalGrants, organization: removeOrganizationGrants };
+  const ADD_GRANTS = { channel: addChannelGrants, personal: addPersonalGrants, organization: addOrganizationGrants, department: (args) => changeDepartment(args, true) };
+  const REMOVE_GRANTS = { channel: removeChannelGrants, personal: removePersonalGrants, organization: removeOrganizationGrants, department: (args) => changeDepartment(args, false) };
   const GRANT_SLUGS = z.array(z.string()).min(1).describe("Skill slugs (skill_catalog action `list`)");
-  const GRANT_SCOPE = z.enum(["channel", "personal", "organization"]).describe("channel: this conversation (any member). personal: your own runs in every conversation. organization: every conversation (organization admins).");
+  const GRANT_SCOPE = z.enum(["channel", "personal", "organization", "department"]).describe("channel: this conversation (any member). personal: your own runs in every conversation. organization: every conversation (organization admins). department: the people of one department, in every conversation (its managers and organization admins; name it in `department`).");
+  const GRANT_DEPARTMENT = z.string().max(200).optional().describe("Scope `department` only: the department's id (dep-…) or its exact name.");
+  const GRANT_LEVEL = z.enum(["active", "available"]).optional().describe("Scope `department`, action `add` only: `active` = always active for every person of the department (they cannot switch it off); `available` = each of them can switch it on for themselves. Adding a skill at the other level moves it.");
   // An organization grant is an admin's: offered (listed) to admins only. The gate decides it.
   const ORGANIZATION_ADMINS = { scope: { organization: "admin" } };
+  // `department` belongs to scope `department` alone, and that scope needs it.
+  const withDepartment = (handler) => (args) => {
+    if (args.scope === "department" && !String(args.department || "").trim()) return text("Name the department in `department` (its id or exact name).");
+    if (args.scope !== "department" && (args.department !== undefined || args.level !== undefined)) return text("`department` and `level` belong to scope `department` only.");
+    return handler(args);
+  };
 
   actionTool(server, ctx, {
     name: "skill_grants",
-    header: "Which catalog skills load: in this conversation (scope `channel`, any member), in your own runs everywhere (scope `personal`), or in every conversation (scope `organization`, admins; adding one asks an admin to approve). Whatever a granted skill requires loads with it as a dependency, not as a grant of its own. Changes take effect on the next message; nothing else needs an approval.",
+    header: "Which catalog skills load: in this conversation (scope `channel`, any member), in your own runs everywhere (scope `personal`), for the people of a department everywhere (scope `department`, its managers and admins), or in every conversation (scope `organization`, admins; adding one asks an admin to approve). Whatever a granted skill requires loads with it as a dependency, not as a grant of its own. Changes take effect on the next message; nothing else needs an approval.",
     actions: {
       show: {
         audience: "everyone",
-        fields: {},
-        line: "the skills active here: grants by tier (organization / this channel / your personal), dependencies pulled in automatically, anything missing or awaiting review, compatibility notes and the estimated always-on context cost",
+        fields: { department: GRANT_DEPARTMENT.describe("Optional: a department you are in or manage (id or exact name) — shows its always-active and available skills instead of what is active here.") },
+        line: "the skills active here: grants by tier (organization / this channel / your departments / your personal), dependencies pulled in automatically, anything missing or awaiting review, compatibility notes and the estimated always-on context cost; with `department`, that department's always-active and available skills",
         handler: showGrants,
       },
       add: {
         audience: "everyone",
-        fields: { scope: GRANT_SCOPE, slugs: GRANT_SLUGS },
+        fields: { scope: GRANT_SCOPE, slugs: GRANT_SLUGS, department: GRANT_DEPARTMENT, level: GRANT_LEVEL },
         values: ORGANIZATION_ADMINS,
-        line: "grant skills (`slugs`) in a `scope`; at channel scope it also turns a deactivated template or channel skill back on",
-        handler: ({ scope, slugs }) => ADD_GRANTS[scope]({ slugs }),
+        line: "grant skills (`slugs`) in a `scope`; at channel scope it also turns a deactivated template or channel skill back on; at department scope name the `department` and the `level` (`active` or `available`)",
+        handler: withDepartment(({ scope, ...args }) => ADD_GRANTS[scope]({ ...args })),
       },
       remove: {
         audience: "everyone",
-        fields: { scope: GRANT_SCOPE, slugs: GRANT_SLUGS },
+        fields: { scope: GRANT_SCOPE, slugs: GRANT_SLUGS, department: GRANT_DEPARTMENT },
         values: ORGANIZATION_ADMINS,
-        line: "remove skills (`slugs`) from a `scope`. At channel scope an explicit grant is removed, and a skill this channel's template or its own section brings in is turned off for this conversation only — it stays in the catalog (what \"delete this skill\" means for a channel member); organization grants, and skills that load only because another one requires them, are not removed there",
-        handler: ({ scope, slugs }) => REMOVE_GRANTS[scope]({ slugs }),
+        line: "remove skills (`slugs`) from a `scope`. At channel scope an explicit grant is removed, and a skill this channel's template or its own section brings in is turned off for this conversation only — it stays in the catalog (what \"delete this skill\" means for a channel member); organization grants, and skills that load only because another one requires them, are not removed there. At department scope the skills are switched off for the `department` (neither active nor available)",
+        handler: withDepartment(({ scope, ...args }) => REMOVE_GRANTS[scope]({ ...args })),
       },
     },
   });

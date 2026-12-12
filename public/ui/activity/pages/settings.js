@@ -14,6 +14,7 @@ import { mcps } from "../settings/mcps.js";
 import { initialSection, MOVED_SECTIONS, OWN_GROUP, scopeSections, sectionById, sectionNav } from "../settings/nav.js";
 import { clearSecrets, empty, formOf, isRecord, text } from "../settings/parts.js";
 import { skills } from "../settings/skills.js";
+import { DISCARD_DEPARTMENT_SKILLS, departmentSkillsDirty, emptyDepartmentSkills } from "../settings/department-skills.js";
 import { ssh } from "../settings/ssh.js";
 import { variables } from "../settings/variables.js";
 import { voice } from "../settings/voice.js";
@@ -57,9 +58,10 @@ const sectionOf = (id) => (Object.hasOwn(SECTIONS, id) ? SECTIONS[id] : general)
 const platforms = platformCopy(boot.platforms);
 const scope = channelScope({ api, boot, platforms, ended: () => chrome.ended });
 // What leaving the section shown throws away, and whether the person agreed to it.
-const dirty = (state) => !state.ended && (state.scope === "channel" ? channelDirty(state) : state.section === "skills" && skillsDirty(state.skills));
+const dirty = (state) => !state.ended && (state.scope === "channel" ? channelDirty(state)
+    : state.section === "skills" && (skillsDirty(state.skills) || departmentSkillsDirty(state.departments)));
 const leaveOk = (state) => !dirty(state) || !globalThis.confirm
-    || globalThis.confirm(state.scope === "channel" ? channelQuestion(state) : DISCARD_SKILLS);
+    || globalThis.confirm(state.scope === "channel" ? channelQuestion(state) : departmentSkillsDirty(state.departments) ? DISCARD_DEPARTMENT_SKILLS : DISCARD_SKILLS);
 // Where the page was opened: the channel scope's own path, or the older Channels page's.
 const CHANNEL_PATH = /\/(?:settings\/)?channels\/?$/;
 const openedInChannels = CHANNEL_PATH.test(location.pathname);
@@ -288,6 +290,7 @@ const page = definePage({
         tokens: { channels: null, channelId: start?.channelId ?? "", list: null, loading: false, message: "" },
         connections: initialConnections(boot.sub.connectionsNew),
         skills: emptySkillPicker(),
+        departments: emptyDepartmentSkills(),
         ...emptyChannelScope(start?.channelId ?? ""),
         attention: latestSettingsAttention(),
     },
@@ -419,7 +422,7 @@ chrome.onEnd(() => {
     stopConnections();
     scope.clear(mounted.ctx);
     mounted.ctx.set({ ended: true, busy: false, settings: null, editing: null, draft: null, formError: null,
-        tokens: { channels: null, channelId: "", list: null, loading: false, message: "" }, connections: initialConnections(false), skills: emptySkillPicker(), ...emptyChannelScope(), attention: NO_ATTENTION });
+        tokens: { channels: null, channelId: "", list: null, loading: false, message: "" }, connections: initialConnections(false), skills: emptySkillPicker(), departments: emptyDepartmentSkills(), ...emptyChannelScope(), attention: NO_ATTENTION });
     // The page's own dialogs only: the kit's release messages stay.
     for (const dialog of Array.from(document.querySelectorAll("dialog[open]:not([data-cg-kit])")))
         dialog.close();

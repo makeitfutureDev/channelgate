@@ -30,6 +30,24 @@ export function readDepartments(value) {
         throw new TypeError("The department listing is not a list");
     return value.departments.map(readDepartment).filter((department) => department !== null);
 }
+// The `skillOptions` of a listing: the catalog skills a department can be given ([] when absent).
+export function readSkillOptions(value) {
+    const list = isRecord(value) && Array.isArray(value.skillOptions) ? value.skillOptions : [];
+    return list.filter(isRecord).filter((option) => text(option.key))
+        .map((option) => ({ key: text(option.key), name: text(option.name) || text(option.key), description: text(option.description) }));
+}
+// The rows of a department's skills editor: every option, and every skill the department already
+// has that is no longer an option (it can only be switched off), the chosen ones first.
+export function skillEditorRows(department, options) {
+    const rows = new Map(options.map((option) => [option.key.toLowerCase(), { ...option, unavailable: false }]));
+    for (const name of [...department.activeSkills, ...department.availableSkills]) {
+        if (!rows.has(name.toLowerCase()))
+            rows.set(name.toLowerCase(), { key: name, name, description: "", unavailable: true });
+    }
+    const chosen = new Set([...department.activeSkills, ...department.availableSkills].map((name) => name.toLowerCase()));
+    return [...rows.values()].sort((a, b) => Number(chosen.has(b.key.toLowerCase())) - Number(chosen.has(a.key.toLowerCase()))
+        || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+}
 // The department of a create, rename or people answer.
 export function readChange(value) {
     const department = isRecord(value) ? readDepartment(value.department) : null;

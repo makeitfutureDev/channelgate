@@ -181,6 +181,10 @@ opens (it applies only migrations newer than the stored version).
 - Migration 76 adds `departments` and `department_members` (the admin Departments page), which
   0.7.0 does not read: the departments stay stored but have no page and no effect until 0.7.3 is
   back.
+- Not a migration: department skills live in a department's stored data and a person's
+  `departmentSkillGrants` marker on their user record, which 0.7.0 does not read, so on 0.7.0 no
+  department skill loads, and a personal grant that had lapsed with its department loads again
+  like any personal grant.
 - Not a migration, also kept: the named-member cleanup of step 3, and the one list of catalog
   connections a conversation is stored with once 0.7.3 writes it (0.7.0 reads a separate Codex
   list, so such a conversation's Codex turns have no catalog connections on 0.7.0 until they are
@@ -192,9 +196,15 @@ opens (it applies only migrations newer than the stored version).
   people into departments, each with managers and members chosen from the user directory (approved
   users and admins, on any chat system; a person may be in several departments), renames and
   deletes them. Every change is audited (`department_created`, `department_renamed`,
-  `department_deleted`, `department_people_changed`, ids only). A department gives its people
-  nothing yet: department skills and a manager's access come in later changes. FEATURES.md
-  "Departments".
+  `department_deleted`, `department_people_changed`, ids only). FEATURES.md "Departments".
+- Added: **department skills**. A department's managers (or an organization admin) make catalog
+  skills Always active (loaded in every run its people start, in any conversation, on every chat
+  system and harness; they cannot switch them off) or Available (theirs to switch on, even when
+  the skill is not listed for everyone) — on the admin Departments page, on the Activity page
+  (Settings → Skills) and through `skill_grants` with scope `department`. Nobody else in a
+  conversation gets them. Audited as `department_skills_changed`. A department person's Claude
+  turns keep the warm session when their department skills are all listed in the catalog.
+  FEATURES.md "Department skills".
 - Fixed: a skill whose grant was removed (a person's own, a conversation's, a thread's or the
   organization's) is no longer offered by a thread that resumes its earlier session. Delivery
   already stopped, but Claude Code still listed the skill from the conversation's own history.

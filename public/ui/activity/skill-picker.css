@@ -42,3 +42,15 @@
 .skills-savebar[hidden]{display:none}
 #skills-savebar-text{flex:1;font-size:13px;color:var(--muted)}
 .order-button.primary{background:var(--orange);border-color:var(--orange);color:#fff}
+/* Department skills (ui/activity/settings/department-skills.ts): the switch between the person's
+   own skills and each department they manage, and a level choice on each card. */
+.dept-skills-switch{margin:12px 0 4px}
+.dept-skills-switch .settings-copy{margin:0 0 8px}
+.skills-badge.source-department,.skills-badge.source-department-available{border-color:var(--blue,#4a7bd0);color:var(--blue,#4a7bd0)}
+.dept-skill-card{cursor:default}
+.dept-skill-level{flex:none;width:auto;max-width:9.5em;height:30px;margin:4px 0 0;padding:4px 8px;border:1px solid var(--line-2);border-radius:7px;background:var(--panel-dark);color:var(--ink);font:12px var(--font)}
+.dept-skill-level:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+.skills-badge.level-active{border-color:var(--orange);color:var(--orange)}
+.skills-badge.level-available{border-color:var(--blue,#4a7bd0);color:var(--blue,#4a7bd0)}
+#dept-skills-status{color:var(--muted);font-size:13px;margin:10px 0}
+#dept-skills-status:empty{display:none}

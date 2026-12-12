@@ -30,8 +30,10 @@ saved revision or pending proposal accurately. See `references/memory-and-rules.
 Two tools cover the catalog and the grants, each with an `action`:
 
 - `skill_grants` action `show` — the skills granted here (organization tier + this channel + the
-  requester's personal grants), dependencies that were pulled in automatically, anything
-  missing or awaiting review, and the estimated always-on context cost.
+  requester's departments' always active skills + the requester's personal grants), dependencies
+  that were pulled in automatically, anything missing or awaiting review, and the estimated
+  always-on context cost. With `department` (an id or exact name) it shows that department's
+  always active and available skills instead (a department the requester is in or manages).
 - `skill_catalog` action `list` (optional `query`, `category`, `source`) — search discoverable
   skills by slug, name, description, tags, category and source. Admins see all; an ordinary
   member also sees non-discoverable skills already active in this conversation.
@@ -50,6 +52,13 @@ Three tiers, three owners:
   automatically. It belongs to the channel: **any member** creates, edits or deactivates it.
 - **Organization** — the shared library every conversation can use. **Admins** moderate it.
 
+A **department** (set up by an admin) can also give its people catalog skills: **always active**
+ones load in every run its people start, in any conversation, and they cannot switch them off;
+**available** ones each of them may switch on for themselves (`skill_grants` `add`, scope
+`personal`), even when the catalog does not list them for everyone. These are the requester's own,
+never this conversation's: never call a department skill "personal", and name its department when
+you say where a skill comes from (`show` does).
+
 Personal and channel changes never wait for anyone: no Approve card, no "are you sure?". When
 the user asks you to create or update a skill, do it — don't ask again for confirmation, and
 don't ask where it goes (the default below decides). After every create, update, deactivate or
@@ -59,6 +68,19 @@ sees it; the tool result reminds you.
 Only organization-level changes by a non-admin go to an admin, and the tools do that for you:
 the request is filed as a proposal and the user is told. An admin's own organization change
 applies at once.
+
+## A department's skills (its managers and admins)
+
+- `skill_grants` action `add` with `scope: "department"`, `department` (its id or exact name),
+  `slugs` and `level` — `"active"` (always active for everyone in the department) or
+  `"available"` (each of them can switch it on). Adding a skill at the other level moves it.
+- `skill_grants` action `remove` with `scope: "department"`, `department` and `slugs` — switch the
+  skills off for the department.
+
+Only a current manager of that department or an organization admin can do this; anyone else is
+refused in words. A manager who is not an admin newly chooses only skills the catalog lists for
+everyone; nobody's personal skill can be given. No approval card; the change applies to the
+department's people from their next message. Announce it in your reply.
 
 ## Your own grants (any approved member)
 

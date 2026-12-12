@@ -13,6 +13,7 @@ import {
   getComposioMode, getComposioSdkApiKey, getContextWindow, getEngine, getOrgAccessGrants, getPublicUrl, userNudgesEnabled,
 } from "../../config/settings.js";
 import { userReplyMentionsEnabled, userVoiceAutoStartEnabled } from "../../config/user-preferences.js";
+import { departmentSkillsOf } from "../../gateway/departments.ts";
 import { HOME_CONVERSATION_LIST_MAX, usableConversations, visibleConversations, type HomeConversation } from "../../gateway/home-conversations.ts";
 import { modeLabel } from "../../gateway/modes.js";
 import { eligibleSlackThreadsForUser } from "../../gateway/slack-threads.js";
@@ -238,6 +239,11 @@ async function renderHomeView(client: unknown, userId: string, homeView: HomeVie
         ? personalSkills.slice(0, 8).map((name: string) => `• *${name}*`).join("\n") + (personalSkills.length > 8 ? `\n_+ ${personalSkills.length - 8} more_` : "")
         : '_No personal skills yet — ask me "add the X skill for me" in any thread, or browse the catalog with "list skills"._';
       if (orgSkills.length) lines += `\n_Organization-wide: ${orgSkills.length} skill(s) every conversation gets._`;
+      // A department's skills are named as the department's, never as personal ones.
+      const fromDepartments = await departmentSkillsOf(userId).catch(() => ({ active: [], available: [] }));
+      const named = (grants: { name: string; departments: { name: string }[] }[]) => grants.slice(0, 8).map((grant) => `*${grant.name}* (${grant.departments.map((entry) => entry.name).join(", ")})`).join(", ") + (grants.length > 8 ? ` + ${grants.length - 8} more` : "");
+      if (fromDepartments.active.length) lines += `\n_Always active from your departments:_ ${named(fromDepartments.active)}`;
+      if (fromDepartments.available.length) lines += `\n_Available from your departments (switch on in Settings → You):_ ${named(fromDepartments.available)}`;
       return [{ type: "divider" }, { type: "section", text: { type: "mrkdwn", text: `*Your skills*\n${lines}` } }];
     },
     channels: () => channelsSection(client, userId, { admin, approved }),

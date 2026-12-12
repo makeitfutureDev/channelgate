@@ -135,7 +135,7 @@ test("an old name is refused and on the record; a field of another action is ref
     assert.deepEqual([logged[0].name, logged[0].tool], ["add_channel_skills", "skill_grants"]);
     const wrong = await client.callTool({ name: "skill_grants", arguments: { action: "show", scope: "organization", slugs: ["grants-pdf"] } });
     assert.equal(wrong.isError, true);
-    assert.equal(bodyText(wrong), "`skill_grants` with action `show`: `scope`, `slugs` are not an argument of this action. It takes no other arguments. Nothing was changed.");
+    assert.equal(bodyText(wrong), "`skill_grants` with action `show`: `scope`, `slugs` are not an argument of this action. It takes `department`. Nothing was changed.");
     const missing = await client.callTool({ name: "skill_grants", arguments: { action: "add", slugs: ["grants-pdf"] } });
     assert.match(bodyText(missing), /^`skill_grants` with action `add`: `scope`: /);
     // An admin's organization grant still posts its card, under the new name.

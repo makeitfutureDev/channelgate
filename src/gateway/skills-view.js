@@ -146,15 +146,28 @@ export async function channelSkillsView(access, userId, entry) {
   };
 }
 
+/**
+ * The person's own skills ("Only me" / Settings → Skills): their own grants to switch on and off,
+ * the skills their departments make available (badged with the department) and, locked on, the
+ * ones their departments make always active — a department skill is never shown as personal.
+ */
 export async function personalSkillsView(userId, isAdmin) {
   const picker = await personalSkillPicker(userId, isAdmin);
   const mine = new Set(picker.selected.map((slug) => slug.toLowerCase()));
+  const named = (names = []) => names.join(", ");
+  const rows = picker.options.map((option) => {
+    const selected = mine.has(option.key.toLowerCase());
+    const department = named(option.departments);
+    return { key: option.key, name: option.label, description: String(option.description || "").slice(0, 600),
+      selected, locked: false, source: selected ? (department ? "department-available" : "personal") : department ? "department-available" : "", ...(department ? { department } : {}) };
+  });
+  const locked = (picker.departmentActive || []).map((grant) => ({ key: grant.key, name: grant.label, description: String(grant.description || "").slice(0, 600),
+    selected: true, locked: true, source: "department", department: named(grant.departments) }));
   return {
     kind: "personal", editable: true, linked: null, template: "", notLoaded: picker.foreign,
+    lapsed: picker.lapsed || [],
     pending: await pendingSkillApprovals({ proposedBy: userId }),
-    skills: picker.options.map((option) => ({ key: option.key, name: option.label, description: String(option.description || "").slice(0, 600),
-      selected: mine.has(option.key.toLowerCase()), locked: false, source: mine.has(option.key.toLowerCase()) ? "personal" : "" }))
-      .sort((a, b) => Number(b.selected) - Number(a.selected) || a.name.localeCompare(b.name)),
+    skills: [...locked, ...rows].sort((a, b) => Number(b.selected) - Number(a.selected) || a.name.localeCompare(b.name)),
   };
 }
 

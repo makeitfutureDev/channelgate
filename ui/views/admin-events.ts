@@ -49,6 +49,7 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = Object.freeze({
   department_renamed: "Department renamed",
   department_deleted: "Department deleted",
   department_people_changed: "Department people changed",
+  department_skills_changed: "Department skills changed",
   platform_connect: "Platform connected",
   platform_disconnect: "Platform disconnected",
   unauthorized_message: "Unauthorized message",

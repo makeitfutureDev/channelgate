@@ -54,9 +54,14 @@ export function describeOwner(skill) {
 }
 
 // May `userId` see this skill at all? Personal skills are their author's (admins see everything).
-export function canSeeSkill(skill, { userId = "", isAdmin = false, active = false } = {}) {
+// An organization skill: an admin, a discoverable one, one active where it is asked, or one a
+// department of the person makes available or always active for them (`available`, from
+// departments.ts departmentSkillsOf — for the person's OWN use: a door that picks skills for a
+// conversation never passes it, so a department cannot be used to put a hidden skill in front of
+// everyone in a channel).
+export function canSeeSkill(skill, { userId = "", isAdmin = false, active = false, available = false } = {}) {
   if (!skill) return false;
-  if (skill.visibility !== "personal") return isAdmin || skill.discoverable || active;
+  if (skill.visibility !== "personal") return isAdmin || skill.discoverable || active || available;
   return isAdmin || (Boolean(userId) && skill.createdBy === userId);
 }
 
@@ -299,17 +304,34 @@ export async function revokeSkillsFromChannel(channelSlug, slugs, { deactivate =
 }
 
 // A user's own tier: skills only that user's runs carry (Skills Manager's "stars").
-export async function grantSkillsToUser(userId, slugs) {
+//
+// `throughDepartment`: the names among `slugs` the person could add only because one of their
+// departments makes the (otherwise hidden) skill available to them. They are recorded on the user
+// record (`departmentSkillGrants`, lower-case) so the run lets such a grant lapse while no
+// department offers the skill any more (access-grants.js lapsedDepartmentGrants). A name granted
+// again without it (an admin, or the skill became discoverable) is no longer recorded.
+export async function grantSkillsToUser(userId, slugs, { throughDepartment = [] } = {}) {
   const user = (await getUser(userId)) || {};
   const result = resolveGrantSlugs(slugs, sanitizeSkillGrantNames(user.skills || []));
-  await setUser(userId, { skills: result.names });
+  const via = new Set(sanitizeSkillGrantNames(throughDepartment).map((name) => name.toLowerCase()));
+  const marked = new Set(sanitizeSkillGrantNames(user.departmentSkillGrants || []).map((name) => name.toLowerCase()));
+  for (const name of sanitizeSkillGrantNames(slugs)) {
+    const key = (getSkill(name)?.slug || name).toLowerCase();
+    if (via.has(name.toLowerCase()) || via.has(key)) marked.add(key);
+    else marked.delete(key);
+  }
+  const kept = result.names.map((name) => name.toLowerCase());
+  const departmentSkillGrants = [...marked].filter((key) => kept.includes(key));
+  await setUser(userId, { skills: result.names, ...(departmentSkillGrants.length || user.departmentSkillGrants ? { departmentSkillGrants } : {}) });
   return { added: result.added, dependencies: result.dependencies, names: result.names };
 }
 
 export async function revokeSkillsFromUser(userId, slugs) {
   const user = (await getUser(userId)) || {};
   const result = dropGrantSlugs(slugs, sanitizeSkillGrantNames(user.skills || []));
-  await setUser(userId, { skills: result.names });
+  const kept = new Set(result.names.map((name) => name.toLowerCase()));
+  const marked = sanitizeSkillGrantNames(user.departmentSkillGrants || []).filter((name) => kept.has(name.toLowerCase()));
+  await setUser(userId, { skills: result.names, ...(user.departmentSkillGrants ? { departmentSkillGrants: marked } : {}) });
   return { removed: result.removed, stillRequired: result.stillRequired, names: result.names };
 }
 

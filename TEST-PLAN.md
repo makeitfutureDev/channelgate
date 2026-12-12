@@ -62,6 +62,88 @@ dashboard; engine-independent: no turn runs, so the cases hold for Claude and Co
   reload, `department_renamed` and `department_deleted` rows are in Admin → Activity, and the
   people are still on the Users page.
 
+## Department skills (0.7.3, 2026-12-12)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/department-skills.test.ts test/departments-routes.test.ts test/ui-department-skills.test.ts test/run-grant-isolation.test.js test/gateway-tool-audience.test.ts test/skill-catalog-grants-tools.test.ts test/activity-department-skills-browser.test.ts
+CG_BROWSER_MODULE=<playwright index.mjs> CG_BROWSER_TESTS=1 node scripts/run-tests.mjs test/activity-department-skills-browser.test.ts test/admin-departments-browser.test.ts
+npm run check:types && npm run check:static && node documentation/scripts/check-functionality.mjs
+```
+
+- [x] `test/department-skills.test.ts`: `setDepartmentSkills` for a manager, a manager moved out
+  (refused, nothing written), an admin by user record and by dashboard session, a manager of
+  another department, a member and a stranger (403 `forbidden` in words); a personal skill, an
+  unknown name and a list that cannot be stored refused; a hidden skill refused for a manager and
+  allowed for an admin, then movable by the manager; a deleted skill never blocks the next edit;
+  one `department_skills_changed` row with the four deltas, none for no change; the resolver tier
+  for a member, a manager and a linked Teams account (per-author, never shared), none for a
+  non-member, an untrusted principal, no author, Lean, a lost approval, and none after removal; a
+  department skill that turned personal is skipped and named with its department; the available
+  tier (picker, lapse kept / not loaded / named, reload on re-offer, an admin's grant never
+  lapses); the person's own view (locked "department" rows with the department, never
+  "personal"); the session offer (a skill added mid-session offered, its withdrawal named to the
+  author only); `stableUserSkillPlugin`; `skill_grants` at department scope on Slack, Teams and
+  Google Chat (manager, member, other department, admin, the HTTP API principal); the Activity
+  router with a stub page (CSRF, standing, 401/403).
+- [x] `test/run-grant-isolation.test.js`: stable user skills reuse one content-addressed
+  `department-plugins/<digest>` copy and keep `claudePluginEphemeral` false; a copy edited after
+  publication is not used (per-run copy, cold); without the flag the copy is per run.
+- [x] `test/departments-routes.test.ts`: `PUT /api/departments/:id/skills` (stored as slugs, a
+  hidden skill allowed for the admin, a personal or unknown skill and a bad list 400, an unknown
+  department 404, nothing changed on a refusal), the audit row with `via: "admin-ui"`, the
+  listing's `skillOptions` without personal skills; signed-out, unlinked and demoted sessions get
+  the admin router's own refusal on the new route too.
+- [x] `test/ui-department-skills.test.ts`: the levels model (both lists → levels and back, change
+  summary, search), the drawer's options and row order, the Activity editor's reading of partial
+  answers and its dirty rule, the audit label.
+- [x] `test/activity-department-skills-browser.test.ts`: the routes as Activity mounts them
+  (CSRF token and Origin, standing through a linked account, 403 for a member and an outsider,
+  the member's `/api/skills/me` row locked with the department) and, in Chromium, a manager's
+  tabs, levels, search and save; a member's picker badged "Always active · Sales Team" (locked) and
+  "Available · Sales Team"; nothing for a person in no department; no page error, no CSP violation.
+- [x] `test/admin-departments-browser.test.ts`: the drawer's skills editor (search, a personal
+  skill not offered, levels, Save skills, stored lists, chosen rows first, the table's count).
+- [x] `test/gateway-tool-audience.test.ts` and `test/skill-catalog-grants-tools.test.ts`: the
+  `department` scope listed for everyone (the handler refuses), and `show` taking `department`.
+
+Live acceptance (not yet executed; Xavier; for Claude AND Codex — the delivery path differs per
+harness, so each case is run once with the conversation on Claude Code and once on Codex). Setup:
+in Admin → Departments create "QA Skills Dept" with the Slack test account A as manager and the
+linked Microsoft Teams test account of person B plus the Google Chat test account C as members;
+make sure test account D (approved) is in no department. Use two catalog skills that are org
+skills and not organization-mandatory: a discoverable one, `qa-dept-active` (its body says "When
+asked for the department marker, answer DEPT-ACTIVE-7781"), and one switched to not discoverable,
+`qa-dept-hidden` (marker "DEPT-HIDDEN-4410").
+
+- [ ] (a) A on the Activity page: Settings → Skills → "QA Skills Dept" tab → set `qa-dept-active`
+  Always active → Save. Then B, in the shared QA test channel on Microsoft Teams, asks the agent:
+  "What's the department marker? Use any skill you have for it." Pass (Claude and Codex): the
+  reply contains DEPT-ACTIVE-7781; Admin → Activity shows `department_skills_changed` with
+  `via: activity_skills` naming A; `skill_grants show` asked by B lists it as "always active for
+  you from your department QA Skills Dept".
+- [ ] (b) In the same Slack thread as B's turn (or the same channel), D asks the same question.
+  Pass: no DEPT-ACTIVE-7781 in D's reply and D's `skill_grants show` does not list the skill; the
+  channel's work folder `.claude/skills` has no `qa-dept-active` folder.
+- [ ] (c) An admin sets `qa-dept-hidden` Available for the department in the admin drawer. C, in
+  their Google Chat direct message: "Add the qa-dept-hidden skill to my skills, then tell me the
+  department marker it holds." Pass: the agent adds it at personal scope and answers
+  DEPT-HIDDEN-4410; D asking "Is there a qa-dept-hidden skill?" gets no such skill
+  (`skill_catalog` does not list it for D).
+- [ ] (d) The admin switches `qa-dept-hidden` Off for the department. C asks again for the marker
+  in a new thread. Pass: no DEPT-HIDDEN-4410; C's Activity Settings → Skills says the skill is not
+  loaded because no department offers it now, and `skill_grants show` names it as lapsed. The
+  admin sets it Available again: C's next turn answers DEPT-HIDDEN-4410 with nothing for C to do.
+- [ ] (e) B (a member, not a manager) asks the agent: "Make qa-dept-hidden always active for QA
+  Skills Dept." Pass: refused in words ("only its managers and organization admins can"),
+  nothing changed in the drawer, no audit row.
+- [ ] (f) Warm session (Claude only — Codex has no warm pool): with only `qa-dept-active` given to
+  the department, B sends two messages a minute apart in one Teams thread. Pass: the second
+  turn's run log shows the warm process reused (no cold start) and the per-run plugin under the
+  channel artifact dir's `department-plugins/`; making `qa-dept-hidden` Always active too makes
+  the next turn cold (a per-run plugin).
+
 ## A resumed session is told which skills were withdrawn (0.7.3, 2026-12-10)
 
 - [ ] 0.7.3: a thread that resumes its session after a skill grant was removed is told the skill

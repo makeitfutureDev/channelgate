@@ -9,8 +9,12 @@
 // is checked again in ui/activity/skill-picker.ts (drawn by Channels for a conversation and by
 // Settings for the person's own), so an older or partial answer renders rather than breaks.
 
-/** Where an active skill comes from. "" for one that is not on. */
-export type SkillSource = "channel" | "organization" | "template" | "repository" | "personal" | "";
+/**
+ * Where an active skill comes from. "" for one that is not on. In the person's own view,
+ * "department" is a skill their departments make always active (locked on) and
+ * "department-available" one a department makes available to them (theirs to switch on or off).
+ */
+export type SkillSource = "channel" | "organization" | "template" | "repository" | "personal" | "department" | "department-available" | "";
 
 /** One conversation the person may configure. The first is always "Only me". */
 export interface SkillConversation {
@@ -35,6 +39,8 @@ export interface SkillRow {
   selected: boolean;
   locked: boolean;
   source: SkillSource | string;
+  /** For a department skill: the department(s) it comes from, by name ("Sales, Support"). */
+  department?: string;
 }
 
 /** A skill request waiting for approval. */
@@ -65,6 +71,11 @@ export interface SkillsView {
   dmTemplate?: boolean;
   /** Skills picked there that are another person's personal skill, so not loaded. */
   notLoaded?: string[];
+  /**
+   * The person's own view: skills they added while a department made them available, which no
+   * department does now. Kept, not loaded; they load again if a department offers them again.
+   */
+  lapsed?: string[];
   pending: PendingSkillApproval[];
   skills: SkillRow[];
 }
