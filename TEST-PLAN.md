@@ -92,7 +92,8 @@ npm run check:types && npm run check:static
   an author the conversation refuses is told nothing; Slack's intake posts exactly one plain
   sentence in the message's thread and starts no engine; an error escaping a started turn is not
   reported again while a failure before the queue is; any other pre-turn failure gets the intake
-  sentence. Every text is checked for no descriptor path, host path or stack. How the failures were
+  sentence. An archived conversation's refusal (`channel_archived`) is not a setup failure: the
+  rule leaves it to the intake, which rejects as before (`test/conversation-presence-team.test.ts`). Every text is checked for no descriptor path, host path or stack. How the failures were
   shown (2026-12-13): with the six call-site files (`message-flow.ts`, `ingest.js`,
   `message-pipeline.js`, `run-stages/runtime.ts`, `turn/reply-surface.ts`, `api-runs.js`) put back to
   `origin/beta` and the two new modules kept, all seven tests fail; restored, all pass.

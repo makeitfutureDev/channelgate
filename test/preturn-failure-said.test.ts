@@ -220,3 +220,12 @@ test("anything else that fails before the turn is said in the intake's own sente
   const entry = await getChannelEntry("gchat:spaces/PRETURN_OTHER");
   assert.equal(errorsOf(entry.slug)[0]?.setupFailure, "intake");
 });
+
+test("an archived conversation's refusal is not a setup failure: it is left to the intake as before", async () => {
+  const said: string[] = [];
+  const archived = Object.assign(new Error("This channel is archived because the bot was removed. Re-invite the bot to resume configuration updates."), { code: "channel_archived", status: 409 });
+  const handled = await reportPreTurnFailure({ error: archived, channelId: "gchat:spaces/PRETURN_OTHER", authorId: "pre2@example.com", isDM: false,
+    platform: "googlechat", say: async (text: string) => { said.push(text); }, log: quiet });
+  assert.equal(handled, false);
+  assert.deepEqual(said, []);
+});

@@ -65,6 +65,9 @@ export interface PreTurnFailure {
   log?: { error?: (...args: unknown[]) => void; warn?: (...args: unknown[]) => void };
 }
 
+const isArchivedRefusal = (error: unknown) =>
+  Boolean(error && typeof error === "object" && (error as { code?: unknown }).code === "channel_archived");
+
 const detail = (error: unknown) => String(error && typeof error === "object" && "message" in error ? (error as Error).message : error);
 
 /**
@@ -75,6 +78,10 @@ const detail = (error: unknown) => String(error && typeof error === "object" && 
 export async function reportPreTurnFailure(failure: PreTurnFailure): Promise<boolean> {
   const { error, channelId, authorId, isDM, platform, automated = false, say, log = console } = failure;
   if (turnHasStarted(error)) return false;
+  // An archived conversation (the agent was removed from it, or its chat system closed it) is the
+  // gateway's own refusal, not a failed setup: nothing can be posted where the agent is not, and
+  // each intake keeps handling it as it always did (the durable inbox records the rejection).
+  if (isArchivedRefusal(error)) return false;
   let slug = "";
   let meta: Record<string, unknown> | null = null;
   try {
