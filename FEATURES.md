@@ -14856,6 +14856,18 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   same registry snapshot, so newly available models such as Astra appear without a ChannelGate code
   change. Discovery is bounded and cached for six hours; a failed refresh retains the last good
   snapshot, or the bundled fallback on a cold start.
+- **Codex defaults include GPT-6.3 Astra (2026-12-14):** the bundled picker and the admin
+  dashboard's offline list offer `gpt-6.3-astra` (released 2026-12-11) first. So with no model set
+  and no live catalog it is the model Codex runs, and the inherited `:astra` shortcut now selects
+  it. Its fallback reasoning levels are low through max, as on OpenAI's model page (no `none`, no
+  `ultra` until the CLI's own catalog reports one). When authenticated CLI discovery works, its
+  catalog still decides the offer and the order. GPT-6.2 Astra stays selectable, and saved pins,
+  including `gpt-6.2-astra`, are kept. Standard API-equivalent estimates price it at OpenAI's
+  launch rate, unchanged from 6.2 Astra: $8 input, $0.40 cached input, $40 output per million
+  tokens, with the per-request long-context rate above 272,000 input tokens ($16 / $0.80 / $60).
+  Turns recorded on it since its launch, unpriced until now, are repriced by the existing
+  pending-refresh check without a basis change. The new rate moves the outside-usage
+  fingerprint, so outside Codex usage is scanned again once.
 - **Codex defaults include GPT-6.2 Astra and Sol:** the bundled picker and browser fallback
   offer `gpt-6.2-astra` and `gpt-6.2-sol`; inherited `:astra` and `:sol` shortcuts follow
   the latest stable family in the active catalog. These fallback entries offer low through ultra

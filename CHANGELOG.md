@@ -2,6 +2,10 @@
 
 ## 0.7.3 — in development
 
+- Added: GPT-6.3 Astra (`gpt-6.3-astra`) in the Codex model choices, first in the bundled list,
+  so the `:astra` shortcut now selects it. Usage estimates price it at OpenAI's launch rate (the
+  same as 6.2 Astra), and turns already run on it are priced on the next refresh.
+
 - Fixed: in a Worker channel, Claude Code's built-in Monitor tool (it watches a background
   command) posted an approval card nobody could answer. It now follows the shell's setting
   everywhere: allowed where the shell is allowed, asked where the shell is asked, refused where the

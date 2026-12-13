@@ -615,15 +615,15 @@ test("claudeTurnCostUSD and the stored ledger row are what they were for every e
 // ── (d) runtimeStatusLabel ──────────────────────────────────────────────────────────────────────
 const LABEL_EXPECTED = {
   claude: ["", "Opus 5.5 (high)", "gpt-6.2-sol (high)"],
-  codex: ["gpt-6.2-astra (medium)", "Opus 5.5 (medium)", "gpt-6.2-sol (medium)"],
-  "codex-channel": ["gpt-6.2-astra (medium)", "Opus 5.5 (medium)", "gpt-6.2-sol (medium)"],
-  "codex-eu": ["gpt-6.2-astra (medium)", "Opus 5.5 (medium)", "gpt-6.2-sol (medium)"],
+  codex: ["gpt-6.3-astra (medium)", "Opus 5.5 (medium)", "gpt-6.2-sol (medium)"],
+  "codex-channel": ["gpt-6.3-astra (medium)", "Opus 5.5 (medium)", "gpt-6.2-sol (medium)"],
+  "codex-eu": ["gpt-6.3-astra (medium)", "Opus 5.5 (medium)", "gpt-6.2-sol (medium)"],
   "claude-bedrock": ["", "Opus 5.5 (high)", "gpt-6.2-sol (high)"],
   qwen: ["", "Opus 5.5 (high)", "gpt-6.2-sol (high)"],
   "qwen-eu": ["", "Opus 5.5 (high)", "gpt-6.2-sol (high)"],
-  codexLogin: ["gpt-6.2-astra (medium)", "Opus 5.5 (medium)", "gpt-6.2-sol (medium)"],
+  codexLogin: ["gpt-6.3-astra (medium)", "Opus 5.5 (medium)", "gpt-6.2-sol (medium)"],
   claudeLogin: ["", "Opus 5.5 (high)", "gpt-6.2-sol (high)"],
-  codexApi: ["gpt-6.2-astra (medium)", "Opus 5.5 (medium)", "gpt-6.2-sol (medium)"],
+  codexApi: ["gpt-6.3-astra (medium)", "Opus 5.5 (medium)", "gpt-6.2-sol (medium)"],
   codexApiCustom: ["team-codex (medium)", "Opus 5.5 (medium)", "gpt-6.2-sol (medium)"],
   claudeApi: ["", "Opus 5.5 (high)", "gpt-6.2-sol (high)"],
   claudeApiCustom: ["", "Opus 5.5 (high)", "gpt-6.2-sol (high)"],
@@ -749,7 +749,7 @@ test("a shared history mount is recognised for the same engines and folders", ()
   check("SHARED", actual, SHARED_EXPECTED);
 });
 
-const FINGERPRINT_EXPECTED = "v2:12698653b917abcf";
+const FINGERPRINT_EXPECTED = "v2:8ce4ede47c1963df";
 
 test("the outside-scan fingerprint of the fixed rates is unchanged", () => {
   // A deliberate change to a SHIPPED rate table moves this string (and makes every deployment
