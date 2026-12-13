@@ -327,6 +327,12 @@ const codex = validateEngineAdapter({
   costRateKey: "codexRatePer1MTokens",
   instructionFile: "AGENTS.md", skillsDir: ".agents/skills", mcpTransport: "argv", contextWindow: 272_000,
   efforts: ["none", "low", "medium", "high", "xhigh", "max", "ultra"], models: [
+    // GPT-6.3 Astra (2026-12-11): OpenAI's model page lists low through max reasoning; live CLI
+    // discovery replaces this fallback list when the signed-in account reports its own.
+    {
+      label: "GPT-6.3 Astra", value: "gpt-6.3-astra",
+      description: "GPT-6.3 astra model.", efforts: ["low", "medium", "high", "xhigh", "max"],
+    },
     ...["astra", "sol"].map((family) => ({
       label: `GPT-6.2 ${family === "astra" ? "Astra" : "Sol"}`, value: `gpt-6.2-${family}`,
       description: `GPT-6.2 ${family} model.`, efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
