@@ -2,6 +2,11 @@
 
 ## 0.7.3 — in development
 
+- Fixed: in a Worker channel, Claude Code's built-in Monitor tool (it watches a background
+  command) posted an approval card nobody could answer. It now follows the shell's setting
+  everywhere: allowed where the shell is allowed, asked where the shell is asked, refused where the
+  shell is refused.
+
 - Fixed: asked "what is open" or "what is waiting on me", the agent counted the page of
   conversations it was shown and could state wrong numbers. `my_conversations` `list` now starts
   with the true totals per status of every match ("44 open in total: 3 waiting, 1 working,

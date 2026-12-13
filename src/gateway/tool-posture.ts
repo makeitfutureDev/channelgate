@@ -6,6 +6,9 @@
 // one thing to one harness and another thing to the other (test/tool-posture-parity.test.ts holds
 // the two to the same answer for the shell and the file writes).
 //
+// "The shell" is every tool that runs a command: Claude Code's Bash AND Monitor (folders.js
+// SHELL_TOOLS), Antigravity's run_command and run_workflow (agy-tool-policy.ts SHELL_TOOLS).
+//
 //   bashy          the shell and file writes run unattended: Allow shell, Auto, an Admin-mode
 //                  channel, or the admin author's bypass run — never while the home guard holds.
 //   askShell       the shell (and every write the mode did not grant) goes to an approval card.

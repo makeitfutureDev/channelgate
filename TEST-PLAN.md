@@ -11,6 +11,36 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Claude Code's Monitor tool has the shell's posture (0.7.3, 2026-12-13)
+
+Fix (FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/tool-posture-parity.test.ts test/folders-settings.test.js test/memory-review-claude-spawn.test.ts test/agy-tool-policy.test.ts test/run-approval-posture.test.js test/run-remembered-approval-posture.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `test/tool-posture-parity.test.ts`: in every posture Claude Code's answer for `Monitor` equals
+  its answer for `Bash` and Antigravity's for `run_command`. `test/folders-settings.test.js`: the
+  exact allow list carries `Monitor` with the shell, read mode asks `["Bash", "Monitor"]`, the
+  admin-run variant grants it, the home guard denies it. `test/fixtures/memory-review-claude-spawn.json`
+  re-recorded (`UPDATE_REVIEW_SPAWN=1`) for the one change: `Monitor` in the reviewer's
+  `--disallowedTools`. How the failure was shown (2026-12-13): with `folders.js`, `utility-turn.ts`,
+  `update-smoke.js` and `tool-posture.ts` put back to `origin/beta`, seven parity postures (every
+  one with a shell grant or the home guard), the three settings tests and both reviewer records
+  fail; restored, all pass.
+
+Live acceptance (Claude Code only; Codex has no Monitor tool — run the Codex line as the control).
+Fixture: a private Slack QA test channel on Xavier in Worker mode, Allow shell on, Auto off.
+- [ ] Claude Code: "@agent run `sleep 75 && echo done` and tell me when it finishes". Expected: the
+  turn finishes with "done" reported; if Claude Code moves the command to the background and uses
+  `Monitor`, no approval card is posted for it. Pass: no "Monitor" approval card in the thread and
+  the result is reported.
+- [ ] Claude Code, read mode (Allow shell off, Auto off): the same request. Pass: an approval card
+  is posted for the shell (Bash or Monitor), never a silent run.
+- [ ] Codex (control): the same Worker request in a channel set to Codex. Pass: the command runs
+  without a card and "done" is reported.
+
 ## `my_conversations` `list` states the counts (0.7.3, 2026-12-13)
 
 Fix (FEATURES.md, same heading).

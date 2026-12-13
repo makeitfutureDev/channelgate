@@ -773,7 +773,17 @@ const SAFE_BUILTIN_TOOLS = ["Read", "Glob", "Grep"];
 // the file-write tools are unlocked alongside it. Confinement is the channel container: the shell
 // sees the container's own HOME volume and the mounted work folder, never the daemon's filesystem
 // or another channel's. This is a capability grant, NOT the full escalation of admin mode.
-const SHELL_TOOLS = ["Bash", "Write", "Edit", "MultiEdit"];
+//
+// `Monitor` is the shell too: Claude Code's built-in "background monitor that streams events from a
+// long-running script" takes a `command` it runs in a shell (or a websocket), checked against its
+// OWN `Monitor(…)` rules, never Bash's — so a Worker channel that allowed Bash still posted an
+// approval card for it, which nobody answered (QA: a refused blocking `sleep` moved to the
+// background and watched with Monitor). It has exactly Bash's posture in every table below:
+// allowed with Bash, asked with Bash, denied with Bash. Its companion `TaskStop` (and the retired
+// `KillShell`/`KillBash` names it answers to) only stops a task the run started and asks Claude
+// Code for no permission, so it is on no list; the pinned CLI ships no separate background-output
+// tool (a background command's output is a file the run reads).
+const SHELL_TOOLS = ["Bash", "Monitor", "Write", "Edit", "MultiEdit"];
 
 // The shell tools a channel WITHOUT `allowBash`/`autoMode` must route through an approval card.
 // Leaving Bash out of `allow` is not enough on its own: Claude Code answers a simple command whose
@@ -783,13 +793,13 @@ const SHELL_TOOLS = ["Bash", "Write", "Edit", "MultiEdit"];
 // channel's container, sidestepping the Read tool's folder scoping. An `ask` rule is evaluated
 // ahead of that layer, so naming Bash here sends EVERY command — simple or compound — to the
 // permission prompt tool, i.e. the Slack approval card, which is what Read mode promises.
-const ASK_WITHOUT_SHELL = ["Bash"];
+const ASK_WITHOUT_SHELL = ["Bash", "Monitor"];
 
 // What a home-guarded run (buildSettings `homeGuard`) is REFUSED — deny, not ask. The operator-home
 // mount is read-write for the whole container, so the only thing standing between a non-admin
 // author and the operator's files is the tool policy; an `ask` would hand that decision to the
 // run's own author, who may approve their own card (canResolveApproval).
-const HOME_GUARD_DENY = ["Bash", "Write", "Edit", "MultiEdit", "NotebookEdit"];
+const HOME_GUARD_DENY = ["Bash", "Monitor", "Write", "Edit", "MultiEdit", "NotebookEdit"];
 
 // Trusted host sources for pre-catalog grants. First match wins; workspace copies track its bytes.
 export function skillSourceDirs() {

@@ -1,5 +1,37 @@
 # ChannelGate — Features
 
+## Claude Code's Monitor tool has the shell's posture (0.7.3, 2026-12-13)
+
+Fixed. In a Worker channel (shell allowed, Auto off) Claude Code refused its own blocking
+`sleep 75`, ran the command in the background and watched it with its built-in `Monitor` tool,
+which was on no list of the channel's lockdown file, so an approval card was posted for it and
+expired unanswered.
+
+- **What Monitor is** (Claude Code 2.1.337, the version `containers/versions.json` pins, read from
+  the CLI's own bundled tool definition): "a background monitor that streams events from a
+  long-running script", marked as enabling code execution; it takes a `command` it runs in a shell
+  (or a websocket), and its permission check reads its OWN `Monitor(…)` rules, never Bash's — the
+  CLI itself lists it beside Bash as a tool whose `command` is the rule content. It is the shell.
+- **Bash's posture in every table** (`src/gateway/folders.js`): allowed where Bash is allowed
+  (`SHELL_TOOLS`: Allow shell, Auto, an Admin-mode channel, the admin author's bypass variant),
+  asked where Bash is asked (`ASK_WITHOUT_SHELL`, a channel without the shell, so Claude Code's
+  built-in read-only shortcut cannot skip the card), denied where Bash is denied (`HOME_GUARD_DENY`,
+  the operator-home guard), and denied in the memory reviewer's restricted utility turn
+  (`src/engines/utility-turn.ts` `CLAUDE_UTILITY_DISALLOWED_TOOLS`) and the update smoke probe
+  (`src/gateway/update-smoke.js`). The one posture function (`src/gateway/tool-posture.ts`) names
+  no tool and is unchanged; its header now says "the shell" is Bash and Monitor for Claude Code and
+  `run_command` / `run_workflow` for Antigravity, and `test/tool-posture-parity.test.ts` holds
+  Monitor to Bash's answer and to Antigravity's shell in every posture.
+- **Checked and left alone**: `TaskStop` (with its retired names `KillShell` / `KillBash`) only
+  stops a task the run started and asks Claude Code for no permission; the pinned CLI ships no
+  separate background-output tool (a background command's output is a file the run reads with
+  Read); `REPL` is a transparent wrapper whose inner tool calls are each checked under their own
+  rules. The managed instruction block's guidance not to use Monitor for polling stays.
+
+Claude Code only (Monitor is a Claude Code tool; Codex and Antigravity have no such tool, and their
+shell already follows the same posture). → TEST-PLAN: Claude Code's Monitor tool has the shell's
+posture.
+
 ## `my_conversations` `list` states the counts (0.7.3, 2026-12-13)
 
 Fixed. `my_conversations` `list` returned up to 20 rows and, only when there were more, the total.

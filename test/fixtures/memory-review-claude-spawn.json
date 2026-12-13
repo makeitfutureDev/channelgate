@@ -23,6 +23,7 @@
       "runId": "review-<id>",
       "disallowedTools": [
         "Bash",
+        "Monitor",
         "Write",
         "Edit",
         "MultiEdit",
@@ -85,7 +86,7 @@
         "--model",
         "haiku",
         "--disallowedTools",
-        "Bash,Write,Edit,MultiEdit,NotebookEdit,WebFetch,WebSearch,Agent,Task,TodoWrite,KillShell,BashOutput,Skill,ScheduleWakeup,CronCreate",
+        "Bash,Monitor,Write,Edit,MultiEdit,NotebookEdit,WebFetch,WebSearch,Agent,Task,TodoWrite,KillShell,BashOutput,Skill,ScheduleWakeup,CronCreate",
         "--allowedTools",
         "Glob,Grep",
         "--mcp-config",
@@ -162,6 +163,7 @@
       "runId": "review-<id>",
       "disallowedTools": [
         "Bash",
+        "Monitor",
         "Write",
         "Edit",
         "MultiEdit",
@@ -224,7 +226,7 @@
         "--model",
         "haiku",
         "--disallowedTools",
-        "Bash,Write,Edit,MultiEdit,NotebookEdit,WebFetch,WebSearch,Agent,Task,TodoWrite,KillShell,BashOutput,Skill,ScheduleWakeup,CronCreate",
+        "Bash,Monitor,Write,Edit,MultiEdit,NotebookEdit,WebFetch,WebSearch,Agent,Task,TodoWrite,KillShell,BashOutput,Skill,ScheduleWakeup,CronCreate",
         "--allowedTools",
         "Glob,Grep",
         "--mcp-config",
