@@ -42,7 +42,7 @@
       "says": [
        "*Choose a Codex model* — for this whole channel\nCurrent: `default`"
       ],
-      "blocks": "e87bbbf0ce2946e4"
+      "blocks": "502d49af8ee93c90"
      }
     ],
     "ephemerals": [],
@@ -51,11 +51,11 @@
    }
   },
   {
-   "step": "model gpt-6.2-astra",
+   "step": "model gpt-6.3-astra",
    "conversation": {
     "engine": "codex",
     "licensePool": "",
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.3-astra",
     "effort": "medium"
    },
    "thread": [],
@@ -74,7 +74,7 @@
       "changes": {
        "model": {
         "from": "",
-        "to": "gpt-6.2-astra"
+        "to": "gpt-6.3-astra"
        }
       }
      }
@@ -85,9 +85,9 @@
      {
       "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
       "says": [
-       "*Choose reasoning effort* — for this whole channel\nModel: `gpt-6.2-astra` · Current effort: `medium`"
+       "*Choose reasoning effort* — for this whole channel\nModel: `gpt-6.3-astra` · Current effort: `medium`"
       ],
-      "blocks": "290283ecfaa18244"
+      "blocks": "bb9d3cf1de417d89"
      }
     ],
     "ephemerals": [],
@@ -100,7 +100,7 @@
    "conversation": {
     "engine": "codex",
     "licensePool": "",
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.3-astra",
     "effort": "low"
    },
    "thread": [],
@@ -128,11 +128,11 @@
    "slack": {
     "updates": [
      {
-      "text": "Runtime updated for this whole channel. Harness: Codex. Model: gpt-6.2-astra. Effort: low.",
+      "text": "Runtime updated for this whole channel. Harness: Codex. Model: gpt-6.3-astra. Effort: low.",
       "says": [
-       "✅ Runtime updated for this whole channel\nHarness: *Codex* · Model: `gpt-6.2-astra` · Effort: `low`"
+       "✅ Runtime updated for this whole channel\nHarness: *Codex* · Model: `gpt-6.3-astra` · Effort: `low`"
       ],
-      "blocks": "acc4f9300f5de4cd"
+      "blocks": "8befaf3ada0b2d6c"
      }
     ],
     "ephemerals": [],
@@ -163,7 +163,7 @@
       ],
       "changes": {
        "model": {
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        }
       }
@@ -335,7 +335,7 @@
       "says": [
        "*Choose a Codex model* — for just this thread\nCurrent: `default`"
       ],
-      "blocks": "1c977afc4c860bca"
+      "blocks": "34c758019fa2aa07"
      }
     ],
     "ephemerals": [],
@@ -344,7 +344,7 @@
    }
   },
   {
-   "step": "model gpt-6.2-astra",
+   "step": "model gpt-6.3-astra",
    "conversation": {
     "engine": "claude",
     "licensePool": null,
@@ -354,7 +354,7 @@
    "thread": [
     "effort=low",
     "engine=codex",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [
     {
@@ -370,7 +370,7 @@
        {
         "key": "runtime.model",
         "from": "",
-        "to": "gpt-6.2-astra"
+        "to": "gpt-6.3-astra"
        }
       ]
      }
@@ -381,9 +381,9 @@
      {
       "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
       "says": [
-       "*Choose reasoning effort* — for just this thread\nModel: `gpt-6.2-astra` · Current effort: `low`"
+       "*Choose reasoning effort* — for just this thread\nModel: `gpt-6.3-astra` · Current effort: `low`"
       ],
-      "blocks": "f4f04e0fdc079fe2"
+      "blocks": "89b620518b487862"
      }
     ],
     "ephemerals": [],
@@ -402,17 +402,17 @@
    "thread": [
     "effort=low",
     "engine=codex",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [],
    "slack": {
     "updates": [
      {
-      "text": "Runtime updated for just this thread. Harness: Codex. Model: gpt-6.2-astra. Effort: low.",
+      "text": "Runtime updated for just this thread. Harness: Codex. Model: gpt-6.3-astra. Effort: low.",
       "says": [
-       "✅ Runtime updated for just this thread\nHarness: *Codex* · Model: `gpt-6.2-astra` · Effort: `low`"
+       "✅ Runtime updated for just this thread\nHarness: *Codex* · Model: `gpt-6.3-astra` · Effort: `low`"
       ],
-      "blocks": "722add99859ed2ab"
+      "blocks": "8096df1db8c692b8"
      }
     ],
     "ephemerals": [],
@@ -445,7 +445,7 @@
       "changed": [
        {
         "key": "runtime.model",
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        }
       ]
@@ -532,7 +532,7 @@
       "says": [
        "*Choose a Codex model* — for just this thread\nCurrent: `default`"
       ],
-      "blocks": "1c977afc4c860bca"
+      "blocks": "34c758019fa2aa07"
      }
     ],
     "ephemerals": [],
@@ -613,7 +613,7 @@
  ],
  "wizard, model and effort on a thread with no harness pin": [
   {
-   "step": "model gpt-6.2-astra",
+   "step": "model gpt-6.3-astra",
    "conversation": {
     "engine": "codex",
     "licensePool": null,
@@ -621,7 +621,7 @@
     "effort": ""
    },
    "thread": [
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [
     {
@@ -637,7 +637,7 @@
        {
         "key": "runtime.model",
         "from": "",
-        "to": "gpt-6.2-astra"
+        "to": "gpt-6.3-astra"
        }
       ]
      }
@@ -648,9 +648,9 @@
      {
       "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
       "says": [
-       "*Choose reasoning effort* — for just this thread\nModel: `gpt-6.2-astra` · Current effort: `default`"
+       "*Choose reasoning effort* — for just this thread\nModel: `gpt-6.3-astra` · Current effort: `default`"
       ],
-      "blocks": "02bcc99f6db19b54"
+      "blocks": "a2c5d9a92f0a1103"
      }
     ],
     "ephemerals": [],
@@ -668,7 +668,7 @@
    },
    "thread": [
     "effort=low",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [
     {
@@ -693,11 +693,11 @@
    "slack": {
     "updates": [
      {
-      "text": "Runtime updated for just this thread. Harness: Codex. Model: gpt-6.2-astra. Effort: low.",
+      "text": "Runtime updated for just this thread. Harness: Codex. Model: gpt-6.3-astra. Effort: low.",
       "says": [
-       "✅ Runtime updated for just this thread\nHarness: *Codex* · Model: `gpt-6.2-astra` · Effort: `low`"
+       "✅ Runtime updated for just this thread\nHarness: *Codex* · Model: `gpt-6.3-astra` · Effort: `low`"
       ],
-      "blocks": "d60523db8497977b"
+      "blocks": "7e3418bf698842a8"
      }
     ],
     "ephemerals": [],
@@ -788,7 +788,7 @@
       "says": [
        "*Choose a Codex model* — for this whole channel\nCurrent: `default`"
       ],
-      "blocks": "3ac549e25c1531cb"
+      "blocks": "ac9773fc0ecc5cc7"
      }
     ],
     "ephemerals": [],
@@ -797,11 +797,11 @@
    }
   },
   {
-   "step": "model gpt-6.2-astra clears only the thread's model and effort",
+   "step": "model gpt-6.3-astra clears only the thread's model and effort",
    "conversation": {
     "engine": "codex",
     "licensePool": "",
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.3-astra",
     "effort": "medium"
    },
    "thread": [
@@ -822,7 +822,7 @@
       "changes": {
        "model": {
         "from": "",
-        "to": "gpt-6.2-astra"
+        "to": "gpt-6.3-astra"
        }
       }
      }
@@ -839,7 +839,7 @@
       "changed": [
        {
         "key": "runtime.model",
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        },
        {
@@ -856,9 +856,9 @@
      {
       "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
       "says": [
-       "*Choose reasoning effort* — for this whole channel\nModel: `gpt-6.2-astra` · Current effort: `medium`"
+       "*Choose reasoning effort* — for this whole channel\nModel: `gpt-6.3-astra` · Current effort: `medium`"
       ],
-      "blocks": "e3b5eaf9a8aa2be2"
+      "blocks": "569a3cedf0171ec9"
      }
     ],
     "ephemerals": [],
@@ -871,7 +871,7 @@
    "conversation": {
     "engine": "codex",
     "licensePool": "",
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.3-astra",
     "effort": "low"
    },
    "thread": [
@@ -909,7 +909,7 @@
       "changed": [
        {
         "key": "runtime.model",
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        },
        {
@@ -924,11 +924,11 @@
    "slack": {
     "updates": [
      {
-      "text": "Runtime updated for this whole channel. Harness: Codex. Model: gpt-6.2-astra. Effort: low.",
+      "text": "Runtime updated for this whole channel. Harness: Codex. Model: gpt-6.3-astra. Effort: low.",
       "says": [
-       "✅ Runtime updated for this whole channel\nHarness: *Codex* · Model: `gpt-6.2-astra` · Effort: `low`\n_This thread was on another harness — your next message here starts a fresh Codex session, with the thread's earlier messages replayed as context._"
+       "✅ Runtime updated for this whole channel\nHarness: *Codex* · Model: `gpt-6.3-astra` · Effort: `low`\n_This thread was on another harness — your next message here starts a fresh Codex session, with the thread's earlier messages replayed as context._"
       ],
-      "blocks": "856c0ed5d4d369c9"
+      "blocks": "2b8cd94fe841c9a8"
      }
     ],
     "ephemerals": [],
@@ -965,7 +965,7 @@
         "to": ""
        },
        "model": {
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        },
        "effort": {
@@ -1052,7 +1052,7 @@
        },
        {
         "key": "runtime.model",
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        },
        {
@@ -1707,7 +1707,7 @@
       "says": [
        "*Choose a Work seat model* — for this whole channel\nCurrent: `default`"
       ],
-      "blocks": "0f8cc5d72944608c"
+      "blocks": "f6fd9102e6c8e8df"
      }
     ],
     "ephemerals": [],
@@ -1757,7 +1757,7 @@
       "says": [
        "*Choose a Codex model* — for this whole channel\nCurrent: `default`"
       ],
-      "blocks": "8942e597d57b60b8"
+      "blocks": "27fad7cdb0082260"
      }
     ],
     "ephemerals": [],
@@ -2113,7 +2113,7 @@
       "says": [
        "*Choose a Codex model* — for just this thread\nCurrent: `default`"
       ],
-      "blocks": "02112d58374136a7"
+      "blocks": "e1d8760ec1090822"
      }
     ],
     "ephemerals": [],
@@ -2338,13 +2338,13 @@
    }
   },
   {
-   "step": "model gpt-6.2-astra",
+   "step": "model gpt-6.3-astra",
    "conversation": {
     "engine": "<work>",
     "licensePool": [
      "<second>"
     ],
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.3-astra",
     "effort": ""
    },
    "thread": [
@@ -2366,7 +2366,7 @@
       "changes": {
        "model": {
         "from": "",
-        "to": "gpt-6.2-astra"
+        "to": "gpt-6.3-astra"
        }
       }
      }
@@ -2377,9 +2377,9 @@
      {
       "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
       "says": [
-       "*Choose reasoning effort* — for this whole channel\nModel: `gpt-6.2-astra` · Current effort: `default`"
+       "*Choose reasoning effort* — for this whole channel\nModel: `gpt-6.3-astra` · Current effort: `default`"
       ],
-      "blocks": "9aae20d5cd044ebb"
+      "blocks": "2d20b2f3060455eb"
      }
     ],
     "ephemerals": [],
@@ -2394,7 +2394,7 @@
     "licensePool": [
      "<second>"
     ],
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.3-astra",
     "effort": "low"
    },
    "thread": [
@@ -2425,11 +2425,11 @@
    "slack": {
     "updates": [
      {
-      "text": "Runtime updated for this whole channel. Harness: Codex · Work seat, then Second seat. Model: gpt-6.2-astra. Effort: low.",
+      "text": "Runtime updated for this whole channel. Harness: Codex · Work seat, then Second seat. Model: gpt-6.3-astra. Effort: low.",
       "says": [
-       "✅ Runtime updated for this whole channel\nHarness: *Codex · Work seat, then Second seat* · Model: `gpt-6.2-astra` · Effort: `low`\n_This thread was on another license — your next message here starts a fresh Work seat session, with the thread's earlier messages replayed as context._"
+       "✅ Runtime updated for this whole channel\nHarness: *Codex · Work seat, then Second seat* · Model: `gpt-6.3-astra` · Effort: `low`\n_This thread was on another license — your next message here starts a fresh Work seat session, with the thread's earlier messages replayed as context._"
       ],
-      "blocks": "198ea647fa47b83c"
+      "blocks": "723b313b517aa84e"
      }
     ],
     "ephemerals": [],
@@ -2541,12 +2541,12 @@
    ]
   },
   {
-   "step": "model gpt-6.2-astra",
-   "result": "✅ Channel default: *Codex* · `gpt-6.2-astra` · `high`.",
+   "step": "model gpt-6.3-astra",
+   "result": "✅ Channel default: *Codex* · `gpt-6.3-astra` · `high`.",
    "conversation": {
     "engine": "codex",
     "licensePool": "",
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.3-astra",
     "effort": "high"
    },
    "thread": [],
@@ -2565,7 +2565,7 @@
       "changes": {
        "model": {
         "from": "",
-        "to": "gpt-6.2-astra"
+        "to": "gpt-6.3-astra"
        }
       }
      }
@@ -2574,11 +2574,11 @@
   },
   {
    "step": "effort low",
-   "result": "✅ Channel default: *Codex* · `gpt-6.2-astra` · `low`.",
+   "result": "✅ Channel default: *Codex* · `gpt-6.3-astra` · `low`.",
    "conversation": {
     "engine": "codex",
     "licensePool": "",
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.3-astra",
     "effort": "low"
    },
    "thread": [],
@@ -2628,7 +2628,7 @@
       ],
       "changes": {
        "model": {
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        }
       }
@@ -2840,8 +2840,8 @@
    ]
   },
   {
-   "step": "model gpt-6.2-astra",
-   "result": "✅ This thread: *Codex* · `gpt-6.2-astra` · `high`.",
+   "step": "model gpt-6.3-astra",
+   "result": "✅ This thread: *Codex* · `gpt-6.3-astra` · `high`.",
    "conversation": {
     "engine": "claude",
     "licensePool": null,
@@ -2851,7 +2851,7 @@
    "thread": [
     "effort=high",
     "engine=codex",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [
     {
@@ -2867,7 +2867,7 @@
        {
         "key": "runtime.model",
         "from": "",
-        "to": "gpt-6.2-astra"
+        "to": "gpt-6.3-astra"
        }
       ]
      }
@@ -2876,7 +2876,7 @@
   },
   {
    "step": "effort low",
-   "result": "✅ This thread: *Codex* · `gpt-6.2-astra` · `low`.",
+   "result": "✅ This thread: *Codex* · `gpt-6.3-astra` · `low`.",
    "conversation": {
     "engine": "claude",
     "licensePool": null,
@@ -2886,7 +2886,7 @@
    "thread": [
     "effort=low",
     "engine=codex",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [
     {
@@ -2935,7 +2935,7 @@
       "changed": [
        {
         "key": "runtime.model",
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        }
       ]
@@ -3075,7 +3075,7 @@
        },
        {
         "key": "runtime.model",
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        },
        {
@@ -4394,7 +4394,7 @@
    "thread": [
     "effort=low",
     "engine=<second>",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [
     {
@@ -4464,7 +4464,7 @@
        },
        {
         "key": "runtime.model",
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        }
       ]
@@ -4550,7 +4550,7 @@
     "effort=low",
     "engine=<work>",
     "license_pool=[\"<second>\"]",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": []
   },
@@ -4571,7 +4571,7 @@
     "effort=low",
     "engine=<work>",
     "license_pool=[\"<second>\"]",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": []
   },
@@ -4596,7 +4596,7 @@
     "effort=low",
     "engine=<work>",
     "license_pool=[\"<second>\"]",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": []
   },
@@ -4649,7 +4649,7 @@
        },
        {
         "key": "runtime.model",
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        }
       ]
@@ -4705,7 +4705,7 @@
         "to": ""
        },
        "model": {
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        },
        "effort": {
@@ -4760,7 +4760,7 @@
         "to": ""
        },
        "model": {
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        },
        "effort": {
@@ -4794,7 +4794,7 @@
        },
        {
         "key": "runtime.model",
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        },
        {
@@ -4849,7 +4849,7 @@
         "to": "claude"
        },
        "model": {
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        }
       }
@@ -4894,7 +4894,7 @@
       ],
       "changes": {
        "model": {
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        }
       }
@@ -4990,7 +4990,7 @@
         "to": ""
        },
        "model": {
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        }
       }
@@ -5004,7 +5004,7 @@
    "conversation": {
     "engine": "codex",
     "licensePool": null,
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.3-astra",
     "effort": "low"
    },
    "thread": [],
@@ -5016,7 +5016,7 @@
    "conversation": {
     "engine": "codex",
     "licensePool": null,
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.3-astra",
     "effort": "low"
    },
    "thread": [],
@@ -5067,7 +5067,7 @@
       "changed": [
        {
         "key": "runtime.model",
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        },
        {
@@ -5152,7 +5152,7 @@
    "thread": [
     "effort=low",
     "engine=codex",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [],
    "slack": {
@@ -5160,9 +5160,9 @@
      {
       "text": "Change the model: pick scope, then harness (Claude Code), then model, then effort.",
       "says": [
-       "*Choose reasoning effort* — for just this thread\nModel: `gpt-6.2-astra` · Current effort: `low`"
+       "*Choose reasoning effort* — for just this thread\nModel: `gpt-6.3-astra` · Current effort: `low`"
       ],
-      "blocks": "1d6f1ee8919f8192"
+      "blocks": "f5f94f68f1e971ed"
      }
     ],
     "ephemerals": [],
@@ -5181,7 +5181,7 @@
    "thread": [
     "effort=medium",
     "engine=codex",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [
     {
@@ -5206,11 +5206,11 @@
    "slack": {
     "updates": [
      {
-      "text": "Runtime updated for just this thread. Harness: Codex. Model: gpt-6.2-astra. Effort: medium.",
+      "text": "Runtime updated for just this thread. Harness: Codex. Model: gpt-6.3-astra. Effort: medium.",
       "says": [
-       "✅ Runtime updated for just this thread\nHarness: *Codex* · Model: `gpt-6.2-astra` · Effort: `medium`"
+       "✅ Runtime updated for just this thread\nHarness: *Codex* · Model: `gpt-6.3-astra` · Effort: `medium`"
       ],
-      "blocks": "26dec2f5a74a8372"
+      "blocks": "eed15c0ac96b07cb"
      }
     ],
     "ephemerals": [],
@@ -5243,7 +5243,7 @@
       "changed": [
        {
         "key": "runtime.model",
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        }
       ]
@@ -5355,7 +5355,7 @@
    "thread": [
     "effort=low",
     "engine=codex",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": []
   },
@@ -5371,7 +5371,7 @@
    "thread": [
     "effort=low",
     "engine=codex",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": []
   },
@@ -5387,7 +5387,7 @@
    "thread": [
     "effort=low",
     "engine=codex",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": []
   },
@@ -5425,7 +5425,7 @@
        },
        {
         "key": "runtime.model",
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        },
        {
@@ -5449,7 +5449,7 @@
    "thread": [
     "effort=medium",
     "engine=codex",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [
     {
@@ -5475,7 +5475,7 @@
     "updates": [],
     "ephemerals": [],
     "posted": [
-     "✅ This thread now uses effort `medium` with `gpt-6.2-astra`."
+     "✅ This thread now uses effort `medium` with `gpt-6.3-astra`."
     ],
     "threadReplays": 1
    }
@@ -5491,7 +5491,7 @@
    "thread": [
     "effort=medium",
     "engine=codex",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [],
    "slack": {
@@ -5709,7 +5709,7 @@
   },
   {
    "step": "Settings: thread model",
-   "result": "✅ This thread: *Codex · any license* · `gpt-6.2-astra` · `inherited effort`.",
+   "result": "✅ This thread: *Codex · any license* · `gpt-6.3-astra` · `inherited effort`.",
    "conversation": {
     "engine": "<work>",
     "licensePool": "any",
@@ -5719,7 +5719,7 @@
    "thread": [
     "engine=<work>",
     "license_pool=any",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [
     {
@@ -5735,7 +5735,7 @@
        {
         "key": "runtime.model",
         "from": "",
-        "to": "gpt-6.2-astra"
+        "to": "gpt-6.3-astra"
        }
       ]
      }
@@ -5754,7 +5754,7 @@
    "thread": [
     "engine=<work>",
     "license_pool=any",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": []
   },
@@ -5770,7 +5770,7 @@
    "thread": [
     "engine=<work>",
     "license_pool=any",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [
     {
@@ -6040,7 +6040,7 @@
       "says": [
        "*Choose a Codex model* — for just this thread\nCurrent: `default`"
       ],
-      "blocks": "5789ef52ac0c63b0"
+      "blocks": "06af721f703b0915"
      }
     ],
     "ephemerals": [],
@@ -6065,7 +6065,7 @@
       "says": [
        "*Choose a Codex model* — for this DM\nCurrent: `default`"
       ],
-      "blocks": "3592f8079584ff1a"
+      "blocks": "722ccc9c474caf76"
      }
     ],
     "ephemerals": [],
@@ -6222,7 +6222,7 @@
   },
   {
    "step": "Settings: thread model",
-   "result": "✅ This thread: *Codex · Work seat* · `gpt-6.2-astra` · `inherited effort`.",
+   "result": "✅ This thread: *Codex · Work seat* · `gpt-6.3-astra` · `inherited effort`.",
    "conversation": {
     "engine": "<work>",
     "licensePool": [
@@ -6234,7 +6234,7 @@
    "thread": [
     "engine=<work>",
     "license_pool=[\"<second>\"]",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [
     {
@@ -6250,7 +6250,7 @@
        {
         "key": "runtime.model",
         "from": "",
-        "to": "gpt-6.2-astra"
+        "to": "gpt-6.3-astra"
        }
       ]
      }
@@ -6259,7 +6259,7 @@
   },
   {
    "step": "Settings: thread harness codex",
-   "result": "✅ This thread: *Codex · Work seat* · `gpt-6.2-astra` · `inherited effort`.",
+   "result": "✅ This thread: *Codex · Work seat* · `gpt-6.3-astra` · `inherited effort`.",
    "conversation": {
     "engine": "<work>",
     "licensePool": [
@@ -6270,7 +6270,7 @@
    },
    "thread": [
     "engine=<work>",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [
     {
@@ -6311,7 +6311,7 @@
    },
    "thread": [
     "engine=<work>",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [
     {
@@ -6346,7 +6346,7 @@
    },
    "thread": [
     "engine=<work>",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [
     {
@@ -6483,23 +6483,23 @@
    "conversation": {
     "engine": "<second>",
     "licensePool": "",
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.3-astra",
     "effort": "low"
    },
    "thread": [
     "effort=low",
     "engine=<second>",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [],
    "slack": {
     "updates": [
      {
-      "text": "Runtime updated for this whole channel. Harness: Claude Code. Model: gpt-6.2-astra. Effort: low.",
+      "text": "Runtime updated for this whole channel. Harness: Claude Code. Model: gpt-6.3-astra. Effort: low.",
       "says": [
-       "✅ Runtime updated for this whole channel\nHarness: *Claude Code* · Model: `gpt-6.2-astra` · Effort: `low`"
+       "✅ Runtime updated for this whole channel\nHarness: *Claude Code* · Model: `gpt-6.3-astra` · Effort: `low`"
       ],
-      "blocks": "acd9c296abf5ca6e"
+      "blocks": "69727a357df1bf6e"
      }
     ],
     "ephemerals": [],
@@ -6518,7 +6518,7 @@
    "thread": [
     "effort=low",
     "engine=<second>",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [
     {
@@ -6534,7 +6534,7 @@
       ],
       "changes": {
        "model": {
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": "haiku"
        }
       }
@@ -6567,17 +6567,17 @@
    "thread": [
     "effort=low",
     "engine=<second>",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [],
    "slack": {
     "updates": [
      {
-      "text": "Runtime updated for just this thread. Harness: Claude Code. Model: gpt-6.2-astra. Effort: low.",
+      "text": "Runtime updated for just this thread. Harness: Claude Code. Model: gpt-6.3-astra. Effort: low.",
       "says": [
-       "✅ Runtime updated for just this thread\nHarness: *Claude Code* · Model: `gpt-6.2-astra` · Effort: `low`"
+       "✅ Runtime updated for just this thread\nHarness: *Claude Code* · Model: `gpt-6.3-astra` · Effort: `low`"
       ],
-      "blocks": "96b8fda18af9f346"
+      "blocks": "f8e43cca3a6b2f31"
      }
     ],
     "ephemerals": [],
@@ -6611,7 +6611,7 @@
       "changed": [
        {
         "key": "runtime.model",
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": "haiku"
        }
       ]
@@ -6777,7 +6777,7 @@
         "to": "claude"
        },
        "model": {
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        }
       }
@@ -6807,7 +6807,7 @@
        },
        {
         "key": "runtime.model",
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        },
        {
@@ -6840,13 +6840,13 @@
    "conversation": {
     "engine": "<second>",
     "licensePool": "",
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.3-astra",
     "effort": "low"
    },
    "thread": [
     "effort=low",
     "engine=<second>",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": []
   },
@@ -6856,13 +6856,13 @@
    "conversation": {
     "engine": "<second>",
     "licensePool": "",
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.3-astra",
     "effort": "low"
    },
    "thread": [
     "effort=low",
     "engine=<second>",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": []
   },
@@ -6872,7 +6872,7 @@
    "conversation": {
     "engine": "<second>",
     "licensePool": "",
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.3-astra",
     "effort": "low"
    },
    "thread": [
@@ -6892,7 +6892,7 @@
       "changed": [
        {
         "key": "runtime.model",
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        }
       ]
@@ -6906,7 +6906,7 @@
    "conversation": {
     "engine": "<second>",
     "licensePool": "",
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.3-astra",
     "effort": "low"
    },
    "thread": [
@@ -6941,7 +6941,7 @@
    "conversation": {
     "engine": "<second>",
     "licensePool": "",
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.3-astra",
     "effort": "low"
    },
    "thread": [
@@ -6984,7 +6984,7 @@
         "to": ""
        },
        "model": {
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        }
       }
@@ -6997,7 +6997,7 @@
    "conversation": {
     "engine": "<second>",
     "licensePool": "",
-    "model": "gpt-6.2-astra",
+    "model": "gpt-6.3-astra",
     "effort": "low"
    },
    "thread": [],
@@ -7026,7 +7026,7 @@
        },
        {
         "key": "runtime.model",
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        },
        {
@@ -7215,8 +7215,8 @@
    }
   },
   {
-   "step": "Settings: thread model gpt-6.2-astra",
-   "result": "✅ This thread: *Codex (inherited)* · `gpt-6.2-astra` · `inherited effort`.",
+   "step": "Settings: thread model gpt-6.3-astra",
+   "result": "✅ This thread: *Codex (inherited)* · `gpt-6.3-astra` · `inherited effort`.",
    "conversation": {
     "engine": "claude",
     "licensePool": null,
@@ -7224,7 +7224,7 @@
     "effort": ""
    },
    "thread": [
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [
     {
@@ -7240,7 +7240,7 @@
        {
         "key": "runtime.model",
         "from": "",
-        "to": "gpt-6.2-astra"
+        "to": "gpt-6.3-astra"
        }
       ]
      }
@@ -7249,7 +7249,7 @@
   },
   {
    "step": "Settings: thread effort max",
-   "result": "✅ This thread: *Codex (inherited)* · `gpt-6.2-astra` · `max`.",
+   "result": "✅ This thread: *Codex (inherited)* · `gpt-6.3-astra` · `max`.",
    "conversation": {
     "engine": "claude",
     "licensePool": null,
@@ -7258,7 +7258,7 @@
    },
    "thread": [
     "effort=max",
-    "model=gpt-6.2-astra"
+    "model=gpt-6.3-astra"
    ],
    "events": [
     {
@@ -7306,7 +7306,7 @@
       "changed": [
        {
         "key": "runtime.model",
-        "from": "gpt-6.2-astra",
+        "from": "gpt-6.3-astra",
         "to": ""
        }
       ]
@@ -7481,11 +7481,11 @@
    }
   },
   {
-   "step": "wizard: model gpt-6.2-sol at conversation scope",
+   "step": "wizard: model gpt-6.2-astra at conversation scope",
    "conversation": {
     "engine": "",
     "licensePool": null,
-    "model": "gpt-6.2-sol",
+    "model": "gpt-6.2-astra",
     "effort": "high"
    },
    "thread": [],
@@ -7504,7 +7504,7 @@
       "changes": {
        "model": {
         "from": "",
-        "to": "gpt-6.2-sol"
+        "to": "gpt-6.2-astra"
        }
       }
      }
@@ -7515,9 +7515,9 @@
      {
       "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
       "says": [
-       "*Choose reasoning effort* — for this DM\nModel: `gpt-6.2-sol` · Current effort: `high`"
+       "*Choose reasoning effort* — for this DM\nModel: `gpt-6.2-astra` · Current effort: `high`"
       ],
-      "blocks": "d2b4a99eb6ad6878"
+      "blocks": "fb9da9518d2c1d12"
      }
     ],
     "ephemerals": [],
@@ -7530,11 +7530,11 @@
    "conversation": {
     "engine": "",
     "licensePool": null,
-    "model": "gpt-6.2-sol",
+    "model": "gpt-6.2-astra",
     "effort": "high"
    },
    "thread": [
-    "model=gpt-6.2-sol"
+    "model=gpt-6.2-astra"
    ],
    "events": [
     {
@@ -7550,7 +7550,7 @@
        {
         "key": "runtime.model",
         "from": "",
-        "to": "gpt-6.2-sol"
+        "to": "gpt-6.2-astra"
        }
       ]
      }
@@ -7561,9 +7561,9 @@
      {
       "text": "Change the model: pick scope, then harness (Claude Code / Codex), then model, then effort.",
       "says": [
-       "*Choose reasoning effort* — for just this thread\nModel: `gpt-6.2-sol` · Current effort: `default`"
+       "*Choose reasoning effort* — for just this thread\nModel: `gpt-6.2-astra` · Current effort: `default`"
       ],
-      "blocks": "d6be2251e7166c10"
+      "blocks": "42824d276bbcbfb2"
      }
     ],
     "ephemerals": [],
@@ -7576,12 +7576,12 @@
    "conversation": {
     "engine": "",
     "licensePool": null,
-    "model": "gpt-6.2-sol",
+    "model": "gpt-6.2-astra",
     "effort": "high"
    },
    "thread": [
     "effort=low",
-    "model=gpt-6.2-sol"
+    "model=gpt-6.2-astra"
    ],
    "events": [
     {
@@ -7606,11 +7606,11 @@
    "slack": {
     "updates": [
      {
-      "text": "Runtime updated for just this thread. Harness: Codex. Model: gpt-6.2-sol. Effort: low.",
+      "text": "Runtime updated for just this thread. Harness: Codex. Model: gpt-6.2-astra. Effort: low.",
       "says": [
-       "✅ Runtime updated for just this thread\nHarness: *Codex* · Model: `gpt-6.2-sol` · Effort: `low`"
+       "✅ Runtime updated for just this thread\nHarness: *Codex* · Model: `gpt-6.2-astra` · Effort: `low`"
       ],
-      "blocks": "3e6d459b4b34e661"
+      "blocks": "9f8352477490ad21"
      }
     ],
     "ephemerals": [],
@@ -7628,7 +7628,7 @@
    },
    "thread": [
     "effort=low",
-    "model=gpt-6.2-sol"
+    "model=gpt-6.2-astra"
    ],
    "events": [
     {
@@ -7649,7 +7649,7 @@
         "to": "claude"
        },
        "model": {
-        "from": "gpt-6.2-sol",
+        "from": "gpt-6.2-astra",
         "to": ""
        }
       }
@@ -7681,7 +7681,7 @@
    },
    "thread": [
     "effort=low",
-    "model=gpt-6.2-sol"
+    "model=gpt-6.2-astra"
    ],
    "events": [
     {
@@ -7711,7 +7711,7 @@
       "says": [
        "*Choose a Codex model* — for this DM\nCurrent: `default`"
       ],
-      "blocks": "3592f8079584ff1a"
+      "blocks": "722ccc9c474caf76"
      }
     ],
     "ephemerals": [],
@@ -7729,7 +7729,7 @@
    },
    "thread": [
     "effort=low",
-    "model=gpt-6.2-sol"
+    "model=gpt-6.2-astra"
    ],
    "events": [
     {

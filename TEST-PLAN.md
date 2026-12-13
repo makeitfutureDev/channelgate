@@ -11,6 +11,38 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## GPT-6.3 Astra in the Codex model choices (0.7.3, 2026-12-14)
+
+Feature (FEATURES.md, "Codex defaults include GPT-6.3 Astra").
+
+```sh
+node scripts/run-tests.mjs test/engine-registry.test.js test/model-options.test.js test/model-shortcuts.test.js test/usage-pricing.test.js test/harness-usage-characterization.test.ts test/slack-runtime-doors-characterization.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14): the Codex fallback list starts with `gpt-6.3-astra`, which offers
+  low/medium/high/xhigh/max; the admin dashboard's offline list carries "GPT-6.3 Astra"; the
+  inherited `:astra` shortcut resolves to it and `:sol` stays `gpt-6.2-sol`. Pricing: a request
+  of 272,000 input tokens costs $2.084 and one of 272,001 costs $4.148016 (also under the dated
+  ID `gpt-6.3-astra-2026-12-11`); a `-preview` ID stays unpriced; a row from before 2026-12-11
+  stays unpriced in a refresh plan while a launch-day row is priced. Re-recorded for the move:
+  the Codex default status labels and the outside-usage fingerprint in
+  `test/harness-usage-characterization.test.ts`, and `test/fixtures/slack-runtime-doors-characterization.json`
+  (`RECORD_CHARACTERIZATION=1`: substitutions only, every positional model pick moved down one
+  place).
+
+Live acceptance (Codex only: Claude Code cannot run an OpenAI model, so it has no case here).
+Fixture: the private Slack QA Codex test channel on Xavier, on a Codex sign-in whose
+authenticated `codex debug models` lists `gpt-6.3-astra` (a catalog without it is BLOCKED, not a
+pass).
+- [ ] `/model` → Codex → GPT-6.3 Astra → high → *Just this thread*, then "Reply with exactly
+  ASTRA63_OK". Pass: the sentinel arrives, the footer and `/status` name `gpt-6.3-astra (high)`,
+  and a second message resumes the same session on the same model.
+- [ ] "@agent :astra reply with exactly ASTRA63_SHORTCUT" in a new thread on a fresh-defaults
+  install. Pass: the turn runs on `gpt-6.3-astra`.
+- [ ] Admin dashboard → Usage after those turns: the runs on `gpt-6.3-astra` show a cost (not
+  "unpriced") at $8 / $0.40 / $40 per million tokens.
+
 ## Claude Code's Monitor tool has the shell's posture (0.7.3, 2026-12-13)
 
 Fix (FEATURES.md, same heading).
