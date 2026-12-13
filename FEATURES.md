@@ -1,5 +1,40 @@
 # ChannelGate — Features
 
+## A thread's earlier files are named in every replay (0.7.3, 2026-12-13)
+
+Fixed. Slack's thread context (`src/slack/turn/thread-context.ts` `fetchThreadReplay`, the block a
+fresh session gets when the agent is first brought into an existing thread) mentioned a message's
+files only when the message had NO text (`(shared N files)`). A reply "here is the budget" with
+budget.xlsx attached reached the agent as the sentence alone, inside a block that tells it it has
+the thread's context, and both engines answered that no attachment was shared (QA: root without a
+mention, a second person's reply with text and budget.xlsx, a plain reply, then "@agent catch me up
+on this thread"). A request sent into a thread from somewhere else (`my_conversations` `send`, a
+voice call's task) dropped files entirely, on every chat system: the conversation surfaces'
+readers kept text only, so a message with only a file vanished from its excerpt and from
+`my_conversations` `read`.
+
+- **One rule, every chat system** (`src/platforms/format/shared-files.ts`): every replayed message
+  that carries files names them, text or not, as `[file: name]` — at most 5 named, then
+  `[and N more files]`, each name one line, brackets removed, cut at 120 characters, inside the
+  line whose framing sentinels are neutralized as before. Only a file's name (or title) is read,
+  never a URL, link, id or token beside it; a file without a name shows `[file: unnamed]`. The
+  names follow the text's own length cap, so a long message never cuts them off.
+- **Where**: Slack's thread context (and the raw transcript the memory reviewer reads, and a native
+  fork's fallback history); the Teams and Google Chat hydration (`src/platforms/thread-hydration.js`
+  `formatThreadExcerpt`, which named files already, now bounded by the same rule); a delegated
+  request's excerpt (`src/gateway/delegated-thread-context.ts`, from the readers below); and the
+  conversation surfaces' `readThread` (Slack's `src/slack/conversation-surface.ts` and the one Teams
+  and Google Chat share, `src/platforms/thread-conversation-surface.ts`) hand on `files` (names)
+  and keep a message that has only files, so `my_conversations` `read` and a voice call's read name
+  them in the message's text too.
+- **How to get the file**: each replay block now says the files' contents are not in it and to call
+  `conversation_history` for the file's id and `conversation_download_file` to fetch it before
+  saying anything about it. The `gateway-usage` reading pages (shared, Teams, Google Chat) say the
+  same.
+
+Claude Code and Codex read the same block (the replay is built before any harness).
+→ TEST-PLAN: A thread's earlier files are named in every replay.
+
 ## A link out of a conversation's folder is removed, not archived (0.7.3, 2026-12-13)
 
 Fixed. The workspace reconciliation moves aside whatever sits where the gateway's skill folders go

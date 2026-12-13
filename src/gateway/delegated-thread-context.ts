@@ -23,8 +23,9 @@ import { getThreadClean } from "./thread-engine.js";
 /** Read a few more than are shown: the request and anything after it are cut. */
 export const DELEGATED_CONTEXT_FETCH = HYDRATION_MAX_MESSAGES + 10;
 
-/** One earlier message, its sender already named. `id` and `at` are where the request is cut. */
-export type DelegatedContextRow = { id?: string; at?: number; sender: string; text: string };
+/** One earlier message, its sender already named. `id` and `at` are where the request is cut.
+ *  `files` are the names of its files, where the chat system's reader gives them. */
+export type DelegatedContextRow = { id?: string; at?: number; sender: string; text: string; files?: string[] };
 
 /** Where the request sits in the thread: its own message id when known, else when it was posted. */
 export type RequestCut = { messageId?: string; atMs?: number };
@@ -46,6 +47,8 @@ export function delegatedExcerpt(rows: DelegatedContextRow[], { label, cut }: { 
     createTime: Number.isFinite(row.at) ? new Date(Number(row.at)).toISOString() : "",
     sender: row.sender,
     text: row.text,
+    // Named by the shared formatter, as every chat system's replay names them.
+    attachments: (Array.isArray(row.files) ? row.files : []).map((name) => ({ name })),
   })), {
     label, noun: "thread",
     triggerIds: cut.messageId ? [String(cut.messageId)] : [],

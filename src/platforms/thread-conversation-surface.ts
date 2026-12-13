@@ -26,6 +26,7 @@ import { liveConnector } from "./live.js";
 import { formatOutboundFor, platformLabel, platformOr } from "./registry.js";
 import { rememberReplySession } from "./reply-sessions.js";
 import { rememberOwnMessage } from "./own-messages-delete.ts";
+import { sharedFileNames } from "./format/shared-files.ts";
 import type { TurnEvent } from "../engines/events.ts";
 
 /** The chat system's own "is this account a member of this conversation right now" check. Throws when it is not. */
@@ -35,7 +36,7 @@ type Connector = {
   platform?: string; workingText?: string; deliveryIdentity?: string; ready?: () => boolean;
   post: (message: Record<string, unknown>) => Promise<{ messageId?: string; threadKey?: string; conversationId?: string } | null>;
   edit?: (message: Record<string, unknown>) => Promise<unknown>;
-  readHistory?: (args: { conversationId: string; threadKey?: string; limit?: number }) => Promise<Array<{ id?: string; name?: string; createTime?: string; sender?: string; fromApp?: boolean; text?: string }>>;
+  readHistory?: (args: { conversationId: string; threadKey?: string; limit?: number }) => Promise<Array<{ id?: string; name?: string; createTime?: string; sender?: string; fromApp?: boolean; text?: string; attachments?: Array<{ name?: string }> }>>;
   threadFor?: (key: string) => string | null;
   supportsThreads?: (conversationId: string) => boolean;
 };
@@ -186,9 +187,11 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
       const sender = clean(row.sender, 80) || "Member";
       // The reader's own message id (what a post returns as `messageId`) and its time.
       const id = String(row.id || row.name || ""), at = Date.parse(String(row.createTime || ""));
+      // Its files by name only, as the reader gives them (./format/shared-files.ts).
+      const files = sharedFileNames(row.attachments);
       return { ts: String(row.createTime || ""), from: row.fromApp === true ? "agent" : sender, name: sender, text: clean(row.text, MESSAGE_CHARS),
-        ...(id ? { id } : {}), ...(Number.isFinite(at) ? { at } : {}) };
-    }).filter((row) => row.text);
+        ...(id ? { id } : {}), ...(Number.isFinite(at) ? { at } : {}), ...(files.length ? { files } : {}) };
+    }).filter((row) => row.text || row.files?.length);
   }
 
   /** Markdown as ONE message of this chat system; what does not fit its message size is cut. */

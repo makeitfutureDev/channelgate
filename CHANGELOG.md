@@ -2,6 +2,13 @@
 
 ## 0.7.3 — in development
 
+- Fixed: when the agent was brought into an existing thread, a message that had text and a file
+  ("here is the budget" with budget.xlsx) reached it as the text alone, so it could answer that no
+  file was shared. Every earlier message's files are now named (names only, never a link), on Slack,
+  Microsoft Teams and Google Chat, in a request sent into a thread from a direct message or a voice
+  call, and in `my_conversations` `read`; the agent is told to fetch a file with
+  `conversation_download_file` before describing it.
+
 - Fixed: a symbolic link planted where a conversation's skill folders go, pointing at another
   conversation or anywhere outside the conversation's folder, was kept in the gateway's skill
   backup folder. It is now removed (the link only, never what it points to) with one log line;

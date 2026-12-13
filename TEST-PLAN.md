@@ -11,6 +11,41 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A thread's earlier files are named in every replay (0.7.3, 2026-12-13)
+
+Fix (FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/thread-replay-files.test.ts test/slack-thread-ownership.test.js test/platform-thread-hydration.test.js test/teams-thread-hydration.test.js test/delegated-thread-context.test.ts test/delegated-thread-context-run.test.ts test/thread-conversation-surface.test.ts test/dm-conversations.test.ts test/my-conversations-tools.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/thread-replay-files.test.ts`: Slack's replay of a reply with text and budget.xlsx reads
+  `Bob: here is the budget [file: budget.xlsx]`, a file-only message `Bob: [file: notes.pdf]`, the
+  block names `conversation_history` and `conversation_download_file`, and no file URL or id
+  appears (the raw transcript too); names are bounded (5, then `[and 3 more files]`; one name cut;
+  a name cannot forge the end marker; a 5,000-character text is cut before its file, never the
+  file); the Teams/Google Chat excerpt and a delegated excerpt name files the same way; Slack's and
+  the shared surface's `readThread` hand on `files` and keep a file-only message. How the failure
+  was shown (2026-12-13): with every changed `src/` file put back to `origin/beta` (only the new
+  helper kept so the test loads), five of the six tests fail; restored, all pass.
+
+Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier (Worker,
+Auto off), two people (Contact and Apps).
+- [ ] Claude Code: as Contact, post a root message without mentioning the agent ("Q3 numbers,
+  anyone?"); as Apps, reply "here is the budget" with a small budget.xlsx attached; as Contact,
+  reply "thanks"; then as Contact reply "@agent catch me up on this thread". Expected: the answer
+  says Apps shared budget.xlsx (and, if it describes the content, it fetched the file first: the
+  run's tool list shows `conversation_download_file`). Pass: the answer names the file and never
+  says no attachment was shared.
+- [ ] Codex: the same in a channel set to Codex, with a fresh thread. Same pass rule.
+- [ ] Engine-independent spot check per non-Slack chat system (when its fixture is resumed): in a
+  Teams channel reply chain and a Google Chat thread, the same three messages, then the mention.
+  Pass: the same; with Claude Code once and Codex once.
+- [ ] Delegated: from Contact's direct message with the agent, "ask the budget thread in
+  #<that channel> what file Apps shared" (`my_conversations` `send`). Pass: the answer in the
+  thread names budget.xlsx; once on Claude Code, once on Codex.
+
 ## A link out of a conversation's folder is removed, not archived (0.7.3, 2026-12-13)
 
 Fix (FEATURES.md, same heading).

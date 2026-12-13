@@ -30,6 +30,7 @@ import { platformOfConversation } from "../platforms/ids.js";
 import { platformLabel } from "../platforms/registry.js";
 import { finishActiveRun } from "./active-runs.js";
 import { DELEGATED_SUDO_REFUSAL, isSudoThread } from "./delegated-sudo.ts";
+import { sharedFilesNote } from "../platforms/format/shared-files.ts";
 import { DELEGATED_CONTEXT_FETCH, NO_DELEGATED_CONTEXT, delegatedThreadContext, type DelegatedContext, type RequestCut } from "./delegated-thread-context.ts";
 import { beginDelegatedExecution, reserveDelegatedTurn, type DelegatedRequest, type RequestWords } from "./delegated-turn.ts";
 import { personIdentities, type PersonIdentity } from "./person-identities.ts";
@@ -426,7 +427,9 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
   async function messages(person: Person, channelId: string, threadKey: string, { limit }: { limit?: number } = {}) {
     // A long call keeps the account it was admitted with; the link behind it is asked every time.
     if (!await linked(person)) throw httpError(403, "You are not authorized to work in that conversation.");
-    const named: NamedMessage[] = (await namedRows(person, channelId, threadKey, { limit })).map((row) => ({ from: row.sender, text: row.text }));
+    // A message's files are named in its text, as every replay names them (platforms/format/shared-files.ts).
+    const named: NamedMessage[] = (await namedRows(person, channelId, threadKey, { limit }))
+      .map((row) => ({ from: row.sender, text: [row.text, sharedFilesNote(row.files)].filter(Boolean).join(" ") }));
     return { messages: named, text: named.map((row) => `${row.from}: ${row.text}`).join("\n") };
   }
 
