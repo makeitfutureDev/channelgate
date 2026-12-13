@@ -61,6 +61,31 @@ const ID = z.string().min(3).max(400).describe("The conversation id from action 
 const CHANNEL = z.string().max(80).describe("A channel: its name (with or without #) or id. For `list`, only this channel's conversations; for `send`, start a NEW conversation there instead of continuing `id`. "
   + "When rows name a chat system, or the same name exists on two chat systems, add the chat system after the name: `general · Microsoft Teams`.");
 
+// The order statuses are said in: what needs the person first.
+const COUNTED_STATUSES = ["waiting", "working", "error", "idle", "later", "done"] as const;
+
+/**
+ * The service's numbers over EVERY match, in one line the model repeats instead of counting rows:
+ * "44 open in total: 3 waiting, 1 working, 40 idle." `counts` is the conversation service's
+ * (gateway/conversation-counts.ts, the Activity page's own count); without it, the total alone.
+ */
+export function countsLine(data: { total?: unknown; counts?: Record<string, unknown> }, status: string): string {
+  const total = Number(data?.total);
+  if (!Number.isSafeInteger(total) || total < 0) return "";
+  const word = status === "open" ? "open" : status === "all" ? "" : status;
+  const head = `${total}${word ? ` ${word}` : ""} in total`;
+  const counts = data?.counts && typeof data.counts === "object" ? data.counts : null;
+  if (!counts || COUNTED_STATUSES.includes(status as (typeof COUNTED_STATUSES)[number])) return `${head}.`;
+  const parts: string[] = [];
+  let said = 0;
+  for (const name of COUNTED_STATUSES) {
+    const n = Number(counts[name]);
+    if (Number.isSafeInteger(n) && n > 0) { parts.push(`${n} ${name}`); said += n; }
+  }
+  if (said < total) parts.push(`${total - said} other`);
+  return parts.length ? `${head}: ${parts.join(", ")}.` : `${head}.`;
+}
+
 export function register(server: ServerLike, ctx: Context): void {
   const failed = (message: string): Reply => ({ ...ctx.text(`🚫 ${message}`), isError: true });
   const run = async (action: string, args: Record<string, unknown>) => {
@@ -84,15 +109,17 @@ export function register(server: ServerLike, ctx: Context): void {
           everything: z.boolean().optional().describe("Search every thread of the channel the person can see, not only their own. From a direct message, also name `channel`."),
         },
         line: "List THEIR open conversations. Use when they ask what is open, what is waiting on them, or to find a thread to read or continue. With `everything: true` it searches EVERY thread the agent took part in "
-          + "within one channel (this channel, or `channel` from a direct message), not only theirs — use that when they ask to search or find anything in the channel.",
+          + "within one channel (this channel, or `channel` from a direct message), not only theirs — use that when they ask to search or find anything in the channel. "
+          + "The answer's first line gives the total and the count per status of ALL matches (the rows are only the most recent page): say those numbers, never a count of the rows.",
         handler: async ({ status, channel, query, limit, everything }) => {
           const out = await run("list", { status, channel, query, limit, everything: everything === true });
           if (!out.ok) return failed(out.error);
           const rows = (out.data.conversations || []) as { id: string; title: string; channel: string; status: string; lastActivity: string }[];
           if (!rows.length) return ctx.text(out.data.unavailable ? "Your conversations could not be loaded right now. Try again in a moment." : "No conversations match.");
           const lines = rows.map((row) => `- ${row.title} — ${row.channel} — ${row.status || "open"}${row.lastActivity ? ` — last activity ${row.lastActivity} UTC` : ""} — id \`${row.id}\``);
-          const tail = out.data.more ? `\n\n${out.data.total} match in total; narrow with \`channel\`, \`query\` or \`status\`, or raise \`limit\`.` : "";
-          return ctx.text(`${rows.length} ${out.data.everything ? `of the channel's conversation${rows.length === 1 ? "" : "s"}` : `of your conversation${rows.length === 1 ? "" : "s"}`}:\n${lines.join("\n")}${tail}`);
+          const tail = out.data.more ? `\n\nOnly the ${rows.length} most recent are listed; narrow with \`channel\`, \`query\` or \`status\`, or raise \`limit\`.` : "";
+          const totals = countsLine(out.data, String(status || "open"));
+          return ctx.text(`${totals ? `${totals}\n` : ""}${rows.length} ${out.data.everything ? `of the channel's conversation${rows.length === 1 ? "" : "s"}` : `of your conversation${rows.length === 1 ? "" : "s"}`}:\n${lines.join("\n")}${tail}`);
         },
       },
       read: {

@@ -11,6 +11,101 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Claude Code's Monitor tool has the shell's posture (0.7.3, 2026-12-13)
+
+Fix (FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/tool-posture-parity.test.ts test/folders-settings.test.js test/memory-review-claude-spawn.test.ts test/agy-tool-policy.test.ts test/run-approval-posture.test.js test/run-remembered-approval-posture.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `test/tool-posture-parity.test.ts`: in every posture Claude Code's answer for `Monitor` equals
+  its answer for `Bash` and Antigravity's for `run_command`. `test/folders-settings.test.js`: the
+  exact allow list carries `Monitor` with the shell, read mode asks `["Bash", "Monitor"]`, the
+  admin-run variant grants it, the home guard denies it. `test/fixtures/memory-review-claude-spawn.json`
+  re-recorded (`UPDATE_REVIEW_SPAWN=1`) for the one change: `Monitor` in the reviewer's
+  `--disallowedTools`. How the failure was shown (2026-12-13): with `folders.js`, `utility-turn.ts`,
+  `update-smoke.js` and `tool-posture.ts` put back to `origin/beta`, seven parity postures (every
+  one with a shell grant or the home guard), the three settings tests and both reviewer records
+  fail; restored, all pass.
+
+Live acceptance (Claude Code only; Codex has no Monitor tool — run the Codex line as the control).
+Fixture: a private Slack QA test channel on Xavier in Worker mode, Allow shell on, Auto off.
+- [ ] Claude Code: "@agent run `sleep 75 && echo done` and tell me when it finishes". Expected: the
+  turn finishes with "done" reported; if Claude Code moves the command to the background and uses
+  `Monitor`, no approval card is posted for it. Pass: no "Monitor" approval card in the thread and
+  the result is reported.
+- [ ] Claude Code, read mode (Allow shell off, Auto off): the same request. Pass: an approval card
+  is posted for the shell (Bash or Monitor), never a silent run.
+- [ ] Codex (control): the same Worker request in a channel set to Codex. Pass: the command runs
+  without a card and "done" is reported.
+
+## `my_conversations` `list` states the counts (0.7.3, 2026-12-13)
+
+Fix (FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/conversation-counts.test.ts test/my-conversations-tools.test.ts test/conversation-service.test.ts test/dm-conversations.test.ts test/voice-calls.test.js test/activity.test.js test/gateway-tool-listing-base.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/conversation-counts.test.ts`: with 44 open matches (3 waiting, 1 working, 40 idle) and
+  5 done, a page of 20 carries `total: 44` and the counts of all 44; `all`, a single status and a
+  channel-wide search count their own matches; `activityFeedWindow` and `conversationCounts` give
+  the same counts for the same rows (later, dismissed done and hidden rows included); the tool's
+  line reads `44 open in total: 3 waiting, 1 working, 40 idle.`, adds `other` so the parts add up,
+  and falls back to the total alone. `test/my-conversations-tools.test.ts` expects the line first
+  on both engines' servers. `test/fixtures/gateway-tool-listing-base.json` regenerated for the one
+  changed description (`my_conversations`). How the failure was shown (2026-12-13): with
+  `conversations.ts`, `my-conversations.ts` and `activity.js` put back to `origin/beta` (the new
+  counts module kept), the service and tool tests fail and both engines' listing tests fail; the
+  Activity parity test passes there too (the old inline count equals the function — it guards the
+  two staying equal).
+
+Live acceptance (not yet executed). Fixture: a QA person on Xavier with more than 20 open
+conversations on their Activity page, at least two of them waiting on them.
+- [ ] Claude Code: in that person's direct message with the agent, ask "what is open, and what is
+  waiting on me?". Expected: the answer's numbers equal the Activity page's counters (open, waiting,
+  working, idle) at that moment. Pass: every number matches; none is a count of a shown sub-list
+  presented as the whole.
+- [ ] Codex: the same, with the direct message set to Codex. Same pass rule.
+
+## A thread's earlier files are named in every replay (0.7.3, 2026-12-13)
+
+Fix (FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/thread-replay-files.test.ts test/slack-thread-ownership.test.js test/platform-thread-hydration.test.js test/teams-thread-hydration.test.js test/delegated-thread-context.test.ts test/delegated-thread-context-run.test.ts test/thread-conversation-surface.test.ts test/dm-conversations.test.ts test/my-conversations-tools.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/thread-replay-files.test.ts`: Slack's replay of a reply with text and budget.xlsx reads
+  `Bob: here is the budget [file: budget.xlsx]`, a file-only message `Bob: [file: notes.pdf]`, the
+  block names `conversation_history` and `conversation_download_file`, and no file URL or id
+  appears (the raw transcript too); names are bounded (5, then `[and 3 more files]`; one name cut;
+  a name cannot forge the end marker; a 5,000-character text is cut before its file, never the
+  file); the Teams/Google Chat excerpt and a delegated excerpt name files the same way; Slack's and
+  the shared surface's `readThread` hand on `files` and keep a file-only message. How the failure
+  was shown (2026-12-13): with every changed `src/` file put back to `origin/beta` (only the new
+  helper kept so the test loads), five of the six tests fail; restored, all pass.
+
+Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier (Worker,
+Auto off), two people (Contact and Apps).
+- [ ] Claude Code: as Contact, post a root message without mentioning the agent ("Q3 numbers,
+  anyone?"); as Apps, reply "here is the budget" with a small budget.xlsx attached; as Contact,
+  reply "thanks"; then as Contact reply "@agent catch me up on this thread". Expected: the answer
+  says Apps shared budget.xlsx (and, if it describes the content, it fetched the file first: the
+  run's tool list shows `conversation_download_file`). Pass: the answer names the file and never
+  says no attachment was shared.
+- [ ] Codex: the same in a channel set to Codex, with a fresh thread. Same pass rule.
+- [ ] Engine-independent spot check per non-Slack chat system (when its fixture is resumed): in a
+  Teams channel reply chain and a Google Chat thread, the same three messages, then the mention.
+  Pass: the same; with Claude Code once and Codex once.
+- [ ] Delegated: from Contact's direct message with the agent, "ask the budget thread in
+  #<that channel> what file Apps shared" (`my_conversations` `send`). Pass: the answer in the
+  thread names budget.xlsx; once on Claude Code, once on Codex.
+
 ## A link out of a conversation's folder is removed, not archived (0.7.3, 2026-12-13)
 
 Fix (FEATURES.md, same heading).

@@ -2,6 +2,23 @@
 
 ## 0.7.3 — in development
 
+- Fixed: in a Worker channel, Claude Code's built-in Monitor tool (it watches a background
+  command) posted an approval card nobody could answer. It now follows the shell's setting
+  everywhere: allowed where the shell is allowed, asked where the shell is asked, refused where the
+  shell is refused.
+
+- Fixed: asked "what is open" or "what is waiting on me", the agent counted the page of
+  conversations it was shown and could state wrong numbers. `my_conversations` `list` now starts
+  with the true totals per status of every match ("44 open in total: 3 waiting, 1 working,
+  40 idle."), computed the same way as the Activity page's counters.
+
+- Fixed: when the agent was brought into an existing thread, a message that had text and a file
+  ("here is the budget" with budget.xlsx) reached it as the text alone, so it could answer that no
+  file was shared. Every earlier message's files are now named (names only, never a link), on Slack,
+  Microsoft Teams and Google Chat, in a request sent into a thread from a direct message or a voice
+  call, and in `my_conversations` `read`; the agent is told to fetch a file with
+  `conversation_download_file` before describing it.
+
 - Fixed: a symbolic link planted where a conversation's skill folders go, pointing at another
   conversation or anywhere outside the conversation's folder, was kept in the gateway's skill
   backup folder. It is now removed (the link only, never what it points to) with one log line;

@@ -66,6 +66,7 @@ import { activityAttention } from "./activity-attention.ts";
 import { activityConnectionInventory } from "../gateway/activity-connections.js";
 import { loadComposioInventory } from "../gateway/composio-inventory.js";
 import { listPlatformThreadsForUser, isPlatformThreadParticipant, platformThreadUrl, platformThreadIsLive } from '../gateway/platform-threads.js';
+import { countConversation, emptyConversationCounts } from "../gateway/conversation-counts.ts";
 
 // The list of a person's own conversations is the one a voice call and the direct-message
 // conversation tools use (src/gateway/conversations.ts): one registered surface. Resolved per
@@ -232,15 +233,11 @@ const FEED_GROUPS = ["open", "done", "hidden"];
 export const feedGroup = (row) => row.hidden ? "hidden" : row.status === "done" ? "done" : "open";
 export function activityFeedWindow(all, limits = {}) {
   const lim = Object.fromEntries(FEED_GROUPS.map((g) => [g, Number.isSafeInteger(limits?.[g]) && limits[g] > 0 ? limits[g] : ACTIVITY_PAGE_SIZE]));
-  const counts = { active: 0, open: 0, working: 0, waiting: 0, error: 0, idle: 0, later: 0, done: 0, hidden: 0 };
+  // The one count the conversation service's lists also give the agent (gateway/conversation-counts.ts).
+  const counts = emptyConversationCounts();
   const groups = { open: [], done: [], hidden: [] };
   for (const row of all) {
-    if (row.hidden) counts.hidden++;
-    else {
-      if (Object.hasOwn(counts, row.status)) counts[row.status]++;
-      if (row.status !== "done") counts.open++;
-      if (row.status !== "later" && !(row.status === "done" && row.dismissed)) counts.active++;
-    }
+    countConversation(counts, row);
     groups[feedGroup(row)].push(row);
   }
   const always = (row) => !row.hidden && (row.status === "working" || row.status === "waiting" || row.pinned || row.channelPinned);

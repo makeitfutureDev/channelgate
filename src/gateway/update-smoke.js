@@ -15,6 +15,7 @@ const PROMPT =
 function smokeSettings() {
   const denyTools = [
     "Bash",
+    "Monitor",
     "Write",
     "Edit",
     "MultiEdit",

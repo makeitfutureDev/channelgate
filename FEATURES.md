@@ -1,5 +1,96 @@
 # ChannelGate — Features
 
+## Claude Code's Monitor tool has the shell's posture (0.7.3, 2026-12-13)
+
+Fixed. In a Worker channel (shell allowed, Auto off) Claude Code refused its own blocking
+`sleep 75`, ran the command in the background and watched it with its built-in `Monitor` tool,
+which was on no list of the channel's lockdown file, so an approval card was posted for it and
+expired unanswered.
+
+- **What Monitor is** (Claude Code 2.1.337, the version `containers/versions.json` pins, read from
+  the CLI's own bundled tool definition): "a background monitor that streams events from a
+  long-running script", marked as enabling code execution; it takes a `command` it runs in a shell
+  (or a websocket), and its permission check reads its OWN `Monitor(…)` rules, never Bash's — the
+  CLI itself lists it beside Bash as a tool whose `command` is the rule content. It is the shell.
+- **Bash's posture in every table** (`src/gateway/folders.js`): allowed where Bash is allowed
+  (`SHELL_TOOLS`: Allow shell, Auto, an Admin-mode channel, the admin author's bypass variant),
+  asked where Bash is asked (`ASK_WITHOUT_SHELL`, a channel without the shell, so Claude Code's
+  built-in read-only shortcut cannot skip the card), denied where Bash is denied (`HOME_GUARD_DENY`,
+  the operator-home guard), and denied in the memory reviewer's restricted utility turn
+  (`src/engines/utility-turn.ts` `CLAUDE_UTILITY_DISALLOWED_TOOLS`) and the update smoke probe
+  (`src/gateway/update-smoke.js`). The one posture function (`src/gateway/tool-posture.ts`) names
+  no tool and is unchanged; its header now says "the shell" is Bash and Monitor for Claude Code and
+  `run_command` / `run_workflow` for Antigravity, and `test/tool-posture-parity.test.ts` holds
+  Monitor to Bash's answer and to Antigravity's shell in every posture.
+- **Checked and left alone**: `TaskStop` (with its retired names `KillShell` / `KillBash`) only
+  stops a task the run started and asks Claude Code for no permission; the pinned CLI ships no
+  separate background-output tool (a background command's output is a file the run reads with
+  Read); `REPL` is a transparent wrapper whose inner tool calls are each checked under their own
+  rules. The managed instruction block's guidance not to use Monitor for polling stays.
+
+Claude Code only (Monitor is a Claude Code tool; Codex and Antigravity have no such tool, and their
+shell already follows the same posture). → TEST-PLAN: Claude Code's Monitor tool has the shell's
+posture.
+
+## `my_conversations` `list` states the counts (0.7.3, 2026-12-13)
+
+Fixed. `my_conversations` `list` returned up to 20 rows and, only when there were more, the total.
+Asked "what is open / what is waiting on me", both engines grouped the rows and stated counts they
+computed themselves, wrongly ("Idle (17)" naming 18 rows; "eight" where there were nine).
+
+- **The numbers come from the service**: the conversation service's `list` and `listChannel`
+  (`src/gateway/conversations.ts`, behind the same access rules as before) now return `counts`, the
+  count per status of EVERY match (not only the page): `waiting`, `working`, `error`, `idle`,
+  `later`, `done`, and the Activity page's `open` / `active` / `hidden`. They are computed by ONE
+  function, `src/gateway/conversation-counts.ts` `conversationCounts`, which the Activity page's
+  counters (`src/web/activity.js` `activityFeedWindow`) now call too, so the page and the agent can
+  never disagree. Every consumer of the service gets them (`my_conversations`, a voice call's list,
+  whose result carries the service's whole answer).
+- **The tool says them in one line, first**: `44 open in total: 3 waiting, 1 working, 40 idle.`
+  (`all`: `49 in total: …, 5 done.`; one status: `3 waiting in total.`; the parts always add up to
+  the total, an unknown status as `other`). The row format is unchanged; with more matches than
+  rows, the answer ends `Only the 8 most recent are listed; narrow with …`. The tool's description
+  and the `gateway-usage` page `references/my-conversations.md` tell the agent to say these numbers,
+  never a count of the rows.
+
+Claude Code and Codex read the same tool answer. → TEST-PLAN: `my_conversations` `list` states the
+counts.
+
+## A thread's earlier files are named in every replay (0.7.3, 2026-12-13)
+
+Fixed. Slack's thread context (`src/slack/turn/thread-context.ts` `fetchThreadReplay`, the block a
+fresh session gets when the agent is first brought into an existing thread) mentioned a message's
+files only when the message had NO text (`(shared N files)`). A reply "here is the budget" with
+budget.xlsx attached reached the agent as the sentence alone, inside a block that tells it it has
+the thread's context, and both engines answered that no attachment was shared (QA: root without a
+mention, a second person's reply with text and budget.xlsx, a plain reply, then "@agent catch me up
+on this thread"). A request sent into a thread from somewhere else (`my_conversations` `send`, a
+voice call's task) dropped files entirely, on every chat system: the conversation surfaces'
+readers kept text only, so a message with only a file vanished from its excerpt and from
+`my_conversations` `read`.
+
+- **One rule, every chat system** (`src/platforms/format/shared-files.ts`): every replayed message
+  that carries files names them, text or not, as `[file: name]` — at most 5 named, then
+  `[and N more files]`, each name one line, brackets removed, cut at 120 characters, inside the
+  line whose framing sentinels are neutralized as before. Only a file's name (or title) is read,
+  never a URL, link, id or token beside it; a file without a name shows `[file: unnamed]`. The
+  names follow the text's own length cap, so a long message never cuts them off.
+- **Where**: Slack's thread context (and the raw transcript the memory reviewer reads, and a native
+  fork's fallback history); the Teams and Google Chat hydration (`src/platforms/thread-hydration.js`
+  `formatThreadExcerpt`, which named files already, now bounded by the same rule); a delegated
+  request's excerpt (`src/gateway/delegated-thread-context.ts`, from the readers below); and the
+  conversation surfaces' `readThread` (Slack's `src/slack/conversation-surface.ts` and the one Teams
+  and Google Chat share, `src/platforms/thread-conversation-surface.ts`) hand on `files` (names)
+  and keep a message that has only files, so `my_conversations` `read` and a voice call's read name
+  them in the message's text too.
+- **How to get the file**: each replay block now says the files' contents are not in it and to call
+  `conversation_history` for the file's id and `conversation_download_file` to fetch it before
+  saying anything about it. The `gateway-usage` reading pages (shared, Teams, Google Chat) say the
+  same.
+
+Claude Code and Codex read the same block (the replay is built before any harness).
+→ TEST-PLAN: A thread's earlier files are named in every replay.
+
 ## A link out of a conversation's folder is removed, not archived (0.7.3, 2026-12-13)
 
 Fixed. The workspace reconciliation moves aside whatever sits where the gateway's skill folders go

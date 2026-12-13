@@ -57,7 +57,8 @@ for (const engine of ["claude", "codex"]) {
       const listed = bodyText(await client.callTool(call("list", { status: "waiting", channel: "#sales", query: "pipeline", limit: 3, createdBy: "U_FORGED", channelId: "C_FORGED", threadKey: "9.9", principalTrusted: false })));
       assert.match(listed, /1 of your conversation:/);
       assert.match(listed, /Pipeline review — #sales — waiting — last activity 2026-11-29 10:00 UTC — id `C_SALES:44\.000001`/);
-      assert.match(listed, /7 match in total/);
+      assert.match(listed, /^7 waiting in total\.\n1 of your conversation:/, "the total comes first, before the page");
+      assert.match(listed, /Only the 1 most recent are listed; narrow with/);
       assert.deepEqual(calls[0], { status: "waiting", channel: "#sales", query: "pipeline", limit: 3, everything: false, action: "list", ...identity, slug });
 
       const everything = bodyText(await client.callTool(call("list", { channel: "#sales", everything: true })));

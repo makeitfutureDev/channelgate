@@ -91,7 +91,7 @@ const reason = (error: unknown) => String(error && typeof error === "object" && 
 // allowed, so it can open a file before deciding) and acts through the gateway's one narrowed
 // server; nothing else.
 export const CLAUDE_UTILITY_DISALLOWED_TOOLS = Object.freeze([
-  "Bash", "Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Agent", "Task",
+  "Bash", "Monitor", "Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Agent", "Task",
   "TodoWrite", "KillShell", "BashOutput", "Skill", "ScheduleWakeup", "CronCreate",
 ]);
 

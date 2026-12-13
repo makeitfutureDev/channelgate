@@ -58,7 +58,9 @@ export interface ConversationRow {
  *  `id` is the message's own id as this chat system's posts return it (`messageId`) and `at` when it
  *  was posted (epoch ms), where the chat system gives them: a delegated request's earlier-thread
  *  context is cut at the request's own message (src/gateway/delegated-thread-context.ts). */
-export interface ThreadMessage { ts: string; from: string; text: string; name?: string; id?: string; at?: number }
+export interface ThreadMessage { ts: string; from: string; text: string; name?: string; id?: string; at?: number;
+  /** The names of the message's files (never a URL or id), when it has any and the chat system gives them. */
+  files?: string[] }
 
 /** A per-router cache of a chat system's thread evidence (see `threadReader`). */
 export interface ActivityThreadReader {

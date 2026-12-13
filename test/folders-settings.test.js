@@ -159,7 +159,7 @@ test("Admin lockdown files grant Worker tools to members while keeping admin byp
 test("the home-guard variant denies the shell and every file-writing tool outright", async () => {
   for (const meta of [{ adminMode: true, allowBash: true }, { adminMode: true, allowBash: true, autoMode: true }]) {
     const s = await buildSettings({ ...meta, allowedMcps: [] }, { homeGuard: true });
-    for (const tool of ["Bash", "Write", "Edit", "MultiEdit", "NotebookEdit"]) {
+    for (const tool of ["Bash", "Monitor", "Write", "Edit", "MultiEdit", "NotebookEdit"]) {
       assert.ok(s.permissions.deny.includes(tool), `${tool} denied (${JSON.stringify(meta)})`);
       assert.ok(!s.permissions.allow.some((rule) => rule === tool || rule.startsWith(`${tool}(`)), `${tool} never allowed`);
     }
@@ -222,7 +222,8 @@ test("no generated settings file carries a bare gateway server rule, in any mode
 test("the allow list is exactly the mode's tools, the whole-server rules and the named gateway tools", async () => {
   const wholeServers = ["mcp__composio-user", "mcp__composio-agent", "mcp__make-toolbox"];
   const memory = ["Write(MEMORY.md)", "Edit(MEMORY.md)"];
-  const shell = ["Bash", "Write", "Edit", "MultiEdit"];
+  // Claude Code's Monitor runs a shell command: it is allowed, asked and denied with Bash.
+  const shell = ["Bash", "Monitor", "Write", "Edit", "MultiEdit"];
   const read = ["Read", "Glob", "Grep"];
   const named = GATEWAY_TOOL_NAMES.map((name) => `mcp__gateway__${name}`);
   assert.equal(named.length, 61);
@@ -235,7 +236,7 @@ test("the allow list is exactly the mode's tools, the whole-server rules and the
       const shellGranted = mode !== "read" || autoMode;
       const expected = [...read, ...(shellGranted ? shell : cleanMode ? [] : memory), ...(cleanMode ? [] : [...wholeServers, ...named])];
       assert.deepEqual(settings.permissions.allow, expected, label);
-      assert.deepEqual(settings.permissions.ask, shellGranted ? undefined : ["Bash"], `${label}: ask`);
+      assert.deepEqual(settings.permissions.ask, shellGranted ? undefined : ["Bash", "Monitor"], `${label}: ask`);
       assert.deepEqual(settings.permissions.deny, ["mcp__claude-in-chrome", "mcp__computer-use"], `${label}: deny`);
       assert.equal(settings.allowedMcpServers.some((match) => match.serverName === "gateway"), !cleanMode, `${label}: the gateway server is reachable`);
     }
@@ -517,7 +518,7 @@ test("SDK-mode Composio adds its tool-router host pattern; a malformed Make tool
 // widens nothing that the flag did not already permit, and the file must stop contradicting it.
 test("the admin-run variant grants the shell outright and carries no ask rule", async () => {
   const admin = await buildSettings({ _slug: "admin-shell", adminMode: true, allowedMcps: [] }, { allowBypass: true });
-  for (const tool of ["Bash", "Write", "Edit", "MultiEdit"]) {
+  for (const tool of ["Bash", "Monitor", "Write", "Edit", "MultiEdit"]) {
     assert.ok(admin.permissions.allow.includes(tool), `${tool} granted in the admin variant`);
   }
   assert.equal("ask" in admin.permissions, false, "no ask rule may contradict the bypass");
@@ -542,6 +543,6 @@ test("the admin-run variant grants the shell outright and carries no ask rule", 
   // A channel that is not in admin mode is untouched on both variants (nothing ever hands it the
   // bypass file, but the generator must not widen a read-mode channel either way).
   const readShared = await buildSettings({ _slug: "read-shell", allowedMcps: [] });
-  assert.deepEqual(readShared.permissions.ask, ["Bash"]);
+  assert.deepEqual(readShared.permissions.ask, ["Bash", "Monitor"]);
   assert.equal(readShared.permissions.allow.includes("Bash"), false);
 });

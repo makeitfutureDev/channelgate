@@ -64,6 +64,9 @@ for (const [label, flags, variant] of POSTURES) {
 
     assert.equal(decide("run_command", { CommandLine: "ls -la" }), claudeOutcome(settings, "Bash", clean), "the shell");
     assert.equal(decide("run_workflow", { Script: "print(1)" }), claudeOutcome(settings, "Bash", clean), "a workflow script is the shell");
+    // Claude Code's Monitor runs a shell command under its own rules: it must get Bash's answer.
+    assert.equal(claudeOutcome(settings, "Monitor", clean), claudeOutcome(settings, "Bash", clean), "Monitor is the shell");
+    assert.equal(decide("run_command", { CommandLine: "tail -f build.log" }), claudeOutcome(settings, "Monitor", clean), "a watched command is the shell");
     assert.equal(decide("write_file", { Path: path.join(cwd, "notes.txt"), Content: "x" }), claudeOutcome(settings, "Write", clean), "a file write");
     assert.equal(decide("edit_file", { Path: path.join(cwd, "notes.txt") }), claudeOutcome(settings, "Edit", clean), "a file edit");
     const memoryRule = (settings.permissions.allow || []).includes("Write(MEMORY.md)") ? "Write(MEMORY.md)" : "Write";

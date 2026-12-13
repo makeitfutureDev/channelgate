@@ -25,6 +25,7 @@ import { slackPersonRequestAuthor } from "./person-requests.ts";
 import { rememberSlackBot, slackBotIdInMessages } from "../gateway/slack-own-posts.ts";
 import type { ActivityAccess, ActivityPerson, BulkDoneOptions, SurfaceConnection, ThreadState } from "../platforms/conversation-surface.ts";
 import type { SavedAnswer } from "../gateway/turn-answer.ts";
+import { sharedFileNames } from "../platforms/format/shared-files.ts";
 
 const MESSAGE_CHARS = 600;
 const clean = (value: unknown, max: number) => String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").trim().slice(0, max);
@@ -72,7 +73,10 @@ async function readThread(client: unknown, channelId: string, threadKey: string,
   // The bot's own replies in this thread carry its bot id, so attribution does not hang on this
   // process having seen `auth.test` (a request under a person's name comes back with no `user`).
   const threadBotId = slackBotIdInMessages(page.messages, botUserId);
-  return page.messages.slice(-limit).map((message) => ({
+  return page.messages.slice(-limit).map((message) => {
+    // Its files by name only, never a file's URL (platforms/format/shared-files.ts).
+    const files = sharedFileNames(message.files);
+    return {
     ts: String(message.ts || ""),
     // A Slack message's id is its ts (what a post returns as `messageId`); the ts is also its time.
     id: String(message.ts || ""),
@@ -81,7 +85,9 @@ async function readThread(client: unknown, channelId: string, threadKey: string,
     from: slackPersonRequestAuthor(message, botUserId, threadBotId)
       || (message.bot_id || (botUserId && message.user === botUserId) ? "agent" : String(message.user || "someone")),
     text: clean(message.text, MESSAGE_CHARS),
-  })).filter((row) => row.text);
+    ...(files.length ? { files } : {}),
+  };
+  }).filter((row) => row.text || row.files?.length);
 }
 
 // A request the gateway posts for an admitted person is not an arbitrary bot root. Its creator is
