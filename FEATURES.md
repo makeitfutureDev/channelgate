@@ -1,5 +1,29 @@
 # ChannelGate — Features
 
+## `my_conversations` `list` states the counts (0.7.3, 2026-12-13)
+
+Fixed. `my_conversations` `list` returned up to 20 rows and, only when there were more, the total.
+Asked "what is open / what is waiting on me", both engines grouped the rows and stated counts they
+computed themselves, wrongly ("Idle (17)" naming 18 rows; "eight" where there were nine).
+
+- **The numbers come from the service**: the conversation service's `list` and `listChannel`
+  (`src/gateway/conversations.ts`, behind the same access rules as before) now return `counts`, the
+  count per status of EVERY match (not only the page): `waiting`, `working`, `error`, `idle`,
+  `later`, `done`, and the Activity page's `open` / `active` / `hidden`. They are computed by ONE
+  function, `src/gateway/conversation-counts.ts` `conversationCounts`, which the Activity page's
+  counters (`src/web/activity.js` `activityFeedWindow`) now call too, so the page and the agent can
+  never disagree. Every consumer of the service gets them (`my_conversations`, a voice call's list,
+  whose result carries the service's whole answer).
+- **The tool says them in one line, first**: `44 open in total: 3 waiting, 1 working, 40 idle.`
+  (`all`: `49 in total: …, 5 done.`; one status: `3 waiting in total.`; the parts always add up to
+  the total, an unknown status as `other`). The row format is unchanged; with more matches than
+  rows, the answer ends `Only the 8 most recent are listed; narrow with …`. The tool's description
+  and the `gateway-usage` page `references/my-conversations.md` tell the agent to say these numbers,
+  never a count of the rows.
+
+Claude Code and Codex read the same tool answer. → TEST-PLAN: `my_conversations` `list` states the
+counts.
+
 ## A thread's earlier files are named in every replay (0.7.3, 2026-12-13)
 
 Fixed. Slack's thread context (`src/slack/turn/thread-context.ts` `fetchThreadReplay`, the block a

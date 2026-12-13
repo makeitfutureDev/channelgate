@@ -2,6 +2,11 @@
 
 ## 0.7.3 — in development
 
+- Fixed: asked "what is open" or "what is waiting on me", the agent counted the page of
+  conversations it was shown and could state wrong numbers. `my_conversations` `list` now starts
+  with the true totals per status of every match ("44 open in total: 3 waiting, 1 working,
+  40 idle."), computed the same way as the Activity page's counters.
+
 - Fixed: when the agent was brought into an existing thread, a message that had text and a file
   ("here is the budget" with budget.xlsx) reached it as the text alone, so it could answer that no
   file was shared. Every earlier message's files are now named (names only, never a link), on Slack,

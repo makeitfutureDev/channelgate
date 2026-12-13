@@ -11,6 +11,36 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## `my_conversations` `list` states the counts (0.7.3, 2026-12-13)
+
+Fix (FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/conversation-counts.test.ts test/my-conversations-tools.test.ts test/conversation-service.test.ts test/dm-conversations.test.ts test/voice-calls.test.js test/activity.test.js test/gateway-tool-listing-base.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/conversation-counts.test.ts`: with 44 open matches (3 waiting, 1 working, 40 idle) and
+  5 done, a page of 20 carries `total: 44` and the counts of all 44; `all`, a single status and a
+  channel-wide search count their own matches; `activityFeedWindow` and `conversationCounts` give
+  the same counts for the same rows (later, dismissed done and hidden rows included); the tool's
+  line reads `44 open in total: 3 waiting, 1 working, 40 idle.`, adds `other` so the parts add up,
+  and falls back to the total alone. `test/my-conversations-tools.test.ts` expects the line first
+  on both engines' servers. `test/fixtures/gateway-tool-listing-base.json` regenerated for the one
+  changed description (`my_conversations`). How the failure was shown (2026-12-13): with
+  `conversations.ts`, `my-conversations.ts` and `activity.js` put back to `origin/beta` (the new
+  counts module kept), the service and tool tests fail and both engines' listing tests fail; the
+  Activity parity test passes there too (the old inline count equals the function — it guards the
+  two staying equal).
+
+Live acceptance (not yet executed). Fixture: a QA person on Xavier with more than 20 open
+conversations on their Activity page, at least two of them waiting on them.
+- [ ] Claude Code: in that person's direct message with the agent, ask "what is open, and what is
+  waiting on me?". Expected: the answer's numbers equal the Activity page's counters (open, waiting,
+  working, idle) at that moment. Pass: every number matches; none is a count of a shown sub-list
+  presented as the whole.
+- [ ] Codex: the same, with the direct message set to Codex. Same pass rule.
+
 ## A thread's earlier files are named in every replay (0.7.3, 2026-12-13)
 
 Fix (FEATURES.md, same heading).
