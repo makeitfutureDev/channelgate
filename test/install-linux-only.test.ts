@@ -42,5 +42,7 @@ for (const args of [[], ["--no-service", "--skip-image"], ["--not-an-option"]]) 
 
 test("the installer's line is the daemon's own refusal sentence", async () => {
   const { platformRefusal } = await import("../src/platform-gate.js");
-  assert.equal(runInstaller([], "FreeBSD").stderr.trim(), platformRefusal("FreeBSD"));
+  // `uname -s` names the system its own way ("FreeBSD"); the daemon's sentence takes the name as given.
+  const system: string = "FreeBSD";
+  assert.equal(runInstaller([], system).stderr.trim(), platformRefusal(system as NodeJS.Platform));
 });
