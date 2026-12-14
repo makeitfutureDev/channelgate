@@ -346,8 +346,10 @@ read. See `references/reading.md` before changing search strategy.
    it needs a new sign-in, never that it "is not connected" or "is gone". For their own account
    (`composio-user`) point them to their Activity page → Settings → Connections → the
    application → **Reconnect**, which signs in again and keeps the account's alias; a new sign-in
-   gives the account a new id, so use the alias from the next discovery, not a saved id. Where
-   `list_credentials` offers the type `app_connection`, call it before you answer: it lists
+   gives the account a new id, so use the alias from the next discovery, not a saved id. On the
+   requester's own accounts the gateway adds a "Gateway note" line to the search answer when a
+   toolkit there has no active connection (naming an expired sign-in when it can see one): follow
+   it. Where `list_credentials` offers the type `app_connection`, call it before you answer: it lists
    their own connections with each one's state in words (works, expired, sign-in not
    finished), so you can name the account by its alias and say what happened to it instead of
    guessing. When they would rather be rid of it, or ask you to clean up dead connections,

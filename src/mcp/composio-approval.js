@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import { listed, membershipPreview, membershipToolkit, refusal } from "./composio-chat-toolkits.ts";
 import { connectionCallRefusal, connectionRefusalAudit } from "./composio-connection-guard.ts";
+import { connectionHint, isComposioSearch } from "./composio-connection-hint.ts";
 
 const normalize = (name) => String(name || "").toUpperCase().replace(/[^A-Z0-9]+/g, "_");
 const opaque = (name) => /(?:WORKBENCH|REMOTE_BASH|PROXY|EXECUTE_CODE|EXECUTE_SHELL|CUSTOM_API|HTTP_REQUEST|API_REQUEST)/.test(name);
@@ -112,14 +113,25 @@ export function composioRefusalText(stage, error, label = "Slack channel members
   return `Connector action was not executed: this run's gateway authority is no longer valid (the turn, job or session that started it has ended or was revoked), so connector calls are refused. Retrying in this run will not help. ${NO_BYPASS}`;
 }
 
+/** A search answer with the gateway's connection note added (composio-connection-hint.ts), or the answer as it was. */
+export function withConnectionHint(message) {
+  const result = message?.result;
+  if (!result || !Array.isArray(result.content)) return message;
+  const hint = connectionHint(result);
+  return hint ? { ...message, result: { ...result, content: [...result.content, { type: "text", text: hint }] } } : message;
+}
+
 /**
  * Wrap an MCP Transport without changing its lifecycle or the upstream SDK implementation.
  * `audit(fields)` records a refused connection removal (the daemon passes the event writer); a
- * failure to record never lets the call through.
+ * failure to record never lets the call through. `connectionHints` (the requester's own SDK-mode
+ * identity only) adds one line to a `COMPOSIO_SEARCH_TOOLS` answer that shows a toolkit without an
+ * active connection, so an expired sign-in is reported as expired, not as "no connection".
  */
-export function withComposioApproval(transport, { identity, authorize, requestApproval, audit = null }) {
+export function withComposioApproval(transport, { identity, authorize, requestApproval, audit = null, connectionHints = false }) {
   let closed = false;
   const waiting = new Map();
+  const searches = new Set();
   const wrapped = {
     async start() {
       transport.onmessage = (message, extra) => {
@@ -133,6 +145,7 @@ export function withComposioApproval(transport, { identity, authorize, requestAp
         }
         // The normalized copy is both what is inspected and what is forwarded upstream.
         const request = { ...message, params: normalizeComposioCall(message.params) };
+        if (connectionHints && isComposioSearch(request.params?.name)) searches.add(request.id);
         const pending = { cancelled: false };
         waiting.set(request.id, pending);
         void (async () => {
@@ -171,7 +184,9 @@ export function withComposioApproval(transport, { identity, authorize, requestAp
             stage = "authority";
             authorize();
             if (!closed && !pending.cancelled) wrapped.onmessage?.(request, extra);
+            else searches.delete(request.id);
           } catch (error) {
+            searches.delete(request.id);
             if (!closed && !pending.cancelled) {
               await transport.send({ jsonrpc: "2.0", id: request.id, result: {
                 isError: true,
@@ -187,7 +202,13 @@ export function withComposioApproval(transport, { identity, authorize, requestAp
       transport.onerror = (error) => wrapped.onerror?.(error);
       await transport.start();
     },
-    send: (message, options) => transport.send(message, options),
+    send: (message, options) => {
+      if (searches.size && message && "id" in message && searches.has(message.id) && !("method" in message)) {
+        searches.delete(message.id);
+        return transport.send(withConnectionHint(message), options);
+      }
+      return transport.send(message, options);
+    },
     close: async () => { closed = true; await transport.close(); },
     get sessionId() { return transport.sessionId; },
   };
