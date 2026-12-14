@@ -6,6 +6,10 @@
   main action ("Edit instructions", "Run now"…) into a small button beside Acknowledge, the
   switch and the menu. The main action is now a full-width button on its own row, with the other
   controls on the row below, on Activity and the admin dashboard alike.
+- Fixed: the red badge on "Automations" always counted the last 7 days, so for someone whose
+  Automations board shows 1 or 30 days it disagreed with the board's "Needs attention" count. The
+  badge now counts over the range the person chose on the board, on Activity and the admin
+  dashboard, and follows a new choice at once.
 - Fixed: in a Slack thread, a voice note another person shared just before a request was put
   after the requester's own words in what the agent read. Although it was labelled as that
   person's, Codex could carry it out as if the requester had said it. The other person's

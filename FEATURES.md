@@ -12,6 +12,18 @@ and the menu sit on the next row. Wider screens are unchanged, and a card withou
 action keeps its single row. The older server board (`/automation-board.js`, kept only for a
 shell without a release) is frozen and unchanged.
 → TEST-PLAN: On a phone, an automation card's primary action has its own full-width row.
+## The Automations badge counts the viewer's own board range (0.7.3, 2026-12-14)
+
+Fixed. The red badge on "Automations" (Activity's top menu, the admin console's sidebar) is the
+board's "Needs attention" count in the viewer's scope, but it always counted the board's default
+7 days, while the board opens on the range the person saved. A viewer on 1 day saw 20 on the board
+and 24 on the badge. `automationAttention` (`src/gateway/automations-view.js`) now reads the
+viewer's saved range through `automationPreferences`, the same record both dashboards open the
+board with (7 days for an administrator account with no linked chat user, as its board starts),
+and builds the board over it. The one-minute cache is keyed by viewer, scope and range, so a newly
+saved range is counted at once. A "flaky" verdict (the success rate of the runs inside the range)
+is the only part of attention the range changes.
+→ TEST-PLAN: The Automations badge counts the viewer's own board range.
 
 ## A decision on an approval card reaches the session that asked for it (0.7.3, 2026-12-14)
 
@@ -2416,9 +2428,10 @@ turn and no harness takes part. → TEST-PLAN: A shorter workspace skill pass at
   others show the button (results, failure notices and reminders).
 - **Red badge on "Automations"** in the Activity dashboard's top menu (the release shell
   `ui/activity/chrome.ts` and the legacy page) and in the admin console's sidebar: the number of
-  automations that need attention, the board's own count in the viewer's scope. Endpoints
+  automations that need attention, the board's own count in the viewer's scope over the board
+  range the viewer saved (1, 7 or 30 days, `automationPreferences`; 7 without a record). Endpoints
   `GET /activity/<id>/api/automations/attention` and `GET /api/automation-board/attention`; each
-  viewer's count is cached for one minute (`src/gateway/automation-attention.ts`) and cleared by
+  viewer's count is cached for one minute per range (`src/gateway/automation-attention.ts`) and cleared by
   any edit, run, acknowledgement or deletion on either board. The page refreshes it every minute
   while visible, an open board pushes its fresh count at once (`ui/views/automation-attention.ts`,
   event `cg-automation-attention`), and the badge is hidden at zero and reads "99+" above 99.
