@@ -194,11 +194,12 @@ test("pruning only removes list files; the site checks have no entry, and a reco
     assert.throws(() => readBaseline(bad), /expected/, bad);
   }
   assert.doesNotThrow(() => readBaseline(`{${empty}}`));
-  assert.doesNotThrow(() => readBaseline(`{"platformLiterals":{},"harnessLiterals":{},"sqlPrepare":{},"nativeCardLiterals":{},${empty}}`), "an empty {} is read as no entry");
+  assert.doesNotThrow(() => readBaseline(`{"platformLiterals":{},"harnessLiterals":{},"sqlPrepare":{},"hostGitSpawns":{},"nativeCardLiterals":{},${empty}}`), "an empty {} is read as no entry");
   const refusals: Record<string, string> = {
     platformLiterals: "declare the difference as a capability on the adapter instead of recording it",
     harnessLiterals: "put the difference on the engine manifest instead of recording it",
     sqlPrepare: "move the statement into a store module instead of recording it",
+    hostGitSpawns: "run git through src/gateway/safe-git.ts instead of recording it",
     nativeCardLiterals: "describe the card in the neutral model instead of recording it",
   };
   assert.deepEqual(SITE_CHECKS.map((check: { key: string }) => check.key), Object.keys(refusals));
@@ -227,6 +228,7 @@ test("a fixture tree: each site check fails on its first site, a list file fails
       "Chat-system literal check passed: none (zero-tolerance); no comparisons with a chat system's id outside the chat folders.",
       "Harness literal check passed: none (zero-tolerance); no comparisons with a harness name outside src/engines/ (src/, ui/ and the hand-written public/ files).",
       "SQL placement check passed: none (zero-tolerance); no `.prepare(` calls in the chat folders, src/web/ and src/mcp/.",
+      "Host git check passed: none (zero-tolerance); no git started outside src/gateway/safe-git.ts (src/ and the scripts the daemon runs).",
       "Native card check passed: none (zero-tolerance); no chat-system card literals outside the chat folders and the card renderers.",
       "JavaScript file check passed: 5 recorded JavaScript files under src/, none new.",
       "Core SQL file check passed: 1 recorded files under src/ that prepare SQL outside a store module, none new.",
@@ -238,6 +240,7 @@ test("a fixture tree: each site check fails on its first site, a list file fails
       ["src/gateway/feature.js", 'export const a = () => true;\nexport const b = (p) => p !== "msteams";\n', /^src\/gateway\/feature\.js:2: compares a value with "msteams" 1 time \(lines 2\); none allowed \(zero-tolerance\)/],
       ["src/gateway/feature.js", 'export const a = () => true;\nexport const b = (a) => a.cli === "claude";\n', /^src\/gateway\/feature\.js:2: compares a value with "claude" 1 time \(lines 2\); none allowed \(zero-tolerance\)/],
       ["src/gateway/typed.ts", 'export const n: number = 1;\nexport const q = (db: { prepare(sql: string): unknown }, p: string) => p === "googlechat";\n', /^src\/gateway\/typed\.ts:2: compares a value with "googlechat" 1 time \(lines 2\); none allowed \(zero-tolerance\)/],
+      ["src/gateway/feature.js", 'import { execFileSync } from "node:child_process";\nexport const a = () => execFileSync("git", ["status"]);\n', /^src\/gateway\/feature\.js:2: starts git directly 1 time \(lines 2\); none allowed \(zero-tolerance\)/],
       ["src/gateway/feature.js", 'export const a = () => true;\nexport const card = { type: "AdaptiveCard" };\n', /^src\/gateway\/feature\.js:2: writes Adaptive Card card markup 1 time \(lines 2\); none allowed \(zero-tolerance\)/],
     ];
     for (const [file, source, expected] of cases) {
@@ -280,7 +283,7 @@ test("a fixture tree: each site check fails on its first site, a list file fails
     const pruned = runGuardRails(tree.root, { prune: true });
     assert.deepEqual(pruned, { code: 0, err: [], out: [
       "platformLiterals: zero-tolerance; nothing recorded.", "harnessLiterals: zero-tolerance; nothing recorded.",
-      "sqlPrepare: zero-tolerance; nothing recorded.", "nativeCardLiterals: zero-tolerance; nothing recorded.",
+      "sqlPrepare: zero-tolerance; nothing recorded.", "hostGitSpawns: zero-tolerance; nothing recorded.", "nativeCardLiterals: zero-tolerance; nothing recorded.",
       "javascriptFiles: pruned 1; 4 remain.",
       "sqlCoreFiles: pruned 1; 0 remain.",
     ] });
@@ -431,7 +434,7 @@ test("this repository: every site check is empty and stays empty; the file lists
   const scan = scanTree(repoRoot);
   assert.deepEqual(compareWithBaseline(scan, baseline), []);
   assert.equal(formatBaseline(recordsOf(scan)), baselineText, "the file is in the canonical sorted form");
-  assert.deepEqual(SITE_CHECKS.map((check: { key: string }) => check.key), ["platformLiterals", "harnessLiterals", "sqlPrepare", "nativeCardLiterals"]);
+  assert.deepEqual(SITE_CHECKS.map((check: { key: string }) => check.key), ["platformLiterals", "harnessLiterals", "sqlPrepare", "hostGitSpawns", "nativeCardLiterals"]);
   for (const { key } of SITE_CHECKS as readonly { key: string }[]) {
     assert.deepEqual([...scan[key].keys()], [], `${key}: no site anywhere it applies`);
     assert.ok(!Object.hasOwn(JSON.parse(baselineText), key), `${key}: a zero-tolerance check has no entry in the baseline file`);
@@ -443,7 +446,7 @@ test("this repository: every site check is empty and stays empty; the file lists
     assert.ok(baseline[key].size <= limit, `${key}: ${baseline[key].size} recorded; the adoption count was ${limit}`);
   }
   assert.deepEqual(FILE_LIST_CHECKS.map((check: { key: string }) => check.key), ["javascriptFiles", "sqlCoreFiles"]);
-  assert.equal(summaryLines(scan).length, 6, "one summary line per check");
+  assert.equal(summaryLines(scan).length, 7, "one summary line per check");
   assert.deepEqual(Object.keys(HARNESS_EXEMPT_FILES), ["src/db/migrations.js"], "the one file that may rewrite stored engine ids");
 });
 
@@ -463,4 +466,30 @@ test("this repository: the SQL file list holds no store, and each listed storage
     assert.ok(!baseline.sqlCoreFiles.has(file), `${file} prepares SQL again`);
     assert.deepEqual(prepareCalls(source(file)), [], file);
   }
+});
+
+test("host git check: a git child process outside safe-git.ts fails, in src/ and in the scripts the daemon runs", () => {
+  const { hostGitSpawns, HOST_GIT_DOOR, HOST_GIT_EXEMPT_FILES, DAEMON_SCRIPTS } = rule;
+  const flagged = [
+    'import { execFile } from "node:child_process"; execFile("git", ["status"], () => {});',
+    'import cp from "node:child_process"; cp.execFileSync("git", ["rev-parse", "HEAD"]);',
+    'import { spawn } from "node:child_process"; spawn("git", ["fetch"]);',
+    'const execFileP = (...a) => a; await execFileP("git", ["log"]);',
+    'import { execSync } from "node:child_process"; execSync("git status --porcelain");',
+    'import { exec } from "node:child_process"; exec(`git diff`);',
+    'import { execFile } from "node:child_process"; import { promisify } from "node:util"; const run = promisify(execFile); await run("git", ["diff"]);',
+    'import { execFileSync as efs } from "node:child_process"; efs("git", ["log"]);',
+    'import cp from "node:child_process"; const go = cp.spawn; go("git", []);',
+  ];
+  for (const source of flagged) assert.equal(hostGitSpawns(source).length, 1, source);
+  for (const source of [
+    'hostGit(["status"], { cwd: "." });', 'runCommand("git", ["fetch"]);', 'execFile("gitleaks", []);', 'spawn(command, args);',
+    'const text = "git status";', 'execSync("npm run git");',
+  ]) assert.deepEqual(hostGitSpawns(source), [], source);
+  const sites = findGuardRailSites("src/gateway/new-thing.ts", flagged[0]);
+  assert.equal(sites.hostGitSpawns?.length, 1);
+  assert.deepEqual(findGuardRailSites(HOST_GIT_DOOR, flagged[0]).hostGitSpawns, undefined, "the door itself");
+  assert.deepEqual(Object.keys(HOST_GIT_EXEMPT_FILES), ["src/gateway/ssh-statusline.js"], "runs inside the container, never on the host");
+  for (const script of DAEMON_SCRIPTS) assert.equal(findGuardRailSites(script, flagged[2]).hostGitSpawns?.length, 1, script);
+  assert.equal(findGuardRailSites("scripts/check-dco.mjs", flagged[2]).hostGitSpawns, undefined, "a CI-only script is not the daemon's");
 });
