@@ -22,6 +22,12 @@
   what the visual is and anything it cannot show, without restating its values, with a one-line
   conclusion only when one was asked for. A posted table also no longer ends with a row of empty
   cells: trailing rows with nothing in them are dropped before the table is drawn.
+- Fixed: on the admin dashboard's Subscriptions page, an administrator whose sign-in was revoked
+  while the page was open could still press Make default: the confirmation question opened,
+  the change was then refused with "unauthorized", and the cards and buttons stayed. The server
+  never changed the default. The page now treats the refused preview as a refusal (nothing is
+  asked, nothing is sent) and, when its own list read finds the sign-in gone, stops and says
+  "Your sign-in has ended. Sign in again to see subscriptions."
 - Fixed: in a Slack thread, a voice note another person shared just before a request was put
   after the requester's own words in what the agent read. Although it was labelled as that
   person's, Codex could carry it out as if the requester had said it. The other person's

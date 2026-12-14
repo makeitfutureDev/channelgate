@@ -7171,7 +7171,9 @@ write transaction. The admin Settings Save, the admin Subscriptions page, an adm
 Subscriptions page and Make default on the admin Settings → Licenses card ask with it before a
 default changes (0.7.3). Settings → Licenses asks in the Subscriptions page's words (loaded from
 the dashboard release, `makeDefaultQuestion`): a refusal, or a 403, is shown and nothing is
-posted; a gateway without the preview (404) is asked about without a count; one question at a
+posted (the Subscriptions page treats the admin console's 401 for a revoked sign-in the same
+way, and a list read that answers 401 stops the page with "Your sign-in has ended. Sign in again
+to see subscriptions.", so no card or Make default stays up to be refused again); a gateway without the preview (404) is asked about without a count; one question at a
 time. The Settings form's question is "Change the default license?" with the count ("1 thread
 that follows the default moves to <license> with its next message, with its history carried
 over. Channels with their own license and pinned threads keep theirs.", "No existing thread
