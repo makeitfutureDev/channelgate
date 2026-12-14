@@ -50,7 +50,8 @@ test("the bot id is learned only from the bot's own replies", () => {
 test("another app imitating the marker, or a thread without the bot's reply, is never the caller", async () => {
   const impostor = personaPost({ ts: "1796166990.000001", bot_id: "B0OTHERAPP1", app_id: "A0OTHERAPP1", text: "another app imitating the request" });
   const rows = await surface.readThread(clientFor([...realPage(), impostor]), "C0FIXTURE01", root.ts, { botUserId: BOT });
-  assert.deepEqual(rows.map((r) => r.from), [CALLER, "agent", CALLER, "agent", "agent"]);
+  // Since the thread-read attribution fix, another app's message is named as that app, never the agent's nor the caller's.
+  assert.deepEqual(rows.map((r) => r.from), [CALLER, "agent", CALLER, "agent", "app:B0OTHERAPP1"]);
   const bare = await surface.readThread(clientFor([root, personaPost()]), "C0FIXTURE01", root.ts, { botUserId: BOT });
   assert.deepEqual(bare.map((r) => r.from), [CALLER, "agent"], "without proof of the bot's id nothing is attributed");
   const blind = await surface.readThread(clientFor(realPage()), "C0FIXTURE01", root.ts, {});
@@ -65,7 +66,8 @@ test("a short page credits the request when the bot's reply is on it", async () 
 test("the auth.test identity wins over a thread-learned id", async () => {
   rememberSlackBot({ ok: true, user_id: BOT, bot_id: "B0AUTHTEST1" });
   const rows = await surface.readThread(clientFor(realPage()), "C0FIXTURE01", root.ts, { botUserId: BOT });
-  assert.deepEqual(rows.map((r) => r.from), [CALLER, "agent", "agent", "agent"], "a page id that contradicts auth.test proves nothing");
+  // The page's bot id contradicts auth.test's, so that message is another app's (named as it), never the caller's.
+  assert.deepEqual(rows.map((r) => r.from), [CALLER, "agent", "app:B0BOTVP0001", "agent"], "a page id that contradicts auth.test proves nothing");
   assert.equal(isOwnSlackPost(personaPost(), BOT, BOT_ID), false);
   assert.equal(slackPersonRequestAuthor(personaPost({ bot_id: "B0AUTHTEST1" }), BOT), CALLER);
 });
