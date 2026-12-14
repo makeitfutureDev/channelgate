@@ -99,7 +99,8 @@ const ALWAYS_DENIED: Readonly<Record<string, string>> = Object.freeze({
   schedule: "use the gateway's schedule tools; Antigravity's own schedule does not outlive the turn",
   ask_question: "ask in the reply; nobody can answer Antigravity's own question prompt here",
 });
-const KNOWN_TOOLS = new Set([...SHELL_TOOLS, ...WRITE_TOOLS, ...ALWAYS_APPROVED, ...SUBAGENT_TOOLS, ...URL_TOOLS, ...Object.keys(ALWAYS_DENIED), "search_web", "call_mcp_tool"]);
+export const AGY_KNOWN_TOOLS: readonly string[] = Object.freeze([...SHELL_TOOLS, ...WRITE_TOOLS, ...ALWAYS_APPROVED, ...SUBAGENT_TOOLS, ...URL_TOOLS, ...Object.keys(ALWAYS_DENIED), "search_web", "call_mcp_tool"]);
+const KNOWN_TOOLS = new Set(AGY_KNOWN_TOOLS);
 
 export const HOME_GUARD_REASON = "this channel mounts the operator home; only an admin author may change files or run commands";
 export const PRIVATE_RUN_FILE_REASON = "this file holds the gateway's own credentials for this run; a run never reads it";
