@@ -26,7 +26,8 @@ For "catch me up" / "summarize this channel" / "what did the thread say":
   `references/video-understanding.md` workflow). Never ask the person to re-upload a file that is already in the
   thread — download it.
 
-These are **scoped to the current channel only** — they can't read other channels. The thread
+These are **scoped to the current channel only** — they can't read other channels (asked for
+another one, say so in your answer: "Other channels" below). The thread
 you're actively replying in is already in your context, so you usually only need these to look
 further back or at a different thread in this channel. Files attached to the message that
 triggered your run are downloaded for you before the run starts (their paths are in your prompt);
@@ -52,6 +53,12 @@ Activity rows) and sends the request as theirs. A message posted with the person
 Composio is not a request to the agent there: it brings no answer back.
 A thread the agent never took part in is not in that list: for it, use the account rules below. "Check with the agent in #sales and tell me" is agent mail
 (`references/agent-mail.md`), not a request of theirs.
+
+**Asked to read another conversation, say the boundary first.** Say plainly in your answer that the
+gateway's `conversation_history` reads only this conversation, whatever else you try. Then, if the
+person's own connected account can reach it, try that and report honestly what it returned (the
+messages, not a member, rate-limited, nothing found). Never give the Network switch or a missing
+permission as the reason unless a tool actually said so.
 
 For everything else beyond this channel:
 To search or read **beyond this channel**, choose the Composio account per `SKILL.md` → “Tool

@@ -2,6 +2,50 @@
 
 ## 0.7.3 — in development
 
+- Fixed: on a phone-width screen, an Automations board card that needs attention squeezed its
+  main action ("Edit instructions", "Run now"…) into a small button beside Acknowledge, the
+  switch and the menu. The main action is now a full-width button on its own row, with the other
+  controls on the row below, on Activity and the admin dashboard alike.
+- Fixed: the red badge on "Automations" always counted the last 7 days, so for someone whose
+  Automations board shows 1 or 30 days it disagreed with the board's "Needs attention" count. The
+  badge now counts over the range the person chose on the board, on Activity and the admin
+  dashboard, and follows a new choice at once.
+- Fixed: asked which variables a conversation has and how each is protected, the agent could
+  answer from the credential note it receives with every turn, which said hidden or readable but
+  not whether someone had pinned that choice or the gateway decided it by the variable's kind. The
+  note now gives each variable the same label `list_credentials` gives ("pinned hidden",
+  "hidden by kind (not pinned)", "pinned readable", "readable by kind (not pinned)") and says
+  to answer with those labels.
+- Fixed: after posting a native chart and table, the agent could repeat their numbers in its
+  reply ("Sunday was the highest at 16"), because the chart and table pages of its manual and the
+  two posting tools asked for "a short takeaway". The pages and the tools now say the reply tells
+  what the visual is and anything it cannot show, without restating its values, with a one-line
+  conclusion only when one was asked for. A posted table also no longer ends with a row of empty
+  cells: trailing rows with nothing in them are dropped before the table is drawn.
+- Fixed: on the admin dashboard's Subscriptions page, an administrator whose sign-in was revoked
+  while the page was open could still press Make default: the confirmation question opened,
+  the change was then refused with "unauthorized", and the cards and buttons stayed. The server
+  never changed the default. The page now treats the refused preview as a refusal (nothing is
+  asked, nothing is sent) and, when its own list read finds the sign-in gone, stops and says
+  "Your sign-in has ended. Sign in again to see subscriptions."
+- Fixed: asked to read another conversation's history, Codex went straight to the person's own
+  connected Slack account and reported only that result, once blaming the Network switch, without
+  saying that the gateway's history tool reads only the conversation it is in. The tool's
+  description and the manual's reading page on every chat system now lead with that boundary,
+  then ask for an honest report of what the person's own account returned, and never a cause no
+  tool reported. Nothing could be read from the other conversation before, and nothing can now.
+- Fixed: asked "ask me to approve a plan before you rename the file", Claude Code posted a
+  question form with Approve and Reject options and called it an approval card, so the decision
+  came back as an answer rather than an approval. The approval tool's description now leads with
+  "approve, sign off, confirm before you act", the question tool's leads with "not for
+  approvals", and a question form that is only an Approve/Reject choice is refused with the
+  remedy, so the agent posts the approval card instead. Plain yes/no questions are unchanged.
+- Fixed: asked on a voice call which conversations they have, "including my personal
+  messages", a caller heard only their eight newest channel threads: their direct message with
+  the agent was left out when its threads were older, and when it was named it was "your direct
+  messages" rather than the "Personal conversation with <name>" every dashboard shows. The voice's
+  list now names every place with its thread count, the direct message first, and both voice
+  providers are told to say that label.
 - Fixed: in a Slack thread, a voice note another person shared just before a request was put
   after the requester's own words in what the agent read. Although it was labelled as that
   person's, Codex could carry it out as if the requester had said it. The other person's

@@ -67,8 +67,10 @@ export function register(server, ctx) {
     "conversation_history",
     audience("everyone", {
       description:
-        `Read earlier messages of THIS ${label} conversation (the one you're replying in), as the app (its bot token or app ` +
-        `credentials, never a person's account). ${reach}` +
+        `Reads only THIS ${label} conversation (the one you're replying in), never another one: asked to read another ` +
+        "conversation, say so in your answer whatever else you try, and never blame the Network switch or a permission " +
+        "no tool reported. " +
+        `Reads earlier messages as the app (its bot token or app credentials, never a person's account). ${reach}` +
         "`thread`: \"current\" for the thread you're replying in, a thread id from an earlier result, or omit it for the " +
         "whole conversation. `limit` defaults to 30 (max 200; one page of the conversation, not an archive; a chat " +
         "system may serve fewer for the whole conversation). A thread read gives its first message, " +

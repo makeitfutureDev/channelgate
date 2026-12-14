@@ -15,6 +15,7 @@ import { listOrgEnv, listUserEnv, patchOrgEnv, patchSecretEntry, patchUserEnv } 
 import { engineHostsFor } from "../../gateway/egress/engine-hosts.js";
 import { hostMatches } from "../../gateway/egress/rules.js";
 import { normalizeRuleHost } from "../../gateway/egress/catalog-rules.js";
+import { EXPOSURE_LABELS, exposureLabel } from "../../gateway/egress/exposure-label.ts";
 import { listChannelEnv, normalizeEnvName } from "../../config/channel-env.js";
 import { logEvent } from "../../util/logger.js";
 import { setterMention } from "../../config/setter-identity.ts";
@@ -43,18 +44,21 @@ const COMPOSIO_KEY_NOT_USED =
 // Masked, never valued — the same write-only shape every other secret surface returns.
 // The egress proxy's view of one secret (config/channel-env.js listEnvVars): protected = a proxy-mode
 // container receives a placeholder swapped only on these hosts; unprotected = the raw value.
+// The pinned-or-by-kind label is exposureLabel's (egress/exposure-label.ts), the same words the
+// per-attempt credential note gives each name.
 function egressNote(v, { bridge = false, strict = false } = {}) {
+  const label = exposureLabel(v);
   if (v.approval === true) {
     const hosts = (v.hosts || []).join(", ");
-    return ` — hidden (placeholder); approved servers: ${hosts || "none yet — the first use on a server asks an admin"}${v.exposureChoice === "hidden" ? " [pinned hidden]" : " [hidden by kind (not pinned)]"}`;
+    return ` — hidden (placeholder); approved servers: ${hosts || "none yet — the first use on a server asks an admin"} [${label}]`;
   }
   if (v.protected === true) return ` — protected via egress proxy (${(v.hosts || []).join(", ")})`;
   if (v.protected === false) {
     // A kind's automatic choice is not a pin: under strict mode only a PINNED readable secret
     // reaches a container (egress/grants.js), so the two are told apart in every listing.
-    const pinned = v.exposureChoice === "readable";
+    const pinned = label === EXPOSURE_LABELS.pinnedReadable;
     const withheld = strict && !bridge && !pinned;
-    return ` — readable (${withheld ? "withheld by strict mode" : "raw"})${pinned ? " [pinned readable]" : ` [readable by kind (not pinned): used outside HTTPS${withheld ? "; pinning it readable with change_credential injects it" : ""}]`}`;
+    return ` — readable (${withheld ? "withheld by strict mode" : "raw"}) [${label}${pinned ? "" : `: used outside HTTPS${withheld ? "; pinning it readable with change_credential injects it" : ""}`}]`;
   }
   return "";
 }

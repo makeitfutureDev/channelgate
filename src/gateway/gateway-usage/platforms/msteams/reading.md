@@ -55,5 +55,12 @@ Composio is not a request to the agent there: it brings no answer back.
 A thread the agent never took part in is not in that list: for it, use the rest of this page. "Check with the agent in #sales and tell me" is agent mail
 (`references/agent-mail.md`), not a request of theirs.
 
-Beyond that there is no cross-conversation search here: reading another channel, chat or a person's
-messages that are not their conversations with the agent is not available.
+**Asked to read another conversation, say the boundary first.** Say plainly in your answer that the
+gateway's `conversation_history` reads only this conversation, whatever else you try. Then, if the
+person's own connected account can reach it, try that and report honestly what it returned (the
+messages, not a member, rate-limited, nothing found). Never give the Network switch or a missing
+permission as the reason unless a tool actually said so.
+
+Beyond that the gateway has no cross-conversation search here: another channel, chat or a person's
+messages that are not their conversations with the agent are reachable only through such an
+account, if at all.

@@ -278,7 +278,7 @@ test("the per-attempt note tells the agent a hidden secret's first use on a new 
   const prompt = channelCredentialsPreamble({ PAY_API_TOKEN: ph }, {
     scopes: { PAY_API_TOKEN: "organization" }, placeholders: { PAY_API_TOKEN: ph }, hosts: { PAY_API_TOKEN: [] }, approval: ["PAY_API_TOKEN"],
   });
-  assert.match(prompt, /PAY_API_TOKEN is HIDDEN: [^\n]*on servers an admin approved \(none yet\)[^\n]*403 secret-refused[^\n]*retry the same request/);
+  assert.match(prompt, /PAY_API_TOKEN \[hidden by kind \(not pinned\)\] is HIDDEN: [^\n]*on servers an admin approved \(none yet\)[^\n]*403 secret-refused[^\n]*retry the same request/);
   assert.doesNotMatch(prompt, /PAY_API_TOKEN is proxy-protected/, "not described as a fixed-destination secret");
   assert.ok(!prompt.includes(ph));
 });

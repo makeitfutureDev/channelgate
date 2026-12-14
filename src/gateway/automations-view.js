@@ -3,7 +3,7 @@
 // history, and deletion. Access is the dashboard's own rule (accessContext().allows), re-checked
 // on every request; a schedule row is always looked up INSIDE the checked channel.
 import { attentionCount } from "./automation-attention.ts";
-import { listChannels, getChannelEntry, getChannelMeta, getUsers, setUser } from "../config/store.js";
+import { listChannels, getChannelEntry, getChannelMeta, getUser, getUsers, setUser } from "../config/store.js";
 import { listForChannel, deleteSchedule, updateSchedule } from "../config/schedules.js";
 import { latestScheduleRuns, listScheduleRuns, scheduleRunSummary, visibleScheduleRun, scheduleRunsSince, getScheduleRun, setScheduleRunsAcknowledged, liveApiRunCount, roiRunTotals, runTotalsSince } from "./schedule-runs.js";
 import { roiOf, roiTotals, roiAssignments, getDefaultRoiRate, setRoiAssignment, roiMinutes, roiRate, ROI_WINDOWS } from "./roi.js";
@@ -517,10 +517,14 @@ export async function automationBoard(access, userId, { days = 7, now = new Date
 }
 
 // The red badge on the dashboards' Automations menu item: the board's own "Needs attention" count
-// for this viewer and scope, cached for a minute (automation-attention.ts).
-export function automationAttention(access, userId, { adminConsole = false } = {}) {
-  return attentionCount(`${adminConsole ? "console" : "activity"}:${userId || ""}`,
-    async () => (await automationBoard(access, userId, { adminConsole })).attention);
+// for this viewer and scope, over the board range the viewer saved (`automationPreferences`, the
+// same record both dashboards open the board with; no record reads as the default), cached for a
+// minute per viewer, scope AND range (automation-attention.ts), so a newly saved range is counted
+// at once.
+export async function automationAttention(access, userId, { adminConsole = false } = {}) {
+  const days = automationPreferences(userId ? await getUser(userId) : null).automationDays;
+  return attentionCount(`${adminConsole ? "console" : "activity"}:${userId || ""}:${days}`,
+    async () => (await automationBoard(access, userId, { days, adminConsole })).attention);
 }
 
 // The admin console's conversation lookup: any stored conversation, on any platform.

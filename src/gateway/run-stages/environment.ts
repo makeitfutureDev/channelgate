@@ -56,6 +56,7 @@ export async function resolveRunEnvironment(ctx: AfterCarry): Promise<Environmen
     clean, scopes: runEnvScopes,
     placeholders: egressRunEnv.placeholders, hosts: egressRunEnv.hosts,
     unprotected: egressRunEnv.unprotected, withheld: egressRunEnv.withheld, approval: egressRunEnv.approval || [],
+    exposureChoices: egressRunEnv.exposureChoices || {},
     personalPaused: egressRunEnv.personalPaused,
     threadWithheld: egressRunEnv.threadWithheld, threadPaused: egressRunEnv.threadPaused,
   });

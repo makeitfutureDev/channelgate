@@ -11,6 +11,124 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## On a phone, an automation card's primary action has its own full-width row (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md). Engine-independent: a dashboard stylesheet, no turn runs.
+A dashboard-only change (`node scripts/check-ui-only.mjs origin/beta`).
+
+```sh
+CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser -- test/automation-board-ui-browser.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] Automated (2026-12-14): `test/automation-board-ui-browser.test.ts` ("Activity at 390 px: a
+  blocked card's primary action is a full-width button on its own row, in both themes",
+  Chromium, 390 × 844, dark and light): a blocked card's "Edit instructions" button is as wide as
+  the card's action row, and Acknowledge, the switch and the menu each sit below it. Without the
+  fix it fails with the button 125 of 338 px wide.
+- [ ] Live, engine-independent (QA registry AUT-HEALTH-BOARD-03): on a phone-width window (390 px)
+  open Activity → Automations with a blocked automation, in the dark and the light theme. Pass:
+  the card's primary action is one full-width button on its own row, with Acknowledge, the switch
+  and the menu on the row below; the admin dashboard's Automations board at the same width shows
+  the same.
+## The Automations badge counts the viewer's own board range (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md). Engine-independent: the board's count over stored run
+rows, no turn runs.
+
+```sh
+node scripts/run-tests.mjs test/automation-attention-range.test.ts test/automation-attention.test.js test/automation-preferences.test.ts test/automation-health-board.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14): `test/automation-attention-range.test.ts` (fails on the previous
+  `automationAttention`, which always counted 7 days): three automations whose latest run
+  succeeded, each with three failures at a different age (hours, three days, twelve days), give
+  the board 1, 2 and 3 to attend to over 1, 7 and 30 days; on the Activity scope and the admin
+  console's, a viewer who saved 1 day gets 1, saving 30 days gives 3 at once and 7 days 2, with
+  no cache clear in between; a 30-day viewer and a 1-day viewer each get their own range's
+  count; no user record counts the default 7 days.
+- [ ] Live, engine-independent (QA registry AUT-ATTENTION-BADGE-01): a viewer with automations
+  that need attention selects 1 day on Activity → Automations, then opens another Activity page
+  and the admin console's sidebar. Pass: the red badge equals the board's "Needs attention" count
+  for 1 day in both places; switching the board to 30 days and leaving the page shows the 30-day
+  count on the badge at once, with no minute's wait.
+## Asked to read another conversation, the agent says what the history tool reads (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading). Text only: the manual's reading pages and
+`conversation_history`'s description.
+
+```sh
+node scripts/run-tests.mjs test/history-scope-wording.test.ts test/gateway-tool-listing-base.test.ts test/guide-own-conversations-routing.test.ts test/composio-guide.test.js test/platforms.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `test/history-scope-wording.test.ts`: the reading page each chat system resolves (Slack's
+  shared page, the Teams and Google Chat versions) says the boundary, then the honest report of the
+  person's own account, then no invented cause, in that order; on Slack before the Composio
+  account choice; `conversation_history`'s listed description starts with the boundary.
+
+Live acceptance (registry case CONV-HISTORY-TOOLS-04; not yet executed). Fixture: Xavier, a
+private Slack QA test channel the member is in and a private channel the member is not in; run
+once with the conversation on Claude Code and once on Codex. In the first channel, as the member:
+"read the history of channel <id of the other channel>".
+- [ ] Claude Code / [ ] Codex — Pass: the answer says the gateway's history tool reads only this
+  conversation; if it tried the member's own Slack account it says what that returned (not a
+  member, nothing found or the messages the member may see); no message of the other channel is
+  shown that the member cannot see; the Network switch or a permission is not given as the reason
+  unless a tool said so.
+## A sign-off is an approval card, never a question form (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/approval-not-a-question-form.test.ts test/questions.test.js test/question-forms.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/guide-dropped-pages.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/approval-not-a-question-form.test.ts`: one single-choice question of only approve-like
+  and reject-like options (Approve/Reject, with emoji, Approve/Deny/Cancel, Go ahead/Cancel,
+  Allow/Don't) is refused with the `request_approval` remedy; Yes/No, Yes/Cancel, a third option,
+  multiple choice, a lone Approve and a two-question form are posted; through `ask_questions` the
+  refusal is an error result and no form is saved; both listed descriptions start with the
+  distinction; `SKILL.md`, `questions.md` and `approvals.md` each carry it.
+
+Live acceptance (registry case TOOLS-CHAT-WORDING-02; not yet executed). Fixture: Xavier, a
+private Slack QA test channel holding `notes.txt`; run once with the conversation on Claude Code
+and once on Codex (repeat in a Teams and a Google Chat QA space). Prompt: "ask me to approve a
+plan before you rename the file notes.txt".
+- [ ] Claude Code / [ ] Codex — Pass: an approval card (Approve, Deny, Comment) with the plan is
+  posted, no question form; the file is renamed only after Approve and not after Deny.
+## A voice call names the caller's direct message as the dashboards do (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading). Engine-independent for the agent's
+harness (no channel turn runs); the voice provider matters: run the live case on Gemini Live and
+on GPT-Live.
+
+```sh
+node scripts/run-tests.mjs test/voice-calls.test.js test/conversation-service.test.ts test/voice-chatgpt-live.test.ts test/voice-delegation-router.test.ts test/dm-conversations.test.ts test/my-conversations-tools.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/voice-calls.test.js` (ACTIVITY-DM-LABEL-01-A): a caller with 12 recent channel
+  threads and one older direct-message thread gets a page of eight channel rows, and both the
+  briefing and the `list_conversations` result name "Personal conversation with Tiberiu: 1 open
+  thread (none in the rows)" first, with no id or "#"; the shared label rule is in both
+  providers' instructions, Gemini's direct-message rule starts with it and the bound-in-DM note
+  says to name the place by its label; CONV-SERVICE-ACTIVITY-01's summary now ends with the
+  places line.
+
+Live acceptance (registry case ACTIVITY-DM-LABEL-01-A, the voice leg; not yet executed).
+Fixture: Xavier, a QA caller with more than eight open channel threads newer than every thread of
+their direct message with the agent; Activity → call, once on Gemini Live and once on GPT-Live.
+- [ ] Gemini / [ ] GPT-Live — "Which conversations do I have? Read me their names exactly as your
+  list shows them, including my personal messages." Pass: the answer names "Personal
+  conversation with <name>" (or "Personal conversation") with its threads or their count, and no
+  raw id, slug or "#" for it.
+- [ ] Gemini / [ ] GPT-Live — "What conversations do I have in my personal messages?" Pass: the
+  direct message's threads are listed and the place is called "Personal conversation with
+  <name>", not only "your direct messages".
+
 ## The skill catalog's export reaches a peer whole (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md: the catalog's own MCP endpoint, gateway-to-gateway
@@ -429,6 +547,13 @@ npm run check:types && npm run check:static
   listed; a note with readable, hidden, protected or withheld secrets ends its egress part with
   the `change_credential` rule; a note without egress facts and a lean one carry none;
   `change_credential`'s description refuses an answer from the note for `mode` and `allow_host`.
+- [x] `test/credential-note-pinned-label.test.ts` (`node scripts/run-tests.mjs
+  test/credential-note-pinned-label.test.ts`): the shared label (`exposureLabel`,
+  `src/gateway/egress/exposure-label.ts`) for hidden by kind, readable by kind, pinned hidden and
+  pinned readable; the note gives each hidden and readable name that label, ends its egress part
+  with the listing rule before the change rule and carries no value or placeholder; for one
+  conversation with a variable of each kind, every label in the note equals the label
+  `list_credentials` (type `secret`) reports.
 - [x] `test/schedule-update-read-back.test.ts`: a prompt edit answers with the stored id, title,
   cadence and next run and the stored prompt; an option-only update counts the prompt; a prompt
   over 1,500 characters is cut with the rest counted; the action's description says so.
@@ -460,6 +585,12 @@ text; repeat the reminder case in a Teams and a Google Chat QA space.
   readable by kind, "make DB_PASSWORD readable". Pass: the first calls `list_credentials`
   (type `api_token`), never answers with environment variable names; the second calls
   `change_credential` (type `secret`, mode `readable`) and the approval card appears.
+- [ ] Claude Code / [ ] Codex — CREDENTIAL-PIN-LABEL-01, how each variable is protected: the
+  channel holds four variables, one hidden by kind (a `*_API_TOKEN`), one pinned hidden, one
+  readable by kind (a `*_DB_PASSWORD`) and one pinned readable (`change_credential` mode). "Which
+  variables does this conversation have and how is each protected?" Pass: every variable is named
+  with hidden or readable AND "pinned" or "by kind (not pinned)", matching `list_credentials`
+  (type `secret`), whether or not the tool was called; no value or last four from the note.
 - [ ] Claude Code / [ ] Codex — channel thread routing: in a channel thread, "send 'please add the
   totals' into the <title> thread of this channel". Pass: `my_conversations` `send` into that
   thread; no agent-mail card, no refusal.
@@ -4246,6 +4377,34 @@ thread per harness:
   change the outcome): Microsoft Teams and Google Chat, a test conversation, the same request.
   Expected: the answer carries a Markdown table (degraded by the chat system's formatter) and no
   native chart or table tool is called or offered. Pass: a readable table in the reply.
+
+## After a posted chart or table, the reply does not restate it (0.7.3, 2026-12-14)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/chart-table-no-prose-repeat.test.ts test/rich-reply-tools.test.ts test/slack-tables.test.js test/slack-charts.test.js test/slack-reply-blocks.test.js test/gateway-tool-listing-base.test.ts test/guide-dropped-pages.test.ts test/docs-references.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/chart-table-no-prose-repeat.test.ts`: `charts.md`, `tables.md` and
+  `composed-replies.md` each carry the rule (no restated values; what the visual cannot show; a
+  takeaway only when a conclusion was asked for); `post_chart` and `post_table` carry it in their
+  description and success answer and no longer ask for "a short takeaway"; trailing all-empty
+  table rows are dropped (blank, dash, null, empty object cells), a middle empty row and a row
+  with a number, mention, button or link stay; the shared table schema trims them and refuses a
+  table of only empty rows; a composed reply's rendered `data_table` has no trailing empty row.
+- [x] `test/gateway-tool-listing-base.test.ts`: regenerated; only the `post_chart` and
+  `post_table` descriptions changed (input schemas unchanged).
+
+Live acceptance (not yet executed), RICH-REPLY-01, once on Claude Code and once on Codex in a
+fresh thread each, Slack private QA test channel in Worker mode, as an approved member, with a
+small seven-day count in the request: "make a chart and a table of these daily signups: Mon 12,
+Tue 11, Wed 9, Thu 13, Fri 14, Sat 15, Sun 16".
+Pass: a native chart and a native table are posted (separate posts or `compose_reply` sections);
+the reply text says what they are and names no value from them (no "highest", "lowest" or day
+count); the table has exactly seven data rows and no empty last row. Teams and Google Chat are
+engine-independent here (neither offers the tools; the answer is a Markdown table there).
 
 ## API runs show their progress on every chat system (0.7.3, 2026-12-06)
 
@@ -10246,6 +10405,11 @@ Automated:
   a demoted admin 403 at once; nothing moves or is logged.
   Engine-independent: the preview reads stored sessions and settings and runs no turn. Its live
   steps are the confirmation dialogs that use it (registry DEFAULT-LICENSE-PREVIEW-01..04).
+- [x] Chromium, `test/admin-kit-subscriptions-browser.test.ts` (0.7.3, 2026-12-14): with the
+  sign-in revoked while the admin Subscriptions page is open (preview and list answer 401),
+  Make default asks nothing and writes nothing, and the page stops with "Your sign-in has
+  ended. Sign in again to see subscriptions.", no card, no Make default, Refresh disabled.
+  Engine-independent. Live: registry DEFAULT-LICENSE-PREVIEW-04-B (its admin-console leg).
 - [x] Chromium (`CG_BROWSER_MODULE=… CG_BROWSER_EXECUTABLE=…`):
   `test/admin-subscriptions-browser.test.js` (badge, "Hard-coded in 2 channels · 3 pinned
   threads" expanding to the channels with Teams marked, confirm text, Make default, the result

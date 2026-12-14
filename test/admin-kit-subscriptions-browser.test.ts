@@ -70,10 +70,12 @@ test("Admin Subscriptions renders through the kit: sign-in controls, Make defaul
   assert.ok(source.current().files.has("admin-pages/subscriptions.js"), "the checkout's release ships the admin page");
   const { base, page, errors, csp, loaded } = await adminApp(t, source, "UKITSUBSADMIN");
   await page.clock.install();
-  let defaultId = "claude", reads = 0, codexPhase = "idle", renewed = false;
+  let defaultId = "claude", reads = 0, codexPhase = "idle", renewed = false, signedOut = false;
   const made: { id: string; headers: Json }[] = [];
+  const unauthorized = { status: 401, json: { error: "unauthorized" } };
   await page.route("**/api/subscriptions", (route: any) => {
     reads += 1;
+    if (signedOut) return route.fulfill(unauthorized);
     return route.fulfill({ json: { refreshAfterSeconds: 600, subscriptions: [
       { provider: "claude", harness: "claude", name: "Claude Code · operator", account: { email: "a@example.com" }, kind: "subscription", plan: "Max 20x", status: "ok",
         windows: [{ label: "Weekly · all models", usedPercent: 54 }], signIn: null, defaults: defaults(defaultId === "claude") },
@@ -98,7 +100,8 @@ test("Admin Subscriptions renders through the kit: sign-in controls, Make defaul
     return route.fulfill({ json: codexPhase === "pending" ? { flow: "codex-device", phase: "pending", url: "https://auth.openai.com/codex/device", code: "WXYZ-1234" } : { flow: "codex-device", phase: "idle" } });
   });
   // Make default's preview: the count the question names before anything moves.
-  await page.route("**/api/engine-licenses/*/default-preview", (route: any) => route.fulfill({ json: { ok: true, engine: "claude-lic-0000cccc", previous: "claude", threadsMoving: 2, conversationsFollowing: 1 } }));
+  await page.route("**/api/engine-licenses/*/default-preview", (route: any) => route.fulfill(signedOut ? unauthorized
+    : { json: { ok: true, engine: "claude-lic-0000cccc", previous: "claude", threadsMoving: 2, conversationsFollowing: 1 } }));
   await page.route("**/api/engine-licenses/*/make-default", (route: any) => {
     const id = decodeURIComponent(route.request().url().split("/engine-licenses/")[1].split("/")[0]);
     made.push({ id, headers: route.request().headers() });
@@ -179,6 +182,20 @@ test("Admin Subscriptions renders through the kit: sign-in controls, Make defaul
 
   assert.deepEqual(await csp.violations(), [], "no CSP violation under the narrowed admin policy");
   assert.deepEqual(csp.console, []);
+  assert.deepEqual(errors, []);
+
+  // A sign-in revoked while the page is open (the admin console answers 401): the refused preview
+  // asks nothing and writes nothing, and the list read that follows ends the page, so no card and
+  // no Make default stay up to be refused again.
+  signedOut = true;
+  const asked = questions.length, written = made.length;
+  await claude.getByRole("button", { name: "Make default" }).click();
+  await page.locator("#subscriptions-notice.ended", { hasText: "Your sign-in has ended. Sign in again to see subscriptions." }).waitFor();
+  assert.equal(questions.length, asked, "nothing asked once the sign-in is gone");
+  assert.equal(made.length, written, "nothing written");
+  assert.equal(await view.locator(".subscription-card").count(), 0);
+  assert.equal(await view.locator(".subscription-make-default").count(), 0);
+  assert.equal(await page.locator("#subscriptions-refresh").isDisabled(), true);
   assert.deepEqual(errors, []);
 });
 

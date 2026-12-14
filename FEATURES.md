@@ -1,5 +1,77 @@
 # ChannelGate — Features
 
+## On a phone, an automation card's primary action has its own full-width row (0.7.3, 2026-12-14)
+
+Fixed. On the Automations board (Activity and the admin dashboard, one release view,
+`public/ui/views/automation-board.css`), a card that needs attention leads with its primary
+action ("Edit instructions", "Run now", "Turn back on", "How to fix"…). At 520 px and below that
+button only grew into whatever space Acknowledge, the switch and the menu left beside it: at
+390 px it was 124 of 338 px wide and shared their row, in both themes. Now the card's action row
+wraps and the primary action takes the full width on a row of its own; Acknowledge, the switch
+and the menu sit on the next row. Wider screens are unchanged, and a card without a primary
+action keeps its single row. The older server board (`/automation-board.js`, kept only for a
+shell without a release) is frozen and unchanged.
+→ TEST-PLAN: On a phone, an automation card's primary action has its own full-width row.
+## The Automations badge counts the viewer's own board range (0.7.3, 2026-12-14)
+
+Fixed. The red badge on "Automations" (Activity's top menu, the admin console's sidebar) is the
+board's "Needs attention" count in the viewer's scope, but it always counted the board's default
+7 days, while the board opens on the range the person saved. A viewer on 1 day saw 20 on the board
+and 24 on the badge. `automationAttention` (`src/gateway/automations-view.js`) now reads the
+viewer's saved range through `automationPreferences`, the same record both dashboards open the
+board with (7 days for an administrator account with no linked chat user, as its board starts),
+and builds the board over it. The one-minute cache is keyed by viewer, scope and range, so a newly
+saved range is counted at once. A "flaky" verdict (the success rate of the runs inside the range)
+is the only part of attention the range changes.
+→ TEST-PLAN: The Automations badge counts the viewer's own board range.
+## Asked to read another conversation, the agent says what the history tool reads (0.7.3, 2026-12-14)
+
+`conversation_history` reads only the conversation the turn is in. Asked to read another one
+(a channel id, a private channel the person is not in), the agent now says so in its answer
+whatever else it tries; then, if the person's own connected account can reach that conversation,
+it tries it and reports honestly what came back (the messages, not a member, rate-limited,
+nothing found), and it never names the Network switch or a missing permission as the reason
+unless a tool said so. The rule is the first thing in `conversation_history`'s description and a
+paragraph of the manual's reading page on every chat system (`references/reading.md` and the
+Microsoft Teams and Google Chat versions, with the `SKILL.md` routing row), so Claude Code and
+Codex read the same words. No access changed: nothing beyond the current conversation is read by
+the gateway's own tools.
+## A sign-off is an approval card, never a question form (0.7.3, 2026-12-14)
+
+"Ask me to approve …", "confirm before you …" is `request_approval`: an approval card whose
+decision comes back as an approval. `request_approval`'s description now leads with those words
+("Approve, sign off, confirm before you act"), and `ask_questions`' description leads with what
+it is not for (a yes/no sign-off on the agent's plan or action) before what it is for (choices and
+free-text answers the agent needs to continue). The manual says it once on each page
+(`SKILL.md`'s sign-off row, `references/questions.md`, `references/approvals.md`).
+A question form that is only a sign-off is refused in words before anything is posted, on every
+chat system (`isApprovalShaped` in `src/gateway/questions.js`, the store every adapter creates its
+form through): one single-choice question whose every option is an approve-like or reject-like
+word, with at least one of each and at least one word only an approval uses (approve, allow, go
+ahead, reject, deny). The agent gets "This is an approval, not a question: call request_approval
+with the plan or action in `details` …" as the tool's error and corrects itself in the same turn.
+A plain Yes/No question, a third option such as "Maybe" or "Approve with changes", a
+multiple-choice question and a form with more than one question are posted as before.
+## A voice call names the caller's direct message as the dashboards do (0.7.3, 2026-12-14)
+
+Every dashboard names a person's own direct message with the agent "Personal conversation with
+<name>" ("Personal conversation" when no name is known). On a voice call the list of the
+caller's conversations is a page of the most recent threads (eight by default), so a direct
+message whose threads were all older than the cut was missing from it. The conversation
+service's `list()` now hands the voice, on request (`places: true`), every place of the matches
+with its thread count and how many of them are on the page, the direct message first
+(`ListedPlace`, `src/gateway/conversations.ts`); the voice's `list_conversations` result carries
+`places` and its summary ends with "By place: Personal conversation with <name>: 2 open threads
+(none in the rows); #general: 9 open threads (8 in the rows).", and the call's briefing carries
+the same line. One rule text, `DIRECT_MESSAGE_LABEL_RULE` in `src/gateway/voice/calls.js`, is in
+both providers' instructions (Gemini Live, inside its direct-message rule; GPT-Live's briefing):
+when the voice names that place it says the label, the name part unchanged, in whatever language
+the rest of the sentence is in, never "your direct messages" (the gateway's own word for the
+call's place), an id, a slug or "#", and it names the direct message whenever the places show it
+with threads. A call bound in the direct message is told the same where it sees the binding. The
+label comes from the stored record through the chat system's conversation surface; no chat
+system is compared.
+
 ## A decision on an approval card reaches the session that asked for it (0.7.3, 2026-12-14)
 
 Fixed. A durable approval card (a gated gateway tool's saved call such as `change_credential`, a
@@ -1182,6 +1254,13 @@ and the manual, the same for every chat system and harness.
   `administration.md` say a request to make a secret readable or hidden is always carried out with
   the tool (a `*_DB_URL` is readable by kind, yet withheld under strict mode until pinned; making
   it readable posts the durable card), never answered "already readable".
+- **The credential note carries the same pin labels.** The per-attempt credential note names each
+  hidden and readable variable with the label `list_credentials` gives it ("[hidden by kind (not
+  pinned)]", "[pinned hidden]", "[readable by kind (not pinned)]", "[pinned readable]"), chosen by
+  the one function both use (`exposureLabel`, `src/gateway/egress/exposure-label.ts`); a
+  proxy-protected name keeps its known servers instead. Its rule sentence says to give these
+  labels when asked how the variables are protected and that `list_credentials` has the last four,
+  who set it and the approved servers. Names and labels only, never a value or a placeholder.
 - **Codex progress lines show a tool's arguments.** A Codex MCP tool call's target is read from
   its arguments by the same function as Claude Code's (`toolTarget`, `src/engines/stream.js`;
   `src/engines/codex-events.ts`), kept from the call's start to its completion, so
@@ -2403,9 +2482,10 @@ turn and no harness takes part. → TEST-PLAN: A shorter workspace skill pass at
   others show the button (results, failure notices and reminders).
 - **Red badge on "Automations"** in the Activity dashboard's top menu (the release shell
   `ui/activity/chrome.ts` and the legacy page) and in the admin console's sidebar: the number of
-  automations that need attention, the board's own count in the viewer's scope. Endpoints
+  automations that need attention, the board's own count in the viewer's scope over the board
+  range the viewer saved (1, 7 or 30 days, `automationPreferences`; 7 without a record). Endpoints
   `GET /activity/<id>/api/automations/attention` and `GET /api/automation-board/attention`; each
-  viewer's count is cached for one minute (`src/gateway/automation-attention.ts`) and cleared by
+  viewer's count is cached for one minute per range (`src/gateway/automation-attention.ts`) and cleared by
   any edit, run, acknowledgement or deletion on either board. The page refreshes it every minute
   while visible, an open board pushes its fresh count at once (`ui/views/automation-attention.ts`,
   event `cg-automation-attention`), and the badge is hidden at zero and reads "99+" above 99.
@@ -7138,7 +7218,9 @@ write transaction. The admin Settings Save, the admin Subscriptions page, an adm
 Subscriptions page and Make default on the admin Settings → Licenses card ask with it before a
 default changes (0.7.3). Settings → Licenses asks in the Subscriptions page's words (loaded from
 the dashboard release, `makeDefaultQuestion`): a refusal, or a 403, is shown and nothing is
-posted; a gateway without the preview (404) is asked about without a count; one question at a
+posted (the Subscriptions page treats the admin console's 401 for a revoked sign-in the same
+way, and a list read that answers 401 stops the page with "Your sign-in has ended. Sign in again
+to see subscriptions.", so no card or Make default stays up to be refused again); a gateway without the preview (404) is asked about without a count; one question at a
 time. The Settings form's question is "Change the default license?" with the count ("1 thread
 that follows the default moves to <license> with its next message, with its history carried
 over. Channels with their own license and pinned threads keep theirs.", "No existing thread
@@ -16628,6 +16710,16 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   channel/thread ids come only from trusted gateway context. The injected `gateway-usage` skill
   routes chart requests to the tool and tells the AI not to truncate silently or duplicate the chart
   in its prose. Any allowed user. → TEST-PLAN: Native Slack charts.
+- **After a posted chart or table, the reply does not restate it** (0.7.3). `charts.md`,
+  `tables.md` and `composed-replies.md` each say, and `post_chart` / `post_table` say in their
+  descriptions and success answers (`AFTER_VISUAL`, `src/mcp/tools/chat-replies.ts`): the reply
+  says what the visual is and anything it cannot show (a caveat, a next step) and does not restate
+  its values; one takeaway sentence only when the person asked for a conclusion. The pages ship on
+  Slack only (Teams and Google Chat drop them, and neither offers the tools). Trailing table rows
+  whose cells are all empty (blank, `—`, `–`, `-`, or an object cell with no text, link, mention or
+  button) are dropped in the one table schema `post_table` and every composed reply's table are
+  read through (`tableFieldsSchema`, `src/platforms/reply-blocks.ts`); an empty row in the middle
+  stays, and a table of only empty rows is refused. → TEST-PLAN: After a posted chart or table.
 - **Composed replies** — `compose_reply` (gateway control MCP, `src/slack/reply-blocks.js`)
   attaches native Block Kit to the agent's FINAL answer so one message carries the takeaway and
   its visuals: 1–12 ordered `sections` of type `text` (Markdown → mrkdwn section), `chart` (the

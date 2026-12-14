@@ -46,8 +46,10 @@ Pie example: `chart_type:"pie"`, `title:"Tickets by status"`,
   `upload_snippet` for the exact dataset or ask which slice to chart.
 - For a large/wide exact report, use CSV/TSV via `upload_snippet`; charts summarize patterns,
   tables carry exact detail. Use both only when both genuinely help.
-- After the tool succeeds, write only a short takeaway in the normal reply. Do not redraw an ASCII
-  chart or paste all chart values again unless the user asked for them.
+- After the chart is posted, the reply says what it shows and anything the chart cannot show (a
+  caveat, a next step), and **does not restate its values** in prose — not the highest, the lowest
+  or any other point ("Sunday was the highest at 16" repeats the chart). One short takeaway
+  sentence is fine only when the person asked for a conclusion. Never redraw an ASCII chart.
 - The tool is already hard-scoped to the current channel/thread. There is no channel-id argument.
 - To show the chart **inside the final answer** (takeaway + chart + table in one message), pass the
   same fields as a `chart` section of `compose_reply` instead — see

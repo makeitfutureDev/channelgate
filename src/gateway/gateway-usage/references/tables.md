@@ -52,8 +52,12 @@ a header row, pagination, sorting, and filtering.
 
 Slack caps the aggregate cell content at 20,000 characters (readable text; link URLs and markup
 do not count). Do not silently truncate data to fit: switch to `upload_snippet`, split only
-when the user asked for separate tables, or ask which slice they want. After the tool succeeds,
-reply with only a short takeaway; do not paste the table again.
+when the user asked for separate tables, or ask which slice they want.
+
+After the table is posted, the reply says what it holds and anything the table cannot show (a
+caveat, a next step), and **does not restate its values** in prose: no row, total, highest or
+lowest repeated from it, and never the table pasted again. One short takeaway sentence is fine
+only when the person asked for a conclusion.
 
 To put the table **inside your final answer** (takeaway + table in one message) use
 `compose_reply` with a `table` section instead — see `references/composed-replies.md`.
