@@ -998,6 +998,12 @@ node scripts/run-tests.mjs test/write-containment.test.ts test/memory-read-conta
 npm run check:types && npm run check:static && npm run test:security-coverage
 ```
 
+- [x] 2026-12-14: "a browser edit saved while its folder is swapped for a link" failed once in a
+  full gate (`384 !== 416`: the edited `0640` file ended `0600`, the other folder's file's mode).
+  `readEditableFile` took size and mode from the path lookup before the open. Under load (16
+  copies of the test at once) the unfixed code failed 3 of 64 runs; with the mode read from the
+  opened descriptor, 0 of 96. Engine-independent; no live case (the window is microseconds wide
+  and needs a second writer swapping the folder).
 - [x] `test/write-containment.test.ts`: the helpers (`mkdirWithin` replaces an escaping link and
   keeps one inside the root, refuses `..`; the write helpers build real folders through a planted
   link, refuse one with `create: false`, replace a link at the name; a pinned folder keeps naming
