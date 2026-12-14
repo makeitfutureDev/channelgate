@@ -54,6 +54,12 @@ export const AUTOMATED_ORIGINS = new Set(AUTOMATED_ORIGIN_LIST); // a view of ga
 // Store visibility controls where a conversation name may be shown. Map platform kinds explicitly.
 const STORE_TYPE = { dm: "im", group: "mpim", channel: "channel" };
 
+// What the refusal sentence needs to know of its author (modes.js authorizationDenialReason).
+async function authorFacts(userId) {
+  const user = (await getUser(userId).catch(() => null)) || {};
+  return { authorId: userId, isAdminUser: user.isAdmin === true, isApprovedUser: user.approved === true };
+}
+
 // A delivered message the gateway was not addressed in: only for a conversation it already
 // manages, and only as follow-up evidence (a person answered in this thread).
 async function observeUnaddressed(message) {
@@ -268,7 +274,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         text: unauthorized
           ? accessRequestReply(message.userName || "", asked) || (meta.isDM || message.isDM
             ? `Sorry ${message.userName || "there"}, you're not approved to use ChannelGate yet. An admin can approve you in the Users settings.`
-            : `Sorry ${message.userName || "there"}, ${authorizationDenialReason(meta, message.isDM)}`)
+            : `Sorry ${message.userName || "there"}, ${authorizationDenialReason(meta, message.isDM, await authorFacts(message.userId))}`)
           : "⛔ This is a sudo thread. Only organization admins can send messages or run work here.",
       }).catch(() => {});
       if (unauthorized) await logUnauthorizedMessage({ channelId: message.conversationId, authorId: message.userId, slug: entry.slug }, adapter.id);

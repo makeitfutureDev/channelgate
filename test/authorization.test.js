@@ -164,6 +164,34 @@ test("a per-channel exclusion refuses an approved member there, never an admin, 
   assert.equal(isAuthorized({ access: "approved", excludedUsers: "U_OUT" }, "U_OUT", false, { isApprovedUser: true }), true);
 });
 
+// The refusal an excluded approved member reads says what is true: they ARE a ChannelGate user,
+// and this conversation's own Access settings leave them out.
+test("each denial branch, with the author's facts: excluded, admins-only, named members only, not a user", () => {
+  const excluded = { access: "approved", excludedUsers: ["U_OUT"] };
+  const facts = (authorId, role) => ({ authorId, ...role });
+  // Excluded approved member: the new branch, never the "not approved" sentence.
+  assert.equal(isAuthorized(excluded, "U_OUT", false, APPROVED), false);
+  const out = authorizationDenialReason(excluded, false, facts("U_OUT", APPROVED));
+  assert.match(out, /approved ChannelGate user, but this conversation's Access settings leave you out/);
+  assert.match(out, /an admin or one of its managers/);
+  assert.doesNotMatch(out, /not approved/);
+  // The exclusion is the decisive reason even in a narrowed conversation.
+  assert.match(authorizationDenialReason({ ...excluded, access: "admins" }, false, facts("U_OUT", APPROVED)), /leave you out/);
+  // A person who is not a user yet, though listed as excluded, is told the truth about that.
+  assert.match(authorizationDenialReason(excluded, false, facts("U_OUT", UNKNOWN)), /not approved to use ChannelGate/);
+  // Someone else excluded says nothing about this author.
+  assert.match(authorizationDenialReason({ access: "admins", excludedUsers: ["U_OTHER"] }, false, facts("U_OUT", APPROVED)), /restricted to admins/);
+  // The policy branches are unchanged with the facts given.
+  assert.match(authorizationDenialReason({ access: "admins" }, false, facts("U1", APPROVED)), /restricted to admins/);
+  assert.match(authorizationDenialReason({ access: "none" }, false, facts("U1", APPROVED)), /restricted to named members/);
+  assert.match(authorizationDenialReason({}, false, facts("U1", UNKNOWN)), /not approved to use ChannelGate/);
+  // A direct message has no exclusion list, and a linked source DM neither.
+  assert.match(authorizationDenialReason(excluded, true, facts("U_OUT", APPROVED)), /not approved/);
+  assert.match(authorizationDenialReason({ ...excluded, workspaceLink: { isDM: true } }, false, facts("U_OUT", APPROVED)), /not approved/);
+  // A linked source CHANNEL keeps its exclusion through a DM-shaped surface.
+  assert.match(authorizationDenialReason({ ...excluded, workspaceLink: { isDM: false } }, true, facts("U_OUT", APPROVED)), /leave you out/);
+});
+
 // Linked execution surfaces inherit the source workspace's policy, including its DM semantics.
 test("linked workspace authorization uses the source DM flag rather than the inbound surface", () => {
   for (const source of [

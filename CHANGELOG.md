@@ -2,6 +2,11 @@
 
 ## 0.7.3 — in development
 
+- Fixed: an approved user whom a conversation's Access settings exclude was told "you're not
+  approved to use ChannelGate yet". They are now told they are an approved user that this
+  conversation's Access settings leave out, and to ask an admin or one of its managers; on Slack,
+  Microsoft Teams (messages and message actions) and Google Chat.
+
 - Fixed: ticking or unticking Lean (or another switch) on Slack's Settings page also stored the
   conversation's mode, so a conversation with no stored profile gained `profile: "worker"`. A save
   now writes only the switch it changes, whichever door sends the mode beside it.

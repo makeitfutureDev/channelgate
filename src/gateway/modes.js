@@ -204,10 +204,17 @@ export function isAuthorized(meta, authorId, isDM, { isAdminUser = false, isAppr
 }
 
 // Explain a failed authorization gate without confusing a channel restriction with the
-// deployment's user approval. Called only after isAuthorized returned false.
-export function authorizationDenialReason(meta, isDM) {
+// deployment's user approval. Called only after isAuthorized returned false. The author's facts
+// (`authorId`, and whether they are an approved user or an admin) tell an approved person whom
+// this conversation's own access settings leave out from a person who is not a user yet; without
+// them the sentence is chosen from the conversation's policy alone.
+export function authorizationDenialReason(meta, isDM, { authorId = "", isAdminUser = false, isApprovedUser = false } = {}) {
   if (meta.workspaceLink) isDM = meta.workspaceLink.isDM === true;
   else if (typeof meta.workspacePolicyIsDM === "boolean") isDM = meta.workspacePolicyIsDM;
+  // The decisive rule isAuthorized applied first: an approved member taken out of this conversation.
+  if (!isDM && authorId && isApprovedUser && !isAdminUser && Array.isArray(meta.excludedUsers) && meta.excludedUsers.includes(authorId)) {
+    return "you're an approved ChannelGate user, but this conversation's Access settings leave you out. Ask an admin or one of its managers to let you use it again.";
+  }
   if (!isDM && meta.access === "admins") return "this conversation is restricted to admins. Ask an admin to review its Access settings.";
   if (!isDM && meta.access === "none") return "this conversation is restricted to named members. Ask an admin to add you in its Access settings.";
   return "you're not approved to use ChannelGate yet. An admin can approve you in the Users settings.";

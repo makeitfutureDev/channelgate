@@ -1,5 +1,24 @@
 # ChannelGate — Features
 
+## An excluded member is told the conversation leaves them out (0.7.3, 2026-12-14)
+
+An approved ChannelGate user whom a conversation's Access settings exclude (`excludedUsers`, the
+unticked "Use" box) was refused with "you're not approved to use ChannelGate yet. An admin can
+approve you in the Users settings." — untrue for them. `authorizationDenialReason`
+(`src/gateway/modes.js`) now takes the author's facts (`authorId`, `isAdminUser`,
+`isApprovedUser`) and, for an approved non-admin on the conversation's exclusion list, answers
+"you're an approved ChannelGate user, but this conversation's Access settings leave you out. Ask
+an admin or one of its managers to let you use it again." The exclusion is the decisive reason
+even where the policy is narrowed, as it is in `isAuthorized`; a direct message (and a linked
+source DM) has no exclusion list, and a person who is not a user yet is still told so. The other
+sentences are unchanged. Every refusal passes the facts: Slack messages
+(`src/slack/message-pipeline.js`), Microsoft Teams and Google Chat messages
+(`src/platforms/ingest.js`), and the Teams message actions (`src/platforms/msteams/message-actions.ts`,
+which used a fixed "not approved" sentence for every refusal and now gives the same sentence a
+refused message gets). No card is posted for an excluded person, as before.
+
+→ TEST-PLAN: An excluded member is told the conversation leaves them out.
+
 ## A save that changes one switch writes only that switch (0.7.3, 2026-12-14)
 
 Slack's Settings page (Agent and Access) submits a conversation's whole posture: the stored mode

@@ -426,6 +426,15 @@ for (const surface of SURFACES) {
     assert.match(replies.at(-1).text, /you're not approved to use ChannelGate yet\. An admin can approve you in the Users settings/);
     assert.equal(cards.length, 1);
     assert.equal(runs.length, 0);
+    // An approved member this conversation's Access settings leave out is told that, never "not approved".
+    const excludedSlug = (await store.getChannelEntry(surface.conversationId)).slug;
+    await store.patchChannelMeta(excludedSlug, () => ({ excludedUsers: [MANAGER] }));
+    assert.deepEqual(await ingest(message(surface.raw, MANAGER, "m-excluded")), { skipped: "unauthorized" });
+    assert.match(replies.at(-1).text, /you're an approved ChannelGate user, but this conversation's Access settings leave you out\. Ask an admin or one of its managers/);
+    assert.doesNotMatch(replies.at(-1).text, /not approved/);
+    assert.equal(cards.length, 1, "an exclusion posts no card");
+    await store.patchChannelMeta(excludedSlug, () => ({ excludedUsers: [] }));
+    assert.equal(runs.length, 0);
 
     const decide = (actorId: string, decision: string, more: Record<string, unknown> = {}) =>
       handlePlatformApproval({ id: record.id, conversationId: surface.conversationId, messageId: "card-1", actorId, decision, ...more });

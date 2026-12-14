@@ -11,6 +11,32 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## An excluded member is told the conversation leaves them out (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading). Engine-independent: the refusal is answered before any turn runs.
+
+```sh
+node scripts/run-tests.mjs test/authorization.test.js test/one-kind-of-user.test.ts test/modes.test.js test/teams-message-actions.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14): `test/authorization.test.js`: each branch with the author's facts —
+  excluded approved member (also in an admins-only conversation), a non-user on the list (still
+  "not approved"), someone else excluded (the policy sentence), admins-only, named members only,
+  not a user, a direct message and a linked source DM (no exclusion), a linked source channel
+  through a DM-shaped surface (exclusion kept). `test/one-kind-of-user.test.ts`: on Microsoft
+  Teams and Google Chat an excluded approved member's message gets the new sentence and no card.
+
+Live acceptance (engine-independent). Fixture: a private Slack QA channel on Xavier with an
+approved non-admin QA account that is a member, whose "Use" box an admin unticks in Settings →
+Access.
+- [ ] As that account, "@agent hello" in the channel. Pass: the reply says the account is an
+  approved ChannelGate user and that this conversation's Access settings leave it out, names an
+  admin or the conversation's managers, does not say "not approved", and no access card is posted.
+  Restore the tick afterwards.
+- [ ] The same on a Microsoft Teams or Google Chat QA conversation, where the account and fixture
+  exist. Pass: as above.
+
 ## A save that changes one switch writes only that switch (0.7.3, 2026-12-14)
 
 Fix (FEATURES.md, same heading). Engine-independent: a settings write, no turn runs.
