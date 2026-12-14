@@ -36,7 +36,7 @@ type Connector = {
   platform?: string; workingText?: string; deliveryIdentity?: string; ready?: () => boolean;
   post: (message: Record<string, unknown>) => Promise<{ messageId?: string; threadKey?: string; conversationId?: string } | null>;
   edit?: (message: Record<string, unknown>) => Promise<unknown>;
-  readHistory?: (args: { conversationId: string; threadKey?: string; limit?: number }) => Promise<Array<{ id?: string; name?: string; createTime?: string; sender?: string; fromApp?: boolean; text?: string; attachments?: Array<{ name?: string }> }>>;
+  readHistory?: (args: { conversationId: string; threadKey?: string; limit?: number }) => Promise<Array<{ id?: string; name?: string; createTime?: string; sender?: string; fromApp?: boolean; ownApp?: boolean; text?: string; attachments?: Array<{ name?: string }> }>>;
   threadFor?: (key: string) => string | null;
   supportsThreads?: (conversationId: string) => boolean;
 };
@@ -189,7 +189,11 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
       const id = String(row.id || row.name || ""), at = Date.parse(String(row.createTime || ""));
       // Its files by name only, as the reader gives them (./format/shared-files.ts).
       const files = sharedFileNames(row.attachments);
-      return { ts: String(row.createTime || ""), from: row.fromApp === true ? "agent" : sender, name: sender, text: clean(row.text, MESSAGE_CHARS),
+      // "agent" is this gateway's own app only. Another app's message keeps its reader's name (the
+      // "[app]" label); when the reader cannot tell its own app (`ownApp` absent), an app's message
+      // stays the agent's, so the agent's replies are never relabelled as someone else's.
+      const agent = row.fromApp === true && row.ownApp !== false;
+      return { ts: String(row.createTime || ""), from: agent ? "agent" : sender, name: sender, text: clean(row.text, MESSAGE_CHARS),
         ...(id ? { id } : {}), ...(Number.isFinite(at) ? { at } : {}), ...(files.length ? { files } : {}) };
     }).filter((row) => row.text || row.files?.length);
   }

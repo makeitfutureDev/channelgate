@@ -75,7 +75,9 @@ test("reading the thread back attributes the request to the person, not the agen
   ] }; } } };
   const rows = await slackConversationSurface.readThread(client, "C1", "1", { botUserId: "UBOT" });
   assert.equal(args.include_all_metadata, true);
-  assert.deepEqual(rows.map((r) => r.from), ["U04MC5JQ51B", "agent", "agent"]);
+  // A message that names a user is that user's, even with another app's bot id; the marker it
+  // imitates gives it nobody else's name.
+  assert.deepEqual(rows.map((r) => r.from), ["U04MC5JQ51B", "agent", "UOTHER"]);
   assert.equal(slackPersonRequestAuthor({ user: "UBOT", metadata: marker }, "UBOT"), "", "a message without a bot id is never ours");
 });
 
@@ -114,7 +116,7 @@ test("a request Slack returns without a user is still read back as the person's"
     realPersonaPost({ ts: "4", bot_id: "B0OTHERAPP1", app_id: "A0OTHERAPP1", text: "another app imitating the request" }),
   ] }) } };
   const rows = await slackConversationSurface.readThread(client, "C1", "1", { botUserId: REAL_BOT.user_id });
-  assert.deepEqual(rows.map((r) => r.from), ["U0HUMAN0001", "U04MC5JQ51B", "agent", "agent"]);
+  assert.deepEqual(rows.map((r) => r.from), ["U0HUMAN0001", "U04MC5JQ51B", "agent", "app:B0OTHERAPP1"], "another app's message is never the agent's");
   assert.equal(slackPersonRequestAuthor(realPersonaPost(), REAL_BOT.user_id), "U04MC5JQ51B");
   assert.equal(slackPersonRequestAuthor(realPersonaPost({ bot_id: "B0OTHERAPP1" }), REAL_BOT.user_id), "", "another app cannot speak for a person");
   assert.equal(slackPersonRequestAuthor(realPersonaPost(), ""), "", "without a known bot nothing is attributed to a person");

@@ -253,7 +253,7 @@ export async function startTeams({
     // fresh session is not shown the thread's earlier messages (thread-hydration.ts).
     const senderNames = createTeamsSenderNames({ getUser,
       listMembers: async conversationId => (typeof connector.api?.listMembers === "function" ? connector.api.listMembers(conversationId) : []) });
-    const history = createTeamsHistory({ auth: graphAuth, store: eventStore, resolveFile, senderNames, fetchImpl: deps.graphFetch || fetch });
+    const history = createTeamsHistory({ auth: graphAuth, store: eventStore, resolveFile, senderNames, fetchImpl: deps.graphFetch || fetch, appId });
     connector.readHistory = history.readHistory;
     connector.hydrationScope = teamsHydrationScope;
     if (resolveFile) connector.historyFile = history.historyFile;

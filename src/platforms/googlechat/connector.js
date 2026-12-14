@@ -52,7 +52,7 @@ export function toSpaceName(conversationId) {
 // reachable only on messages the bot client itself can read.
 // `loadUsers` feeds the agent directory's users/NNN → gateway identity mapping (agent-directory.js) and
 // openDm's e-mail → recorded `users/NNN` lookup; without it both read the user store.
-export function createGoogleChatConnector({ auth, capabilities, api = null, botUserId = "", actionEndpoint = "", historyApi = null, loadUsers, log = console } = {}) {
+export function createGoogleChatConnector({ auth, capabilities, api = null, botUserId = "", selfUserId = null, actionEndpoint = "", historyApi = null, loadUsers, log = console } = {}) {
   const chat = api || createChatApi({ auth });
   // Live space metadata and complete rosters for discovery and agent mail; a client without the
   // roster call (an older test double) simply has no provider, which every consumer fails closed on.
@@ -115,6 +115,8 @@ export function createGoogleChatConnector({ auth, capabilities, api = null, botU
     }
     const names = new Map();
     try { for (const m of await chat.listMembers(space)) names.set(m.id, m.name); } catch {}
+    // The app's own users/NNN id as the transport knows it now (it may be learned after start).
+    const self = String((typeof selfUserId === "function" ? selfUserId() : "") || botUserId || "");
     return messages.map((m) => ({
       // `id` is what the history formatter prints under a file, for conversation_download_file.
       id: m.name,
@@ -124,7 +126,8 @@ export function createGoogleChatConnector({ auth, capabilities, api = null, botU
       sender: m.sender?.type === "BOT" ? `${m.sender?.displayName || "an app"} [app]`
         : (m.sender?.displayName || names.get(m.sender?.name) || m.sender?.name || "unknown"),
       // A structured fact beside the "[app]" label, so no reader has to trust a display name.
-      ...(m.sender?.type === "BOT" ? { fromApp: true } : {}),
+      // `ownApp` says whether that app is this gateway's own, only when its own id is known.
+      ...(m.sender?.type === "BOT" ? { fromApp: true, ...(self ? { ownApp: m.sender?.name === self } : {}) } : {}),
       text: String(m.text ?? m.argumentText ?? ""),
       attachments: (m.attachment || []).map((a) => ({ name: a.contentName || "", type: a.contentType || "" })),
     }));
