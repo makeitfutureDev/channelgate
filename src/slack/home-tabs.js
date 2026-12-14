@@ -5,7 +5,7 @@ import { registerComposioHomeActions } from "./home-composio.js";
 import { registerNudgeHomeActions } from "./home-nudges.js";
 import { registerReplyMentionsHomeActions } from "./home-reply-mentions.js";
 import { registerVoiceAutoStartHomeActions } from "./home-voice-auto-start.js";
-import { registerHomeThreadActions } from "./home-threads.js";
+import { HOME_FORCED_REFRESH_MIN_MS, registerHomeThreadActions } from "./home-threads.js";
 export const HOME_TAB_ACTION = /^cg_home_tab_(activity|connections|skills|channels|help)$/;
 export const HOME_TABS = Object.freeze({ activity: "Activity", connections: "Connections", skills: "Skills", channels: "Channels", help: "Help & settings" });
 
@@ -13,13 +13,37 @@ export const normalizeHomeTab = (tab) => Object.hasOwn(HOME_TABS, tab) ? tab : "
 
 export const HOME_REFRESH_MS = 15_000;
 
+// A press of Refresh or Load older threads: a render that re-checks threads with Slack.
+const forcedRefresh = (state) => state?.forceThreads === true;
+// The same press inside HOME_FORCED_REFRESH_MIN_MS of the last check: rendered from what is
+// known, with no forced re-check. Load older keeps its history batch, which reads only threads
+// not yet indexed and stops at the first failure.
+const servedFromLastCheck = ({ forceThreads: _force, discoverThreads: _discover, ...state }, at) =>
+  ({ ...state, ...(state.loadOlder ? { discoverThreads: true } : {}), refreshedAt: at, refreshServed: true });
+// What a press adds for its own render only; never kept for the automatic refresh.
+const withoutPressNotes = ({ refreshedAt: _at, refreshServed: _served, loadOlder: _older, ...state }) => state;
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 export function createHomePublisher(render, {
   refreshKey = null, refreshMs = HOME_REFRESH_MS, maxViewers = 200,
   refreshState = (state) => state,
   setTimer = setTimeout, clearTimer = clearTimeout,
+  isForced = forcedRefresh, servedState = servedFromLastCheck,
+  forcedMinMs = HOME_FORCED_REFRESH_MIN_MS, now = Date.now,
 } = {}) {
   const viewers = new Map();
   const writes = new Map(); // In-flight writes survive observer eviction/pause for ordering.
+  // One forced refresh per person at a time. A press while it runs (or another is queued) adds
+  // no Slack read: it becomes the ONE follow-up, run when the current refresh ends, carrying
+  // the latest press's view. A refresh's reads cannot be cancelled, so an unmerged press used
+  // to start a whole new set of them behind the ones still queued.
+  const refreshes = new Map(); // userId -> { queued: deferred & { client, state, revision } | null }
+  const lastChecks = new Map(); // userId -> { at, done }: the person's last forced re-check
   const retryKey = Symbol("incomplete Activity snapshot");
   let stopped = false;
   const cancel = (viewer) => {
@@ -35,7 +59,7 @@ export function createHomePublisher(render, {
         const key = await refreshKey(userId);
         if (stopped || viewers.get(userId) !== viewer || viewer.revision !== revision) return;
         if (key !== viewer.key) {
-          await publish(client, userId, viewer.state);
+          await renderAndPublish(client, userId, viewer.state);
           return;
         }
       } catch (error) {
@@ -45,7 +69,7 @@ export function createHomePublisher(render, {
     }, refreshMs);
     viewer.timer.unref?.();
   };
-  const publish = async (client, userId, state = {}) => {
+  const renderAndPublish = async (client, userId, state = {}) => {
     if (stopped) return false;
     let viewer = viewers.get(userId);
     if (!viewer) {
@@ -59,7 +83,7 @@ export function createHomePublisher(render, {
     }
     viewers.delete(userId); viewers.set(userId, viewer);
     cancel(viewer);
-    viewer.state = { ...refreshState(state) };
+    viewer.state = { ...refreshState(withoutPressNotes(state)) };
     const revision = ++viewer.revision;
     try {
       // Capture before rendering, so a change during a slow Slack inspection is checked again.
@@ -90,6 +114,34 @@ export function createHomePublisher(render, {
       }
     }
   };
+  const startRefresh = (client, userId, state) => {
+    const last = lastChecks.get(userId);
+    const served = last !== undefined && now() - last.done < forcedMinMs;
+    const run = served ? servedState(state, last.at) : { ...state, refreshedAt: now() };
+    const entry = { queued: null };
+    refreshes.set(userId, entry);
+    return renderAndPublish(client, userId, run).finally(() => {
+      if (!served) {
+        lastChecks.delete(userId); lastChecks.set(userId, { at: run.refreshedAt, done: now() });
+        while (lastChecks.size > maxViewers) lastChecks.delete(lastChecks.keys().next().value);
+      }
+      if (refreshes.get(userId) === entry) refreshes.delete(userId);
+      const next = entry.queued;
+      if (!next) return;
+      // A later navigation, pause or eviction replaced the view the press was made on.
+      if (stopped || viewers.get(userId)?.revision !== next.revision) next.resolve(false);
+      else next.resolve(publish(next.client, userId, next.state));
+    });
+  };
+  const publish = (client, userId, state = {}) => {
+    if (stopped) return Promise.resolve(false);
+    if (!isForced(state)) return renderAndPublish(client, userId, state);
+    const running = refreshes.get(userId);
+    if (!running) return startRefresh(client, userId, state);
+    running.queued ||= deferred();
+    Object.assign(running.queued, { client, state, revision: viewers.get(userId)?.revision });
+    return running.queued.promise;
+  };
   publish.pause = (userId) => {
     const viewer = viewers.get(userId);
     if (!viewer) return;
@@ -100,6 +152,7 @@ export function createHomePublisher(render, {
     stopped = true;
     for (const viewer of viewers.values()) { cancel(viewer); viewer.revision++; }
     viewers.clear();
+    for (const entry of refreshes.values()) entry.queued?.resolve(false);
     return Promise.allSettled([...writes.values()]);
   };
   return publish;

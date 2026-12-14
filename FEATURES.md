@@ -1,5 +1,51 @@
 # ChannelGate — Features
 
+## Pressing Refresh on Slack App Home again and again cannot slow the gateway (0.7.3, 2026-12-14)
+
+Fixed. Slack App Home's Activity tab has a **Refresh** button that re-checks the person's
+threads with Slack. Each press started a whole forced re-check of its own (up to 20 thread
+inspections, each reading the whole thread, plus up to 100 history roots while unindexed history
+remained), the earlier ones were never stopped, and all of them ran on the Web API client card
+clicks, replies and streaming share. On that client one rate-limit answer (`retry-after: 10` for
+`conversations.replies`) paused every queued call for ten seconds and retried each up to ten
+times over about thirty minutes. About 90 presses in seven minutes left the person's Home
+unpainted for over ten minutes and other people's card clicks unanswered for twenty. Now:
+
+- **Presses are merged per person** (`createHomePublisher`, `src/slack/home-tabs.js`). While a
+  forced refresh runs, a further press starts no render and no Slack read: it becomes the one
+  follow-up that runs when the current refresh ends, with the latest press's filter and page
+  (the last press is honoured). More presses replace that follow-up; there is never a backlog.
+  A navigation (another tab, filter or page) made after the press drops the follow-up.
+- **A minimum interval between re-checks**: `HOME_FORCED_REFRESH_MIN_MS`, 15 seconds, the pacing
+  Home already uses (its 15-second Activity auto-refresh and the root-read retry delay in
+  `src/slack/home-threads.js`). A press inside it, the merged follow-up included, re-renders from
+  what is already known with no forced re-check; Load older threads served this way still runs
+  its history batch, which reads only threads not yet indexed.
+- **A bounded re-check per press**: `HOME_REFRESH_RECHECK_MAX`, 20 (the reconciliation batch of
+  10 plus one page of 10, today's nominal single press). A press makes at most 20 forced thread
+  inspections, the most recently active threads first (before, the batch took the threads
+  checked longest ago); a page that moved during the press no longer adds forced reads beyond
+  that, and a thread past the cap keeps its stored state and cached evidence (verified again when
+  it is on the page shown, as before). A Refresh press indexes at most 20 history roots; Load
+  older threads keeps its batch of 100. The number never grew with the number of indexed threads
+  (a person with 1,385 had 20 inspections a press, up to 40 when the page moved); what grew was
+  the number of presses in flight at once.
+- **Home reads through a client of its own** (`src/slack/app.js` `startSlack`, made like the
+  interactive client of the Settings and menu buttons): thread inspections, history roots,
+  permalinks and membership lookups for Home, while `views.publish` stays on the listener client.
+  A 429 there fails the read at once, never pausing the queue of card clicks and replies, and
+  Home's reader (`src/slack/home-thread-reader.js`) then asks Slack nothing more for the
+  `retry-after` Slack named (10 seconds when it names none); Home shows such threads as "could
+  not be verified" and retries, as before. Home's reads keep their limit of four at a time.
+- **The person sees what happened.** A press's view carries one line under the thread controls:
+  "Refreshed at 10:42:07." after a re-check, or "Already refreshed at 10:42:07; showing that
+  check. Refresh checks Slack again 15 seconds after the last check." when it was served from
+  the last check. The automatic refresh drops the line.
+
+What Home shows is otherwise unchanged. App Home is a Slack surface; Microsoft Teams and Google
+Chat have no personal refresh that reaches this re-check, so they are untouched.
+Engine-independent (no turn runs).
+
 ## A Teams or Google Chat conversation has its own address in the admin console (0.7.3, 2026-12-14)
 
 Fixed. Opening a conversation on the admin dashboard's Conversations page puts its address in the
@@ -12967,8 +13013,9 @@ Disconnecting stops old timers and drains pending writes. Manual Refresh remains
 reconcile reaction events missed while offline.
 
 Activity navigation and automatic updates verify the visible page without scanning historical
-sessions or rotating through offscreen threads. An empty index bootstraps history; Refresh and
-Load older threads explicitly index up to 100 unindexed historical candidates per action,
+sessions or rotating through offscreen threads. An empty index bootstraps history; Load older
+threads explicitly indexes up to 100 unindexed historical candidates per action and Refresh up
+to 20 (merged and paced since 0.7.3, see "Pressing Refresh on Slack App Home again and again"),
 newest first across accessible channels; reconciliation of indexed threads remains separately
 bounded. Thread evidence is cached for up to 30 seconds per Slack client and invalidated by stored message/completion changes. Immutable
 permalinks are reused; concurrent reads are deduplicated, failures are not cached, and inspection/

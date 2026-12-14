@@ -24,7 +24,7 @@ import { nudgeHomeBlocks } from "../home-nudges.js";
 import { replyMentionsHomeBlocks } from "../home-reply-mentions.js";
 import { buildHomeTabView as buildHomeTabViewJs, createHomePublisher as createHomePublisherJs, normalizeHomeTab, registerHomeActions } from "../home-tabs.js";
 import { createHomeThreadReader } from "../home-thread-reader.js";
-import { homeThreadBlocks, homeThreadsRefreshKey, homeThreadsSnapshot as homeThreadsSnapshotJs } from "../home-threads.js";
+import { HOME_REFRESH_RECHECK_MAX, homeThreadBlocks, homeThreadsRefreshKey, homeThreadsSnapshot as homeThreadsSnapshotJs } from "../home-threads.js";
 import { voiceAutoStartHomeBlocks } from "../home-voice-auto-start.js";
 import { confirmedPublicConversation } from "../conversation-privacy.ts";
 import { listConversationMemberIds } from "../members.js";
@@ -55,12 +55,16 @@ const buildHomeTabView = buildHomeTabViewJs as (view: {
   activityActions: unknown[]; needsActivityRetry: () => boolean;
 }) => Promise<unknown>;
 const homeThreadsSnapshot = homeThreadsSnapshotJs as (client: unknown, userId: string, requested: HomeView,
-  options: { reader: unknown; discover: boolean; reconcile: boolean; force: boolean }) => Promise<{ unavailable: boolean }>;
+  options: { reader: unknown; discover: boolean; reconcile: boolean; force: boolean; discoverBatch?: number }) => Promise<{ unavailable: boolean }>;
 
 /** What the Home handlers need from src/slack/app.js connectAndWire. */
 export interface HomeDeps {
   teamId: string;
   activeAppContexts: AppContextStore;
+  // The Web API client Home's own reads go through (thread inspections, history roots,
+  // permalinks, membership): one of its own, so a rate-limited Home read never pauses the
+  // listener client that card clicks and replies share. Absent, the listener's client is used.
+  homeReadClient?: unknown;
 }
 
 // A stored public type ("channel", or the membership-event letter "C") is only a CLAIM: rows
@@ -209,6 +213,8 @@ async function renderHomeView(client: unknown, userId: string, homeView: HomeVie
           discover: homeView.discoverThreads === true || !eligibleSlackThreadsForUser(userId).length,
           reconcile: homeView.forceThreads === true,
           force: homeView.forceThreads === true,
+          // A Refresh press indexes a bounded batch of history; Load older threads a full one.
+          ...(homeView.forceThreads === true && homeView.loadOlder !== true ? { discoverBatch: HOME_REFRESH_RECHECK_MAX } : {}),
         });
         retryActivity = snapshot.unavailable;
         threads = homeThreadBlocks(snapshot);
@@ -257,13 +263,14 @@ async function renderHomeView(client: unknown, userId: string, homeView: HomeVie
 }
 
 export function register(app: App, deps: HomeDeps) {
-  const { teamId, activeAppContexts } = deps;
+  const { teamId, activeAppContexts, homeReadClient } = deps;
   // A connection save returns to Connections; thread controls return to Activity and reminder
   // preferences to Help & settings. Every publication resolves the clicking viewer's current role
-  // and content afresh, without shared tab-selection state.
+  // and content afresh, without shared tab-selection state. The view is read through Home's own
+  // client and published (views.publish) through the listener's.
   const homeThreadReader = createHomeThreadReader();
   const publishHomeTab = createHomePublisher(
-    (client: unknown, userId: string, view: HomeView = {}) => renderHomeView(client, userId, view, { teamId, reader: homeThreadReader }),
+    (client: unknown, userId: string, view: HomeView = {}) => renderHomeView(homeReadClient || client, userId, view, { teamId, reader: homeThreadReader }),
     { refreshKey: homeThreadsRefreshKey, refreshState: ({ forceThreads: _force, discoverThreads: _discover, ...state }: HomeView) => state });
   const stopSlack = app.stop.bind(app);
   app.action("cg_activity_open", async ({ ack }) => {

@@ -15,7 +15,7 @@ const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta, patchChan
 const { setThreadSudo } = await import("../src/gateway/thread-engine.js");
 const { getSlackThread, setSlackThreadHidden, indexSlackThread, indexSlackFork, slackThreadRootOwner, trackSlackThread, recordSlackThreadOutcome, setSlackThreadDone, setSlackThreadLater,
   slackThreadRuntime, slackThreadStatus, updateSlackThreadRootCompletion, slackThreadCandidates, eligibleSlackThreadsForUser, renameSlackThread } = await import("../src/gateway/slack-threads.js");
-const { HOME_THREADS_ACTION, homeThreadsSnapshot, homeThreadBlocks, registerHomeThreadActions, bulkCompletionSummary, normalizeThreadView, homeThreadsRefreshKey, activityThreadSnapshot, discoverSlackThreadHistory, markAllSlackThreadsDone } = await import("../src/slack/home-threads.js");
+const { HOME_THREADS_ACTION, HOME_REFRESH_RECHECK_MAX, homeThreadsSnapshot, homeThreadBlocks, registerHomeThreadActions, bulkCompletionSummary, normalizeThreadView, homeThreadsRefreshKey, activityThreadSnapshot, discoverSlackThreadHistory, markAllSlackThreadsDone } = await import("../src/slack/home-threads.js");
 const { createHomeThreadReader } = await import("../src/slack/home-thread-reader.js");
 
 let roots;
@@ -690,12 +690,35 @@ test("fast navigation skips history discovery and forced Refresh bypasses cached
   assert.equal(getSlackThread(c.channelId, "100.000001").root_done, 1);
 });
 
+test("one forced Refresh re-checks a bounded number of threads, the most recently active first, and a bounded history batch", async () => {
+  const c = await channel();
+  for (let n = 0; n < 60; n++) root(c, `${100 + n}.000001`);
+  const reader = createHomeThreadReader();
+  await homeThreadsSnapshot(client, "U_MINE", {}, { reader, discover: false, reconcile: false });
+  reads.length = 0;
+  const refreshed = await homeThreadsSnapshot(client, "U_MINE", {}, { reader, discover: false, reconcile: true, force: true });
+  assert.equal(refreshed.rows.length, 10);
+  assert.ok(reads.length > 0 && reads.length <= HOME_REFRESH_RECHECK_MAX, `${reads.length} forced reads`);
+  const newest = new Set(Array.from({ length: HOME_REFRESH_RECHECK_MAX }, (_, n) => `${c.channelId}:${159 - n}.000001`));
+  assert.ok(reads.every((key) => newest.has(key)), `only the most recently active threads are re-checked: ${reads.join(", ")}`);
+  // History roots a Refresh press reads are bounded too (Load older threads keeps its full batch).
+  for (let n = 0; n < 60; n++) {
+    getDb().prepare("INSERT INTO sessions(slug,thread_key,session_id,engine,runtime) VALUES(?,?,?,?,?)").run(c.slug, `${20 + n}.000001`, `old-${n}`, "codex", "{}");
+    roots.set(`${c.channelId}:${20 + n}.000001`, { ts: `${20 + n}.000001`, user: "U_MINE", text: "Older tracked task" });
+  }
+  reads.length = 0;
+  const pressed = await homeThreadsSnapshot(client, "U_MINE", {}, { reader, discover: true, reconcile: false, discoverBatch: HOME_REFRESH_RECHECK_MAX });
+  assert.equal(reads.filter((key) => Number(key.split(":")[1]) < 100).length, HOME_REFRESH_RECHECK_MAX);
+  assert.equal(pressed.moreHistory, true, "the rest stays reachable through Load older threads");
+});
+
 test("Refresh and Load older request one-shot full reads without changing the selected filter/page", async () => {
   let handler; const states = [];
   registerHomeThreadActions({ action: (_id, fn) => { handler = fn; } }, { publishHome: async (_c, _u, state) => states.push(state) });
   for (const action of ["refresh", "history"]) await handler({ ack: async () => {}, body: { user: { id: "U_MINE" } }, client,
     action: { action_id: `cg_home_threads_${action}`, value: JSON.stringify({ filter: "idle", page: 2 }) } });
   assert.ok(states.every((state) => state.forceThreads && state.discoverThreads && state.filter === "idle" && state.page === 2));
+  assert.deepEqual(states.map((state) => state.loadOlder === true), [false, true], "only Load older asks for the full history batch");
 });
 
 test("every Home page keeps action ids unique per block and Previous/Next publish the requested page", async () => {

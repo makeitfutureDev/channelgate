@@ -11,6 +11,46 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Pressing Refresh on Slack App Home again and again cannot slow the gateway (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading). QA registry case `HOME-REFRESH-MERGED-01`.
+Engine-independent (App Home's Activity tab; no turn runs). Slack only: Microsoft Teams and
+Google Chat have no personal refresh that reaches the re-check.
+
+```sh
+node scripts/run-tests.mjs test/home-refresh-merged.test.ts test/home-threads.test.js test/home-tabs.test.js test/home-thread-reader.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/home-refresh-merged.test.ts` ("many rapid presses run one forced re-check and at most
+  one follow-up…"): 60 presses while the first refresh is held render once; after it ends exactly
+  one follow-up renders, with no forced re-check, the last press's page, `refreshServed` and the
+  first check's time; two views are published. Fails on the code before the fix (60 renders).
+- [x] Same file: a press 1 ms inside `HOME_FORCED_REFRESH_MIN_MS` (15 s, equal to
+  `HOME_REFRESH_MS`) is served from the last check, one at 15 s re-checks; Load older served that
+  way keeps discovery; another person is paced on their own. A navigation after a merged press
+  drops the follow-up (nothing repaints over the Connections tab). The press line reads
+  "Refreshed at …." / "Already refreshed at …; showing that check. Refresh checks Slack again 15
+  seconds after the last check." and an ordinary render has none. A 429 with `retryAfter: 10` makes
+  the reader refuse the next read without calling Slack until 10 s pass. `register()` with a
+  `homeReadClient` sends `conversations.replies` and `chat.getPermalink` through it and
+  `views.publish` through the listener client. All fail on the code before the fix.
+- [x] `test/home-threads.test.js` ("one forced Refresh re-checks a bounded number of threads…"):
+  with 60 indexed threads and a warm reader, a forced press makes at most
+  `HOME_REFRESH_RECHECK_MAX` (20) reads, all among the 20 most recently active threads (before:
+  the 10 checked longest ago); with 60 unindexed history candidates a press with
+  `discoverBatch: 20` reads 20 roots and keeps Load older threads offered. Fails before the fix.
+- [ ] Live, on Xavier, as a test account with many indexed threads: open the bot's App Home →
+  Activity, press **Refresh** about 30 times, one press a second. Expected: the view repaints
+  within seconds of the presses stopping and its last line reads "Already refreshed at <time>;
+  showing that check…" (or "Refreshed at <time>." for a press 15 s after the last check); a
+  thread that is idle on the Activity page is not shown as Working. Meanwhile, as a second
+  account, click a question form's buttons and open Settings in a channel thread: each click is
+  answered within a few seconds. Afterwards `journalctl --user -u channelgate.service --since
+  "-10 min" | grep -c "rate limit was exceeded (url: https://slack.com/api/conversations.replies"`
+  shows no stream of `web-api:WebClient` retry warnings continuing after the presses stop. Pass:
+  all four hold.
+
 ## A Teams or Google Chat conversation has its own address in the admin console (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading). Engine-independent (the admin dashboard's
