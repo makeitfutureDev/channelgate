@@ -1,5 +1,40 @@
 # ChannelGate — Features
 
+## The VPN accepts Microsoft Teams and Google Chat conversation ids (0.7.3, 2026-12-14)
+
+Fixed. The VPN control (`src/gateway/channel-vpn-control.js`) and its host helper
+(`scripts/channel-vpn.mjs`) accepted only ids of letters, digits, `:`, `_` and `-`, so a Microsoft
+Teams channel (`teams:19:…@thread.tacv2`), a Google Chat space (`gchat:spaces/…`) or a Slack group
+whose stored id holds a dot answered "Invalid channel." (400) on every door: the admin dashboard's
+conversation editor logged a 400 for each, and the setting `vpn.enabled` could never be read or
+changed there. Now:
+
+- **One id shape.** An id is accepted when it is a bounded string of the conversation id shape the
+  gateway issues (`src/platforms/conversation-id-shape.ts`, at most 400 characters, shared with
+  the admin dashboard's conversation addresses in `src/web/admin-paths.ts`) or of the narrower
+  shape accepted before, so a unit installed earlier still names its conversation; a leading `-`
+  is refused either way (`isVpnConversationId` in `src/gateway/vpn-service.js`). It must then
+  resolve by exact match to a stored conversation record before the helper runs; an unknown id
+  is still 404 and a malformed one 400. A conversation without a prepared service still answers
+  "unconfigured" without the helper.
+- **What carries the id.** Only the helper's argument list (no shell) and the quoted
+  `--channel <id>` word of the systemd unit's `ExecStart`. The unit's name, its working
+  directory, the service folder and the container names and labels come from the hex service
+  identity (a SHA-256 of the gateway root and the id), never from the id itself. An id with
+  whitespace, a quote, a backslash, `%`, `$`, a line break or NUL is refused before it can reach
+  either; the unit renderer (`vpnUnitFile`) checks it again before writing, and its quoting now
+  doubles `$` as well as `%`.
+- **Installed units.** A unit installed for a Slack channel renders byte for byte as before, so
+  turning the VPN on again does not restart it for this change. The helper's installed bundle now
+  also holds `src/gateway/descriptor-paths.ts` (imported by `vpn-service.js` since 2026-12-13 but
+  not copied, so a bundle installed from then on could not start its supervisor) and the new id
+  module; the bundle is listed once (`VPN_HELPER_CLOSURE`) and a test walks the helper's imports
+  against it. Turning the VPN off and on again (or `npm run vpn -- enable`) installs the complete
+  bundle.
+- Same on Slack, Microsoft Teams and Google Chat, with Claude Code and with Codex (no harness runs
+  for the change). The browser already encoded the id in the request path.
+  → TEST-PLAN: The VPN accepts Microsoft Teams and Google Chat conversation ids.
+
 ## Pressing Refresh on Slack App Home again and again cannot slow the gateway (0.7.3, 2026-12-14)
 
 Fixed. Slack App Home's Activity tab has a **Refresh** button that re-checks the person's
@@ -14865,6 +14900,10 @@ colons elsewhere in the text stay ordinary text. `/fork` still takes a model sho
   can be shown to add up. Each call is a separate read-only transaction, not one snapshot. An
   extractor built before paging keeps serving the other operations and answers paged or counted
   requests with the rebuild remedy.
+- Every chat system's conversations can have the service (0.7.3, 2026-12-14): the control, the
+  helper and the unit it installs accept the conversation id shape of every chat system, so a
+  Microsoft Teams channel or a Google Chat space is read and switched like a Slack channel. See
+  "The VPN accepts Microsoft Teams and Google Chat conversation ids".
 
 Regression: `test/channel-database.test.js`, `services/vpn-image/test_query.py`,
 `services/vpn-image/test_vpn3.py`, `test/channel-vpn-control.test.js`, `test/channel-vpn-web.test.js`,

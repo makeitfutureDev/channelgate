@@ -9,7 +9,8 @@ import { spawn } from "node:child_process";
 import { lstat, readdir } from "node:fs/promises";
 import { normalizeVpnProfile, validateVpnTarget } from "../src/gateway/vpn-profile.js";
 import { SECRET_REFS, serviceIdentity, selectedCredentials, serviceFingerprint, createVpnService,
-  plainPath, privateDirectory, readPrivate, writePrivate, runCommand, vpnUnitStatus, vpnFailureMessage, isVpnFailureClass, disableVpnUnit, vpnEnableRestartRequired, VPN_IMAGE, VPN_SERVICE_VERSION, vpnImageDigest, requireVpnImage } from "../src/gateway/vpn-service.js";
+  plainPath, privateDirectory, readPrivate, writePrivate, runCommand, vpnUnitStatus, vpnFailureMessage, isVpnFailureClass, disableVpnUnit, vpnEnableRestartRequired, VPN_IMAGE, VPN_SERVICE_VERSION, vpnImageDigest, requireVpnImage,
+  isVpnConversationId, vpnUnitFile, VPN_HELPER_CLOSURE } from "../src/gateway/vpn-service.js";
 
 const bundleRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const args = process.argv.slice(2);
@@ -33,14 +34,11 @@ if (!action || action === "help") {
   process.exit(0);
 }
 
-function systemdWord(value) {
-  if (/[\r\n\0]/.test(value)) throw new Error("Invalid service argument.");
-  return `"${value.replace(/\\/g,"\\\\").replace(/"/g,'\\"').replace(/%/g,"%%").replace(/\$/g,"$$")}"`;
-}
-
 async function main() {
   if (!["configure","build","start","supervise","status","verify","query","stop","install-unit","enable","disable"].includes(action)) throw new Error("Unknown service command.");
-  if (!opts.channel || !/^[A-Za-z0-9:_-]{1,100}$/.test(opts.channel)) throw new Error("An exact registered channel ID is required.");
+  // The conversation id shape of every chat system (or the narrower one older units carry), then
+  // the stored record it must resolve to below.
+  if (!isVpnConversationId(opts.channel)) throw new Error("An exact registered channel ID is required.");
   const source = await plainPath(opts["gateway-source"] || bundleRoot);
   // Store imports use the selected gateway's own modules/schema, never a copied newer migration.
   const store = await import(pathToFileURL(path.join(source,"src/config/store.js")));
@@ -211,7 +209,7 @@ async function runtimeInputs({dir,config,meta,channelEnv,imageDir,missingSuffix}
 async function installUnit({dir,identity,imageDir,root,source}) {
   // Copy only the reviewed helper's closure. No git checkout, channel credentials or other
   // gateway source is copied. The existing stable gateway remains on its exact revision.
-  const closure = ["scripts/channel-vpn.mjs","src/gateway/vpn-service.js","src/gateway/vpn-profile.js"];
+  const closure = [...VPN_HELPER_CLOSURE];
   const hash = createHash("sha256").update(await vpnImageDigest(imageDir));
   for (const file of closure) hash.update(await readPrivate(path.join(bundleRoot,file)));
   // Immutable bundles keep an already-running supervisor consistent during an upgrade.
@@ -231,10 +229,7 @@ async function installUnit({dir,identity,imageDir,root,source}) {
   }
   const unitDir = path.join(os.homedir(),".config/systemd/user");
   await privateDirectory(unitDir);
-  const base = [process.execPath,path.join(installed,"scripts/channel-vpn.mjs")];
-  const flags = ["--channel",opts.channel,"--gateway-source",source];
-  const command = name => [...base,name,...flags].map(systemdWord).join(" ");
-  const unit = `[Unit]\nDescription=ChannelGate isolated VPN and database extractor\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nUMask=0077\nWorkingDirectory=${dir.replace(/%/g,"%%")}\nEnvironment=${systemdWord(`CHANNELGATE_DIR=${root}`)}\nExecStart=${command("supervise")}\nKillMode=mixed\nTimeoutStopSec=180\nRestart=no\n\n[Install]\nWantedBy=default.target\n`;
+  const unit = vpnUnitFile({execPath:process.execPath,operator:path.join(installed,"scripts/channel-vpn.mjs"),channelId:opts.channel,source,dir,root});
   let previous = "";
   try { previous = await readPrivate(path.join(unitDir,identity.unit)); } catch { /* first install */ }
   const changed = previous !== unit;
