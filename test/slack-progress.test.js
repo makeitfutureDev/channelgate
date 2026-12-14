@@ -818,7 +818,7 @@ test("a reused session starts with its new runtime model and effort", async () =
   await second.stop();
   const names = calls.filter(([method]) => method === "agents.sessions.setStatus").map(([, p]) => [p.status, p.username]);
   assert.deepEqual(names, [["processing", "Opus 1M (high)"], ["active", "Opus 1M (high)"],
-    ["processing", "GPT-6.2 Astra (medium)"], ["processing", "GPT-6.1 Sol (medium)"], ["active", "GPT-6.1 Sol (medium)"]]);
+    ["processing", "GPT-6.3 Astra (medium)"], ["processing", "GPT-6.1 Sol (medium)"], ["active", "GPT-6.1 Sol (medium)"]]);
 });
 
 test("completed-run footer carries the fixed labelled menu: Files, Variables, Settings", async () => {
