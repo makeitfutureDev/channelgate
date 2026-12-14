@@ -444,7 +444,7 @@ function strictSetting(target) {
 // filled from another scope either: that would silently act as a different account. `removed`
 // hides inherited CHANNEL variables in this thread only.
 export async function resolveEgressRunEnv({ meta = {}, channelId = "", authorId = "", untrustedPrincipal = false, clean = false, target = null, thread = null, deps = {} } = {}) {
-  const empty = { env: {}, scopes: {}, placeholders: {}, hosts: {}, unprotected: [], withheld: [], approval: [], realValues: [], redactionValues: [], personalPaused: false, threadWithheld: [], threadPaused: false };
+  const empty = { env: {}, scopes: {}, placeholders: {}, hosts: {}, unprotected: [], withheld: [], approval: [], exposureChoices: {}, realValues: [],redactionValues: [], personalPaused: false, threadWithheld: [], threadPaused: false };
   if (clean) return empty;
   const threadKey = String(thread?.key || "");
   const threadEntries = threadKey ? normalizeChannelEnv(thread?.env) : {};
@@ -479,7 +479,7 @@ export async function resolveEgressRunEnv({ meta = {}, channelId = "", authorId 
       .filter(([name, value]) => rulesFor(name, entries[scope]?.[name] || null, { value }))
       .map(([, value]) => value)), ...Object.values(threadReal)])];
   if (!egressActive(target)) {
-    return { env: merged.env, scopes: merged.scopes, placeholders: {}, hosts: {}, unprotected: [], withheld: [], approval: [], realValues, redactionValues, personalPaused: false, threadWithheld: threadNames, threadPaused: false };
+    return { env: merged.env, scopes: merged.scopes, placeholders: {}, hosts: {}, unprotected: [], withheld: [], approval: [], exposureChoices: {}, realValues, redactionValues, personalPaused: false, threadWithheld: threadNames, threadPaused: false };
   }
   const channelKey = String(channelId || meta?.channelId || "");
   // Reconcile first: a secret REMOVED since the last run loses its placeholder now, even if the
@@ -501,9 +501,13 @@ export async function resolveEgressRunEnv({ meta = {}, channelId = "", authorId 
   // Hidden secrets with no known destination (catalog-rules.js approval rules): placeholders whose
   // first use on each new server needs an admin's approval. Named in the per-attempt note.
   const approval = [];
+  // The stored hidden/readable choice of each name that has one (the entry's `exposure`): what the
+  // note's pinned-or-by-kind label is read from, as list_credentials reads it (exposure-label.ts).
+  const exposureChoices = {};
   for (const name of Object.keys(real).sort()) {
     const scope = merged.scopes[name];
     const entry = entries[scope]?.[name] || null;
+    if (entry?.exposure) exposureChoices[name] = String(entry.exposure);
     const rule = rulesFor(name, entry, { value: real[name] });
     const bindable = scope === "organization" || (channelKey && (scope !== "personal" || personalOwner));
     if (rule && bindable) {
@@ -557,7 +561,7 @@ export async function resolveEgressRunEnv({ meta = {}, channelId = "", authorId 
   // `cgph_` text (`sbp_<hex>`) is covered too. What the process RECEIVES is unchanged — `env` still
   // carries the placeholders the proxy swaps; only what a person reads says [REDACTED].
   const placeholderValues = Object.values(placeholders).flatMap((token) => [token, corePlaceholder(token)]).filter(Boolean);
-  return { env, scopes, placeholders, hosts, unprotected, withheld, approval, realValues, redactionValues: [...new Set([...redactionValues, ...placeholderValues])], personalPaused, threadWithheld, threadPaused };
+  return { env, scopes, placeholders, hosts, unprotected, withheld, approval, exposureChoices, realValues, redactionValues: [...new Set([...redactionValues, ...placeholderValues])], personalPaused, threadWithheld, threadPaused };
 }
 
 // ── The Claude relay ──────────────────────────────────────────────────────────────────────────

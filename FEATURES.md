@@ -1207,6 +1207,13 @@ and the manual, the same for every chat system and harness.
   `administration.md` say a request to make a secret readable or hidden is always carried out with
   the tool (a `*_DB_URL` is readable by kind, yet withheld under strict mode until pinned; making
   it readable posts the durable card), never answered "already readable".
+- **The credential note carries the same pin labels.** The per-attempt credential note names each
+  hidden and readable variable with the label `list_credentials` gives it ("[hidden by kind (not
+  pinned)]", "[pinned hidden]", "[readable by kind (not pinned)]", "[pinned readable]"), chosen by
+  the one function both use (`exposureLabel`, `src/gateway/egress/exposure-label.ts`); a
+  proxy-protected name keeps its known servers instead. Its rule sentence says to give these
+  labels when asked how the variables are protected and that `list_credentials` has the last four,
+  who set it and the approved servers. Names and labels only, never a value or a placeholder.
 - **Codex progress lines show a tool's arguments.** A Codex MCP tool call's target is read from
   its arguments by the same function as Claude Code's (`toolTarget`, `src/engines/stream.js`;
   `src/engines/codex-events.ts`), kept from the call's start to its completion, so
