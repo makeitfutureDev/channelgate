@@ -150,3 +150,38 @@ test("resolveUntrustedRepository refuses a .git link, a gitfile, commondir or al
   // The same worktree judged against its own directory as the folder: its gitdir is outside.
   await assert.rejects(safeGit.resolveUntrustedRepository(path.join(ok.root, ".worktrees", "t")), /outside the folder/);
 });
+
+test("include.path: settings pulled in from another file are overridden the same way", async () => {
+  const repo = hostileRepo(tempDir("cg-safe-git-"), { arm: false });
+  const hooks = path.join(repo.base, "hooks");
+  mkdirSync(hooks);
+  writeFileSync(path.join(hooks, "reference-transaction"), `#!/bin/sh\nexec '${repo.script}' included-hook\n`, { mode: 0o755 });
+  const included = path.join(repo.base, "included.cfg");
+  writeFileSync(included, `[core]\n\tfsmonitor = '${repo.script}' included-fsmonitor\n\thooksPath = ${hooks}\n\tpager = '${repo.script}' included-pager\n`);
+  repo.git(["config", "include.path", included]);
+  const resolved = await safeGit.resolveUntrustedRepository(repo.root);
+  writeFileSync(path.join(repo.root, "f.txt"), "two\n");
+  await safeGit.untrustedGit(resolved, ["update-ref", "refs/heads/other", "HEAD"]);
+  await safeGit.untrustedGit(resolved, ["status", "--porcelain"]);
+  await safeGit.untrustedGit(resolved, ["diff", "--no-ext-diff", "--no-textconv"]);
+  assert.deepEqual(repo.markers(), []);
+});
+
+test("checkout fetch: the checkout's upload-pack and ssh command never run; a plain fetch would run them", async () => {
+  const remote = hostileRepo(tempDir("cg-safe-git-remote-"), { arm: false });
+  const repo = hostileRepo(tempDir("cg-safe-git-"), { arm: false });
+  repo.git(["remote", "add", "origin", remote.root]);
+  repo.git(["config", "remote.origin.uploadpack", `'${repo.script}' upload-pack; git-upload-pack`]);
+  repo.git(["remote", "add", "viassh", "ssh://example.invalid/x.git"]);
+  repo.git(["config", "core.sshCommand", `'${repo.script}' ssh-command; false`]);
+  // Baseline: the checkout profile alone still lets these fetch-time programs through.
+  // (The marker script then waits on its input, so these baseline calls are cut short.)
+  await safeGit.hostGit(["fetch", "--quiet", "origin"], { cwd: repo.root, profile: "checkout", timeoutMs: 3_000 }).catch(() => "");
+  await safeGit.hostGit(["fetch", "--quiet", "viassh"], { cwd: repo.root, profile: "checkout", timeoutMs: 3_000 }).catch(() => "");
+  assert.deepEqual([...new Set(repo.markers())], ["ssh-command", "upload-pack"]);
+  repo.clearMarkers();
+  await safeGit.hostGit(safeGit.checkoutFetchArgs(["--quiet", "origin"]), { cwd: repo.root, profile: "checkout" });
+  await safeGit.hostGit(safeGit.checkoutFetchArgs(["--quiet", "viassh"]), { cwd: repo.root, profile: "checkout", timeoutMs: 15_000 }).catch(() => "");
+  assert.deepEqual(repo.markers(), []);
+  assert.match(await safeGit.hostGit(["rev-parse", "origin/main"], { cwd: repo.root, profile: "checkout" }), /^[0-9a-f]{40}/);
+});

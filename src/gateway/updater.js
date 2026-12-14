@@ -2,7 +2,7 @@
 // scripts/update.sh all converge on the same durable transaction/lock in update-state.js; only
 // the built-in-only Node runner performs repository, dependency, service, or rollback mutations.
 import { hasAutomaticUpdateEntitlement, MANUAL_UPDATE_MESSAGE } from "../ee/update-entitlement.js";
-import { hostGit, hostGitSync } from "./safe-git.ts";
+import { checkoutFetchArgs, hostGit, hostGitSync } from "./safe-git.ts";
 import { spawn } from "node:child_process";
 import {
   closeSync,
@@ -174,7 +174,7 @@ export function formatUpdateResult(transaction = {}) {
 export async function checkForUpdate() {
   const current = await git("log", "-1", "--date=short", "--format=%h · %cd").catch(() => "");
   try {
-    await git("fetch", "--quiet", "origin");
+    await git(...checkoutFetchArgs(["--quiet", "origin"]));
     const upstream = await git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}").catch(() => "origin/main");
     const behind = Number.parseInt(await git("rev-list", "--count", `HEAD..${upstream}`), 10) || 0;
     return { current, behind, checked: true };
