@@ -17,7 +17,9 @@
 //                    swapped (rules.js), body streamed unbuffered, and — when a grant was swapped
 //                    and the response is text — the response scrubbed (scrub.js), decoded first
 //                    when the upstream compressed it anyway (decode.ts).
-//                    WebSocket upgrades are swapped, then tunnelled byte-for-byte.
+//                    WebSocket upgrades are swapped, then tunnelled byte-for-byte; while one is
+//                    open its swapped grants are resolved again every few seconds and the
+//                    connection is closed (audited, `blocked: "grant-withdrawn"`) once one is gone.
 //   GET http://host/… (absolute-form) → policy, then plain-http forwarding; a grant swaps over
 //                    plain http only when it sets `plainHttp: true`.
 // A swap `canUse` refuses (owner not live, revoked) answers 403 naming the secret and the reason;
@@ -65,6 +67,7 @@ const noop = () => {};
 export const SYSTEM_CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt";
 export const MAX_LOOKUPS_PER_CHANNEL = 16;
 export const RESPONSE_HEADER_TIMEOUT_MS = 60_000;
+export const UPGRADE_RECHECK_MS = 5_000;
 // Rides on every CONNECT 200: `raw` (a declared host:port, bytes piped as-is) or `inspect` (TLS is
 // terminated here, so only TLS works). src/mcp/egress-connect.js keeps its own copy of the name:
 // it is staged into the image on its own and may import node built-ins only.
@@ -198,6 +201,8 @@ export function createEgressProxy({
   lookupTimeoutMs = DNS_LOOKUP_TIMEOUT_MS,
   maxLookupsPerChannel = MAX_LOOKUPS_PER_CHANNEL,
   responseHeaderTimeoutMs = RESPONSE_HEADER_TIMEOUT_MS,
+  // How often an upgraded connection's swapped grants are resolved again (watchUpgradedGrants).
+  upgradeRecheckMs = UPGRADE_RECHECK_MS,
 }) {
   const live = new Set();
   const contexts = new WeakMap();
@@ -352,7 +357,41 @@ export function createEgressProxy({
     return {
       resolveGrant: (core) => grants.get(core) || null,
       canUse: (grant) => verdicts.get(grant) || { ok: false, reason: "denied" },
+      grants,
     };
+  }
+
+  // An upgraded connection (a WebSocket) carries every later message over the one handshake that
+  // was swapped, so the per-request gate is never asked again: an engine that talks to its
+  // provider over one (Codex's Responses WebSocket) kept a login a conversation stopped approving
+  // for as long as the socket lived. While it is open, the grants its handshake swapped are
+  // resolved again every `upgradeRecheckMs`; the moment one no longer resolves (revoked, removed,
+  // signed out, switched off, or a license the conversation no longer approves), the connection is
+  // closed and the withdrawal audited. The engine's reconnect then meets the per-request gate.
+  // A token that only ROTATED still resolves and keeps the connection.
+  function watchUpgradedGrants(ctx, swappedCores, onWithdrawn) {
+    if (!swappedCores.length || !(upgradeRecheckMs > 0)) return () => {};
+    let busy = false;
+    let stopped = false;
+    const timer = setInterval(async () => {
+      if (busy || stopped) return;
+      busy = true;
+      try {
+        for (const [core, grant] of swappedCores) {
+          let current = null;
+          try { current = (await resolveGrant(core, ctx)) || null; } catch (err) { log?.warn?.(`[egress] resolveGrant failed: ${err?.message || err}`); continue; }
+          if (stopped) return;
+          if (!current || typeof current.value !== "string" || !current.value) {
+            stopped = true;
+            clearInterval(timer);
+            onWithdrawn({ secretName: grant.secretName ?? null, scope: grant.scope ?? null, reason: "withdrawn" });
+            return;
+          }
+        }
+      } finally { busy = false; }
+    }, upgradeRecheckMs);
+    timer.unref?.();
+    return () => { stopped = true; clearInterval(timer); };
   }
 
   function askApproval(refused, ctx, hostname, unavailable) {
@@ -594,6 +633,15 @@ export function createEgressProxy({
       responded = true;
       status = upRes.statusCode;
       upstream = track(upSocket);
+      const swappedCores = [...prepared.grants.entries()].filter(([, grant]) => grant
+        && swap.swapped.some((s) => s.secretName === (grant.secretName ?? null) && s.scope === (grant.scope ?? null) && s.owner === (grant.owner ?? null)));
+      const stopWatching = watchUpgradedGrants(ctx, swappedCores, (withdrawn) => {
+        auditEvent(base, { status, refused: [withdrawn], blocked: "grant-withdrawn" });
+        upSocket.destroy();
+        socket.destroy();
+      });
+      upSocket.once("close", stopWatching);
+      socket.once("close", stopWatching);
       const lines = [`HTTP/1.1 ${status} ${upRes.statusMessage || http.STATUS_CODES[status] || ""}`];
       const raw = scrubRawHeaders(upRes.rawHeaders, scrubMap, swap.protectedCookies);
       for (let i = 0; i < raw.length; i += 2) lines.push(`${raw[i]}: ${raw[i + 1]}`);

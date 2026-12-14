@@ -73,6 +73,41 @@
   next offset, and a binary file comes back whole. A gateway syncing from a peer now says when
   the peer's reply was cut by an older release and that the peer needs this release, and a
   manifest without its list of skills fails the sync instead of being read as an empty library.
+- Changed: a schedule or `/loop` whose run is refused because the harness it needs is not
+  approved in the conversation (a loop thread's session on a harness since taken off the list)
+  posted the same refusal at every fire, every two minutes for a loop, until someone stopped it.
+  It is now paused after the first refusal, with one notice where it delivers that gives the
+  refusal and says to resume it once that is settled — the rule that already pauses a schedule
+  whose creator lost access. A run that started and was stopped part-way is delivered as before.
+- Fixed: taking a Codex license off a conversation's approved harnesses did not stop a Codex
+  turn already running there: Codex sends a turn's model requests over one WebSocket, and the
+  egress proxy checked the login only when the connection opened, so the turn finished on the
+  license that was no longer approved. The proxy now checks an open WebSocket's login every few
+  seconds and closes it once the login may no longer be used, audited; the turn then ends with
+  "This turn stopped part-way: … is not approved for this conversation." The proxy also now asks
+  the approved list about the gateway's own Codex login (sign-in and API key), the channel's own
+  Codex account, Codex EU and the Bedrock and extra Claude logins, as it already did for the
+  gateway's Claude login and every added license. Legacy bridge mode, raw-network channels and
+  `/sudo` host threads have no proxy in the way, so there a running turn still finishes.
+- Fixed: when a conversation's approved harnesses changed just after a turn was admitted, the
+  check at the start of its attempt refused it, but the thread said only "Something went wrong
+  running that." and a root-cause diagnosis thread was opened. The turn that stopped part-way
+  because its license was taken off the list mid-turn also arrived inside that same "Something
+  went wrong" line. Every place a running turn asks the approved list again — the attempt's
+  start, a move to another license of the selection, a takeover, the proxy refusing the login
+  mid-turn — now ends the turn with the same answer a refused message gets: "<harness> is not
+  approved for this conversation. Approved here: …" (with "This turn stopped part-way:" in front
+  when it had started), with no diagnosis, no cooldown, no retry and no other harness. Schedules,
+  loops and API runs file it as the refusal, not as a failed run. A takeover candidate taken off
+  the list is passed over, and the turn's own failure stays the answer. Thread pins and
+  defaults alike; Claude Code and Codex; every chat system.
+- Fixed: a turn the gateway refused before any engine started (a harness the conversation does
+  not approve, a switched-off license, the product license, access, the spending limit) wrote a
+  usage row on the refused license: no model, no tokens, no session. A conversation that approved
+  only Codex while its threads were on Claude collected one such Claude row per refused message,
+  schedule fire, loop tick and API run, and the dashboard counted each as a run. A refusal now
+  writes no row. A refusal after an attempt that did start still keeps that attempt's own row, and
+  a failed attempt that started keeps its row even with zero tokens.
 - Fixed: when an administrator took a license off a conversation's approved harnesses while a
   turn on it was running there, the egress proxy stopped that login for the conversation and the
   engine failed with a 401, which the gateway read as a broken login. When the failure came before

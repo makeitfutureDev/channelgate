@@ -35,7 +35,7 @@ import path from "node:path";
 import { egressActive } from "../../runtimes/container/egress-hook.js";
 import { coreFitsShape, corePlaceholder, HEX_SHAPES, mintPlaceholder, PLACEHOLDER_SHAPES, wrapPlaceholder } from "./placeholders.js";
 import { isCanonicalAnthropicEndpoint } from "../../runtimes/container/engine-key-env.ts";
-import { CLAUDE_API_RELAY_NAMES, CLAUDE_EXTRA_RELAY_SECRET_NAME, CODEX_CHANNEL_API_RELAY_SECRET_NAME, CODEX_CHANNEL_RELAY_SECRET_NAME, CODEX_API_RELAY_SECRET_NAME, CODEX_EU_RELAY_SECRET_NAME, CODEX_RELAY_SECRET_NAME, RELAY_SECRET_NAME, relayRuleFor, rulesFor } from "./catalog-rules.js";
+import { CLAUDE_API_RELAY_NAMES, CLAUDE_EXTRA_RELAY_SECRET_NAME, CODEX_CHANNEL_API_RELAY_SECRET_NAME, CODEX_CHANNEL_RELAY_SECRET_NAME, CODEX_API_RELAY_SECRET_NAME, CODEX_EU_RELAY_SECRET_NAME, CODEX_RELAY_SECRET_NAME, RELAY_SECRET_NAME, relayLicenseOf, relayRuleFor, rulesFor } from "./catalog-rules.js";
 import { engineHostsFor } from "./engine-hosts.js";
 
 export const GRANT_SCOPES = Object.freeze(["organization", "channel", "thread", "personal", "relay"]);
@@ -236,10 +236,25 @@ async function gatewayClaudeApprovedIn(channelId, deps) {
   return (await import("../channel-engines.js")).isChannelEngineApproved(meta || {}, "claude");
 }
 
+// May this conversation still use the LICENSE a relay carries (catalog-rules.js relayLicenseOf)?
+// The ONE swap-time approval gate for every engine login and provider key a container holds a
+// placeholder for: an admin-added license (switched on and approved), the gateway's own Claude
+// login (approved, as above), and the gateway's other built-in logins — its Codex sign-in and
+// API-key relay, the channel's own Codex account, Codex EU and the Bedrock/extra Claude login —
+// approved alike. A relay that is no engine login (the research session) is not governed by it.
+async function relayApprovedIn(secretName, channelId, deps) {
+  const licenseId = relayLicenseOf(secretName);
+  if (!licenseId) return true;
+  if (licenseOfRelaySecret(secretName)) return licenseUsableIn(licenseId, channelId, deps);
+  if (secretName === RELAY_SECRET_NAME || CLAUDE_API_RELAY_NAMES.includes(secretName)) return gatewayClaudeApprovedIn(channelId, deps);
+  if (deps.builtinLicenseApproved) return Boolean(await deps.builtinLicenseApproved(licenseId, channelId));
+  const meta = channelId ? await channelMetaFor(channelId, deps) : null;
+  return (await import("../channel-engines.js")).isChannelEngineApproved(meta || {}, licenseId);
+}
+
 async function cachedRelayToken(secretName, deps, channelId = "") {
   const license = licenseOfRelaySecret(secretName);
-  if (license) return (await licenseUsableIn(license.id, channelId, deps)) ? licenseRelayToken(license, secretName, deps) : "";
-  if (secretName === RELAY_SECRET_NAME && !(await gatewayClaudeApprovedIn(channelId, deps))) return "";
+  if (license) return licenseRelayToken(license, secretName, deps);
   if (secretName === CLAUDE_EXTRA_RELAY_SECRET_NAME) {
     const extra = await import("../../engines/bedrock.js");
     // Recheck the dedicated file/provider before consulting a cached token: deletion, expiry,
@@ -305,6 +320,9 @@ export async function resolveGrantMaterial(row, deps = {}) {
     // now, so a license removed there is gone here before its rule is asked for.
     if (licenseOfRelaySecret(name) && !deps.licenseRecord) refreshEngineLicenses();
     if (!relayRuleFor(name)) return { value: "", entry: null, exists: false };
+    // Paused, not revoked, while the conversation does not approve the license this relay is:
+    // approving it again makes the same placeholder work on the next request.
+    if (!(await relayApprovedIn(name, row.channelId, deps))) return { value: "", entry: null, exists: true, notApproved: true };
     if (name === "AWS_BEARER_TOKEN_BEDROCK") {
       const provider = (deps.bedrockProvider || (await import("../../engines/bedrock.js")).resolveBedrockProvider)();
       return { value: provider.configured ? String(provider.bearerToken || "") : "", entry: null, exists: Boolean(provider.configured) };
@@ -322,8 +340,8 @@ export async function resolveGrantMaterial(row, deps = {}) {
     if (CLAUDE_API_RELAY_NAMES.includes(name)) {
       const env = deps.env || process.env;
       const value = hasCanonicalClaudeApiEndpoint(env) ? String(env[name] || "") : "";
-      // The same login in its API-key form: paused, not revoked, while the channel excludes it.
-      return { value: value && (await gatewayClaudeApprovedIn(row.channelId, deps)) ? value : "", entry: null, exists: Boolean(value) };
+      // The same login in its API-key form (paused above while the channel excludes it).
+      return { value, entry: null, exists: Boolean(value) };
     }
     return { value: await cachedRelayToken(name, deps, row.channelId), entry: null, exists: true };
   }
