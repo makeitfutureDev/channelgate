@@ -29,6 +29,45 @@ Engine-independent (the card is the gateway's); run live once per engine because
 engine's. Tests `test/slack-ui-actions.test.ts`. → TEST-PLAN: A refreshed private status card on
 Slack stays one card, in its thread.
 
+## A session continued in a terminal is what its thread continues (0.7.3, 2026-12-14)
+
+Fixed, on every chat system (`/resume` is the core command, `src/gateway/session-commands.ts`).
+The reply footer's terminal command (`npm run attach -- <channel> … -- <engine resume>`) opens a
+thread's own session in the channel's container; pasting the same command back as `/resume
+<command>` then answered "This thread is already continuing session … — just send your next
+message." and changed nothing.
+
+- **Claude Code**: the thread's warm process (`src/engines/session-pool.js`) still held the
+  session as it was before the terminal wrote to the same session file, so the next turn did not
+  know what was said in the terminal. `/resume` of the session the thread already holds is now a
+  reload (`planSessionAdoption` answers `current: true`, `src/gateway/session-adopt.js`): the pin
+  and the stored session stay, the thread's warm process is retired (`abortPooled`, as an
+  adoption of another session already did) and the next message resumes the session from its
+  saved history. The answer says so ("This thread already continues session `…`. Your next message
+  here picks it up from its saved history, including anything done in it elsewhere since (in a
+  terminal, for example)."), audited as `session_reloaded` (with whether a warm process went).
+  An operator's terminal or VS Code attach that ends (`src/gateway/terminal-attach.ts`) also
+  retires every warm process of that conversation (`retireConversationPooled`, drained so a
+  running turn finishes first; `terminal_attach_end` carries `warmRetired`), because the daemon
+  cannot know which session the terminal touched.
+- **Codex**: the next turns failed with Codex's own error "thread-store conflict: thread … already
+  has an active writer" (from `codex_core`, not a gateway refusal). Codex CLI's interactive TUI
+  runs a session through a shared background `codex app-server` daemon by default; the daemon
+  outlived the TUI by several minutes and kept the session's writer, while the gateway's
+  `codex exec resume` runs in its own process. It is Codex's own process, started by the TUI and
+  outside the attach's exec. The offered command is now `codex resume --no-daemon <id>`
+  (`src/engines/codex-resume.ts`, for the default sign-in, added sign-in licenses, Codex EU and the
+  channel account), which keeps the TUI in its own process (`codex resume --help`: "Run without the
+  shared background server, even if it is already running"), and `/resume <command>` reads that
+  form back. Nothing in the container is killed by name.
+- Limits: a person who starts plain `codex` in an attach shell (not the offered command) still
+  gets Codex's daemon; its writer goes when the daemon exits on its own. Commands copied before
+  this change lack `--no-daemon`.
+
+Engine-dependent. Tests `test/session-adopt.test.js`, `test/terminal-attach.test.ts`,
+`test/typed-commands-xplat.test.ts` (`test/fixtures/chat-resume-handler.mjs`, Teams and Google
+Chat, both harnesses). → TEST-PLAN: A session continued in a terminal is what its thread continues.
+
 ## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
 
 Fixed. `my_conversations` `read` and a voice call's read named the sender of every Slack message

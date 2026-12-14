@@ -44,6 +44,7 @@ import { selectableLicenses } from "./license-pool.js";
 import { channelEngineRefusal, isChannelEngineApproved } from "./channel-engines.js";
 import { isDefaultLicense, isEngineId, licenseLabel, licensesOfHarness } from "../engines/registry.js";
 import { installRelayedCodexLogin } from "../engines/codex.js";
+import { retireConversationPooled } from "../engines/session-pool.js";
 
 export const TERMINAL_RELAY_REFRESH_MS = 20 * 60_000;
 export const TERMINAL_HEADER_TIMEOUT_MS = 10_000;
@@ -72,6 +73,9 @@ export type TerminalAttachDeps = {
   codexLicenseFor: (meta: Meta, engine: string) => { license: string; refusal: string };
   claudeRequiredFor: (meta: Meta, engine: string) => boolean;
   event: (name: string, fields: Record<string, unknown>) => Promise<unknown> | unknown;
+  // Retires the conversation's warm engine processes (drained: a running turn finishes first) and
+  // returns how many there were.
+  retireWarm: (slug: string) => Promise<number>;
 };
 
 async function defaultResolveMeta(entry: Entry): Promise<Meta> {
@@ -131,6 +135,7 @@ const DEFAULT_DEPS: TerminalAttachDeps = {
   codexLicenseFor,
   claudeRequiredFor,
   event: logEvent as TerminalAttachDeps["event"],
+  retireWarm: async (slug) => ((await retireConversationPooled(slug)) as string[]).length,
 };
 
 type State = {
@@ -206,7 +211,14 @@ export async function serveTerminalAttach(socket: net.Socket, request: TerminalA
     try { socket.end(); } catch { /* gone */ }
     if (counted) {
       log.log?.(`[attach] ${request.purpose} ${id.slice(0, 8)} on ${entry.slug} (${containerName}) ended after ${Math.round((Date.now() - startedAt) / 1000)}s (${reason})`);
-      await deps.event("terminal_attach_end", { slug: entry.slug, channel: entry.channelId, container: containerName, lane: request.lane, purpose: request.purpose, attach: id, durationMs: Date.now() - startedAt, reason });
+      // Whatever ran in the terminal may have continued one of this conversation's sessions (the
+      // reply footer's resume command opens a thread's own session here). A warm engine process
+      // still holds that session as it was before, so the conversation's warm processes go and
+      // the next message of each thread resumes its session from the saved history.
+      let retired = 0;
+      try { retired = await deps.retireWarm(entry.slug); }
+      catch (error) { log.warn?.(`[attach] ${entry.slug}: retiring warm sessions failed: ${(error as Error)?.message || error}`); }
+      await deps.event("terminal_attach_end", { slug: entry.slug, channel: entry.channelId, container: containerName, lane: request.lane, purpose: request.purpose, attach: id, durationMs: Date.now() - startedAt, reason, warmRetired: retired });
     }
   };
   socket.once("end", () => { void finish("helper closed"); });

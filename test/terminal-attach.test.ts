@@ -69,6 +69,7 @@ function harness({ meta = {}, container = "cg-acme", codexRefusal = "" }: { meta
     codexLicenseFor: (_meta: unknown, engine: string) => codexRefusal ? { license: "", refusal: codexRefusal } : { license: engine.startsWith("codex") ? engine : "codex", refusal: "" },
     claudeRequiredFor: (_meta: unknown, engine: string) => engine === "claude",
     event: (name: string, fields: Record<string, unknown>) => { events.push({ name, fields }); },
+    retireWarm: async (slug: string) => { calls.push({ step: "retire-warm", detail: slug }); return 1; },
   };
   return { calls, holds, events, deps };
 }
@@ -131,12 +132,47 @@ test("a terminal attach: lease before ensureUp, the logins held after it, releas
   assert.ok(!JSON.stringify(attached).match(/token|cgph_/i), "the helper is told the container, never a credential");
   await connection.close();
   await until(() => h.calls.some((call) => call.step === "lease-release"));
-  const tail = h.calls.slice(5).map((call) => call.step);
+  const tail = h.calls.slice(5, 7).map((call) => call.step);
   assert.deepEqual(tail, ["hold-release", "lease-release"], "the logins go first, then the lease");
   assert.equal(h.calls[5].detail, true, "the last attach in the container removes the token file");
   assert.equal(service.terminalAttachStatus().attaches.length, 0);
   await until(() => h.events.length === 2);
   assert.equal(h.events[1].name, "terminal_attach_end");
+  // Whatever ran in the terminal may have continued one of this conversation's sessions: its warm
+  // processes go once the attach has ended, so each thread's next message reads its session again.
+  assert.deepEqual(h.calls.filter((call) => call.step === "retire-warm").map((call) => call.detail), ["acme"]);
+  assert.ok(h.calls.findIndex((call) => call.step === "retire-warm") > h.calls.findIndex((call) => call.step === "lease-release"));
+  assert.equal(h.events[1].fields.warmRetired, 1);
+});
+
+test("a refused attach retires no warm process: nothing ran in the container", async () => {
+  const h = harness({ codexRefusal: "Codex is not usable in this conversation right now." });
+  const socketPath = await start(h);
+  await assert.rejects(client.openTerminalAttach({ channel: "acme", lane: "admin", clean: false, engine: "codex", purpose: "terminal" }, { socketPath }), /not usable/);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(h.calls.some((call) => call.step === "retire-warm"), false);
+});
+
+test("the default warm-process retirement takes only the attached conversation's pool keys", async () => {
+  const { createSessionPool } = await import("../src/engines/session-pool.js");
+  const terminated: string[] = [];
+  const pool = createSessionPool({
+    createSession: ((options: { cwd: string }) => {
+      const session = {
+        alive: true, state: "idle", cwd: options.cwd, onDead: null as null | (() => void),
+        start() {}, terminate() { session.alive = false; terminated.push(options.cwd); },
+        send: async () => ({ content: "ok" }),
+      };
+      return session;
+    }) as never,
+  });
+  for (const key of ["acme::1.1", "acme::2.2", "acme-two::1.1"]) {
+    await pool.runPooled({ key, cwd: key, args: [], text: "hi" } as never);
+  }
+  const retired = await pool.retirePooledMatching((key: string) => key.startsWith("acme::"));
+  assert.deepEqual(retired.sort(), ["acme::1.1", "acme::2.2"]);
+  assert.deepEqual(terminated.sort(), ["acme::1.1", "acme::2.2"], "another conversation whose slug shares the prefix keeps its process");
+  assert.deepEqual(pool.poolStats().keys, ["acme-two::1.1"]);
 });
 
 test("a helper that dies without closing still releases everything", async () => {
@@ -153,7 +189,8 @@ test("a helper that dies without closing still releases everything", async () =>
   assert.equal(h.holds[0].claudeRequired, false);
   raw!.destroy();
   await until(() => h.calls.some((call) => call.step === "lease-release"));
-  assert.deepEqual(h.calls.slice(-2).map((call) => call.step), ["hold-release", "lease-release"]);
+  await until(() => h.calls.some((call) => call.step === "retire-warm"));
+  assert.deepEqual(h.calls.slice(-3).map((call) => call.step), ["hold-release", "lease-release", "retire-warm"]);
 });
 
 test("two attaches in one container: only the last one removes the token file", async () => {

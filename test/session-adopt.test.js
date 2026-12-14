@@ -104,6 +104,13 @@ test("a pasted resume command survives Slack escaping, smart quotes, and backtic
   assert.deepEqual(adopt.parseResumeRequest("cd /srv/app && codex exec resume abc12345"), { sessionId: "abc12345", cwd: "/srv/app", engine: "codex" });
   // The command the gateway offers since 2026-12-09 (the interactive form); the older one above still reads.
   assert.deepEqual(adopt.parseResumeRequest("cd /srv/app && codex resume abc12345"), { sessionId: "abc12345", cwd: "/srv/app", engine: "codex" });
+  // Since 2026-12-14 the interactive form keeps the TUI off Codex's shared background daemon; an
+  // option before the id is skipped, never read as the id.
+  assert.deepEqual(adopt.parseResumeRequest("cd /srv/app && codex resume --no-daemon abc12345"), { sessionId: "abc12345", cwd: "/srv/app", engine: "codex" });
+  assert.deepEqual(adopt.parseResumeRequest(`cd /opt/cg && npm run -s attach -- C0ACME --lane admin --engine codex -- codex resume --no-daemon ${SESSION}`),
+    { sessionId: SESSION, cwd: "", engine: "codex" });
+  assert.deepEqual(adopt.parseResumeRequest(`env CODEX_HOME='/home/agent/x' codex resume --no-daemon '${SESSION}'`), { sessionId: SESSION, cwd: "", engine: "codex" });
+  assert.equal(adopt.parseResumeRequest("codex resume --no-daemon"), null);
 });
 
 // The two forms a terminal on the gateway machine has been offered for a container session. The
@@ -202,11 +209,17 @@ test("a session already bound to another thread cannot be adopted twice", async 
   await clearSession("acme", "1700000000.000777");
 });
 
-test("re-adopting the thread's current session is a no-op with an explanation", async () => {
+test("re-adopting the thread's current session is planned as a reload, not a refusal", async () => {
   writeClaudeSession(SESSION, CHANNEL_DIR);
   const result = await plan(`claude --resume ${SESSION}`, { currentSessionId: SESSION });
-  assert.equal(result.ok, false);
-  assert.match(result.message, /already continuing session/);
+  // The session may have been continued in a terminal since: the caller retires the warm process,
+  // so the answer is a success that says the next message reads the session's saved history.
+  assert.equal(result.ok, true);
+  assert.equal(result.current, true);
+  assert.equal(result.sessionId, SESSION);
+  assert.equal(result.replacing, false);
+  assert.match(result.message, /already continues session/);
+  assert.match(result.message, /saved history/);
 });
 
 test("a transcript with no recorded cwd falls back to the encoded project directory", async () => {
