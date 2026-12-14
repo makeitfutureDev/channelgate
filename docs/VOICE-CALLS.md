@@ -386,7 +386,14 @@ retained release that does not claim a page still reaches.
   list or the thread, and `src/gateway/voice/request-check.ts` holds a remark or a cut-off request
   (`sent: false`) until the caller confirms (`confirmed: true`; a ChatGPT caller's "yes").
   The Gemini briefing's second paragraph is `WHO_ANSWERS_RULE` (task versus the voice's own
-  reading), mirrored in `run_task`'s description. After each Gemini turn,
+  reading), mirrored in `run_task`'s description; it, the "Assume nothing" paragraph and the
+  briefing's block of thread messages say that a request to check, find out or look something
+  up is a task even when the answer seems to be in a message the voice has read. When the
+  caller's newest transcript line is such a request (`asksAgentToCheck` in `request-check.ts`)
+  and the Gemini voice calls `read_thread`, `list_conversations` or `search_conversations`
+  instead of `run_task`, that call is answered once per caller line with `sendToAgent: true` and
+  a note to send it with `run_task` (event `voice_read_redirected`); the gateway sends nothing
+  itself, and a line `run_task` already started is not redirected. After each Gemini turn,
   `src/gateway/voice/dispatch-claim.ts` checks the voice's words since the caller last spoke:
   a claimed sending ("I have sent your request") with no `run_task` that started a task then
   (and none still being answered) gets one `[gateway]` correction per caller line and a

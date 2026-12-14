@@ -2147,6 +2147,71 @@ test("VOICE-PERSONA-01 / VOICE-DM-01: the briefing says early who answers a requ
   assert.ok(!buildChatgptInstruction({ callerName: "A", channelName: "#x" }).includes(WHO_ANSWERS_RULE));
 });
 
+// QA VOICE-PERSONA-01 retest (0.7.3): "check what the last deploy said and tell me" was answered by
+// the voice from the thread's own deploy note in 3 of 4 calls. The briefing quoted that note as
+// "messages you have read" and said to dispatch only what is NOT in such a message, against WHO
+// ANSWERS. Which rule wins is said where each of them is.
+test("VOICE-PERSONA-01: a request to check is a task even when the answer seems to be in a message the voice has read, said in the rule, the briefing's thread block and run_task", async () => {
+  const { WHO_ANSWERS_RULE } = await import("../src/gateway/voice/calls.js");
+  assert.match(WHO_ANSWERS_RULE, /That holds even when the answer seems to be in a message you have read or that is quoted below: "check what the last deploy said and tell me" is a task for the agent, while "read me what the last deploy said" is yours to read\./);
+  const gemini = buildSystemInstruction({ callerName: "A", channelName: "#x", threadContext: "Apps: Deploy note: Cedar 4.2 deployed" });
+  assert.match(gemini, /relay its reply when the \[gateway\] message arrives\. A request to check, find out or look something up, or to ask the agent, is dispatched even when the answer seems to be in a message you have read \(WHO ANSWERS above\)\./);
+  assert.match(gemini, /They are for telling the caller what was said when they ask to hear it, never the answer to a request to check, find out or look something up, which is a task for run_task:\nApps: Deploy note: Cedar 4.2 deployed/);
+  assert.match(TOOL_DECLARATIONS.find((t) => t.name === "run_task").description, /A request to check, find out or look something up, or to ask the agent, is sent even when the answer seems to be in a message you have read\./);
+});
+
+test("VOICE-PERSONA-01: when the caller asked the agent to check something and the voice reads instead, the read is answered once with 'send it with run_task'; nothing is ever sent without run_task", async () => {
+  await channel();
+  const f = fixture();
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client, teamId: "T_WORK" });
+  const session = FakeSession.instances[0]; session.live();
+  const ask = async (id, name, args = {}) => { session.emit("tool_call", { id, name, args }); await until(() => session.responses.some((r) => r.id === id), id); return session.responses.find((r) => r.id === id).response; };
+  const said = "Check what the last deploy said and tell me.";
+  session.emit("input_transcript", { text: said });
+  const first = await ask("r1", "read_thread");
+  assert.deepEqual(first, { read: false, sendToAgent: true, request: said,
+    note: "Not read: the caller asked for something to be checked, found out or looked up, which is a request for the agent, so send their words with run_task now (or, if you are unsure, ask them \"Shall I send that to the agent?\"); nothing was sent yet." });
+  assert.ok(f.logs.some(([name, data]) => name === "voice_read_redirected" && data.id === call.id && data.tool === "read_thread"));
+  // Once per caller line: read again (the caller may want it read after all), it is read.
+  const again = await ask("r2", "read_thread");
+  assert.equal(again.messages.length, 2);
+  await tick(20);
+  assert.deepEqual([f.runs.length, f.inThread("C_WORK", "55.000001").length], [0, 0], "the gateway sent nothing on its own");
+
+  // A new line asking the agent: the list tool is pointed back too; the voice's own run_task then posts it.
+  const next = "Find out why the staging build failed";
+  session.emit("output_transcript", { text: "Shall I send that to the agent?" });
+  session.emit("input_transcript", { text: next });
+  assert.equal((await ask("l1", "list_conversations")).sendToAgent, true);
+  assert.equal((await ask("t1", "run_task", { request: next })).status, "started");
+  await until(() => f.runs.length === 1, "the turn");
+  // Sent: a later read for the same caller line is a read (relaying the answer, say).
+  assert.ok(Array.isArray((await ask("r3", "read_thread")).messages));
+  await f.manager.end(call.id, "U_MINE");
+});
+
+test("VOICE-PERSONA-01: a misheard, reading or other utterance reaches the reading tools unchanged and sends nothing", async () => {
+  await channel();
+  const f = fixture();
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client, teamId: "T_WORK" });
+  const session = FakeSession.instances[0]; session.live();
+  let n = 0;
+  const ask = async (name, args = {}) => { const id = `x${++n}`; session.emit("tool_call", { id, name, args }); await until(() => session.responses.some((r) => r.id === id), id); return session.responses.find((r) => r.id === id).response; };
+  // No caller line yet.
+  assert.equal((await ask("read_thread")).messages.length, 2);
+  for (const text of ["Chuck what the last deploy said.", "Read me the last messages.", "Check this thread.", "What did the last deploy say?", "What am I working on?"]) {
+    session.emit("output_transcript", { text: "Sure." });
+    session.emit("input_transcript", { text });
+    const read = await ask("read_thread");
+    assert.equal(read.sendToAgent, undefined, text); assert.equal(read.messages.length, 2, text);
+    assert.equal((await ask("list_conversations")).sendToAgent, undefined, text);
+  }
+  await tick(20);
+  assert.deepEqual([f.runs.length, f.posted.filter((p) => /voice call\)/.test(p.text)).length], [0, 0]);
+  assert.ok(!f.logs.some(([name]) => name === "voice_read_redirected"));
+  await f.manager.end(call.id, "U_MINE");
+});
+
 test("VOICE-PERSONA-01: a read of another conversation says first that its messages are from that conversation, not the one the call is in", async () => {
   await channel(); await channel("C_SALES");
   const f = fixture({ readThread: async (_client, channelId) => [{ ts: "1", from: "U_MINE", text: `Deploy note in ${channelId}` }] });

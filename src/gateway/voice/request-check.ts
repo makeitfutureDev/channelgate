@@ -14,7 +14,7 @@
 // Anything else is a request. The patterns are deliberately narrow: a false "request" costs what
 // it cost before this check, a false "remark" costs one spoken question.
 
-import { normalizeUtterance } from "./delegation-router.ts";
+import { normalizeUtterance, routeDelegation } from "./delegation-router.ts";
 
 export type SpokenRequestCheck =
   | { kind: "request" }
@@ -58,6 +58,28 @@ export function checkSpokenRequest(text: unknown): SpokenRequestCheck {
   // One word ("the") is not a sentence at all; two or more ending on a dangling word were cut.
   if (words.length >= 2 && DANGLING.has(last)) return { kind: "cut-off", ending: last };
   return { kind: "request" };
+}
+
+// "Check what the last deploy said and tell me", "find out why the build failed", "ask the agent
+// whether …": the caller's OWN words asking the agent to check, find out or look something up.
+// The voice's rule makes such a request a task (WHO_ANSWERS_RULE in ./calls.js); a live Gemini
+// voice still read the thread itself and answered it (QA VOICE-PERSONA-01). This only RECOGNISES
+// the shape, for a reading tool's answer to point the voice back at run_task: the gateway never
+// sends anything on it, so a misheard sentence costs one redirected read, never a post. English
+// phrasings only, and narrow: a request the gateway answers itself (task status, a thread or list
+// read, "what's in my DMs") is not one, also when it starts with "check".
+const FILLER_LEAD = /^(?:(?:ok(?:ay)?|so|well|hey|um+|uh+|and|now|please|can you|could you|would you|will you|i want you to|i'd like you to|go ahead and)\s+)+/;
+const ASKS_AGENT = /^(?:check|double[- ]check|find out|look up|look into|verify|investigate|ask (?:the agent|the bot|it|them)(?: to)?|have (?:the agent|it|them)|get (?:the agent|it|them) to|tell (?:the agent|it|them) to) (.+)$/;
+/** True when the caller's words ask the agent to check, find out or look something up. */
+export function asksAgentToCheck(text: unknown): boolean {
+  const raw = String(text ?? "").trim();
+  if (!raw || routeDelegation(raw).kind !== "task") return false;
+  const plain = normalizeUtterance(raw).replace(FILLER_LEAD, "").trim();
+  const asked = ASKS_AGENT.exec(plain);
+  if (!asked) return false;
+  // "check what's in my DMs", "check the thread": a read the gateway answers, said with "check".
+  const rest = asked[1].trim();
+  return routeDelegation(rest).kind === "task" && routeDelegation(`read ${rest}`).kind === "task";
 }
 
 // "yes", "yes send it", "correct", "da, trimite" — the caller confirming a request the voice
