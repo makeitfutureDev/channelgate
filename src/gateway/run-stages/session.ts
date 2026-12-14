@@ -15,6 +15,7 @@ import { claudeTokenFingerprint } from "../claude-token-relay.js";
 import { getThreadModel, getThreadEffort, getThreadSkillModel } from "../thread-engine.js";
 import { getChannelMeta } from "../../config/store.js";
 import { turnRuntimeFacts } from "../runtime-provenance.ts";
+import { apiRunEffortRefusal } from "../api-run-effort.ts";
 import { licensePoolCandidates } from "../license-pool.js";
 import { isChannelEngineApproved } from "../channel-engines.js";
 import type { AfterCredential, AfterFolder, AfterModel, AfterSession, CarryFacts, ClaudeRelay, CredentialFacts, ModelFacts, SessionFacts, Untyped } from "./types.ts";
@@ -158,6 +159,14 @@ export async function resolveModel(ctx: AfterSession): Promise<ModelFacts> {
   const gatewayDefaultEffort = getDefaultEffort(engine);
   const effortForModel = (selectedModel: string): string => [threadEffort, meta.effort, gatewayDefaultEffort]
     .find((e) => e && effortBelongsToModel(e, engine, selectedModel)) || fallbackEffortFor(engine, selectedModel);
+  // The run API's own `effort` is a pin: one the model above does not offer would be skipped for
+  // the default just above, so the job fails with the reason instead. The API refuses the same
+  // sentence at admission whenever it knows the model; this is the continued conversation, whose
+  // license or thread model is only known now.
+  if (ctx.origin === "api_foreground") {
+    const unoffered = apiRunEffortRefusal(overrides?.effort, engine, model);
+    if (unoffered) throw new Error(unoffered);
+  }
   // Status/dashboard lifecycle signal: the turn's engine and model are final once the thread's
   // engine is decided, so announce them NOW, before the Claude relay, the egress grants and the MCP
   // assembly below (several seconds on a cold container) — the native status line must carry the

@@ -39,6 +39,7 @@ import { assertChannelEngineApproved } from "./channel-engines.js";
 import { harnessSelection, normalizeLicensePool } from "./license-pool.js";
 import { assertEngineSelectable } from "../engines/selection.js";
 import { isLicenseTemplate, licenseTemplateRefusal, unservedModelReason } from "../engines/registry.js";
+import { apiRunEffortRefusal, apiRunModel } from "./api-run-effort.ts";
 import { runMessage, effectiveMeta, applyRunOverrides } from "./run.js";
 import { ATTACHMENT_MAX_BYTES, oversizeMessage, readBoundedBytes } from "../util/bounded-bytes.js";
 import { mkdirWithin, writeNoFollowWithin, writeStreamNoFollowWithin } from "./safe-fs.js";
@@ -680,9 +681,11 @@ async function startApiRunUnchecked(input) {
     if (!engineOv) return { ok: false, code: 400, error: "licenses needs a harness: name the license to start on in `harness`." };
     try { poolOv = normalizeLicensePool(licenses, engineOv); } catch (error) { return { ok: false, code: 400, error: error.message }; }
   }
+  // An effort is matched in lower case (registry effortBelongsToModel); the run gets the form judged.
+  const effortOv = effort != null ? String(effort).trim().toLowerCase() : "";
   const overrides =
-    engineOv || model || effort || modeOv
-      ? { engine: engineOv || undefined, licensePool: poolOv || undefined, model: model ? String(model) : undefined, effort: effort ? String(effort) : undefined, mode: modeOv || undefined }
+    engineOv || model || effortOv || modeOv
+      ? { engine: engineOv || undefined, licensePool: poolOv || undefined, model: model ? String(model) : undefined, effort: effortOv || undefined, mode: modeOv || undefined }
       : null;
 
   // Idempotency: a repeat POST carrying the same key within the TTL returns the ORIGINAL job
@@ -810,8 +813,9 @@ async function startClaimedRun({ author, channel, file, fileUrl, fileName, webho
   // Reject an explicit disallowed override before preparing files or posting a kickoff. Reused
   // conversations resolve their session owner later, under the ordinary run admission guard.
   try {
-    if (engineOv || !conversationKey) {
-      const selectedEngine = engineOv || (ENGINES.includes(meta.engine) ? meta.engine : "") || getEngine();
+    // "" while the license is not known yet: a continued conversation without `harness`.
+    const selectedEngine = engineOv || !conversationKey ? engineOv || (ENGINES.includes(meta.engine) ? meta.engine : "") || getEngine() : "";
+    if (selectedEngine) {
       assertChannelEngineApproved(meta, selectedEngine);
       await assertEngineSelectable(selectedEngine, { channelId: entry.channelId, meta });
       // A named `model` the license cannot serve used to be dropped at spawn, so the caller got
@@ -821,6 +825,13 @@ async function startClaimedRun({ author, channel, file, fileUrl, fileName, webho
       const unserved = unservedModelReason(overrides?.model, selectedEngine);
       if (unserved) return { ok: false, code: 400, error: `${unserved} Name the license that serves it in \`harness\`, or omit \`model\` to use the license's default.` };
     }
+    // A named `effort` the model that will run does not offer used to run on the default effort,
+    // so the caller got an answer at an effort it did not ask for. Refused here the same way. A
+    // continued conversation without `model` may hold its own model pin, so only the license's whole
+    // list is asked here; the turn asks again with its model (run-stages/session.ts resolveModel).
+    const threadMayPinModel = Boolean(conversationKey) && !overrides?.model;
+    const unoffered = apiRunEffortRefusal(overrides?.effort, selectedEngine, selectedEngine && !threadMayPinModel ? apiRunModel(selectedEngine, overrides?.model, meta) : null);
+    if (unoffered) return { ok: false, code: 400, error: unoffered };
   } catch (error) { return { ok: false, code: error.statusCode || error.status || 400, error: error.message }; }
   // Idempotent — writes the lockdown + uploads root exists. Its channel gates refuse a removed bot
   // and the pause while Slack membership is re-verified after a reconnect (an admin Settings save

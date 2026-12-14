@@ -15241,6 +15241,26 @@ per harness. The automated cases start no engine.
       cannot serve the model" (always runs): an `api_foreground` run with a GPT model on a Claude
       thread rejects with the sentence and spawns no engine.
 
+## The run API refuses an effort its model does not offer (2026-12-14)
+
+- [x] `test/api-run-effort.test.ts` (always runs): `effort: "ludicrous"` with `harness` `claude`,
+      `codex` and `claude` + `licenses: "any"`, `"ultra"` on the Claude channel default and on
+      `gpt-6.3-astra` → 400 naming the effort, what is offered and the remedy, and the driver never
+      runs; `high`, `HIGH` (stored `high`), Codex `ultra` without a model and on `gpt-6.2-astra`
+      start; a same-key replay returns the original job; before the license is known only an effort
+      no license offers is refused; an `api_foreground` turn with `ludicrous`, and Codex
+      `gpt-6.3-astra` with `ultra`, rejects with the sentence and spawns no engine.
+- [ ] Live, Claude: `POST /api/runs {"message":"Say hi","harness":"claude","effort":"ludicrous"}`
+      → 400 `Effort "ludicrous" is not offered by Claude Code's default model. It offers: …`; no
+      job in `GET /api/runs`. The same with `"effort":"low"` → 202, and the job's `run_config` /
+      spawn shows `--effort low`.
+- [ ] Live, Codex: the same with `"harness":"codex"` → 400 naming Codex's list; with
+      `"model":"gpt-6.3-astra","effort":"ultra"` → 400 naming that model; `"effort":"low"` → 202
+      and the spawn carries `model_reasoning_effort="low"`.
+- [ ] Live, continued conversation: a `conversationKey` thread pinned to a model without `ultra`,
+      `{"conversationKey":…,"effort":"ultra"}` → 202, then the job fails with the sentence in
+      `error` and no engine starts.
+
 ## A run API mode holds at the permission prompt (2026-12-04)
 
 Regression for QA `CAP-API-CONTROLS-01-ORD` (Claude): `mode: "read"` on a Worker+Auto channel

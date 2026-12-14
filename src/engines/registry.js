@@ -244,10 +244,29 @@ export function unservedModelReason(model, engine) {
   const serves = listed.length
     ? ` It serves: ${listed.slice(0, 12).join(", ")}${listed.length > 12 ? `, and ${listed.length - 12} more` : ""}.`
     : adapter.modelListClosed === true ? " No model is listed on that license yet." : ` Send a ${harnessLabel(harnessOf(engine)) || adapter.label} model.`;
-  // A harness's own unnamed sign-in reads as the harness ("Claude Code"), like its models do.
+  return `Model "${value}" cannot run on ${refusalLicenseName(engine)}.${serves}`;
+}
+// A harness's own unnamed sign-in reads as the harness ("Claude Code"), like its models do.
+function refusalLicenseName(engine) {
+  const adapter = requireAdapter(engine);
   const shown = engineDisplayName(engine);
-  const name = adapter.id === adapter.cli && shown === adapter.label ? harnessLabel(adapter.cli) || shown : shown;
-  return `Model "${value}" cannot run on ${name}.${serves}`;
+  return adapter.id === adapter.cli && shown === adapter.label ? harnessLabel(adapter.cli) || shown : shown;
+}
+// Why an effort somebody asked for BY NAME cannot run with `model` on `engine` — "" when it can.
+// The same rule the settings layer judges a new effort by (effortBelongsToModel: the efforts the
+// model that will run offers, the harness's list for a model without its own; "" is the CLI's
+// default model). A surface with a caller to tell (the run API) refuses with this instead of
+// running on a different effort; it names the effort and what is offered. `model` null: the model
+// is not known yet (a thread that may hold its own pin), so the license's whole list is asked.
+export function unofferedEffortReason(effort, engine, model = "") {
+  const value = String(effort || "").trim();
+  const named = String(model || "").trim();
+  if (!value || effortBelongsToModel(value, engine, named)) return "";
+  const offered = effortsForModel(engine, named);
+  const where = model === null ? refusalLicenseName(engine) : named ? `model "${named}" on ${refusalLicenseName(engine)}` : `${refusalLicenseName(engine)}'s default model`;
+  return offered.length
+    ? `Effort "${value}" is not offered by ${where}. It offers: ${offered.join(", ")}.`
+    : `Effort "${value}" is not offered by ${where}: it has no effort levels.`;
 }
 // A model id an admin LISTED on a license. A custom server speaks its own vocabulary ("glm-4.6",
 // "llama3.1:70b", "accounts/acme/models/large"), which the family-shape gate of the built-in
