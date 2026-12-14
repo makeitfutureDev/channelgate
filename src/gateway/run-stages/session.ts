@@ -13,6 +13,8 @@ import { adapterFor, fallbackTargets, harnessOf, modelBelongsToEngine, effortBel
 import { getDefaultModel, getDefaultEffort, isEngineEnabled, ENGINES } from "../../config/settings.js";
 import { claudeTokenFingerprint } from "../claude-token-relay.js";
 import { getThreadModel, getThreadEffort, getThreadSkillModel } from "../thread-engine.js";
+import { getChannelMeta } from "../../config/store.js";
+import { turnRuntimeFacts } from "../runtime-provenance.ts";
 import { licensePoolCandidates } from "../license-pool.js";
 import { isChannelEngineApproved } from "../channel-engines.js";
 import type { AfterCredential, AfterFolder, AfterModel, AfterSession, CarryFacts, ClaudeRelay, CredentialFacts, ModelFacts, SessionFacts, Untyped } from "./types.ts";
@@ -163,7 +165,14 @@ export async function resolveModel(ctx: AfterSession): Promise<ModelFacts> {
   // failover, license move or session swap re-labels through its own emission. Best-effort so a
   // display-layer callback can never prevent an engine run.
   try { onRuntimeResolved?.({ engine, model, effort: effortForModel(model), ...runtimeSignal }); } catch { /* non-fatal */ }
-  return { threadModel, threadEffort, threadSkillModel, gatewayDefaultModel, model, gatewayDefaultEffort, effortForModel };
+  // Where each value comes from, for every attempt's runtime note: the settings layer's read of
+  // the thread on the STORED record (what list_settings reports), plus what only this run knows.
+  const runtimeFacts = await turnRuntimeFacts({
+    slug: entry.slug, sessionKey: threadKey, stored: await getChannelMeta(entry.slug).catch(() => null), meta, overrides,
+    engine, model, effort: effortForModel(model), gatewayDefault: { model: gatewayDefaultModel, effort: gatewayDefaultEffort },
+    skillModel: model && model === threadSkillModel && model !== threadModel ? model : "",
+  });
+  return { threadModel, threadEffort, threadSkillModel, gatewayDefaultModel, model, gatewayDefaultEffort, effortForModel, runtimeFacts };
 }
 
 /**

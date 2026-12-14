@@ -59,6 +59,7 @@ import { RUNTIME_HARNESS, harnessListText, offeredHarnesses } from "../../gatewa
 import * as settings from "../../gateway/settings/service.ts";
 import type { AuthorityRule, DoorContext, SettingActor, SettingOutcome, SettingRefusal, SettingScope, SettingTarget, SettingValue, SettingView } from "../../gateway/settings/types.ts";
 import { VPN_ENABLED, type VpnStatus } from "../../gateway/settings/vpn.ts";
+import { isSessionStaysNote } from "../../gateway/settings/wording.ts";
 import { WORKSPACE_DRIVE_FOLDER, WORKSPACE_EXTRA_FOLDERS, WORKSPACE_WORK_DIR } from "../../gateway/settings/workspace.ts";
 import { audience } from "../tool-audience.ts";
 
@@ -568,6 +569,13 @@ export function register(server: McpServer, ctx: SettingsToolContext, service: S
     if (!result.ok) return refused(refusalText(result.refusal));
     if (!result.changed.length) return ctx.text("Nothing changed: this thread already uses that.");
     const pinned = result.changed.some((outcome) => outcome.key === RUNTIME_HARNESS && Boolean(outcome.to));
+    // A reset that leaves the thread on the harness its session started on: that is the headline,
+    // marked as what the person is told, and nothing after it says the change applies next message.
+    const stays = result.notes.filter(isSessionStaysNote);
+    if (stays.length) {
+      return ctx.text([`Tell the person this first: ${stays.join(" ")}`, `Stored for this thread — ${result.changed.map((outcome) => outcome.said).join("; ")}.`,
+        ...result.notes.filter((note) => !isSessionStaysNote(note))].join(" "));
+    }
     return ctx.text([`Changed for this thread — ${result.changed.map((outcome) => outcome.said).join("; ")}.`, ...result.notes, ...(result.working ? [] : [NEXT_MESSAGE]), ...(pinned ? [PINNED] : [])].join(" "));
   });
 }

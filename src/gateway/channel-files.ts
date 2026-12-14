@@ -737,7 +737,14 @@ export async function readEditableFile(root: ExplorerRoot, relative: unknown, op
   if (file.stat.size > maxBytes) throw new Error(`${label} is limited to ${maxChars.toLocaleString()} characters and ${maxBytes.toLocaleString()} bytes.`);
   const handle = await openVisibleFile(file);
   let bytes: Buffer;
+  // The facts of the file that was OPENED (and checked to be inside the folder), never those of
+  // the path lookup above: between the lookup and the open, a parent folder can be swapped for a
+  // link and back, and the lookup's size and mode would then be another file's. A save copies this
+  // mode onto the replacement (commitEditableFile), so it must be this file's own.
+  let stat: Stats;
   try {
+    stat = await handle.stat();
+    if (stat.size > maxBytes) throw new Error(`${label} is limited to ${maxChars.toLocaleString()} characters and ${maxBytes.toLocaleString()} bytes.`);
     bytes = await handle.readFile();
   } finally {
     await handle.close();
@@ -751,7 +758,7 @@ export async function readEditableFile(root: ExplorerRoot, relative: unknown, op
     throw new Error("This file is not valid UTF-8 text, so it can't be edited.");
   }
   if (text.length > maxChars) throw new Error(`${label} is limited to ${maxChars.toLocaleString()} characters and ${maxBytes.toLocaleString()} bytes.`);
-  return { ...file, bytes, text, hash: contentHash(bytes) };
+  return { ...file, stat, bytes, text, hash: contentHash(bytes) };
 }
 
 // Per-file write serialization. The optimistic-concurrency dance below (hash verify → temp write →

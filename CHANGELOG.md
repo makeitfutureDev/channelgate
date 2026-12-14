@@ -25,6 +25,12 @@
   part-way: <harness> is not approved for this conversation. Approved here: …"), with no cooldown,
   no takeover, no switch hint and no diagnosis thread. The same holds for a license taking a turn
   over. Claude Code and Codex alike; every chat system.
+- Fixed: saving a file from the browser editor or Slack's file editor copied the file's
+  permission bits from a lookup by path made just before the file was opened. If a parent folder
+  was swapped for a link and back in that instant, the lookup could describe another file, and
+  the saved file took that file's permissions (seen in the containment stress test as a `0640`
+  file saved `0600`). Nothing was ever written outside the folder. The size and permissions now
+  come from the file that was actually opened and checked to be inside the folder.
 - Fixed: on Slack's Settings → Access, with "Named managers" chosen, ticking only **Manage** on a
   named member's row also took that person off the channel's named members (the audit row named
   both the managers and the named members). Their access did not change under "Approved members",
@@ -59,9 +65,19 @@
   `npm start`, on standard error, exit code 2.
 - Fixed: asked "which model and effort does this thread use?", the agent answered from its
   per-attempt runtime facts and never said which values were the thread's own and which it
-  inherited from the conversation or the gateway default. The facts now add one sentence (100
-  characters per attempt) telling the agent to read that with `list_settings`, on Claude Code and
-  Codex alike.
+  inherited from the conversation or the gateway default; a first fix that told it to call
+  `list_settings` for that was not followed in practice. The facts now say where each value comes
+  from (`set_by`: the thread, the conversation, its template, the gateway default, the harness's
+  own default, the session that started on it, this run's override, a skill, or a failover), read
+  from the same settings read `list_settings` reports, and tell the agent to say for each value
+  whether it is the thread's own or inherited. A thread that keeps the harness its session started
+  on is never said to inherit it from the conversation. Claude Code and Codex alike.
+- Fixed: after "go back to the conversation's default harness for this thread" in a thread whose
+  session keeps the other harness, the settings tool's answer put the sentence that matters (the
+  next message still runs on the kept harness, and how to move it) after the change and followed
+  it with "It applies from the next message", so the agent could report only that the thread
+  "follows the conversation default". The answer now leads with that sentence, marked as what to
+  tell the person, and no longer says the change applies from the next message.
 
 - Fixed: a thread that keeps the harness its session started on, with no harness of its own, was
   described as inheriting it: after a thread was switched to Codex and then set back to "the

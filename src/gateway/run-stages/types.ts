@@ -13,6 +13,7 @@
 import type { Origin } from "../origins.ts";
 import type { ResolvedRuntime, RunOverrides, TurnEvent } from "../turn-request.ts";
 import type { ProductLicenseAdmission } from "./product-license.ts";
+import type { TurnRuntimeFacts } from "../runtime-provenance.ts";
 import type { Stage } from "./pipeline.ts";
 import type { DisplacedSkill } from "../skills/displaced.ts";
 import type { SkillOffer } from "../skills/session-offers.ts";
@@ -237,6 +238,8 @@ export interface ModelFacts {
   model: string;
   gatewayDefaultEffort: string;
   effortForModel: (selectedModel: string) => string;
+  /** Where the turn's engine, model and effort come from (../runtime-provenance.ts), for each attempt's runtime note. */
+  runtimeFacts: TurnRuntimeFacts;
 }
 export type AfterModel = Then<AfterSession, ModelFacts>;
 

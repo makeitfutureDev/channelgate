@@ -30,7 +30,8 @@ import { runtimeAccessPreamble } from "../runtime-access.js";
 import { channelMode } from "../modes.js";
 import { planInstructionsRefresh, recordInstructionsDigest } from "../session-instructions.ts";
 import type { InstructionsRefresh } from "../session-instructions.ts";
-import { runtimeIdentityPreamble } from "../runtime-identity.js";
+import { runtimeIdentityPreamble } from "../runtime-identity.ts";
+import { attemptSources } from "../runtime-provenance.ts";
 import { getSession } from "../sessions.js";
 import { recordSessionSkillOffer, sessionSkillPreamble } from "../skills/session-offers.ts";
 import { mintsOwnSessionId } from "../../engines/registry.js";
@@ -51,6 +52,8 @@ interface AttemptPlanBase {
   sessionKey: string;
   model: string;
   effort: string;
+  /** "skill": the model is the one a skill asked for mid-turn (./skill-swap.ts), for the runtime note. */
+  modelBy?: "skill";
   /** What follows the preambles: the turn's text, or the text a recovery replaces it with. */
   request: string;
   /**
@@ -99,13 +102,13 @@ export interface TakeoverAttemptPlan extends AttemptPlanBase {
 export type AttemptPlan = OwnAttemptPlan | TakeoverAttemptPlan;
 
 /** The plan of the turn's own attempt, for a session, a model and (after a recovery) a replaced request. */
-export function ownAttempt(turn: AttemptLoopTurn, { sessionId, fresh, promptOverride = null, model }: { sessionId: string; fresh: boolean; promptOverride?: string | null; model: string }): OwnAttemptPlan {
+export function ownAttempt(turn: AttemptLoopTurn, { sessionId, fresh, promptOverride = null, model, modelBy }: { sessionId: string; fresh: boolean; promptOverride?: string | null; model: string; modelBy?: "skill" }): OwnAttemptPlan {
   const { ctx, state } = turn;
   return {
     kind: "own",
     engine: ctx.engine, adapter: ctx.adapter, target: ctx.target, confinement: ctx.confinement,
     session: { id: sessionId, fresh }, sessionKey: ctx.threadKey,
-    model, effort: ctx.effortForModel(model),
+    model, effort: ctx.effortForModel(model), ...(modelBy ? { modelBy } : {}),
     request: promptOverride ?? ctx.turnText,
     compact: ctx.nativeCompact,
     forkSourceSessionId: fresh ? state.forkSourceSessionId : "",
@@ -123,6 +126,11 @@ const handOverPreamble = ({ context, from, reason }: HandOver): string => contex
 // The session whose history this attempt continues: the one it resumes, or the one a fresh
 // session forks natively. A session that starts with no history remembers no skill.
 const rememberedSession = (plan: AttemptPlan): string => (plan.session.fresh ? plan.forkSourceSessionId : plan.session.id) || "";
+
+// A later attempt of a turn a skill already moved to its preferred model (a heal or a retry of
+// the continuation) still runs on the skill's model.
+const skillModelOf = (turn: AttemptLoopTurn, plan: AttemptPlan): "skill" | undefined =>
+  (plan.kind === "own" && turn.state.skillSwap.swapped && plan.model === turn.state.model ? "skill" : undefined);
 
 // The ONE prompt chain: the turn's own attempt, every retry of it and a takeover are assembled
 // here, from the plan alone.
@@ -142,7 +150,7 @@ async function assemblePrompt(turn: AttemptLoopTurn, plan: AttemptPlan, instruct
     + threadLoopPreamble(ctx.channelId, ctx.threadKey)
     + ctx.approvalDecisions.text
     + instructions.preamble
-    + runtimeIdentityPreamble({ engine: plan.engine, model: plan.model, effort: plan.effort, fresh: plan.session.fresh })
+    + runtimeIdentityPreamble({ engine: plan.engine, model: plan.model, effort: plan.effort, fresh: plan.session.fresh, setBy: attemptSources(ctx.runtimeFacts, { ...plan, modelBy: plan.modelBy ?? skillModelOf(turn, plan) }) })
     + runtimeAccessPreamble(plan.target, { clean, allowNetwork: Boolean(meta.allowNetwork), dangerouslySkip, mode: channelMode(meta), autoMode: Boolean(meta.autoMode) })
     + (perplexityResearchPreamble as Untyped)(plan.target, { clean })
     + codeChannelPreamble(meta)

@@ -100,7 +100,7 @@ export async function resumeAfterSkillSwap(turn: ShellTurn, result: AttemptResul
   io.announceAnswerNote(note, { replace: true });
   let continued: AttemptResult;
   try {
-    continued = await withTransientRetry(turn, engine, () => runAttempt(turn, ownAttempt(turn, { sessionId: resumeId, fresh: false, promptOverride: SKILL_SWAP_CONTINUATION_PROMPT, model: swap.model })));
+    continued = await withTransientRetry(turn, engine, () => runAttempt(turn, ownAttempt(turn, { sessionId: resumeId, fresh: false, promptOverride: SKILL_SWAP_CONTINUATION_PROMPT, model: swap.model, modelBy: "skill" })));
   } catch (caught) {
     const swapError = caught as TurnError;
     swapError.details = { ...(swapError.details || {}), skillSwap: true, skill: swap.slug, fromModel, toModel: swap.model };

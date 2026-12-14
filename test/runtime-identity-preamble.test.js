@@ -49,8 +49,10 @@ function metadata(call) {
   const match = prompt.match(/^\[Gateway runtime for THIS attempt: (\{[^\n]*\})\n/m);
   assert.ok(match, "runtime facts occupy one JSON data line");
   assert.match(prompt, /configured model.*not.*provider-reported/i);
-  // Where a value comes from is the settings layer's answer, not a guess from these facts.
-  assert.match(prompt, /Whether a value is this thread's own or inherited \(conversation, gateway default\): call list_settings\. /);
+  // Where each value comes from is in the facts (set_by, the settings layer's read): no tool call.
+  assert.match(prompt, /set_by says where each value comes from: thread = this thread's own setting; /);
+  assert.match(prompt, /Asked what this thread runs on, say for each value whether it is this thread's own or inherited and from where, from set_by; list_settings is only for the full list or for changing something\. /);
+  assert.doesNotMatch(prompt, /call list_settings/);
   assert.match(prompt, /\[Gateway container access for THIS attempt\]/);
   assert.match(prompt, /current access facts supersede earlier turns/);
   assert.match(prompt, /Write-only means masked listing\/reveal surfaces and redacted outputs/);
@@ -246,8 +248,11 @@ for (const engine of ["claude", "codex"]) {
     await runMessage({ ...context, text: "And now?" });
     const calls = attempts(start);
     assert.equal(calls.length, 2);
-    assert.deepEqual(metadata(calls[0]), { engine, configured_model: initialModel, configured_effort: "high", session: "fresh" });
-    assert.deepEqual(metadata(calls[1]), { engine, configured_model: changedModel, configured_effort: "high", session: "resumed" });
+    // Where each value comes from: everything the conversation's, then the thread's own model.
+    assert.deepEqual(metadata(calls[0]), { engine, configured_model: initialModel, configured_effort: "high", session: "fresh",
+      set_by: { engine: "conversation", model: "conversation", effort: "conversation" } });
+    assert.deepEqual(metadata(calls[1]), { engine, configured_model: changedModel, configured_effort: "high", session: "resumed",
+      set_by: { engine: "conversation", model: "thread", effort: "conversation" } });
     assert.ok(calls[1].args.includes(changedModel), "metadata agrees with the model passed to the CLI");
   });
 }
@@ -259,7 +264,9 @@ test("clean runs retain only safe runtime facts, and an unspecified model stays 
   await runMessage({ ...context, text: "Tell me what is inspectable." });
   const [call] = attempts(start);
   assert.ok(call);
-  assert.deepEqual(metadata(call), { engine: "codex", configured_model: null, configured_effort: "medium", session: "fresh" });
+  // No level names a model or an effort: both are the harness's own default.
+  assert.deepEqual(metadata(call), { engine: "codex", configured_model: null, configured_effort: "medium", session: "fresh",
+    set_by: { engine: "conversation", model: "harness default", effort: "harness default" } });
   const prompt = call.args.find((arg) => String(arg).includes("[Gateway runtime for THIS attempt:"));
   assert.doesNotMatch(prompt, /Channel memory|Composio identities|Current personal skill grants/);
   assert.match(prompt, /null means.*not exposed/i);
@@ -286,15 +293,24 @@ test("cross-engine fallback and its model retry use their own engine, model, eff
   const calls = attempts(start);
   assert.equal(calls.length, 3);
   for (const call of calls) assert.ok(call.args.some((arg) => String(arg).includes("Clean mode for this attempt: **enabled**")));
-  assert.deepEqual(metadata(calls[0]), { engine: "claude", configured_model: "sonnet", configured_effort: "high", session: "fresh" });
-  assert.deepEqual(metadata(calls[1]), { engine: "codex", configured_model: "gpt-5.6", configured_effort: "medium", session: "fresh" });
-  assert.deepEqual(metadata(calls[2]), { engine: "codex", configured_model: "gpt-5.6-sol", configured_effort: "medium", session: "fresh" });
+  // The conversation's model belongs to the other harness: Claude runs the gateway's default.
+  assert.deepEqual(metadata(calls[0]), { engine: "claude", configured_model: "sonnet", configured_effort: "high", session: "fresh",
+    set_by: { engine: "conversation", model: "gateway default", effort: "conversation" } });
+  // The takeover runs on no setting's engine, model or effort.
+  assert.deepEqual(metadata(calls[1]), { engine: "codex", configured_model: "gpt-5.6", configured_effort: "medium", session: "fresh",
+    set_by: { engine: "failover", model: "failover", effort: "failover" } });
+  assert.deepEqual(metadata(calls[2]), { engine: "codex", configured_model: "gpt-5.6-sol", configured_effort: "medium", session: "fresh",
+    set_by: { engine: "failover", model: "failover", effort: "failover" } });
   const followupStart = backend.calls.spawn.length;
   await runMessage({ ...context, text: "CODEX_STUB_REJECT_MODEL" });
   const followup = attempts(followupStart);
   assert.equal(followup.length, 2, "the promoted Codex session resumes after its model retry");
   for (const call of followup) assert.ok(call.args.some((arg) => String(arg).includes("Clean mode for this attempt: **enabled**")));
-  assert.deepEqual(metadata(followup[1]), { engine: "codex", configured_model: "gpt-5.6-sol", configured_effort: "high", session: "resumed" });
+  // The next turn: the thread's session now runs on Codex and keeps it (never "the conversation"),
+  // and its model retry runs on a model no setting names.
+  assert.deepEqual(metadata(followup[0]).set_by, { engine: "session", model: "conversation", effort: "conversation" });
+  assert.deepEqual(metadata(followup[1]), { engine: "codex", configured_model: "gpt-5.6-sol", configured_effort: "high", session: "resumed",
+    set_by: { engine: "session", model: "failover", effort: "conversation" } });
 });
 
 test("a lost resumed session gets fresh metadata when the gateway heals it", async (t) => {
@@ -348,6 +364,10 @@ for (const engine of ["claude", "codex"]) {
     const expected = ["low", "high", "medium", "low", "high", engine === "claude" ? "high" : "medium"];
     assert.deepEqual(calls.map((call) => metadata(call).configured_effort), expected);
     assert.deepEqual(results.map((result) => result.effort || null), expected, "reply results retain each attempt effort");
+    // Where each effort comes from, layer by layer: the gateway's default, the conversation's,
+    // the thread's own, a per-run override, and the harness's own fallback.
+    assert.deepEqual(calls.map((call) => metadata(call).set_by.effort),
+      ["gateway default", "gateway default", "conversation", "thread", "this run", "harness default"]);
     for (let i = 0; i < calls.length; i++) {
       const call = calls[i];
       if (engine === "claude") {
