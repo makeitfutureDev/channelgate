@@ -67,6 +67,28 @@ export function readBack(outcomes: readonly SettingOutcome[], session?: SessionF
   return [`Change ${outcomes.map((outcome) => `${outcome.label} from ${valueText(outcome.from)} to ${valueText(outcome.to)}`).join("; ")}.`, would].filter(Boolean).join(" ");
 }
 
+const PANEL_FROM: Record<Exclude<NonNullable<SettingView["inheritedFrom"]>, "session">, string> = { channel: "the conversation", template: "the conversation's template", gateway: "the gateway" };
+const PANEL_FOLLOW: Record<SettingScope, string> = { thread: "the conversation", channel: "the gateway", person: "the gateway", gateway: "the gateway" };
+/**
+ * One setting's value as the Activity page's thread Settings panel shows it
+ * (src/web/activity-settings-panel.ts), in words a voice can say: the chosen option's label (a
+ * harness's display name, a model's display label) rather than its id, "(default from …)" for an
+ * inherited value, and "default (follows …)" where nothing is stored and nothing is inherited
+ * (an effort left to the model). A value no option lists is said as it is stored.
+ */
+export function panelValueText(view: Pick<SettingView, "scope" | "value" | "effective" | "inheritedFrom" | "options">): string {
+  const labelOf = (value: SettingValue): string => (Array.isArray(value) ? value : typeof value === "string" ? [value] : [])
+    .filter(Boolean).map((part) => (view.options || []).find((option) => option.value === part)?.label || String(part)).join(", ");
+  if (!view.inheritedFrom) {
+    const own = labelOf(view.value);
+    return own || `default (follows ${PANEL_FOLLOW[view.scope]})`;
+  }
+  const effective = labelOf(view.effective);
+  if (!effective) return `default (follows ${PANEL_FOLLOW[view.scope]})`;
+  if (view.inheritedFrom === "session") return `${effective} (this thread started on it and keeps it)`;
+  return `${effective} (default from ${PANEL_FROM[view.inheritedFrom]})`;
+}
+
 /** The settings of one scope, one per line. */
 export function settingsStatus(views: readonly SettingView[]): string {
   return views.map((view) => view.said).join("\n");

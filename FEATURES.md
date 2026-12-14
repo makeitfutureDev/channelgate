@@ -5755,6 +5755,18 @@ commands start no harness):
   harness has several here), model and effort; "the default" gives the thread back to the
   conversation's choice. It works for a thread on Slack, Microsoft Teams and Google Chat and
   whichever harness the thread runs on.
+- **Asked about any one of the three, the voice names all three (0.7.3).** `read_settings`
+  starts with `say`, one sentence built by the layer (`runtimeSummaryText` in
+  `src/gateway/settings/runtime.ts`, each value worded by `panelValueText` in `wording.ts`):
+  harness, model and effort as the Activity page's Settings panel shows them, a harness's
+  display name and a model's display label instead of their ids, "(default from the gateway)"
+  or "(default from the conversation)" for an inherited value, "(this thread started on it and
+  keeps it)" for a session's own, and "default (follows the conversation)" for an effort left
+  to the model ("This thread runs on harness Claude Code (default from the gateway), model …,
+  effort default (follows the conversation)."). The tool's description and the voice's settings
+  rule tell it to say that sentence whole when the caller asks about the model, harness, engine
+  or effort. The per-setting lines and choices are still in the answer. GPT-Live has no tools: it
+  delegates such a question to the channel agent as a question (unchanged).
 - **A spoken change is never made on the voice model's word alone.** The tool has no "confirmed"
   argument. Its first call changes nothing: the layer says what would change ("Change Effort
   from default to high."), the plan is held on the call and the voice reads the sentence to the

@@ -8508,6 +8508,17 @@ node scripts/run-tests.mjs test/voice-settings-tools.test.ts test/voice-request-
   and made on the second call after the caller's yes: one `thread_setting_changed` row with the
   caller as author, door `voice`, source `voice`; one line in the thread; no task dispatched
   and nothing else posted; the plan is used once.
+- [x] `voice-settings-tools` (0.7.3, QA VOICE-SETTINGS-01): `read_settings` leads with `say`,
+  one sentence naming harness, model and effort as the Settings panel shows them — "This thread
+  runs on harness Claude Code (default from the gateway), model sonnet (default from the
+  gateway), effort default (follows the conversation)." with nothing chosen, "This thread runs
+  on harness Codex, model <the model's display label>, effort high." on a Codex thread of its
+  own, "This conversation's default is …" at scope conversation — writes, posts and dispatches
+  nothing; the tool description and the settings rule say to give all three when asked about
+  any one. `panelValueText` words an own, inherited, session-kept and unset value, a value no
+  option lists and a list. Live (Claude and Codex): in a thread, start a Gemini call and ask
+  "which model is this thread on?"; pass when the voice names harness, model and effort as the
+  thread's Settings panel shows them, nothing is posted and no task appears.
 - [x] `voice-settings-tools`, what changes nothing: two calls in a row with no caller
   utterance (and the plan still waits for the yes that then comes); a yes said before the plan,
   the end of the request recognised late, and a yes heard before the voice spoke; a "yes" the

@@ -13,6 +13,13 @@
   read the note and summarize it"), so a request for "exactly two bullets" got three. Commentary
   still shows while Codex works; when the final answer starts, it replaces the commentary, and
   the reply is the answer alone. Teams, Google Chat, schedules and Claude Code were not affected.
+- Fixed: asked in a voice call "which model is this thread on?", the Gemini voice named only the
+  model ("Opus 5.5 model"): its settings answer gave the harness as its id and an effort left to
+  the model as "default", and nothing asked for all three. `read_settings` now starts with one
+  sentence to say, naming the harness, the model and the effort as the Activity page's Settings
+  panel shows them ("This thread runs on harness Codex, model GPT-6-SOL, effort high."), and the
+  voice is told to say it whole whether the caller asked about the model, harness, engine or
+  effort. Reading still changes nothing, posts nothing and starts no task.
 - Fixed: on a phone-width screen, an Automations board card that needs attention squeezed its
   main action ("Edit instructions", "Run now"…) into a small button beside Acknowledge, the
   switch and the menu. The main action is now a full-width button on its own row, with the other
