@@ -34,6 +34,68 @@ changed there. Now:
 - Same on Slack, Microsoft Teams and Google Chat, with Claude Code and with Codex (no harness runs
   for the change). The browser already encoded the id in the request path.
   → TEST-PLAN: The VPN accepts Microsoft Teams and Google Chat conversation ids.
+## An approval card nothing waits for is closed, and the agent is told it was posted (0.7.3, 2026-12-14)
+
+Fixed. A volatile approval card (`request_approval`, a tool permission prompt) is answered through
+the tool call that waits on it. When a new message steered the turn while the card waited (Steer
+Conversation on the queue card, or any other interrupt), the gateway ended that turn: a warm
+Claude Code process is interrupted, which cancels the in-flight MCP call; a cold Claude Code
+process or Codex is ended, which closes the gateway MCP connection. The engine recorded its own
+error for the call ("Connection closed"), and the gateway's approval wait did not notice: the card
+stayed live with nothing waiting for it until its 4-minute expiry, a click on it decided into
+nothing, and the steered turn's model, having lost the call, told the person the card "may not have
+arrived" (seen live on Slack with Claude Code, twice).
+
+- **The waiting call's end reaches the approval engine.** The gateway MCP tools `request_approval`
+  and `permission_prompt` hand the MCP request's abort signal (aborted by the SDK on a
+  `notifications/cancelled` and when the connection closes) to the daemon IPC: in process
+  (`createDirectDaemonIpc`, the container socket) as the handler's `signal`, and over the host
+  child's loopback HTTP (`createHttpDaemonIpc`) by dropping the request, which
+  `/internal/approval` reads as the call having ended. `requestApproval(…, { signal })`
+  (`src/gateway/approvals.ts`) listens on it for a volatile card.
+- **The card is settled at once** (`closeOrphanedApproval`): the call is answered
+  `{ allow: false, closed: true }` with `CLOSED_CALL_REASON` ("The request was closed without a
+  decision because the turn waiting on it was interrupted … The card was posted in this thread and
+  is now closed; nothing was approved …"; `request_approval` returns it as `feedback` with
+  `closed: true` when the caller still reads the answer); the card is repainted as closed through
+  the one approval path (Teams and Google Chat: the approval delivery's `updateUi`; Slack: the
+  Block Kit renderer), with no buttons and the line `CLOSED_CARD_NOTICE`: "This request was closed
+  because the conversation moved on before anyone decided (a new message steered the turn, the
+  turn was stopped, or its process ended). Nothing was approved; ask again if it is still needed.";
+  the event is audited (`approval_closed`: channel, slug, approval id, thread, tool, type, author,
+  `reason: "call_ended"`).
+- **A late click gets the same sentence and decides nothing.** The closed request is kept as an
+  `approval_requests` row with status `closed` (never `pending`, pruned with the other terminal
+  rows after 30 days), so a click after a restart too answers 409 with `CLOSED_CARD_NOTICE`
+  (`handlePlatformApproval`, `goneCardNotice`); the card action router repaints the card with it
+  and tells the clicker privately, and Slack's click repaints it the same way.
+- **The steered turn is told the card was posted.** A closed `request_approval` card is a row with
+  `sessionNote: "due"`, so the thread's next turn (the steered message's own turn) reads it in the
+  approval-decisions block (`src/gateway/approval-decision-notes.ts`): "The approval you asked for
+  (…) was CLOSED without a decision at … The card WAS posted in this thread; your tool call that
+  waited on it was ended because the turn was interrupted …, and the gateway then closed the card,
+  which now says so. Nothing was approved: do not carry it out, and do not say the card may not
+  have arrived. Call the tool again (a new card) only if the person still wants it." The row is
+  written synchronously when the call ends, before the steered turn starts. A tool permission
+  prompt's closing is not told (the model never called anything).
+- **A decision that arrives first wins.** A card decided before its call ends is kept as decided;
+  the end of the call afterwards closes nothing.
+- **Durable kinds are unchanged.** A durable card (a gated control-plane call, a background shell
+  job, a standing-rule change, a fork batch, a hidden secret's server, the access cards) never
+  holds a call open: it answers "pending" at once, stays decidable across turns and restarts, and
+  is not closed when the turn ends. `ask_questions` is the same kind of request: it returns at
+  once and its form stays answerable (a stop on Teams and Google Chat cancels it, as before).
+- **The 4-minute expiry is the gateway's own.** A volatile card nobody decides expires after
+  `APPROVAL_TIMEOUT_MS` (4 minutes, `src/gateway/approvals.ts`), as documented for permission
+  prompts and approval cards since they began; it is not an engine timeout (Claude Code's
+  `MCP_TOOL_TIMEOUT` is raised to 5 minutes, Codex's gateway `tool_timeout_sec` is 960 seconds).
+  Unchanged.
+- Every chat system and harness: one approval engine, one card model; no chat system or harness is
+  compared.
+
+Tests `test/approval-call-ended.test.ts`, `test/mcp-socket-server.test.js` ("a request_approval call
+that the engine cancels or hangs up on aborts the daemon's approval wait"). → TEST-PLAN: An
+approval card nothing waits for is closed.
 
 ## Pressing Refresh on Slack App Home again and again cannot slow the gateway (0.7.3, 2026-12-14)
 
@@ -367,7 +429,8 @@ answered "still pending" (seen live on Claude Code and Codex).
   Secret names appear as the card showed them; a held secret argument is never saved on the row.
 - Durable across a restart (the rows are). The in-memory cards (a tool permission prompt,
   `request_approval`) keep the tool call open and answer it with the decision or the expiry, so
-  they need no note. A repeated call after a denial posts a new card (only a PENDING card with the
+  they need no note — except a `request_approval` card whose call ended before anyone decided,
+  which is closed and told as a `closed` row (see "An approval card nothing waits for is closed"). A repeated call after a denial posts a new card (only a PENDING card with the
   same exact action is reused). The control-plane tool's pending answer now also says the decision
   is told at the next turn and to call the tool again if the person asks again.
 - Every chat system and harness: the note is part of the one prompt chain.

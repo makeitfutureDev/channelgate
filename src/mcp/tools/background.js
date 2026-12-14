@@ -135,10 +135,12 @@ export function register(server, ctx) {
         deny_label: z.string().optional(),
       },
     }),
-    async ({ title, details, approve_label, deny_label }) => {
+    async ({ title, details, approve_label, deny_label }, extra) => {
       if (!channelId) return text(JSON.stringify({ approved: false, feedback: "No channel context — cannot request an approval.", decided_by: "" }));
       if (!daemon.available("approval")) return text(JSON.stringify({ approved: false, feedback: "Approvals are unavailable right now.", decided_by: "" }));
       try {
+        // `extra.signal` aborts when this call ends without an answer (the engine cancelled it, or
+        // its connection closed): the daemon then closes the card (gateway/approvals.ts).
         const data = await daemon.call("approval", {
           approvalType: "agent",
           channelId,
@@ -149,8 +151,8 @@ export function register(server, ctx) {
           toolInput: { details },
           approveText: approve_label || "Approve",
           denyText: deny_label || "Deny",
-        }, { timeoutMs: 280_000 });
-        return text(JSON.stringify({ approved: Boolean(data.allow), feedback: data.comment || data.reason || "", decided_by: data.decidedBy || "" }));
+        }, { timeoutMs: 280_000, signal: extra?.signal || null });
+        return text(JSON.stringify({ approved: Boolean(data.allow), feedback: data.comment || data.reason || "", decided_by: data.decidedBy || "", ...(data.closed ? { closed: true } : {}) }));
       } catch (e) {
         return text(JSON.stringify({ approved: false, feedback: `Approval request failed: ${e.message}`, decided_by: "" }));
       }
@@ -203,7 +205,7 @@ export function registerPermissionPrompt(server, ctx) {
       // Accept whatever Claude sends (field names vary across versions); unknown keys are dropped.
       inputSchema: { tool_name: z.string().optional(), input: z.any().optional(), tool_input: z.any().optional(), tool_use_id: z.string().optional() },
     }),
-    async (args) => {
+    async (args, extra) => {
       const toolName = requestedToolName(args);
       const toolInput = args?.input ?? args?.tool_input ?? {};
       const decide = (allow, message) =>
@@ -214,7 +216,7 @@ export function registerPermissionPrompt(server, ctx) {
         // another CLI the caller can only be the model, so the daemon is told: such an approval is
         // decided once and never remembered (gateway/direct-permission-requests.ts). A Claude run
         // is told apart on the daemon's side, from the engine's own output stream.
-        const data = await daemon.call("approval", { channelId, slug, authorId: createdBy, threadKey, toolName, toolInput: maskPermissionInput(toolInput, toolName), ...(ctx.permissionPromptModelOnly === true ? { modelRequested: true } : {}) }, { timeoutMs: 280_000 });
+        const data = await daemon.call("approval", { channelId, slug, authorId: createdBy, threadKey, toolName, toolInput: maskPermissionInput(toolInput, toolName), ...(ctx.permissionPromptModelOnly === true ? { modelRequested: true } : {}) }, { timeoutMs: 280_000, signal: extra?.signal || null });
         return decide(Boolean(data.allow), data.reason || `Denied in ${chatLabel}`);
       } catch (e) {
         return decide(false, `Approval request failed: ${e.message}`);

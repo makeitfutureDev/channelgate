@@ -263,6 +263,42 @@ test("tools run against the DAEMON's own handlers — no loopback port, no share
   assert.equal(calls.find(([kind]) => kind === "approval")[1].authorId, AUTHOR);
 });
 
+// A steer interrupts the engine while request_approval waits: a warm Claude process cancels the
+// call (notifications/cancelled), a cold process or Codex is ended and its MCP connection closes.
+// Either way the daemon's approval handler must learn that the call it serves is gone
+// (gateway/approvals.ts then closes the card), instead of holding a card nothing waits for.
+test("a request_approval call that the engine cancels or hangs up on aborts the daemon's approval wait", async (t) => {
+  const waits = [];
+  const socketPath = await serverOn(t, {
+    approval: (_body, options = {}) => new Promise((resolve) => {
+      const wait = { signal: options.signal || null, aborted: false };
+      waits.push(wait);
+      wait.signal?.addEventListener("abort", () => { wait.aborted = true; resolve({ allow: false, reason: "closed", closed: true }); }, { once: true });
+    }),
+  });
+  const until = async (check) => { for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 10)); };
+  const cap = capability({ threadKey: "1700000000.000200" });
+  // The engine cancels the in-flight call (a warm session's interrupt).
+  await withBridgeClient(socketPath, { CG_GATEWAY_CAPABILITY: cap }, async (client) => {
+    const cancel = new AbortController();
+    const call = client.callTool({ name: "request_approval", arguments: { details: "rename notes.txt" } }, undefined, { signal: cancel.signal }).catch((error) => error);
+    await until(() => waits.length === 1);
+    cancel.abort("steered");
+    await call;
+    await until(() => waits[0].aborted);
+  });
+  assert.equal(waits[0].aborted, true, "a cancelled call aborts the wait");
+  // The engine process ends with the call in flight (a cold turn's or Codex's steer, a stop, a crash).
+  let call;
+  await withBridgeClient(socketPath, { CG_GATEWAY_CAPABILITY: cap }, async (client) => {
+    call = client.callTool({ name: "request_approval", arguments: { details: "rename notes.txt" } }).catch((error) => error);
+    await until(() => waits.length === 2);
+  }); // withBridgeClient closes the client and kills the bridge: the socket closes
+  assert.match(String((await call)?.message || ""), /Connection closed/);
+  await until(() => waits[1].aborted);
+  assert.equal(waits[1].aborted, true, "a closed connection aborts the wait");
+});
+
 // The framing line is an opt-in diagnostic, not a requirement — the minimum viable bridge is
 // "write the hello, then pipe", which is what a 40-line shell-adjacent client can manage. Drive
 // the raw JSON-RPC by hand to prove nothing extra lands in the MCP stream for such a client.

@@ -311,8 +311,12 @@ export function createWebApp({
   // shared secret only; never exposed to the UI. Holds the response until resolved (long-poll).
   app.post("/internal/approval", async (req, res) => {
     if (internalForbidden(req)) return res.status(403).json({ allow: false, reason: "forbidden" });
+    // The caller hanging up before an answer means the tool call waiting on the card ended
+    // (gateway-server.js createHttpDaemonIpc): the card is closed (approvals.ts).
+    const ended = new AbortController();
+    res.once("close", () => { if (!res.writableEnded) ended.abort(); });
     try {
-      res.json(await requestApproval(slack, req.body || {}));
+      res.json(await requestApproval(slack, req.body || {}, { signal: ended.signal }));
     } catch (e) {
       res.json({ allow: false, reason: e.message });
     }

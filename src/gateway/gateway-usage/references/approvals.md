@@ -41,6 +41,12 @@ result inline — unlike `run_in_background`, you do NOT end your turn. Then:
 - **Denied or feedback present** → address the feedback before continuing; don't just repeat the ask.
 - **Timed out** (`approved:false`, empty `decided_by`, and a `feedback` that says nobody clicked) →
   post a brief note and stop rather than proceeding unilaterally.
+- **Closed** (`approved:false`, `closed:true`) or the call ended with an error such as "Connection
+  closed" → the person sent a new message (a steer) or stopped the turn while the card waited.
+  The card WAS posted; the gateway closed it, and it now says so. Never say the card may not have
+  arrived. Your next turn starts with an `[Approval decisions — …]` line saying the card was closed
+  without a decision. Nothing was approved: answer the new message, and call `request_approval`
+  again (a new card) only if the person still wants the action.
 
 Use it for consequential steps (destructive changes, sends to other channels, spending, irreversible
 actions) — not for routine replies.

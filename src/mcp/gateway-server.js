@@ -121,13 +121,16 @@ export function createHttpDaemonIpc({ secret = hostApprovalSecret, port = hostAp
   return {
     mode: "http",
     available: () => Boolean(secret()),
-    async call(kind, body, { timeoutMs = 15_000 } = {}) {
+    // `signal`: the tool call this IPC serves ended (the engine cancelled it or hung up); the
+    // request is dropped, which the daemon's route reads as the waiting call having ended.
+    /** @param {string} kind @param {any} body @param {{ timeoutMs?: number, signal?: AbortSignal | null }} [options] */
+    async call(kind, body, { timeoutMs = 15_000, signal = null } = {}) {
       if (!DAEMON_IPC_KINDS.includes(kind)) throw new Error(`unknown daemon IPC "${kind}"`);
       const res = await fetch(`http://127.0.0.1:${port()}/internal/${kind}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-cg-secret": secret() },
         body: JSON.stringify(body || {}),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: signal ? AbortSignal.any([AbortSignal.timeout(timeoutMs), signal]) : AbortSignal.timeout(timeoutMs),
       });
       return (await res.json().catch(() => ({}))) || {};
     },
@@ -141,10 +144,12 @@ export function createDirectDaemonIpc(handlers = {}) {
   return {
     mode: "direct",
     available: (kind) => typeof handlers?.[kind] === "function",
-    async call(kind, body) {
+    // `signal` reaches the handler: the tool call it serves ended (cancelled, or its socket closed).
+    /** @param {string} kind @param {any} body @param {{ signal?: AbortSignal | null, timeoutMs?: number }} [options] */
+    async call(kind, body, { signal = null } = {}) {
       if (!DAEMON_IPC_KINDS.includes(kind)) throw new Error(`unknown daemon IPC "${kind}"`);
       if (typeof handlers?.[kind] !== "function") throw new Error(`${kind} is unavailable`);
-      return (await handlers[kind](body || {})) || {};
+      return (await (signal ? handlers[kind](body || {}, { signal }) : handlers[kind](body || {}))) || {};
     },
   };
 }

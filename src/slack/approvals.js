@@ -15,7 +15,7 @@ import { replacedCardNotice } from "../gateway/user-approval-requests.ts";
 import { RETIRED_TOOL_CARD_NOTICE } from "../gateway/control-plane-approvals.js";
 import {
   APPROVAL_NOT_AUTHORIZED, DURABLE_APPROVALS_UNAVAILABLE, MODEL_REQUESTED_REFUSAL,
-  approvalClickMatchesCard, approvalIsModelRequested, approvalScopesFor, canResolveApproval, lookupApproval, setApprovalCardRenderer,
+  approvalClickMatchesCard, approvalIsModelRequested, approvalScopesFor, canResolveApproval, closedCardNotice, lookupApproval, setApprovalCardRenderer,
 } from "../gateway/approvals.ts";
 import { APPROVAL_ACTION, APPROVAL_COMMENT_INPUT, approvalRequestCard } from "../gateway/approval-card.ts";
 import { uiNotice } from "../platforms/ui-intent.ts";
@@ -121,7 +121,9 @@ const TIER_WORDS = { worker: "an authorized channel member with write access", a
 const goneTitle = (replaced) => (replaced === RETIRED_TOOL_CARD_NOTICE ? "Closed by the update" : "Replaced by a newer card");
 function goneNotice(record, durable) {
   const replaced = replacedCardNotice(record);
+  const closed = closedCardNotice(record);
   return replaced ? uiNotice(`↪️ ${goneTitle(replaced)}`, replaced)
+    : closed ? uiNotice(`⏹ ${record?.toolName || "Approval"}`, closed)
     : uiNotice("Approval handled", durable ? "✅ This durable approval was already handled and cannot be used twice." : "⏱ This approval expired or was already handled.");
 }
 
@@ -133,7 +135,7 @@ async function beforeApprovalClick({ client, envelope, ref, data, openDialog }) 
     const replaced = replacedCardNotice(record);
     const notice = goneNotice(record, durable);
     try {
-      await client.chat.update({ channel, ts, text: replaced ? goneTitle(replaced) : "Approval handled", blocks: blocksOf(notice) });
+      await client.chat.update({ channel, ts, text: replaced ? goneTitle(replaced) : closedCardNotice(record) ? "Approval closed" : "Approval handled", blocks: blocksOf(notice) });
     } catch {
       /* message gone */
     }

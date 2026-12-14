@@ -154,11 +154,12 @@ export function sessionNoteDue(action) {
 }
 
 // Decided requests of this thread whose outcome its session has not been told yet, oldest first.
+// `closed` is a volatile card whose waiting tool call ended before anyone decided (approvals.ts).
 export function listUntoldApprovalDecisions(slug, threadKey, limit = 20) {
   if (!slug || !threadKey) return [];
   return getDb().prepare(
     "SELECT id, action_key, status, created_ms, updated_ms, data FROM approval_requests "
-    + "WHERE status IN ('denied', 'consumed', 'failed') AND json_extract(data, '$.sessionNote') = 'due' "
+    + "WHERE status IN ('denied', 'consumed', 'failed', 'closed') AND json_extract(data, '$.sessionNote') = 'due' "
     + "AND json_extract(data, '$.slug') = ? AND json_extract(data, '$.action.threadKey') = ? ORDER BY updated_ms ASC LIMIT ?",
   ).all(String(slug), String(threadKey), Math.max(1, Number(limit) || 1)).map(rowToRecord);
 }
@@ -192,7 +193,7 @@ export function deleteApprovalRequest(id) {
 
 export function pruneTerminalApprovalRequests(now = Date.now()) {
   return getDb().prepare(
-    "DELETE FROM approval_requests WHERE status IN ('denied', 'consumed', 'failed') AND updated_ms < ?",
+    "DELETE FROM approval_requests WHERE status IN ('denied', 'consumed', 'failed', 'closed') AND updated_ms < ?",
   ).run(now - TERMINAL_RETENTION_MS).changes;
 }
 

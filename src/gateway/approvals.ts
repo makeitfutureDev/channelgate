@@ -34,6 +34,7 @@ import {
   transitionApprovalRequest,
 } from "./approval-requests.js";
 import { retireApprovalLinkTokens } from "./approval-link-tokens.js";
+import { logEvent } from "../util/logger.js";
 import { approvalLinkBase, approvalLinksMessage, buildApprovalLinks } from "../web/approval-links.js";
 import { slackAdapter } from "../platforms/slack.js";
 import { approvalDeliveryFor } from "../platforms/approval-delivery.js";
@@ -62,6 +63,14 @@ export interface ApprovalAnswer {
   approvalId?: string;
   decidedBy?: string;
   comment?: string;
+  // The tool call that waited on the card ended before anyone decided; the card is closed.
+  closed?: boolean;
+}
+
+// How the call that waits on a card is held: `signal` aborts when that call ends without a
+// decision (the engine cancelled it, or its connection closed).
+export interface ApprovalWaitOptions {
+  signal?: AbortSignal | null;
 }
 
 // The exact narrow action a durable approval row carries; each kind's own module owns its fields.
@@ -197,6 +206,70 @@ function mentionDecider(card: UiCard, who: string): UiCard {
 // What an expired volatile card says on the Block Kit surface.
 const expiredNotice = (toolName: string | undefined, minutes: number) =>
   uiNotice(`⏱ ${toolName || "Approval"}`, `Nobody clicked within ${minutes} minutes; the request was refused.`);
+
+// ── A card whose waiting call ended ─────────────────────────────────────────────
+// A volatile card (a tool permission prompt, `request_approval`) is answered through the tool call
+// that waits on it. When that call ends without a decision — a new message steered the turn (the
+// gateway interrupts or ends the engine process, which cancels the call or closes its
+// connection), a stop, the process dying — nothing is waiting for the card any more. It is
+// settled at once: the card says it is closed, a late click gets the same sentence, the event is
+// audited (`approval_closed`), and the thread's next turn is told the card was posted and closed
+// (approval-decision-notes.ts) so the model never guesses that it "may not have arrived". The
+// closed request is kept as an `approval_requests` row with status `closed` (never `pending`), so
+// both survive a restart. Durable kinds never hold a call open and are not touched by this.
+export const CLOSED_REQUEST_STATUS = "closed";
+export const CLOSED_REQUEST_KIND = "closed_request";
+export const CLOSED_CARD_NOTICE = "This request was closed because the conversation moved on before anyone decided (a new message steered the turn, the turn was stopped, or its process ended). Nothing was approved; ask again if it is still needed.";
+// What the waiting tool call answers, when its caller still reads the answer.
+export const CLOSED_CALL_REASON = "The request was closed without a decision because the turn waiting on it was interrupted (a new message steered the turn, the turn was stopped, or its process ended). The card was posted in this thread and is now closed; nothing was approved. Ask again (a new card) only if it is still needed.";
+
+/** The words for a click on a card closed because its waiting call ended; "" for any other record. */
+export function closedCardNotice(record: { status?: string } | null | undefined): string {
+  return record?.status === CLOSED_REQUEST_STATUS ? CLOSED_CARD_NOTICE : "";
+}
+
+/** The words for a click on a card no longer decidable for a reason of its own (replaced, closed); "" otherwise. */
+export function goneCardNotice(record: { status?: string; error?: string } | null | undefined): string {
+  return replacedCardNotice(record) || closedCardNotice(record);
+}
+
+// Settle a volatile request whose waiting call ended. Synchronous up to the repaint: the closed
+// row exists before the thread's next turn reads its notes (a steered message starts at once).
+function closeOrphanedApproval(id: string, client: CardClient | null, delivery: ApprovalDelivery | null) {
+  const entry = pendingApprovals.get(id);
+  if (!entry || entry.deciding) return;
+  entry.deciding = true;
+  entry.finish!({ allow: false, reason: CLOSED_CALL_REASON, closed: true });
+  rememberResolved(id, { decision: "closed", scope: "" });
+  try {
+    createApprovalRequest({
+      id, actionKey: `${CLOSED_REQUEST_KIND}:${id}`, status: CLOSED_REQUEST_STATUS,
+      channelId: entry.channelId, msgTs: entry.msgTs || "", runKey: entry.runKey, slug: entry.slug, toolName: entry.toolName,
+      authorId: entry.authorId, approvalType: entry.approvalType, target: String(entry.target || "").slice(0, 2800),
+      action: { kind: CLOSED_REQUEST_KIND, threadKey: entry.threadKey || "" },
+      // A sign-off the model asked for is owed to its thread's next turn; a tool permission the
+      // harness asked for is not (the model never called anything).
+      ...(entry.approvalType === "agent" && entry.threadKey ? { sessionNote: "due" } : {}),
+    });
+  } catch {
+    /* the card and the audit row still say it; a late click then reads "expired or already handled" */
+  }
+  void Promise.resolve(logEvent("approval_closed", {
+    channel: entry.channelId || "", slug: entry.slug || "", approvalId: id, threadKey: entry.threadKey || "",
+    tool: entry.toolName || "", approvalType: entry.approvalType || "", author: entry.authorId || "", reason: "call_ended",
+  })).catch(() => {});
+  const toolName = entry.toolName || "Approval";
+  const ui = approvalOutcomeNotice({ kind: "closed", toolName, notice: CLOSED_CARD_NOTICE });
+  const text = `${toolName}: ${CLOSED_CARD_NOTICE}`;
+  if (!entry.msgTs) return;
+  try {
+    const updating = delivery ? delivery.update({ messageId: entry.msgTs, ui, text })
+      : cardRenderer ? cardRenderer.update(client || cardRenderer.client(), { channelId: entry.channelId, cardTs: entry.msgTs, text: "Approval closed", ui }) : null;
+    void Promise.resolve(updating).catch(() => {});
+  } catch {
+    /* the message is gone; a late click still gets the sentence */
+  }
+}
 
 // Refusals a click on a routed card can get, which a chat system may put in its own words.
 export const APPROVAL_NOT_AUTHORIZED = "You are not authorized for this conversation";
@@ -451,6 +524,7 @@ export async function replaceApprovalCard(record: ApprovalEntry | null | undefin
 export async function requestApproval(
   slack: { getClient?: () => unknown } | null | undefined,
   { channelId, slug, authorId, threadKey, toolName, toolInput, approvalType = "permission", approveText = "Approve", denyText = "Deny", requiredTier = "", durableAction = null, runPosture = undefined, modelRequested = false }: ApprovalRequestInput = {},
+  { signal = null }: ApprovalWaitOptions = {},
 ): Promise<ApprovalAnswer> {
   const adapter = platformOr(platformOfConversation(channelId));
   const delivery = approvalDeliveryFor(channelId);
@@ -606,6 +680,8 @@ export async function requestApproval(
   }
 
   if (!client) return { allow: false, reason: `gateway can't reach ${adapter.label} to ask for approval` };
+  // The call ended before a card was posted: there is nothing to close, and nothing to post.
+  if (signal?.aborted) return { allow: false, reason: "The request was not posted: the turn that asked for it was interrupted first.", closed: true };
   const id = randomUUID();
   // The model's own request (the tool said so from the signed engine, or the run's stream showed
   // the model calling the permission tool): one decision about this request, nothing remembered.
@@ -624,9 +700,12 @@ export async function requestApproval(
   }
   const createdAt = Date.now();
   return new Promise((resolve) => {
+    // The waiting call ended without a decision (closeOrphanedApproval above).
+    const onCallEnded = () => closeOrphanedApproval(id, client, delivery);
     const finish = (decision: ApprovalAnswer) => {
       if (!pendingApprovals.has(id)) return;
       clearTimeout(timer);
+      signal?.removeEventListener?.("abort", onCallEnded);
       pendingApprovals.delete(id);
       resolve(decision);
     };
@@ -655,6 +734,11 @@ export async function requestApproval(
       createdAt,
       expiresAt: createdAt + APPROVAL_TIMEOUT_MS,
     });
+    // After the entry exists, so a call that ended while the card was being posted closes it too.
+    if (signal) {
+      if (signal.aborted) onCallEnded();
+      else signal.addEventListener("abort", onCallEnded, { once: true });
+    }
     // Deliberately NOT awaited, and deliberately after pendingApprovals.set: the entry has to
     // exist the instant the card does, or a click landing in the gap between the two would find
     // no request and answer "already handled" while the run waits forever. The links are an
@@ -935,7 +1019,7 @@ export async function handlePlatformApproval({ id, conversationId, messageId, ac
   if (!answer) return { ok: false, code: 400, error: "Invalid approval decision" };
   const { decision, scope } = answer;
   const { entry, record, durable, resolved } = lookupApproval(id);
-  if (!entry) return { ok: false, code: resolved ? 409 : 404, error: replacedCardNotice(record) || "Approval expired or already handled" };
+  if (!entry) return { ok: false, code: resolved ? 409 : 404, error: goneCardNotice(record) || "Approval expired or already handled" };
   // The one binding rule of a click and its card (approvalClickMatchesCard), on every chat system:
   // the card's own message, or, for a durable row whose card id was never recorded, its conversation.
   if (!actorId || !approvalClickMatchesCard(entry, { channelId: conversationId, messageTs: messageId })) return { ok: false, code: 403, error: "Approval does not belong to this message" };

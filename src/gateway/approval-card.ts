@@ -62,6 +62,8 @@ export type ApprovalCardOutcome =
   | { kind: "consumed"; toolName?: string; who: string; reason: string; completed?: unknown; message?: string; label?: string; jobId?: string }
   | { kind: "failed"; toolName?: string; who: string; error?: unknown }
   | { kind: "replaced"; toolName?: string; notice: string }
+  // Closed without a decision: the call waiting on it ended (approvals.ts closeOrphanedApproval).
+  | { kind: "closed"; toolName?: string; notice: string }
   | { kind: "resolved"; toolName?: string; reason: string; approve: boolean; scope: string };
 
 /**
@@ -151,6 +153,7 @@ export function approvalOutcomeNotice(outcome: ApprovalCardOutcome): UiCard {
     case "comment": return uiNotice(`💬 ${tool}`, `Changes requested by ${outcome.who}:\n${outcome.comment}`);
     case "denied": return uiNotice(`🔒 ${tool}`, `🚫 ${outcome.reason}.`);
     case "replaced": return uiNotice(`↪️ ${tool}`, outcome.notice);
+    case "closed": return uiNotice(`⏹ ${tool}`, outcome.notice);
     case "failed": return uiNotice(`⚠️ ${tool}`, `Approved by ${outcome.who}, but the exact action could not complete: ${String(outcome.error || "unknown error").slice(0, 500)}`);
     case "consumed": {
       const said = outcome.completed
