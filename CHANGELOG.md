@@ -2,6 +2,14 @@
 
 ## 0.7.3 — in development
 
+- Fixed: a model or license id that begins with a harness word was read as a harness directive.
+  "use claude-sonnet-5-5 for this thread" first pinned the thread's harness and license (a
+  directive) and only then let the agent change the model, so two changes were recorded for one
+  request; "claude-sonnet-5-5 please summarize" and "switch to codex-lic-…" did the same. A
+  harness word followed by a hyphen and a letter or digit is now never a directive, on Slack,
+  Microsoft Teams and Google Chat; "claude: …", "claude - …", "claude, …" and "use codex for
+  this" work as before.
+
 - Fixed: reading one of a person's threads for them (`my_conversations` `read`, a voice call's
   read) called any app's message "Agent": a person's file posted through an app acting with their
   own token, or another app's message. Only this gateway's own bot is the agent now, on Slack,

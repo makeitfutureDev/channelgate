@@ -13,12 +13,24 @@ export const engineIdOfWord = (word: string) => String(word || "").toLowerCase()
 const spokenEngineId = (id: string) => id.includes("-") && !isLicenseShapedId(id) && isEngineEnabled(id)
   && String(adapterFor(id)?.label || "").trim().toLowerCase().replace(/\s+/g, "-") === id;
 
+// The harness or license word of a directive, captured as group 1. It ends at a word boundary
+// that is not a hyphen followed by a letter or digit: "claude-sonnet-5-5" or "codex-lic-1234abcd"
+// is a model or license id the person named, never the harness word "claude" or "codex"
+// ("claude - do x" and "claude: do x" still are). Every reader of a directive builds it here.
+export function engineDirectiveWord(words: string) {
+  return `(${words})\\b(?!-[a-z0-9])`;
+}
+/** The anchored form: the message STARTS with the word; group 2 is the task after it. */
+export function anchoredEngineDirective(words: string) {
+  return new RegExp(`^${engineDirectiveWord(words)}[\\s:,.;–—-]*([\\s\\S]*)$`, "i");
+}
+
 // Directives describe the user's text, independently of direct or recovered attachments.
 export function parseEngineDirective(text: string) {
   const trimmed = text.trim();
   const words = engineIdAlternation(ENGINE_IDS, { spoken: spokenEngineId });
-  const anchored = new RegExp(`^(${words})\\b[\\s:,.;–—-]*([\\s\\S]*)$`, "i").exec(trimmed);
-  const phrase = anchored ? null : new RegExp(`\\b(?:switch(?:ing)?\\s+to|use|using|try(?:\\s+again)?(?:\\s+with)?|retry(?:\\s+with)?|run\\s+(?:it|this|that)?\\s*(?:with|on|in))\\s+(${words})\\b`, "i").exec(trimmed);
+  const anchored = anchoredEngineDirective(words).exec(trimmed);
+  const phrase = anchored ? null : new RegExp(`\\b(?:switch(?:ing)?\\s+to|use|using|try(?:\\s+again)?(?:\\s+with)?|retry(?:\\s+with)?|run\\s+(?:it|this|that)?\\s*(?:with|on|in))\\s+${engineDirectiveWord(words)}`, "i").exec(trimmed);
   if (!anchored && (!phrase || phrase.index > 12)) return null;
   const match = anchored || phrase!;
   const task = anchored ? anchored[2].trim() : trimmed.replace(match[0], " ").replace(/\s+/g, " ").trim()

@@ -16544,6 +16544,10 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   directive: the selected engine receives the remaining request and the files. A bare engine word
   with a file processes that file. Anchored engine names and early explicit switch phrases share
   parsing and selection across Slack, Teams and Google Chat; incidental mentions remain task text.
+  A harness word followed by a hyphen and a letter or digit is a model or license id, not a
+  directive ("use claude-sonnet-5-5 for this thread", "claude-sonnet-5-5 please …", "switch to
+  codex-lic-…"): the request reaches the agent unchanged and no pin is stored (since 0.7.3;
+  `engineDirectiveWord` in `src/gateway/engine-directive.ts` is the one pattern).
   Synthetic fork tasks, native compaction and Slack model shortcuts keep their own selection.
   The `/model` wizard's "just this thread" scope sets the same override (plus per-thread model +
   effort), and its "this channel" scope sets it too when clicked inside a thread whose live session

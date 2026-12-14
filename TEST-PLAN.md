@@ -11,6 +11,36 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## What a thread runs on, read and named truthfully (0.7.3, 2026-12-14)
+
+Fixes (FEATURES.md: Engines, the per-thread engine directive; the settings layer). Registry
+cases: AGENT-SETTINGS-02 (model id not a directive), AGENT-SETTINGS-05 (reset read-back),
+AGENT-SETTINGS-01 (sources of harness, model and effort).
+
+```sh
+node scripts/run-tests.mjs test/engine-directive-files.test.ts test/engine-failover.test.js test/pinned-model-recovery.test.ts test/agy-manifest-surfaces.test.ts test/slack-runtime-doors.test.ts
+npm run check:types && npm run check:static
+```
+
+### A model or license id is not a harness directive (AGENT-SETTINGS-02)
+
+- [x] `test/engine-directive-files.test.ts`: "use claude-sonnet-5-5 for this thread", "use
+  claude-sonnet-5-5 for this thread from now on", "claude-sonnet-5-5 please summarize", "switch to
+  codex-lic-12345678", "codex-lic-12345678 review the diff" and "use gpt-6.1-sol" parse as no
+  directive; "claude: do x", "claude - do x", "claude, do x", "codex — do x", "use codex for
+  this", "switch to claude." and a bare "codex" parse as before. `test/engine-failover.test.js`
+  builds its anchored pattern with the shared `anchoredEngineDirective` and refuses
+  "codex-eu-west …" and "claude-sonnet-5-5 …".
+
+Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier, a fresh
+thread, conversation default Claude Code.
+- [ ] Claude Code: "@Xavier use claude-sonnet-5-5 for this thread from now on". Expected: one
+  `thread_setting_changed` event (the agent's model change), none with `door: "command"` /
+  `source: "directive"`. Pass: exactly one settings event for the request, and the reply names the
+  new model.
+- [ ] Codex: the same in a thread whose conversation default is Codex, asking for
+  "use codex-<a model id the Codex license lists> for this thread". Same pass rule.
+
 ## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
 
 Fix (FEATURES.md, same heading).

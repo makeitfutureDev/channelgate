@@ -18,6 +18,7 @@ const {
   getEngineEnabledMap, settingsForApi,
 } = await import("../src/config/settings.js");
 const { engineSwitchHint, engineIdAlternation, engineIdOfWord } = await import("../src/slack/message-pipeline.js");
+const { anchoredEngineDirective } = await import("../src/gateway/engine-directive.ts");
 
 const LIVE_LIMIT_MESSAGE =
   "You've hit your usage limit. Visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at Aug 20th, 2026 6:35 AM.";
@@ -191,7 +192,7 @@ test("an engine id that is a prefix of another still selects the harness the use
   // JavaScript alternation is FIRST-match, not longest-match. In registration order `qwen` would
   // win over `qwen-eu`, so "qwen-eu ship it" would run on the other provider's account — and leave
   // "eu" glued to the front of the prompt.
-  const anchored = (text, ids) => new RegExp(`^(${engineIdAlternation(ids)})\\b[\\s:,.;\u2013\u2014-]*([\\s\\S]*)$`, "i").exec(text);
+  const anchored = (text, ids) => anchoredEngineDirective(engineIdAlternation(ids)).exec(text);
   const ids = ["claude", "codex", "qwen", "qwen-eu", "codex-eu"];
   const eu = anchored("qwen-eu ship it", ids);
   assert.equal(eu[1], "qwen-eu");
@@ -201,7 +202,7 @@ test("an engine id that is a prefix of another still selects the harness the use
   assert.equal(anchored("please use qwen-eu", ids), null, "an anchored match still means the message STARTS with the id");
 
   // An id marked as spoken is also matched with spaces for its hyphen, and read back as the id.
-  const spoken = (text) => new RegExp(`^(${engineIdAlternation(ids, { spoken: (id) => id === "codex-eu" })})\\b[\\s:,.;\u2013\u2014-]*([\\s\\S]*)$`, "i").exec(text);
+  const spoken = (text) => anchoredEngineDirective(engineIdAlternation(ids, { spoken: (id) => id === "codex-eu" })).exec(text);
   const said = spoken("Codex  EU review the diff");
   assert.equal(engineIdOfWord(said[1]), "codex-eu");
   assert.equal(said[2], "review the diff");
@@ -209,6 +210,8 @@ test("an engine id that is a prefix of another still selects the harness the use
   assert.equal(engineIdOfWord(spoken("codex europe is large")[1]), "codex", "a longer word is not the license");
   assert.equal(engineIdOfWord(spoken("codex\neu rules")[1]), "codex", "a line break ends the harness word");
   assert.equal(engineIdOfWord(spoken("qwen eu ship it")[1]), "qwen", "only the ids marked as spoken");
+  assert.equal(anchored("codex-eu-west review", ids), null, "a longer hyphenated id is not the license either");
+  assert.equal(anchored("claude-sonnet-5-5 review", ids), null, "a model id is not the harness word");
 });
 
 test("an uncovered limit failure tells the user how to switch harness by hand", () => {
