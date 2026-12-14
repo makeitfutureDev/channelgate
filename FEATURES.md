@@ -1,5 +1,57 @@
 # ChannelGate — Features
 
+## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
+
+Fixed. `my_conversations` `read` and a voice call's read named the sender of every Slack message
+that carried a `bot_id` "Agent". A person's file posted through an app acting with the person's own
+token carries that app's `bot_id` AND the person's `user`, so the person's message was reported as
+the agent's (the conversation history tool named the person for the same message), and another
+app's message was the agent's too.
+
+- **Slack** (`src/slack/conversation-surface.ts`, `threadSender`): "agent" is this gateway's bot
+  only — its user id, or on a message without a user its bot id (from `auth.test`, or read off the
+  bot's own replies in the page with `slackBotIdInMessages`; `isOwnSlackPost`). A request the
+  gateway posted under a person's name stays that person's (`slackPersonRequestAuthor`, unchanged).
+  A message that names a user is that user's, whatever app posted it. Another app's message with no
+  user is `app:<bot id>`, named as `conversation_history` names it (`src/slack/sender-name.ts`, now
+  shared by both readers): its username, else "bot". Fail-safe: with no bot user id, or no bot id
+  known for a message without a user, a message carrying a bot id stays "agent", so the bot's own
+  replies are never relabelled.
+- **Microsoft Teams and Google Chat** (`src/platforms/thread-conversation-surface.ts`): the history
+  readers marked every app's message `fromApp`, and the surface made each one "agent". They now
+  also say `ownApp` when they know their own app (Teams: the message's application id against the
+  gateway's app id; Google Chat: the sender against the app's own `users/…` id, read when the
+  history is read, so an id learned after start counts). Another app's message keeps its
+  reader's "Name [app]" label; without `ownApp` an app's message stays the agent's (fail-safe). A
+  person's own message on these systems never carried an app flag, so that half did not apply.
+
+Engine-independent (the read is the gateway's, before any engine sees it). → TEST-PLAN: Only this
+gateway's bot is "Agent" when a person's thread is read for them.
+
+## Reading and sending into a person's thread from their direct message is `my_conversations` (0.7.3, 2026-12-14)
+
+Fixed (guide and instruction text). In a person's own direct message, "in the planning thread … in
+#channel, read what is there and tell me which files were shared" and then "send this request into
+that thread: …" were answered by Claude Code with Composio's Slack search and Slack send as the
+person. The thread was in their conversation list; the post had no mention, so no turn ran there and
+no outcome note came back. The served gateway also carried a stale admin override of the guide's
+main page that predated the `my_conversations` routing rows (reset by an admin on 2026-12-14).
+
+- The `gateway` server instructions every full-toolset turn receives (`DM_ASK_ROUTING`) now add:
+  reading one of the person's threads and sending a request into it is also `my_conversations`
+  (`list` with `query`, `read`, `send`); a message posted with their chat account through Composio
+  is not a request to the agent there and brings no answer back, so Composio's chat tools are for
+  posting as themselves or for messages outside their conversations with the agent, and the answer
+  then says the agent there was not asked.
+- The `my_conversations` description says the same for a named thread.
+- The guide (`references/my-conversations.md`, `references/messages.md`, `references/reading.md`,
+  the Teams and Google Chat reading pages, two `SKILL.md` rows) maps "read the planning thread in
+  #sales" and "send this request into that thread" to the tool and says a post with the person's
+  own account is not a request to the agent there.
+
+The Composio identity rules are unchanged. Every chat system, Claude Code and Codex. → TEST-PLAN:
+Reading and sending into a person's thread from their direct message is `my_conversations`.
+
 ## Claude Code's Monitor tool has the shell's posture (0.7.3, 2026-12-13)
 
 Fixed. In a Worker channel (shell allowed, Auto off) Claude Code refused its own blocking

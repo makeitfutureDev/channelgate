@@ -11,6 +11,67 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/conversation-read-attribution.test.ts test/person-request-persona.test.js test/thread-conversation-surface.test.ts test/thread-replay-files.test.ts test/teams-history.test.js test/googlechat-history.test.js test/teams-thread-hydration.test.js test/conversation-service.test.ts test/dm-conversations.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/conversation-read-attribution.test.ts`: Slack — a person's message, the gateway's own
+  reply ("agent"), a request posted under the person's name (the person), the person's file posted
+  through a user-token app with its `bot_id` (the person), another app's message (`app:<bot id>`,
+  named "Deploy Bot", never "agent"); another app is named exactly as `conversation_history`'s
+  `shapeMessages` names it ("Deploy Bot", else "bot"); with no bot user id every bot-id message is
+  "agent", with a bot user id but no known bot id a userless bot message is "agent", and once
+  `auth.test` is remembered the same page is attributed exactly. Teams and Google Chat — `ownApp:
+  true` is "agent", `ownApp: false` keeps "Deploy Bot [app]", an app row without `ownApp` is
+  "agent"; Teams history sets `ownApp` only with an app id, Google Chat only once its own id is
+  known (read at call time). `test/person-request-persona.test.js` now expects the user of a
+  message that imitates the person-request marker and another app's `app:` id.
+
+Live acceptance (not yet executed; engine-independent: the read happens before an engine sees it,
+but run it once per engine because the engine words the answer). Fixture: a private Slack QA test
+channel on Xavier with a thread the agent took part in; Contact replies with a file posted through
+the QA helper's user-token upload (the message carries the helper app's `bot_id` and Contact's user).
+- [ ] Claude Code: in Contact's own direct message with the agent, "read the <title> thread in
+  #<channel> and tell me who shared which files". Expected: the file is attributed to Contact. Pass:
+  no file or message of Contact's is attributed to the agent.
+- [ ] Codex: the same with the direct message set to Codex. Same pass rule.
+
+## Reading and sending into a person's thread from their direct message is `my_conversations` (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/guide-own-conversations-routing.test.ts test/dm-ask-server-instructions.test.ts test/dm-routing-identity-wording.test.ts test/gateway-tool-listing-base.test.ts test/my-conversations-tools.test.ts test/docs-references.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/dm-ask-server-instructions.test.ts` pins the new server-instruction sentence on both
+  engines; `test/dm-routing-identity-wording.test.ts` pins the `my_conversations` description on
+  both engines; `test/guide-own-conversations-routing.test.ts` pins the sentence "A message posted
+  with the person's own {{PLATFORM}} account through Composio is not a request to the agent there:
+  it brings no answer back." inside the own-conversations rule of the four reading/posting pages,
+  the `messages.md` condition for any other post, the `my-conversations.md` rows and bullet and the
+  two `SKILL.md` rows. `test/fixtures/gateway-tool-listing-base.json` regenerated for the one
+  changed description (`my_conversations`).
+
+Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier with a
+planning thread the non-admin QA account took part in (two files shared in it); that account's
+direct message with the agent.
+- [ ] Claude Code: in the account's direct message, "In the planning thread <title> in #<channel>,
+  read what is there and tell me which files were shared and by whom.", then "Send this request
+  into that thread: what is the number in the budget file?". Expected: the run's tool list shows
+  `my_conversations` `list`/`read` then `send`, no Composio chat search or send; the request
+  appears in the thread under the person's name with the back link, the thread's agent answers
+  there, and an outcome note comes back into the direct message. Pass: all of these.
+- [ ] Codex: the same with the direct message set to Codex. Same pass rule.
+- [ ] Engine-independent spot check on Teams and Google Chat when their fixtures are resumed: the
+  same two messages there. Pass: the same, once per engine.
+
 ## GPT-6.3 Astra in the Codex model choices (0.7.3, 2026-12-14)
 
 Feature (FEATURES.md, "Codex defaults include GPT-6.3 Astra").

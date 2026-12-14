@@ -2,6 +2,20 @@
 
 ## 0.7.3 — in development
 
+- Fixed: reading one of a person's threads for them (`my_conversations` `read`, a voice call's
+  read) called any app's message "Agent": a person's file posted through an app acting with their
+  own token, or another app's message. Only this gateway's own bot is the agent now, on Slack,
+  Microsoft Teams and Google Chat; a person's message keeps their name, and another app's message
+  is named as `conversation_history` names it. When the gateway cannot tell its own bot, an app's
+  message stays the agent's, as before.
+
+- Fixed: asked in their direct message to read one of their threads in a channel and then "send
+  this request into that thread", the agent could search and post with the person's own Composio
+  chat account instead of `my_conversations`. That post was a plain message: no turn ran in the
+  thread and no outcome came back. The gateway's instructions, the `my_conversations` description
+  and the guide now say that reading and sending into the person's threads is `my_conversations`,
+  and that a post with their own account is not a request to the agent there.
+
 - Fixed: the admin connection lists (and `GET /api/mcp/available`) showed lines of Claude Code's
   `claude mcp list` diagnostics as servers, such as "└ [Warning] [<server>] …", "For help
   configuring MCP servers, see" and "Location". Only real server rows are listed now; they could
