@@ -138,6 +138,15 @@ unpainted for over ten minutes and other people's card clicks unanswered for twe
   "Refreshed at 10:42:07." after a re-check, or "Already refreshed at 10:42:07; showing that
   check. Refresh checks Slack again 15 seconds after the last check." when it was served from
   the last check. The automatic refresh drops the line.
+- **An identical Home is not published again** (`src/slack/home-tabs.js` `createHomePublisher`).
+  A press served from the last check publishes only when its rendered view differs from the one
+  last published to that person (a SHA-256 digest of the view kept on the person's viewer entry,
+  bounded and dropped with it; a failed publish clears it, a restart forgets it). So a burst of
+  presses inside one 15-second window publishes "Refreshed at …" once and "Already refreshed at
+  …" once, and every later press is acknowledged with no `views.publish`: the Refresh button
+  stays in place under the person's next click. A changed page, filter, tab or thread, every
+  navigation, Done/Reopen click and automatic refresh, and the first press after the window still
+  publish.
 
 What Home shows is otherwise unchanged. App Home is a Slack surface; Microsoft Teams and Google
 Chat have no personal refresh that reaches this re-check, so they are untouched.

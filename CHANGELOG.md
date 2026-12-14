@@ -2,6 +2,12 @@
 
 ## 0.7.3 — in development
 
+- Fixed: pressing Refresh on Slack App Home again and again inside 15 seconds of the last check
+  republished the same Home on every press, so the Refresh button was replaced under the next
+  click and that click could do nothing. A press whose view is the one already shown now
+  publishes nothing: a burst inside one window shows "Refreshed at …" once and "Already refreshed
+  at …" once. Changing page, filter or tab, a thread changing, and a press after the window still
+  repaint as before. Teams and Google Chat are not affected.
 - Fixed: taking Codex off a conversation's approved harnesses while a Codex turn was running there
   on a sign-in license, after its first tool, ended the thread with "Something went wrong running
   that. (Failed to refresh token: 400 Bad Request)" and opened a root-cause diagnosis thread: the
