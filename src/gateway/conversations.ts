@@ -63,6 +63,9 @@ export type Person = { client?: unknown; userId: string; name?: string; workspac
    *  The link is asked again whenever this account's access is. */
   requestedBy?: string };
 export type ListedConversation = { id: string; title: string; channel: string; status: string; lastActivity: string };
+/** One place (a channel, or the person's own direct message with the agent) of every match, with
+ *  how many of its threads match in all and how many are on the page. */
+export type ListedPlace = { channel: string; direct: boolean; threads: number; listed: number };
 export type NamedMessage = { from: string; text: string };
 
 export type { RequestWords };
@@ -243,7 +246,7 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
    *  first — each account's Activity list, never wider. `thread` ("<conversation>:<thread>")
    *  narrows the list to that one conversation before the page is cut, so an exact lookup finds
    *  an older thread however many newer ones the person has. */
-  async function list(person: Person, { status = "open", channel = "", query = "", limit = INITIAL_CONVERSATIONS, everything = false, channelId = "", thread = "" }: { status?: string; channel?: string; query?: string; limit?: unknown; everything?: boolean; channelId?: string; thread?: string } = {}) {
+  async function list(person: Person, { status = "open", channel = "", query = "", limit = INITIAL_CONVERSATIONS, everything = false, channelId = "", thread = "", places = false }: { status?: string; channel?: string; query?: string; limit?: unknown; everything?: boolean; channelId?: string; thread?: string; places?: boolean } = {}) {
     if (everything) return listChannel(person, channelId || (await resolveChannel(channel, person)).channelId, { status, query, limit });
     const filter = CONVERSATION_STATUS_FILTERS.includes(status) ? status : "open";
     const requested = { filter: filter === "all" ? "all-statuses" : filter === "open" ? "all" : filter, search: clean(query, 200), pageSize: 1000 };
@@ -285,7 +288,24 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
       status: String(row.status || ""), lastActivity: row.last_message_ms ? new Date(row.last_message_ms).toISOString().slice(0, 16).replace("T", " ") : "",
     }));
     // `counts`: every match by status, the Activity page's own count (./conversation-counts.ts).
-    return { conversations, total: rows.length, counts: conversationCounts(rows), more: rows.length > size, unavailable };
+    return { conversations, total: rows.length, counts: conversationCounts(rows), more: rows.length > size, unavailable,
+      ...(places ? { places: placesOf(rows, size, where) } : {}) };
+  }
+
+  // Every place of the matches, the person's own direct message first and then the most recently
+  // active: a page cut by recency still names a place whose threads are all older than the cut
+  // (the voice's list, where "including my personal messages" must find it).
+  function placesOf<Row extends ConversationRow & { platform: string }>(rows: Row[], size: number, where: (row: Row) => string): ListedPlace[] {
+    const byPlace = new Map<string, ListedPlace>();
+    rows.forEach((row, index) => {
+      const channel = where(row);
+      const place = byPlace.get(channel) || { channel, direct: Boolean(row.isDM), threads: 0, listed: 0 };
+      place.threads += 1;
+      if (index < size) place.listed += 1;
+      byPlace.set(channel, place);
+    });
+    const all = [...byPlace.values()];
+    return [...all.filter((place) => place.direct), ...all.filter((place) => !place.direct)];
   }
 
   /** EVERY thread the agent took part in within one channel that the person may see — not only

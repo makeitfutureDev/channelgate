@@ -1,5 +1,25 @@
 # ChannelGate — Features
 
+## A voice call names the caller's direct message as the dashboards do (0.7.3, 2026-12-14)
+
+Every dashboard names a person's own direct message with the agent "Personal conversation with
+<name>" ("Personal conversation" when no name is known). On a voice call the list of the
+caller's conversations is a page of the most recent threads (eight by default), so a direct
+message whose threads were all older than the cut was missing from it. The conversation
+service's `list()` now hands the voice, on request (`places: true`), every place of the matches
+with its thread count and how many of them are on the page, the direct message first
+(`ListedPlace`, `src/gateway/conversations.ts`); the voice's `list_conversations` result carries
+`places` and its summary ends with "By place: Personal conversation with <name>: 2 open threads
+(none in the rows); #general: 9 open threads (8 in the rows).", and the call's briefing carries
+the same line. One rule text, `DIRECT_MESSAGE_LABEL_RULE` in `src/gateway/voice/calls.js`, is in
+both providers' instructions (Gemini Live, inside its direct-message rule; GPT-Live's briefing):
+when the voice names that place it says the label, the name part unchanged, in whatever language
+the rest of the sentence is in, never "your direct messages" (the gateway's own word for the
+call's place), an id, a slug or "#", and it names the direct message whenever the places show it
+with threads. A call bound in the direct message is told the same where it sees the binding. The
+label comes from the stored record through the chat system's conversation surface; no chat
+system is compared.
+
 ## A decision on an approval card reaches the session that asked for it (0.7.3, 2026-12-14)
 
 Fixed. A durable approval card (a gated gateway tool's saved call such as `change_credential`, a

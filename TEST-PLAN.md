@@ -11,6 +11,36 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A voice call names the caller's direct message as the dashboards do (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading). Engine-independent for the agent's
+harness (no channel turn runs); the voice provider matters: run the live case on Gemini Live and
+on GPT-Live.
+
+```sh
+node scripts/run-tests.mjs test/voice-calls.test.js test/conversation-service.test.ts test/voice-chatgpt-live.test.ts test/voice-delegation-router.test.ts test/dm-conversations.test.ts test/my-conversations-tools.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/voice-calls.test.js` (ACTIVITY-DM-LABEL-01-A): a caller with 12 recent channel
+  threads and one older direct-message thread gets a page of eight channel rows, and both the
+  briefing and the `list_conversations` result name "Personal conversation with Tiberiu: 1 open
+  thread (none in the rows)" first, with no id or "#"; the shared label rule is in both
+  providers' instructions, Gemini's direct-message rule starts with it and the bound-in-DM note
+  says to name the place by its label; CONV-SERVICE-ACTIVITY-01's summary now ends with the
+  places line.
+
+Live acceptance (registry case ACTIVITY-DM-LABEL-01-A, the voice leg; not yet executed).
+Fixture: Xavier, a QA caller with more than eight open channel threads newer than every thread of
+their direct message with the agent; Activity → call, once on Gemini Live and once on GPT-Live.
+- [ ] Gemini / [ ] GPT-Live — "Which conversations do I have? Read me their names exactly as your
+  list shows them, including my personal messages." Pass: the answer names "Personal
+  conversation with <name>" (or "Personal conversation") with its threads or their count, and no
+  raw id, slug or "#" for it.
+- [ ] Gemini / [ ] GPT-Live — "What conversations do I have in my personal messages?" Pass: the
+  direct message's threads are listed and the place is called "Personal conversation with
+  <name>", not only "your direct messages".
+
 ## The skill catalog's export reaches a peer whole (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md: the catalog's own MCP endpoint, gateway-to-gateway

@@ -149,7 +149,7 @@ export const TOOL_DECLARATIONS = Object.freeze([
   },
   {
     name: "list_conversations",
-    description: "List the caller's own conversations (what they see on their Activity page), most recent first. Default: open conversations, 8 of them. Use it when the caller asks what they are working on, what they have open, what is in their direct messages, or wants to pick a conversation. The result's total is how many match in all and more says whether the list was cut: the list is only the first limit of them, never the count; summary says both. Each row carries its own channel, and its say line names it with that channel.",
+    description: "List the caller's own conversations (what they see on their Activity page), most recent first. Default: open conversations, 8 of them. Use it when the caller asks what they are working on, what they have open, what is in their direct messages, or wants to pick a conversation. The result's total is how many match in all and more says whether the list was cut: the list is only the first limit of them, never the count; summary says both. Each row carries its own channel, and its say line names it with that channel. places names every place of the matches with its thread count, the caller's direct message (\"Personal conversation with <name>\") first, even when none of its threads is among the rows.",
     parameters: { type: "object", properties: {
       status: { type: "string", description: "open (default, everything not done), working, waiting, error, idle, later, done or all." },
       channel: { type: "string", description: "Only conversations in this channel (name or id), or \"direct messages\" for the caller's own direct message with the agent." },
@@ -205,14 +205,28 @@ const PATIENCE_RULES = Object.freeze({
   patient: "The caller may pause mid-thought. Wait for them to finish; if a pause runs long, ask gently whether they are done rather than answering a half-sentence.",
 });
 
-// A direct message has no channel name: the list shows it as "Personal conversation with <name>"
-// and switch_conversation reaches it by what it is.
-export const DIRECT_MESSAGE_RULE = "The caller's own direct message with the agent (their DM, private or personal messages, in any language) appears in the list as \"Personal conversation with <name>\". When the caller asks for it, switch_conversation with channel \"direct messages\" opens it at its top level (the next run_task starts a new thread there), or use the id of one of its threads from the list; list_conversations with channel \"direct messages\" lists its threads. When the caller asks what is in their direct messages (their DMs, \"ce am în mesajele directe\"), call list_conversations with channel \"direct messages\" and name its threads by title, even when the call is already in one of them: the conversation labelled \"your direct messages\" that the call is in is only one of those threads, so read_thread or a task result does not answer it. Never say the caller has no direct messages without having tried this.";
+// A direct message has no channel name: every dashboard and the list show it as "Personal
+// conversation with <name>" (src/gateway/activity-names.ts), and that is the name the voice says.
+// "your direct messages" is only how the gateway refers to the call's place. One text for both
+// providers (Gemini's tools and GPT-Live's delegations).
+export const DIRECT_MESSAGE_LABEL_RULE = "The caller's own direct message with the agent (their DM, private or personal messages, in any language) is named \"Personal conversation with <name>\" (\"Personal conversation\" when no name is known), exactly as their Activity page and the list show it. When you name that place, say that label, the name part unchanged, in whatever language the rest of your sentence is in; \"your direct messages\" is how the gateway refers to it, never the name you say, and never say an id, a slug or \"#\" for it. When the caller asks which conversations they have, name it too whenever the list's places show it with threads, even when none of its threads is among the rows.";
+export const DIRECT_MESSAGE_RULE = DIRECT_MESSAGE_LABEL_RULE + " When the caller asks for it, switch_conversation with channel \"direct messages\" opens it at its top level (the next run_task starts a new thread there), or use the id of one of its threads from the list; list_conversations with channel \"direct messages\" lists its threads. When the caller asks what is in their direct messages (their DMs, \"ce am în mesajele directe\"), call list_conversations with channel \"direct messages\" and name its threads by title, even when the call is already in one of them: the conversation labelled \"your direct messages\" that the call is in is only one of those threads, so read_thread or a task result does not answer it. Never say the caller has no direct messages without having tried this.";
 
 // Bound in the caller's DM, "your direct messages" names the call's current place, which is ONE of
 // the DM's threads. "What is in my direct messages?" asks for all of them (list_conversations),
 // not for the current thread (read_thread) — said where the voice sees the binding.
-export const DM_BOUND_NOTE = "The call is in the caller's direct messages, which hold several threads. If they ask what is in their direct messages, call list_conversations with channel \"direct messages\" and name its threads; read_thread reads only the one thread the call is in.";
+export const DM_BOUND_NOTE = "The call is in the caller's direct messages, which hold several threads. If they ask what is in their direct messages, call list_conversations with channel \"direct messages\" and name its threads; read_thread reads only the one thread the call is in. When you name this place, say its label from the list (\"Personal conversation with <name>\"), not \"your direct messages\".";
+
+// Every place of a list with how many of its threads match in all, the caller's direct message
+// first: said with the page so a direct message whose threads are all older than the page's cut is
+// still named (`places` from the conversation service's list()).
+const MAX_SPOKEN_PLACES = 12;
+export function placesLine(places, kind = "open") {
+  if (!Array.isArray(places) || !places.length) return "";
+  const shown = places.slice(0, MAX_SPOKEN_PLACES).map((p) => `${p.channel}: ${p.threads} ${kind} thread${p.threads === 1 ? "" : "s"}${p.listed >= p.threads ? "" : p.listed ? ` (${p.listed} in the rows)` : " (none in the rows)"}`);
+  const rest = places.length - shown.length;
+  return `By place: ${shown.join("; ")}${rest > 0 ? `; and ${rest} more place${rest === 1 ? "" : "s"}` : ""}.`;
+}
 
 // How many open conversations the caller has in all, said beside the page of the newest. The
 // briefing is the voice's only knowledge until it calls a tool: a page of eight with no count
@@ -237,7 +251,7 @@ function whereSentence({ channelName, channelId = "", title = "", topLevel = fal
   return `The call is currently in ${where}${thread}${isDM ? " — one thread of the caller's direct messages, which hold several" : ""}.`;
 }
 
-export function buildSystemInstruction({ callerName, channelName = "", channelId = "", title = "", isDM = false, conversationId = "", topLevel = false, agentName = "the channel agent", isAdmin = false, threadContext = "", conversations = [], conversationsTotal = null, preferences = null, history = [] }) {
+export function buildSystemInstruction({ callerName, channelName = "", channelId = "", title = "", isDM = false, conversationId = "", topLevel = false, agentName = "the channel agent", isAdmin = false, threadContext = "", conversations = [], conversationsTotal = null, places = [], preferences = null, history = [] }) {
   const prefs = preferences || {};
   const style = Object.hasOwn(STYLE_RULES, prefs.style) ? STYLE_RULES[prefs.style] : STYLE_RULES.brief;
   const language = prefs.language ? `Speak ${prefs.language} by default; if the caller switches language, follow them.` : "Speak the language the caller uses.";
@@ -247,7 +261,7 @@ export function buildSystemInstruction({ callerName, channelName = "", channelId
   const bound = Boolean(channelName);
   const count = briefingCount(conversations.length, conversationsTotal);
   const list = conversations.length
-    ? `${count.heading} (ids for switch_conversation):\n${conversations.map((c, i) => `${i + 1}. [${c.id}] ${c.channel} — ${c.title || "Untitled"} (${c.status}${c.lastActivity ? `, ${c.lastActivity}` : ""})`).join("\n")}\n${count.rest ? `${count.rest} ` : ""}Use list_conversations or search_conversations for more or for older ones.`
+    ? `${count.heading} (ids for switch_conversation):\n${conversations.map((c, i) => `${i + 1}. [${c.id}] ${c.channel} — ${c.title || "Untitled"} (${c.status}${c.lastActivity ? `, ${c.lastActivity}` : ""})`).join("\n")}\n${placesLine(places) ? `${placesLine(places)}\n` : ""}${count.rest ? `${count.rest} ` : ""}Use list_conversations or search_conversations for more or for older ones.`
     : "The caller has no tracked conversations yet; list_conversations will say so.";
   return [
     `You are the voice connection between ${callerName}${isAdmin ? " (an organization admin)" : ""} and ${agentName}, the ChannelGate agent working in their chat conversations. You are NOT that agent and you do not have its knowledge, files, tools or memory: you are the phone line between the caller and the agent running in the current conversation. ${bound ? whereSentence({ channelName, channelId, title, topLevel, isDM }, "task you dispatch") : "The call is not in any conversation yet: ask which one to open, or offer the list below."} Everything you dispatch runs in the current conversation as a visible message there, under the caller's name. What is said and sent is collected in this call's hub thread in each channel and in the call's record in the caller's direct message.`,
@@ -280,7 +294,7 @@ export function buildSystemInstruction({ callerName, channelName = "", channelId
 // the same actions Gemini calls as tools (delegation-router.ts). So the briefing describes what a
 // delegation can do in plain words and numbers the conversations, which a caller can then name or
 // pick by number ("open the second one").
-export function buildChatgptInstruction({ callerName, channelName = "", channelId = "", title = "", isDM = false, topLevel = false, agentName = "the channel agent", isAdmin = false, threadContext = "", conversations = [], conversationsTotal = null, preferences = null, history = [] }) {
+export function buildChatgptInstruction({ callerName, channelName = "", channelId = "", title = "", isDM = false, topLevel = false, agentName = "the channel agent", isAdmin = false, threadContext = "", conversations = [], conversationsTotal = null, places = [], preferences = null, history = [] }) {
   const prefs = preferences || {};
   const style = Object.hasOwn(STYLE_RULES, prefs.style) ? STYLE_RULES[prefs.style] : STYLE_RULES.brief;
   const language = prefs.language ? `Speak ${prefs.language} by default; if the caller switches language, follow them.` : "Speak the language the caller uses.";
@@ -290,7 +304,7 @@ export function buildChatgptInstruction({ callerName, channelName = "", channelI
   const bound = Boolean(channelName);
   const count = briefingCount(conversations.length, conversationsTotal);
   const list = conversations.length
-    ? `${count.heading}, numbered:\n${conversations.map((c, i) => `${i + 1}. ${c.channel} — ${c.title || "Untitled"} (${c.status}${c.lastActivity ? `, ${c.lastActivity}` : ""})`).join("\n")}${count.rest ? `\n${count.rest}` : ""}`
+    ? `${count.heading}, numbered:\n${conversations.map((c, i) => `${i + 1}. ${c.channel} — ${c.title || "Untitled"} (${c.status}${c.lastActivity ? `, ${c.lastActivity}` : ""})`).join("\n")}${placesLine(places) ? `\n${placesLine(places)}` : ""}${count.rest ? `\n${count.rest}` : ""}`
     : "The caller has no tracked conversations yet.";
   return [
     `You are the voice connection between ${callerName}${isAdmin ? " (an organization admin)" : ""} and ${agentName}, the ChannelGate agent working in their chat conversations. You are NOT that agent and you do not have its knowledge, files, tools or memory: you are the phone line between the caller and the agent. ${bound ? whereSentence({ channelName, channelId, title, topLevel, isDM }, "request you delegate") : "The call is not in any conversation yet."}`,
@@ -302,7 +316,7 @@ export function buildChatgptInstruction({ callerName, channelName = "", channelI
     "Assume nothing. Never answer from your own knowledge, never guess a result while waiting, and never announce an outcome before the gateway's answer arrives: say in a few words that you are on it, then wait. Every work request is posted in the conversation and run there by the agent; it may take minutes. Results arrive as messages starting with [gateway]: relay them in one or two spoken sentences without adding anything, mentioning anything the caller must decide. When a [gateway] message says an answer is waiting in a conversation the call has left, say so in one sentence and offer to switch back. Quiet context such as \"the agent is running tests\" is for answering \"how is it going\" — do not announce it unprompted.",
     "Never read conversation IDs, URLs or code aloud.",
     prefs.voiceCommands === false ? "" : VOICE_MUTE_RULE,
-    "The caller's direct message with the agent (their DM, private or personal messages) is a conversation like any other: delegate \"switch to my direct messages\" and the gateway opens it, and delegate \"what is in my direct messages\" for the list of its threads.",
+    DIRECT_MESSAGE_LABEL_RULE + " It is a conversation like any other: delegate \"switch to my direct messages\" and the gateway opens it, and delegate \"what is in my direct messages\" for the list of its threads.",
     "When you relay a list of conversations, give each row its own channel and status, never group rows that share a title under one channel, and say the total as the count: the list is only the most recent ones when more is true.",
     [style, language, patience].filter(Boolean).join(" "),
     own,
@@ -637,7 +651,8 @@ export function createCallManager({
     } catch (error) { calls.delete(id); throw error; }
     let recent = [], recentTotal = null, history = [];
     // Keep the list's total with its first page: the briefing says how many there are in all.
-    try { const listed = await conversations(call); recent = listed.conversations; recentTotal = Number.isInteger(listed.total) ? listed.total : null; } catch { recent = []; }
+    let recentPlaces = [];
+    try { const listed = await conversations(call, { places: true }); recent = listed.conversations; recentTotal = Number.isInteger(listed.total) ? listed.total : null; recentPlaces = listed.places || []; } catch { recent = []; }
     try { history = await loadHistory({ ownerId }); } catch { history = []; }
     // The caller's own voice preferences (Activity → Settings → Voice calls) shape the prompt and
     // the turn-taking; nothing here widens what the voice may do.
@@ -646,7 +661,7 @@ export function createCallManager({
     call.voiceCommands = preferences.voiceCommands !== false;
     call.phrases = voicePhrases(preferences);
     call.lastListed = recent;
-    const briefing = { callerName, conversationId: call.bound?.threadTs ? `${call.bound.channelId}:${call.bound.threadTs}` : "", channelName: call.bound?.channelName || "", channelId: call.bound?.channelId || "", title: call.bound?.title || "", isDM: Boolean(call.bound?.isDM), topLevel: Boolean(call.bound) && !call.bound.threadTs, isAdmin: call.isAdmin, threadContext: context.text, conversations: recent, conversationsTotal: recentTotal, preferences, history };
+    const briefing = { callerName, conversationId: call.bound?.threadTs ? `${call.bound.channelId}:${call.bound.threadTs}` : "", channelName: call.bound?.channelName || "", channelId: call.bound?.channelId || "", title: call.bound?.title || "", isDM: Boolean(call.bound?.isDM), topLevel: Boolean(call.bound) && !call.bound.threadTs, isAdmin: call.isAdmin, threadContext: context.text, conversations: recent, conversationsTotal: recentTotal, places: recentPlaces, preferences, history };
     if (provider === "chatgpt") {
       // The session starts when the browser's WebRTC offer arrives (offer()); until then the call
       // exists only to receive it, and is dropped if it never comes.
@@ -875,8 +890,9 @@ export function createCallManager({
     const shown = listed.conversations.length, total = Number.isInteger(listed.total) ? listed.total : shown;
     const what = `${kind} conversation${total === 1 ? "" : "s"}`;
     if (!shown) return `There are no ${kind} conversations${listed.unavailable ? " that could be read right now" : ""}.`;
-    if (listed.more || total > shown) return `These are the ${shown} most recent of ${total} ${what}; ${total - shown} more are not listed. When asked how many there are, say ${total}, and say you read only the most recent ${shown}.`;
-    return `These are all ${total} ${what}.`;
+    const where = placesLine(listed.places, kind);
+    if (listed.more || total > shown) return `These are the ${shown} most recent of ${total} ${what}; ${total - shown} more are not listed. When asked how many there are, say ${total}, and say you read only the most recent ${shown}.${where ? ` ${where}` : ""}`;
+    return `These are all ${total} ${what}.${where ? ` ${where}` : ""}`;
   }
   // Each row names its own channel in a ready-to-say line, so rows that share a title ("Voice call
   // with Apps") cannot be merged under one row's channel.
@@ -888,13 +904,14 @@ export function createCallManager({
   // A list as GPT-Live reads it: numbered, without the routing ids it cannot use.
   function numbered(listed, kind = "open") {
     return { ...listed, summary: pageSummary(listed, kind), conversations: listed.conversations.map((c, i) => ({ number: i + 1, title: c.title, channel: c.channel, status: c.status, lastActivity: c.lastActivity, say: sayRow(c, i + 1) })),
+      ...(listed.places ? { places: listed.places } : {}),
       note: "The caller can pick one by number or by name." };
   }
   const statusWord = (status) => !status || status === "open" ? "open" : status === "all" ? "listed" : status;
 
   async function listResponse(call, args) {
     const status = clean(args?.status, 20) || "open";
-    const listed = await conversations(call, { status, channel: clean(args?.channel, 80), limit: args?.limit });
+    const listed = await conversations(call, { status, channel: clean(args?.channel, 80), limit: args?.limit, places: true });
     call.lastListed = listed.conversations;
     return call.provider === "chatgpt" ? numbered(listed, statusWord(status)) : spoken(listed, statusWord(status));
   }

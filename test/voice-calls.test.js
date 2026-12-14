@@ -2012,7 +2012,8 @@ test("CONV-SERVICE-ACTIVITY-01: a list result names each row with its own channe
   await until(() => session.responses.some((r) => r.id === "l1"), "the list");
   const listed = session.responses.find((r) => r.id === "l1").response;
   assert.equal(listed.total, 253); assert.equal(listed.more, true); assert.equal(listed.conversations.length, 8);
-  assert.equal(listed.summary, "These are the 8 most recent of 253 open conversations; 245 more are not listed. When asked how many there are, say 253, and say you read only the most recent 8.");
+  // Every place is named with its count (ACTIVITY-DM-LABEL-01-A), the page's rows said beside it.
+  assert.equal(listed.summary, "These are the 8 most recent of 253 open conversations; 245 more are not listed. When asked how many there are, say 253, and say you read only the most recent 8. By place: #c_sales: 127 open threads (4 in the rows); #c_work: 126 open threads (4 in the rows).");
   for (const [i, row] of listed.conversations.entries()) {
     assert.equal(row.number, i + 1);
     assert.ok(row.say.startsWith(`${i + 1}. "${row.title}" in ${row.channel}, idle`), row.say);
@@ -2030,4 +2031,49 @@ test("CONV-SERVICE-ACTIVITY-01: a list result names each row with its own channe
   await until(() => session.responses.some((r) => r.id === "l3"), "the empty search");
   assert.equal(session.responses.find((r) => r.id === "l3").response.summary, "There are no matching conversations.");
   await f.manager.end(call.id, "U_MINE", "test");
+});
+
+// ACTIVITY-DM-LABEL-01-A (live QA 2026-12-14, the voice leg, failed twice): asked "which
+// conversations do I have … including my personal messages", the voice listed eight channel
+// threads and left the direct message out (its threads were older than the page's cut), and it
+// called the place "your direct messages", never its label. The list now names every place with
+// its count, the direct message first, and one rule (both providers) says to say the label.
+test("ACTIVITY-DM-LABEL-01-A: a caller with 12 recent channel threads and an older direct-message thread gets a list that names \"Personal conversation with <name>\"", async () => {
+  await channel();
+  const channelRows = Array.from({ length: 12 }, (_, i) => ({ channel_id: "C_WORK", thread_ts: `${2000 + i}.000001`, title: `Work ${i}`,
+    channelName: "#c_work", status: "idle", last_message_ms: 50_000 + i }));
+  const dmRow = { channel_id: "D_MINE", thread_ts: "10.000001", title: "Check my inbox", channelName: "Personal conversation with Tiberiu", isDM: true, status: "idle", last_message_ms: 1_000 };
+  const f = fixture({ snapshot: async () => ({ rows: [dmRow, ...channelRows] }) });
+  const call = await f.manager.start({ ownerId: "U_MINE", client: f.client, teamId: "T_WORK" });
+  const session = FakeSession.instances.at(-1);
+  // The briefing: the page of eight leaves the DM out, the places line names it with its count.
+  const prompt = session.options.systemInstruction;
+  assert.doesNotMatch(prompt, /\[D_MINE:10\.000001\]/, "the DM thread is older than the page");
+  assert.match(prompt, /By place: Personal conversation with Tiberiu: 1 open thread \(none in the rows\); #c_work: 12 open threads \(8 in the rows\)\./);
+  session.live();
+  session.emit("tool_call", { id: "p1", name: "list_conversations", args: {} });
+  await until(() => session.responses.some((r) => r.id === "p1"), "the list");
+  const listed = session.responses.find((r) => r.id === "p1").response;
+  assert.equal(listed.conversations.length, 8);
+  assert.ok(listed.conversations.every((c) => c.channel === "#c_work"), "the rows are the eight newest");
+  assert.deepEqual(listed.places[0], { channel: "Personal conversation with Tiberiu", direct: true, threads: 1, listed: 0 });
+  assert.match(listed.summary, /By place: Personal conversation with Tiberiu: 1 open thread \(none in the rows\); #c_work: 12 open threads \(8 in the rows\)\.$/);
+  assert.doesNotMatch(JSON.stringify(listed.places), /D_MINE|#Personal/, "no id, slug or # for the DM");
+  await f.manager.end(call.id, "U_MINE", "test");
+});
+
+test("ACTIVITY-DM-LABEL-01-A: one rule tells both voices to say the DM's label, never \"your direct messages\"", async () => {
+  const { DIRECT_MESSAGE_LABEL_RULE, DIRECT_MESSAGE_RULE, DM_BOUND_NOTE, buildSystemInstruction, buildChatgptInstruction, placesLine } = await import("../src/gateway/voice/calls.js");
+  assert.match(DIRECT_MESSAGE_LABEL_RULE, /is named "Personal conversation with <name>" \("Personal conversation" when no name is known\), exactly as their Activity page and the list show it\. When you name that place, say that label, the name part unchanged, in whatever language the rest of your sentence is in; "your direct messages" is how the gateway refers to it, never the name you say, and never say an id, a slug or "#" for it\./);
+  assert.match(DIRECT_MESSAGE_LABEL_RULE, /name it too whenever the list's places show it with threads, even when none of its threads is among the rows/);
+  assert.ok(DIRECT_MESSAGE_RULE.startsWith(DIRECT_MESSAGE_LABEL_RULE), "Gemini's rule starts with the shared text");
+  assert.match(DM_BOUND_NOTE, /When you name this place, say its label from the list \("Personal conversation with <name>"\), not "your direct messages"\./);
+  const places = [{ channel: "Personal conversation with Tiberiu", direct: true, threads: 2, listed: 0 }, { channel: "#c", direct: false, threads: 9, listed: 1 }];
+  const briefing = { callerName: "Tiberiu", conversations: [{ id: "C:1", channel: "#c", title: "T", status: "idle" }], conversationsTotal: 11, places };
+  for (const text of [buildSystemInstruction(briefing), buildChatgptInstruction(briefing)]) {
+    assert.ok(text.includes(DIRECT_MESSAGE_LABEL_RULE), "the same rule text in both providers' instructions");
+    assert.ok(text.includes("By place: Personal conversation with Tiberiu: 2 open threads (none in the rows); #c: 9 open threads (1 in the rows)."));
+  }
+  assert.equal(placesLine([]), "");
+  assert.equal(placesLine(Array.from({ length: 14 }, (_, i) => ({ channel: `#c${i}`, direct: false, threads: 1, listed: 1 }))).endsWith("; and 2 more places."), true);
 });
