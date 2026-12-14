@@ -352,7 +352,9 @@ retry another way.
   already looks that way by its kind (a `*_DB_URL` or `*_PASSWORD` is readable by kind): a kind's
   automatic choice is not a pin — the listing says "by kind (not pinned)" or "pinned" — and under
   strict mode an automatically readable secret is withheld from containers, while a pinned
-  readable one receives the raw value. Never answer "already readable, nothing to change". A 403 `secret-refused` from the proxy names the secret and the reason
+  readable one receives the raw value. Never answer "already readable, nothing to change", and
+  never answer a request to approve a server with "already approved": both are carried out with
+  `change_credential`, never answered from the credential note. A 403 `secret-refused` from the proxy names the secret and the reason
   (`channel-idle`, `owner-not-live`, `another-author-active`, `another-person-ssh-session`,
   `unattended-run-active`, `memory-review-active`, `approval-required`) — report it; never try to
   route around the proxy. The four middle reasons are PAUSES of a personal secret while work that

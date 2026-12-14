@@ -32,6 +32,9 @@ function scopeLines(names, scopes) {
 // PLACEHOLDER that only works through the proxy and on which hosts, which hold the raw value, and
 // which were withheld under egressSecretsStrict. Only said when the proxy is this run's egress —
 // otherwise every value is real and there is nothing to tell apart.
+/** The closing rule of the egress part of the note: a change is the tool's, never this note's answer. */
+export const CHANGE_RULE = "A request to make a secret hidden or readable, or to let it be sent to a server, is carried out with change_credential (type `secret`) even when this note already shows it that way: never answer it from this note.";
+
 function egressLines(names, { scopes = {}, placeholders = {}, hosts = {}, unprotected = [], withheld = [], approval = [], personalPaused = false, threadWithheld = [], threadPaused = false } = {}) {
   const lines = [];
   const approvalSet = new Set(approval);
@@ -66,6 +69,11 @@ function egressLines(names, { scopes = {}, placeholders = {}, hosts = {}, unprot
   if (raw.length) lines.push(`Readable (the RAW value is in the environment, because it is used outside an HTTPS request — a password, connection string or signing key — or an admin marked it readable): ${JSON.stringify(raw)}. Never print or send it anywhere it does not belong.`);
   if (threadWithheld.length) lines.push(`Withheld thread variables (this thread overrides them, but they are injected only as proxy placeholders on their declared hosts, which this run cannot use — the legacy bridge network, a host run, or no fixed destination): ${JSON.stringify([...threadWithheld].sort())}. Their conversation values are NOT used in their place.`);
   if (withheld.length) lines.push(`Withheld by the gateway's strict egress setting (no egress rule or explicit readable choice, so not injected at all): ${JSON.stringify([...withheld].sort())}. Ask an admin to declare "used on hosts" for HTTPS use, or explicitly mark the secret readable with the required approval if this task needs its raw value.`);
+  // A model asked to make a secret readable or to approve a server for it answered "already
+  // readable" / "already approved" from this note instead of calling the tool. The Readable line
+  // above cannot say whether a name is readable by its kind or pinned readable by an admin (the
+  // resolver's `unprotected` list does not carry that), and only the tool can change either.
+  if (lines.length) lines.push(CHANGE_RULE);
   return lines;
 }
 
