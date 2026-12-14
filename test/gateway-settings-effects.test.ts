@@ -78,15 +78,18 @@ async function effectsChild(): Promise<void> {
     return (defaults.makeDefaultLicense as (engine: string, options: Json) => Promise<Json>)(engine, options);
   } } });
   const { createSettingsRouter } = await import("../src/web/routes/settings.js");
+  // The Slack manager's state before each save (a scenario's fourth element names another).
+  let slackStatus = "connected";
   const slack = {
-    snapshot: () => ({ status: "disconnected", connected: false }),
+    snapshot: () => ({ status: slackStatus, connected: slackStatus === "connected" }),
     connect: async () => { calls.push("slack.connect"); return { status: "connected", connected: true }; },
   };
   const { base, close } = await listen((createSettingsRouter as (options: Json) => express.Router)({ slack }));
   const seed = await seedSettings();
   const storedGrants = (settings.getSettings() as Json).accessGrants;
-  // [name, body, the stored settings to start from (default: the seed)]
-  const scenarios: Array<[string, Json, Json?]> = [
+  // [name, body, the stored settings to start from (default: the seed), the Slack manager's status
+  // (default: connected)]. `connectSlack: undefined` sends the body without the flag.
+  const scenarios: Array<[string, Json, Json?, string?]> = [
     ["env changed", { sessionKeepalive: "5m" }],
     ["env unchanged", { sessionKeepalive: seed.sessionKeepalive }],
     ["default-license changed", { engine: "claude" }],
@@ -112,10 +115,22 @@ async function effectsChild(): Promise<void> {
       engine: "claude", maxConcurrentRuns: 21, reservedInteractiveRuns: 6, adminPassword: "a-new-admin-password", currentAdminPassword: SEED_ADMIN_PASSWORD,
       licenseKey: "a-new-license-key", accessGrants: { skills: [], allowedMcps: [] }, sessionKeepalive: "5m", skillsSyncIntervalMinutes: 30, connectSlack: true,
     }],
+    // The Slack reconnect: `connectSlack` true always, false never, and absent only when the save
+    // changed a Slack connection key or Slack is configured but neither connected nor connecting.
+    ["slack: flag absent, an unrelated key changed", { connectSlack: undefined, logoColor: "#abcdef", maxConcurrentRuns: 21 }],
+    ["slack: flag absent, a Slack token changed", { connectSlack: undefined, slackBotToken: "xoxb-cg-effects-new-bot-token" }],
+    ["slack: flag absent, the same Slack token again", { connectSlack: undefined, slackBotToken: SECRET_MARKERS.slackBotToken }],
+    ["slack: flag absent, another chat system's connection key changed", { connectSlack: undefined, teamsTenantId: "cg-effects-tenant" }],
+    ["slack: flag true, an unrelated key changed", { connectSlack: true, logoColor: "#abcdef" }],
+    ["slack: flag false, a Slack token changed", { connectSlack: false, slackBotToken: "xoxb-cg-effects-new-bot-token" }],
+    ["slack: flag absent, configured but disconnected", { connectSlack: undefined, logoColor: "#abcdef" }, seed, "disconnected"],
+    ["slack: flag absent, configured after a failed connect", { connectSlack: undefined, logoColor: "#abcdef" }, seed, "error"],
+    ["slack: flag absent, configured and reconnecting on its own", { connectSlack: undefined, logoColor: "#abcdef" }, seed, "connecting"],
   ];
   const out: Json = {};
-  for (const [name, body, start = seed] of scenarios) {
+  for (const [name, body, start = seed, status = "connected"] of scenarios) {
     settings.saveSettings(start);
+    slackStatus = status;
     calls.length = 0;
     process.env.SESSION_KEEPALIVE = "env-sentinel";
     const answer = await call(base, "PUT", { connectSlack: false, ...body });
@@ -143,7 +158,7 @@ function runChild(mode: string): Json {
 
 async function parentTests(): Promise<void> {
   const { GATEWAY_SETTINGS_FIELDS, GATEWAY_SETTING_EFFECTS } = await import("../src/config/gateway-settings.ts");
-  const { SETTINGS_EFFECTS, changedSettingKeys, restartNeededOf, settingsEffectsOf } = await import("../src/web/settings-write.ts");
+  const { SETTINGS_EFFECTS, changedSettingKeys, connectionSettingsChanged, restartNeededOf, settingsEffectsOf, slackReconnectWanted } = await import("../src/web/settings-write.ts");
 
   // ── 1. The declarations ───────────────────────────────────────────────────────────────────────
   test("the effect map holds exactly the declared effects, and each is carried by the keys it serves", () => {
@@ -172,6 +187,33 @@ async function parentTests(): Promise<void> {
     assert.deepEqual(settingsEffectsOf([], { patch: { engine: "codex" }, defaultBefore: "claude" }), ["default-license"]);
     assert.deepEqual(settingsEffectsOf(["engine"], { patch: { engine: "claude" }, defaultBefore: "claude" }), []);
     assert.deepEqual(settingsEffectsOf(["engine"], { patch: {}, defaultBefore: "claude" }), []);
+  });
+
+  test("each reconnect key names the chat system it configures, and only those keys do", () => {
+    const byTransport: Json = {};
+    for (const field of GATEWAY_SETTINGS_FIELDS) {
+      assert.equal(field.applies === "reconnect", Boolean(field.transport), field.name);
+      if (field.transport) (byTransport[field.transport] ??= []).push(field.name);
+    }
+    assert.deepEqual(byTransport.slack, ["slackBotToken", "slackAppToken", "slackSigningSecret"]);
+    assert.ok(byTransport.googlechat.length && byTransport.msteams.length);
+    assert.equal(connectionSettingsChanged(["logoColor", "teamsTenantId"], "slack"), false);
+    assert.equal(connectionSettingsChanged(["logoColor", "slackSigningSecret"], "slack"), true);
+  });
+
+  test("the Slack reconnect decision: true always, false never, absent only for a connection change or a dropped connection", () => {
+    const up = { status: "connected", connected: true };
+    for (const status of ["connected", "connecting", "disconnected", "error"]) {
+      const snapshot = { status, connected: status === "connected" };
+      assert.equal(slackReconnectWanted(true, false, snapshot), true);
+      assert.equal(slackReconnectWanted(false, true, snapshot), false);
+      assert.equal(slackReconnectWanted(undefined, true, snapshot), true);
+    }
+    assert.equal(slackReconnectWanted(undefined, false, up), false);
+    assert.equal(slackReconnectWanted(undefined, false, { status: "connecting", connected: false }), false);
+    assert.equal(slackReconnectWanted(undefined, false, { status: "disconnected", connected: false }), true);
+    assert.equal(slackReconnectWanted(undefined, false, { status: "error", connected: false }), true);
+    assert.equal(slackReconnectWanted("yes", false, up), false, "a flag that is not a boolean counts as absent");
   });
 
   test("restartNeeded lists the changed restart settings in table order, and nothing else", () => {
@@ -207,6 +249,16 @@ async function parentTests(): Promise<void> {
       "restart-needed unchanged": ok([]),
       "every effect at once": ok(["applySettingsToEnv", "makeDefaultLicense:claude", "refreshRunSlots", "invalidateAllSessions", "onLicenseKeyChanged", "slack.connect", "syncWorkspaceSkillsOrThrow"],
         { env: "5m", restartNeeded: ["skillsSyncIntervalMinutes"], defaultLicense: moved, workspaceSync: synced }),
+      "slack: flag absent, an unrelated key changed": ok(["refreshRunSlots"]),
+      // applySettingsToEnv rewrites every variable from the stored settings, the seed's keepalive included.
+      "slack: flag absent, a Slack token changed": ok(["applySettingsToEnv", "slack.connect"], { env: "17m" }),
+      "slack: flag absent, the same Slack token again": ok([]),
+      "slack: flag absent, another chat system's connection key changed": ok([]),
+      "slack: flag true, an unrelated key changed": ok(["slack.connect"]),
+      "slack: flag false, a Slack token changed": ok(["applySettingsToEnv"], { env: "17m" }),
+      "slack: flag absent, configured but disconnected": ok(["slack.connect"]),
+      "slack: flag absent, configured after a failed connect": ok(["slack.connect"]),
+      "slack: flag absent, configured and reconnecting on its own": ok([]),
     });
   });
 

@@ -2,6 +2,18 @@
 
 ## 0.7.3 — in development
 
+- Fixed: the admin connection lists (and `GET /api/mcp/available`) showed lines of Claude Code's
+  `claude mcp list` diagnostics as servers, such as "└ [Warning] [<server>] …", "For help
+  configuring MCP servers, see" and "Location". Only real server rows are listed now; they could
+  never be selected, so no stored selection changes.
+
+- Fixed: saving one gateway setting through `PUT /api/settings` without `connectSlack` (an API
+  client changing, say, the run API key) reconnected Slack, and for about a minute every run into a
+  Slack channel was refused with 503 "membership being verified again". A save now reconnects Slack
+  only when asked (`connectSlack: true`), when it changed a Slack token, or when Slack is
+  configured but not connected; `connectSlack: false` still never reconnects. The admin pages
+  already sent the flag and behave as before.
+
 - Added: GPT-6.3 Astra (`gpt-6.3-astra`) in the Codex model choices, first in the bundled list,
   so the `:astra` shortcut now selects it. Usage estimates price it at OpenAI's launch rate (the
   same as 6.2 Astra), and turns already run on it are priced on the next refresh.

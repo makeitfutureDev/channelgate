@@ -131,21 +131,33 @@ export function persistedSelectionForEngine(engine, entry) {
   return null;
 }
 
-// Parse `claude mcp list` lines: "<name>: <target> - <status>"
+// The section `claude mcp list` prints after the server rows. Everything from it on is about
+// configuration files, never a server: "[Has warnings] User config …", "Location: <file>",
+// indented "└ [Warning] [<name>] …" lines and "For help configuring MCP servers, see: <url>".
+const CLAUDE_DIAGNOSTICS_HEADER = /^MCP config diagnostics\b/i;
+// A server's name starts with a letter or digit ("linear", "plugin:x:y", "claude.ai Drive"),
+// never with a bracket, a tree glyph or other punctuation.
+const CLAUDE_SERVER_NAME_START = /^[\p{L}\p{N}]/u;
+
+// Parse `claude mcp list` server rows: "<name>: <target> - <status>", each starting in the first
+// column and always ending in its health status. Headers ("Checking MCP server health…"), blank
+// lines, indented lines and the diagnostics section are not servers.
 function parseClaude(text) {
   const servers = [];
   for (const raw of text.split("\n")) {
+    if (/^\s/.test(raw)) continue; // indented: a warning or detail under another line
     const line = raw.trim();
+    if (CLAUDE_DIAGNOSTICS_HEADER.test(line)) break;
     const sep = line.indexOf(": ");
-    if (sep <= 0) continue; // skip headers / blanks / warnings
+    if (sep <= 0) continue; // a header or a blank line
     const name = line.slice(0, sep).trim();
+    if (!CLAUDE_SERVER_NAME_START.test(name)) continue;
     let rest = line.slice(sep + 2).trim();
-    let status = "";
     const dash = rest.lastIndexOf(" - ");
-    if (dash > 0) {
-      status = rest.slice(dash + 3).trim();
-      rest = rest.slice(0, dash).trim();
-    }
+    if (dash <= 0) continue; // a server row always ends in " - <status>"
+    const status = rest.slice(dash + 3).trim();
+    rest = rest.slice(0, dash).trim();
+    if (!status) continue;
     // Strip a trailing transport annotation like " (HTTP)" / " (SSE)" that `mcp list` appends.
     const target = rest.replace(/\s*\((?:HTTP|SSE|stdio)\)\s*$/i, "").trim();
     if (!name || !target) continue;

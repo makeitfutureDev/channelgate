@@ -3811,11 +3811,20 @@ writes it, who may change it, the Enterprise feature saveSettings checks, from w
   it always did, so re-enabling a disabled stored default moves the threads although the stored key
   is unchanged), `run-slots` (`maxConcurrentRuns`,
   `reservedInteractiveRuns`), `sessions` (`adminPassword`: every admin session is signed out),
-  `license-key` (`licenseKey`: verified again), the Slack reconnect, then `workspace-skills`
+  `license-key` (`licenseKey`: verified again), the Slack reconnect (below), then `workspace-skills`
   (`accessGrants`; a failed sync still answers 503 with `saved: true`). The functions are a closed
   map (`SETTINGS_EFFECTS`). A value sent again unchanged runs nothing: for example re-sending the
   stored license key no longer starts a verification, and clearing an admin password already
   cleared no longer signs every admin out.
+- The Slack reconnect after a save follows the body's `connectSlack`: `true` reconnects (with
+  complete tokens), `false` never does, and when the body leaves it out the save reconnects only
+  if it changed a Slack connection key (the table's `transport: "slack"` declaration on the
+  `reconnect` keys `slackBotToken`, `slackAppToken`, `slackSigningSecret`) or Slack is configured
+  but neither connected nor already reconnecting (`disconnected` or `error`). Before 0.7.3 a body
+  without the flag always reconnected, so an API client saving one unrelated key (the run API key,
+  say) dropped a working connection and every Slack channel's runs answered 503 "membership being
+  verified again" for about a minute. Every `reconnect` key names its chat system, and the table
+  refuses to load otherwise. → TEST-PLAN: Gateway settings after-save effects; Slack reconnect on save
 - **Restart notice:** every settings answer carries `restartNeeded`, the settings this save
   changed that count only after the daemon restarts (`applies: "restart"`, in table order; today
   the skills sync interval is the one such key the form writes). A `GET` and a refused stale save
@@ -15743,7 +15752,8 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   without starting a headless run or creating another root. `idempotencyKey` remains separate
   with its existing 15-minute window; a collision across keyed conversations returns 409.
   Keyed session/resume fields are null until completion. While a Slack channel's membership is
-  being verified again after Slack reconnected (an admin Settings save reconnects Slack), a run in
+  being verified again after Slack reconnected (a settings save that changed a Slack token or asked
+  for it with `connectSlack: true` reconnects Slack), a run in
   it is refused with 503 and a plain retry message instead of a bare 409 "bad request"; a channel
   archived because the bot was removed answers 409 with that reason. No job is created in either
   case. The admin console's channel routes (settings, secrets, instructions) answer the same

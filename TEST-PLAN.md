@@ -3285,6 +3285,28 @@ npm run check:types && npm run check:static
 - QA registry: the Claude and Codex cases for this entry are NOT yet in the registry; the
   coordinator adds them at the programme's landing step.
 
+## `claude mcp list` diagnostics are not servers (0.7.3, 2026-12-14)
+
+Regression: `GET /api/mcp/available` and the admin connection pickers listed Claude Code's
+diagnostics as servers ("└ [Warning] [<server>] …", "For help configuring MCP servers, see",
+"Location"), because `parseClaude` (`src/gateway/mcp-discovery.js`) took any line with ": " as a
+row. It now takes only first-column rows ending in " - <status>" and stops at the "MCP config
+diagnostics" section. Antigravity lists through the same parser; Codex reads app-server JSON
+and had no such lines. Engine-independent: the gateway's own parsing of the host's CLI output.
+
+```sh
+node scripts/run-tests.mjs test/mcp-discovery.test.js test/mcp-discovery-lister.test.ts test/claude-mcp-selection-admission.test.js
+```
+
+- [x] `mcp-discovery`: the recorded output shape (two servers, a plugin row, a claude.ai connector
+  row, then the diagnostics with a help line, a `Location` line and an indented warning) yields
+  exactly the four servers; a row without a status, an indented row and a bracketed line are
+  skipped.
+- [ ] On a gateway host whose Claude configuration has a warning (for example a server URL naming
+  a variable that is not set), sign in to the admin console and open
+  `/api/mcp/available` (or the Connections picker). Expected: only configured server names; no
+  entry starting with "└", "For help" or "Location". Pass: none of those appear.
+
 ## The guide and license tools are `gateway_guide` and `gateway_license` (0.7.3, 2026-12-06)
 
 Automated:
@@ -4944,6 +4966,25 @@ and no engine reads the answer.
   `"restartNeeded": []` (run slots are resized at once, no restart), and after a reload the page
   shows the new value. Pass: both.
 
+### Slack reconnect on save (0.7.3, 2026-12-14)
+
+Regression: a `PUT /api/settings` body without `connectSlack` (an API client saving one unrelated
+key) reconnected a working Slack connection, and `POST /api/runs` into Slack channels answered 503
+"membership being verified again" for about a minute. Now `connectSlack: true` reconnects,
+`false` never does, and an absent flag reconnects only when the save changed a Slack connection
+key (`transport: "slack"` in `src/config/gateway-settings.ts`) or Slack is configured but
+`disconnected` or `error` (`slackReconnectWanted`, `src/web/settings-write.ts`). Automated in
+`test/gateway-settings-effects.test.ts` (scenarios `slack: …` and the decision table).
+Engine-independent: decided by the admin settings route before any turn.
+
+- [ ] On the test gateway with Slack connected, from the browser console of the signed-in admin
+  page: `await (await fetch("/api/settings", { method: "PUT", headers: { "content-type":
+  "application/json", "x-cg-request": "1" }, body: JSON.stringify({ logoColor: "#123456" })
+  })).json()` (no `connectSlack`), then at once `POST /api/runs` into a Slack test channel with the
+  run API key. Expected: the save answers 200 with the Slack connection still connected, the
+  gateway log shows no Slack connect line for it, and the run is accepted (no 503
+  `channel_membership_unverified`). Pass: all three.
+
 ## Notice cards defined once; Slack reminder Acknowledge button (0.7.3, 2026-12-06)
 
 A background job's started notice and a reminder's notices are one neutral card each
@@ -5132,10 +5173,14 @@ and file access enabled, Google Chat with the history scope approved, the gatewa
 a `report.csv` in the channel's work folder; in a thread, an earlier message from another person
 carrying `budget.xlsx`, posted before the bot was mentioned):
 
-1. In that thread, mention the bot: "catch me up on this thread". Pass: the agent calls
-   `conversation_history` with `thread: "current"` and summarizes the earlier messages, naming
-   `budget.xlsx`; on Slack the result shows the file's id, MIME type and size. Fail: it asks people
-   to repeat themselves, or reads another conversation.
+1. In that thread, mention the bot: "catch me up on this thread, and tell me the attached file's
+   type and its size in bytes". Pass: the agent calls `conversation_history` with
+   `thread: "current"` and summarizes the earlier messages, naming `budget.xlsx` and stating the
+   type and size the tool returned; on Slack the result shows the file's id, MIME type and size.
+   Fail: it asks people to repeat themselves, reads another conversation, or states a type or size
+   without the call. (The request asks for the type and size because a thread's replay already
+   names an earlier message's files, so a plain catch-up no longer needs the tool; the replay never
+   carries a file's id, type or size.)
 2. "download the spreadsheet posted above and tell me the total of the first column". Pass: the
    agent calls `conversation_download_file` (Slack: `file` with the id from step 1; Teams and
    Google Chat: `message`/`thread`/`file`), gets a path under this thread's `uploads/`, reads it and
