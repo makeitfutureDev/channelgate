@@ -16628,6 +16628,16 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   channel/thread ids come only from trusted gateway context. The injected `gateway-usage` skill
   routes chart requests to the tool and tells the AI not to truncate silently or duplicate the chart
   in its prose. Any allowed user. → TEST-PLAN: Native Slack charts.
+- **After a posted chart or table, the reply does not restate it** (0.7.3). `charts.md`,
+  `tables.md` and `composed-replies.md` each say, and `post_chart` / `post_table` say in their
+  descriptions and success answers (`AFTER_VISUAL`, `src/mcp/tools/chat-replies.ts`): the reply
+  says what the visual is and anything it cannot show (a caveat, a next step) and does not restate
+  its values; one takeaway sentence only when the person asked for a conclusion. The pages ship on
+  Slack only (Teams and Google Chat drop them, and neither offers the tools). Trailing table rows
+  whose cells are all empty (blank, `—`, `–`, `-`, or an object cell with no text, link, mention or
+  button) are dropped in the one table schema `post_table` and every composed reply's table are
+  read through (`tableFieldsSchema`, `src/platforms/reply-blocks.ts`); an empty row in the middle
+  stays, and a table of only empty rows is refused. → TEST-PLAN: After a posted chart or table.
 - **Composed replies** — `compose_reply` (gateway control MCP, `src/slack/reply-blocks.js`)
   attaches native Block Kit to the agent's FINAL answer so one message carries the takeaway and
   its visuals: 1–12 ordered `sections` of type `text` (Markdown → mrkdwn section), `chart` (the
