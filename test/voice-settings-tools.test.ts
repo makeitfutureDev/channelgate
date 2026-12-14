@@ -163,6 +163,48 @@ test("read_settings says what the thread runs on with the choices, and changes n
   assert.deepEqual([f.rows(), audits().length, f.notices.length, f.runs.length], [{}, 0, 0, 0]);
 });
 
+// QA VOICE-SETTINGS-01: asked "which model is this thread on?", the voice said only the model.
+// The answer now leads with one sentence naming harness, model and effort as the Activity page's
+// Settings panel shows them (display names, the default said as the panel says it), and the
+// voice is told to say it whole.
+test("read_settings answers with one sentence naming harness, model and effort as the Settings panel shows them", async (t) => {
+  const f = await call(t);
+  // Nothing chosen anywhere: the gateway's Claude default, the model's own effort.
+  const plain = await f.tool("read_settings");
+  assert.equal(plain.say, "This thread runs on harness Claude Code (default from the gateway), model sonnet (default from the gateway), effort default (follows the conversation).");
+  assert.equal(Object.keys(plain)[0], "say");
+  // A thread of its own on Codex: the harness's display name and the model's display label, not their ids.
+  const { changeThreadRuntime } = await load("../src/gateway/thread-engine.js");
+  changeThreadRuntime(f.entry.slug, THREAD, () => ({ engine: "codex", model: "gpt-6-sol", effort: "high" }));
+  const codex = await f.tool("read_settings");
+  const label = (codex.settings as Loose[]).find((item) => item.setting === RUNTIME_MODEL)!.choices.find((choice: string) => choice.endsWith("(gpt-6-sol)")).replace(" (gpt-6-sol)", "");
+  assert.notEqual(label, "gpt-6-sol");
+  assert.equal(codex.say, `This thread runs on harness Codex, model ${label}, effort high.`);
+  // The conversation's default, asked for by scope, is said as the conversation's.
+  assert.match((await f.tool("read_settings", { scope: "conversation" })).say, /^This conversation's default is harness Claude Code \(default from the gateway\), model .+, effort default \(follows the gateway\)\.$/);
+  // Reading stays a read.
+  assert.deepEqual([audits().length, f.notices.length, f.posted.length, f.runs.length], [0, 0, 0, 0]);
+  // The voice is told to say all three whichever one was asked about.
+  const description = String(TOOL_DECLARATIONS.find((tool: Loose) => tool.name === "read_settings").description);
+  assert.match(description, /model, harness, engine or effort/);
+  assert.match(description, /say that sentence in full, all three, even when the caller asked about only one of them/);
+  assert.match(voiceSettingsRule(), /say its say sentence in full: the harness, the model and the effort, all three/);
+});
+
+test("each value is worded as the Settings panel shows it: own, inherited, kept by the session, or left to the default", async () => {
+  const { panelValueText } = await import("../src/gateway/settings/wording.ts");
+  const options = [{ value: "claude", label: "Claude Code" }, { value: "codex", label: "Codex" }];
+  const view = (extra: Loose): any => ({ scope: "thread", value: "", effective: "", inheritedFrom: null, options, ...extra });
+  assert.equal(panelValueText(view({ value: "codex", effective: "codex" })), "Codex");
+  assert.equal(panelValueText(view({ effective: "claude", inheritedFrom: "channel" })), "Claude Code (default from the conversation)");
+  assert.equal(panelValueText(view({ effective: "codex", inheritedFrom: "session" })), "Codex (this thread started on it and keeps it)");
+  assert.equal(panelValueText(view({ inheritedFrom: "gateway" })), "default (follows the conversation)");
+  assert.equal(panelValueText(view({ scope: "channel" })), "default (follows the gateway)");
+  // A value no option lists is said as it is stored; a list is said item by item.
+  assert.equal(panelValueText(view({ value: "gpt-x", effective: "gpt-x" })), "gpt-x");
+  assert.equal(panelValueText(view({ value: ["claude", "codex"], effective: ["claude", "codex"] })), "Claude Code, Codex");
+});
+
 test("a change is read back first and made only after the caller said yes: one audit row for the voice door and one line in the thread", async (t) => {
   const f = await call(t);
   f.caller("Set the effort of this thread to high.");
