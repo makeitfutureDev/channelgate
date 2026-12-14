@@ -1,5 +1,40 @@
 # ChannelGate — Features
 
+## A private Slack conversation stored as public is shown to its members only (0.7.3, 2026-12-14)
+
+A Slack conversation's stored kind (`channel`, or the membership-event letter `C`) is no longer
+enough to show its name to someone who is not in it. Rows registered before 2026-08-19 were
+written by a registration that defaulted every unknown kind to `"channel"`, and the store kept a
+known kind for good afterwards, so a private channel recorded that way (or a public channel
+converted to private since) was listed in App Home → Channels, on the Activity page and by
+`my_conversations` to every authorized person, members or not.
+
+- **One rule for every Slack listing** (`src/slack/conversation-privacy.ts`,
+  `confirmedPublicConversation`): a conversation is shown without a membership check only when
+  Slack confirms now that it is public. The app's own listing of the public channels it is in
+  (`users.conversations`, one paged read cached for five minutes per connection) confirms a whole
+  page at once; a row stored as public that the listing does not hold is asked of
+  `conversations.info` (cached ten minutes; a failed lookup is remembered for one). Anything not
+  confirmed takes the membership path private conversations always took, where a failed lookup
+  hides the row. App Home's Channels tab (`src/slack/handlers/home.ts` `homeVisibleChannels`) and
+  the Slack access the Activity page, App Home's Activity tab, the conversation service and
+  `my_conversations` share (`src/slack/home-threads.js` `accessContext`) both call it. A page of 25
+  real public channels costs one listing call and no per-row lookup.
+- **The stored kind is corrected in the safe direction.** When Slack reports a private kind for a
+  row stored as public, the row is rewritten through `upsertChannelEntry` (`src/config/store.js`),
+  which now accepts exactly one change of a known kind: `channel` → `group`/`mpim`. A private kind
+  is never turned public, and a row is never created by the check.
+- **No writer records a guessed public kind.** A question form's submitted answers
+  (`src/slack/questions.js`) and a fork's opening turn (`src/slack/thread-fork-batch.js`) passed
+  `channel_type: "channel"` for every non-DM conversation, which registration takes as Slack's own
+  word; a code channel's first turn (`src/slack/code-channel-kickoff.js`) did the same for an
+  unknown kind. They now leave a non-DM kind unset, so registration reads it from Slack.
+- Microsoft Teams and Google Chat are unaffected: their `/home` list and Activity access read the
+  conversation's roster for every kind (`src/platforms/thread-conversation-surface.ts`,
+  `membersOnly`), never a stored kind.
+
+→ TEST-PLAN: A private Slack conversation stored as public is shown to its members only.
+
 ## Claude Code's Monitor tool has the shell's posture (0.7.3, 2026-12-13)
 
 Fixed. In a Worker channel (shell allowed, Auto off) Claude Code refused its own blocking

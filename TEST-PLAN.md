@@ -11,6 +11,41 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A private Slack conversation stored as public is shown to its members only (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading). Engine-independent: the listing is decided before any turn and no
+engine runs; Claude and Codex cannot affect it.
+
+```sh
+node scripts/run-tests.mjs test/app-home-channels.test.js test/home-threads.test.js test/historical-completion.test.js test/activity.test.js test/activity-access-matrix.test.ts test/conversation-service.test.ts test/my-conversations-tools.test.ts test/question-interactions.test.js test/thread-fork-batch.test.js test/code-channels.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14): `test/app-home-channels.test.js`: a conversation stored as
+  `"channel"` that Slack reports private is hidden from a non-member and shown to a member; a
+  failed listing and lookup hide it; a page of 25 real public channels makes exactly one
+  `users.conversations` call and no `conversations.info` or `conversations.members` call, and a
+  second open within the cache makes none; the stored kind becomes `group`, the letter `C` of a
+  confirmed public channel becomes `channel`, and a stored private kind never becomes public.
+  `test/home-threads.test.js`: the same conversation's threads stay off a non-member's Activity
+  list and reach a member's, and an unanswered lookup hides them and changes nothing stored.
+  Fixtures whose subject is not privacy answer from the store
+  (`test/fixtures/slack-stored-privacy.ts`).
+
+Live acceptance (engine-independent). Fixture: on Xavier, a private Slack QA channel the app is a
+member of whose stored row says `"channel"` (find one read-only:
+`sqlite3 -readonly ~/.channelgate/gateway.db "select channel_id from channels where json_extract(data,'$.type') in ('channel','C')"`
+and pick one Slack reports private to the app), with one approved QA account that is a member and
+one approved QA account that is not.
+- [ ] As the non-member, open the app's Home → Channels. Pass: the private channel is not listed
+  and the header count does not include it. Then open the Activity page and ask the agent in a
+  direct message "list my conversations in every channel". Pass: neither names it.
+- [ ] As the member, do the same. Pass: the channel is listed on Home and its threads appear on
+  the Activity page.
+- [ ] After either open, read the row again (read-only). Pass: its stored type is `group`.
+- [ ] A public QA channel is still listed for an approved non-member, with no delay a person
+  notices.
+
 ## GPT-6.3 Astra in the Codex model choices (0.7.3, 2026-12-14)
 
 Feature (FEATURES.md, "Codex defaults include GPT-6.3 Astra").

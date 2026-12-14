@@ -13,16 +13,34 @@ const { upsertChannelEntry, getChannelEntry } = await import("../src/config/stor
 const { resolveConversation } = await import("../src/slack/message-pipeline.js");
 
 // Fake Slack client backed by a channelId -> members map; counts API calls for the cache test.
-function makeClient(membersByChannel) {
+// `publicIds` are the public channels the app's own listing (users.conversations) reports, and
+// `kinds` what conversations.info says of a channel ("channel" | "group" | "mpim", or absent: fails).
+function makeClient(membersByChannel, { publicIds = ["C_PUB", "C_LETTER"], kinds = {}, listingFails = false } = {}) {
   const calls = [];
+  const api = [];
   return {
     calls,
+    api,
+    users: {
+      conversations: async (args) => {
+        api.push(`users.conversations:${args.types}`);
+        if (listingFails) throw new Error("ratelimited");
+        return { channels: publicIds.map((id) => ({ id })), response_metadata: {} };
+      },
+    },
     conversations: {
       members: async ({ channel }) => {
         calls.push(channel);
+        api.push(`conversations.members:${channel}`);
         const members = membersByChannel[channel];
         if (!members) throw new Error("channel_not_found");
         return { members, response_metadata: {} };
+      },
+      info: async ({ channel }) => {
+        api.push(`conversations.info:${channel}`);
+        const kind = kinds[channel];
+        if (!kind) throw new Error("channel_not_found");
+        return { channel: { id: channel, is_private: kind !== "channel", is_mpim: kind === "mpim" } };
       },
     },
   };
@@ -156,4 +174,68 @@ test("the membership probe stops at the display limit instead of paging every pr
 
   assert.equal(visible.length, 26, "one past the 25 rendered lines — enough to label the count 25+");
   assert.equal(client.calls.length, 26, "and exactly that many conversations.members calls, not 40");
+});
+
+// ── A stored public type is a claim Slack must confirm ──────────────────────────────────────────
+// Rows written before the kind was read from Slack (the old "default to channel" registration,
+// a synthetic answer or fork event that said "channel") and channels converted to private since
+// can carry "channel" for a private conversation. Its name must still reach members only.
+
+test("a private conversation stored as public is hidden from a non-member and shown to a member", async () => {
+  const id = "C_MISLABELED_PRIV";
+  await upsertChannelEntry(id, { name: "#mislabeled", type: "channel", isDM: false });
+  const row = [{ channelId: id, name: "mislabeled", type: "channel", meta: {} }];
+  const kinds = { [id]: "group" };
+
+  const outsider = makeClient({ [id]: ["U2"] }, { publicIds: [], kinds });
+  assert.deepEqual(await homeVisibleChannels(outsider, row, "U1", { cache: new Map() }), [], "a non-member does not see the name");
+  assert.ok(outsider.api.includes(`conversations.info:${id}`), "Slack was asked, not the stored row");
+
+  const member = makeClient({ [id]: ["U1"] }, { publicIds: [], kinds });
+  assert.deepEqual((await homeVisibleChannels(member, row, "U1", { cache: new Map() })).map((c) => c.name), ["mislabeled"]);
+});
+
+test("the stored type is corrected to the private kind Slack reports, through the store", async () => {
+  const id = "C_CONVERTED";
+  await upsertChannelEntry(id, { name: "#converted", type: "channel", isDM: false });
+  const client = makeClient({ [id]: [] }, { publicIds: [], kinds: { [id]: "group" } });
+  await homeVisibleChannels(client, [{ channelId: id, name: "converted", type: "channel", meta: {} }], "U1", { cache: new Map() });
+  assert.equal((await getChannelEntry(id)).type, "group", "public → private is written");
+
+  // The letter spelling of a confirmed public channel becomes the message-event spelling.
+  const letter = "C_LETTER_FIX";
+  await upsertChannelEntry(letter, { name: "#letter" });
+  const { getDb } = await import("../src/db/index.js");
+  getDb().prepare("UPDATE channels SET data = json_set(data, '$.type', 'C') WHERE channel_id = ?").run(letter);
+  const listed = makeClient({}, { publicIds: [letter] });
+  await homeVisibleChannels(listed, [{ channelId: letter, name: "letter", type: "C", meta: {} }], "U1", { cache: new Map() });
+  assert.equal((await getChannelEntry(letter)).type, "channel");
+});
+
+test("a failed privacy lookup hides a row stored as public unless membership is proven", async () => {
+  const id = "C_UNREADABLE";
+  const row = [{ channelId: id, name: "unreadable", type: "channel", meta: {} }];
+  const blind = makeClient({}, { publicIds: [], listingFails: true }); // info and members both fail
+  assert.deepEqual(await homeVisibleChannels(blind, row, "U1", { cache: new Map() }), []);
+  const unlisted = makeClient({}, { publicIds: [] }); // listing ok, info fails, members fail
+  assert.deepEqual(await homeVisibleChannels(unlisted, row, "U1", { cache: new Map() }), []);
+});
+
+test("a page of 25 real public channels costs one listing call and no per-row lookups", async () => {
+  const page = Array.from({ length: 25 }, (_, i) => ({ channelId: `C_PAGE_${i}`, name: `pub${i}`, type: "channel", meta: {} }));
+  const client = makeClient({}, { publicIds: page.map((c) => c.channelId) });
+  const visible = await homeVisibleChannels(client, page, "U1", { cache: new Map(), limit: 26 });
+  assert.equal(visible.length, 25);
+  assert.deepEqual(client.api, ["users.conversations:public_channel"], "one paged listing, no conversations.info or members");
+  await homeVisibleChannels(client, page, "U1", { cache: new Map(), limit: 26 });
+  assert.equal(client.api.length, 1, "a second open within the TTL asks Slack nothing");
+});
+
+test("a stored public channel can move to private but a private one never back to public", async () => {
+  const id = "C_ONE_WAY";
+  await upsertChannelEntry(id, { name: "#one-way", type: "channel", isDM: false });
+  await upsertChannelEntry(id, { type: "group" });
+  assert.equal((await getChannelEntry(id)).type, "group");
+  await upsertChannelEntry(id, { type: "channel" });
+  assert.equal((await getChannelEntry(id)).type, "group");
 });

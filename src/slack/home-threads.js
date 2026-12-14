@@ -8,6 +8,7 @@ import { isAuthorized } from "../gateway/modes.js";
 import { getThreadSudo } from "../gateway/thread-engine.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { cachedConversationMemberIds, listJoinedPublicChannelIds } from "./members.js";
+import { confirmedPublicConversation, storedAsPublic } from "./conversation-privacy.ts";
 import { listPendingApprovals } from "../gateway/approvals.ts";
 import { clearDone, markDone } from "../gateway/followups.js";
 import { syncThreadDoneMarker } from "./thread-done-marker.js";
@@ -66,7 +67,7 @@ export async function accessContext(client, userId) {
     // Warm the membership of several private conversations at once (bounded), so the checks
     // that follow do not wait on Slack one conversation at a time.
     async prefetch(entries, concurrency = MEMBERSHIP_PREFETCH_CONCURRENCY) {
-      const ids = [...new Set([...entries].filter((e) => e && !["channel", "C"].includes(e.type)
+      const ids = [...new Set([...entries].filter((e) => e && !storedAsPublic(e)
         && platformOfConversation(e.channelId) === "slack").map((e) => e.channelId))];
       let next = 0;
       await Promise.all(Array.from({ length: Math.min(concurrency, ids.length) }, async () => {
@@ -80,8 +81,10 @@ export async function accessContext(client, userId) {
       if (!meta || entry.disabled || entry.archived || entry.deleted || meta.disabled || meta.archived || meta.deleted
         || (meta.botMembership && meta.botMembership !== "member") || !isAuthorized(meta, userId, Boolean(entry.isDM || meta.isDM), { isAdminUser: user.isAdmin === true, isApprovedUser: user.approved === true })) return false;
       // Public channels need gateway admission. Private/group/DM conversation names and content
-      // require actual Slack membership even for an organization admin, with no stale cache.
-      if (!["channel", "C"].includes(entry.type)) {
+      // require actual Slack membership even for an organization admin, with no stale cache. A
+      // stored public type is only a claim: Slack must confirm it (./conversation-privacy.ts),
+      // or the conversation takes the membership path too.
+      if (!(await confirmedPublicConversation(client, entry))) {
         if (!(await members(entry.channelId)).includes(userId)) return false;
       }
       if (threadTs && !user.isAdmin && await getThreadSudo(entry.slug, threadTs)) return false;
@@ -93,7 +96,7 @@ export async function accessContext(client, userId) {
     // the account's own listing; one conversation, or a listing that failed, asks the channel.
     async member(entry, { list = false } = {}) {
       if (!entry || platformOfConversation(entry.channelId) !== "slack") return false;
-      if (list && ["channel", "C"].includes(entry.type)) {
+      if (list && storedAsPublic(entry)) {
         const ids = await joinedPublic();
         if (ids) return ids.has(entry.channelId);
       }
