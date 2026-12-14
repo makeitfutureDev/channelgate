@@ -2,6 +2,11 @@
 
 ## 0.7.3 — in development
 
+- Fixed: the admin connection lists (and `GET /api/mcp/available`) showed lines of Claude Code's
+  `claude mcp list` diagnostics as servers, such as "└ [Warning] [<server>] …", "For help
+  configuring MCP servers, see" and "Location". Only real server rows are listed now; they could
+  never be selected, so no stored selection changes.
+
 - Fixed: saving one gateway setting through `PUT /api/settings` without `connectSlack` (an API
   client changing, say, the run API key) reconnected Slack, and for about a minute every run into a
   Slack channel was refused with 503 "membership being verified again". A save now reconnects Slack

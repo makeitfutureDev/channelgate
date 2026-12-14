@@ -316,3 +316,45 @@ test("a catalog capability rejected by transport admission cannot become a new C
 });
 
 // The lister table, its harness routing and the fail-closed answer: test/mcp-discovery-lister.test.ts.
+
+// The shape `claude mcp list` prints (recorded 2026-12-14 from Claude Code in a scratch HOME with
+// one stdio server and one HTTP server whose URL names a missing variable), plus the two other row
+// shapes it lists: a plugin server and a claude.ai connector. The diagnostics section after the
+// rows once came back as three "servers": the indented warning, the help line and "Location".
+const CLAUDE_MCP_LIST_OUTPUT = [
+  "Checking MCP server health…",
+  "",
+  "fixture-echo: true - - Not checked (folder not trusted; run `claude` here)",
+  "fixture-broken: https://example.invalid/${CG_MISSING_FIXTURE_VAR}/mcp (HTTP) - ✘ Failed to connect — ENOTFOUND: TypeError dialing https://example.invalid/REDACTED/mcp (ENOTFOUND)",
+  "plugin:fixture-plugin:docs: node /opt/fixture/docs.mjs - ✔ Connected",
+  "claude.ai Fixture Drive: https://drive.example.test/mcp - ! Needs authentication",
+  "",
+  "MCP config diagnostics ⚠",
+  "",
+  "For help configuring MCP servers, see: https://code.claude.com/docs/en/mcp",
+  "",
+  "[Has warnings] User config (available in all your projects)",
+  "Location: /home/operator/.claude.json",
+  " └ [Warning] [fixture-broken] mcpServers.fixture-broken: Missing environment variables: CG_MISSING_FIXTURE_VAR",
+  "",
+].join("\n");
+
+test("Claude discovery lists only server rows of `claude mcp list`, never its diagnostics, help or warning lines", async () => {
+  const catalog = await discovery.catalogFromClaudeList(CLAUDE_MCP_LIST_OUTPUT);
+  assert.deepEqual(catalog.map((entry) => entry.name), [
+    "claude.ai Fixture Drive", "fixture-broken", "fixture-echo", "plugin:fixture-plugin:docs",
+  ]);
+  assert.deepEqual(catalog.map((entry) => entry.connected), [false, false, false, true]);
+  for (const entry of catalog) assert.doesNotMatch(entry.name, /Warning|Location|For help|\[|└/);
+});
+
+test("Claude discovery skips a row with no health status and any indented or bracketed line before the diagnostics", async () => {
+  const catalog = await discovery.catalogFromClaudeList([
+    "healthy: node echo.mjs - ✔ Connected",
+    "no-status: node echo.mjs",
+    "  indented: node echo.mjs - ✔ Connected",
+    "[Note] something: node echo.mjs - ✔ Connected",
+    "└ [Warning] [healthy] mcpServers.healthy: a warning - with a dash",
+  ].join("\n"));
+  assert.deepEqual(catalog.map((entry) => entry.name), ["healthy"]);
+});

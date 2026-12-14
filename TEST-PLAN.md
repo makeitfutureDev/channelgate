@@ -3285,6 +3285,28 @@ npm run check:types && npm run check:static
 - QA registry: the Claude and Codex cases for this entry are NOT yet in the registry; the
   coordinator adds them at the programme's landing step.
 
+## `claude mcp list` diagnostics are not servers (0.7.3, 2026-12-14)
+
+Regression: `GET /api/mcp/available` and the admin connection pickers listed Claude Code's
+diagnostics as servers ("└ [Warning] [<server>] …", "For help configuring MCP servers, see",
+"Location"), because `parseClaude` (`src/gateway/mcp-discovery.js`) took any line with ": " as a
+row. It now takes only first-column rows ending in " - <status>" and stops at the "MCP config
+diagnostics" section. Antigravity lists through the same parser; Codex reads app-server JSON
+and had no such lines. Engine-independent: the gateway's own parsing of the host's CLI output.
+
+```sh
+node scripts/run-tests.mjs test/mcp-discovery.test.js test/mcp-discovery-lister.test.ts test/claude-mcp-selection-admission.test.js
+```
+
+- [x] `mcp-discovery`: the recorded output shape (two servers, a plugin row, a claude.ai connector
+  row, then the diagnostics with a help line, a `Location` line and an indented warning) yields
+  exactly the four servers; a row without a status, an indented row and a bracketed line are
+  skipped.
+- [ ] On a gateway host whose Claude configuration has a warning (for example a server URL naming
+  a variable that is not set), sign in to the admin console and open
+  `/api/mcp/available` (or the Connections picker). Expected: only configured server names; no
+  entry starting with "└", "For help" or "Location". Pass: none of those appear.
+
 ## The guide and license tools are `gateway_guide` and `gateway_license` (0.7.3, 2026-12-06)
 
 Automated:
