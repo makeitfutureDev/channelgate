@@ -11,7 +11,7 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
-## Dashboard QA fixes: chart totals, the status cell, Group order before the feed loads (0.7.3, 2026-12-14)
+## Dashboard QA fixes: chart totals, status cell, Group order and Columns before load (0.7.3, 2026-12-14)
 
 Fixes found by live QA (FEATURES.md: the admin Overview's charts; the Activity status label; the
 Group order dialog). Registry cases UI-DASH-02, ACTIVITY-WEB-04 and ACTIVITY-WEB-10;
@@ -40,6 +40,12 @@ npm run build:ui && npm run check:types && npm run check:static
   untouched draft on the next snapshot; a moved draft stays as moved after another save and
   snapshot; reopened, the dialog shows the newest saved order. Without the change the button is
   enabled while loading and the test fails there.
+- [x] Automated (2026-12-14): same file, Columns dialog, same rule: with a saved desktop layout
+  (Status before Comment, Comment hidden) and the first `/api/threads` answer held, both Columns
+  buttons are disabled while "Loading activity…"; once it arrives the dialog shows the saved
+  layout; a newer layout saved elsewhere replaces an open, untouched draft on the next snapshot; a
+  draft with Status moved stays as moved after another save and snapshot; reopened, the dialog
+  shows the newest saved layout. Without the change the test fails at the disabled check.
 
 Live acceptance (not yet executed; engine-independent). Fixture: Xavier's admin dashboard and a
 QA person's Activity page.
@@ -51,7 +57,9 @@ QA person's Activity page.
   cut with "…" if long, the full status on hover. Pass: nothing overlaps the Last time.
 - [ ] ACTIVITY-WEB-10: save an order with Idle first, reload, try Group order before the rows show.
   Expected: the button is disabled until they load; then the dialog shows Idle first. Pass: the
-  dialog never shows the default order in place of the saved one.
+  dialog never shows the default order in place of the saved one. Columns dialog, same rule:
+  save a layout with a column hidden, reload, try Columns before the rows show. Pass: the button
+  is disabled until they load, then the dialog shows the saved layout.
 
 ## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
 

@@ -586,3 +586,57 @@ test("Group order waits for the saved order: disabled while the feed loads, then
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test("Columns waits for the saved layout the same way: disabled while the feed loads, then the saved layout, an untouched open dialog follows a newer one and a changed draft stays", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+  await fixtures();
+  const f = await activityApp(t, { source: harnessSource(), options: { snapshot: slackSnapshot } });
+  const session = await f.signIn("gchat");
+  const save = async (order: string[], hidden: string[]) =>
+    assert.equal((await f.post(session, "/api/columns", { device: "desktop", order, widths: {}, hidden })).status, 200);
+  await save(["conversation", "status", "comment", "channel", "last", "actions"], ["comment"]);
+  const browser = await launchBrowser(t);
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(10_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error: Error) => errors.push(error.message));
+  const csp = await cspCollector(page);
+  await page.goto(await f.link("gchat"));
+  await page.waitForURL(/\/activity\/[A-Za-z0-9_-]{16}$/);
+  const home = page.url();
+  // The first snapshot is held until the test lets it through.
+  let release: () => void = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route((url: URL) => url.pathname.endsWith("/api/threads"), async (route: any) => { await held; await route.continue(); });
+  await page.goto(`${home}/feed-harness`);
+  await page.locator("#columns-quick").waitFor();
+  assert.equal(await page.locator("#summary").textContent(), "Loading activity…");
+  assert.equal(await page.locator("#columns-quick").isDisabled(), true, "no dialog of the default columns before the saved layout is known");
+  assert.equal(await page.locator("#columns-button").isDisabled(), true);
+  release();
+  await page.waitForFunction(() => globalThis.document.getElementById("summary")?.textContent !== "Loading activity…");
+  assert.equal(await page.locator("#columns-quick").isDisabled(), false);
+  assert.equal(await page.locator("#columns-button").isDisabled(), false);
+  const draft = () => page.$$eval("#columns-list li", (items: HTMLElement[]) => items.map(item => `${item.dataset.key}${item.dataset.hidden ? "-" : ""}`).join());
+  await page.locator("#columns-quick").click();
+  await page.locator("#columns-dialog[open]").waitFor();
+  assert.equal(await draft(), "conversation,status,comment-,channel,last,actions", "the saved layout");
+  // Saved in another tab while this dialog is open and untouched: the dialog follows it.
+  await save(["conversation", "comment", "channel", "status", "last", "actions"], []);
+  await page.evaluate(() => (globalThis as any).__feed.refresh());
+  await page.waitForFunction(() => Array.from(globalThis.document.querySelectorAll<HTMLElement>("#columns-list li")).map(item => item.dataset.key).join() === "conversation,comment,channel,status,last,actions");
+  // A draft the person changed stays theirs.
+  await page.getByRole("button", { name: "Move Status left" }).click();
+  assert.equal(await draft(), "conversation,comment,status,channel,last,actions");
+  await save(["conversation", "comment", "channel", "status", "last", "actions"], ["channel"]);
+  await page.evaluate(() => (globalThis as any).__feed.refresh());
+  assert.equal(await draft(), "conversation,comment,status,channel,last,actions", "a changed draft is never overwritten");
+  await page.locator("#columns-cancel").click();
+  await page.locator("#columns-dialog").waitFor({ state: "hidden" });
+  await page.locator("#columns-button").click();
+  assert.equal(await draft(), "conversation,comment,channel-,status,last,actions", "reopened, the newest saved layout");
+  assert.deepEqual(await csp.violations(), []);
+  assert.deepEqual(csp.console, []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

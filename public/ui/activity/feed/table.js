@@ -49,6 +49,8 @@ const REFRESH_FAILED = "Activity couldn’t refresh. We’ll try again automatic
 const UNAVAILABLE = "Some activity is temporarily unavailable. We’ll keep trying to refresh it.";
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
 const sameOrder = (a, b) => a.length === b.length && a.every((status, index) => status === b[index]);
+const sameLayout = (a, b) => sameOrder(a.order, b.order) && sameOrder([...a.hidden].sort(), [...b.hidden].sort())
+    && sameOrder(Object.keys(a.widths).sort(), Object.keys(b.widths).sort()) && Object.keys(a.widths).every(id => a.widths[id] === b.widths[id]);
 const copyLayout = (layout) => ({ order: [...layout.order], widths: { ...layout.widths }, hidden: new Set(layout.hidden) });
 export function mountFeedTable(root, options) {
     const { api, feed: facts } = options;
@@ -64,7 +66,7 @@ export function mountFeedTable(root, options) {
         filter: "active", query: "", ended: "", message: "", actionMessage: "",
         groupBy: isSavedGrouping(facts.defaultGrouping) ? facts.defaultGrouping : "channel", groupByVersion: -1, completedGroupBy: "none", savingGrouping: false,
         groupOrder: [...defaults], groupOrderVersion: -1, orderDraft: [], orderBase: [], savingOrder: false, orderError: "",
-        layout: defaultLayout(meta), layoutVersion: -1, layoutSource: "", columnsDraft: null, savingColumns: false, columnsError: "",
+        layout: defaultLayout(meta), layoutVersion: -1, layoutSource: "", columnsDraft: null, columnsBase: null, savingColumns: false, columnsError: "",
         expanded: new Set(),
     };
     // A snapshot is applied only when no write happened since it was requested.
@@ -122,16 +124,16 @@ export function mountFeedTable(root, options) {
         const shown = pinned.length + ordinary.length;
         const pinnedExtra = ended ? null : slots.pinned?.(controller) ?? null;
         const notice = state.ended || state.actionMessage || state.message || (state.unavailable ? UNAVAILABLE : "");
-        // Until the first snapshot the saved group order is unknown: a dialog opened then would offer the
-        // defaults, and saving it would overwrite the person's own order.
-        const orderUnknown = !state.loaded;
+        // Until the first snapshot the saved group order and column layout are unknown: a dialog opened
+        // then would offer the defaults, and saving it would overwrite the person's own.
+        const orderUnknown = !state.loaded, columnsUnknown = !state.loaded;
         return [
             orderDialog({ draft: state.orderDraft, saving: state.savingOrder, error: state.orderError }),
             columnsDialog({ draft: state.columnsDraft, meta, device, saving: state.savingColumns, error: state.columnsError }),
             slots.dialogs?.(controller),
-            h("section", { aria: { label: "Conversations" } }, filterBar({ filter: state.filter, counts, query: state.query, ended,
+            h("section", { aria: { label: "Conversations" } }, filterBar({ filter: state.filter, counts, query: state.query, ended, columnsUnknown,
                 grouping: groupBySelect({ grouping: grouping(), completed: state.filter === "done", disabled: ended || state.savingGrouping }) }), h("div", { class: "notice", attrs: { id: "notice", role: "alert", hidden: !notice } }, notice), h("section", { class: "pinned-section", attrs: { id: "pinned-section", hidden: pinned.length === 0 && !pinnedExtra }, aria: { labelledby: "pinned-title" } }, h("h2", { class: "pinned-heading", attrs: { id: "pinned-title" } }, "Pinned conversations ", h("span", { attrs: { id: "pinned-count" } }, String(pinned.length))), pinnedExtra, table("pinned-table", "pinned-threads", pinned, "Pinned conversations", byChannel)), table("table", "threads", ordinary, null, byChannel), ended ? null : slots.belowTable?.(controller), h("div", { class: "empty", attrs: { id: "empty", role: "status", hidden: shown > 0 || ended } }, h("div", { class: "empty-symbol", aria: { hidden: true } }, "◎"), h("h2", { attrs: { id: "empty-title" } }, empty.title), h("p", { attrs: { id: "empty-copy" } }, empty.copy))),
-            h("footer", { class: "footer" }, h("div", { class: "footer-actions" }, h("span", { class: "summary", attrs: { id: "summary" } }, state.loaded ? summaryText(counts) : "Loading activity…"), h("button", { class: "link-button", attrs: { id: "group-order", type: "button", disabled: ended || orderUnknown }, aria: { haspopup: "dialog" }, dataset: { action: "order-open" } }, "⇅ Group order"), h("button", { class: "link-button", attrs: { id: "columns-button", type: "button", disabled: ended }, aria: { haspopup: "dialog" }, dataset: { action: "columns-open" } }, "▤ Columns"), ended ? null : slots.footer?.(controller)), h("div", { class: "footer-actions" }, h("span", { attrs: { id: "result-count" } }, ended ? "" : plural(shown, "conversation")), h("span", { attrs: { id: "updated" } }, state.lastUpdated ? `Updated ${timeFormat.format(state.lastUpdated)}` : "Waiting for updates"))),
+            h("footer", { class: "footer" }, h("div", { class: "footer-actions" }, h("span", { class: "summary", attrs: { id: "summary" } }, state.loaded ? summaryText(counts) : "Loading activity…"), h("button", { class: "link-button", attrs: { id: "group-order", type: "button", disabled: ended || orderUnknown }, aria: { haspopup: "dialog" }, dataset: { action: "order-open" } }, "⇅ Group order"), h("button", { class: "link-button", attrs: { id: "columns-button", type: "button", disabled: ended || columnsUnknown }, aria: { haspopup: "dialog" }, dataset: { action: "columns-open" } }, "▤ Columns"), ended ? null : slots.footer?.(controller)), h("div", { class: "footer-actions" }, h("span", { attrs: { id: "result-count" } }, ended ? "" : plural(shown, "conversation")), h("span", { attrs: { id: "updated" } }, state.lastUpdated ? `Updated ${timeFormat.format(state.lastUpdated)}` : "Waiting for updates"))),
         ];
     }
     function renderNow() {
@@ -188,8 +190,12 @@ export function mountFeedTable(root, options) {
             Object.assign(fields, { groupBy: data.groupBy, groupByVersion });
         if (!controller.isBusy()) {
             const accepted = layoutFromSnapshot(data, meta, device, { version: state.layoutVersion, source: state.layoutSource });
-            if (accepted)
+            if (accepted) {
                 Object.assign(fields, { layout: accepted.layout, layoutVersion: accepted.version, layoutSource: accepted.source });
+                if (state.columnsDraft && state.columnsBase && !state.savingColumns && sameLayout(state.columnsDraft, state.columnsBase)) {
+                    Object.assign(fields, { columnsDraft: copyLayout(accepted.layout), columnsBase: copyLayout(accepted.layout) });
+                }
+            }
         }
         revision++;
         update(fields);
@@ -223,7 +229,7 @@ export function mountFeedTable(root, options) {
         for (const dialog of Array.from(root.querySelectorAll("dialog[open]")))
             dialog.close();
         update({ ended: message || SESSION_ENDED, rows: [], serverCounts: null, more: {}, pinnedChannels: [], query: "", lastUpdated: 0,
-            actionMessage: "", message: "", orderDraft: [], orderBase: [], columnsDraft: null, expanded: new Set() });
+            actionMessage: "", message: "", orderDraft: [], orderBase: [], columnsDraft: null, columnsBase: null, expanded: new Set() });
     }
     // ---------------------------------------------------------------------------------------------
     // Grouping and group order.
@@ -388,8 +394,8 @@ export function mountFeedTable(root, options) {
         "order-cancel": () => { if (!state.savingOrder)
             dialog("order-dialog")?.close(); },
         "order-save": () => saveOrder(),
-        "columns-open": () => { if (!state.ended)
-            openDialog("columns-dialog", { columnsDraft: copyLayout(state.layout), columnsError: "" }); },
+        "columns-open": () => { if (!state.ended && state.loaded)
+            openDialog("columns-dialog", { columnsDraft: copyLayout(state.layout), columnsBase: copyLayout(state.layout), columnsError: "" }); },
         "column-move": action => {
             const draft = state.columnsDraft;
             if (!draft || state.savingColumns || state.ended)
@@ -487,7 +493,7 @@ export function mountFeedTable(root, options) {
         if (id === "order-dialog" && !state.savingOrder)
             update({ orderDraft: [], orderBase: [], orderError: "" });
         if (id === "columns-dialog" && !state.savingColumns)
-            update({ columnsDraft: null, columnsError: "" });
+            update({ columnsDraft: null, columnsBase: null, columnsError: "" });
     };
     root.addEventListener("cancel", cancel, true);
     root.addEventListener("close", closed, true);

@@ -15,7 +15,9 @@
 - Fixed: on the Activity page, Group order opened right after a reload showed the default order,
   even once the conversations had loaded, and saving it replaced the person's saved order. The
   button now waits until the saved order is known, and an open dialog nobody changed follows a
-  newer saved order; a changed draft is never replaced.
+  newer saved order; a changed draft is never replaced. The Columns dialog had the same fault with
+  the saved column layout and follows the same rule: both Columns buttons wait for the first
+  snapshot, an untouched open dialog follows a newer saved layout, a changed draft is kept.
 
 - Fixed: reading one of a person's threads for them (`my_conversations` `read`, a voice call's
   read) called any app's message "Agent": a person's file posted through an app acting with their
