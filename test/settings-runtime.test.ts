@@ -974,3 +974,53 @@ test("a typed /model, /license or /effort writes one `thread_setting_changed` ro
   assert.deepEqual(threadRows(at.slug, "root"), { effort: "high" });
   assert.equal(audits().length, 5);
 });
+
+// ── A session that keeps the license it started on ──────────────────────────────────────────
+// Without a pin a thread stays on the engine its live session was started on (resolveThreadEngine):
+// the read says so, names the default beside it, and a reset that leaves it there says so too.
+test("a session kept on the license it started on is read as kept, with the default named beside it", async () => {
+  reset();
+  const { saveSession } = await import("../src/gateway/sessions.js");
+  const mint = saveSession as unknown as (slug: string, key: string, id: string, engine: string) => Promise<unknown>;
+  const views = async (target: Loose) => Object.fromEntries((await describeSettings(target, menu(), { scope: "thread", group: "runtime" })).map((view) => [view.key, view]));
+
+  // The conversation names Claude Code; the thread's session was started on Codex and has no pin.
+  const at = session({ engine: "claude", model: "sonnet" });
+  await mint(at.slug, "root", "session-kept", "codex");
+  let read = await views(at);
+  assert.deepEqual([read[RUNTIME_HARNESS].value, read[RUNTIME_HARNESS].effective, read[RUNTIME_HARNESS].inheritedFrom, read[RUNTIME_HARNESS].levelDefault], ["", "codex", "session", { effective: "claude", from: "channel" }]);
+  assert.equal(read[RUNTIME_HARNESS].said, "Harness: codex (this session started on it and keeps it; the conversation’s default is claude)");
+  assert.equal(read[RUNTIME_LICENSE].said, "License: codex (this session started on it and keeps it; the conversation’s default is claude)");
+  // The conversation's model belongs to the other harness: the one that runs is the gateway's for Codex.
+  assert.equal(read[RUNTIME_MODEL].said, "Model: gpt-6-sol (from the gateway default)");
+  assert.equal(read[RUNTIME_EFFORT].inheritedFrom, "gateway");
+
+  // A conversation that names nothing: the default beside it is the gateway's.
+  const plain = session({});
+  await mint(plain.slug, "root", "session-plain", "codex");
+  read = await views(plain);
+  assert.equal(read[RUNTIME_HARNESS].said, "Harness: codex (this session started on it and keeps it; the gateway default is claude)");
+
+  // A session started on the default itself is the conversation's, as before.
+  const same = session({ engine: "claude", model: "sonnet" });
+  await mint(same.slug, "root", "session-same", "claude");
+  read = await views(same);
+  assert.deepEqual([RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL].map((key) => [read[key].inheritedFrom, read[key].levelDefault]), [["channel", undefined], ["channel", undefined], ["channel", undefined]]);
+  assert.equal(read[RUNTIME_MODEL].said, "Model: sonnet (from the conversation)");
+
+  // Switched to Codex, then back to "the conversation's default": the pin is cleared, the session stays.
+  assert.ok((await changeThread(at, [{ key: RUNTIME_HARNESS, value: "codex" }])).ok);
+  const back = await changeThread(at, [{ key: RUNTIME_HARNESS, value: "" }]);
+  if (!back.ok) assert.fail(JSON.stringify(back));
+  assert.deepEqual(threadRows(at.slug, "root"), {});
+  const harnessOutcome = back.changed.find((outcome) => outcome.key === RUNTIME_HARNESS)!;
+  assert.equal(harnessOutcome.said, "Harness: codex (this session started on it and keeps it; the conversation’s default is claude)");
+  assert.ok(back.notes.includes("This session has no harness or license of its own now, but it started on codex and keeps it: its next message still runs on codex, not on the conversation’s default (claude). To move it, set its harness or license to claude for this session."), JSON.stringify(back.notes));
+  assert.equal(back.session, undefined);
+
+  // A reset in a session that follows the default says nothing more.
+  assert.ok((await changeThread(same, [{ key: RUNTIME_HARNESS, value: "codex" }])).ok);
+  const followed = await changeThread(same, [{ key: RUNTIME_HARNESS, value: "" }]);
+  if (!followed.ok) assert.fail(JSON.stringify(followed));
+  assert.ok(!followed.notes.some((note) => /keeps it/.test(note)), JSON.stringify(followed.notes));
+});

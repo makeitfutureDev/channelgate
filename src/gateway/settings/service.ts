@@ -78,7 +78,7 @@ import { directoryWriter } from "./directory.ts";
 import { vpnWriter } from "./vpn.ts";
 import { sessionBusy } from "./session-busy.ts";
 import type {
-  AuthorityRule, DoorContext, DoorRule, PlainValue, PreparedChange, ReadContext, SecretState, SessionFollowed, SettingChange, SettingDefinition, SettingOption, SettingOutcome,
+  AuthorityRule, DoorContext, DoorRule, LevelDefault, PlainValue, PreparedChange, ReadContext, SecretState, SessionFollowed, SettingChange, SettingDefinition, SettingOption, SettingOutcome,
   SettingRefusal, SettingScope, SettingTarget, SettingValue, SettingView, SettingsChangeRequest, SettingsChangeResult,
 } from "./types.ts";
 import { EFFECT_FAILED, WHILE_WORKING, changedNotice, readBack, secretState, settingSaid, staleText } from "./wording.ts";
@@ -203,11 +203,11 @@ export type OutcomeValue<K extends SettingView["kind"]> = K extends "secret" ? S
 /** One outcome, typed by the setting's kind: a secret's cannot hold a string. Every outcome the service returns is built here. */
 export function settingOutcome<K extends SettingView["kind"]>(
   setting: { key: string; label: string; kind: K }, scope: SettingScope,
-  values: { from: OutcomeValue<K>; to: OutcomeValue<K>; effective?: OutcomeValue<K>; inheritedFrom?: SettingView["inheritedFrom"] },
+  values: { from: OutcomeValue<K>; to: OutcomeValue<K>; effective?: OutcomeValue<K>; inheritedFrom?: SettingView["inheritedFrom"]; levelDefault?: LevelDefault },
 ): SettingOutcome {
   const effective = values.effective ?? values.to;
   return { key: setting.key, scope, label: setting.label, from: values.from, to: values.to, effective,
-    said: settingSaid({ label: setting.label, value: values.to, effective, inheritedFrom: values.inheritedFrom ?? null }) };
+    said: settingSaid({ label: setting.label, value: values.to, effective, inheritedFrom: values.inheritedFrom ?? null, ...(values.levelDefault ? { levelDefault: values.levelDefault } : {}) }) };
 }
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -363,6 +363,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       const view: SettingView = {
         key: definition.key, scope, group: definition.group, label: definition.label, description: definition.description, kind: definition.kind,
         value, effective, inheritedFrom: current.inheritedFrom,
+        ...(current.levelDefault ? { levelDefault: current.levelDefault } : {}),
         options: choices.options,
         accepts: choices.accepts,
         dependsOn: [...(definition.dependsOn || [])],
@@ -370,7 +371,7 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
         ...(typeof current.detail === "string" && current.detail ? { detail: current.detail } : {}),
         editable: !card && !failing && !held,
         reason: card ? (rule as { why: string }).why : failing ? authorityRefusal(failing, at.meta) : held ? choices.onlyStored : "",
-        said: settingSaid({ label: definition.label, value, effective, inheritedFrom: current.inheritedFrom }),
+        said: settingSaid({ label: definition.label, value, effective, inheritedFrom: current.inheritedFrom, ...(current.levelDefault ? { levelDefault: current.levelDefault } : {}) }),
       };
       if (isSecret(definition) && lastFourShownOn(door) && typeof current.value === "string" && current.value) view.last4 = current.value.slice(-4);
       views.push(view);
@@ -631,12 +632,13 @@ export function createSettingsService(registry: SettingsRegistry = SETTINGS, opt
       return same(diff.from, diff.to) && !isSecret(definition) ? [] : [{ definition, diff }];
     });
     /** One outcome. A secret's is built from { configured } alone: the type refuses anything else. */
-    const outcomeOf = ({ definition, diff }: Moved, now?: { effective: unknown; inheritedFrom: SettingView["inheritedFrom"] }): SettingOutcome => {
+    const outcomeOf = ({ definition, diff }: Moved, now?: { effective: unknown; inheritedFrom: SettingView["inheritedFrom"]; levelDefault?: LevelDefault }): SettingOutcome => {
       const { key, label } = definition, inheritedFrom = now?.inheritedFrom ?? null;
+      const levelDefault = now?.levelDefault ? { levelDefault: now.levelDefault } : {};
       if (definition.kind === "secret") {
         return settingOutcome({ key, label, kind: definition.kind }, scope, { from: secretState(diff.from), to: secretState(diff.to), ...(now ? { effective: secretState(now.effective) } : {}), inheritedFrom });
       }
-      return settingOutcome({ key, label, kind: definition.kind }, scope, { from: diff.from as PlainValue, to: diff.to as PlainValue, ...(now ? { effective: now.effective as PlainValue } : {}), inheritedFrom });
+      return settingOutcome({ key, label, kind: definition.kind }, scope, { from: diff.from as PlainValue, to: diff.to as PlainValue, ...(now ? { effective: now.effective as PlainValue } : {}), inheritedFrom, ...levelDefault });
     };
     const outcomesOf = (diffs: OutcomeDiff[]): SettingOutcome[] => movedOf(diffs).map((moved) => outcomeOf(moved));
 

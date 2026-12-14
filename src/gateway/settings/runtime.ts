@@ -35,7 +35,7 @@ import { POLICY_APPROVED_HARNESSES } from "./policy.ts";
 import { invalid } from "./refusal.ts";
 import type { OutcomeDiff, SettingWriter, ThreadRuntimeRows, ThreadRuntimeWrite, WriterInput, WriterPlan } from "./service.ts";
 import type { AuthorityRule, LicenseOption, ReadContext, SessionFollowed, SettingDefinition, SettingOption, SettingValue } from "./types.ts";
-import { SESSION_NOT_FOLLOWED, sessionFollowedText } from "./wording.ts";
+import { SESSION_NOT_FOLLOWED, sessionFollowedText, sessionStaysText } from "./wording.ts";
 
 type Meta = ChannelSettings;
 type Pool = "" | "any" | string[];
@@ -258,11 +258,26 @@ const typed = (raw: unknown): string => {
 };
 const orDefault = (text: string): string => (text === "default" ? "" : text);
 
-type Inherited = "channel" | "template" | "gateway" | null;
-async function readRuntime<V>(ctx: ReadContext, of: { thread(session: SessionRead): { value: V; effective: V; own: boolean }; channel(conversation: ReturnType<typeof conversationOf>): { value: V; effective: V; own: boolean } }, inheritsFromChannel: (meta: Meta) => boolean): Promise<{ value: V; effective: V; inheritedFrom: Inherited }> {
+type Inherited = "channel" | "template" | "gateway" | "session" | null;
+/**
+ * The license a session with no pin and no live session of its own runs on, and where it comes
+ * from: resolveThreadEngine's order below the pin and the minted session (see sessionFollows).
+ */
+const unpinnedDefault = (meta: Meta): { engine: string; from: "channel" | "gateway" } =>
+  (engineId(meta.engine) ? { engine: str(meta.engine), from: "channel" } : { engine: gatewayEngine(), from: "gateway" });
+/**
+ * A session's read: its own value (`own`), else what it inherits. `keeps`: the value a session
+ * with no pin would follow from the level above, given only when the live engine session the
+ * thread already has keeps another one (a session stays on the license that started it).
+ */
+type ThreadRead<V> = { value: V; effective: V; own: boolean; keeps?: V };
+async function readRuntime<V>(ctx: ReadContext, of: { thread(session: SessionRead, unpinned: ReturnType<typeof unpinnedDefault>): ThreadRead<V>; channel(conversation: ReturnType<typeof conversationOf>): { value: V; effective: V; own: boolean } }, inheritsFromChannel: (meta: Meta, session: SessionRead) => boolean): Promise<{ value: V; effective: V; inheritedFrom: Inherited; levelDefault?: { effective: V & SettingValue; from: "channel" | "gateway" } }> {
   if (isThread(ctx)) {
-    const { value, effective, own } = of.thread(await sessionOf(ctx));
-    return { value, effective, inheritedFrom: own ? null : inheritsFromChannel(metaOf(ctx)) ? "channel" : "gateway" };
+    const session = await sessionOf(ctx), unpinned = unpinnedDefault(metaOf(ctx));
+    const { value, effective, own, keeps } = of.thread(session, unpinned);
+    if (own) return { value, effective, inheritedFrom: null };
+    if (keeps !== undefined) return { value, effective, inheritedFrom: "session", levelDefault: { effective: keeps as V & SettingValue, from: unpinned.from } };
+    return { value, effective, inheritedFrom: inheritsFromChannel(metaOf(ctx), session) ? "channel" : "gateway" };
   }
   const conversation = conversationOf(ctx);
   const { value, effective, own } = of.channel(conversation);
@@ -333,7 +348,8 @@ const harness: SettingDefinition<string> = {
   get description() { return `The coding agent that answers: ${harnessListText(offeredHarnesses())}.`; },
   kind: "choice",
   read: (ctx) => readRuntime(ctx, {
-    thread: (session) => ({ value: harnessValue(session.rawEngine), effective: harnessOfEngine(session.engine), own: Boolean(session.rawEngine) }),
+    thread: (session, unpinned) => ({ value: harnessValue(session.rawEngine), effective: harnessOfEngine(session.engine), own: Boolean(session.rawEngine),
+      ...(harnessOfEngine(session.engine) !== harnessOfEngine(unpinned.engine) ? { keeps: harnessOfEngine(unpinned.engine) } : {}) }),
     channel: ({ own, effective }) => ({ value: harnessValue(own.engine), effective: harnessOfEngine(effective.engine), own: Boolean(own.engine) }),
   }, namesLicense),
   options: async (ctx, draft) => (selectableHarnesses as (meta: Meta) => string[])(listedUnder(ctx, draft)).map((id) => ({ value: id, label: harnessName(id) })),
@@ -349,7 +365,8 @@ const license: SettingDefinition<string | string[]> = {
   kind: "multi-choice",
   dependsOn: [RUNTIME_HARNESS],
   read: (ctx) => readRuntime<string | string[]>(ctx, {
-    thread: (session) => ({ value: licenseValue(session.rawEngine, readPool(session.rawPool)), effective: licenseValue(session.engine, describePool(session.engine, session.pool)), own: Boolean(session.rawEngine) }),
+    thread: (session, unpinned) => ({ value: licenseValue(session.rawEngine, readPool(session.rawPool)), effective: licenseValue(session.engine, describePool(session.engine, session.pool)), own: Boolean(session.rawEngine),
+      ...(session.engine !== unpinned.engine ? { keeps: licenseValue(unpinned.engine, describePool(unpinned.engine, readPool(session.inheritedPool))) } : {}) }),
     channel: ({ own, effective }) => ({ value: licenseValue(own.engine, own.licensePool), effective: licenseValue(effective.engine, describePool(effective.engine, effective.pool)), own: Boolean(own.engine) }),
   }, namesLicense),
   async options(ctx, draft) {
@@ -388,7 +405,7 @@ const model: SettingDefinition<string> = {
   read: (ctx) => readRuntime(ctx, {
     thread: (session) => ({ value: str(session.rawModel), effective: session.model, own: Boolean(session.rawModel) }),
     channel: ({ own, effective }) => ({ value: own.model, effective: effective.model, own: Boolean(own.model) }),
-  }, (meta) => Boolean(meta.model)),
+  }, (meta, session) => Boolean(meta.model) && session.model === meta.model),
   async options(ctx, draft) {
     const { engine } = await draftEngine(ctx, draft);
     // The list a person chooses from is the provider's current one, on every door.
@@ -409,7 +426,7 @@ const effort: SettingDefinition<string> = {
   read: (ctx) => readRuntime(ctx, {
     thread: (session) => ({ value: str(session.rawEffort), effective: session.effort, own: Boolean(session.rawEffort) }),
     channel: ({ own, effective }) => ({ value: own.effort, effective: effective.effort, own: Boolean(own.effort) }),
-  }, (meta) => Boolean(meta.effort)),
+  }, (meta, session) => Boolean(meta.effort) && session.effort === meta.effort),
   async options(ctx, draft) {
     const { engine } = await draftEngine(ctx, draft);
     const chosen = str(draft[RUNTIME_MODEL]);
@@ -777,7 +794,22 @@ async function planThread(input: WriterInput): Promise<WriterPlan> {
     preview: outcomes(rows, after),
     ...("engine" in planned ? {} : { comparesStored: false }),
     thread: { write: () => write, outcomes },
+    ...("engine" in planned && !planned.engine ? { effects: () => sessionStays(slug, sessionKey, meta) } : {}),
   };
+}
+
+/**
+ * After a change that leaves a session without a harness or license of its own: when the live
+ * engine session the thread already has keeps it on another license than the default it would
+ * follow, the answer says so (a session with no pin stays where it started, resolveThreadEngine),
+ * so a reset never reads as a move it did not make.
+ */
+async function sessionStays(slug: string, sessionKey: string, meta: Meta): Promise<{ notes: string[] } | undefined> {
+  const now = await sessionSelection(slug, sessionKey, meta), unpinned = unpinnedDefault(meta);
+  if (now.rawEngine || now.engine === unpinned.engine) return undefined;
+  const otherHarness = harnessOfEngine(now.engine) !== harnessOfEngine(unpinned.engine);
+  const named = (engine: string): string => (otherHarness ? harnessOfEngine(engine) : engine);
+  return { notes: [sessionStaysText(named(now.engine), named(unpinned.engine), unpinned.from)] };
 }
 
 async function planChannel(input: WriterInput): Promise<WriterPlan> {

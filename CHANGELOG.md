@@ -2,6 +2,16 @@
 
 ## 0.7.3 — in development
 
+- Fixed: a thread that keeps the harness its session started on, with no harness of its own, was
+  described as inheriting it: after a thread was switched to Codex and then set back to "the
+  conversation's default", `list_settings` and the change's answer said "codex (from the gateway
+  default)" or "claude (from the conversation)" while the next message still ran on Codex. Every
+  settings door now says the value the thread runs on, that its session keeps it, and the
+  conversation's default beside it, and a reset that leaves the thread there says its next message
+  still runs on the kept harness and how to move it. A model or effort is said to come from the
+  conversation only when that value is the one that runs. Which harness the thread runs on is
+  unchanged.
+
 - Fixed: a model or license id that begins with a harness word was read as a harness directive.
   "use claude-sonnet-5-5 for this thread" first pinned the thread's harness and license (a
   directive) and only then let the agent change the model, so two changes were recorded for one

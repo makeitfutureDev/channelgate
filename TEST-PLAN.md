@@ -41,6 +41,33 @@ thread, conversation default Claude Code.
 - [ ] Codex: the same in a thread whose conversation default is Codex, asking for
   "use codex-<a model id the Codex license lists> for this thread". Same pass rule.
 
+### A session's kept harness is read as kept (AGENT-SETTINGS-05)
+
+```sh
+node scripts/run-tests.mjs test/settings-runtime.test.ts test/settings-tool.test.ts test/settings-api.test.ts test/activity-thread-settings.test.ts test/voice-settings-tools.test.ts
+```
+
+- [x] `test/settings-runtime.test.ts` "a session kept on the license it started on …": a thread
+  minted on Codex in a conversation that names Claude Code reads `Harness: codex (this session
+  started on it and keeps it; the conversation’s default is claude)` (`inheritedFrom: "session"`,
+  `levelDefault: { effective: "claude", from: "channel" }`), the same for its license, `Model:
+  gpt-6-sol (from the gateway default)` although the conversation names `sonnet`; with no
+  conversation default the gateway default is named; a session started on the default reads as
+  the conversation's. Switched to Codex and set back with `runtime.harness` `""`: no rows left,
+  the outcome reads the kept harness and `notes` carries the "still runs on codex" sentence; the
+  same reset in a session that follows the default adds no such note.
+
+Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier whose
+conversation default is Claude Code, a fresh thread.
+- [ ] Claude Code start: "@Xavier switch this thread to Codex", one message on Codex, then "@Xavier
+  go back to the conversation's default harness for this thread", then "@Xavier which harness will
+  this thread use now?". Expected: the reset's answer says the thread still runs on codex and
+  how to move it; `list_settings` shows `Harness: codex (this session started on it and keeps it;
+  the conversation’s default is claude)`. Pass: no answer calls codex inherited from the
+  conversation or the gateway default, and the next message's footer shows Codex.
+- [ ] Codex start: the same in a conversation whose default is Codex, switching to Claude Code.
+  Same pass rule with the harnesses swapped.
+
 ## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
 
 Fix (FEATURES.md, same heading).

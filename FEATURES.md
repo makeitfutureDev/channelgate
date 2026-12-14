@@ -16538,6 +16538,17 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   whose turn then dies BEFORE its engine starts (a pre-spawn credential gate, a runtime that cannot
   come up) is dropped with that turn, so the next message is a first turn again on the channel's
   current harness instead of "continuing on" one that never produced a session. → TEST-PLAN: Engines.
+  Every settings door says so when it applies (since 0.7.3): a thread with no harness or license
+  of its own whose session keeps another license than the default reads, in `list_settings`, a
+  change's answer and the other doors that show the layer's line, as "Harness: codex (this
+  session started on it and keeps it; the conversation’s default is claude)" (`inheritedFrom:
+  "session"` with `levelDefault` in the settings view; the Activity thread panel says "from this
+  thread's session, which started on it"). A model or effort is said to come from the
+  conversation only when the conversation's value is the one that runs. A reset of the thread's
+  harness or license that leaves it there adds: "This session has no harness or license of its
+  own now, but it started on codex and keeps it: its next message still runs on codex, not on the
+  conversation’s default (claude). To move it, set its harness or license to claude for this
+  session." Whether an explicit reset should also move the session is an open owner decision.
 - Per-thread engine directive: a message starting with `claude` or `codex` (e.g. "@bot codex build
   the feature") switches that thread's engine; it sticks until changed (persisted per channel).
   Direct file attachments and files recovered from an earlier thread message do not suppress the
