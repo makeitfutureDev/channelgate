@@ -5,6 +5,8 @@ import express from "express";
 import { fileURLToPath } from "node:url";
 import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
+// Slack answers the privacy check as the store says (src/slack/conversation-privacy.ts).
+const { withStoredPrivacy } = await import("./fixtures/slack-stored-privacy.ts");
 const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const { getDb } = await import("../src/db/index.js");
 const { indexSlackThread, getSlackThread, setSlackThreadDone } = await import("../src/gateway/slack-threads.js");
@@ -47,7 +49,7 @@ test("Activity hands off to native Slack without a new tab; Ctrl/⌘-click opens
     });
     next();
   });
-  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => client, getTeamId: () => "TAPP", getBaseUrl: () => base,
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => withStoredPrivacy(client), getTeamId: () => "TAPP", getBaseUrl: () => base,
     snapshot: async () => ({ rows: [{ channel_id: channelId, thread_ts: root.ts, title: root.text,
       channelName: "App fixture", status: "idle", last_message_ms: Date.now() }], total: 1 }) }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
@@ -203,7 +205,7 @@ test("mobile Activity counts a stored Done as live work while it runs and restor
   let base;
   const app = express();
   serveBrandAssets(app);
-  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => ({}), getTeamId: () => "TFIXTURE", getBaseUrl: () => base,
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => withStoredPrivacy({}), getTeamId: () => "TFIXTURE", getBaseUrl: () => base,
     pollMs: 60_000, accessRefreshMs: 60_000 }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
@@ -291,7 +293,7 @@ test("Activity Mark All Done confirms on desktop and mobile and completes owned 
     return { messages: [roots.get(`${channel}:${ts}`)].filter(Boolean) };
   } } };
   const app = express(); serveBrandAssets(app);
-  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => client, getTeamId: () => "TBULK", getBaseUrl: () => base }));
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => withStoredPrivacy(client), getTeamId: () => "TBULK", getBaseUrl: () => base }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => new Promise((resolve) => { resetActivityStateForTests(); server.closeAllConnections(); server.close(resolve); }));
@@ -421,7 +423,7 @@ test("Later controls work in a real browser at desktop and mobile widths", { ski
     conversations: { replies: async () => ({ messages: [root] }) } };
   let base;
   const app = express(); serveBrandAssets(app);
-  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => client, getTeamId: () => "T_LATER", getBaseUrl: () => base }));
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => withStoredPrivacy(client), getTeamId: () => "T_LATER", getBaseUrl: () => base }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => new Promise((resolve) => { resetActivityStateForTests(); server.closeAllConnections(); server.close(resolve); }));
@@ -600,7 +602,7 @@ test("Activity pins persist in a matching top table and work on desktop/mobile i
     reactions: { add: async () => ({ ok: true }), remove: async () => ({ ok: true }) } };
   let base;
   const app = express(); serveBrandAssets(app);
-  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => client, getTeamId: () => "TPINFIXTURE", getBaseUrl: () => base, pollMs: 25 }));
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => withStoredPrivacy(client), getTeamId: () => "TPINFIXTURE", getBaseUrl: () => base, pollMs: 25 }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => new Promise((resolve) => { resetActivityStateForTests(); server.closeAllConnections(); server.close(resolve); }));
@@ -696,7 +698,7 @@ test("pinned conversations group by channel on desktop and mobile and follow sea
   }
   let base;
   const app = express(); serveBrandAssets(app);
-  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => ({}), getTeamId: () => "TPINGROUP", getBaseUrl: () => base }));
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => withStoredPrivacy({}), getTeamId: () => "TPINGROUP", getBaseUrl: () => base }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => new Promise((resolve) => { resetActivityStateForTests(); server.closeAllConnections(); server.close(resolve); }));
@@ -758,7 +760,7 @@ test("Activity channel pins collect future open threads, retain empty channels a
     reactions: { add: async () => ({ ok: true }), remove: async () => ({ ok: true }) } };
   let base;
   const app = express(); serveBrandAssets(app);
-  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => client, getTeamId: () => "TCHANNELPIN", getBaseUrl: () => base, pollMs: 25 }));
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => withStoredPrivacy(client), getTeamId: () => "TCHANNELPIN", getBaseUrl: () => base, pollMs: 25 }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => new Promise((resolve) => { resetActivityStateForTests(); server.closeAllConnections(); server.close(resolve); }));

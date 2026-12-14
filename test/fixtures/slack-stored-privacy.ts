@@ -22,3 +22,11 @@ export const storedPrivacy = {
   users: { conversations: storedPublicListing },
   conversations: { info: storedConversationInfo },
 };
+
+/** Adds the two answers to a fake client that lacks them (its own answers win), and returns it. */
+export function withStoredPrivacy<T extends Record<string, any>>(client: T): T {
+  const target = client as Record<string, any>;
+  target.users = { ...(target.users || {}), conversations: target.users?.conversations || storedPublicListing };
+  target.conversations = { ...(target.conversations || {}), info: target.conversations?.info || storedConversationInfo };
+  return client;
+}

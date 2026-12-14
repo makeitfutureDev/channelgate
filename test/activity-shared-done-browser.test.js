@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import express from "express";
 import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
+// Slack answers the privacy check as the store says (src/slack/conversation-privacy.ts).
+const { withStoredPrivacy } = await import("./fixtures/slack-stored-privacy.ts");
 const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const { indexSlackThread, recordSlackThreadParticipation } = await import("../src/gateway/slack-threads.js");
 const { createActivityRouter, createActivityGrantUrl, resetActivityStateForTests } = await import("../src/web/activity.js");
@@ -25,7 +27,7 @@ for (const width of [1440, 390]) {
     recordSlackThreadParticipation(channelId, threadTs, participant, "101.000001");
     const client = { conversations: { replies: async () => ({ messages: [root] }) } };
     const app = express(); let base;
-    app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => client, getTeamId: () => "TSHAREDDONE", getBaseUrl: () => base }));
+    app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => withStoredPrivacy(client), getTeamId: () => "TSHAREDDONE", getBaseUrl: () => base }));
     const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
     base = `http://127.0.0.1:${server.address().port}`;
     t.after(() => new Promise((resolve) => { resetActivityStateForTests(); server.closeAllConnections(); server.close(resolve); }));

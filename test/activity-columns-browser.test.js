@@ -4,6 +4,8 @@ import express from "express";
 import { fileURLToPath } from "node:url";
 import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
+// Slack answers the privacy check as the store says (src/slack/conversation-privacy.ts).
+const { withStoredPrivacy } = await import("./fixtures/slack-stored-privacy.ts");
 const { setUser, getUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const { indexSlackThread } = await import("../src/gateway/slack-threads.js");
 const { createActivityRouter, createActivityGrantUrl, resetActivityStateForTests } = await import("../src/web/activity.js");
@@ -27,7 +29,7 @@ test("Activity columns move, resize and keep comments in a real browser", { skip
   let base;
   const app = express();
   app.use("/fonts", express.static(fileURLToPath(new URL("../public/fonts", import.meta.url))));
-  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => client, getTeamId: () => "TCOLS", getBaseUrl: () => base, voiceAvailable: () => true,
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => withStoredPrivacy(client), getTeamId: () => "TCOLS", getBaseUrl: () => base, voiceAvailable: () => true,
     snapshot: async () => ({ rows: roots.map((root, index) => ({ channel_id: channelId, thread_ts: root.ts, title: root.text, starter_id: ownerId,
       channelName: "Columns fixture", status: index ? "idle" : "waiting", last_message_ms: Date.now() - index * 60_000 })), total: roots.length }) }));
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });

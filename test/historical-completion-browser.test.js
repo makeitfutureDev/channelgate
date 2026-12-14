@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import express from "express";
 import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
+// Slack answers the privacy check as the store says (src/slack/conversation-privacy.ts).
+const { withStoredPrivacy } = await import("./fixtures/slack-stored-privacy.ts");
 const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const { getDb } = await import("../src/db/index.js");
 const { indexSlackThread } = await import("../src/gateway/slack-threads.js");
@@ -28,7 +30,7 @@ for (const width of [1440, 390]) test(`historical own check leaves Active while 
   getDb().prepare("UPDATE slack_thread_participants SET historical_completion_checked=0 WHERE channel_id=?").run(channelId);
   const client = { conversations: { replies: async ({ ts }) => ({ messages: [roots.find(root => root.ts === ts)] }) }, auth: { test: async () => ({ user_id: "UGATEWAYHISTORY" }) } };
   const app = express(); let base;
-  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => client, getTeamId: () => "THISTORY", getBaseUrl: () => base }));
+  app.use("/activity", createActivityRouter({ ui: legacyUi, getClient: () => withStoredPrivacy(client), getTeamId: () => "THISTORY", getBaseUrl: () => base }));
   const server = await new Promise(resolve => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   base = `http://127.0.0.1:${server.address().port}`;
   t.after(() => new Promise(resolve => { resetActivityStateForTests(); server.closeAllConnections(); server.close(resolve); }));
