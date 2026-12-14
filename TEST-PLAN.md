@@ -11,6 +11,38 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Repeated Refresh presses on Slack App Home do not republish an identical Home (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "Pressing Refresh on Slack App Home again and again cannot
+slow the gateway"). Retest of the repaint clause of QA registry case `HOME-REFRESH-MERGED-01`.
+Engine-independent (App Home's Activity tab; no turn runs). Slack only.
+
+```sh
+node scripts/run-tests.mjs test/home-refresh-merged.test.ts test/home-tabs.test.js test/home-threads.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/home-refresh-merged.test.ts` ("a 15-press burst inside one window…"): 5 presses while
+  the check is held, then 10 presses 350 ms apart after it ends, all inside 15 s: one forced
+  render (Slack check), exactly two `views.publish` ("Refreshed at", then "Already refreshed
+  at"), every press resolves `true`. Fails before the fix (12 publishes).
+- [x] Same file ("inside the window a changed page, filter, tab or thread still publishes"):
+  another page, a changed thread, a filter choice, a tab switch and a return each publish; the
+  same page again does not; a press after a navigation publishes. Fails before the fix.
+- [x] Same file ("a failed publish is not remembered…"): after a `views.publish` that throws, the
+  next press publishes the served view; the press after that does not. Fails before the fix at
+  the skip.
+- [x] Same file ("a press after the window re-checks Slack and publishes"): at 15 s a second
+  forced render runs and "Refreshed at" is published. Fails before the fix (one publish too many
+  inside the window).
+- [ ] Live, on Xavier (`HOME-REFRESH-MERGED-01`, repaint clause): open the bot's App Home →
+  Activity and press **Refresh** 15 times within about 5 seconds from a browser. Expected: the
+  "Already refreshed at <time>; showing that check…" line appears once and stays; the Refresh
+  button stays attached across the further presses (no "Element is not attached to the DOM" on a
+  press made right after a successful one on the unchanged view). A press 15 s after the last
+  check shows "Refreshed at <time>." Pass: both hold, and the reads clause of the case still
+  holds (one Slack check, no rate-limit lines).
+
 ## A Codex turn whose login is withdrawn after its first tool ends with the refusal (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "A license taken off the list while its turn is running",

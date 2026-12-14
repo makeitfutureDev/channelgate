@@ -1,5 +1,6 @@
 // In-Home navigation: publish only the selected section and load its data on demand.
 // Selection is view state, never a gateway/user setting or an authorization credential.
+import { createHash } from "node:crypto";
 import { slackActorId } from "./actor.js";
 import { registerComposioHomeActions } from "./home-composio.js";
 import { registerNudgeHomeActions } from "./home-nudges.js";
@@ -22,6 +23,10 @@ const servedFromLastCheck = ({ forceThreads: _force, discoverThreads: _discover,
   ({ ...state, ...(state.loadOlder ? { discoverThreads: true } : {}), refreshedAt: at, refreshServed: true });
 // What a press adds for its own render only; never kept for the automatic refresh.
 const withoutPressNotes = ({ refreshedAt: _at, refreshServed: _served, loadOlder: _older, ...state }) => state;
+
+// What a person was last shown, kept as a digest on their viewer entry (bounded with it, dropped
+// on pause, eviction and stop; a restart forgets it and the next press publishes again).
+const viewDigest = (view) => createHash("sha256").update(JSON.stringify(view ?? null)).digest("hex");
 
 function deferred() {
   let resolve;
@@ -92,9 +97,16 @@ export function createHomePublisher(render, {
       const view = await render(client, userId, state);
       if (stopped || revision !== viewer.revision) return false;
       // Discard obsolete renders and serialize writes even across pauses and API failures.
+      const digest = viewDigest(view);
       const publication = (writes.get(userId) || Promise.resolve()).catch(() => {}).then(async () => {
         if (stopped || revision !== viewer.revision) return false;
+        // A press served from the last check whose view is the one this person already has
+        // publishes nothing: republishing an identical Home only replaces its buttons under the
+        // person's next click. Any other render publishes as before.
+        if (state.refreshServed === true && viewer.shown === digest) return true;
+        viewer.shown = null; // a publish that fails is never what the person has
         await client.views.publish({ user_id: userId, view });
+        viewer.shown = digest;
         return true;
       });
       writes.set(userId, publication);

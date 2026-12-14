@@ -100,6 +100,95 @@ test("a navigation after a merged press drops the follow-up instead of repaintin
   await publish.stop();
 });
 
+// A Home whose content depends on what decides the real view: the tab, filter and page, the
+// press note and the threads (`threads.value`, changed by a test to stand for a thread's state).
+function homeFixture(start: number) {
+  const clock = { value: start }; const threads = { value: "two open threads" };
+  const reads: State[] = []; const renders: State[] = []; const sent: unknown[] = [];
+  const failures = { next: 0 };
+  const publish = createHomePublisher(async (_c: unknown, _u: string, state: State) => {
+    renders.push(state);
+    if (state.forceThreads === true) reads.push(state); // the only render that re-checks Slack
+    return { type: "home", blocks: [state.tab || "activity", state.filter || "active", state.page || 0, threads.value,
+      homeRefreshLine(state as { refreshedAt?: number; refreshServed?: boolean })] };
+  }, { ...noTimers, now: () => clock.value });
+  const client = { views: { publish: async ({ view }: { view: unknown }) => {
+    if (failures.next > 0) { failures.next--; throw new Error("views.publish failed"); }
+    sent.push(view);
+  } } };
+  return { clock, threads, reads, renders, sent, failures, publish, client };
+}
+
+test("a 15-press burst inside one window makes one Slack check and exactly two publishes", async () => {
+  const home = homeFixture(7_000_000); const gate = deferred();
+  const publish = createHomePublisher(async (_c: unknown, _u: string, state: State) => {
+    if (state.forceThreads === true) await gate.promise;
+    home.renders.push(state);
+    return { type: "home", blocks: [state.page || 0, homeRefreshLine(state as never)] };
+  }, { ...noTimers, now: () => home.clock.value });
+  const results: Promise<unknown>[] = [publish(home.client, "U_BURST", press())];
+  for (let n = 0; n < 4; n++) results.push(publish(home.client, "U_BURST", press())); // during the check
+  home.clock.value += 1_500; gate.resolve();
+  await Promise.all(results);
+  for (let n = 0; n < 10; n++) { // after the check, every 350 ms, all inside the 15 s window
+    home.clock.value += 350;
+    assert.equal(await publish(home.client, "U_BURST", press()), true, "every press is answered");
+  }
+  assert.equal(home.renders.filter((state) => state.forceThreads === true).length, 1, "one Slack check");
+  assert.equal(home.sent.length, 2, "'Refreshed at' once, then 'Already refreshed at' once; nothing after");
+  assert.match(JSON.stringify(home.sent[0]), /Refreshed at/);
+  assert.match(JSON.stringify(home.sent[1]), /Already refreshed at/);
+  await publish.stop();
+});
+
+test("inside the window a changed page, filter, tab or thread still publishes", async () => {
+  const home = homeFixture(8_000_000); const { publish, client, sent } = home;
+  await publish(client, "U_CHANGE", press(0));
+  await publish(client, "U_CHANGE", press(0));
+  await publish(client, "U_CHANGE", press(0));
+  assert.equal(sent.length, 2);
+  await publish(client, "U_CHANGE", press(1)); // another page
+  assert.equal(sent.length, 3);
+  await publish(client, "U_CHANGE", press(1));
+  assert.equal(sent.length, 3, "the same page again is the view already shown");
+  home.threads.value = "one open thread"; // a thread's state changed
+  await publish(client, "U_CHANGE", press(1));
+  assert.equal(sent.length, 4);
+  await publish(client, "U_CHANGE", { filter: "done", page: 0 }); // a filter choice
+  await publish(client, "U_CHANGE", { tab: "connections" }); // a tab switch
+  await publish(client, "U_CHANGE", { filter: "active", page: 1, tab: "activity" }); // back again
+  assert.equal(sent.length, 7, "navigation always publishes");
+  await publish(client, "U_CHANGE", press(1));
+  assert.equal(sent.length, 8, "a press after a navigation publishes its view");
+  assert.equal(home.reads.length, 1, "still one Slack check in the window");
+  await publish.stop();
+});
+
+test("a failed publish is not remembered: the next press publishes again", async () => {
+  const home = homeFixture(9_000_000); const { publish, client, sent } = home;
+  await publish(client, "U_FAIL", press());
+  home.failures.next = 1;
+  await assert.rejects(publish(client, "U_FAIL", press()), /views.publish failed/);
+  await publish(client, "U_FAIL", press());
+  assert.equal(sent.length, 2, "the served view is published by the press after the failure");
+  await publish(client, "U_FAIL", press());
+  assert.equal(sent.length, 2);
+  await publish.stop();
+});
+
+test("a press after the window re-checks Slack and publishes", async () => {
+  const home = homeFixture(10_000_000); const { publish, client, sent } = home;
+  await publish(client, "U_AFTER", press());
+  await publish(client, "U_AFTER", press());
+  await publish(client, "U_AFTER", press());
+  home.clock.value += HOME_FORCED_REFRESH_MIN_MS;
+  await publish(client, "U_AFTER", press());
+  assert.equal(home.reads.length, 2);
+  assert.equal(sent.length, 3);
+  assert.match(JSON.stringify(sent[2]), /"Refreshed at/);
+  await publish.stop();
+});
+
 test("the press note says when the threads were last re-checked, never a silent no-op", () => {
   assert.equal(homeRefreshLine({}), "");
   const at = Date.UTC(2026, 11, 14, 10, 42, 7);
