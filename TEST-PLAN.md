@@ -4944,6 +4944,25 @@ and no engine reads the answer.
   `"restartNeeded": []` (run slots are resized at once, no restart), and after a reload the page
   shows the new value. Pass: both.
 
+### Slack reconnect on save (0.7.3, 2026-12-14)
+
+Regression: a `PUT /api/settings` body without `connectSlack` (an API client saving one unrelated
+key) reconnected a working Slack connection, and `POST /api/runs` into Slack channels answered 503
+"membership being verified again" for about a minute. Now `connectSlack: true` reconnects,
+`false` never does, and an absent flag reconnects only when the save changed a Slack connection
+key (`transport: "slack"` in `src/config/gateway-settings.ts`) or Slack is configured but
+`disconnected` or `error` (`slackReconnectWanted`, `src/web/settings-write.ts`). Automated in
+`test/gateway-settings-effects.test.ts` (scenarios `slack: …` and the decision table).
+Engine-independent: decided by the admin settings route before any turn.
+
+- [ ] On the test gateway with Slack connected, from the browser console of the signed-in admin
+  page: `await (await fetch("/api/settings", { method: "PUT", headers: { "content-type":
+  "application/json", "x-cg-request": "1" }, body: JSON.stringify({ logoColor: "#123456" })
+  })).json()` (no `connectSlack`), then at once `POST /api/runs` into a Slack test channel with the
+  run API key. Expected: the save answers 200 with the Slack connection still connected, the
+  gateway log shows no Slack connect line for it, and the run is accepted (no 503
+  `channel_membership_unverified`). Pass: all three.
+
 ## Notice cards defined once; Slack reminder Acknowledge button (0.7.3, 2026-12-06)
 
 A background job's started notice and a reminder's notices are one neutral card each

@@ -80,7 +80,7 @@ import { ADMIN_UI_ACTOR } from "../../config/channel-audit.js";
 import { invalidModelOrEffort, cleanConversationTemplate, cleanDmTemplate, cleanAccessGrants } from "./helpers.js";
 // The plain keys of a save, read as the gateway settings table declares them, and what a save does
 // afterwards (the effects the changed keys declare, the settings that need a restart).
-import { changedSettingKeys, planPlainWrite, restartNeededOf, runSettingsEffects, secretShapeChecks, settingsEffectsOf } from "../settings-write.ts";
+import { changedSettingKeys, connectionSettingsChanged, planPlainWrite, restartNeededOf, runSettingsEffects, secretShapeChecks, settingsEffectsOf, slackReconnectWanted } from "../settings-write.ts";
 import { gatewaySettingsSchema } from "../gateway-settings-schema.ts";
 import { engineLabel, engineUiManifest, gatewayDefaultHarnessRefusal, isGatewayWideLicense, isLicenseTemplate, isRemovedLicense, refreshEngineModels } from "../../engines/registry.js";
 // The Anthropic-compatible provider table — one settings card, one credential pair, per entry.
@@ -709,9 +709,13 @@ export function createSettingsRouter({
       const effects = settingsEffectsOf(changed, effectContext);
       const { defaultLicense } = await runSettingsEffects(effects, "before-reconnect", effectContext);
 
-      // Reconnect Slack live if asked (or whenever tokens are now complete).
+      // Reconnect Slack live when asked (`connectSlack: true`), never when refused (`false`), and,
+      // when the body says nothing, only when this save changed a Slack connection key or Slack is
+      // configured but not connected (settings-write.ts slackReconnectWanted). A reconnect pauses
+      // every Slack conversation's runs while membership is verified again, so a save of an
+      // unrelated key must not cause one.
       let slackSnap = slack?.snapshot?.() ?? { status: "disconnected", connected: false };
-      const wantConnect = body.connectSlack !== false; // default: try to (re)connect
+      const wantConnect = slackReconnectWanted(body.connectSlack, connectionSettingsChanged(changed, "slack"), slackSnap);
       if (slack && wantConnect && hasSlackConfig()) {
         slackSnap = await slack.connect(resolveSlackConfig());
       }

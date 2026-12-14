@@ -60,6 +60,14 @@ export type GatewaySettingAuthority = "admin" | "admin-recent-auth";
 export type GatewaySettingApplies = "live" | "next-turn" | "reconnect" | "container" | "restart";
 
 /**
+ * The chat system whose connection a `reconnect` key configures (the platform id of
+ * src/platforms/adapters.js). Declared on exactly the `reconnect` keys: a settings save that
+ * changes one may reconnect that chat system (PUT /api/settings, settings-write.ts
+ * `connectionSettingsChanged`), and a save that changes none of them leaves its connection alone.
+ */
+export type GatewaySettingTransport = "slack" | "googlechat" | "msteams";
+
+/**
  * What a save does after it is stored, for a key whose stored value it changed. The functions are
  * a closed map in src/web/settings-write.ts (SETTINGS_EFFECTS), run once each, in this order
  * (the Slack reconnect, governed by the request and the stored tokens, runs between
@@ -211,6 +219,8 @@ export interface GatewaySettingField {
   /** The Enterprise feature saveSettings requires for a new value. Declaration only: saveSettings enforces it. */
   entitlement?: string;
   applies: GatewaySettingApplies;
+  /** The chat system a `reconnect` key configures; set on those keys and no other. */
+  transport?: GatewaySettingTransport;
   /** What a save that changes the stored value does next (GATEWAY_SETTING_EFFECTS). */
   effects?: readonly GatewaySettingEffect[];
   section: GatewaySettingSection;
@@ -253,9 +263,9 @@ const reviewModel = Object.freeze({ kind: "string", trim: true, pattern: /^[A-Za
 // (applySettingsToEnv walks them in table order).
 export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze(([
   // ── Slack connection ──
-  { name: "slackBotToken", type: "string", env: "SLACK_BOT_TOKEN", secret: "revealable", writer: "form", write: sentToken, authority: admin, applies: "reconnect", effects: ["env"], section: "connection", listing: { has: "tokens.hasBotToken", last4: "tokens.botTokenLast4" } },
-  { name: "slackAppToken", type: "string", env: "SLACK_APP_TOKEN", secret: "revealable", writer: "form", write: sentToken, authority: admin, applies: "reconnect", effects: ["env"], section: "connection", listing: { has: "tokens.hasAppToken", last4: "tokens.appTokenLast4" } },
-  { name: "slackSigningSecret", type: "string", env: "SLACK_SIGNING_SECRET", secret: "revealable", writer: "form", write: sentToken, authority: admin, applies: "reconnect", effects: ["env"], section: "connection", listing: { has: "tokens.hasSigningSecret" } },
+  { name: "slackBotToken", type: "string", env: "SLACK_BOT_TOKEN", secret: "revealable", writer: "form", write: sentToken, authority: admin, applies: "reconnect", transport: "slack", effects: ["env"], section: "connection", listing: { has: "tokens.hasBotToken", last4: "tokens.botTokenLast4" } },
+  { name: "slackAppToken", type: "string", env: "SLACK_APP_TOKEN", secret: "revealable", writer: "form", write: sentToken, authority: admin, applies: "reconnect", transport: "slack", effects: ["env"], section: "connection", listing: { has: "tokens.hasAppToken", last4: "tokens.appTokenLast4" } },
+  { name: "slackSigningSecret", type: "string", env: "SLACK_SIGNING_SECRET", secret: "revealable", writer: "form", write: sentToken, authority: admin, applies: "reconnect", transport: "slack", effects: ["env"], section: "connection", listing: { has: "tokens.hasSigningSecret" } },
   // Read on each /delete, never handed to a run.
   { name: "slackAdminUserToken", type: "string", secret: "revealable", writer: "form", write: { ...sentToken, clear: true, shape: "slack-user-token" }, authority: admin, applies: "live", section: "connection", listing: { has: "tokens.hasAdminUserToken", last4: "tokens.adminUserTokenLast4" } },
 
@@ -331,26 +341,26 @@ export const GATEWAY_SETTINGS_FIELDS: readonly Readonly<Field>[] = Object.freeze
   { name: "progressView", type: "string", writer: "legacy", authority: admin, applies: "live", section: "internal" },
 
   // ── Google Chat connection ──
-  { name: "googleChatServiceAccountJson", type: "string", envFallback: "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON", secret: "revealable", writer: "form", write: { ...secretBox, shape: "google-service-account" }, authority: admin, applies: "reconnect", section: "connection", listing: { has: "googleChat.hasServiceAccount" } },
-  { name: "googleChatConnection", type: "string", envFallback: "GOOGLE_CHAT_CONNECTION", writer: "form", write: { kind: "choice", values: ["pubsub", "http"], wrongType: "refuse", message: 'googleChatConnection must be "pubsub" or "http"' }, authority: admin, applies: "reconnect", section: "connection", listing: { path: "googleChat.connection" } },
-  { name: "googleChatSubscription", type: "string", envFallback: "GOOGLE_CHAT_SUBSCRIPTION", writer: "form", write: custom, authority: admin, applies: "reconnect", section: "connection", listing: { path: "googleChat.subscription" } },
-  { name: "googleChatReactionTopic", type: "string", envFallback: "GOOGLE_CHAT_REACTION_TOPIC", writer: "form", write: custom, authority: admin, applies: "reconnect", section: "connection", listing: { path: "googleChat.reactionTopic" } },
+  { name: "googleChatServiceAccountJson", type: "string", envFallback: "GOOGLE_CHAT_SERVICE_ACCOUNT_JSON", secret: "revealable", writer: "form", write: { ...secretBox, shape: "google-service-account" }, authority: admin, applies: "reconnect", transport: "googlechat", section: "connection", listing: { has: "googleChat.hasServiceAccount" } },
+  { name: "googleChatConnection", type: "string", envFallback: "GOOGLE_CHAT_CONNECTION", writer: "form", write: { kind: "choice", values: ["pubsub", "http"], wrongType: "refuse", message: 'googleChatConnection must be "pubsub" or "http"' }, authority: admin, applies: "reconnect", transport: "googlechat", section: "connection", listing: { path: "googleChat.connection" } },
+  { name: "googleChatSubscription", type: "string", envFallback: "GOOGLE_CHAT_SUBSCRIPTION", writer: "form", write: custom, authority: admin, applies: "reconnect", transport: "googlechat", section: "connection", listing: { path: "googleChat.subscription" } },
+  { name: "googleChatReactionTopic", type: "string", envFallback: "GOOGLE_CHAT_REACTION_TOPIC", writer: "form", write: custom, authority: admin, applies: "reconnect", transport: "googlechat", section: "connection", listing: { path: "googleChat.reactionTopic" } },
   // Read through a callback on every message (platforms/boot.js).
   { name: "googleChatTextTriggers", type: "string", envFallback: "GOOGLE_CHAT_TEXT_TRIGGERS", writer: "form", write: custom, authority: admin, applies: "live", section: "connection", listing: { path: "googleChat.textTriggers" } },
-  { name: "googleChatAppServiceAccount", type: "string", envFallback: "GOOGLE_CHAT_APP_SERVICE_ACCOUNT", writer: "form", write: { ...optionalId, lowercase: true, pattern: /^[a-z0-9._%+-]+@[a-z0-9.-]+\.gserviceaccount\.com$/, message: 'the Chat app service account must be a Google service-account address such as "service-<project-number>@gcp-sa-gsuiteaddons.iam.gserviceaccount.com"' }, authority: admin, applies: "reconnect", section: "connection", listing: { path: "googleChat.appServiceAccount" } },
+  { name: "googleChatAppServiceAccount", type: "string", envFallback: "GOOGLE_CHAT_APP_SERVICE_ACCOUNT", writer: "form", write: { ...optionalId, lowercase: true, pattern: /^[a-z0-9._%+-]+@[a-z0-9.-]+\.gserviceaccount\.com$/, message: 'the Chat app service account must be a Google service-account address such as "service-<project-number>@gcp-sa-gsuiteaddons.iam.gserviceaccount.com"' }, authority: admin, applies: "reconnect", transport: "googlechat", section: "connection", listing: { path: "googleChat.appServiceAccount" } },
   { name: "googleChatCodeSpaces", type: "boolean", default: false, envFallback: "GOOGLE_CHAT_CODE_SPACES", writer: "form", write: strictFlag, authority: admin, applies: "live", section: "connection", listing: { path: "googleChat.codeSpaces" } },
-  { name: "googleChatProjectNumber", type: "string", envFallback: "GOOGLE_CHAT_PROJECT_NUMBER", writer: "form", write: { ...optionalId, pattern: /^\d{6,20}$/, message: "the Google Cloud project number must be numeric" }, authority: admin, applies: "reconnect", section: "connection", listing: { path: "googleChat.projectNumber" } },
-  { name: "googleChatBotUserId", type: "string", envFallback: "GOOGLE_CHAT_BOT_USER_ID", writer: "form", write: { ...optionalId, pattern: /^users\/[A-Za-z0-9_-]+$/, message: 'the bot user id must look like "users/1234567890"' }, authority: admin, applies: "reconnect", section: "connection", listing: { path: "googleChat.botUserId" } },
+  { name: "googleChatProjectNumber", type: "string", envFallback: "GOOGLE_CHAT_PROJECT_NUMBER", writer: "form", write: { ...optionalId, pattern: /^\d{6,20}$/, message: "the Google Cloud project number must be numeric" }, authority: admin, applies: "reconnect", transport: "googlechat", section: "connection", listing: { path: "googleChat.projectNumber" } },
+  { name: "googleChatBotUserId", type: "string", envFallback: "GOOGLE_CHAT_BOT_USER_ID", writer: "form", write: { ...optionalId, pattern: /^users\/[A-Za-z0-9_-]+$/, message: 'the bot user id must look like "users/1234567890"' }, authority: admin, applies: "reconnect", transport: "googlechat", section: "connection", listing: { path: "googleChat.botUserId" } },
 
   // ── Microsoft Teams connection ──
-  { name: "teamsAppId", type: "string", envFallback: "TEAMS_APP_ID", writer: "form", write: { ...optionalId, pattern: /^[A-Za-z0-9-]{8,64}$/, message: "the Teams app id must be the Azure application (client) id" }, authority: admin, applies: "reconnect", section: "connection", listing: { path: "teams.appId" } },
-  { name: "teamsAppPassword", type: "string", envFallback: "TEAMS_APP_PASSWORD", secret: "revealable", writer: "form", write: { ...sentToken, clear: true }, authority: admin, applies: "reconnect", section: "connection", listing: { has: "teams.hasAppPassword", last4: "teams.appPasswordLast4" } },
-  { name: "teamsTenantId", type: "string", envFallback: "TEAMS_TENANT_ID", writer: "form", write: text, authority: admin, applies: "reconnect", section: "connection", listing: { path: "teams.tenantId" } },
-  { name: "teamsAllMessageEvents", type: "boolean", default: false, writer: "form", write: flag, authority: admin, applies: "reconnect", section: "connection", listing: { path: "teams.allMessageEvents" } },
+  { name: "teamsAppId", type: "string", envFallback: "TEAMS_APP_ID", writer: "form", write: { ...optionalId, pattern: /^[A-Za-z0-9-]{8,64}$/, message: "the Teams app id must be the Azure application (client) id" }, authority: admin, applies: "reconnect", transport: "msteams", section: "connection", listing: { path: "teams.appId" } },
+  { name: "teamsAppPassword", type: "string", envFallback: "TEAMS_APP_PASSWORD", secret: "revealable", writer: "form", write: { ...sentToken, clear: true }, authority: admin, applies: "reconnect", transport: "msteams", section: "connection", listing: { has: "teams.hasAppPassword", last4: "teams.appPasswordLast4" } },
+  { name: "teamsTenantId", type: "string", envFallback: "TEAMS_TENANT_ID", writer: "form", write: text, authority: admin, applies: "reconnect", transport: "msteams", section: "connection", listing: { path: "teams.tenantId" } },
+  { name: "teamsAllMessageEvents", type: "boolean", default: false, writer: "form", write: flag, authority: admin, applies: "reconnect", transport: "msteams", section: "connection", listing: { path: "teams.allMessageEvents" } },
   // Read through a callback for each meeting (platforms/boot.js).
   { name: "teamsMeetingTranscripts", type: "record", writer: "form", write: custom, authority: admin, applies: "live", section: "connection", listing: { path: "teams.meetingTranscripts" } },
-  { name: "teamsFilesEnabled", type: "boolean", default: false, writer: "form", write: strictFlag, authority: admin, applies: "reconnect", section: "connection", listing: { path: "teams.filesEnabled" } },
-  { name: "teamsFileDriveIds", type: "list", writer: "form", write: custom, authority: admin, applies: "reconnect", section: "connection", listing: { path: "teams.fileDriveIds" } },
+  { name: "teamsFilesEnabled", type: "boolean", default: false, writer: "form", write: strictFlag, authority: admin, applies: "reconnect", transport: "msteams", section: "connection", listing: { path: "teams.filesEnabled" } },
+  { name: "teamsFileDriveIds", type: "list", writer: "form", write: custom, authority: admin, applies: "reconnect", transport: "msteams", section: "connection", listing: { path: "teams.fileDriveIds" } },
 
   // ── Calls ──
   { name: "voiceCallsEnabled", type: "boolean", default: false, writer: "form", write: strictFlag, authority: admin, applies: "live", section: "calls", listing: { path: "voiceCalls.enabled" } },
@@ -582,6 +592,7 @@ for (const field of GATEWAY_SETTINGS_FIELDS) {
   if (field.write?.kind === "secret" && !field.secret) throw new Error(`gateway setting ${field.name}: only a secret is written through a secret's box`);
   for (const effect of field.effects ?? []) if (!GATEWAY_SETTING_EFFECTS.includes(effect)) throw new Error(`gateway setting ${field.name}: unknown effect ${effect}`);
   if (Boolean(field.env) !== Boolean(field.effects?.includes("env"))) throw new Error(`gateway setting ${field.name}: a key feeds the environment exactly when it lists the env effect`);
+  if ((field.applies === "reconnect") !== Boolean(field.transport)) throw new Error(`gateway setting ${field.name}: a key names the chat system it configures exactly when it applies on reconnect`);
 }
 {
   const seen = new Set<string>();

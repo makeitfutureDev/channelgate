@@ -19,7 +19,7 @@
 import { isDeepStrictEqual } from "node:util";
 import {
   GATEWAY_SECRET_SHAPES, GATEWAY_SETTING_EFFECTS, GATEWAY_SETTINGS_FIELDS, gatewaySettingFamilyHas, gatewaySettingField,
-  type GatewaySecretShape, type GatewaySecretWrite, type GatewaySettingEffect, type GatewaySettingField, type GatewaySettingWrite,
+  type GatewaySecretShape, type GatewaySecretWrite, type GatewaySettingEffect, type GatewaySettingField, type GatewaySettingTransport, type GatewaySettingWrite,
 } from "../config/gateway-settings.ts";
 import { applySettingsToEnv, isGeminiApiKey, isPerplexitySessionToken } from "../config/settings.js";
 import { isServiceAccountJson } from "../gateway/drivesync.js";
@@ -240,6 +240,31 @@ export function settingsEffectsOf(changed: readonly string[], context?: Pick<Set
     const trigger = EFFECT_TRIGGERS[effect];
     return trigger && context ? trigger(context) : wanted.has(effect);
   });
+}
+
+/**
+ * Did the save change a key the given chat system's connection is built from (the table's
+ * `transport` declaration on its `reconnect` keys)? A save that changed none of them has no reason
+ * to reconnect that chat system.
+ */
+export function connectionSettingsChanged(changed: readonly string[], transport: GatewaySettingTransport): boolean {
+  return changed.some((key) => gatewaySettingField(key)?.transport === transport);
+}
+
+/**
+ * Whether PUT /api/settings reconnects Slack after the save. `asked` is the body's `connectSlack`:
+ * `false` never reconnects and `true` always does (both only with complete tokens, which the
+ * handler checks). When the caller says nothing, the save reconnects only when it changed a Slack
+ * connection key, or when Slack is configured but neither connected nor on its way to it
+ * (`status` of the manager's snapshot: `disconnected` or `error`); a save of an unrelated key never
+ * drops a working connection, whose reconnect pauses every Slack conversation's runs while their
+ * membership is verified again.
+ */
+export function slackReconnectWanted(asked: unknown, connectionChanged: boolean, snapshot: { connected?: boolean; status?: string } | null | undefined): boolean {
+  if (asked === false) return false;
+  if (asked === true) return true;
+  if (connectionChanged) return true;
+  return !snapshot?.connected && snapshot?.status !== "connecting";
 }
 
 /** The changed keys that count only after the daemon restarts (`applies: "restart"`), in table order. */
