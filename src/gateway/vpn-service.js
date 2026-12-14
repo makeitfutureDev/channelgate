@@ -1,6 +1,7 @@
 // Operator-managed services. Deliberately independent of the engine container lifecycle:
 // cg.service.* labels keep these containers out of the ordinary idle reaper and cg-sweep.
 import { respellDescriptors } from "./descriptor-paths.ts";
+import { isConversationIdShape } from "../platforms/conversation-id-shape.ts";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
@@ -91,6 +92,42 @@ export async function disableVpnUnit({ unit, stopArgs, run = runCommand }) {
   if (disabled.code !== 0) throw new Error("Service disable failed; check its status.");
   const stopped = await run(process.execPath, stopArgs, { timeoutMs: 120_000 });
   if (stopped.code !== 0) throw new Error("VPN containers could not be stopped; refresh status before retrying.");
+}
+
+// The files the operator helper's installed bundle holds (scripts/channel-vpn.mjs installUnit):
+// the helper and the whole static import closure of what it imports from this checkout, nothing
+// else. test/vpn-conversation-ids.test.ts walks the imports and fails on a module left out.
+export const VPN_HELPER_CLOSURE = Object.freeze([
+  "scripts/channel-vpn.mjs", "src/gateway/vpn-service.js", "src/gateway/vpn-profile.js",
+  "src/gateway/descriptor-paths.ts", "src/platforms/conversation-id-shape.ts",
+]);
+
+// The ids that reach the helper's argv and the unit file it writes: the conversation id shape every
+// chat system issues (Slack's bare ids, "teams:19:…@thread.tacv2", "gchat:spaces/AAA"), or the
+// narrower shape this path accepted before 0.7.3 so a unit installed then still names its
+// conversation. Neither admits whitespace, a quote, a backslash, "%", "$", a line break or NUL; a
+// leading "-" is refused so an id can never read as an option. The caller still resolves the id to
+// a stored conversation record before anything acts on it.
+const LEGACY_VPN_CHANNEL_ID = /^[A-Za-z0-9:_-]{1,100}$/;
+export function isVpnConversationId(value) {
+  return typeof value === "string" && !value.startsWith("-") && (isConversationIdShape(value) || LEGACY_VPN_CHANNEL_ID.test(value));
+}
+
+// One word of a systemd command line or assignment, double-quoted: "\" and '"' escaped, "%"
+// (a specifier) doubled and "$" (an environment substitution) doubled. A line break or NUL cannot
+// be carried at all.
+export function systemdWord(value) {
+  if (/[\r\n\0]/.test(value)) throw new Error("Invalid service argument.");
+  return `"${value.replace(/\\/g,"\\\\").replace(/"/g,'\\"').replace(/%/g,"%%").replace(/\$/g,"$$$$")}"`;
+}
+
+// The user unit that supervises one conversation's service. The conversation travels as the
+// quoted `--channel <id>` argument, checked again here so no other id is ever written; the unit's
+// name, working directory and container names come from the hex service identity, never the id.
+export function vpnUnitFile({ execPath, operator, channelId, source, dir, root }) {
+  if (!isVpnConversationId(channelId)) throw new Error("Invalid service argument.");
+  const command = name => [execPath, operator, name, "--channel", channelId, "--gateway-source", source].map(systemdWord).join(" ");
+  return `[Unit]\nDescription=ChannelGate isolated VPN and database extractor\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nUMask=0077\nWorkingDirectory=${dir.replace(/%/g,"%%")}\nEnvironment=${systemdWord(`CHANNELGATE_DIR=${root}`)}\nExecStart=${command("supervise")}\nKillMode=mixed\nTimeoutStopSec=180\nRestart=no\n\n[Install]\nWantedBy=default.target\n`;
 }
 
 export function serviceIdentity(root, channelId, project) {

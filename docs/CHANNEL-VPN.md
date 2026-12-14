@@ -130,6 +130,11 @@ npm run vpn -- status --channel C_EXAMPLE
 npm run vpn -- verify --channel C_EXAMPLE
 ```
 
+`--channel` takes the conversation's exact stored id on any chat system: a Slack id
+(`C_EXAMPLE`), a Microsoft Teams channel (`teams:19:…@thread.tacv2`) or a Google Chat space
+(`gchat:spaces/…`). Quote it in the shell. An id with whitespace, a quote, a backslash, `%`, `$`, a
+line break or a leading `-`, or one longer than 400 characters, is refused before anything runs.
+
 Secret names can be mapped with `--vpn-user-secret`, `--vpn-password-secret`,
 `--mysql-user-secret` and `--mysql-password-secret` during configuration. Only those selected
 channel variables are resolved; unrelated credentials are not forwarded. Missing credentials or

@@ -46,6 +46,46 @@ this channel? search everything" then "@<bot> search everything in this channel 
   shows the newest 1,000; the second finds "Quarterly otter budget". Then turn `/sudo` on for one
   seeded thread and ask the first prompt as a non-admin: 1,027. Fail: 500, 1,000, or the old
   thread not found.
+## The VPN accepts Microsoft Teams and Google Chat conversation ids (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "The VPN accepts Microsoft Teams and Google Chat
+conversation ids"). The id check of the VPN control, its host helper and the unit file it writes;
+no harness runs for a VPN change, so the cases are engine-independent.
+
+```sh
+node scripts/run-tests.mjs test/vpn-conversation-ids.test.ts test/channel-vpn-control.test.js test/channel-vpn-web.test.js test/vpn-service.test.js test/admin-navigation.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `test/vpn-conversation-ids.test.ts`: through the control (helper replaced), a Teams channel
+  (`teams:19:…@thread.tacv2`), a Google Chat space (`gchat:spaces/…`) and a dotted Slack group
+  read their status and switch on and off, and the helper is handed exactly the stored id; an
+  unknown id of a good shape is 404; an unconfigured Teams channel answers without the helper.
+- [x] Same file, the admin route over the real store and control: `GET` and `PUT
+  /api/channels/<encoded id>/vpn` answer 200 for the Teams and Google Chat conversations; a
+  malformed id is 400 and an unknown one 404, with no helper call.
+- [x] Same file, hostile ids (`%`, `%%`, space, tab, `"`, `'`, `\`, line feed, carriage return,
+  NUL, a leading `-`, `--channel`, `$`, `;`, a backtick, a raw `/` in a bare id, `.`, `..`, empty,
+  401 characters) are 400 before any lookup, lock or helper call, and `vpnUnitFile` refuses to
+  write any of them.
+- [x] Same file, the unit's `ExecStart`, read back as systemd reads quoted words, is exactly the
+  helper, `supervise`, `--channel <id>` and `--gateway-source` for the Teams, Google Chat and
+  dotted ids; `systemdWord` doubles `%` and `$`; a unit for an id the old check accepted renders
+  byte for byte as the old code did; the installed bundle list equals the helper's static import
+  closure.
+- [x] Each case above fails on `origin/beta` before the fix.
+
+Live acceptance (engine-independent; not yet executed). Fixture: Xavier, a Microsoft Teams QA
+channel and a Google Chat QA space, each with a VPN service an operator prepared
+(`npm run vpn -- configure|build|install-unit --channel '<id>'`).
+- [ ] Teams (on hold: Teams live QA is paused) — Pass: the admin dashboard's conversation editor
+  shows the VPN row with its status and no console error; the settings card's *Enable VPN* turns it
+  on (status "connecting", then "connected"), *Disable VPN* turns it off.
+- [ ] Google Chat (on hold: Google Chat live QA is paused) — Pass: the same in the Google Chat
+  space's settings card and the admin editor.
+- [ ] Slack — Pass: a Slack channel whose VPN was enabled before the update keeps running after it,
+  reports its status, and turns off and on again (the second enable installs the complete bundle;
+  `systemctl --user status channelgate-vpn-<owner>.service` shows the supervisor active).
 
 ## The manual's main page routes a requested sign-off to the approval card (0.7.3, 2026-12-14)
 

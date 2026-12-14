@@ -10,6 +10,15 @@
   from the title to find older ones". Who sees what is unchanged: only a channel the person may
   open, and no `/sudo` thread for a non-admin, in the rows or in the count. The same on Slack,
   Microsoft Teams and Google Chat, and for Claude Code and Codex.
+- Fixed: a Microsoft Teams channel, a Google Chat space or a Slack group whose id holds a dot
+  could never have its VPN read or switched: the VPN control refused the id as "Invalid channel."
+  on every door, and the admin dashboard's conversation editor logged an error for each. The VPN
+  control, its host helper and the service unit now accept the conversation id of every chat
+  system (still only a registered conversation's, at most 400 characters, never one with
+  whitespace, a quote, a backslash, `%`, `$`, a line break or a leading `-`). The helper's
+  installed bundle also lacked a module its code imports since 2026-12-13, so a VPN turned on
+  from that revision could not start; turning it off and on again installs the complete bundle.
+  Units installed for Slack channels are unchanged.
 - Fixed: asked "ask me to approve a plan before you rename the file", Codex sometimes asked for
   the approval in plain text, with no approval card, when it had not opened the manual's
   approvals page. The operating manual's main page now says it in its own sign-off row: a

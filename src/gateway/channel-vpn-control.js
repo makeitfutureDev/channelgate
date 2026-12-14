@@ -7,7 +7,7 @@ import { listChannelEnv } from "../config/channel-env.js";
 import { gatewayRoot } from "../config/paths.js";
 import { logEvent } from "../util/logger.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
-import { isVpnFailureClass, runCommand, SECRET_REFS, vpnFailureMessage } from "./vpn-service.js";
+import { isVpnConversationId, isVpnFailureClass, runCommand, SECRET_REFS, vpnFailureMessage } from "./vpn-service.js";
 
 const helper = fileURLToPath(new URL("../../scripts/channel-vpn.mjs", import.meta.url));
 const states = new Set(["off", "starting", "on", "stopping", "failed"]);
@@ -41,8 +41,11 @@ export function createChannelVpnControl({
   const pending = new Map();
   const reads = new Map();
 
+  // A conversation id of any chat system's shape (vpn-service.js isVpnConversationId: bounded, no
+  // whitespace, quote, backslash, "%", "$", line break, NUL or leading "-") that resolves to a
+  // stored conversation record by exact match; only then does it travel to the helper.
   async function context(channelId) {
-    if (typeof channelId !== "string" || !/^[A-Za-z0-9:_-]{1,100}$/.test(channelId)) throw fail("Invalid channel.", 400);
+    if (!isVpnConversationId(channelId)) throw fail("Invalid channel.", 400);
     const entry = await entryFor(channelId);
     const meta = entry && await metaFor(entry.slug);
     if (!entry || !meta) throw fail("Channel is not registered.", 404);
@@ -88,6 +91,7 @@ export function createChannelVpnControl({
   async function setEnabled(channelId, enabled, { actor = "", source = "", authorize = async () => false } = {}) {
     if (typeof enabled !== "boolean") throw fail("enabled must be a boolean.", 400);
     if (!await authorize()) throw fail("Only this channel's managers or an administrator can control its VPN.", 403);
+    if (!isVpnConversationId(channelId)) throw fail("Invalid channel.", 400);
     const release = await acquireKeyedLock("channel-vpn-control", channelId);
     try {
       const { entry, base } = await context(channelId);
