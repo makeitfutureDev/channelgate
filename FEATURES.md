@@ -24,6 +24,18 @@ and builds the board over it. The one-minute cache is keyed by viewer, scope and
 saved range is counted at once. A "flaky" verdict (the success rate of the runs inside the range)
 is the only part of attention the range changes.
 → TEST-PLAN: The Automations badge counts the viewer's own board range.
+## Asked to read another conversation, the agent says what the history tool reads (0.7.3, 2026-12-14)
+
+`conversation_history` reads only the conversation the turn is in. Asked to read another one
+(a channel id, a private channel the person is not in), the agent now says so in its answer
+whatever else it tries; then, if the person's own connected account can reach that conversation,
+it tries it and reports honestly what came back (the messages, not a member, rate-limited,
+nothing found), and it never names the Network switch or a missing permission as the reason
+unless a tool said so. The rule is the first thing in `conversation_history`'s description and a
+paragraph of the manual's reading page on every chat system (`references/reading.md` and the
+Microsoft Teams and Google Chat versions, with the `SKILL.md` routing row), so Claude Code and
+Codex read the same words. No access changed: nothing beyond the current conversation is read by
+the gateway's own tools.
 
 ## A decision on an approval card reaches the session that asked for it (0.7.3, 2026-12-14)
 
