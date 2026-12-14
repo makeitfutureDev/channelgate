@@ -92,6 +92,18 @@ export function collectSlackFiles(message) {
   return [...byKey.values()];
 }
 
+// A file recovered from an EARLIER message of the thread carries where it came from and who posted
+// that message (`sharedIn`), because the requester did not attach it: the turn's attachment stage
+// (turn/attachments.ts) names that person to the engine instead of saying "the user attached".
+// Only the author facts the thread context labels people by, never the message text.
+function sharedIn(message, from) {
+  const facts = { from, ts: String(message?.ts || "") };
+  for (const key of ["user", "bot_id", "username"]) {
+    if (typeof message?.[key] === "string" && message[key]) facts[key] = message[key];
+  }
+  return facts;
+}
+
 async function canonicalMessage(event, client, includeThreadFiles) {
   if (!event?.channel || !event?.ts) return null;
   let messages;
@@ -134,7 +146,7 @@ async function canonicalMessage(event, client, includeThreadFiles) {
   const previous = thread
     .filter((message) => Number(message?.ts) < Number(event.ts))
     .sort((a, b) => Number(b.ts) - Number(a.ts))[0];
-  const previousFiles = collectSlackFiles(previous);
+  const previousFiles = collectSlackFiles(previous).map((file) => ({ ...file, sharedIn: sharedIn(previous, "previous") }));
   if (previousFiles.length) return { ...exact, files: previousFiles };
 
   // The thread ROOT's attachments are the thread's subject: a person who posts a recording and
@@ -144,7 +156,7 @@ async function canonicalMessage(event, client, includeThreadFiles) {
   // is a retry of a delivery that never happened, not a re-attachment on every reply.
   const root = thread.find((message) => String(message?.ts) === String(event.thread_ts));
   if (!root || (previous && String(previous.ts) === String(root.ts))) return exact;
-  const rootFiles = collectSlackFiles(root).map((file) => ({ ...file, carriedFrom: "root" }));
+  const rootFiles = collectSlackFiles(root).map((file) => ({ ...file, carriedFrom: "root", sharedIn: sharedIn(root, "root") }));
   return rootFiles.length ? { ...exact, files: rootFiles } : exact;
 }
 

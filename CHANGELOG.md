@@ -10,6 +10,15 @@
   Manage changes the named managers alone, and Use changes the named and excluded members alone
   without reordering the managers. Microsoft Teams, Google Chat, the admin dashboard and the
   Activity page edit the lists separately and were not affected.
+- Fixed: on Slack, when one person posted a file-only reply in a thread and another person then
+  mentioned the agent in the next reply, the file was handed to the agent as the second person's
+  own attachment ("The user attached 1 file(s)"), so asked who shared the file, the agent could
+  name the wrong person. The file is still carried forward, and the note now says who shared it
+  and in which message (the one just before the request, or the thread's first) and that the
+  requester did not attach it; a voice note of theirs is quoted as their words instead of
+  becoming the request. Files the requester attached themself keep the same wording. Claude Code
+  and Codex receive the same note; Teams and Google Chat never carried an earlier message's file.
+
 - Fixed: on a host that is not Linux, `npm run setup` (`scripts/install.sh`) printed its banner
   and the repository path before refusing, and marked the refusal with a symbol. It now checks
   the platform before printing anything and answers with the same single plain line as

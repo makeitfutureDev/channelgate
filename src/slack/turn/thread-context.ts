@@ -49,7 +49,7 @@ export type ForkFallback = {
 // Used to render prior thread messages as readable "Name: text" lines. Bounded so the cache can't
 // grow without limit in a long-lived process.
 const userNameCache = new Map<string, string>();
-export async function resolveUserName(client: SlackHistoryClient, userId: string): Promise<string> {
+export async function resolveUserName(client: Pick<SlackHistoryClient, "users">, userId: string): Promise<string> {
   if (!userId) return "someone";
   const cached = userNameCache.get(userId);
   if (cached !== undefined) return cached;
@@ -63,6 +63,32 @@ export async function resolveUserName(client: SlackHistoryClient, userId: string
   if (userNameCache.size > 5000) userNameCache.clear();
   userNameCache.set(userId, name);
   return name;
+}
+
+/** The author facts of a Slack message that its label is read from. */
+export type SlackAuthorFacts = { user?: string; bot_id?: string; username?: string };
+
+/**
+ * How a thread message's author is named to an engine: the replayed thread context below and the
+ * note on a file another person shared earlier in the thread (turn/attachments.ts) use this one
+ * scheme. `nameFor` maps a user id to its display name.
+ */
+export function slackAuthorLabel(m: SlackAuthorFacts, botUserId: string, nameFor: (id: string) => string): string {
+  // A request the gateway posted under a person's name (voice call, direct message, Activity)
+  // is theirs: the bot sets a custom username only on those posts. Slack returns them with
+  // the bot's id and no `user`, so "ours" is isOwnSlackPost, not the user id alone.
+  const own = isOwnSlackPost(m, botUserId);
+  if (own && m.username && m.bot_id) return `${m.username} (via ${nameFor(botUserId) || "the agent"})`;
+  if (own) return nameFor(botUserId) || "Claude";
+  if (m.bot_id) return m.username || (m.user ? nameFor(m.user) : "app");
+  return nameFor(m.user as string);
+}
+
+/** `slackAuthorLabel` with the names it needs resolved through the cached directory lookup. */
+export async function resolveSlackAuthorLabel(client: Pick<SlackHistoryClient, "users">, m: SlackAuthorFacts, botUserId: string): Promise<string> {
+  const names = new Map<string, string>();
+  for (const id of [botUserId, m.user].filter(Boolean) as string[]) names.set(id, await resolveUserName(client, id));
+  return slackAuthorLabel(m, botUserId, (id) => names.get(id) || id);
 }
 
 const THREAD_CONTEXT_MAX_MSGS = 200; // most-recent prior messages replayed (older ones dropped)
@@ -144,15 +170,7 @@ export async function fetchThreadReplay(
 
     const lines: string[] = [];
     for (const m of prior) {
-      let who;
-      // A request the gateway posted under a person's name (voice call, direct message, Activity)
-      // is theirs: the bot sets a custom username only on those posts. Slack returns them with
-      // the bot's id and no `user`, so "ours" is isOwnSlackPost, not the user id alone.
-      const own = isOwnSlackPost(m, botUserId);
-      if (own && m.username && m.bot_id) who = `${m.username} (via ${nameFor(botUserId) || "the agent"})`;
-      else if (own) who = nameFor(botUserId) || "Claude";
-      else if (m.bot_id) who = m.username || (m.user ? nameFor(m.user) : "app");
-      else who = nameFor(m.user as string);
+      const who = slackAuthorLabel(m, botUserId, nameFor);
       let text = renderMentions(appendSlackTables(m.text || "", m)).replace(/\s+/g, " ").trim();
       // Every message's files are named, text or not (format/shared-files.ts): names only, never
       // a file's URL. Added after the text's cap so a long message never cuts them off.
