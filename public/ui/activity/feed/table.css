@@ -7,3 +7,6 @@
 .channel-name{cursor:default}
 /* A filter tab's status dot (the server-rendered page draws it with an <i>). */
 .filters button .filter-dot{width:6px;height:6px;border-radius:50%;background:var(--c)}
+/* The line that says the server's list was cut, how many are loaded of how many and how to reach the rest. */
+.feed-cut{margin:10px 14px 0;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--muted);font-size:12.5px}
+.feed-cut[hidden]{display:none}

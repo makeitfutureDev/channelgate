@@ -35,3 +35,79 @@ export function conversationCounts(rows: Iterable<CountedConversation>): Convers
   for (const row of rows) countConversation(counts, row);
   return counts;
 }
+
+/** How many conversations the counts hold: every row is hidden, open or done, exactly once. */
+export function countedTotal(counts: Partial<ConversationCounts> | null | undefined): number {
+  if (!counts) return 0;
+  const n = (value: unknown) => (Number.isSafeInteger(value) && (value as number) > 0 ? (value as number) : 0);
+  return n(counts.hidden) + n(counts.open) + n(counts.done);
+}
+
+/** Add `from` into `into` (both counts of the same rules). */
+export function addConversationCounts(into: ConversationCounts, from: Partial<ConversationCounts> | null | undefined): ConversationCounts {
+  if (!from) return into;
+  for (const key of Object.keys(into) as (keyof ConversationCounts)[]) {
+    const value = Number(from[key]);
+    if (Number.isSafeInteger(value) && value > 0) into[key] += value;
+  }
+  return into;
+}
+
+// ── A bounded read of a person's thread index ──────────────────────────────────────────────────
+// A list of a person's own conversations reads the thread index newest first and LISTS at most a
+// bound of them (the access check and the row it builds cost something per thread). It never stops
+// COUNTING: a thread past the bound that the read's filter and search match, in a conversation the
+// person may open, is counted in `beyond` — so the read's total is the real number, and a reader
+// can say "the newest 1,000 of 1,028". Both thread indexes' reads (the default chat system's, and
+// the gateway's own for the others) and every list built on them share this shape.
+
+/** The default bound of one read: how many threads it lists. */
+export const THREAD_INDEX_BOUND = 1000;
+/** The most a read may be asked to list (the Activity page's "Load more" raises its bound). */
+export const MAX_THREAD_INDEX_BOUND = 50_000;
+
+/** The bound a read was asked for, kept within [THREAD_INDEX_BOUND, MAX_THREAD_INDEX_BOUND]. */
+export function threadIndexBound(value: unknown): number {
+  const asked = Number(value);
+  return Number.isSafeInteger(asked) && asked > THREAD_INDEX_BOUND ? Math.min(asked, MAX_THREAD_INDEX_BOUND) : THREAD_INDEX_BOUND;
+}
+
+/** The matching threads past a read's bound in ONE conversation: counted, never listed. Kept per
+ *  conversation so a list narrowed to a channel after the read counts only that channel's. */
+export interface BeyondConversation { channel_id: string; channelName: string; isDM: boolean; counts: ConversationCounts; total: number }
+
+/** What a bounded read hands back about the threads it did not list. */
+export interface IndexCutResult { truncated: boolean; beyondTotal: number; beyond: BeyondConversation[] }
+
+/** A bounded read's running cut, by conversation. */
+export type IndexCut = Map<string, BeyondConversation>;
+
+export function emptyIndexCut(): IndexCut { return new Map(); }
+
+/** Count one matching thread the read did not list, under its conversation. */
+export function countBeyond(cut: IndexCut, where: { channel_id: string; channelName?: unknown; isDM?: unknown }, row: CountedConversation): void {
+  let place = cut.get(where.channel_id);
+  if (!place) cut.set(where.channel_id, place = { channel_id: where.channel_id, channelName: String(where.channelName ?? ""), isDM: Boolean(where.isDM), counts: emptyConversationCounts(), total: 0 });
+  countConversation(place.counts, row);
+  place.total += 1;
+}
+
+/** The cut as a read returns it. */
+export function indexCutResult(cut: IndexCut): IndexCutResult {
+  const beyond = [...cut.values()];
+  const beyondTotal = beyond.reduce((sum, place) => sum + place.total, 0);
+  return { truncated: beyondTotal > 0, beyondTotal, beyond };
+}
+
+/** The counts of every conversation's threads past the bound, summed. */
+export function beyondCounts(beyond: readonly { counts?: Partial<ConversationCounts> }[] | null | undefined): ConversationCounts {
+  const counts = emptyConversationCounts();
+  for (const place of beyond || []) addConversationCounts(counts, place.counts);
+  return counts;
+}
+
+/** The words for a cut list, the same everywhere a list is said: "showing the newest 1,000 of 1,028". */
+export function cutSentence(shown: number, total: number, how = "search to find older ones"): string {
+  const fmt = (n: number) => n.toLocaleString("en-US");
+  return `showing the newest ${fmt(shown)} of ${fmt(total)}${how ? `; ${how}` : ""}`;
+}

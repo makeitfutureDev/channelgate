@@ -31,7 +31,7 @@ import { platformLabel } from "../platforms/registry.js";
 import { finishActiveRun } from "./active-runs.js";
 import { DELEGATED_SUDO_REFUSAL, isSudoThread } from "./delegated-sudo.ts";
 import { sharedFilesNote } from "../platforms/format/shared-files.ts";
-import { conversationCounts } from "./conversation-counts.ts";
+import { addConversationCounts, beyondCounts, conversationCounts, cutSentence, THREAD_INDEX_BOUND, type BeyondConversation } from "./conversation-counts.ts";
 import { DELEGATED_CONTEXT_FETCH, NO_DELEGATED_CONTEXT, delegatedThreadContext, type DelegatedContext, type RequestCut } from "./delegated-thread-context.ts";
 import { beginDelegatedExecution, reserveDelegatedTurn, type DelegatedRequest, type RequestWords } from "./delegated-turn.ts";
 import { personIdentities, type PersonIdentity } from "./person-identities.ts";
@@ -249,11 +249,17 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
   async function list(person: Person, { status = "open", channel = "", query = "", limit = INITIAL_CONVERSATIONS, everything = false, channelId = "", thread = "", places = false }: { status?: string; channel?: string; query?: string; limit?: unknown; everything?: boolean; channelId?: string; thread?: string; places?: boolean } = {}) {
     if (everything) return listChannel(person, channelId || (await resolveChannel(channel, person)).channelId, { status, query, limit });
     const filter = CONVERSATION_STATUS_FILTERS.includes(status) ? status : "open";
-    const requested = { filter: filter === "all" ? "all-statuses" : filter === "open" ? "all" : filter, search: clean(query, 200), pageSize: 1000 };
+    const exact = clean(thread, MAX_CONVERSATION_ID_CHARS);
+    // `thread` narrows each chat system's read itself, so an exact lookup reaches a thread past
+    // its bound; `search` runs over the whole index there too.
+    const requested = { filter: filter === "all" ? "all-statuses" : filter === "open" ? "all" : filter, search: clean(query, 200), pageSize: THREAD_INDEX_BOUND,
+      ...(exact ? { thread: exact } : {}) };
     const identities = (await deps.identities(person.userId)).filter((identity) => hasConversationSurface(identity.platform));
     const several = new Set(identities.map((identity) => identity.platform)).size > 1;
     const wanted = several ? splitSystem(clean(channel, 80)) : { name: clean(channel, 80), platform: "" };
     const found = new Map<string, ConversationRow & { platform: string }>();
+    // The matching threads each read counted but did not list (past its bound), by conversation.
+    const beyond: (BeyondConversation & { platform: string })[] = [];
     const errors: unknown[] = [];
     let unavailable = false, answered = 0;
     for (const identity of identities) {
@@ -268,34 +274,49 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
           const id = `${row.channel_id}:${row.thread_ts}`;
           if (!found.has(id)) found.set(id, { ...row, platform: identity.platform });
         }
+        for (const place of (Array.isArray(data?.beyond) ? data.beyond : []) as BeyondConversation[]) beyond.push({ ...place, platform: identity.platform });
       } catch (error) { errors.push(error); unavailable = true; }
     }
     // One chat system failing never hides the others; when every one failed, the failure is the answer.
     if (errors.length && !answered) throw errors[0];
     const direct = isDirectRequest(wanted.name);
-    const exact = clean(thread, MAX_CONVERSATION_ID_CHARS);
-    const named = [...found.values()].filter((row) => (direct && row.isDM) || sameChannel(wanted.name, row.channel_id, row.channelName));
+    const isNamed = (row: { isDM?: unknown; channel_id: string; channelName?: unknown }) => (direct && Boolean(row.isDM)) || sameChannel(wanted.name, row.channel_id, String(row.channelName ?? ""));
+    const named = [...found.values()].filter(isNamed);
     // A name that IS a channel's name means that channel alone, as resolve() reads it: "#team"
     // never lists "#team-archive" beside it. Part of a name still finds every channel holding it.
-    const own = named.filter((row) => !row.isDM && isChannelNamed(wanted.name, row.channel_id, row.channelName));
-    const rows = (own.length ? own : named)
+    const isOwn = (row: { isDM?: unknown; channel_id: string; channelName?: unknown }) => !row.isDM && isChannelNamed(wanted.name, row.channel_id, String(row.channelName ?? ""));
+    const own = named.filter(isOwn);
+    // The threads past a read's bound, narrowed to the same conversations as the rows.
+    const beyondNamed = beyond.filter(isNamed);
+    const beyondOwn = beyondNamed.filter(isOwn);
+    const onlyOwn = own.length > 0 || beyondOwn.length > 0;
+    const rows = (onlyOwn ? own : named)
       .filter((row) => !exact || `${row.channel_id}:${row.thread_ts}` === exact)
       .sort((a, b) => (b.last_message_ms || 0) - (a.last_message_ms || 0) || (Number(b.thread_ts) || 0) - (Number(a.thread_ts) || 0));
+    const left = exact ? [] : onlyOwn ? beyondOwn : beyondNamed;
+    const leftTotal = left.reduce((sum, place) => sum + place.total, 0);
     const size = Math.min(Math.max(Number(limit) || INITIAL_CONVERSATIONS, 1), MAX_LISTED_CONVERSATIONS);
-    const where = (row: ConversationRow & { platform: string }) => `${row.isDM ? String(row.channelName || "") : `#${bare(row.channelName)}`}${several ? ` · ${platformLabel(row.platform)}` : ""}`;
+    const where = (row: { isDM?: unknown; channelName?: unknown; platform: string }) => `${row.isDM ? String(row.channelName || "") : `#${bare(String(row.channelName ?? ""))}`}${several ? ` · ${platformLabel(row.platform)}` : ""}`;
     const conversations: ListedConversation[] = rows.slice(0, size).map((row) => ({
       id: `${row.channel_id}:${row.thread_ts}`, title: clean(row.title, 160) || "Untitled conversation", channel: where(row),
       status: String(row.status || ""), lastActivity: row.last_message_ms ? new Date(row.last_message_ms).toISOString().slice(0, 16).replace("T", " ") : "",
     }));
-    // `counts`: every match by status, the Activity page's own count (./conversation-counts.ts).
-    return { conversations, total: rows.length, counts: conversationCounts(rows), more: rows.length > size, unavailable,
-      ...(places ? { places: placesOf(rows, size, where) } : {}) };
+    // `counts`: every match by status, the Activity page's own count (./conversation-counts.ts),
+    // with the matches a chat system's read counted past its bound. `total` is the real number;
+    // `cut`, when a read was cut, says how many were read and how to reach the others.
+    const total = rows.length + leftTotal;
+    const counts = addConversationCounts(conversationCounts(rows), beyondCounts(left));
+    return { conversations, total, counts, more: total > size, unavailable,
+      ...(leftTotal ? { cut: { read: rows.length, total, say: cutSentence(rows.length, total, "search with a word from the title, or name the channel, to find older ones") } } : {}),
+      ...(places ? { places: placesOf(rows, size, where, left) } : {}) };
   }
 
   // Every place of the matches, the person's own direct message first and then the most recently
   // active: a page cut by recency still names a place whose threads are all older than the cut
-  // (the voice's list, where "including my personal messages" must find it).
-  function placesOf<Row extends ConversationRow & { platform: string }>(rows: Row[], size: number, where: (row: Row) => string): ListedPlace[] {
+  // (the voice's list, where "including my personal messages" must find it). A place whose
+  // threads are all past a read's bound is named too, with its count.
+  function placesOf<Row extends ConversationRow & { platform: string }>(rows: Row[], size: number, where: (row: { isDM?: unknown; channelName?: unknown; platform: string }) => string,
+    beyond: readonly (BeyondConversation & { platform: string })[] = []): ListedPlace[] {
     const byPlace = new Map<string, ListedPlace>();
     rows.forEach((row, index) => {
       const channel = where(row);
@@ -304,6 +325,12 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
       if (index < size) place.listed += 1;
       byPlace.set(channel, place);
     });
+    for (const left of beyond) {
+      const channel = where(left);
+      const place = byPlace.get(channel) || { channel, direct: Boolean(left.isDM), threads: 0, listed: 0 };
+      place.threads += left.total;
+      byPlace.set(channel, place);
+    }
     const all = [...byPlace.values()];
     return [...all.filter((place) => place.direct), ...all.filter((place) => !place.direct)];
   }

@@ -16,6 +16,7 @@ import { googleChatWorkspaceContext } from "./googlechat/workspace-access.js";
 import { teamsWorkspaceContext } from "./msteams/workspace-access.js";
 import { createThreadConversationSurface } from "./thread-conversation-surface.ts";
 import type { SavedAnswer } from "../gateway/turn-answer.ts";
+import type { BeyondConversation } from "../gateway/conversation-counts.ts";
 
 export type SurfaceClient = unknown;
 /** The gateway's own live connection to a chat system. */
@@ -92,8 +93,12 @@ export interface ConversationSurface {
    *  its roster read; one indexed per account needs `accountId` and `client`. Without this method
    *  the Activity page admits nobody to this chat system's conversations. */
   activityAccess?(person: ActivityPerson, channelId: string, threadKey?: string): Promise<ActivityAccess>;
-  /** The person's own conversations: the Activity page's list, never wider. */
-  snapshot(client: SurfaceClient, userId: string, requested: { filter?: string; search?: string; pageSize?: number }): Promise<{ rows?: ConversationRow[]; unavailable?: boolean }>;
+  /** The person's own conversations: the Activity page's list, never wider. It lists at most
+   *  `bound` threads (src/gateway/conversation-counts.ts `threadIndexBound`), searches every thread
+   *  of the index before that bound applies, and counts the matching threads past it in `beyond`, by conversation
+   *  (`beyondTotal` of them, `truncated` when there are any), so `total` is the real number.
+   *  `thread` ("<conversation>:<thread>") narrows the read to that one thread. */
+  snapshot(client: SurfaceClient, userId: string, requested: { filter?: string; search?: string; pageSize?: number; bound?: number; thread?: string }): Promise<{ rows?: ConversationRow[]; unavailable?: boolean; total?: number; truncated?: boolean; beyond?: BeyondConversation[]; beyondTotal?: number }>;
   /** Optional: every thread the agent took part in within ONE channel that this account may see
    *  (it may see the channel), not only its own — what "search everything in this channel"
    *  reads. `threadKey` narrows it to one thread (is that thread one of the channel's?). Without

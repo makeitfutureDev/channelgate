@@ -640,3 +640,38 @@ test("Columns waits for the saved layout the same way: disabled while the feed l
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+// CONV-SERVICE-ACTIVITY-01 (2026-12-14): 1,028 open conversations showed as 1,000 with nothing
+// saying the list was cut, and the oldest were reachable by nothing on the page. The server now
+// counts the threads past its bound (`beyond`): the counts include them, one line says the list
+// was cut, and the search box also asks the server, which searches every thread.
+test("a list cut at the server's bound says so in one line, and the search finds a thread past it", { skip: !process.env.CG_BROWSER_MODULE, timeout: 60_000 }, async (t) => {
+  await upsertChannelEntry(SLACK, { name: "feed", type: "channel" });
+  await saveChannelMeta((await getChannelEntry(SLACK)).slug, { access: "approved" });
+  const row = (n: number, title = `Task ${n}`) => ({ channel_id: SLACK, channelName: "#feed", starter_id: OWNERS.slack, thread_ts: `${300 + n}.000001`, title, status: "idle", last_message_ms: now - n * 1000 });
+  const searches: string[] = [];
+  const snapshot = async (_client: unknown, _user: string, requested: any) => {
+    if (requested.search) { searches.push(requested.search); return { rows: /otter/i.test(requested.search) ? [row(5000, "Quarterly otter budget")] : [], total: 1 }; }
+    const rows = Array.from({ length: 150 }, (_, n) => row(n));
+    return { rows, total: 178, truncated: true, beyondTotal: 28,
+      beyond: [{ channel_id: SLACK, channelName: "#feed", isDM: false, total: 28, counts: { active: 28, open: 28, working: 0, waiting: 0, error: 0, idle: 28, later: 0, done: 0, hidden: 0 } }] };
+  };
+  const f = await activityApp(t, { source: harnessSource(), options: { snapshot } });
+  const browser = await launchBrowser(t);
+  const { ctx, page, errors, csp } = await signedIn(browser, f, "slack");
+  await page.locator("#feed-cut").waitFor();
+  assert.equal(await page.locator("#feed-cut").textContent(), "Showing the newest 100 of 178 open conversations. Search looks through all of them; Load more shows older ones.");
+  assert.match(await page.locator("#summary").textContent() ?? "", /^178 visible/, "the counts include the threads past the bound");
+  // (Load more is the paging part's, not mounted by this harness: test/activity-feed-actions-ui-browser.test.ts.)
+  assert.equal(await page.evaluate(() => (globalThis as any).__feed.state().more.open), true, "the open group has more past the bound");
+  await page.locator("#search").fill("otter");
+  await page.locator("#threads tr", { hasText: "Quarterly otter budget" }).waitFor();
+  assert.deepEqual(searches, ["otter"], "one server search once the box rests");
+  // Completed has nothing past the bound: no line.
+  await page.locator("#search").fill("");
+  await page.locator('[data-action="filter"][data-filter="done"]').click();
+  assert.equal(await page.locator("#feed-cut").isHidden(), true);
+  assert.deepEqual(await csp.violations(), []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

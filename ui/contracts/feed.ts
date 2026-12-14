@@ -63,16 +63,25 @@ export interface FeedColumnLayout {
 /** Where a column layout applies: computers, or phones and tablets. */
 export type FeedColumnDevice = "desktop" | "touch";
 
-/** The feed (GET /api/threads, POST /api/threads/more, the stream's `threads` event). */
+/** The feed (GET /api/threads, POST /api/threads/more, the stream's `threads` event, and the
+ *  search over every thread, GET /api/threads/search?q=). */
 export interface FeedSnapshot {
   rows: FeedRow[];
-  /** The true number of rows per filter, beyond the window the snapshot carries. */
+  /** The true number of rows per filter, beyond the window the snapshot carries — including the
+   *  threads past the thread indexes' bound (`beyond`). */
   counts?: Record<string, number>;
   /** Which feed groups ("open", "done", "hidden") have more rows than the window. */
   more?: Record<string, boolean>;
+  /** Per feed group, the threads past the thread indexes' bound: counted, not loaded. Above zero,
+   *  the list was cut, and the page says so; "Load more" and search still reach them. */
+  beyond?: Record<string, number>;
+  /** The search this answer is for (GET /api/threads/search only). */
+  search?: string;
   pinnedChannels?: FeedPinnedChannel[];
   unavailable?: boolean;
+  /** A thread index's read was cut at its bound (some `beyond` count is above zero). */
   truncated?: boolean;
+  /** Every conversation the counts hold, listed or past the bound. */
   total?: number;
   updatedAt?: number;
   groupBy?: string;

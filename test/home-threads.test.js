@@ -864,7 +864,9 @@ test("local Activity snapshots cap visible data and flag partial results", async
   for (let n = 0; n < 1001; n++) insert.run(c.channelId, `${100 + n}.000001`, c.slug, "U_MINE", "Task", n, n);
   getDb().exec("INSERT INTO slack_thread_participants(channel_id,thread_ts,user_id,last_own_message_ts) SELECT channel_id,thread_ts,starter_id,thread_ts FROM slack_threads");
   const snapshot = await activityThreadSnapshot(client, "U_MINE", { pageSize: 10000 });
-  assert.equal(snapshot.total, 1000); assert.equal(snapshot.rows.length, 1000);
+  // The total is every thread (CONV-SERVICE-ACTIVITY-01): the one past the bound is counted, not dropped.
+  assert.equal(snapshot.total, 1001); assert.equal(snapshot.listed, 1000); assert.equal(snapshot.rows.length, 1000);
+  assert.equal(snapshot.beyondTotal, 1); assert.equal(snapshot.beyond[0].counts.idle, 1);
   assert.equal(snapshot.truncated, true); assert.equal(snapshot.pages, 1);
   const pin = JSON.stringify([c.channelId, "100.000001"]);
   const withPin = await activityThreadSnapshot(client, "U_MINE", { filter: "all-statuses", pageSize: 1000, pinnedThreads: [pin] });
@@ -879,6 +881,40 @@ test("local Activity snapshots cap visible data and flag partial results", async
   const archived = completed.rows.find((row) => row.thread_ts === "100.000001");
   assert.equal(archived.status, "done", "all-statuses retains completed history outside the ordinary page");
   assert.ok(archived.dismissed_ms > 0, "archived completion is distinguishable from pinned open work");
+});
+
+// CONV-SERVICE-ACTIVITY-01 (2026-12-14): a person with 1,028 open threads saw 1,000 everywhere,
+// "1,000 total", and could not reach the 28 oldest: the read stopped counting at its bound and
+// searched only the rows it had kept.
+test("a read past its bound counts every open thread, says it was cut, and search and an exact lookup reach the oldest", async () => {
+  const c = await channel();
+  const other = await channel("C_LEFT");
+  const insert = getDb().prepare("INSERT INTO slack_threads(channel_id,thread_ts,slug,starter_id,title,updated_ms,last_message_ms,agent_engaged) VALUES(?,?,?,?,?,?,?,1)");
+  for (let n = 0; n < 1028; n++) insert.run(c.channelId, `${100 + n}.000001`, c.slug, "U_MINE", n === 3 ? "Quarterly otter budget" : `Task ${n}`, 10_000 + n, 10_000 + n);
+  // Threads in a conversation the person may no longer open count nowhere, listed or not.
+  for (let n = 0; n < 5; n++) insert.run(other.channelId, `${50 + n}.000001`, other.slug, "U_MINE", `Gone ${n}`, n, n);
+  getDb().exec("INSERT INTO slack_thread_participants(channel_id,thread_ts,user_id,last_own_message_ts) SELECT channel_id,thread_ts,starter_id,thread_ts FROM slack_threads");
+  await saveChannelMeta(other.slug, { access: "none" });
+
+  const open = await activityThreadSnapshot(client, "U_MINE", { filter: "all", pageSize: 1000 });
+  assert.equal(open.listed, 1000);
+  assert.equal(open.total, 1028, "the total is every open thread, not the 1,000 listed");
+  assert.equal(open.truncated, true);
+  assert.equal(open.beyondTotal, 28);
+  assert.deepEqual(open.beyond.map((place) => [place.channel_id, place.total, place.counts.open, place.counts.idle]), [[c.channelId, 28, 28, 28]]);
+  assert.equal(open.rows.some((row) => row.thread_ts === "103.000001"), false, "the oldest threads are past the bound");
+
+  // Search reads every thread of the index before the bound applies.
+  const found = await activityThreadSnapshot(client, "U_MINE", { filter: "all", search: "otter budget" });
+  assert.deepEqual(found.rows.map((row) => row.thread_ts), ["103.000001"]);
+  assert.equal(found.total, 1); assert.equal(found.truncated, false);
+  // So does an exact lookup of one thread.
+  const exact = await activityThreadSnapshot(client, "U_MINE", { filter: "all-statuses", thread: `${c.channelId}:103.000001` });
+  assert.deepEqual(exact.rows.map((row) => row.thread_ts), ["103.000001"]);
+
+  // A wider bound (the Activity page's Load more past the bound) lists them.
+  const wider = await activityThreadSnapshot(client, "U_MINE", { filter: "all", pageSize: 2000, bound: 1100 });
+  assert.equal(wider.listed, 1028); assert.equal(wider.total, 1028); assert.equal(wider.truncated, false);
 });
 
 test("thread changes emit scoped invalidations and passive checks do not loop", async () => {
