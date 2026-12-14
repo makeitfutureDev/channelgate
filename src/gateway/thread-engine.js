@@ -286,6 +286,15 @@ export async function getThreadSudo(slug, threadKey) {
   return Boolean(getOverride(slug, threadKey, "sudo"));
 }
 
+// Every thread of ONE channel whose `/sudo` flag is on, read in one query: what a channel-wide
+// list asks instead of getThreadSudo() per row, so hiding sudo threads from a non-admin costs the
+// same for 5,000 threads as for one. The same rows getThreadSudo() reads, at the same moment.
+export function sudoThreadKeys(slug) {
+  return new Set(getDb()
+    .prepare("SELECT thread_key FROM thread_overrides WHERE slug = ? AND kind = 'sudo' AND value != ''")
+    .all(slug).map((row) => String(row.thread_key)));
+}
+
 // The stored sudo row itself (or nothing), for the synchronous reply-menu render path. It is a
 // display hint like the flag above: turning sudo off, and every run, still go through
 // getThreadSudo() and the admin re-check.

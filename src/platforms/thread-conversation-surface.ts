@@ -15,9 +15,9 @@ import {
   platformThreadUrlsInChannel, recordPlatformThreadOutcome, recordPlatformThreadRequest, setPlatformThreadDone, setPlatformThreadHidden, setPlatformThreadLater,
 } from "../gateway/platform-threads.js";
 import { footerText } from "../gateway/reply-stats.js";
-import { getThreadSudo } from "../gateway/thread-engine.js";
+import { getThreadSudo, sudoThreadKeys } from "../gateway/thread-engine.js";
 import { personIdentities } from "../gateway/person-identities.ts";
-import { countBeyond, emptyIndexCut, indexCutResult, threadIndexBound } from "../gateway/conversation-counts.ts";
+import { boundedChannelThreads, countBeyond, emptyIndexCut, indexCutResult, threadIndexBound } from "../gateway/conversation-counts.ts";
 import { deliverConversationAnswer } from "./answer-delivery.js";
 import { createConversationProgress } from "./conversation-progress.js";
 import type { ActivityAccess, ActivityPerson, ConversationRow, ConversationSurface, PersonAccess, SurfaceConnection, ThreadState } from "./conversation-surface.ts";
@@ -173,26 +173,19 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
 
   // Every agent thread in ONE conversation the account may see: it is a member of the
   // conversation right now (the roster check), and a `/sudo` thread stays hidden from a non-admin.
-  // Writing in a thread is not required here, unlike the account's own Activity list.
-  async function channelThreads(_client: unknown, userId: string, channelId: string, requested: { filter?: string; search?: string; pageSize?: number; threadKey?: string } = {}) {
+  // Writing in a thread is not required here, unlike the account's own Activity list. It lists at
+  // most the bound and counts every match past it (src/gateway/conversation-counts.ts
+  // `boundedChannelThreads`): one index query and one sudo query, whatever the conversation's size.
+  async function channelThreads(_client: unknown, userId: string, channelId: string, requested: { filter?: string; search?: string; pageSize?: number; bound?: number; threadKey?: string } = {}) {
     const ctx = await access(null, userId);
     const entry = await getChannelEntry(channelId);
     if (!entry || (!ctx.user.approved && !ctx.user.isAdmin) || !await ctx.allows({ ...entry, channelId }, "")) return { rows: [], unavailable: Boolean(ctx.unavailable) };
-    const filter = String(requested.filter || "all"), needle = String(requested.search || "").trim().toLowerCase();
-    const size = Math.min(Math.max(Number(requested.pageSize) || 1000, 1), 1000);
-    const channelName = String(entry.name || "Conversation");
-    const rows: ConversationRow[] = [];
-    for (const row of platformThreadsInChannel(channelId) as any[]) {
-      if (requested.threadKey && row.thread_ts !== requested.threadKey) continue;
-      if (row.slug !== entry.slug || row.platform !== platform) continue;
-      if (!(filter === "all-statuses" || (filter === "all" ? row.status !== "done" : row.status === filter))) continue;
-      if (needle && !`${row.title} ${channelName}`.toLowerCase().includes(needle)) continue;
-      if (!ctx.user.isAdmin && await getThreadSudo(entry.slug, row.thread_ts)) continue;
-      rows.push({ channel_id: channelId, thread_ts: row.thread_ts, title: row.title, channelName, status: row.status,
-        last_message_ms: row.last_message_ms, isDM: isDirect(entry) });
-      if (rows.length >= size) break;
-    }
-    return { rows, unavailable: Boolean(ctx.unavailable) };
+    const sudo = ctx.user.isAdmin ? new Set<string>() : sudoThreadKeys(entry.slug);
+    const threadKey = typeof requested.threadKey === "string" ? requested.threadKey : "";
+    const read = boundedChannelThreads(platformThreadsInChannel(channelId, { threadKey }) as any[],
+      { channel_id: channelId, channelName: String(entry.name || "Conversation"), isDM: isDirect(entry) },
+      { ...requested, threadKey }, { belongs: (row) => row.slug === entry.slug && row.platform === platform, hidden: (row) => sudo.has(row.thread_ts) });
+    return { ...read, unavailable: Boolean(ctx.unavailable) };
   }
 
   async function readThread(client: unknown, channelId: string, threadKey: string, { limit = 40 }: { limit?: number } = {}) {

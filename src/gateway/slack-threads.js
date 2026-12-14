@@ -566,11 +566,16 @@ export function slackThreadCandidates(channels) {
 
 // Every thread the agent took part in within ONE channel, newest first, with its live status:
 // what "search everything in this channel" reads. Who may see them is the caller's access check.
-export function slackThreadsInChannel(channelId, { limit = 500 } = {}) {
+// EVERY thread, one query on the primary key's channel prefix: the caller lists a bounded number
+// and counts the rest (src/gateway/conversation-counts.ts), so it is never handed a page as the
+// whole. `threadKey` reads that one thread only.
+export function slackThreadsInChannel(channelId, { threadKey = "" } = {}) {
   const runtime = slackThreadRuntime();
   let evidence = null;
-  return getDb().prepare(`SELECT * FROM slack_threads WHERE channel_id=? AND starter_id!='' ORDER BY last_message_ms DESC, updated_ms DESC, thread_ts DESC LIMIT ?`)
-    .all(channelId, limit)
+  const rows = threadKey
+    ? getDb().prepare(`SELECT * FROM slack_threads WHERE channel_id=? AND thread_ts=? AND starter_id!=''`).all(channelId, String(threadKey))
+    : getDb().prepare(`SELECT * FROM slack_threads WHERE channel_id=? AND starter_id!='' ORDER BY last_message_ms DESC, updated_ms DESC, thread_ts DESC`).all(channelId);
+  return rows
     .filter((row) => row.agent_engaged === 1 || isSlackThreadEligible(row, evidence ||= engagementEvidence()))
     .map((row) => ({ ...row, status: slackThreadStatus(row, runtime) }));
 }

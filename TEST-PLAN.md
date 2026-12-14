@@ -11,6 +11,42 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A channel-wide search counts and reaches every thread (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "A person's own conversations are counted and reachable
+past 1,000", the channel-wide bullet). Cause: `slackThreadsInChannel` / `platformThreadsInChannel`
+read `LIMIT 500`; `listChannel` reported `rows.length` as `total`; a thread past the 500 failed the
+channel-wide `threadKey` check too.
+
+```sh
+node scripts/run-tests.mjs test/channel-search-cut.test.ts test/voice-calls.test.js test/conversation-index-cut.test.ts test/thread-conversation-surface.test.ts test/dm-conversations.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/channel-search-cut.test.ts`: 1,028 threads started by someone else in one Google Chat
+  space and one Slack channel; the surfaces' `channelThreads` list 1,000, `total` 1,028,
+  `beyondTotal` 28 (that conversation only); a title search and an exact `threadKey` reach the
+  fourth-oldest; four `/sudo` threads are neither listed nor counted for a member, an admin counts
+  all; a non-member gets no rows and no `total`/`beyond`. The conversation service answers
+  `total` 1,028, `counts`, `more` and `cut` with `cutSentence`; another channel's threads never
+  join; a viewer the channel no longer admits gets 403. `my_conversations` with `everything: true`
+  says "1028 open in total" and "Showing the newest 1,000 of 1,028; search with a word from the
+  title to find older ones." All five fail on the code before the fix (500 rows, total 500).
+- [x] `test/voice-calls.test.js`: a voice search with `everything: true` over a cut read answers
+  `total` 1028, the `cut` and the summary line "The list holds only the newest 1000 of the 1028";
+  a count for another conversation is dropped. Fails before the fix (total 1000).
+
+Live acceptance (registry case CONV-SERVICE-ACTIVITY-01; not yet executed). Fixture: Xavier, a
+private Slack QA test channel seeded (QA seeding script, `slack_threads`, `agent_engaged=1`) with
+1,028 threads started by the contact identity, the fourth-oldest titled "Quarterly otter budget";
+the Apps identity a member and approved; repeat once in a Teams and a Google Chat QA space.
+Prompts, in a thread of that channel as the Apps identity: "@<bot> how many threads are there in
+this channel? search everything" then "@<bot> search everything in this channel for otter budget".
+- [ ] Claude Code / [ ] Codex — Pass: the first answer says 1,028 (never 500 or 1,000) and that it
+  shows the newest 1,000; the second finds "Quarterly otter budget". Then turn `/sudo` on for one
+  seeded thread and ask the first prompt as a non-admin: 1,027. Fail: 500, 1,000, or the old
+  thread not found.
+
 ## The manual's main page routes a requested sign-off to the approval card (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "A sign-off is an approval card, never a question form").

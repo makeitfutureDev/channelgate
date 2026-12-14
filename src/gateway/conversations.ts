@@ -346,15 +346,23 @@ export function createConversationService(overrides: Partial<Deps> = {}) {
     const actor = await actorIn(person, entry, channelId, "");
     if (!actor) throw httpError(403, "You are not authorized to see that channel's conversations.");
     const filter = CONVERSATION_STATUS_FILTERS.includes(status) ? status : "open";
-    const data = await read(actor.client, actor.userId, channelId, { filter: filter === "all" ? "all-statuses" : filter === "open" ? "all" : filter, search: clean(query, 200), pageSize: 1000 });
+    // The read lists at most its bound and counts every match past it (the same rule as a person's
+    // own list, ./conversation-counts.ts): the search runs over every thread before the bound.
+    const data = await read(actor.client, actor.userId, channelId, { filter: filter === "all" ? "all-statuses" : filter === "open" ? "all" : filter, search: clean(query, 200), pageSize: THREAD_INDEX_BOUND });
     const rows = (data?.rows || []).sort((a, b) => (b.last_message_ms || 0) - (a.last_message_ms || 0) || (Number(b.thread_ts) || 0) - (Number(a.thread_ts) || 0));
+    // Only this channel's own count past the bound: a read never hands back another conversation's.
+    const left = (Array.isArray(data?.beyond) ? data.beyond : []).filter((place) => place?.channel_id === channelId);
+    const leftTotal = left.reduce((sum, place) => sum + (Number.isSafeInteger(place.total) && place.total > 0 ? place.total : 0), 0);
     const size = Math.min(Math.max(Number(limit) || INITIAL_CONVERSATIONS, 1), MAX_LISTED_CONVERSATIONS);
     const label = channelLabel(entry, channelId);
     const conversations: ListedConversation[] = rows.slice(0, size).map((row) => ({
       id: `${row.channel_id}:${row.thread_ts}`, title: clean(row.title, 160) || "Untitled conversation", channel: label,
       status: String(row.status || ""), lastActivity: row.last_message_ms ? new Date(row.last_message_ms).toISOString().slice(0, 16).replace("T", " ") : "",
     }));
-    return { conversations, total: rows.length, counts: conversationCounts(rows), more: rows.length > size, unavailable: Boolean(data?.unavailable), everything: true };
+    const total = rows.length + leftTotal;
+    const counts = addConversationCounts(conversationCounts(rows), beyondCounts(left));
+    return { conversations, total, counts, more: total > size, unavailable: Boolean(data?.unavailable), everything: true,
+      ...(leftTotal ? { cut: { read: rows.length, total, say: cutSentence(rows.length, total, "search with a word from the title to find older ones") } } : {}) };
   }
 
   /** The account that may work in a thread of a channel it can see, though the thread is not its

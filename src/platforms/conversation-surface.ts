@@ -101,9 +101,12 @@ export interface ConversationSurface {
   snapshot(client: SurfaceClient, userId: string, requested: { filter?: string; search?: string; pageSize?: number; bound?: number; thread?: string }): Promise<{ rows?: ConversationRow[]; unavailable?: boolean; total?: number; truncated?: boolean; beyond?: BeyondConversation[]; beyondTotal?: number }>;
   /** Optional: every thread the agent took part in within ONE channel that this account may see
    *  (it may see the channel), not only its own — what "search everything in this channel"
-   *  reads. `threadKey` narrows it to one thread (is that thread one of the channel's?). Without
-   *  it the core refuses a channel-wide search on this chat system. */
-  channelThreads?(client: SurfaceClient, userId: string, channelId: string, requested: { filter?: string; search?: string; pageSize?: number; threadKey?: string }): Promise<{ rows?: ConversationRow[]; unavailable?: boolean }>;
+   *  reads. `threadKey` narrows it to one thread (is that thread one of the channel's?). Like
+   *  `snapshot`, it lists at most `bound` threads, applies the filter, search and `threadKey` to
+   *  every thread first, and counts the matches past the bound in `beyond` (`beyondTotal`,
+   *  `truncated`; src/gateway/conversation-counts.ts `boundedChannelThreads`), so `total` is the
+   *  real number. Without it the core refuses a channel-wide search on this chat system. */
+  channelThreads?(client: SurfaceClient, userId: string, channelId: string, requested: { filter?: string; search?: string; pageSize?: number; bound?: number; threadKey?: string }): Promise<{ rows?: ConversationRow[]; unavailable?: boolean; total?: number; truncated?: boolean; beyond?: BeyondConversation[]; beyondTotal?: number }>;
   /** The most recent messages of one thread, oldest first. */
   readThread(client: SurfaceClient, channelId: string, threadKey: string, options?: { limit?: number; botUserId?: string }): Promise<ThreadMessage[]>;
   /** Markdown as one message in this chat system's own markup, its mention and broadcast markup
