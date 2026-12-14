@@ -240,7 +240,7 @@
   },
   "request_approval": {
    "name": "request_approval",
-   "description": "Ask the user to approve a plan or proposed action before continuing. Use this instead of ending your reply with a plain approval question. The gateway posts a visual Slack approval object in this thread with Approve, Deny, and Comment/request-changes controls, waits for the decision, and returns JSON: { approved, feedback, decided_by }. If approved, continue. If denied or feedback is present, incorporate the feedback before proceeding.",
+   "description": "Approve, sign off, confirm before you act: ask the user to approve a plan or proposed action before continuing (\"ask me to approve …\", \"confirm before you …\"). Use this instead of ending your reply with a plain approval question or posting a question form with Approve/Reject options. The gateway posts a visual Slack approval object in this thread with Approve, Deny, and Comment/request-changes controls, waits for the decision, and returns JSON: { approved, feedback, decided_by }. If approved, continue. If denied or feedback is present, incorporate the feedback before proceeding.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -2499,7 +2499,7 @@
   },
   "ask_questions": {
    "name": "ask_questions",
-   "description": "Ask the requesting user clarification questions in this thread using an interactive card or form. Supply custom option labels/values; single (up to 4 options), multi (up to 10), or text questions; custom text answers are enabled by default. Returns a saved pending request, NOT user answers. Continue only independent work or end this turn; the gateway queues a continuation with answers after the user clicks Submit. Do not poll or assume a selected/default answer. Use request_approval for permission to execute actions, not this tool.",
+   "description": "Not for approvals: a yes/no sign-off on your plan or an action (\"approve\", \"confirm before you …\") is request_approval, never a question with Approve/Reject options. Asks the requesting user clarification questions (choices and free-text answers you need to continue) in this thread using an interactive card or form. Supply custom option labels/values; single (up to 4 options), multi (up to 10), or text questions; custom text answers are enabled by default. Returns a saved pending request, NOT user answers. Continue only independent work or end this turn; the gateway queues a continuation with answers after the user clicks Submit. Do not poll or assume a selected/default answer.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -3534,7 +3534,7 @@
   },
   "request_approval~2": {
    "name": "request_approval",
-   "description": "Ask the user to approve a plan or proposed action before continuing. Use this instead of ending your reply with a plain approval question. The gateway posts a visual Google Chat approval object in this thread with Approve, Deny, and Comment/request-changes controls, waits for the decision, and returns JSON: { approved, feedback, decided_by }. If approved, continue. If denied or feedback is present, incorporate the feedback before proceeding.",
+   "description": "Approve, sign off, confirm before you act: ask the user to approve a plan or proposed action before continuing (\"ask me to approve …\", \"confirm before you …\"). Use this instead of ending your reply with a plain approval question or posting a question form with Approve/Reject options. The gateway posts a visual Google Chat approval object in this thread with Approve, Deny, and Comment/request-changes controls, waits for the decision, and returns JSON: { approved, feedback, decided_by }. If approved, continue. If denied or feedback is present, incorporate the feedback before proceeding.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -4030,7 +4030,7 @@
   },
   "request_approval~3": {
    "name": "request_approval",
-   "description": "Ask the user to approve a plan or proposed action before continuing. Use this instead of ending your reply with a plain approval question. The gateway posts a visual Microsoft Teams approval object in this thread with Approve, Deny, and Comment/request-changes controls, waits for the decision, and returns JSON: { approved, feedback, decided_by }. If approved, continue. If denied or feedback is present, incorporate the feedback before proceeding.",
+   "description": "Approve, sign off, confirm before you act: ask the user to approve a plan or proposed action before continuing (\"ask me to approve …\", \"confirm before you …\"). Use this instead of ending your reply with a plain approval question or posting a question form with Approve/Reject options. The gateway posts a visual Microsoft Teams approval object in this thread with Approve, Deny, and Comment/request-changes controls, waits for the decision, and returns JSON: { approved, feedback, decided_by }. If approved, continue. If denied or feedback is present, incorporate the feedback before proceeding.",
    "inputSchema": {
     "type": "object",
     "properties": {

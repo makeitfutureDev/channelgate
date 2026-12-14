@@ -122,8 +122,9 @@ export function register(server, ctx) {
     "request_approval",
     audience("everyone", {
       description:
-        "Ask the user to approve a plan or proposed action before continuing. Use this instead " +
-        `of ending your reply with a plain approval question. The gateway posts a visual ${chatLabel} approval ` +
+        "Approve, sign off, confirm before you act: ask the user to approve a plan or proposed action before continuing " +
+        "(\"ask me to approve …\", \"confirm before you …\"). Use this instead of ending your reply with a plain approval " +
+        `question or posting a question form with Approve/Reject options. The gateway posts a visual ${chatLabel} approval ` +
         "object in this thread with Approve, Deny, and Comment/request-changes controls, waits for the " +
         "decision, and returns JSON: { approved, feedback, decided_by }. If approved, continue. If denied " +
         "or feedback is present, incorporate the feedback before proceeding.",

@@ -4,7 +4,8 @@ When you need the user to approve a plan, confirm a proposed action, or give cha
 feedback before you go further, call the gateway tool **`request_approval`** instead of ending your
 reply with a plain "shall I proceed?" question. It posts a {{PLATFORM}} approval object (buttons) in this
 thread, waits for a decision, and returns it to you — so you don't have to guess whether silence
-meant yes.
+meant yes. An `ask_questions` card with Approve/Reject options is a question form, not an approval:
+never use one for a sign-off.
 
 ## `request_approval`
 - `details` (required) — what you're asking them to approve: the plan, the action, the diff summary.

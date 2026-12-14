@@ -34,6 +34,12 @@
   description and the manual's reading page on every chat system now lead with that boundary,
   then ask for an honest report of what the person's own account returned, and never a cause no
   tool reported. Nothing could be read from the other conversation before, and nothing can now.
+- Fixed: asked "ask me to approve a plan before you rename the file", Claude Code posted a
+  question form with Approve and Reject options and called it an approval card, so the decision
+  came back as an answer rather than an approval. The approval tool's description now leads with
+  "approve, sign off, confirm before you act", the question tool's leads with "not for
+  approvals", and a question form that is only an Approve/Reject choice is refused with the
+  remedy, so the agent posts the approval card instead. Plain yes/no questions are unchanged.
 - Fixed: in a Slack thread, a voice note another person shared just before a request was put
   after the requester's own words in what the agent read. Although it was labelled as that
   person's, Codex could carry it out as if the requester had said it. The other person's
