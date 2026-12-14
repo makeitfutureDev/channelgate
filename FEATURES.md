@@ -13801,6 +13801,10 @@ control-plane status.
   - Unticking an approved member records a per-channel exclusion (`excludedUsers`). The run gate
     (`isAuthorized`) honors it on every surface; admins are never excluded. The exclusion list is
     audited with the other list fields.
+  - Each box writes only what it means (since 0.7.3): the row hands over both boxes, and the one
+    that did not move leaves its lists as stored, so ticking Manage never takes a person off the
+    named members and ticking Use never reorders the managers (`memberAccessLists` in
+    `src/gateway/settings/access.ts`).
   - The searched person survives each tick's repaint. Unticking a guest, or re-ticking an excluded
     member, removes their exception, so they leave the list. A list over 60 people is cut there,
     with a line pointing to the search (Slack caps a window at 100 blocks).

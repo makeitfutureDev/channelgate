@@ -2,6 +2,14 @@
 
 ## 0.7.3 — in development
 
+- Fixed: on Slack's Settings → Access, with "Named managers" chosen, ticking only **Manage** on a
+  named member's row also took that person off the channel's named members (the audit row named
+  both the managers and the named members). Their access did not change under "Approved members",
+  but they would have lost it once the channel was narrowed to admins or locked, since the named
+  list is what keeps a person in then. Each box of a member row now writes only what it means:
+  Manage changes the named managers alone, and Use changes the named and excluded members alone
+  without reordering the managers. Microsoft Teams, Google Chat, the admin dashboard and the
+  Activity page edit the lists separately and were not affected.
 - Fixed: on a host that is not Linux, `npm run setup` (`scripts/install.sh`) printed its banner
   and the repository path before refusing, and marked the refusal with a symbol. It now checks
   the platform before printing anything and answers with the same single plain line as
