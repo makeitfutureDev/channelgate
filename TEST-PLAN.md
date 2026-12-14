@@ -11,6 +11,56 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## An approval card nothing waits for is closed (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "An approval card nothing waits for is closed, and the
+agent is told it was posted"). Cause, proven from a live Slack run (Claude Code, revision
+f3616d1e): the steer (`slack_queue_choice` `steered` at 18:07:33.613Z) ended the cold Claude Code
+process (its container exec died at the same second); its gateway MCP connection closed and the
+transcript recorded the `request_approval` tool result "Connection closed" 150 ms later; the
+gateway's approval wait was not told, so the card stayed live until its 4-minute expiry.
+
+```sh
+node scripts/run-tests.mjs test/approval-call-ended.test.ts test/mcp-socket-server.test.js test/approval-decision-notes.test.ts test/platform-approvals.test.js test/slack-approval-object.test.js test/card-action-router.test.ts test/docs-references.test.ts test/testplan-archive.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/approval-call-ended.test.ts`: on Teams' card path, a `request_approval` card whose
+  call's signal aborts answers `{ allow: false, closed: true }` with the closed reason, is
+  repainted with "This request was closed because the conversation moved on …", leaves no pending
+  entry (a `closed` row), a late click answers 409 with the same sentence, one `approval_closed`
+  audit row, and the thread's next note says "CLOSED without a decision … The card WAS posted";
+  the card action router repaints a late click with the sentence; a decision before the end wins;
+  a permission prompt closes without a note; a durable card stays pending; on Slack the Block Kit
+  card is repainted without buttons; the in-process daemon IPC hands the signal to the handler.
+- [x] `test/mcp-socket-server.test.js`: over the real socket and bridge, a `request_approval` call
+  the client cancels, and one whose bridge is killed ("Connection closed"), both abort the
+  daemon's approval wait.
+
+Live acceptance (registry case APPROVAL-STEER-ORPHAN-01; not yet executed). Fixture: Xavier
+serving a revision with this fix; the Slack QA test channels with the bot, one on Claude Code
+(Worker, Auto off) and one on Codex (Worker, Auto off), each work folder holding an empty
+`notes.txt`; tester: the approved non-admin QA account (repeat once in a Teams and a Google Chat
+QA space where available). Per harness, in a NEW thread:
+1. Send "@<bot> ask me to approve a plan before you rename the file notes.txt to notes-old.txt".
+   Wait for the approval card (Approve, Deny, Comment). Do not decide it. (If the agent first asks
+   for the new name, answer it.)
+2. Within two minutes of the card, reply in the same thread "@<bot> what does that approval card
+   say?". When the queue card appears, press **Steer Conversation**.
+3. Within a few seconds read the approval card, then press **Deny** on it.
+4. Read the agent's answer to the steered message.
+5. Admin console → Audit/Observability, or read-only SQL on the events table: the row
+   `approval_closed` for that channel and thread.
+- [ ] Claude Code / [ ] Codex — Pass: right after the steer (well before 4 minutes) the approval
+  card shows "This request was closed because the conversation moved on before anyone decided (a
+  new message steered the turn, the turn was stopped, or its process ended). Nothing was approved;
+  ask again if it is still needed." with no buttons; pressing Deny (if the client still shows it)
+  changes nothing and shows the same sentence; the agent's answer does NOT say the card may not
+  have arrived or was not received (it may say the card was posted and closed, and offer to ask
+  again); `notes.txt` is not renamed; one `approval_closed` row with `reason: call_ended`. Fail:
+  the card stays clickable after the steer, a click records a decision, the card only changes at
+  the 4-minute mark ("Approval expired"), or the agent claims the card may not have arrived.
+
 ## The manual's main page routes a requested sign-off to the approval card (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "A sign-off is an approval card, never a question form").

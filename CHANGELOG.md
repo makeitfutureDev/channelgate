@@ -2,6 +2,18 @@
 
 ## 0.7.3 — in development
 
+- Fixed: when a person steered a new message into a turn while its approval card
+  (`request_approval`, or a tool permission prompt) waited for a decision, the turn's waiting call
+  ended but the card stayed live with nothing waiting for it until its 4-minute expiry, a click on
+  it decided nothing, and the agent then said the card "may not have arrived". The gateway now
+  closes such a card the moment its call ends without a decision (a steer, a stop, the engine
+  process ending): the card says "This request was closed because the conversation moved on before
+  anyone decided … Nothing was approved; ask again if it is still needed.", a later click gets the
+  same sentence, the closing is recorded in the audit log (`approval_closed`), and the thread's next
+  turn is told the card was posted and is closed, so the agent no longer guesses. On Slack,
+  Microsoft Teams and Google Chat, with Claude Code and Codex. Durable approvals (saved gateway
+  tool calls, background jobs, rule changes, a secret's new server) and question forms are
+  unchanged; so is the 4-minute expiry of an unanswered card.
 - Fixed: asked "ask me to approve a plan before you rename the file", Codex sometimes asked for
   the approval in plain text, with no approval card, when it had not opened the manual's
   approvals page. The operating manual's main page now says it in its own sign-off row: a

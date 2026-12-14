@@ -516,7 +516,9 @@ async function main() {
   const handleDmConversations = (body) => dmConversations.handle(body);
   Object.assign(daemonHandlers, {
     background: (body) => backgroundJobs.start(body),
-    approval: (body) => requestApproval(slack, body),
+    // The second argument carries the waiting tool call's signal (approvals.ts closes the card
+    // when that call ends without a decision).
+    approval: (body, options) => requestApproval(slack, body, options),
     restart: (body) => restartCoordinator.request(body),
     drivesync: (body) => handleDriveSyncIpc(body),
     "agent-directory": (body) => searchAgentDirectory(body),

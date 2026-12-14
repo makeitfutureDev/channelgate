@@ -11,7 +11,11 @@
 // (run-stages/grants.ts), and once that turn's first attempt starts, they are marked told
 // (run-attempts/attempt.ts) — each decision reaches the session once. The rows are durable, so a
 // decision made before a restart is still told after it. The in-memory cards (a tool permission
-// prompt, `request_approval`) hold the tool call open and answer it directly: they need no note.
+// prompt, `request_approval`) hold the tool call open and answer it directly: they need no note,
+// except when that call ENDED before anyone decided (a steer, a stop, a dead process). The engine
+// then sees only its own error ("Connection closed"), so the gateway closes the card
+// (approvals.ts closeOrphanedApproval) and a `request_approval` card's closing is told here as a
+// row with status `closed`: the card was posted, and it is closed.
 import { listUntoldApprovalDecisions, markApprovalDecisionsTold } from "./approval-requests.js";
 
 /** The block a turn leads with and the decisions it reports. */
@@ -59,6 +63,9 @@ function requested(row: DecidedRow): string {
 function sentence(row: DecidedRow): string {
   const asked = `The approval you asked for (${requested(row)})`;
   const at = when(row.updatedAt);
+  if (row.status === "closed") {
+    return `${asked} was CLOSED without a decision at ${at}. The card WAS posted in this thread; your tool call that waited on it was ended because the turn was interrupted (a new message steered the turn, the turn was stopped, or its process ended), and the gateway then closed the card, which now says so. Nothing was approved: do not carry it out, and do not say the card may not have arrived. Call the tool again (a new card) only if the person still wants it.`;
+  }
   if (row.status === "denied" && row.comment) {
     return `${asked} was NOT approved: ${decider(row)} requested changes at ${at}: "${clip(row.comment, 500)}". It was not carried out. Take the feedback into account; ask again (call the tool again, which posts a new card) only if the person still wants it.`;
   }
@@ -85,7 +92,7 @@ export function approvalDecisionNote(slug: string, threadKey: string): ApprovalD
   const shown = rows.slice(0, MAX_NOTED);
   const more = rows.length > MAX_NOTED ? "\n- More decisions were made on earlier cards in this thread; they are reported on your next turn." : "";
   return {
-    text: "[Approval decisions — the gateway reports what people decided on approval cards you asked for in this thread since you last heard. None of these cards is pending any more.]\n"
+    text: "[Approval decisions — the gateway reports what people decided on approval cards you asked for in this thread since you last heard, or that a card was closed without a decision. None of these cards is pending any more.]\n"
       + shown.map((row) => `- ${sentence(row)}`).join("\n") + more
       + "\n[End approval decisions.]\n\n",
     ids: shown.map((row) => row.id),
