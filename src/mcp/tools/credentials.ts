@@ -121,7 +121,7 @@ const ADD_TOKENS_RULE = "A token (`api_token`, `skill_token`) is created only in
 
 const LIST_LINES: Record<CredentialType, string> = {
   api_token: "the HTTP run API tokens of this conversation: your own, or every token here when you manage the channel or are an admin. "
-    + "Names and last four characters only — never a value.",
+    + "Each with its number, name and masked form (prefix…last four), never the value.",
   skill_token: "YOUR personal skill catalog tokens (name, prefix, created, last used, revoked). Values are never shown again.",
   ssh_key: "the SSH public keys registered for YOUR account (fingerprints, labels, last use). Never shows anyone else's.",
   public_link: PUBLIC_LINK_LINES.list,
@@ -146,6 +146,21 @@ function describe(header: string, lines: Partial<Record<CredentialType, string>>
 }
 
 const problem = (message: string): ToolResult => ({ content: [{ type: "text", text: message }], isError: true });
+
+/**
+ * The closing line of a listing that shows masked identifiers. A run that read "never a value"
+ * as a limit on what it may say dropped them and answered "#256 is active"; the masked form is
+ * exactly what tells two credentials apart, so the answer says to keep it.
+ */
+export const MASKED_FORMS_LINE = "The masked forms above (prefix…last four, …last four, SHA256 fingerprint) are not secret: "
+  + "pass each one on exactly as shown, next to its number or name, so the person can tell these credentials apart.";
+const MASKED = /…|SHA256:/;
+function withMaskedFormsLine(result: ToolResult): ToolResult {
+  if (!result || result.isError || !Array.isArray(result.content)) return result;
+  const body = textOf(result);
+  if (!MASKED.test(body)) return result;
+  return { ...result, content: [...result.content, { type: "text", text: `\n${MASKED_FORMS_LINE}` }] };
+}
 const textOf = (result: ToolResult): string => (result?.content || []).map((part) => part?.text || "").join("\n");
 
 /** The chosen type's own fields, checked strictly: the call as the handler takes it, or the refusal in words. */
@@ -223,20 +238,21 @@ export function register(server: ServerLike, ctx: Record<string, unknown>): void
     audience("everyone", withCheck({
       description: describe(
         "List credentials of one `type`, or of every type when `type` is omitted: YOUR OWN tokens and SSH keys, this channel's public file links, "
-          + "the environment secrets a run here receives and YOUR OWN application connections. A list never shows a token's, a key's or a secret's value, nor a link's URL.",
+          + "the environment secrets a run here receives and YOUR OWN application connections. A list never shows a token's, a key's or a secret's value, nor a link's URL. "
+          + "The masked forms it does show (prefix…last four, …last four, a key's fingerprint) are safe to repeat and are how the person tells credentials apart: pass them on as listed.",
         LIST_LINES),
       inputSchema: { type: type.optional(), scope: SECRET_FIELDS.list.scope.describe("secret: which scope to list (default `all`)") },
     }, "list_credentials", FIELDS.list, { optionalType: true })),
     async (args = {}) => {
       const checked = typedArgs("list_credentials", FIELDS.list, args, { optionalType: true });
       if (!checked.ok) return checked.result;
-      if (checked.type) return handlers[checked.type].list(checked.args);
+      if (checked.type) return withMaskedFormsLine(await handlers[checked.type].list(checked.args));
       const sections: string[] = [];
       for (const each of CREDENTIAL_TYPES) {
         const body = textOf(await (handlers[each].overview || handlers[each].list)({}));
         if (body) sections.push(`**${LABELS[each]}** (\`${each}\`):\n${body}`);
       }
-      return { content: [{ type: "text", text: sections.join("\n\n") }] };
+      return withMaskedFormsLine({ content: [{ type: "text", text: sections.join("\n\n") }] });
     },
   );
 

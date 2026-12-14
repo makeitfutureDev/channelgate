@@ -44,8 +44,13 @@ converting or relabelling it.
   follows an ownership change), `"user"` (pass the person's user id in `notify_user`; it defaults
   to you), or `"none"` (quiet). The gateway renders the ping in this
   chat system's own mention form. Teams bots cannot mention a whole channel, so a channel-wide
-  reminder there posts without a ping; use `"user"` when one person must be notified on Teams. Leave it unset unless the user asked for a specific person
-  or for silence — a plain "remind me" means the default.
+  reminder there posts without a ping; use `"user"` when one person must be notified on Teams. A
+  reminder someone asks for THEMSELF ("remind me …") pings that person: `kind:"reminder"`,
+  `notify:"user"`, their id in `notify_user`. A reminder for the channel ("remind the channel /
+  us / everyone …") and a recurring task ("every morning do X") keep the default (@channel in the
+  run's own thread); `"none"` only when the user asked for silence.
+- `prompt` of a reminder — the person's own words, unembellished ("rotate the keys", not a
+  longer sentence of yours).
 - `delivery` (task schedules only) — leave it unset (`"standard"`: announces every run and threads
   its result) unless the user asked otherwise. `"channel"` posts the result directly at channel
   level with no thread and no ping — only when explicitly requested; `"daily-thread"` creates
@@ -100,7 +105,8 @@ set to the exact prompt you just read. Optional `description` changes the title.
 require the schedule creator or a gateway admin. Preserve unrelated prompt instructions and
 account scope. The task retains its ID, creator, cadence, enabled state, delivery and history;
 the new prompt applies to future fires. A changed/deleted row is refused; re-read and reconcile.
-Read back with action `list` and `id` before claiming completion. Do not delete/recreate a job
+The update's answer is the read-back: it lists the saved task's id, title, schedule and stored
+prompt, so report those values as stored (no separate `list` call is needed). Do not delete/recreate a job
 as an editing workaround. If this run lacks prompt editing, report the limitation.
 
 Reusable procedures belong in the relevant skill; the schedule should invoke that skill rather

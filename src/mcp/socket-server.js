@@ -268,6 +268,10 @@ export function serveMcpConnection(socket, { handlers = {}, secret = () => proce
           requestApproval: (body) => daemon.call("approval", body),
           // A connection removal asked of the meta tool is refused; the attempt is recorded.
           audit: (fields) => logEvent(APP_CONNECTION_REMOVE_REFUSED, fields),
+          // The requester's own SDK-mode accounts are the ones list_credentials (type
+          // app_connection) and their Activity page's Reconnect cover: only there does a search
+          // answer get the expired-sign-in note.
+          connectionHints: frame.service === "composio-sdk" && identity === "composio-user",
         });
       }
       if (frame.service === "gateway") {

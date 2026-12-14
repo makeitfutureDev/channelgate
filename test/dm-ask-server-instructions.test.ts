@@ -59,12 +59,15 @@ for (const engine of ["claude", "codex"]) {
   });
 }
 
-test("the same instructions keep a channel thread on agent mail, where my_conversations cannot reach another channel", () => {
+test("the same instructions keep a channel thread on agent mail for another conversation, and on my_conversations for its own threads", () => {
   // A full-toolset turn in a channel thread receives the same text (the instructions cannot tell a
-  // DM from a channel). It must not send that thread's "ask #sales …" to a tool the daemon refuses there.
+  // DM from a channel). It must not send that thread's "ask #sales …" to a tool the daemon refuses
+  // there, and must not read "only agent mail" as "my_conversations is not for a channel thread":
+  // from a channel thread it lists, reads and sends into that channel's own threads.
   const text = gatewayServerInstructions({ toolset: "full" });
   assert.match(text, /in the person's OWN direct message, their "ask #sales …"/, "the my_conversations rule is scoped to the DM");
-  assert.match(text, /From a channel thread, another channel is reached only with send_agent_message\./);
+  assert.match(text, /From a channel thread, my_conversations still works on that channel's own threads \(`list`, `read`, `send` into another thread here\); only another conversation is reached with send_agent_message\./);
+  assert.doesNotMatch(text, /another channel is reached only with/);
   assert.doesNotMatch(text.split("From a channel thread")[0], /\bin a channel\b/i);
 });
 

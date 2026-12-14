@@ -413,3 +413,25 @@ test("Codex shows a credential tool call with the same label as Claude Code, nev
   assert.equal((secret?.event as { target?: string } | undefined)?.target, "secret LS_KEY");
   assert.ok(!JSON.stringify(secret).includes(VALUE));
 });
+
+test("a listing that shows masked forms ends by saying to pass them on as shown; an empty one does not", async () => {
+  const { MASKED_FORMS_LINE } = await load("../src/mcp/tools/credentials.ts");
+  const tools = toolsFor();
+  const minted = textOf(await tools.get("add_credential")!({ type: "api_token", name: "masked form check" }));
+  assert.match(minted, /masked form check/);
+  const listed = textOf(await tools.get("list_credentials")!({ type: "api_token" }));
+  assert.match(listed, /#\d+ `masked form check` \([\w-]+…[\w-]{4}\)/);
+  assert.ok(listed.trimEnd().endsWith(MASKED_FORMS_LINE), listed);
+  assert.match(MASKED_FORMS_LINE, /not secret: pass each one on exactly as shown, next to its number or name/);
+  const overview = textOf(await tools.get("list_credentials")!({}));
+  assert.equal(overview.split(MASKED_FORMS_LINE).length, 2, "the overview carries the line once, at its end");
+  const member = "U_CRED_MASK_MEMBER";
+  await store.setUser(member, { name: "Mask Member", approved: true, isAdmin: false });
+  const empty = textOf(await toolsFor({ authorId: member }).get("list_credentials")!({ type: "api_token" }));
+  assert.doesNotMatch(empty, /masked forms/);
+  // The listing's own words say the masked form is what tells two credentials apart.
+  let description = "";
+  registerCredentialTools({ registerTool: (name: string, def: { description?: string }) => { if (name === "list_credentials") description = def.description || ""; } }, {} as never);
+  assert.match(description, /masked forms it does show \(prefix…last four, …last four, a key's fingerprint\) are safe to repeat/);
+  assert.match(description, /`api_token`: [^\n]*masked form \(prefix…last four\), never the value/);
+});
