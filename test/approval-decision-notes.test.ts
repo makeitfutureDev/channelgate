@@ -66,7 +66,9 @@ async function conversation(channelId: string, name: string, engine = "claude") 
 // The card `change_credential` (type secret, make a personal secret readable) posts: a durable
 // control-plane action, saved exactly, owner-tier.
 async function askReadable(channelId: string, slug: string, threadKey: string) {
-  const durableAction = buildControlPlaneAction({ channelId, slug, createdBy: OWNER, threadKey }, {
+  // The builder is JavaScript: its inferred parameter type knows only the keys that have a default.
+  const build = buildControlPlaneAction as (ctx: Record<string, string>, call: { tool: string; args: Record<string, string>; tier: string }) => Record<string, unknown>;
+  const durableAction = build({ channelId, slug, createdBy: OWNER, threadKey }, {
     tool: "change_credential", args: { type: "secret", scope: "personal", name: "QA_TOKEN", mode: "readable" }, tier: "owner",
   });
   return requestApproval(null, {
