@@ -2,6 +2,19 @@
 
 ## 0.7.3 — in development
 
+- Fixed: the skill catalog's MCP endpoint (`POST /mcp/skills`) cut every reply at 60,000
+  characters, so `library_export` of an ordinary library (a few hundred skills) and
+  `library_export_skill` of any package over about 60 KB arrived as invalid JSON, and syncing a
+  library from another gateway failed with "peer returned a non-JSON reply". The export tools
+  now send their data whole and compact, bounded by the catalog's own limits (a skill holds at
+  most 16 MiB of files) with a 32 MiB backstop per reply that is refused in words naming the
+  size, never cut. Replies meant for a model keep their 60,000-character limit but are never cut
+  into half a JSON document: a long text file is shortened on a line boundary with a closing line
+  saying so and naming the `offset` that reads the rest (a new argument of
+  `library_get_skill_file`), a search page too long for one reply returns fewer items and the
+  next offset, and a binary file comes back whole. A gateway syncing from a peer now says when
+  the peer's reply was cut by an older release and that the peer needs this release, and a
+  manifest without its list of skills fails the sync instead of being read as an empty library.
 - Fixed: on Slack's Settings → Access, with "Named managers" chosen, ticking only **Manage** on a
   named member's row also took that person off the channel's named members (the audit row named
   both the managers and the named members). Their access did not change under "Approved members",

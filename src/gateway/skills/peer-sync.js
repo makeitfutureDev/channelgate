@@ -21,12 +21,23 @@ async function connect(url, token) {
   return client;
 }
 
-function parseText(result) {
+// Releases before the fix cut every reply of the peer's catalog endpoint at exactly this many
+// characters, so a large export arrived as invalid JSON of this length.
+export const LEGACY_PEER_REPLY_CUT = 60_000;
+
+// Read a peer's reply as JSON, or fail the sync in words an operator can act on: the peer refused
+// (its own words), the peer's reply was cut by an older release, or it was not JSON at all.
+export function parsePeerReply(result, tool) {
   const t = (result?.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
+  if (result?.isError) throw new SkillCatalogError(`the peer refused ${tool}: ${t.slice(0, 400)}`, { status: 502 });
   try {
     return JSON.parse(t);
   } catch {
-    throw new SkillCatalogError(`peer returned a non-JSON reply: ${t.slice(0, 160)}`, { status: 502 });
+    const size = t.length.toLocaleString("en-US");
+    if (t.length === LEGACY_PEER_REPLY_CUT) {
+      throw new SkillCatalogError(`the peer's ${tool} reply was cut at exactly ${size} characters, so it is not valid JSON: the peer runs a release that shortens its catalog export. Update the peer gateway to a release that sends the export whole (0.7.3 or later), then sync again.`, { status: 502 });
+    }
+    throw new SkillCatalogError(`the peer's ${tool} reply was not JSON (${size} characters, starting "${t.slice(0, 160)}"). Check that the source URL is a ChannelGate gateway and its token has the sync scope; if the reply looks cut short, the peer needs a release that sends the export whole (0.7.3 or later).`, { status: 502 });
   }
 }
 
@@ -39,8 +50,11 @@ export async function syncGatewaySource(source, { log = () => {}, connectImpl = 
     const token = sourceSecret(src.id);
     if (!token) throw new SkillCatalogError("this gateway source has no access token (edit the source and paste a token minted on the peer)");
     client = await connectImpl(endpointFor(src.url), token);
-    const manifest = parseText(await client.callTool({ name: "library_export", arguments: {} }));
-    const items = Array.isArray(manifest?.items) ? manifest.items : [];
+    const manifest = parsePeerReply(await client.callTool({ name: "library_export", arguments: {} }), "library_export");
+    // A manifest without an items list is refused, never read as an empty library: that would
+    // tombstone every skill this source synced.
+    if (!Array.isArray(manifest?.items)) throw new SkillCatalogError("the peer's library_export reply has no items list; nothing was changed", { status: 502 });
+    const items = manifest.items;
     stats.discovered = items.length;
     log(`[skills] syncing peer ${src.url}: ${items.length} skill(s)`);
     const present = [];
@@ -52,7 +66,7 @@ export async function syncGatewaySource(source, { log = () => {}, connectImpl = 
         stats.unchanged++;
         continue;
       }
-      const exported = parseText(await client.callTool({ name: "library_export_skill", arguments: { name: item.slug } }));
+      const exported = parsePeerReply(await client.callTool({ name: "library_export_skill", arguments: { name: item.slug } }), `library_export_skill for "${item.slug}"`);
       const files = (exported?.files || []).map((f) => ({ path: f.path, content: Buffer.from(String(f.content || ""), "base64"), executable: Boolean(f.executable) }));
       let r;
       try {

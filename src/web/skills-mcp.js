@@ -24,9 +24,72 @@ import { getSkillsWebhookSecret } from "../config/settings.js";
 import { parseRepoUrl } from "../gateway/skills/git-sync.js";
 import { logEvent } from "../util/logger.js";
 
-const MAX_TEXT = 60000;
-const text = (s) => ({ content: [{ type: "text", text: String(s ?? "").slice(0, MAX_TEXT) }] });
-const json = (v) => text(JSON.stringify(v, null, 2));
+// Two kinds of reply leave this endpoint, and they are bounded differently.
+//
+// TEXT FOR A MODEL (search, info, a skill's text file, templates, whoami, authoring results): an
+// agent calling the catalog reads the reply into its context, so a reply is held to
+// MODEL_REPLY_MAX_CHARS. Plain text is cut on a line boundary and ends with a line that says it
+// was shortened and how to get the rest; a JSON reply is never cut (half a JSON document is
+// garbage to its reader): the search shrinks its page and points at the next one, and any other
+// JSON reply too long to send whole is refused in words.
+//
+// DATA FOR A PROGRAM (the `sync` family a peer gateway reads, and a binary file's base64
+// envelope): sent whole, compact, never cut. One reply is one skill's files (a skill is at most
+// MAX_TOTAL_BYTES decoded, skills/files.js) or the manifest (metadata only, no file bytes), so
+// the reply is bounded by the catalog's own limits; DATA_REPLY_MAX_BYTES is the stated backstop,
+// and a reply over it is refused LOUDLY (isError, plain words naming the size and the remedy).
+// The refusal is deliberately not JSON: a peer on an older release reads a JSON object without
+// `items` as an empty library and would tombstone every synced skill, while words fail its sync
+// and keep the last good copies.
+export const MODEL_REPLY_MAX_CHARS = 60_000;
+export const DATA_REPLY_MAX_BYTES = 32 * 1024 * 1024;
+const CLOSING_RESERVE = 1_000;
+
+const plain = (s) => ({ content: [{ type: "text", text: String(s ?? "") }] });
+const refusal = (s) => ({ content: [{ type: "text", text: String(s ?? "") }], isError: true });
+
+// Cut `s` to fit `max` characters on a line boundary (or, failing one in the last half, at a
+// character that does not split a surrogate pair). Returns what was kept and the counts.
+export function shortenForModel(s, { max = MODEL_REPLY_MAX_CHARS } = {}) {
+  const str = String(s ?? "");
+  if (str.length <= max) return { text: str, shortened: false, shown: str.length, total: str.length };
+  const budget = Math.max(1, max - CLOSING_RESERVE);
+  let cut = str.lastIndexOf("\n", budget);
+  if (cut < budget / 2) {
+    cut = budget;
+    const code = str.charCodeAt(cut - 1);
+    if (code >= 0xd800 && code <= 0xdbff) cut -= 1;
+  } else {
+    cut += 1; // keep the newline with the line it ends
+  }
+  return { text: str.slice(0, cut), shortened: true, shown: cut, total: str.length };
+}
+
+// Plain text for a model: whole when it fits, otherwise shortened with a closing line naming what
+// was cut and how to read the rest (`more`, a sentence).
+export function modelText(s, { max = MODEL_REPLY_MAX_CHARS, more = "" } = {}) {
+  const r = shortenForModel(s, { max });
+  if (!r.shortened) return plain(r.text);
+  return plain(`${r.text}\n[Reply shortened: the first ${r.shown.toLocaleString("en-US")} of ${r.total.toLocaleString("en-US")} characters are shown.${more ? ` ${more}` : ""}]`);
+}
+
+// JSON for a model: indented when it fits, compact when only that fits, otherwise refused in
+// words — never cut.
+export function modelJson(v, { max = MODEL_REPLY_MAX_CHARS, remedy = "Ask for less (a narrower query or one item at a time)." } = {}) {
+  const pretty = JSON.stringify(v, null, 2);
+  if (pretty.length <= max) return plain(pretty);
+  const compact = JSON.stringify(v);
+  if (compact.length <= max) return plain(compact);
+  return refusal(`This reply would be ${compact.length.toLocaleString("en-US")} characters, over the ${max.toLocaleString("en-US")}-character limit of a reply meant for a model, so it is not sent cut in half. ${remedy}`);
+}
+
+// JSON for a program: whole and compact, or refused loudly over the byte ceiling.
+export function dataReply(v, { maxBytes = DATA_REPLY_MAX_BYTES, what = "This reply", remedy = "" } = {}) {
+  const body = JSON.stringify(v);
+  const bytes = Buffer.byteLength(body, "utf8");
+  if (bytes <= maxBytes) return plain(body);
+  return refusal(`${what} is ${bytes.toLocaleString("en-US")} bytes, over this gateway's ${maxBytes.toLocaleString("en-US")}-byte ceiling for one reply, so it was not sent (a cut reply would be invalid data).${remedy ? ` ${remedy}` : ""}`);
+}
 
 function bearer(req) {
   const m = /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization || ""));
@@ -51,9 +114,12 @@ function summary(skill) {
 // One McpServer per request, scoped to the token that authenticated it and to what that token
 // may reach (skills/token-scope.js): a catalog token sees the library and never a personal skill;
 // a user token is the person who minted it, resolved live.
-export function buildSkillsMcpServer(token, reach = null) {
+export function buildSkillsMcpServer(token, reach = null, { modelReplyMaxChars = MODEL_REPLY_MAX_CHARS, dataReplyMaxBytes = DATA_REPLY_MAX_BYTES } = {}) {
   requireEnterpriseFeature("skillCatalogMcp");
   const server = new McpServer({ name: "channelgate-skills", version: "1.0.0" });
+  const text = (s, more = "") => modelText(s, { max: modelReplyMaxChars, more });
+  const json = (v, remedy) => modelJson(v, { max: modelReplyMaxChars, ...(remedy ? { remedy } : {}) });
+  const data = (v, what, remedy) => dataReply(v, { maxBytes: dataReplyMaxBytes, what, remedy });
   const need = (scope) => (tokenHasScope(token, scope) ? null : text(`This token lacks the "${scope}" scope.`));
   const scope = reach || { kind: "catalog", ownerId: "", admin: false, viewer: "", canRead: (s) => Boolean(s) && !s.deleted && s.visibility !== "personal" && Boolean(s.discoverable), canExport: (s) => Boolean(s) && !s.deleted && s.visibility !== "personal", canManage: (s) => Boolean(s) && !s.deleted && s.visibility !== "personal", createOptions: () => ({ personal: false, channelId: "" }) };
   // Who authored what through this token: a user token acts as its owner (their personal skills
@@ -74,8 +140,21 @@ export function buildSkillsMcpServer(token, reach = null) {
       const sourceRow = source ? sources.find((s) => String(s.id) === source || s.label.toLowerCase() === source.toLowerCase()) : null;
       if (source && !sourceRow) return json({ total: 0, count: 0, offset, has_more: false, next_offset: null, items: [], facets: { categories: [], sources: sources.map((s) => ({ id: s.id, name: s.label || s.url })) } });
       const all = listSkills({ query, category, sourceId: sourceRow?.id ?? null, viewer: scope.viewer, ...(scope.kind === "user" ? {} : { discoverable: true }) }).filter((skill) => scope.canRead(skill)).map(summary);
-      const items = all.slice(offset, offset + limit);
-      return json({ total: all.length, count: items.length, offset, has_more: offset + items.length < all.length, next_offset: offset + items.length < all.length ? offset + items.length : null, items, facets: { categories: listCategories().map((c) => ({ name: c.category, count: c.count })), sources: sources.map((s) => ({ id: s.id, name: s.label || s.url })) } });
+      const facets = { categories: listCategories().map((c) => ({ name: c.category, count: c.count })), sources: sources.map((s) => ({ id: s.id, name: s.label || s.url })) };
+      const page = (n, shortened) => {
+        const items = all.slice(offset, offset + n);
+        const more = offset + items.length < all.length;
+        return { total: all.length, count: items.length, offset, has_more: more, next_offset: more ? offset + items.length : null, ...(shortened ? { shortened: true, note: `This page was shortened to ${items.length} item(s) to fit a reply; call again with offset ${offset + items.length} for the next ones.` } : {}), items, facets };
+      };
+      // A page too long for one reply is SHRUNK (fewer items, the next offset pointing at the
+      // rest), never cut into invalid JSON.
+      let n = Math.min(limit, Math.max(0, all.length - offset));
+      let reply = page(n, false);
+      for (let size = JSON.stringify(reply).length; size > modelReplyMaxChars && n > 1; size = JSON.stringify(reply).length) {
+        n = Math.max(1, Math.min(n - 1, Math.floor((n * modelReplyMaxChars) / size) - 1));
+        reply = page(n, true);
+      }
+      return json(reply, "Search with a narrower query or a smaller limit.");
     },
   );
 
@@ -94,8 +173,8 @@ export function buildSkillsMcpServer(token, reach = null) {
 
   server.registerTool(
     "library_get_skill_file",
-    { description: "Read a file of a skill (default SKILL.md). Binary files come back as a JSON envelope with base64 content.", inputSchema: { name: z.string(), file: z.string().optional() } },
-    async ({ name, file = "SKILL.md" }) => {
+    { description: "Read a file of a skill (default SKILL.md). A long text file is shortened and its last line says so; call again with `offset` (the character to start at) for the rest. Binary files come back whole as a JSON envelope with base64 content.", inputSchema: { name: z.string(), file: z.string().optional(), offset: z.number().int().min(0).optional() } },
+    async ({ name, file = "SKILL.md", offset = 0 }) => {
       const denied = need("read");
       if (denied) return denied;
       const skill = readable(name);
@@ -105,7 +184,14 @@ export function buildSkillsMcpServer(token, reach = null) {
       const f = revisionFile(bundle.revision.id, file);
       if (!f) return text(`File not found: ${file}. Available files: ${bundle.files.map((x) => x.path).join(", ")}`);
       const api = fileToApi(f, { includeContent: true });
-      return api.encoding === "base64" ? json({ path: api.path, content_type: api.contentType, encoding: "base64", content: api.content }) : text(api.content);
+      // A binary file is data (a program decodes it), so it is never cut; the catalog holds a
+      // file to MAX_FILE_BYTES, and the data ceiling backs that up.
+      if (api.encoding === "base64") return data({ path: api.path, content_type: api.contentType, encoding: "base64", content: api.content }, `The file ${api.path}`);
+      const body = String(api.content ?? "");
+      if (offset > 0 && offset >= body.length) return text(`Offset ${offset} is past the end of ${api.path} (${body.length} characters).`);
+      const rest = body.slice(offset);
+      const kept = shortenForModel(rest, { max: modelReplyMaxChars }).shown;
+      return text(rest, `Call library_get_skill_file again with offset ${offset + kept} for the rest of ${api.path}.`);
     },
   );
 
@@ -192,7 +278,8 @@ export function buildSkillsMcpServer(token, reach = null) {
         if (!rev) continue;
         items.push({ slug: skill.slug, name: skill.name, description: skill.description, revision: rev.revisionNo, hash: rev.contentHash, version: rev.version, category: skill.category, source_path: skill.sourcePath });
       }
-      return json({ items, sources: listSources().map((s) => ({ id: s.id, kind: s.kind, label: s.label })) });
+      // Data for a program: whole, never cut (the manifest carries no file bytes).
+      return data({ items, sources: listSources().map((s) => ({ id: s.id, kind: s.kind, label: s.label })) }, `The library manifest (${items.length} skills)`, "The manifest carries metadata only, so only an unusually large library reaches this; report it to the gateway maintainers. Nothing was cut.");
     },
   );
 
@@ -206,7 +293,9 @@ export function buildSkillsMcpServer(token, reach = null) {
       if (!skill || !scope.canExport(skill)) return text(`Unknown skill "${name}".`);
       const bundle = skillBundle(skill);
       if (!bundle) return text(`"${skill.slug}" has no approved revision.`);
-      return json({ slug: skill.slug, revision: bundle.revision.revisionNo, hash: bundle.revision.contentHash, files: bundle.files.map((f) => ({ path: f.path, content: f.content.toString("base64"), executable: Boolean(f.executable) })) });
+      // Data for a program: one skill's every file, whole (a skill is at most MAX_TOTAL_BYTES
+      // decoded, so its base64 fits the ceiling); never cut.
+      return data({ slug: skill.slug, revision: bundle.revision.revisionNo, hash: bundle.revision.contentHash, files: bundle.files.map((f) => ({ path: f.path, content: f.content.toString("base64"), executable: Boolean(f.executable) })) }, `The export of "${skill.slug}"`, "Reduce the skill's bundled files on this gateway. Nothing was cut.");
     },
   );
 
