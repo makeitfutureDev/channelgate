@@ -6,15 +6,17 @@ import type { DashboardChannel, DashboardModel, ModelSplit } from "../../contrac
 import { type Child, h, svg } from "../../kit/dom.ts";
 import {
   barPercent, barStack, bucketTip, CHART_WIDTH, type ChartData, type ChartFormat, columnRects, compact, count, gridLines, type Metric,
-  MODEL_OTHER, modelBars, type StackKey, usd,
+  MODEL_OTHER, modelBars, NO_MODEL_LABEL, type StackKey, usd,
 } from "./model.ts";
 
 const swatch = (color: string) => h("span", { class: "dot ov-c", vars: { "--ov-c": color } });
 
-// Identity is never carried by colour alone: a legend whenever there is more than one series.
-export function modelLegend(keys: readonly StackKey[]): Child {
-  if (keys.length < 2) return null;
-  return h("span", { class: "legend legend-wrap" }, keys.map(entry => h("span", null, swatch(entry.color), entry.label)));
+// Identity is never carried by colour alone: a legend whenever there is more than one series,
+// the runs no model accounts for counted as one when the charts draw them.
+export function modelLegend(keys: readonly StackKey[], noModel = false): Child {
+  const entries = noModel ? [...keys, { label: NO_MODEL_LABEL, color: MODEL_OTHER }] : keys;
+  if (entries.length < 2) return null;
+  return h("span", { class: "legend legend-wrap" }, entries.map(entry => h("span", null, swatch(entry.color), entry.label)));
 }
 
 export interface StackedChart {

@@ -8651,7 +8651,10 @@ arrow keys and closes on Escape; where usage came from; the Models card; the con
 three bars each split by model and a readout on hover and focus; runs per user; the top skills.
 A bar's readout totals what the row itself counts: runs that reached no model (refused or failed
 before one answered) are in no model's part, so the readout adds them as "No model recorded" in
-the neutral colour instead of showing a total smaller than the figure beside the bar.
+the neutral colour instead of showing a total smaller than the figure beside the bar. The run
+and token charts do the same: such runs sit on top of their time column in the neutral colour, the
+column's tooltip lists them as "No model recorded" and totals the whole bucket, and the legend
+names the part whenever a bucket has one (cost has no such part: a priced run has a model).
 The Active sessions tile counts the turns running now under the chosen harness, and its dialog
 lists them with clocks that tick. Pending approvals list every permission request and busy-thread
 choice waiting on a human, with the scope choice when there is one, decided here exactly as the
@@ -12233,7 +12236,10 @@ Geist Mono, self-hosted under `public/fonts/`), built to stay readable in a corn
   group is labelled on its first row with its count, in the viewer's saved group order. Working
   rows show a live running clock in the status label ("Working 4m 12s"), measured from the
   earliest accepted turn still running in that thread (`workingSinceMs` in the snapshot);
-  waiting turns carry no clock. Last shows relative time ("now", "5m", "3h", "2d", then a short
+  waiting turns carry no clock. A status label too long for its column (who is running the turn,
+  how many wait) is cut with an ellipsis before the clock, never drawn over the next column, and
+  the whole label is the status's tooltip.
+  Last shows relative time ("now", "5m", "3h", "2d", then a short
   date), with the full date on hover. The channel name links to the conversation in the Slack app
   (`slack://channel?team=…&id=…`; Ctrl/⌘-click opens `app.slack.com/client/…` in a new tab). Only a
   validated workspace id and a bare Slack conversation id are linked; Slack enforces access.
@@ -12528,7 +12534,11 @@ Within each channel (or in Status view), open conversations follow **Error → W
 opens a keyboard- and touch-accessible dialog with up/down buttons, Cancel, Save order and Reset
 to default. Saving stores only the authenticated viewer's preference in their user record; the
 order follows them across browser sessions/devices and live snapshots. Draft moves apply only
-after a successful save. Status filters and search retain the chosen order; Completed stays separate.
+after a successful save. The button is disabled until the first snapshot has said the saved order,
+so the dialog never offers the defaults in its place; an open dialog whose draft is still as it
+was opened follows a newer saved order, and a draft the viewer changed is never replaced. The
+Columns dialog follows the same rule with the saved column layout. Status filters and search
+retain the chosen order; Completed stays separate.
 The preference endpoint requires the same session, current admission, Origin and CSRF protections
 as other personal Activity actions. No browser storage or engine call is needed.
 

@@ -50,6 +50,22 @@
   process is stopped before its own timer can fire, and the gateway stores the next tick as
   before: each check is its own turn in the thread, announced, stoppable and kept across a
   restart. On every chat system; Codex has no loop pacing and is unchanged.
+- Fixed: the admin Overview's run and token charts left out runs that recorded no model name (a
+  turn refused or failed before a model answered): a day's tooltip totalled less than the day's
+  runs. Those runs are now a part of their own, "No model recorded" in the neutral colour, on top
+  of the column, in its tooltip and in the legend, so a tooltip's total is the bucket's total.
+
+- Fixed: on the Activity page, a working conversation's status ("Working · Slack (yours)") and its
+  clock could run past the status column and over the Last time. A long status is now cut with an
+  ellipsis before the clock and stays in its column at every width; the whole status is its
+  tooltip.
+
+- Fixed: on the Activity page, Group order opened right after a reload showed the default order,
+  even once the conversations had loaded, and saving it replaced the person's saved order. The
+  button now waits until the saved order is known, and an open dialog nobody changed follows a
+  newer saved order; a changed draft is never replaced. The Columns dialog had the same fault with
+  the saved column layout and follows the same rule: both Columns buttons wait for the first
+  snapshot, an untouched open dialog follows a newer saved layout, a changed draft is kept.
 
 - Fixed: reading one of a person's threads for them (`my_conversations` `read`, a voice call's
   read) called any app's message "Agent": a person's file posted through an app acting with their

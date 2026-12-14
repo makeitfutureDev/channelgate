@@ -51,12 +51,18 @@ export interface FeedState {
   groupOrder: string[];
   groupOrderVersion: number;
   orderDraft: string[];
+  // The order the open dialog's draft was copied from: while the draft still equals it, the person
+  // has not moved anything, and a newer saved order replaces both.
+  orderBase: string[];
   savingOrder: boolean;
   orderError: string;
   layout: Layout;
   layoutVersion: number;
   layoutSource: FeedColumnDevice | "";
   columnsDraft: Layout | null;
+  // The layout the open Columns dialog's draft was copied from (the Group order rule: an untouched
+  // draft follows a newer saved layout, a changed one is the person's).
+  columnsBase: Layout | null;
   savingColumns: boolean;
   columnsError: string;
   expanded: Set<string>;
@@ -154,6 +160,9 @@ export interface FeedTable extends FeedController {
 const REFRESH_FAILED = "Activity couldn’t refresh. We’ll try again automatically.";
 const UNAVAILABLE = "Some activity is temporarily unavailable. We’ll keep trying to refresh it.";
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
+const sameOrder = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((status, index) => status === b[index]);
+const sameLayout = (a: Layout, b: Layout) => sameOrder(a.order, b.order) && sameOrder([...a.hidden].sort(), [...b.hidden].sort())
+  && sameOrder(Object.keys(a.widths).sort(), Object.keys(b.widths).sort()) && Object.keys(a.widths).every(id => a.widths[id] === b.widths[id]);
 const copyLayout = (layout: Layout): Layout => ({ order: [...layout.order], widths: { ...layout.widths }, hidden: new Set(layout.hidden) });
 
 export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTable {
@@ -169,8 +178,8 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
     rows: [], serverCounts: null, more: {}, pinnedChannels: [], loaded: false, unavailable: false, lastUpdated: 0,
     filter: "active", query: "", ended: "", message: "", actionMessage: "",
     groupBy: isSavedGrouping(facts.defaultGrouping) ? facts.defaultGrouping : "channel", groupByVersion: -1, completedGroupBy: "none", savingGrouping: false,
-    groupOrder: [...defaults], groupOrderVersion: -1, orderDraft: [], savingOrder: false, orderError: "",
-    layout: defaultLayout(meta), layoutVersion: -1, layoutSource: "", columnsDraft: null, savingColumns: false, columnsError: "",
+    groupOrder: [...defaults], groupOrderVersion: -1, orderDraft: [], orderBase: [], savingOrder: false, orderError: "",
+    layout: defaultLayout(meta), layoutVersion: -1, layoutSource: "", columnsDraft: null, columnsBase: null, savingColumns: false, columnsError: "",
     expanded: new Set(),
   };
   // A snapshot is applied only when no write happened since it was requested.
@@ -231,12 +240,15 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
     const shown = pinned.length + ordinary.length;
     const pinnedExtra = ended ? null : slots.pinned?.(controller) ?? null;
     const notice = state.ended || state.actionMessage || state.message || (state.unavailable ? UNAVAILABLE : "");
+    // Until the first snapshot the saved group order and column layout are unknown: a dialog opened
+    // then would offer the defaults, and saving it would overwrite the person's own.
+    const orderUnknown = !state.loaded, columnsUnknown = !state.loaded;
     return [
       orderDialog({ draft: state.orderDraft, saving: state.savingOrder, error: state.orderError }),
       columnsDialog({ draft: state.columnsDraft, meta, device, saving: state.savingColumns, error: state.columnsError }),
       slots.dialogs?.(controller),
       h("section", { aria: { label: "Conversations" } },
-        filterBar({ filter: state.filter, counts, query: state.query, ended,
+        filterBar({ filter: state.filter, counts, query: state.query, ended, columnsUnknown,
           grouping: groupBySelect({ grouping: grouping(), completed: state.filter === "done", disabled: ended || state.savingGrouping }) }),
         h("div", { class: "notice", attrs: { id: "notice", role: "alert", hidden: !notice } }, notice),
         h("section", { class: "pinned-section", attrs: { id: "pinned-section", hidden: pinned.length === 0 && !pinnedExtra }, aria: { labelledby: "pinned-title" } },
@@ -252,8 +264,8 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
       h("footer", { class: "footer" },
         h("div", { class: "footer-actions" },
           h("span", { class: "summary", attrs: { id: "summary" } }, state.loaded ? summaryText(counts) : "Loading activity…"),
-          h("button", { class: "link-button", attrs: { id: "group-order", type: "button", disabled: ended }, aria: { haspopup: "dialog" }, dataset: { action: "order-open" } }, "⇅ Group order"),
-          h("button", { class: "link-button", attrs: { id: "columns-button", type: "button", disabled: ended }, aria: { haspopup: "dialog" }, dataset: { action: "columns-open" } }, "▤ Columns"),
+          h("button", { class: "link-button", attrs: { id: "group-order", type: "button", disabled: ended || orderUnknown }, aria: { haspopup: "dialog" }, dataset: { action: "order-open" } }, "⇅ Group order"),
+          h("button", { class: "link-button", attrs: { id: "columns-button", type: "button", disabled: ended || columnsUnknown }, aria: { haspopup: "dialog" }, dataset: { action: "columns-open" } }, "▤ Columns"),
           ended ? null : slots.footer?.(controller)),
         h("div", { class: "footer-actions" },
           h("span", { attrs: { id: "result-count" } }, ended ? "" : plural(shown, "conversation")),
@@ -289,12 +301,23 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
       loaded: true, unavailable: Boolean(data.unavailable), message: "", lastUpdated: Date.now(),
     };
     const orderVersion = versionOf(data.groupOrderVersion);
-    if (validOrder(data.groupOrder, defaults) && orderVersion >= state.groupOrderVersion) Object.assign(fields, { groupOrder: [...data.groupOrder], groupOrderVersion: orderVersion });
+    if (validOrder(data.groupOrder, defaults) && orderVersion >= state.groupOrderVersion) {
+      Object.assign(fields, { groupOrder: [...data.groupOrder], groupOrderVersion: orderVersion });
+      // An open dialog the person has not touched follows the saved order; a changed draft is theirs.
+      if (state.orderDraft.length && !state.savingOrder && sameOrder(state.orderDraft, state.orderBase)) {
+        Object.assign(fields, { orderDraft: [...data.groupOrder], orderBase: [...data.groupOrder] });
+      }
+    }
     const groupByVersion = versionOf(data.groupByVersion);
     if (isSavedGrouping(data.groupBy) && groupByVersion >= state.groupByVersion && !state.savingGrouping) Object.assign(fields, { groupBy: data.groupBy, groupByVersion });
     if (!controller.isBusy()) {
       const accepted: AcceptedLayout | null = layoutFromSnapshot(data, meta, device, { version: state.layoutVersion, source: state.layoutSource });
-      if (accepted) Object.assign(fields, { layout: accepted.layout, layoutVersion: accepted.version, layoutSource: accepted.source });
+      if (accepted) {
+        Object.assign(fields, { layout: accepted.layout, layoutVersion: accepted.version, layoutSource: accepted.source });
+        if (state.columnsDraft && state.columnsBase && !state.savingColumns && sameLayout(state.columnsDraft, state.columnsBase)) {
+          Object.assign(fields, { columnsDraft: copyLayout(accepted.layout), columnsBase: copyLayout(accepted.layout) });
+        }
+      }
     }
     revision++;
     update(fields);
@@ -321,7 +344,7 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
     if (columnTimer !== null) { clearTimeout(columnTimer); columnTimer = null; }
     for (const dialog of Array.from(root.querySelectorAll<HTMLDialogElement>("dialog[open]"))) dialog.close();
     update({ ended: message || SESSION_ENDED, rows: [], serverCounts: null, more: {}, pinnedChannels: [], query: "", lastUpdated: 0,
-      actionMessage: "", message: "", orderDraft: [], columnsDraft: null, expanded: new Set() });
+      actionMessage: "", message: "", orderDraft: [], orderBase: [], columnsDraft: null, columnsBase: null, expanded: new Set() });
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -446,7 +469,7 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
     "filter-select": action => { if (!state.ended && isFilter(action.value)) update({ filter: action.value }); },
     search: action => { if (!state.ended) update({ query: action.value }); },
     "group-by": action => saveGrouping(action.value),
-    "order-open": () => { if (!state.ended) openDialog("order-dialog", { orderDraft: [...state.groupOrder], orderError: "" }); },
+    "order-open": () => { if (!state.ended && state.loaded) openDialog("order-dialog", { orderDraft: [...state.groupOrder], orderBase: [...state.groupOrder], orderError: "" }); },
     "order-move": action => {
       if (state.savingOrder || state.ended) return;
       const status = action.data.status ?? "", direction = Number(action.data.direction);
@@ -459,7 +482,7 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
     "order-reset": () => { if (!state.savingOrder && !state.ended) update({ orderDraft: [...defaults] }); },
     "order-cancel": () => { if (!state.savingOrder) dialog("order-dialog")?.close(); },
     "order-save": () => saveOrder(),
-    "columns-open": () => { if (!state.ended) openDialog("columns-dialog", { columnsDraft: copyLayout(state.layout), columnsError: "" }); },
+    "columns-open": () => { if (!state.ended && state.loaded) openDialog("columns-dialog", { columnsDraft: copyLayout(state.layout), columnsBase: copyLayout(state.layout), columnsError: "" }); },
     "column-move": action => {
       const draft = state.columnsDraft;
       if (!draft || state.savingColumns || state.ended) return;
@@ -528,8 +551,8 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
   };
   const closed = (event: Event) => {
     const id = (event.target as Element | null)?.id;
-    if (id === "order-dialog" && !state.savingOrder) update({ orderDraft: [], orderError: "" });
-    if (id === "columns-dialog" && !state.savingColumns) update({ columnsDraft: null, columnsError: "" });
+    if (id === "order-dialog" && !state.savingOrder) update({ orderDraft: [], orderBase: [], orderError: "" });
+    if (id === "columns-dialog" && !state.savingColumns) update({ columnsDraft: null, columnsBase: null, columnsError: "" });
   };
   root.addEventListener("cancel", cancel, true);
   root.addEventListener("close", closed, true);

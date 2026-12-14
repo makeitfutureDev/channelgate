@@ -110,7 +110,7 @@ function body(ctx: Ctx, answer: DashboardAnswer, host: OverviewHost): Child {
     answer.historyDays ? h("p", { class: "hint" }, `Free cost-tracking history covers the last ${count(answer.historyDays)} days. Enterprise includes unlimited history.`) : null,
     kpiRow(ctx, answer),
     h("div", { attrs: { id: "dash-approvals" } }, approvalsCard(ctx.data.approvals.status === "error" ? undefined : ctx.data.approvals.value, new Set(ctx.state.deciding), Date.now())),
-    h("div", { class: "dash-legend" }, modelLegend(keys)),
+    h("div", { class: "dash-legend" }, modelLegend(keys, chart.noModel)),
     h("div", { class: "dash-grid" },
       stackedChartCard(chart, { id: "cost", title: `Token est. cost per ${per}`, metric: "cost", peak: costPeakLabel, axis, format: "usd", grid: true }, ctx.state.tips.cost),
       stackedChartCard(chart, { id: "runs", title: "Runs", metric: "runs", peak: `peak ${count(peakOf("runs"))}`, axis, format: "num" }, ctx.state.tips.runs),

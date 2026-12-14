@@ -78,6 +78,8 @@ export interface FilterBarProps {
   counts: FilterCounts;
   query: string;
   ended: boolean;
+  // The saved column layout is not known yet (no snapshot): the Columns button waits for it.
+  columnsUnknown?: boolean;
   // The Group by control (./groups.ts groupBySelect).
   grouping: Child;
 }
@@ -96,7 +98,7 @@ export function filterBar(props: FilterBarProps): HTMLElement {
         class: `s-${id}`, attrs: { type: "button", disabled: ended }, dataset: { action: "filter", filter: id }, aria: { pressed: id === filter },
       }, DOTTED.has(id) ? h("span", { class: "filter-dot", aria: { hidden: true } }) : null, label, h("span", null, String(counts[id]))))),
     props.grouping,
-    h("button", { class: "bar-button", attrs: { id: "columns-quick", type: "button", title: "Move, hide or resize columns", disabled: ended }, aria: { haspopup: "dialog" }, dataset: { action: "columns-open" } }, "Columns"),
+    h("button", { class: "bar-button", attrs: { id: "columns-quick", type: "button", title: "Move, hide or resize columns", disabled: ended || Boolean(props.columnsUnknown) }, aria: { haspopup: "dialog" }, dataset: { action: "columns-open" } }, "Columns"),
     h("div", { class: "search-wrap" },
       h("label", { class: "search-label", attrs: { for: "search" } }, "Search conversations or channels"),
       h("input", { attrs: { type: "search", id: "search", placeholder: "Filter threads…", autocomplete: "off", maxlength: 300, value: query, disabled: ended }, dataset: { action: "search" } })));
