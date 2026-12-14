@@ -183,7 +183,7 @@ export function register(server, ctx) {
       list
         .map((s) => {
           const next = scheduleNextRun(s, now);
-          const cadence = s.intervalDays ? `every ${s.intervalDays} days` : s.once ? "one-time" : `cron \`${s.cron}\``;
+          const cadence = cadenceOf(s);
           return `• ${s.id} [${s.enabled ? "on" : "off"}]${s.sudo ? " [sudo · gateway host]" : ""} ${cadence} · next run ${next ? zonedStamp(next) : "unavailable"} — ${s.description || s.prompt} (${s.executionVisibility || "visible"}; ${s.resultPolicy || "always"}; last ${s.lastStatus || "not run"}; ${s.delivery === "dm-on-match" ? `DM creator only on ${JSON.stringify(s.matchPrefix)}` : `notifies ${s.notify === "user" ? `<@${s.notifyUserId}>` : s.notify || "channel"}${s.delivery === "daily-thread" ? ", one thread/day" : s.delivery === "channel" ? ", direct in channel" : ""}`})`;
         })
         .join("\n") + (zoneHint() ? `\n${zoneHint().trim()}` : "")
@@ -255,7 +255,8 @@ export function register(server, ctx) {
     if (patch.delivery && patch.delivery !== current.delivery) Object.assign(patch, { dailyThreadDate: "", dailyThreadTs: "" });
     const updated = updateSchedule(id, patch, { ...current, ...((editingContent || nextSudo) ? { prompt: expected_prompt } : {}) });
     if (!updated) return text("Couldn't update the schedule: it changed or was deleted. Read `schedules` action `list` with id again and retry without dropping other changes.");
-    return text(`Updated ${id}: ${editingContent ? "instructions/title saved for future fires; " : ""}${patch.roiMinutes !== undefined || patch.roiHourlyRate !== undefined ? `ROI ${updated.roiMinutes || 0} min/run at ${updated.roiHourlyRate ? `$${updated.roiHourlyRate}/h` : "the default rate"}; ` : ""}${updated.sudo ? "sudo on gateway host; " : ""}${updated.executionVisibility || "visible"}, ${updated.resultPolicy || "always"}, delivery ${updated.delivery}, pings ${updated.notify || "channel"}, failures → ${failureDestination(updated)}${updated.failurePing && updated.failurePing !== "none" ? ` (pings ${updated.failurePing})` : ""}${patch.createdBy ? `; owner now <@${updated.createdBy}>` : ""}.`);
+    return text(`Updated ${id}: ${editingContent ? "instructions/title saved for future fires; " : ""}${patch.roiMinutes !== undefined || patch.roiHourlyRate !== undefined ? `ROI ${updated.roiMinutes || 0} min/run at ${updated.roiHourlyRate ? `$${updated.roiHourlyRate}/h` : "the default rate"}; ` : ""}${updated.sudo ? "sudo on gateway host; " : ""}${updated.executionVisibility || "visible"}, ${updated.resultPolicy || "always"}, delivery ${updated.delivery}, pings ${updated.notify || "channel"}, failures → ${failureDestination(updated)}${updated.failurePing && updated.failurePing !== "none" ? ` (pings ${updated.failurePing})` : ""}${patch.createdBy ? `; owner now <@${updated.createdBy}>` : ""}.`
+      + storedReadBack(updated, { promptChanged: prompt !== undefined }));
   };
 
   const remove = async ({ id }) => {
@@ -349,6 +350,7 @@ export function register(server, ctx) {
         },
         line: "update an existing task (`id`) in THIS channel. To change its instructions, first read action `list` with `id`, then pass the complete replacement prompt and expected_prompt (the exact old prompt); preserve unrelated instructions. "
           + "Prompt/title/success_criteria changes require the creator or a gateway admin and apply to future fires. Never delete/recreate the task to edit its prompt. "
+          + "The answer reads the saved task back (id, title, when, the stored prompt): report those values as stored. "
           + "Visibility, result filtering, error notifications and delivery can also be changed, and so can who is pinged: notify ('channel' | 'owner' | 'user' + notify_user | 'none'), failure_delivery ('run-thread' | 'channel' | 'thread' + failure_thread | 'dm' | 'webhook' + failure_webhook | 'none'; a webhook that cannot be reached falls back to a post in the conversation) and failure_ping ('channel' | 'owner' | 'user' + failure_ping_user | 'none'). A failure webhook needs the owner or an admin, and a new URL is saved only after an approval card a member with write access clicks. owner (organization admins only) hands the automation to another approved person of this conversation; it then runs as them, with their accounts. "
           + "roi_minutes_saved / roi_hourly_rate set the ROI inputs (creator or admin; 0 clears). "
           + "sudo:true opts an admin-owned ordinary task into gateway-host execution with permission bypass and an admin approval; sudo:false returns it to the container. "
@@ -363,6 +365,27 @@ export function register(server, ctx) {
       },
     },
   });
+}
+
+function cadenceOf(s) {
+  return s.intervalDays ? `every ${s.intervalDays} days` : s.once ? "one-time" : `cron \`${s.cron}\``;
+}
+
+// The update's answer IS the read-back: the values as the store now holds them, read from the row
+// updateSchedule returned (never from the call's arguments), so the reply to the person can be a
+// read-back of stored state without a second `list` call. A long prompt is shown up to
+// READ_BACK_PROMPT characters; a prompt this call did not change is only counted.
+const READ_BACK_PROMPT = 1500;
+export function storedReadBack(s, { promptChanged = false, now = new Date() } = {}) {
+  const next = scheduleNextRun(s, now);
+  const prompt = String(s.prompt || "");
+  const shown = prompt.length > READ_BACK_PROMPT ? `${prompt.slice(0, READ_BACK_PROMPT)}… (${prompt.length - READ_BACK_PROMPT} more characters)` : prompt;
+  return "\nStored now (read back from the saved task; report these values as stored):"
+    + `\n- id: ${s.id} [${s.enabled ? "on" : "off"}]`
+    + `\n- title: ${s.description ? JSON.stringify(s.description) : "(none)"}`
+    + `\n- when: ${cadenceOf(s)} · next run ${next ? zonedStamp(next) : "unavailable"}`
+    + (promptChanged ? `\n- prompt: ${JSON.stringify(shown)}` : `\n- prompt: unchanged (${prompt.length} characters)`)
+    + "\nEvery field this call did not set is as it was.";
 }
 
 function argumentsToOptions(o) {

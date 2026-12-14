@@ -100,7 +100,8 @@ set to the exact prompt you just read. Optional `description` changes the title.
 require the schedule creator or a gateway admin. Preserve unrelated prompt instructions and
 account scope. The task retains its ID, creator, cadence, enabled state, delivery and history;
 the new prompt applies to future fires. A changed/deleted row is refused; re-read and reconcile.
-Read back with action `list` and `id` before claiming completion. Do not delete/recreate a job
+The update's answer is the read-back: it lists the saved task's id, title, schedule and stored
+prompt, so report those values as stored (no separate `list` call is needed). Do not delete/recreate a job
 as an editing workaround. If this run lacks prompt editing, report the limitation.
 
 Reusable procedures belong in the relevant skill; the schedule should invoke that skill rather
