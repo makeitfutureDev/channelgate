@@ -3280,6 +3280,73 @@ for (const mode of ["commentary", "no stream", "truncated commentary"]) {
   });
 }
 
+// A turn that ends in the gateway's words after the engine streamed text (gateway/turn-ending.ts):
+// the streamed text is interim and closed as such, and the ending is posted below it as the reply,
+// with the footer and the menu. Live case HARNESS-REVOKED-MID-TURN-01, Codex late leg: Codex had
+// streamed its opening sentence when the harness was taken off the conversation.
+const { notApprovedResult, revokedHarnessRefusal } = await import("../src/gateway/run-attempts/revoked-harness.ts");
+const { budgetRefusal } = await import("../src/gateway/channel-budget.js");
+const { INTERIM_TEXT_MARK } = await import("../src/gateway/turn-ending.ts");
+const { saveChannelMeta: saveEndingMeta, upsertChannelEntry: upsertEndingEntry } = await import("../src/config/store.js");
+
+async function revokedMidTurnResult() {
+  const entry = await upsertEndingEntry("D_ENDING_REVOKED", { name: "ending-revoked", type: "im", isDM: true });
+  await saveEndingMeta(entry.slug, { channelId: "D_ENDING_REVOKED", name: entry.name, type: "im", isDM: true, approvedEngines: ["harness:claude"] });
+  const err = Object.assign(new Error("401 Unauthorized"), { details: { providerError: true, providerKind: "authentication", engine: "codex", usageRecorded: true } });
+  const refusal = await revokedHarnessRefusal(err, { engine: "codex", slug: entry.slug, fallbackMeta: {} });
+  assert.ok(refusal, "the provider failure is reworded as the refusal");
+  return { ...notApprovedResult(refusal, entry.slug), engineStarted: true, durationMs: 10, usage: { input_tokens: 4, output_tokens: 2 } };
+}
+const gatewayEndings = [
+  ["harness revoked mid-turn", revokedMidTurnResult, /^This turn stopped part-way: Codex is not approved/],
+  ["spending limit asked again before a later attempt", async () => ({ ...budgetRefusal({ notice: "This channel reached its monthly spending limit of $5.00." }, { slug: "s", engine: "codex", engineStarted: true }), durationMs: 10 }), /reached its monthly spending limit/],
+];
+for (const [label, makeResult, sentence] of gatewayEndings) {
+  test(`${label}: the gateway's ending is posted below streamed text marked interim`, async () => {
+    const calls = [];
+    const progress = startProgress("stream", noteClient(calls), cardChannel(), "1730000004.000000", { authorId: "U_ENDING", dir: null });
+    progress.onDelta("I'll list this folder's files, wait 60 seconds, then report the count.");
+    await cardReady();
+    const result = await makeResult();
+    assert.match(String(result.content), sentence);
+    await progress.finalize(result);
+    const native = streamedMarkdown(calls);
+    const posts = calls.filter(([method]) => method === "postMessage").map(([, payload]) => payload);
+    const followups = posts.map((payload) => payload.text || "").join("\n");
+    assert.match(followups, sentence, "the gateway's ending reaches the thread");
+    assert.match(native, /I'll list this folder's files/, "the streamed text stays where it was");
+    assert.ok(native.includes(INTERIM_TEXT_MARK), "and is closed marked as interim, not as the answer");
+    assert.equal((native + followups).split(String(result.content).slice(0, 40)).length - 1, 1, "exactly once");
+    assert.doesNotMatch(followups, /I'll list this folder's files|full answer:/, "the ending is not mixed with the interim text");
+    assert.ok(!calls.some(([method, payload]) => method === "stopStream" && payload.blocks?.some((block) => block.type === "actions")), "the streamed head carries no menu");
+    const menu = posts.at(-1)?.blocks?.find((block) => block.type === "actions");
+    assert.ok(menu, "the ending carries the reply's menu");
+  });
+}
+
+test("a normal streamed answer is sealed as the answer, with no interim mark and no follow-up", async () => {
+  const calls = [];
+  const progress = startProgress("stream", noteClient(calls), cardChannel(), "1730000005.000000", { authorId: "U_ENDING", dir: null });
+  progress.onDelta("There are 4 files.");
+  await cardReady();
+  await progress.finalize({ content: "There are 4 files.", engine: "codex", durationMs: 10, usage: { input_tokens: 4, output_tokens: 2 } });
+  assert.match(streamedMarkdown(calls), /There are 4 files\./);
+  assert.ok(!streamedMarkdown(calls).includes(INTERIM_TEXT_MARK));
+  assert.equal(calls.filter(([method]) => method === "postMessage").length, 0);
+  assert.ok(calls.some(([method, payload]) => method === "stopStream" && payload.blocks?.some((block) => block.type === "actions")), "the streamed message carries the menu");
+});
+
+test("a stopped turn keeps its partial-answer mark and gets no interim mark", async () => {
+  const calls = [];
+  const progress = startProgress("stream", noteClient(calls), cardChannel(), "1730000006.000000", { authorId: "U_ENDING", dir: null });
+  progress.onDelta("Partial text before the stop.");
+  await cardReady();
+  await progress.stop();
+  const native = streamedMarkdown(calls);
+  assert.match(native, /Stopped — partial answer/);
+  assert.ok(!native.includes(INTERIM_TEXT_MARK));
+});
+
 test("native Stop label carries resolved effort and live phases, then clears activity on stop", async () => {
   const calls = [];
   const client = {
