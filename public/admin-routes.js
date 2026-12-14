@@ -21,7 +21,32 @@ export const ADMIN_VIEWS = Object.freeze({
 });
 
 export const ADMIN_VIEW_PATHS = Object.freeze(Object.values(ADMIN_VIEWS).map(({ path }) => path));
-export const ADMIN_CONVERSATION_PATH_RE = /^\/conversations\/(?:(channel|dm|group)\/([A-Za-z0-9._-]+)|template\/(channel|user|admin))\/?$/;
+// A conversation's address carries its id as ONE path segment, percent-encoded (encodeURIComponent,
+// with ':' and '@' left readable): a bare id ("C123", "mpdm-a.b-1") is unchanged, a namespaced one
+// keeps its "<prefix>:" and has every '/' escaped ("gchat:spaces%2FAAA", "teams:19:x@thread.tacv2").
+// Keep the segment and the id shape in step with src/web/admin-paths.ts and
+// ui/admin-pages/channels/model.ts.
+export const ADMIN_CONVERSATION_PATH_RE = /^\/conversations\/(?:(channel|dm|group)\/([A-Za-z0-9._:@%-]+)|template\/(channel|user|admin))\/?$/;
+// The ids the gateway issues (src/platforms/ids.js): a bare id, or "<prefix>:" (the adapter
+// contract's prefix shape) and the chat system's own id, which may hold ':', '@', '.' and '/'.
+// Never only dots, so a segment can never be "." or "..".
+const CONVERSATION_ID_SHAPE = /^(?:[a-z0-9]+:[A-Za-z0-9._:@/-]+|[A-Za-z0-9._-]+)$/;
+const MAX_CONVERSATION_ID_CHARS = 400;
+
+export function isConversationIdShape(id) {
+  const value = String(id ?? "");
+  return value.length <= MAX_CONVERSATION_ID_CHARS && CONVERSATION_ID_SHAPE.test(value) && !/^\.+$/.test(value);
+}
+
+export function conversationIdSegment(id) {
+  return encodeURIComponent(String(id)).replace(/%3A/gi, ":").replace(/%40/g, "@");
+}
+
+function conversationIdFromSegment(segment) {
+  let id;
+  try { id = decodeURIComponent(segment); } catch { return ""; }
+  return isConversationIdShape(id) ? id : "";
+}
 
 const VIEW_BY_PATH = new Map(Object.entries(ADMIN_VIEWS).map(([view, { path }]) => [path, view]));
 
@@ -61,8 +86,8 @@ export function pathForConversation(kind, channelId) {
   const type = String(kind || "").toLowerCase();
   const id = String(channelId || "");
   if (type === "template" && ["channel", "user", "admin"].includes(id)) return `/conversations/template/${id}`;
-  if (!["channel", "dm", "group"].includes(type) || !/^[A-Za-z0-9._-]+$/.test(id)) return ADMIN_VIEWS.channels.path;
-  return `${ADMIN_VIEWS.channels.path}/${type}/${id}`;
+  if (!["channel", "dm", "group"].includes(type) || !isConversationIdShape(id)) return ADMIN_VIEWS.channels.path;
+  return `${ADMIN_VIEWS.channels.path}/${type}/${conversationIdSegment(id)}`;
 }
 
 export function conversationKindForChannel(channel) {
@@ -75,8 +100,10 @@ export function conversationKindForChannel(channel) {
 export function conversationRouteForPath(pathname) {
   const match = ADMIN_CONVERSATION_PATH_RE.exec(normalizePath(pathname));
   if (!match) return null;
-  const [, kind, channelId, template] = match;
+  const [, kind, segment, template] = match;
   if (template) return { kind: "template", template, key: `tpl:${template}` };
+  const channelId = conversationIdFromSegment(segment);
+  if (!channelId) return null;
   return {
     kind,
     channelId,

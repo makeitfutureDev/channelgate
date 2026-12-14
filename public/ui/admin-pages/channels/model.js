@@ -95,15 +95,26 @@ export function workDirConflictSummary(conflict) {
 }
 // ── Addresses (public/admin-routes.js) ─────────────────────────────────────────────────────────
 export const LIST_PATH = "/conversations";
-const CONVERSATION_ID = /^[A-Za-z0-9._-]+$/;
+// The ids the gateway issues: a bare id, or "<prefix>:" and the chat system's own id (which may
+// hold ':', '@', '.' and '/'); never only dots. In step with public/admin-routes.js.
+const CONVERSATION_ID_SHAPE = /^(?:[a-z0-9]+:[A-Za-z0-9._:@/-]+|[A-Za-z0-9._-]+)$/;
+const MAX_CONVERSATION_ID_CHARS = 400;
+export function isConversationIdShape(id) {
+    return id.length <= MAX_CONVERSATION_ID_CHARS && CONVERSATION_ID_SHAPE.test(id) && !/^\.+$/.test(id);
+}
+// The id as one path segment: percent-encoded, ':' and '@' left readable ("C123",
+// "gchat:spaces%2FAAA", "teams:19:x@thread.tacv2").
+export function conversationIdSegment(id) {
+    return encodeURIComponent(id).replace(/%3A/gi, ":").replace(/%40/g, "@");
+}
 export function pathForConversation(kind, channelId) {
     const type = String(kind || "").toLowerCase();
     const id = String(channelId || "");
     if (type === "template" && ["channel", "user", "admin"].includes(id))
         return `${LIST_PATH}/template/${id}`;
-    if (!["channel", "dm", "group"].includes(type) || !CONVERSATION_ID.test(id))
+    if (!["channel", "dm", "group"].includes(type) || !isConversationIdShape(id))
         return LIST_PATH;
-    return `${LIST_PATH}/${type}/${id}`;
+    return `${LIST_PATH}/${type}/${conversationIdSegment(id)}`;
 }
 export function kindForChannel(channel) {
     const type = String(channel?.type || "").toLowerCase();

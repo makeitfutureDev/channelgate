@@ -11,6 +11,36 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A Teams or Google Chat conversation has its own address in the admin console (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading). Engine-independent (the admin dashboard's
+address bar; no turn runs). Covers Slack, Microsoft Teams and Google Chat ids.
+
+```sh
+node scripts/run-tests.mjs test/admin-navigation.test.js
+npm run test:browser -- test/admin-conversations-list-browser.test.ts test/admin-shell-routing-browser.test.ts test/conversation-templates-browser.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/admin-navigation.test.js` ("a namespaced conversation id (Teams, Google Chat) gets an
+  address…"): the shell and the release list write the same address for `teams:a:…`,
+  `teams:19:…@thread.tacv2` and `gchat:spaces/…` (`/` as `%2F`, `:` and `@` readable); the address,
+  with or without a trailing slash and with `:`/`@` escaped, reads back the exact id and key; the
+  server serves the shell there. Ids of no issued shape (`..`, `.`, `bad/id`, `../etc`, a space,
+  markup, a capitalised or empty prefix, an escaped slash, over 400 characters) get no address,
+  and addresses that decode to none (`..`, `%2E%2E`, `..%2Fsettings`, a broken escape, a raw `/`)
+  open nothing; the server refuses the dotted ones. Fails on the code before the fix.
+- [x] `test/admin-conversations-list-browser.test.ts` (Chromium): clicking the Teams channel row
+  puts `/conversations/channel/teams:19:cl-ops@thread.tacv2` in the address bar, a reload reopens
+  its editor with the row active; the Google Chat direct message opens at
+  `/conversations/dm/gchat:spaces%2FDMCLCY`; a pasted fully escaped Teams address opens Bo Member's
+  editor and is rewritten to `/conversations/dm/teams:a:cl-bo`.
+- [ ] Live, on Xavier's admin dashboard: Conversations → open a Microsoft Teams direct message,
+  then a Google Chat space; each time the address bar shows the conversation's own address,
+  reload, and the same editor reopens with its row highlighted; copy the address into a new tab:
+  the same editor opens. A Slack channel's address is unchanged (`/conversations/channel/C…`).
+  Pass: all three reopen after a reload; fail: an address of `/conversations` after opening one.
+
 ## A Codex reply is its final answer, never its commentary (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading). Codex only by nature (Claude Code has no

@@ -1,5 +1,27 @@
 # ChannelGate — Features
 
+## A Teams or Google Chat conversation has its own address in the admin console (0.7.3, 2026-12-14)
+
+Fixed. Opening a conversation on the admin dashboard's Conversations page puts its address in the
+address bar (`/conversations/<channel|dm|group>/<id>`), so a reload, Back/Forward or a shared link
+reopens the same editor. The address rule accepted only a bare id (`[A-Za-z0-9._-]`), so a
+Microsoft Teams or Google Chat conversation, whose id is namespaced (`teams:19:…@thread.tacv2`,
+`teams:a:…`, `gchat:spaces/…`), stayed at `/conversations` and a reload closed its editor. The id
+now travels as one percent-encoded path segment with `:` and `@` left readable: a Slack id is
+unchanged (`/conversations/channel/C123`), a Teams id reads `/conversations/dm/teams:a:1xyz` or
+`/conversations/channel/teams:19:abc@thread.tacv2`, a Google Chat id
+`/conversations/dm/gchat:spaces%2FAAAA`. The same rule is written in the three places the address
+travels, each checking the id by SHAPE, never by chat system: the release list's row links
+(`ui/admin-pages/channels/model.ts`), the shell's history writes and its reading of the address on
+load, Back/Forward and reload (`public/admin-routes.js`, `pathForConversation` /
+`conversationRouteForPath`), and the server's shell predicate (`src/web/admin-paths.ts`). An id
+must be a bare id or `<prefix>:` followed by `[A-Za-z0-9._:@/-]`, at most 400 characters and never
+only dots; anything else gets no address, a segment that does not decode to such an id opens
+nothing, and the page still looks the conversation up by its exact id in the lists it read. An
+address pasted with `:` and `@` escaped too opens the same conversation and is rewritten to the
+canonical form. The API paths the editors call were already encoded. The same on Slack, Microsoft
+Teams and Google Chat; engine-independent.
+
 ## A Codex reply is its final answer, never its commentary (0.7.3, 2026-12-14)
 
 Fixed. A current Codex CLI marks each assistant message with a phase: `commentary` (what it is

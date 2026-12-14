@@ -304,10 +304,22 @@ test("Conversations list is a release page: three chat systems' channels and dir
   await page.waitForURL("**/conversations/channel/C_CL_GENERAL");
   await page.waitForFunction(() => globalThis.document.querySelector('#channel-list a[data-conv="ch:C_CL_GENERAL"]')?.classList.contains("active"));
 
-  // A conversation without its own address (an id the address rule refuses) still opens.
+  // A namespaced id (Teams, Google Chat) has its own address too, and a reload reopens it.
   await rowOf(page, `ch:${CHANNELS[1].id}`).click();
   await page.waitForFunction(() => globalThis.document.querySelector("#channel-detail .ch-name")?.textContent === "#ops-cl");
   assert.equal(await rowOf(page, `ch:${CHANNELS[1].id}`).getAttribute("class"), "list-item conv-item active");
+  assert.equal(new URL(page.url()).pathname, "/conversations/channel/teams:19:cl-ops@thread.tacv2");
+  await page.reload();
+  await page.waitForFunction((key: string) => globalThis.document.querySelector(`#channel-list a[data-conv="${key}"]`)?.classList.contains("active"), `ch:${CHANNELS[1].id}`);
+  await page.waitForFunction(() => globalThis.document.querySelector("#channel-detail .ch-name")?.textContent === "#ops-cl");
+  assert.equal(new URL(page.url()).pathname, "/conversations/channel/teams:19:cl-ops@thread.tacv2");
+  await rowOf(page, `dm:${DMS[2].id}`).click();
+  await page.waitForURL("**/conversations/dm/gchat:spaces%2FDMCLCY");
+  await page.waitForFunction(() => globalThis.document.querySelector("#channel-detail h2")?.textContent === "Cy Member");
+  await page.goto(`${f.base}/conversations/dm/${encodeURIComponent(DMS[1].id)}`);
+  await page.waitForFunction((key: string) => globalThis.document.querySelector(`#channel-list a[data-conv="${key}"]`)?.classList.contains("active"), `dm:${DMS[1].id}`);
+  await page.waitForFunction(() => globalThis.document.querySelector("#channel-detail h2")?.textContent === "Bo Member");
+  assert.equal(new URL(page.url()).pathname, "/conversations/dm/teams:a:cl-bo", "the address is written back in its canonical form");
 
   // A direct message's template saved in the editor repaints its row in place.
   await rowOf(page, "dm:D_CL_ANA").click();
@@ -329,7 +341,7 @@ test("Conversations list is a release page: three chat systems' channels and dir
   assert.ok(f.kit.length > 0, "the page made its own requests");
   for (const request of f.kit) assert.equal(request.request, "1", `${request.method} ${request.path} carries X-CG-Request`);
   assert.deepEqual([...new Set(f.kit.filter(isListRead).map((request) => request.path))].sort(), ["/api/channels", "/api/dashboard?range=last30", "/api/dms", "/api/settings"]);
-  assert.equal(f.kit.filter((request) => request.path === "/api/dashboard?range=last30").length, 2, "once per page load");
+  assert.equal(f.kit.filter((request) => request.path === "/api/dashboard?range=last30").length, 4, "once per page load (four loads)");
   for (const request of f.all.filter((entry) => entry.method !== "GET")) assert.equal(request.request, "1", `${request.method} ${request.path} carries X-CG-Request`);
 
   // No secret in the page or in an answer the list reads; no inline style in the list.
