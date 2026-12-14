@@ -47,7 +47,7 @@ const fileOf = attachment => attachment?.contentType === "reference" && attachme
 
 // `senderNames(conversationId, entraIds)` (optional) names senders whose Graph message carries no
 // display name — the same fallback Google Chat's reader takes from the space's member list.
-export function createTeamsHistory({ auth, store, resolveFile = null, senderNames = null, fetchImpl = fetch, sleep } = {}) {
+export function createTeamsHistory({ auth, store, resolveFile = null, senderNames = null, fetchImpl = fetch, sleep, appId = "" } = {}) {
   if (typeof auth?.token !== "function" || typeof store?.list !== "function") throw new TypeError("Teams history needs Graph authentication and the subscription store");
   const graph = createGraphClient({ auth, fetchImpl, timeoutMs: 15_000, ...(sleep ? { sleep } : {}) });
 
@@ -89,7 +89,10 @@ export function createTeamsHistory({ auth, store, resolveFile = null, senderName
     createTime: message.createdDateTime || "",
     sender: senderOf(message.from, names),
     // A structured fact beside the "[app]" label, so no reader has to trust a display name.
-    ...(!message.from?.user?.displayName && message.from?.application?.displayName ? { fromApp: true } : {}),
+    ...(!message.from?.user?.displayName && message.from?.application?.displayName ? { fromApp: true,
+      // Whether that app is this gateway's own bot, only when the gateway knows its own app id: a
+      // reader then tells the agent's replies from another app's (none when it does not know).
+      ...(appId ? { ownApp: String(message.from.application.id || "") === String(appId) } : {}) } : {}),
     text: teamsHtmlToText(message.body?.contentType === "text" ? escapeText(message.body.content) : message.body?.content),
     attachments: (message.attachments || []).map(fileOf).filter(Boolean),
   });

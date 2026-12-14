@@ -220,15 +220,22 @@ export function channelMetaRows() {
 
 // Conversation kinds Slack actually reports on a message event. A stored value outside this set
 // (missing, legacy, or a membership-event letter) is "unknown", and unknown is treated as PRIVATE
-// everywhere downstream (see PUBLIC_CHANNEL_TYPES in slack/handlers/home.ts) — so it must never be
+// everywhere downstream (see slack/conversation-privacy.ts) — so it must never be
 // manufactured into a definite "channel".
 const KNOWN_CHANNEL_TYPES = new Set(["channel", "group", "mpim", "im"]);
+// The private kinds a stored public "channel" may still become: Slack converts a public channel
+// to a private one, and a row written before the kind was read from Slack can say "channel" for a
+// conversation that was private all along. Moving that way only ever hides a name, so it is the
+// one change of a known type this function accepts.
+const PRIVATE_CHANNEL_TYPES = new Set(["group", "mpim"]);
 
 // Register (or update) a conversation in the index, allocating a stable slug once.
 //
 // The stored `type` is a SECURITY value, not cosmetic: it decides whether a private channel's name
 // may appear in someone's App Home. It is therefore write-once-wins — an already-known type is
-// never overwritten by a later caller. Synthetic events (a slash command, a 🤖 reaction, an App
+// never overwritten by a later caller, except in the safe direction: a stored public "channel"
+// becomes "group"/"mpim" when a caller reports the private kind (Slack's own event or
+// conversations.info, or the App Home's privacy check in src/slack/conversation-privacy.ts). Synthetic events (a slash command, a 🤖 reaction, an App
 // Home open) carry no real `channel_type`, and the old "default to channel" behaviour let one of
 // them relabel a stored "group"/"mpim" as a public channel. An unknown type stays "" so it fails
 // closed instead of pretending to be public.
@@ -259,7 +266,7 @@ export async function upsertChannelEntry(channelId, { name, type, isDM, platform
       slug,
       name: name ?? existing?.name ?? channelId,
       // Keep a type we already know; only fill in (or upgrade) one we don't.
-      type: KNOWN_CHANNEL_TYPES.has(existing?.type)
+      type: KNOWN_CHANNEL_TYPES.has(existing?.type) && !(existing.type === "channel" && PRIVATE_CHANNEL_TYPES.has(type))
         ? existing.type
         : (KNOWN_CHANNEL_TYPES.has(type) ? type : existing?.type ?? type ?? ""),
       isDM: isDM ?? existing?.isDM ?? false,

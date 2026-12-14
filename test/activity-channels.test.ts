@@ -21,6 +21,7 @@ const { setUser, upsertChannelEntry, getChannelEntry, getChannelMeta, saveChanne
 const { setActivityIdentities } = await load("../src/config/activity-identities.js");
 const { registerTransport, resetTransports } = await load("../src/platforms/live.js");
 const { forgetListMemberships } = await import("../src/gateway/dashboard-viewers.ts");
+const { storedPublicListing } = await import("./fixtures/slack-stored-privacy.ts");
 const { createActivityRouter, createActivityGrantUrl, resetActivityStateForTests } = await load("../src/web/activity.js");
 const { patchChannelEnv } = await load("../src/config/channel-env.js");
 const { invalidateConversationMembers } = await load("../src/slack/members.js");
@@ -104,7 +105,10 @@ async function dashboard(t: any, { listing = false }: { listing?: boolean } = {}
   const client: Loose = { auth: { test: async () => ({ user_id: "B_GATEWAY" }) },
     conversations: { members: async ({ channel }: { channel: string }) => ({ members: slackMembers[channel] || [] }) } };
   // The account's own listing of the public channels it joined, where the chat system offers it.
-  if (listing) client.users = { conversations: async ({ user }: { user: string }) => { listings++;
+  // Asked without a user, it is the app's own listing of its public channels, which confirms a
+  // stored public channel is public (src/slack/conversation-privacy.ts): answered from the store
+  // and not counted as the account's listing.
+  if (listing) client.users = { conversations: async ({ user }: { user?: string }) => { if (!user) return storedPublicListing(); listings++;
     return { channels: Object.entries(slackMembers).filter(([id, members]) => id.startsWith("C") && members.includes(user)).map(([id]) => ({ id })) }; } };
   const app = express();
   app.use("/activity", createActivityRouter({ getClient: () => client, getTeamId: () => "T_WORK", getBaseUrl: () => base, voiceAvailable: () => false,

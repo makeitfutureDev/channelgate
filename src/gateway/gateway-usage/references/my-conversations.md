@@ -13,8 +13,8 @@ decides the reach:
 | ----------------------------------------------------- | ---- |
 | "What's open?", "what is waiting on me?", "find the thread about the invoice" | `my_conversations({ action: "list", status?, channel?, query?, limit? })` |
 | "Search everything in this channel for the deploy", "is anyone working on pricing in #sales?" | `my_conversations({ action: "list", everything: true, query?, channel? })` |
-| "What happened in the pricing thread?", "what did it conclude?" | `my_conversations({ action: "read", id, limit? })` |
-| "Tell that thread to also update the README", "ask #sales for the pipeline", "ask the <channel> channel which branch it is on", "give me the status of X" | `my_conversations({ action: "send", id \| channel, request })` |
+| "What happened in the pricing thread?", "what did it conclude?", "read the planning thread in #sales and tell me who shared which files" | `list` with `channel` and `query` to find it, then `my_conversations({ action: "read", id, limit? })` |
+| "Tell that thread to also update the README", "send this request into that thread", "ask #sales for the pipeline", "ask the <channel> channel which branch it is on", "give me the status of X" | `my_conversations({ action: "send", id \| channel, request })` |
 | "Close that one", "mark it done"                      | `my_conversations({ action: "done", id })` |
 
 Everything acts **for that person and as them**: a conversation is readable only where they could
@@ -86,6 +86,11 @@ theirs to see; say that an administrator links accounts, never work around it.
 - Not a way to read conversations the person cannot see — use the conversation-history tools
   for THIS conversation and a connected chat account for anything wider
   (`references/reading.md`, `references/messages.md`).
+- Not replaceable by a post with the person's own chat account. A message posted through
+  Composio's {{PLATFORM}} toolkit as the person (`composio-user`) is not a request to the agent
+  there: without a mention no turn runs, and no outcome comes back here, so the request is lost. Use that toolkit only when
+  the person explicitly asks to post as themselves, or for a thread that is not one of their
+  conversations with the agent, and then say in your answer that the agent there was not asked.
 - Not agent mail. `send_agent_message` (`references/agent-mail.md`) asks ANOTHER channel's agent
   a question as a peer and brings its answer back as a turn. `my_conversations` with action `send` puts the
   person's own request into a thread, exactly as if they had typed it there.

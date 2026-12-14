@@ -8,7 +8,7 @@
 // fails instead of being served. Only regular, non-executable files (`100644`) are accepted.
 //
 // Node built-ins and the git CLI only.
-import { execFileSync } from "node:child_process";
+import { hostGitSync } from "../gateway/safe-git.ts";
 import { createHash } from "node:crypto";
 
 export const ANCHOR_MAX_BYTES = 4 * 1024 * 1024;
@@ -32,22 +32,11 @@ interface GitObject { type: string; bytes: Buffer }
 
 const formats = new Map<string, ObjectFormat>();
 
-// Git reads its location and object store from these; the daemon's own environment must not
-// choose another repository or object directory for it.
-function gitEnv() {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [name, value] of Object.entries(process.env)) if (!name.startsWith("GIT_")) env[name] = value;
-  env.GIT_NO_REPLACE_OBJECTS = "1";
-  return env;
-}
-
 function git(repo: string, args: string[], input?: string, maxBuffer = 1024 * 1024, timeout = GIT_TIMEOUT_MS): Buffer {
   try {
-    return execFileSync("git", ["--no-replace-objects", ...args], {
-      cwd: repo, input, env: gitEnv(), maxBuffer, timeout, killSignal: "SIGKILL", stdio: ["pipe", "pipe", "pipe"],
-    });
+    return hostGitSync(["--no-replace-objects", ...args], { cwd: repo, profile: "checkout", input, maxBuffer, timeoutMs: timeout });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ETIMEDOUT") throw new Error(`git ${args[0]} timed out after ${timeout} ms`);
+    if ((error as NodeJS.ErrnoException).code === "ETIMEDOUT" || (error as { signal?: string }).signal === "SIGKILL") throw new Error(`git ${args[0]} timed out after ${timeout} ms`);
     throw error;
   }
 }

@@ -9,6 +9,7 @@ import { appendSlackTables } from "./block-content.js";
 import { collectSlackFiles } from "./attachments.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { isSlackTs } from "../platforms/thread-keys.ts";
+import { slackSenderName } from "./sender-name.ts";
 
 const API = "https://slack.com/api";
 
@@ -66,7 +67,7 @@ export function shapeMessages(messages, nameOf) {
   return messages.map((m) => ({
     ts: m.ts,
     user: m.user || m.bot_id || "",
-    name: m.user ? nameOf(m.user) : m.username || "bot",
+    name: slackSenderName(m, nameOf),
     text: appendSlackTables(m.text || "", m),
     threadTs: m.thread_ts || "",
     replyCount: m.reply_count || 0,

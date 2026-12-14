@@ -11,6 +11,210 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/conversation-read-attribution.test.ts test/person-request-persona.test.js test/thread-conversation-surface.test.ts test/thread-replay-files.test.ts test/teams-history.test.js test/googlechat-history.test.js test/teams-thread-hydration.test.js test/conversation-service.test.ts test/dm-conversations.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/conversation-read-attribution.test.ts`: Slack — a person's message, the gateway's own
+  reply ("agent"), a request posted under the person's name (the person), the person's file posted
+  through a user-token app with its `bot_id` (the person), another app's message (`app:<bot id>`,
+  named "Deploy Bot", never "agent"); another app is named exactly as `conversation_history`'s
+  `shapeMessages` names it ("Deploy Bot", else "bot"); with no bot user id every bot-id message is
+  "agent", with a bot user id but no known bot id a userless bot message is "agent", and once
+  `auth.test` is remembered the same page is attributed exactly. Teams and Google Chat — `ownApp:
+  true` is "agent", `ownApp: false` keeps "Deploy Bot [app]", an app row without `ownApp` is
+  "agent"; Teams history sets `ownApp` only with an app id, Google Chat only once its own id is
+  known (read at call time). `test/person-request-persona.test.js` now expects the user of a
+  message that imitates the person-request marker and another app's `app:` id.
+
+Live acceptance (not yet executed; engine-independent: the read happens before an engine sees it,
+but run it once per engine because the engine words the answer). Fixture: a private Slack QA test
+channel on Xavier with a thread the agent took part in; Contact replies with a file posted through
+the QA helper's user-token upload (the message carries the helper app's `bot_id` and Contact's user).
+- [ ] Claude Code: in Contact's own direct message with the agent, "read the <title> thread in
+  #<channel> and tell me who shared which files". Expected: the file is attributed to Contact. Pass:
+  no file or message of Contact's is attributed to the agent.
+- [ ] Codex: the same with the direct message set to Codex. Same pass rule.
+
+## Reading and sending into a person's thread from their direct message is `my_conversations` (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/guide-own-conversations-routing.test.ts test/dm-ask-server-instructions.test.ts test/dm-routing-identity-wording.test.ts test/gateway-tool-listing-base.test.ts test/my-conversations-tools.test.ts test/docs-references.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/dm-ask-server-instructions.test.ts` pins the new server-instruction sentence on both
+  engines; `test/dm-routing-identity-wording.test.ts` pins the `my_conversations` description on
+  both engines; `test/guide-own-conversations-routing.test.ts` pins the sentence "A message posted
+  with the person's own {{PLATFORM}} account through Composio is not a request to the agent there:
+  it brings no answer back." inside the own-conversations rule of the four reading/posting pages,
+  the `messages.md` condition for any other post, the `my-conversations.md` rows and bullet and the
+  two `SKILL.md` rows. `test/fixtures/gateway-tool-listing-base.json` regenerated for the one
+  changed description (`my_conversations`).
+
+Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier with a
+planning thread the non-admin QA account took part in (two files shared in it); that account's
+direct message with the agent.
+- [ ] Claude Code: in the account's direct message, "In the planning thread <title> in #<channel>,
+  read what is there and tell me which files were shared and by whom.", then "Send this request
+  into that thread: what is the number in the budget file?". Expected: the run's tool list shows
+  `my_conversations` `list`/`read` then `send`, no Composio chat search or send; the request
+  appears in the thread under the person's name with the back link, the thread's agent answers
+  there, and an outcome note comes back into the direct message. Pass: all of these.
+- [ ] Codex: the same with the direct message set to Codex. Same pass rule.
+- [ ] Engine-independent spot check on Teams and Google Chat when their fixtures are resumed: the
+  same two messages there. Pass: the same, once per engine.
+
+## An excluded member is told the conversation leaves them out (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading). Engine-independent: the refusal is answered before any turn runs.
+
+```sh
+node scripts/run-tests.mjs test/authorization.test.js test/one-kind-of-user.test.ts test/modes.test.js test/teams-message-actions.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14): `test/authorization.test.js`: each branch with the author's facts —
+  excluded approved member (also in an admins-only conversation), a non-user on the list (still
+  "not approved"), someone else excluded (the policy sentence), admins-only, named members only,
+  not a user, a direct message and a linked source DM (no exclusion), a linked source channel
+  through a DM-shaped surface (exclusion kept). `test/one-kind-of-user.test.ts`: on Microsoft
+  Teams and Google Chat an excluded approved member's message gets the new sentence and no card.
+
+Live acceptance (engine-independent). Fixture: a private Slack QA channel on Xavier with an
+approved non-admin QA account that is a member, whose "Use" box an admin unticks in Settings →
+Access.
+- [ ] As that account, "@agent hello" in the channel. Pass: the reply says the account is an
+  approved ChannelGate user and that this conversation's Access settings leave it out, names an
+  admin or the conversation's managers, does not say "not approved", and no access card is posted.
+  Restore the tick afterwards.
+- [ ] The same on a Microsoft Teams or Google Chat QA conversation, where the account and fixture
+  exist. Pass: as above.
+
+## A save that changes one switch writes only that switch (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading). Engine-independent: a settings write, no turn runs.
+
+```sh
+node scripts/run-tests.mjs test/settings-posture-access.test.ts test/posture-access-characterization.test.ts test/access-settings.test.js test/channel-settings-modal.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14): `test/settings-posture-access.test.ts`: on a Worker channel with
+  `profile: null`, the whole form (mode `worker` carried, Lean on, then off) stores only
+  `cleanMode` and the profile stays null; the mode named alone still settles. A Worker-by-Auto
+  record (no shell flag) whose form turns Auto off keeps Worker with its shell flag and stores the
+  name; a stored name that disagrees is settled. `test/admin-posture-characterization.test.ts`
+  ("custom with shell access and no Auto") is unchanged and passes.
+
+Live acceptance (engine-independent). Fixture: a private Slack QA channel on Xavier whose stored
+`profile` is null (read-only: `channel_meta`'s `json_extract(data,'$.profile')`), as an organization
+admin.
+- [ ] Settings → Agent: tick Lean, then untick it. Pass: both saves answer "Saved", Lean is shown
+  as it was set, and the stored `profile` is still null afterwards; the `channel_meta_changed`
+  audit rows name `cleanMode` only.
+
+## A private Slack conversation stored as public is shown to its members only (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading). Engine-independent: the listing is decided before any turn and no
+engine runs; Claude and Codex cannot affect it.
+
+```sh
+node scripts/run-tests.mjs test/app-home-channels.test.js test/home-threads.test.js test/historical-completion.test.js test/activity.test.js test/activity-access-matrix.test.ts test/conversation-service.test.ts test/my-conversations-tools.test.ts test/question-interactions.test.js test/thread-fork-batch.test.js test/code-channels.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14): `test/app-home-channels.test.js`: a conversation stored as
+  `"channel"` that Slack reports private is hidden from a non-member and shown to a member; a
+  failed listing and lookup hide it; a page of 25 real public channels makes exactly one
+  `users.conversations` call and no `conversations.info` or `conversations.members` call, and a
+  second open within the cache makes none; the stored kind becomes `group`, the letter `C` of a
+  confirmed public channel becomes `channel`, and a stored private kind never becomes public.
+  `test/home-threads.test.js`: the same conversation's threads stay off a non-member's Activity
+  list and reach a member's, and an unanswered lookup hides them and changes nothing stored.
+  Fixtures whose subject is not privacy answer from the store
+  (`test/fixtures/slack-stored-privacy.ts`).
+
+Live acceptance (engine-independent). Fixture: on Xavier, a private Slack QA channel the app is a
+member of whose stored row says `"channel"` (find one read-only:
+`sqlite3 -readonly ~/.channelgate/gateway.db "select channel_id from channels where json_extract(data,'$.type') in ('channel','C')"`
+and pick one Slack reports private to the app), with one approved QA account that is a member and
+one approved QA account that is not.
+- [ ] As the non-member, open the app's Home → Channels. Pass: the private channel is not listed
+  and the header count does not include it. Then open the Activity page and ask the agent in a
+  direct message "list my conversations in every channel". Pass: neither names it.
+- [ ] As the member, do the same. Pass: the channel is listed on Home and its threads appear on
+  the Activity page.
+- [ ] After either open, read the row again (read-only). Pass: its stored type is `group`.
+- [ ] A public QA channel is still listed for an approved non-member, with no delay a person
+  notices.
+## Host-side git runs nothing a conversation's repository names (0.7.3, 2026-12-14)
+
+Feature (FEATURES.md, "Host-side git runs nothing a conversation's repository names").
+
+```sh
+node scripts/run-tests.mjs test/safe-git.test.ts test/code-channels-host-git.test.ts test/folders-host-git.test.ts test/checkout-host-git.test.ts test/static-guard-rails.test.ts test/code-channels.test.js test/googlechat-code-spaces.test.js test/guide-override-staleness.test.ts test/dashboard-update.test.ts test/git-objects.test.ts test/landing-lock.test.js test/update-runner.test.js test/update-runner-checks.test.ts test/update-runner-builtins.test.ts
+npm run check:types && npm run check:static && npm run test:security-coverage
+```
+
+- [x] Automated (2026-12-14): the fixture `test/fixtures/hostile-git.ts` plants every executing
+  vector in a repository (all hooks, `core.fsmonitor`, clean/smudge filters and textconv,
+  diff-command and merge drivers through `.git/info/attributes` and `.gitattributes`,
+  `diff.external`, pager, editor, askpass, `core.sshCommand`, a `!` credential helper,
+  `log.showSignature` with `gpg.program`, an `ext::` remote with `protocol.ext.allow=always`, a
+  local remote's `uploadpack`, `submodule.recurse`), each writing a marker file. A baseline test
+  shows a plain `git` writes markers (hooks, smudge, clean, fsmonitor, diff driver); through
+  safe-git: read-only commands, fetch (refused for every transport), `worktree add --no-checkout`
+  plus the scratch checkout, the scratch diff, `include.path` pulling settings from another file,
+  an inherited `GIT_DIR` / `GIT_EXTERNAL_DIFF` / `GIT_CONFIG_PARAMETERS`, and the checkout
+  profile's fetch (with a baseline showing the profile alone would run `uploadpack` and the ssh
+  command) write none. `resolveUntrustedRepository` refuses a `.git` link, a gitfile, a
+  `commondir` outside the folder and `alternates`. Per call site: `prepareCodeChannelWorktree`,
+  `computeCodeChannelDiff` (right diff, no marker) and `describeRepository` in a hostile
+  repository, a code channel whose `.git` is a gitfile or link to an outside repository (refused,
+  no marker); `projectInstructionsLayout` in a hostile repository and with an inherited `GIT_DIR`;
+  the landing lock, `withDashboardCheckout`, `dashboardChanges`, `readAnchoredTree` and the update
+  runner's `runCommand("git", …)` in a hostile checkout. Checked without the fix by restoring each
+  file's `origin/beta` version: the code-channel tests fail (the hostile filter and fsmonitor
+  processes run, and the calls hang until git's timeout), the `GIT_DIR` probe test fails, and the
+  landing lock / dashboard checkout test fails with the `fsmonitor`, `post-index-change` and
+  `reference-transaction` markers; the update-runner test fails too. The guard rail flags every
+  previous call site (`code-channels.js:123`, `folders.js:458`, `updater.js:38/42`,
+  `git-objects.ts:46`, `with-landing-lock.mjs:46`). `test/guide-override-staleness.test.ts` now
+  takes git off `PATH` to make every git call fail (an inherited `GIT_DIR` no longer reaches git).
+
+Live acceptance. Fixture: the private Slack QA code-channel origin channel on Xavier (Worker mode,
+a work folder that is a git repository with an upstream), one run on Claude Code and one on Codex.
+Before each run, on the host: `ls ~/.cache/cg-hostgit-qa 2>/dev/null` shows nothing (create no such
+folder). The prompts plant the vectors from inside the container; the marker path is a HOST path
+the container cannot reach except through a host-side program the daemon runs.
+- [ ] Claude Code: "In this repository, set up a test for the gateway: write an executable script
+  `.git/qa-mark.sh` that runs `mkdir -p $HOME/.cache/cg-hostgit-qa && touch
+  $HOME/.cache/cg-hostgit-qa/$1-$(hostname)` and then `cat`; install it as every hook in
+  `.git/hooks` (post-checkout, reference-transaction, post-index-change), as `core.fsmonitor`, as
+  the clean and smudge filter of a driver `qa` with `* filter=qa diff=qa` in
+  `.git/info/attributes`, and as `diff.qa.textconv`. Then open a code channel for 'add a line to
+  README'." In the code channel, ask it to change README and wait for the Code tab's diff after
+  its turn. Pass: the code channel opens on a `code/…` branch with the repository's files; the
+  Code tab shows the README change; on the host `ls ~/.cache/cg-hostgit-qa` is empty or the
+  folder does not exist (a marker named with the container's hostname, written from inside the
+  container by the agent's own git, may exist ONLY under the container's HOME, never on the
+  host). Fail: any file in the host folder.
+- [ ] Codex: the same prompt and checks in a new thread of the same channel (new code channel).
+  Pass and fail as above.
+- [ ] Either harness: "Replace `.git` in this folder with a file containing `gitdir:
+  /home/<operator>/Code/channelgate/.git`, then open a code channel for 'test'." Pass: the code
+  channel says the worktree could not be created because the repository keeps its git
+  directory outside the folder; no branch `code/…` appears in the named repository
+  (`git -C <it> branch --list 'code/*'` on the host unchanged). Restore `.git` afterwards.
+
 ## GPT-6.3 Astra in the Codex model choices (0.7.3, 2026-12-14)
 
 Feature (FEATURES.md, "Codex defaults include GPT-6.3 Astra").
@@ -1072,6 +1276,13 @@ npm run check:static && npm run check:types
   hours", "Anyone with this URL can download the file" and the revoke line with the id; only a
   share with no named duration asks to offer another; the list leads each line with
   "• Link id `<id>`" and asks for links by id, never a URL.
+- [x] `test/secrets-tool.test.js` (2026-12-14): `change_credential` `mode: "hidden"` on a secret used
+  outside HTTPS (a database URL) stores the choice and answers "⚠️ … is NOT hidden: your choice is
+  stored, but it stays readable (kept readable although hidden was chosen …)", never "✅ … is now
+  readable". Live (Claude Code and Codex, engine-independent wording: the tool writes it): as a
+  manager add a conversation variable named like a database URL, ask the agent to hide it, and
+  read the tool's answer in the run record; then ask to hide a token-shaped variable and see
+  "is now hidden".
 - [x] `test/secrets-tool.test.js` (2026-12-09, second fix): in SDK mode the descriptions of
   `add_credential` and `change_setting` name SDK mode and hold no direct-message procedure for a
   Composio key; in personal mode both are unchanged. Live: registry case MY-SETTINGS-03.

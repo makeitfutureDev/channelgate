@@ -48,8 +48,9 @@ say?", "tell that thread to …", "ask the <space> space …" from their direct 
 that channel's threads — are about the person's conversations with the agent: read
 `references/my-conversations.md` and use `my_conversations` (actions `list`, `read` and
 `send`) before a guess from this conversation. That tool returns the person's own list (their
-Activity rows) and sends the request as theirs. A thread the agent never took part in is not in
-that list: for it, use the rest of this page. "Check with the agent in that space and tell me" is agent mail
+Activity rows) and sends the request as theirs. A message posted with the person's own {{PLATFORM}} account through
+Composio is not a request to the agent there: it brings no answer back.
+A thread the agent never took part in is not in that list: for it, use the rest of this page. "Check with the agent in that space and tell me" is agent mail
 (`references/agent-mail.md`), not a request of theirs.
 
 Beyond that there is no cross-space search here: reading another space or a person's DMs that are not

@@ -2,6 +2,51 @@
 
 ## 0.7.3 — in development
 
+- Fixed: reading one of a person's threads for them (`my_conversations` `read`, a voice call's
+  read) called any app's message "Agent": a person's file posted through an app acting with their
+  own token, or another app's message. Only this gateway's own bot is the agent now, on Slack,
+  Microsoft Teams and Google Chat; a person's message keeps their name, and another app's message
+  is named as `conversation_history` names it. When the gateway cannot tell its own bot, an app's
+  message stays the agent's, as before.
+
+- Fixed: asked in their direct message to read one of their threads in a channel and then "send
+  this request into that thread", the agent could search and post with the person's own Composio
+  chat account instead of `my_conversations`. That post was a plain message: no turn ran in the
+  thread and no outcome came back. The gateway's instructions, the `my_conversations` description
+  and the guide now say that reading and sending into the person's threads is `my_conversations`,
+  and that a post with their own account is not a request to the agent there.
+
+- Fixed: an approved user whom a conversation's Access settings exclude was told "you're not
+  approved to use ChannelGate yet". They are now told they are an approved user that this
+  conversation's Access settings leave out, and to ask an admin or one of its managers; on Slack,
+  Microsoft Teams (messages and message actions) and Google Chat.
+
+- Fixed: ticking or unticking Lean (or another switch) on Slack's Settings page also stored the
+  conversation's mode, so a conversation with no stored profile gained `profile: "worker"`. A save
+  now writes only the switch it changes, whichever door sends the mode beside it.
+
+- Fixed (privacy): Slack App Home → Channels, the Activity page and `my_conversations` could
+  list a private Slack conversation to authorized people who are not in it, when the gateway had
+  stored it as a public channel (rows registered before 2026-08-19, or a channel converted to
+  private since). A conversation is now shown without a membership check only when Slack confirms
+  it is public (one cached listing per page), anything else needs membership, and a stored kind
+  Slack contradicts is corrected to private. A question form's answers and a fork's opening turn
+  no longer record a guessed public kind.
+- Security: the gateway ran `git` on the host in folders a conversation's agent writes, so a
+  repository's hooks, `core.fsmonitor` or clean/smudge filters could run as the gateway's own
+  user outside the container (code channels creating their worktree and showing its diff; also
+  the updater and dashboard release in the gateway's own checkout, which an Admin channel can
+  write). Every host-side git now goes through one helper that turns the repository's configured
+  programs off and refuses a repository whose git directory lies outside the folder. A code
+  channel's new worktree is written without smudge filters (Git LFS files arrive as pointers until
+  the agent runs `git lfs pull`); the updater's fetch uses the credential helper and ssh command
+  from the operator's own `~/.gitconfig`, not the checkout's `.git/config`.
+- Fixed: `change_credential` with `mode: "hidden"` on a secret that is used outside HTTPS (a
+  database URL, a mail password, a signing key) answered "✅ … is now readable". The choice is
+  stored but such a secret stays readable by design, and the answer now says so: "⚠️ … is NOT
+  hidden: your choice is stored, but it stays readable (…add the domains it is used on to hide
+  it)".
+
 - Fixed: the admin connection lists (and `GET /api/mcp/available`) showed lines of Claude Code's
   `claude mcp list` diagnostics as servers, such as "└ [Warning] [<server>] …", "For help
   configuring MCP servers, see" and "Location". Only real server rows are listed now; they could

@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { ensureTestEnv } from "./helpers.js";
 ensureTestEnv();
 const { getDb } = await import("../src/db/index.js");
+const { storedConversationInfo, storedPublicListing } = await import("./fixtures/slack-stored-privacy.ts");
 const { migrations } = await import("../src/db/migrations.js");
 const { indexSlackThread, getSlackThread, getSlackThreadParticipant, recordSlackThreadParticipation,
   setSlackThreadHidden, slackThreadsForUser, setSlackThreadDone, setSlackThreadLater,
@@ -24,7 +25,8 @@ beforeEach(async () => {
   messages = [{ ts: threadTs, user: "U_OWNER", text: "Task", reactions: [] }];
   indexSlackThread({ channelId, slug: entry.slug, root: messages[0], agentEngaged: true });
   for (const user of ["U_JOIN", "U_OTHER"]) recordSlackThreadParticipation(channelId, threadTs, user, "150.000001");
-  client = { conversations: { replies: async () => ({ messages }), members: async () => ({ members: ["U_OWNER", "U_JOIN"] }) },
+  // Slack's privacy answers follow the stored kind (src/slack/conversation-privacy.ts).
+  client = { users: { conversations: storedPublicListing }, conversations: { replies: async () => ({ messages }), members: async () => ({ members: ["U_OWNER", "U_JOIN"] }), info: storedConversationInfo },
     auth: { test: async () => ({ user_id: "U_GATEWAY" }) },
     reactions: { get: async () => ({ message: messages[0] }), add: async () => ({ ok: true }), remove: async () => ({ ok: true }) } };
 });

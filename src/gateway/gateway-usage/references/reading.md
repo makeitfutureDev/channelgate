@@ -48,8 +48,9 @@ say?", "tell that thread to …", "ask #sales …" from their direct message —
 that channel's threads — are about the person's conversations with the agent: read
 `references/my-conversations.md` and use `my_conversations` (actions `list`, `read` and
 `send`) before channel history or a Composio Slack search. That tool returns the person's own list (their
-Activity rows) and sends the request as theirs. A thread the agent never took part in is not in
-that list: for it, use the account rules below. "Check with the agent in #sales and tell me" is agent mail
+Activity rows) and sends the request as theirs. A message posted with the person's own {{PLATFORM}} account through
+Composio is not a request to the agent there: it brings no answer back.
+A thread the agent never took part in is not in that list: for it, use the account rules below. "Check with the agent in #sales and tell me" is agent mail
 (`references/agent-mail.md`), not a request of theirs.
 
 For everything else beyond this channel:

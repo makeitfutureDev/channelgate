@@ -134,7 +134,7 @@ export async function startGoogleChat({
   const eventsAuth = () => (eventsAuthCache ||= createGoogleAuth({ serviceAccount: serviceAccountJson, scopes: CHAT_REACTION_EVENT_SCOPES }));
   let historyApiCache = deps.historyApi || null;
   const historyApi = () => (historyApiCache ||= createChatApi({ auth: eventsAuth() }));
-  const connector = deps.connector || createGoogleChatConnector({ auth, capabilities, api, botUserId: selfId, historyApi, log });
+  const connector = deps.connector || createGoogleChatConnector({ auth, capabilities, api, botUserId: selfId, selfUserId: () => selfId, historyApi, log });
   connector.deliveryIdentity = subscription && auth.clientEmail ? JSON.stringify([subscription, auth.clientEmail]) : "";
   const namespace = `googlechat:${laneKey}`;
   const controlNamespace = `googlechat-controls:${laneKey}`;

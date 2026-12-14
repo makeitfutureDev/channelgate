@@ -1,5 +1,193 @@
 # ChannelGate — Features
 
+## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
+
+Fixed. `my_conversations` `read` and a voice call's read named the sender of every Slack message
+that carried a `bot_id` "Agent". A person's file posted through an app acting with the person's own
+token carries that app's `bot_id` AND the person's `user`, so the person's message was reported as
+the agent's (the conversation history tool named the person for the same message), and another
+app's message was the agent's too.
+
+- **Slack** (`src/slack/conversation-surface.ts`, `threadSender`): "agent" is this gateway's bot
+  only — its user id, or on a message without a user its bot id (from `auth.test`, or read off the
+  bot's own replies in the page with `slackBotIdInMessages`; `isOwnSlackPost`). A request the
+  gateway posted under a person's name stays that person's (`slackPersonRequestAuthor`, unchanged).
+  A message that names a user is that user's, whatever app posted it. Another app's message with no
+  user is `app:<bot id>`, named as `conversation_history` names it (`src/slack/sender-name.ts`, now
+  shared by both readers): its username, else "bot". Fail-safe: with no bot user id, or no bot id
+  known for a message without a user, a message carrying a bot id stays "agent", so the bot's own
+  replies are never relabelled.
+- **Microsoft Teams and Google Chat** (`src/platforms/thread-conversation-surface.ts`): the history
+  readers marked every app's message `fromApp`, and the surface made each one "agent". They now
+  also say `ownApp` when they know their own app (Teams: the message's application id against the
+  gateway's app id; Google Chat: the sender against the app's own `users/…` id, read when the
+  history is read, so an id learned after start counts). Another app's message keeps its
+  reader's "Name [app]" label; without `ownApp` an app's message stays the agent's (fail-safe). A
+  person's own message on these systems never carried an app flag, so that half did not apply.
+
+Engine-independent (the read is the gateway's, before any engine sees it). → TEST-PLAN: Only this
+gateway's bot is "Agent" when a person's thread is read for them.
+
+## Reading and sending into a person's thread from their direct message is `my_conversations` (0.7.3, 2026-12-14)
+
+Fixed (guide and instruction text). In a person's own direct message, "in the planning thread … in
+#channel, read what is there and tell me which files were shared" and then "send this request into
+that thread: …" were answered by Claude Code with Composio's Slack search and Slack send as the
+person. The thread was in their conversation list; the post had no mention, so no turn ran there and
+no outcome note came back. The served gateway also carried a stale admin override of the guide's
+main page that predated the `my_conversations` routing rows (reset by an admin on 2026-12-14).
+
+- The `gateway` server instructions every full-toolset turn receives (`DM_ASK_ROUTING`) now add:
+  reading one of the person's threads and sending a request into it is also `my_conversations`
+  (`list` with `query`, `read`, `send`); a message posted with their chat account through Composio
+  is not a request to the agent there and brings no answer back, so Composio's chat tools are for
+  posting as themselves or for messages outside their conversations with the agent, and the answer
+  then says the agent there was not asked.
+- The `my_conversations` description says the same for a named thread.
+- The guide (`references/my-conversations.md`, `references/messages.md`, `references/reading.md`,
+  the Teams and Google Chat reading pages, two `SKILL.md` rows) maps "read the planning thread in
+  #sales" and "send this request into that thread" to the tool and says a post with the person's
+  own account is not a request to the agent there.
+
+The Composio identity rules are unchanged. Every chat system, Claude Code and Codex. → TEST-PLAN:
+Reading and sending into a person's thread from their direct message is `my_conversations`.
+
+## An excluded member is told the conversation leaves them out (0.7.3, 2026-12-14)
+
+An approved ChannelGate user whom a conversation's Access settings exclude (`excludedUsers`, the
+unticked "Use" box) was refused with "you're not approved to use ChannelGate yet. An admin can
+approve you in the Users settings." — untrue for them. `authorizationDenialReason`
+(`src/gateway/modes.js`) now takes the author's facts (`authorId`, `isAdminUser`,
+`isApprovedUser`) and, for an approved non-admin on the conversation's exclusion list, answers
+"you're an approved ChannelGate user, but this conversation's Access settings leave you out. Ask
+an admin or one of its managers to let you use it again." The exclusion is the decisive reason
+even where the policy is narrowed, as it is in `isAuthorized`; a direct message (and a linked
+source DM) has no exclusion list, and a person who is not a user yet is still told so. The other
+sentences are unchanged. Every refusal passes the facts: Slack messages
+(`src/slack/message-pipeline.js`), Microsoft Teams and Google Chat messages
+(`src/platforms/ingest.js`), and the Teams message actions (`src/platforms/msteams/message-actions.ts`,
+which used a fixed "not approved" sentence for every refusal and now gives the same sentence a
+refused message gets). No card is posted for an excluded person, as before.
+
+→ TEST-PLAN: An excluded member is told the conversation leaves them out.
+
+## A save that changes one switch writes only that switch (0.7.3, 2026-12-14)
+
+Slack's Settings page (Agent and Access) submits a conversation's whole posture: the stored mode
+rides along beside the switch a person changed. The settings layer's posture writer (`src/gateway/settings/posture.ts`) treated that
+carried mode as a request and stored its canonical form, so ticking or unticking Lean on a
+conversation with no stored profile wrote `profile: "worker"`. The carried mode still settles its
+canonical flags (`posturePatch`), but its name is stored only when the mode is a change: the mode
+moves, its flags settle (a legacy Worker-by-Auto record gains its shell flag when Auto is turned
+off beside it), or a stored name disagrees with it. A save that changes only a switch writes that
+switch alone.
+The rule sits in the layer, so any door that sends the mode with a switch gets it (the admin
+dashboard's conversation editor sends its profile on a save). The Microsoft Teams and Google Chat
+settings card already handed over only the controls a person changed
+(`src/platforms/conversation-settings/general.ts` `submittedAccessChanges`), so it was not affected.
+
+→ TEST-PLAN: A save that changes one switch writes only that switch.
+
+## A private Slack conversation stored as public is shown to its members only (0.7.3, 2026-12-14)
+
+A Slack conversation's stored kind (`channel`, or the membership-event letter `C`) is no longer
+enough to show its name to someone who is not in it. Rows registered before 2026-08-19 were
+written by a registration that defaulted every unknown kind to `"channel"`, and the store kept a
+known kind for good afterwards, so a private channel recorded that way (or a public channel
+converted to private since) was listed in App Home → Channels, on the Activity page and by
+`my_conversations` to every authorized person, members or not.
+
+- **One rule for every Slack listing** (`src/slack/conversation-privacy.ts`,
+  `confirmedPublicConversation`): a conversation is shown without a membership check only when
+  Slack confirms now that it is public. The app's own listing of the public channels it is in
+  (`users.conversations`, one paged read cached for five minutes per connection) confirms a whole
+  page at once; a row stored as public that the listing does not hold is asked of
+  `conversations.info` (cached ten minutes; a failed lookup is remembered for one). Anything not
+  confirmed takes the membership path private conversations always took, where a failed lookup
+  hides the row. App Home's Channels tab (`src/slack/handlers/home.ts` `homeVisibleChannels`) and
+  the Slack access the Activity page, App Home's Activity tab, the conversation service and
+  `my_conversations` share (`src/slack/home-threads.js` `accessContext`) both call it. A page of 25
+  real public channels costs one listing call and no per-row lookup.
+- **The stored kind is corrected in the safe direction.** When Slack reports a private kind for a
+  row stored as public, the row is rewritten through `upsertChannelEntry` (`src/config/store.js`),
+  which now accepts exactly one change of a known kind: `channel` → `group`/`mpim`. A private kind
+  is never turned public, and a row is never created by the check.
+- **No writer records a guessed public kind.** A question form's submitted answers
+  (`src/slack/questions.js`) and a fork's opening turn (`src/slack/thread-fork-batch.js`) passed
+  `channel_type: "channel"` for every non-DM conversation, which registration takes as Slack's own
+  word; a code channel's first turn (`src/slack/code-channel-kickoff.js`) did the same for an
+  unknown kind. They now leave a non-DM kind unset, so registration reads it from Slack.
+- Microsoft Teams and Google Chat are unaffected: their `/home` list and Activity access read the
+  conversation's roster for every kind (`src/platforms/thread-conversation-surface.ts`,
+  `membersOnly`), never a stored kind.
+
+→ TEST-PLAN: A private Slack conversation stored as public is shown to its members only.
+## Host-side git runs nothing a conversation's repository names (0.7.3, 2026-12-14)
+
+Fixed (security). The daemon runs `git` on the HOST, as its OS user, in repositories a
+conversation's agent writes from its container: a code channel's origin folder (creating the task
+worktree, publishing its diff, reading the remote) and a custom work folder (whether git tracks
+`CLAUDE.md`). git executes programs that repository's own files name. Reproduced against the
+previous code in a temporary repository: `git worktree add` ran the repository's
+`reference-transaction` and `post-checkout` hooks and its smudge filter, and the diff of the
+worktree ran its `core.fsmonitor`, its clean filter (named through `.git/info/attributes`) and its
+diff driver. That is code execution outside the container: the boundary the product exists for.
+
+- **One door** (`src/gateway/safe-git.ts`): every host-side git goes through it, and
+  `npm run check:static` fails on a `git` started anywhere else in `src/` or in the scripts the
+  daemon runs (the zero-tolerance `hostGitSpawns` guard rail; its one exemption is the SSH
+  status-line helper, which runs inside the container).
+- **Overrides git cannot be talked out of**, read from its own argv and environment: `-c` pairs
+  for hooks (`core.hooksPath=/dev/null`), `core.fsmonitor`, the pager, editor, askpass, external
+  diff, `core.attributesFile`, signature checks and signing, auto gc and maintenance, submodule
+  recursion and the `ext` transport; `--no-pager`; the daemon's own `GIT_*` variables dropped; no
+  lazy fetch, no replace objects. For a repository an agent can write, also no system or global
+  configuration, no credential helper, ssh command or proxy, and every transport refused
+  (`GIT_ALLOW_PROTOCOL` empty, which no `protocol.*.allow` in the file can widen).
+- **What no override reaches**: filter, textconv, diff-command and merge drivers whose names the
+  repository chooses (`.git/info/attributes` applies even under `--attr-source`). So the daemon
+  never converts content with the repository's configuration: diffs pass `--no-ext-diff
+  --no-textconv`, the new worktree is added with `--no-checkout` and filled by a daemon-owned
+  scratch git directory under the runtime root's `run-tmp/` (which no container mounts) that
+  borrows only the object store through `alternates`, and the diff of the working tree is read
+  through the same scratch directory against the worktree's own index.
+- **Containment**: before running git in an agent's folder, the gateway proves the working tree,
+  git directory, common directory and object store are inside the conversation's folder. A `.git`
+  that is a symbolic link, a gitfile or `commondir` naming another place, or an object store that
+  borrows from another repository (`objects/info/alternates`) is refused in words naming the
+  folder ("…keeps its git directory outside the folder, so the gateway does not run git on it").
+- **The daemon's own checkout** (updater, update runner, landing lock, dashboard release and diff,
+  the guide's shipped-page reads, anchored git objects): an Admin channel whose work folder is the
+  checkout can write its `.git` (AGENTS.md's trust model). These calls use the `checkout` profile:
+  the same overrides, the operator's system and global configuration kept. Reproduced against the
+  previous code: the landing lock's `update-ref` ran the checkout's `reference-transaction` hook
+  and the dashboard release's `status` its fsmonitor and `post-index-change` hook, in the daemon's
+  process context without a restart. A fetch (`checkoutFetchArgs`) takes `core.sshCommand` and the
+  credential helpers from the system and global files only and uses the stock `git-upload-pack`.
+
+What changes for people: in a code channel the new worktree's files are written exactly as stored
+in git: no smudge filter runs, so a Git LFS file arrives as its pointer and `ident` / `eol`
+conversions configured through filters do not apply until the agent runs its own git in the
+container (`git lfs pull`, `git checkout`); no hook of the repository runs when the gateway creates
+the worktree; the diff tab shows raw content, never a textconv rendering. A code channel opened in
+a folder whose repository lives outside it (a linked worktree of an outside checkout, a `.git`
+link) gets no task worktree, and says why. The updater's fetch no longer honours a credential
+helper or ssh command set only in the checkout's own `.git/config` (set them in the operator's
+`~/.gitconfig`); the operator's own helpers are carried over in order, URL-scoped
+`credential.<url>.helper` entries included (what `gh auth setup-git` writes).
+
+Residual (recorded): in the daemon's own checkout, a filter driver named through
+`.git/info/attributes` still runs on the update runner's `merge --ff-only` / `reset --hard` and on
+`status`: closing it needs the scratch-directory checkout there too. An Admin channel that can
+write the checkout can already change the source the daemon runs at its next restart, so this
+adds no new authority. Containment is checked before git runs, so an agent that swaps `.git`
+between the check and the call can point git at another repository for that call: it can make
+git READ there (no program runs: the overrides hold whatever the files say).
+Platform scope: independent of the chat surface (Slack code channels and Google Chat code spaces
+share `src/gateway/code-channels.js`). Harness scope: engine-independent in effect (git runs in the
+daemon; the engine only decides what its agent plants).
+→ TEST-PLAN: Host-side git runs nothing a conversation's repository names.
+
 ## Claude Code's Monitor tool has the shell's posture (0.7.3, 2026-12-13)
 
 Fixed. In a Worker channel (shell allowed, Auto off) Claude Code refused its own blocking
@@ -335,8 +523,8 @@ before transcription fails with "The audio file is no longer available in the co
 folder." instead of ffmpeg's error; a code channel in a repository whose git directory is outside
 its folder gets no `.worktrees/` exclude line; legacy stubs under a `.claude` reached through a
 link are no longer pruned (skills materialization already refused such a path).
-Not changed: a code channel still runs `git` on the host in a repository the agent can rewrite
-(its hooks and configured commands are not disabled there) — recorded as open.
+Not changed here: a code channel still ran `git` on the host in a repository the agent can
+rewrite — closed by "Host-side git runs nothing a conversation's repository names" (2026-12-14).
 Platform scope: independent of the chat surface (the attachment paths of all three go through the
 same helpers). Harness scope: engine-independent in effect — the writes run in the daemon; the
 engine only decides whether its agent plants the link.

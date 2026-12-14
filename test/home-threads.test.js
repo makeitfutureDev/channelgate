@@ -10,6 +10,7 @@ class LiveMembers extends Map { set(k, v) { invalidateConversationMembers(k); re
 
 ensureTestEnv();
 const { getDb, toJson } = await import("../src/db/index.js");
+const { storedConversationInfo, storedPublicListing } = await import("./fixtures/slack-stored-privacy.ts");
 const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta, patchChannelMeta } = await import("../src/config/store.js");
 const { setThreadSudo } = await import("../src/gateway/thread-engine.js");
 const { getSlackThread, setSlackThreadHidden, indexSlackThread, indexSlackFork, slackThreadRootOwner, trackSlackThread, recordSlackThreadOutcome, setSlackThreadDone, setSlackThreadLater,
@@ -43,6 +44,7 @@ beforeEach(async () => {
   markerCalls = [];
   client = {
     auth: { test: async () => ({ user_id: "B_GATEWAY" }) },
+    users: { conversations: storedPublicListing },
     reactions: {
       add: async (args) => { markerCalls.push(["add", args]); return { ok: true }; },
       remove: async (args) => { markerCalls.push(["remove", args]); return { ok: true }; },
@@ -50,6 +52,7 @@ beforeEach(async () => {
     conversations: {
       replies: async ({ channel, ts }) => { reads.push(`${channel}:${ts}`); return { messages: roots.has(`${channel}:${ts}`) ? [roots.get(`${channel}:${ts}`)] : [] }; },
       members: async ({ channel }) => { if (!members.has(channel)) throw new Error("not_in_channel"); return { members: members.get(channel) }; },
+      info: storedConversationInfo,
     },
     chat: { getPermalink: async ({ channel, message_ts }) => ({ permalink: `https://example.slack.com/archives/${channel}/p${message_ts.replace(".", "")}` }) },
   };
@@ -81,6 +84,28 @@ test("private/DM membership and current gateway access fail closed, including ad
   await saveChannelMeta(pub.slug, { access: "none" });
   members.set("G_PRIVATE", []); members.set("D_PRIVATE", []);
   assert.equal((await homeThreadsSnapshot(client, "U_MINE")).rows.length, 0);
+});
+
+test("a private conversation stored as public is Activity-visible to its members only, and its stored type is corrected", async () => {
+  // A row written before the kind was read from Slack: "channel", while Slack says private.
+  const mislabeled = await channel("C_MISLABELED", "channel");
+  root(mislabeled, "100.000001");
+  client.users.conversations = async () => ({ channels: [] }); // not among the app's public channels
+  client.conversations.info = async ({ channel: id }) => ({ channel: { id, is_private: true } });
+  assert.equal((await homeThreadsSnapshot(client, "U_MINE", { filter: "all" })).rows.length, 0, "a non-member sees nothing of it");
+  assert.equal((await getChannelEntry("C_MISLABELED")).type, "group", "Slack's private answer is stored");
+  members.set("C_MISLABELED", ["U_MINE"]);
+  invalidateConversationMembers("C_MISLABELED");
+  assert.equal((await homeThreadsSnapshot(client, "U_MINE", { filter: "all" })).rows.length, 1, "a member still sees it");
+});
+
+test("a stored public channel Slack cannot confirm takes the membership path (a failed lookup hides it)", async () => {
+  const unconfirmed = await channel("C_UNCONFIRMED", "channel");
+  root(unconfirmed, "100.000001");
+  client.users.conversations = async () => { throw new Error("ratelimited"); };
+  client.conversations.info = async () => { throw new Error("channel_not_found"); };
+  assert.equal((await homeThreadsSnapshot(client, "U_MINE", { filter: "all" })).rows.length, 0);
+  assert.equal((await getChannelEntry("C_UNCONFIRMED")).type, "channel", "an unanswered lookup changes nothing stored");
 });
 
 test("sudo threads disappear after admin demotion", async () => {

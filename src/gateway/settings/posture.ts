@@ -224,6 +224,17 @@ export function posturePatch(current: Meta, changes: ReadonlyMap<string, unknown
   // Who may enter Admin mode is the layer's decision (authority above), judged on the direction
   // the write really has: the patch itself never refuses it.
   const patch: Partial<Meta> = Object.keys(options).length ? modePatch(baseline, options, { canEnableAdmin: true }) : {};
+  // The mode's name is stored only when the mode is a change: it moves, its canonical flags
+  // settle, or a stored name disagrees with it. A save that carries the mode a turn already reads
+  // beside another switch (Slack's Settings page submits the whole form) changes that switch alone,
+  // so a record without a stored profile keeps none.
+  if (options.mode && Object.hasOwn(patch, "profile")) {
+    const after = { ...baseline, ...patch };
+    const flagsSettle = MODE_FIELDS.some((field) => Object.hasOwn(patch, field) && Boolean(baseline[field]) !== Boolean(patch[field]));
+    const storedName = typeof baseline.profile === "string" && baseline.profile ? baseline.profile : "";
+    const keepsName = !storedName || storedName === patch.profile;
+    if (modeOf(after) === modeOf(baseline) && !flagsSettle && keepsName) delete patch.profile;
+  }
   if (changes.has(POSTURE_NETWORK)) patch.allowNetwork = Boolean(changes.get(POSTURE_NETWORK));
   if (changes.has(POSTURE_SKILL_SWAP)) patch.skillRuntimeSwap = Boolean(changes.get(POSTURE_SKILL_SWAP));
   // A template-following direct message becomes custom, keeping what it got from the template.
@@ -245,7 +256,8 @@ async function reprovision(slug: string): Promise<void> {
 export const postureWriter: SettingWriter = {
   async plan(input: WriterInput): Promise<WriterPlan> {
     if (input.scope !== "channel") throw invalid("A conversation's mode, options and network are settings of the conversation.");
-    // A mode asked for by name that a turn already reads still settles its canonical flags.
+    // A mode asked for by name that a turn already reads still settles its canonical flags
+    // (posturePatch decides whether that writes anything).
     const asked = [...input.changes, ...input.unchanged.filter((entry) => entry.definition.key === POSTURE_MODE)];
     const changes = new Map(asked.map((change) => [change.definition.key, change.value as unknown]));
     const meta = input.ctx.meta || {};

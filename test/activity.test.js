@@ -10,6 +10,7 @@ import { invalidateConversationMembers } from "../src/slack/members.js";
 class LiveMembers extends Map { set(k, v) { invalidateConversationMembers(k); return super.set(k, v); } }
 
 ensureTestEnv();
+const { storedConversationInfo, storedPublicListing } = await import("./fixtures/slack-stored-privacy.ts");
 const { getDb } = await import("../src/db/index.js");
 const { setUser, getUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const { indexSlackThread, indexSlackFork, getSlackThread, recordSlackThreadParticipation, setSlackThreadHidden, setSlackThreadLater, setSlackThreadDone, recordSlackThreadOutcome } = await import("../src/gateway/slack-threads.js");
@@ -193,12 +194,13 @@ async function fixture(t, { middleware, ...options } = {}) {
   let currentTime = Date.now(), team = "T_WORK", connected = true, base;
   const roots = new Map(), members = new LiveMembers(), reads = [];
   const markerCalls = [];
-  const client = { auth: { test: async () => ({ user_id: "B_GATEWAY" }) }, reactions: {
+  const client = { auth: { test: async () => ({ user_id: "B_GATEWAY" }) }, users: { conversations: storedPublicListing }, reactions: {
     add: async (args) => { markerCalls.push(["add", args]); return { ok: true }; },
     remove: async (args) => { markerCalls.push(["remove", args]); return { ok: true }; },
   }, conversations: {
     replies: async ({ channel, ts }) => { reads.push("replies"); return { messages: [roots.get(`${channel}:${ts}`)].filter(Boolean) }; },
     members: async ({ channel }) => { reads.push("members"); return { members: members.get(channel) || [] }; },
+    info: storedConversationInfo,
   }, chat: { getPermalink: async ({ channel, message_ts }) => { reads.push("link"); return { permalink: `https://example.slack.com/archives/${channel}/p${message_ts.replace(".", "")}` }; } } };
   const app = express();
   if (middleware) app.use("/activity", middleware);

@@ -26,7 +26,7 @@ import { adaptiveCardAttachment } from "./cards.js";
 import { platformSupports } from "../registry.js";
 import { recordedReplySession } from "../reply-sessions.js";
 import { getChannelEntry, getChannelMeta, isAdmin, isApproved } from "../../config/store.js";
-import { isAuthorized } from "../../gateway/modes.js";
+import { authorizationDenialReason, isAuthorized } from "../../gateway/modes.js";
 import { getThreadSudo } from "../../gateway/thread-engine.js";
 
 export const MESSAGE_ACTION_COMMANDS = Object.freeze({
@@ -68,7 +68,7 @@ type Envelope = {
   kind: "dm" | "group" | "channel"; tenantId: string; serviceUrl: string; conversationName: string; teamId: string;
 };
 type AskState = { envelope: Envelope; selected: Selected; expires: number };
-type Access = { ok: true; entry: { slug: string; name?: string }; meta: Record<string, unknown>; admin: boolean } | { ok: false; reason: "unknown" | "denied" };
+type Access = { ok: true; entry: { slug: string; name?: string }; meta: Record<string, unknown>; admin: boolean } | { ok: false; reason: "unknown" | "denied"; text?: string };
 
 export function isTeamsMessageActionInvoke(activity: Activity | null | undefined): boolean {
   return activity?.type === "invoke" && [FETCH, SUBMIT].includes(activity.name);
@@ -205,7 +205,12 @@ export async function conversationAccess({ conversationId, actorId }: { conversa
   const meta = await getChannelMeta(entry.slug) as Record<string, unknown> | null;
   const admin = Boolean(await isAdmin(actorId));
   const approved = Boolean(await isApproved(actorId));
-  if (!meta || !isAuthorized(meta, actorId, Boolean(meta.isDM), { isAdminUser: admin, isApprovedUser: approved })) return { ok: false, reason: "denied" };
+  if (!meta) return { ok: false, reason: "denied" };
+  if (!isAuthorized(meta, actorId, Boolean(meta.isDM), { isAdminUser: admin, isApprovedUser: approved })) {
+    // The same sentence a refused message gets (modes.js), capitalized for a window of its own.
+    const reason = String(authorizationDenialReason(meta, Boolean(meta.isDM), { authorId: actorId, isAdminUser: admin, isApprovedUser: approved }));
+    return { ok: false, reason: "denied", text: reason.charAt(0).toUpperCase() + reason.slice(1) };
+  }
   return { ok: true, entry, meta, admin };
 }
 
@@ -242,7 +247,7 @@ export function createTeamsMessageActions({ enqueue, openFiles, openSettings, no
     const selected = parseSelectedMessage(activity.value);
     if (!selected) return unavailable(activity, "Open this action from a message's More actions menu.");
     const allowed = await access({ conversationId: envelope.conversationId, actorId: envelope.actorId });
-    if (!allowed.ok) return unavailable(activity, ACCESS_TEXT[allowed.reason], 403);
+    if (!allowed.ok) return unavailable(activity, allowed.text || ACCESS_TEXT[allowed.reason], 403);
     const { threadKey, sessionKey } = selectedSessionKey(envelope, selected);
     if (commandId === MESSAGE_ACTION_COMMANDS.files) return openFiles(windowState(envelope, allowed.entry, allowed.meta, sessionKey, threadKey));
     if (commandId === MESSAGE_ACTION_COMMANDS.variables) {
@@ -273,7 +278,7 @@ export function createTeamsMessageActions({ enqueue, openFiles, openSettings, no
     const { envelope, selected } = state;
     // Current access, not the access the window opened with.
     const allowed = await access({ conversationId: envelope.conversationId, actorId: envelope.actorId });
-    if (!allowed.ok) return unavailable(activity, ACCESS_TEXT[allowed.reason], 403);
+    if (!allowed.ok) return unavailable(activity, allowed.text || ACCESS_TEXT[allowed.reason], 403);
     const { threadKey, sessionKey } = selectedSessionKey(envelope, selected);
     if (await getThreadSudo(allowed.entry.slug, sessionKey) && !allowed.admin) {
       return unavailable(activity, "This is a sudo thread. Only organization admins can send requests to it.", 403);

@@ -7,18 +7,15 @@
 // on a task branch in a git worktree INSIDE the origin folder — the repository's own
 // one-worktree-per-task rule, made visible. The Slack half (creating the channel, the views, the
 // context bar, archiving) is src/slack/code-channels.js; the tools are src/mcp/tools/code-channels.js.
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { statSync } from "node:fs";
-import { realpath } from "node:fs/promises";
 import { readNoFollowWithin, writeNoFollowWithin } from "./safe-fs.js";
 import path from "node:path";
 import { getChannelMeta, patchChannelMeta } from "../config/store.js";
+import { runTmpDir } from "../config/paths.js";
+import { resolveUntrustedRepository, untrustedGit, withScratchGitDir } from "./safe-git.ts";
 import { effectiveWorkDir } from "./folders.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { capabilitiesFor, platformLabel } from "../platforms/registry.js";
-
-const run = promisify(execFile);
 
 // The one session key of a code channel. Not a Slack ts on purpose: slackThreadFor() resolves it to
 // null, which is how every reply, card and notice lands TOP-LEVEL in the channel (Slack's contract
@@ -115,50 +112,63 @@ export async function syncCodeChannelMeta(slug, meta) {
 }
 
 // ── Host-side git: the task worktree and its diff ────────────────────────────────────────────
-// The daemon owns the origin folder (it provisions it), so creating the worktree here is a file
-// operation on its own directory, deterministic and independent of the model. Every call is
-// execFile with an argument array (no shell), rooted in the origin folder, and bounded in time.
+// The origin folder is the AGENT's: its container writes the repository's .git/config, hooks and
+// attributes, so every git here goes through safe-git.ts (src/gateway/safe-git.ts): the
+// repository must lie wholly inside the origin folder, its configuration runs no program, and the
+// two steps that touch working-tree content (populating the new worktree, diffing it) run against
+// a daemon-owned scratch git directory where the repository's filter and diff drivers do not
+// exist. Every call is an argument array (no shell), bounded in time.
 
-async function git(cwd, args) {
-  const { stdout } = await run("git", args, { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
-  return String(stdout);
+const GIT_OPTIONS = { timeoutMs: GIT_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024 };
+
+// The folder a worktree under `<root>/.worktrees/<slug>` must stay inside: the origin folder.
+function containingRoot(dir) {
+  const parts = path.resolve(dir).split(path.sep);
+  const at = parts.lastIndexOf(CODE_CHANNEL_WORKTREES_DIR);
+  return at > 0 ? parts.slice(0, at).join(path.sep) || path.sep : path.resolve(dir);
+}
+
+async function commitOf(repo, ref) {
+  return (await untrustedGit(repo, ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`], GIT_OPTIONS)).trim();
 }
 
 // The ref a task branch starts from: the checkout's upstream when it has one (what the
 // repository's own worktree rule says), else the exact commit at its HEAD — never the symbolic
 // "HEAD", which inside the worktree would follow the task branch itself and hide its commits.
-async function baseRefFor(root) {
+async function baseRefFor(repo) {
   try {
-    const upstream = (await git(root, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])).trim();
+    const upstream = (await untrustedGit(repo, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], GIT_OPTIONS)).trim();
     if (upstream) return upstream;
   } catch {
     /* no upstream */
   }
-  return (await git(root, ["rev-parse", "HEAD"])).trim();
+  return (await untrustedGit(repo, ["rev-parse", "HEAD"], GIT_OPTIONS)).trim();
 }
 
-// `.worktrees/` goes into the exclude file of the repository's own git directory. git names that
-// directory (`--git-common-dir`), and `.git` is the agent's to rewrite — a `gitdir:` file or a
-// link can point it anywhere on the host — so the file is written only when that directory is
-// inside the origin folder, and through the directories the daemon opened there (safe-fs.js
-// writeNoFollowWithin, `create: false`): never through a link at `info` or `exclude`, never
-// outside the folder. A repository whose git directory lives elsewhere (a linked worktree of an
-// outside checkout) is left without the line, which only makes `.worktrees/` visible in
-// `git status`.
-async function excludeWorktreesDir(root) {
+// `.worktrees/` goes into the exclude file of the repository's own common directory, which
+// resolveUntrustedRepository already proved is inside the origin folder; the write goes through
+// the directories the daemon opened there (safe-fs.js writeNoFollowWithin, `create: false`):
+// never through a link at `info` or `exclude`.
+async function excludeWorktreesDir(repo) {
   try {
-    const gitDir = (await git(root, ["rev-parse", "--git-common-dir"])).trim();
-    const rootReal = await realpath(root);
-    const commonReal = await realpath(path.resolve(root, gitDir));
-    const relative = path.relative(rootReal, commonReal);
-    if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return;
+    const relative = path.relative(repo.root, repo.commonDir);
+    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return;
     const excludeRel = path.join(relative, "info", "exclude");
-    const current = (await readNoFollowWithin(rootReal, excludeRel)) ?? "";
+    const current = (await readNoFollowWithin(repo.root, excludeRel)) ?? "";
     if (current.split("\n").includes(`${CODE_CHANNEL_WORKTREES_DIR}/`)) return;
-    await writeNoFollowWithin(rootReal, excludeRel, `${current}${current && !current.endsWith("\n") ? "\n" : ""}${CODE_CHANNEL_WORKTREES_DIR}/\n`, { create: false });
+    await writeNoFollowWithin(repo.root, excludeRel, `${current}${current && !current.endsWith("\n") ? "\n" : ""}${CODE_CHANNEL_WORKTREES_DIR}/\n`, { create: false });
   } catch {
     /* best-effort; a visible .worktrees/ in git status is cosmetic */
   }
+}
+
+// Fill a worktree created with --no-checkout: its index and files from `commit`, written by a
+// scratch git directory (no smudge filter, no post-checkout hook of the repository's).
+async function populateWorktree(root, worktree, commit) {
+  const wt = await resolveUntrustedRepository(worktree, root);
+  await withScratchGitDir(wt, runTmpDir(), (scratch) => scratch.run(["read-tree", "--reset", "-u", commit], {
+    ...GIT_OPTIONS, cwd: wt.workTree, workTree: wt.workTree, env: { GIT_INDEX_FILE: path.join(wt.gitDir, "index") },
+  }));
 }
 
 /**
@@ -170,13 +180,16 @@ export async function prepareCodeChannelWorktree({ root, slug }) {
   const worktree = path.join(root, CODE_CHANNEL_WORKTREES_DIR, safeSlug);
   try {
     if (!isGitRoot(root)) return { ok: false, error: "not a git repository" };
-    const baseRef = await baseRefFor(root);
-    await excludeWorktreesDir(root);
+    const repo = await resolveUntrustedRepository(root);
+    const baseRef = await baseRefFor(repo);
+    const baseCommit = await commitOf(repo, baseRef);
+    await excludeWorktreesDir(repo);
     let lastError = "";
     for (let n = 0; n < 3; n++) {
       const branch = `${CODE_CHANNEL_BRANCH_PREFIX}${safeSlug}${n ? `-${n + 1}` : ""}`;
       try {
-        await git(root, ["worktree", "add", "-b", branch, worktree, baseRef]);
+        await untrustedGit(repo, ["worktree", "add", "--no-checkout", "-b", branch, worktree, baseCommit], GIT_OPTIONS);
+        await populateWorktree(root, worktree, baseCommit);
         return { ok: true, worktree, branch, baseRef };
       } catch (error) {
         lastError = String(error?.stderr || error?.message || error).trim();
@@ -205,23 +218,31 @@ function truncateDiff(text, max = CODE_CHANNEL_VIEW_MAX_BYTES) {
  * left out when it is the only change to that file — it is channel plumbing, not the task's work.
  * @returns {Promise<{ok:true, diff:string, base:string, head:string, files:number}|{ok:false, error:string}>}
  */
-export async function computeCodeChannelDiff({ worktree, baseRef = "HEAD", branch = "" }) {
+export async function computeCodeChannelDiff({ worktree, baseRef = "HEAD", branch = "", root = "" }) {
   try {
     if (!worktree || !isGitRoot(worktree)) return { ok: false, error: "the task worktree does not exist" };
-    let mergeBase = baseRef;
+    const repo = await resolveUntrustedRepository(worktree, root || containingRoot(worktree));
+    let mergeBase = await commitOf(repo, baseRef);
     try {
-      mergeBase = (await git(worktree, ["merge-base", baseRef, "HEAD"])).trim() || baseRef;
+      mergeBase = (await untrustedGit(repo, ["merge-base", mergeBase, "HEAD"], GIT_OPTIONS)).trim() || mergeBase;
     } catch {
       /* detached or unknown base: diff against the ref itself */
     }
-    const changed = (await git(worktree, ["diff", "--name-only", mergeBase, "--"])).split("\n").map((s) => s.trim()).filter(Boolean);
-    const exclude = [];
-    for (const file of changed.filter((f) => f === "CLAUDE.md" || f === "AGENTS.md")) {
-      const fileDiff = await git(worktree, ["diff", "--no-color", "--no-ext-diff", mergeBase, "--", file]);
-      if (fileDiff.includes(GW_INSTRUCTION_MARKER)) exclude.push(`:(exclude)${file}`);
-    }
-    const diff = await git(worktree, ["diff", "--no-color", "--no-ext-diff", mergeBase, "--", ".", ...exclude]);
-    const head = branch || (await git(worktree, ["rev-parse", "--abbrev-ref", "HEAD"])).trim();
+    // Working-tree content is read by a scratch git directory against the worktree's own index:
+    // the repository's clean/textconv/external drivers do not exist there.
+    const { changed, exclude, diff } = await withScratchGitDir(repo, runTmpDir(), async (scratch) => {
+      const opts = { ...GIT_OPTIONS, cwd: repo.workTree, workTree: repo.workTree, env: { GIT_INDEX_FILE: path.join(repo.gitDir, "index") } };
+      const diffArgs = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", mergeBase, "--"];
+      const names = (await scratch.run(["diff", "--name-only", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", mergeBase, "--"], opts))
+        .split("\n").map((s) => s.trim()).filter(Boolean);
+      const skip = [];
+      for (const file of names.filter((f) => f === "CLAUDE.md" || f === "AGENTS.md")) {
+        const fileDiff = await scratch.run([...diffArgs, file], opts);
+        if (fileDiff.includes(GW_INSTRUCTION_MARKER)) skip.push(`:(exclude)${file}`);
+      }
+      return { changed: names, exclude: skip, diff: await scratch.run([...diffArgs, ".", ...skip], opts) };
+    });
+    const head = branch || (await untrustedGit(repo, ["rev-parse", "--abbrev-ref", "HEAD"], GIT_OPTIONS)).trim();
     return { ok: true, diff: truncateDiff(diff), base: baseRef, head, files: changed.length - exclude.length };
   } catch (error) {
     return { ok: false, error: String(error?.stderr || error?.message || error).trim() };
@@ -231,7 +252,8 @@ export async function computeCodeChannelDiff({ worktree, baseRef = "HEAD", branc
 // "owner/repo" + an https URL for the origin remote, when it is a GitHub/GitLab-shaped remote.
 export async function describeRepository(root) {
   try {
-    const url = (await git(root, ["remote", "get-url", "origin"])).trim();
+    const repo = await resolveUntrustedRepository(root);
+    const url = (await untrustedGit(repo, ["remote", "get-url", "origin"], GIT_OPTIONS)).trim();
     const m = url.match(/^(?:https?:\/\/|git@|ssh:\/\/git@)([^/:]+)[/:]([^/]+\/[^/]+?)(?:\.git)?\/?$/);
     if (!m) return { url: "", label: path.basename(root) };
     return { url: `https://${m[1]}/${m[2]}`, label: m[2] };

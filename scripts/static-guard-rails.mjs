@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Static guard rails: six measured problems. Four have reached zero and are zero-tolerance: they
+// Static guard rails: seven measured problems. Five are zero-tolerance: they
 // record nothing and every site fails, whatever the baseline file says. Two are file lists that
 // may shrink and may not grow.
 //
@@ -24,6 +24,12 @@
 //                     Cards v2 `buttonList`, `onClick` or `selectionInput` key. A card is defined
 //                     once in the neutral model (src/platforms/ui-intent.ts) and each chat system
 //                     renders it.
+//   hostGitSpawns     a child process started with `git` (execFile/spawn/exec and their sync and
+//                     promisified forms, or a shell string beginning `git `) anywhere in src/ or in
+//                     the scripts the daemon runs (DAEMON_SCRIPTS), outside src/gateway/safe-git.ts.
+//                     The daemon runs git on the HOST in repositories a conversation's agent can
+//                     write; only safe-git.ts makes their hooks, fsmonitor, filters and other
+//                     configured programs inert. Exempt with its reason: HOST_GIT_EXEMPT_FILES.
 //   javascriptFiles   a JavaScript file under src/. New source is TypeScript.
 //   sqlCoreFiles      a file under src/ that prepares SQL and is not a store: not named
 //                     `*-store.ts` / `*-store.js`, not under src/db/, and not one of the
@@ -42,7 +48,7 @@
 //     `type` property whose plain-string value is a Block Kit block or element type, or a plain
 //     string that is exactly "AdaptiveCard" or "Action.<Name>".
 //
-// The first four (SITE_CHECKS) are zero-tolerance: no site is recorded anywhere, the baseline file
+// The first five (SITE_CHECKS) are zero-tolerance: no site is recorded anywhere, the baseline file
 // holds no entry for them (an empty `{}` is read as none, a record is refused with the check's
 // `unrecordable` line), and every site fails. The exemptions are the folders and files named
 // above, each with its reason; there is no other way to admit a site.
@@ -64,6 +70,52 @@ const PRUNE = "node scripts/static-guard-rails.mjs --prune";
 
 export const PLATFORM_IDS = Object.freeze(["slack", "msteams", "googlechat"]);
 export const HARNESS_IDS = Object.freeze(["claude", "codex", "qwen", "agy"]);
+
+/**
+ * The scripts the daemon itself runs or imports at runtime: covered by the host-git check like src/.
+ */
+export const DAEMON_SCRIPTS = Object.freeze(["scripts/update-runner.mjs", "scripts/update-launcher.mjs", "scripts/with-landing-lock.mjs"]);
+/** The one door every host-side git goes through. */
+export const HOST_GIT_DOOR = "src/gateway/safe-git.ts";
+/**
+ * Files that may start `git` themselves, each with its reason. Adding one is a reviewed decision.
+ */
+export const HOST_GIT_EXEMPT_FILES = Object.freeze({
+  "src/gateway/ssh-statusline.js": "copied into an SSH session's Claude settings as its status-line command: it runs INSIDE the "
+    + "channel's container as the developer, never on the host, and must stay built-ins only",
+});
+const SPAWNERS = new Set(["execFile", "execFileSync", "spawn", "spawnSync", "exec", "execSync", "execFileP", "execFileAsync", "execP", "execAsync"]);
+
+/** Every child process started with `git` in this source: `{ line }`, in source order. */
+export function hostGitSpawns(source) {
+  const out = [];
+  const tree = parseSource(source);
+  const nameOf = (node) => {
+    const callee = node?.type === "MemberExpression" ? node.property : node;
+    return callee?.type === "Identifier" ? callee.name : plainString(callee);
+  };
+  // Aliases: `const run = promisify(execFile)`, `const x = cp.spawn`, `const { execFile: ef } = ...`.
+  const spawners = new Set(SPAWNERS);
+  visit(tree, (node) => {
+    if (node.type === "VariableDeclarator" && node.id?.type === "Identifier" && node.init) {
+      const init = node.init.type === "CallExpression" && nameOf(node.init.callee) === "promisify" ? node.init.arguments?.[0] : node.init;
+      if (spawners.has(nameOf(init) ?? "")) spawners.add(node.id.name);
+    }
+    if ((node.type === "ImportSpecifier" || node.type === "Property") && node.value?.type !== "ObjectPattern") {
+      const imported = node.type === "ImportSpecifier" ? nameOf(node.imported) : nameOf(node.key);
+      const local = node.type === "ImportSpecifier" ? node.local?.name : node.value?.name;
+      if (imported && local && SPAWNERS.has(imported)) spawners.add(local);
+    }
+  });
+  visit(tree, (node) => {
+    if (node.type !== "CallExpression") return;
+    const name = nameOf(node.callee);
+    if (!name || !spawners.has(name)) return;
+    const first = plainString(node.arguments?.[0]);
+    if (first !== null && (first === "git" || /^\s*git(\s|$)/.test(first))) out.push({ line: node.loc?.start?.line ?? 0 });
+  });
+  return out;
+}
 
 /** The chat systems' own folders: the only place a chat system's id is compared with a name. */
 export const CHAT_FOLDERS = Object.freeze(["src/slack/", "src/platforms/msteams/", "src/platforms/googlechat/"]);
@@ -244,6 +296,17 @@ export const SITE_CHECKS = Object.freeze([
       + "(see \"Guard rails\" in AGENTS.md).",
   }),
   Object.freeze({
+    key: "hostGitSpawns",
+    label: "Host git check",
+    what: "git started outside src/gateway/safe-git.ts (src/ and the scripts the daemon runs)",
+    unrecordable: "run git through src/gateway/safe-git.ts instead of recording it",
+    applies: (file) => (file.startsWith("src/") || DAEMON_SCRIPTS.includes(file)) && file !== HOST_GIT_DOOR && !Object.hasOwn(HOST_GIT_EXEMPT_FILES, file),
+    find: (source) => hostGitSpawns(source),
+    describe: () => "starts git directly",
+    remedy: "Run host-side git through src/gateway/safe-git.ts (hostGit/untrustedGit/withScratchGitDir): a repository a channel can "
+      + "write must never run its own hooks, fsmonitor or filters on the host (see \"Confinement\" in AGENTS.md).",
+  }),
+  Object.freeze({
     key: "nativeCardLiterals",
     label: "Native card check",
     what: "chat-system card literals outside the chat folders and the card renderers",
@@ -309,7 +372,7 @@ export function emptyScan() {
 
 /** Record one src/ or dashboard file (its type-stripped source) in a scan. Throws when the source does not parse. */
 export function addFile(scan, file, source) {
-  if (!file.startsWith("src/") && !isDashboardSource(file)) return;
+  if (!file.startsWith("src/") && !isDashboardSource(file) && !DAEMON_SCRIPTS.includes(file)) return;
   for (const [key, sites] of Object.entries(findGuardRailSites(file, source))) scan[key].set(file, sites);
   if (!file.startsWith("src/")) return;
   for (const check of FILE_LIST_CHECKS) {
@@ -413,7 +476,8 @@ function sourceFiles(root, rel, out = []) {
 /** The scan of the tree at `root`: src/ and the dashboard sources. Throws, naming the file, when one does not parse. */
 export function scanTree(root) {
   const scan = emptyScan();
-  const files = ["src", ...DASHBOARD_DIRS.map((dir) => dir.slice(0, -1))].flatMap((dir) => sourceFiles(root, dir));
+  const files = ["src", ...DASHBOARD_DIRS.map((dir) => dir.slice(0, -1))].flatMap((dir) => sourceFiles(root, dir))
+    .concat(DAEMON_SCRIPTS.filter((file) => existsSync(path.join(root, file))));
   for (const file of files.sort()) {
     const raw = readFileSync(path.join(root, file), "utf8");
     try {

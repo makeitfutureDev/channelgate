@@ -22,7 +22,8 @@ import { getThreadSudo } from "../gateway/thread-engine.js";
 import { transportManager } from "../platforms/live.js";
 import { slackAnswer, slackDeliveryIdentity } from "../gateway/turn-answer.ts";
 import { slackPersonRequestAuthor } from "./person-requests.ts";
-import { rememberSlackBot, slackBotIdInMessages } from "../gateway/slack-own-posts.ts";
+import { isOwnSlackPost, rememberSlackBot, slackBotIdInMessages, slackBotIdOf } from "../gateway/slack-own-posts.ts";
+import { slackSenderName } from "./sender-name.ts";
 import type { ActivityAccess, ActivityPerson, BulkDoneOptions, SurfaceConnection, ThreadState } from "../platforms/conversation-surface.ts";
 import type { SavedAnswer } from "../gateway/turn-answer.ts";
 import { sharedFileNames } from "../platforms/format/shared-files.ts";
@@ -65,6 +66,29 @@ async function persona(client: unknown, userId: string, name = "") {
   return value;
 }
 
+/**
+ * Who a message of a thread read for a person is from. "agent" is this gateway's own bot only: its
+ * user id, or its bot id on a message with no user (`isOwnSlackPost`). A request the gateway posted
+ * under a person's name is that person's (`slackPersonRequestAuthor`). A message that names a user
+ * is that user's even when another app posted it with the person's own token (it then carries that
+ * app's `bot_id` too). Another app's message with no user is named as `conversation_history` names
+ * it (`slackSenderName`) and is never the agent. When this gateway's bot cannot be identified at all
+ * (no bot user id, or no bot id for a message without a user), a message carrying a bot id stays
+ * "agent", so the bot's own replies are never relabelled as someone else's.
+ */
+function threadSender(message: Record<string, any>, botUserId: string, threadBotId: string): { from: string; name?: string } {
+  const person = slackPersonRequestAuthor(message, botUserId, threadBotId);
+  if (person) return { from: person };
+  const botId = String(message.bot_id || "");
+  if (!botUserId) return { from: botId ? "agent" : String(message.user || "someone") };
+  if (isOwnSlackPost(message, botUserId, threadBotId)) return { from: "agent" };
+  if (message.user) return { from: String(message.user) };
+  if (!botId) return { from: "someone" };
+  // No user and a bot id that is not ours: another app's, unless ours is not known at all.
+  if (!slackBotIdOf(botUserId) && !threadBotId) return { from: "agent" };
+  return { from: `app:${botId}`, name: slackSenderName(message) };
+}
+
 async function readThread(client: unknown, channelId: string, threadKey: string, { limit = 40, botUserId = "" }: { limit?: number; botUserId?: string } = {}) {
   const slack = client as SlackClient;
   if (typeof slack?.conversations?.replies !== "function") return [];
@@ -81,9 +105,7 @@ async function readThread(client: unknown, channelId: string, threadKey: string,
     // A Slack message's id is its ts (what a post returns as `messageId`); the ts is also its time.
     id: String(message.ts || ""),
     ...(Number.isFinite(Number(message.ts)) && Number(message.ts) > 0 ? { at: Math.round(Number(message.ts) * 1000) } : {}),
-    // A request the gateway posted under a person's name is that person's, not the agent's.
-    from: slackPersonRequestAuthor(message, botUserId, threadBotId)
-      || (message.bot_id || (botUserId && message.user === botUserId) ? "agent" : String(message.user || "someone")),
+    ...threadSender(message, botUserId, threadBotId),
     text: clean(message.text, MESSAGE_CHARS),
     ...(files.length ? { files } : {}),
   };

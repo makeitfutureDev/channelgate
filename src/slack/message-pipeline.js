@@ -383,7 +383,9 @@ export async function processMessageEvent(event, client, options = {}) {
           await client.chat.postMessage({
             channel: event.channel,
             ...threadOpts,
-            text: accessRequestReply(`<@${event.user}>`, asked) || `Sorry <@${event.user}>, ${authorizationDenialReason(meta, isDM)}`,
+            text: accessRequestReply(`<@${event.user}>`, asked) || `Sorry <@${event.user}>, ${authorizationDenialReason(meta, isDM, {
+              authorId: event.user, isAdminUser: await isAdmin(event.user), isApprovedUser: await isApproved(event.user),
+            })}`,
           });
           return;
         }

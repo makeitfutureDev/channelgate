@@ -54,7 +54,8 @@ export interface ConversationRow {
   last_message_ms?: number; isDM?: boolean;
 }
 
-/** `from` is "agent" or a person id; `name` is the sender's display name where the chat system gives one.
+/** `from` is "agent" (this gateway's own bot only), a person's id, or another app's id or label;
+ *  `name` is the sender's display name where the chat system gives one.
  *  `id` is the message's own id as this chat system's posts return it (`messageId`) and `at` when it
  *  was posted (epoch ms), where the chat system gives them: a delegated request's earlier-thread
  *  context is cut at the request's own message (src/gateway/delegated-thread-context.ts). */
