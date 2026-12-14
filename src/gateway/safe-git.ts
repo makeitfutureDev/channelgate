@@ -94,9 +94,9 @@ export function hostGitPrefix(profile: HostGitProfile = "untrusted"): string[] {
 }
 
 /** The environment of a host-side git: the daemon's, minus every GIT_* variable, plus the fixed ones. */
-export function hostGitEnv(profile: HostGitProfile = "untrusted", extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+export function hostGitEnv(profile: HostGitProfile = "untrusted", extra: Record<string, string> = {}, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
-  for (const [name, value] of Object.entries(process.env)) {
+  for (const [name, value] of Object.entries(base)) {
     if (name.startsWith("GIT_") || name === "SSH_ASKPASS" || name === "PAGER") continue;
     env[name] = value;
   }

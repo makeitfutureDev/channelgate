@@ -417,8 +417,10 @@ test("the tool: a member sees the flag and may compare, keep is an admin's, and 
 
 test("the tool: an admin's save over a page that was older than the shipped page keeps the warning when no git can tell its base", async () => {
   places = places.length ? places : await seedToolListing();
-  const gitDir = process.env.GIT_DIR;
-  process.env.GIT_DIR = path.join(tempDir("cg-guide-nogit-"), "missing"); // every git call fails: the modification-time rule
+  // Every git call fails: the modification-time rule. (A daemon GIT_DIR no longer reaches git at
+  // all, src/gateway/safe-git.ts, so the test takes git off the PATH instead.)
+  const savedPath = process.env.PATH;
+  process.env.PATH = tempDir("cg-guide-nogit-");
   try {
     mkdirSync(path.join(ovr(), "references"), { recursive: true });
     writeFileSync(path.join(ovr(), REAL), "# Reminders\n\nA page saved long ago.\n");
@@ -435,8 +437,7 @@ test("the tool: an admin's save over a page that was older than the shipped page
     });
     assert.equal((await readPage(REAL)).status?.state, "unknown");
   } finally {
-    if (gitDir === undefined) delete process.env.GIT_DIR;
-    else process.env.GIT_DIR = gitDir;
+    process.env.PATH = savedPath;
     await guide.resetGatewayGuide({});
   }
 });

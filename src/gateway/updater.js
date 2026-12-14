@@ -2,7 +2,8 @@
 // scripts/update.sh all converge on the same durable transaction/lock in update-state.js; only
 // the built-in-only Node runner performs repository, dependency, service, or rollback mutations.
 import { hasAutomaticUpdateEntitlement, MANUAL_UPDATE_MESSAGE } from "../ee/update-entitlement.js";
-import { spawn, execFile, execFileSync } from "node:child_process";
+import { hostGit, hostGitSync } from "./safe-git.ts";
+import { spawn } from "node:child_process";
 import {
   closeSync,
   mkdirSync,
@@ -14,7 +15,6 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { gatewayRoot } from "../config/paths.js";
 import {
   claimUpdate,
@@ -28,18 +28,21 @@ import {
   reserveUpdate,
 } from "./update-state.js";
 
-const execFileP = promisify(execFile);
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const UPDATE_SCRIPT = path.join(REPO_ROOT, "scripts", "update.sh");
 export const UPDATE_RUNNER = path.join(REPO_ROOT, "scripts", "update-runner.mjs");
 export const UPDATE_LAUNCHER = path.join(REPO_ROOT, "scripts", "update-launcher.mjs");
 const MARKER_MAX_AGE_MS = 6 * 60 * 60_000;
 
-const git = async (...args) => (await execFileP("git", args, { cwd: REPO_ROOT, timeout: 20_000 })).stdout.trim();
+// The daemon's own checkout: an Admin channel whose work folder is this checkout can write its
+// .git, so git here also goes through safe-git.ts (profile "checkout": the operator's own global
+// configuration and remotes still apply, the repository's hooks, fsmonitor, pager and signature
+// programs do not).
+const git = async (...args) => (await hostGit(args, { cwd: REPO_ROOT, profile: "checkout", timeoutMs: 20_000 })).trim();
 
 function gitSync(args, fallback = "") {
   try {
-    return execFileSync("git", args, { cwd: REPO_ROOT, timeout: 5_000, stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+    return hostGitSync(args, { cwd: REPO_ROOT, profile: "checkout", timeoutMs: 5_000, encoding: "utf8" }).trim();
   } catch {
     return fallback;
   }
