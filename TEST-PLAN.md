@@ -11,6 +11,22 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The installer refuses another platform with one plain line (0.7.3, 2026-12-14)
+
+```sh
+node scripts/run-tests.mjs test/install-linux-only.test.ts test/operations-readiness.test.js
+```
+
+- [x] Automated (2026-12-14): with a `uname` that answers Darwin first on `PATH`,
+  `bash scripts/install.sh` (no options, valid options, an unknown option) exits 2 with nothing
+  on standard output and exactly "ChannelGate runs on Linux only (systemd + rootless Podman);
+  this host is Darwin." on standard error, and writes nothing under the home directory; the
+  sentence equals `platformRefusal()` of `src/platform-gate.js`.
+- Engine-independent (no engine runs). Live: export the served revision to a scratch folder,
+  put a `uname` script that prints `Darwin` first on `PATH`, run `bash scripts/install.sh`;
+  pass: one line, exit 2, no banner. Registry case CTO-07.
+
+
 ## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
 
 Fix (FEATURES.md, same heading).

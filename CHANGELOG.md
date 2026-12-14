@@ -2,6 +2,11 @@
 
 ## 0.7.3 — in development
 
+- Fixed: on a host that is not Linux, `npm run setup` (`scripts/install.sh`) printed its banner
+  and the repository path before refusing, and marked the refusal with a symbol. It now checks
+  the platform before printing anything and answers with the same single plain line as
+  `npm start`, on standard error, exit code 2.
+
 - Fixed: reading one of a person's threads for them (`my_conversations` `read`, a voice call's
   read) called any app's message "Agent": a person's file posted through an app acting with their
   own token, or another app's message. Only this gateway's own bot is the agent now, on Slack,
