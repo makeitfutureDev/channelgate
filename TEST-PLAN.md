@@ -11,6 +11,45 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Admin API: `null` on a runtime key clears it (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "`null` clears, a key left out is kept (0.7.3)" under the
+admin dashboard's conversation editor). `PUT /api/channels/:id/meta` and `PUT /api/dms/:id`
+answered 200 to `{"effort": null}` (also `model`, `engine`) and kept the stored value. Now an
+explicit `null` clears like `""`, and a value that is neither text nor `null` is refused (400).
+Engine-independent: the save starts no turn and the rule does not depend on the harness; the
+same for a conversation on Slack, Microsoft Teams and Google Chat. Proposed QA registry case
+`ADMIN-RUNTIME-NULL-01`.
+
+```sh
+node scripts/run-tests.mjs test/admin-runtime-null.test.ts test/admin-runtime-characterization.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/admin-runtime-null.test.ts`, on both routes: `effort`, `model` and `engine` each sent
+  as `null` and as `""` give the same stored record (and, on the channel route, the same record
+  in the answer): the effort or model cleared; the license cleared with its pool and the model
+  it cannot serve, the effort kept. Fails before the fix (200, stored value kept) for every
+  `null`. `licensePool: null` clears as before.
+- [x] Same file: a body with no runtime key leaves the four stored values as they were; a valid
+  effort and model are written. Passes before and after (unchanged behaviour).
+- [x] Same file: `{"model": 5}`, `{"effort": 5}`, `{"effort": false}`, `{"engine": false}` answer
+  400 "That value is not text." with nothing stored. Fails before the fix (200, ignored).
+- [x] `test/admin-runtime-characterization.test.ts`: the recorded cases "a model or effort that
+  is not text is ignored" and "no license value keeps the stored one" are replaced by "a model
+  that is not text is refused", "an effort of null clears it" and "a license of null clears it,
+  as an empty one does" (the same record and audit row as `engine: ""`); every other recorded
+  answer is unchanged.
+- [ ] Live, engine-independent (`ADMIN-RUNTIME-NULL-01`): on the gateway under test, sign in to
+  the admin dashboard as an organization admin and pick a QA channel whose Runtime effort is set
+  (set it to *high* in the conversation editor and Save if it is not). From the same browser
+  session's developer console run
+  `await (await fetch("/api/channels/<channel id>/meta", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ effort: null }) })).json()`.
+  Expected: the answer is `ok: true` with `meta.effort` equal to `""`; reloading the editor
+  shows the effort as the default; the Events page has one `channel_meta_changed` row for the
+  channel whose changes are `effort: high → ""`. Then run the same with `{ effort: 5 }`:
+  expected 400 "That value is not text." and the stored effort unchanged. Pass when both hold.
+
 ## Voice retests: the top-level sentence and a request to check (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, the "Retest fix" paragraphs of "A voice call at a

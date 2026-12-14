@@ -2,7 +2,9 @@
 // (`engine`, `licensePool`, `model`, `effort`), recorded before those keys moved behind the
 // settings layer (src/web/admin-runtime-door.ts) and unchanged by the move. One rule changed
 // afterwards, deliberately (owner decision 11): an effort is checked against the chosen model,
-// so the effort cases below were recorded again and nothing else moved.
+// so the effort cases below were recorded again and nothing else moved. In 0.7.3 an explicit
+// null on `engine`, `model` or `effort` became a clear (as "" and `licensePool: null` already
+// were) and a model, effort or license that is not text a refusal: those cases were replaced.
 //
 // Every case is one PUT against a fresh conversation, on both save routes: a channel
 // (PUT /channels/:channelId/meta) and a direct message (PUT /dms/:channelId). RECORDED holds, per
@@ -74,7 +76,10 @@ const CASES: Case[] = [
   { name: "all four keys", body: { engine: "codex", licensePool: "", model: "gpt-6-sol", effort: "high" } },
   { name: "values are trimmed", body: { engine: "codex", model: " gpt-6-sol ", effort: " high " } },
   { name: "a conversation with no record yet", noRecord: true, body: { engine: "codex", model: "gpt-6-sol" } },
-  { name: "a model or effort that is not text is ignored", stored: { engine: "codex", model: "gpt-6-sol" }, body: { model: 5, effort: null } },
+  // An explicit null clears like "", and any other value that is not text is refused (both were
+  // ignored with a 200 before 0.7.3; test/admin-runtime-null.test.ts).
+  { name: "a model that is not text is refused", stored: { engine: "codex", model: "gpt-6-sol" }, body: { model: 5 } },
+  { name: "an effort of null clears it", stored: { engine: "codex", model: "gpt-6-sol", effort: "high" }, body: { effort: null } },
   // A model beside the license it was picked for.
   { name: "a stored model the new license cannot serve is dropped (model not sent)", stored: { engine: "claude", model: "claude-opus-5-5", effort: "xhigh" }, body: { engine: "codex" } },
   { name: "a stored model the new license cannot serve is dropped (sent unchanged)", stored: { engine: "claude", model: "claude-opus-5-5" }, body: { engine: "codex", model: "claude-opus-5-5" } },
@@ -117,7 +122,7 @@ const CASES: Case[] = [
   { name: "a license that never signed in", body: { engine: "<idle>" } },
   { name: "a license nobody has", body: { engine: "nope" } },
   { name: "a license that is not text", body: { engine: 5 } },
-  { name: "no license value keeps the stored one", stored: { engine: "codex" }, body: { engine: null, model: "gpt-6-sol" } },
+  { name: "a license of null clears it, as an empty one does", stored: { engine: "codex", licensePool: "any", model: "gpt-6-sol", effort: "high" }, body: { engine: null } },
   // The approved-harness lock, checked against the record this save writes.
   { name: "a license the lock leaves out", stored: { approvedEngines: ["claude"] }, body: { engine: "codex" } },
   { name: "the lock and the license changed in one save", stored: { approvedEngines: ["claude"], engine: "claude" }, body: { approvedEngines: ["codex"], engine: "codex" } },
@@ -209,9 +214,13 @@ const RECORDED = {
     channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model"],"changes":{"engine":{"from":"","to":"codex"},"model":{"from":"","to":"gpt-6-sol"}}}]},
     dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model"],"changes":{"engine":{"from":"","to":"codex"},"model":{"from":"","to":"gpt-6-sol"}}}]},
   },
-  "a model or effort that is not text is ignored": {
-    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""},"events":[]},
-    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""},"events":[]},
+  "a model that is not text is refused": {
+    channel: {"status":400,"body":{"error":"That value is not text."},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""},"events":[]},
+    dm: {"status":400,"body":{"error":"That value is not text."},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""},"events":[]},
+  },
+  "an effort of null clears it": {
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["effort"],"changes":{"effort":{"from":"high","to":""}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["effort"],"changes":{"effort":{"from":"high","to":""}}}]},
   },
   "a stored model the new license cannot serve is dropped (model not sent)": {
     channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"","effort":"xhigh"}},"stored":{"engine":"codex","licensePool":"","model":"","effort":"xhigh"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","model"],"changes":{"engine":{"from":"claude","to":"codex"},"model":{"from":"claude-opus-5-5","to":""}}}]},
@@ -365,9 +374,9 @@ const RECORDED = {
     channel: {"status":400,"body":{"error":"Unknown or unavailable engine: 5"},"stored":{"engine":"","licensePool":"","model":"","effort":""},"events":[]},
     dm: {"status":400,"body":{"error":"Unknown or unavailable engine: 5"},"stored":{"engine":"","licensePool":"","model":"","effort":""},"events":[]},
   },
-  "no license value keeps the stored one": {
-    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""}},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model"],"changes":{"model":{"from":"","to":"gpt-6-sol"}}}]},
-    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"codex","licensePool":"","model":"gpt-6-sol","effort":""},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["model"],"changes":{"model":{"from":"","to":"gpt-6-sol"}}}]},
+  "a license of null clears it, as an empty one does": {
+    channel: {"status":200,"body":{"ok":true,"meta":{"engine":"","licensePool":"","model":"","effort":"high"}},"stored":{"engine":"","licensePool":"","model":"","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","licensePool","model"],"changes":{"engine":{"from":"codex","to":""},"licensePool":{"from":"any","to":null},"model":{"from":"gpt-6-sol","to":""}}}]},
+    dm: {"status":200,"body":{"ok":true},"stored":{"engine":"","licensePool":"","model":"","effort":"high"},"events":[{"event":"channel_meta_changed","actor":"admin-ui","source":"admin-ui","keys":["engine","licensePool","model"],"changes":{"engine":{"from":"codex","to":""},"licensePool":{"from":"any","to":null},"model":{"from":"gpt-6-sol","to":""}}}]},
   },
   "a license the lock leaves out": {
     channel: {"status":403,"body":{"error":"Codex is not approved for this conversation. Approved here: Claude. Pick one of those, or ask an Enterprise administrator to change Approved harnesses in the channel settings."},"stored":{"engine":"","licensePool":"","model":"","effort":""},"events":[]},

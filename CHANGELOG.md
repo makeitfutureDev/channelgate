@@ -2,6 +2,15 @@
 
 ## 0.7.3 — in development
 
+- Fixed: the admin API's conversation save (`PUT /api/channels/:id/meta`, `PUT /api/dms/:id`)
+  answered 200 to `{"effort": null}`, `{"model": null}` or `{"engine": null}` and kept the stored
+  value, so a script believed it had cleared something it had not. An explicit `null` on these
+  keys now clears the conversation's own value exactly as `""` does (as `licensePool: null`
+  already did, and as every other settings door reads it), and the answer's record shows the
+  cleared value. A model, effort or license that is neither text nor `null` (a number, `false`)
+  is refused with 400 "That value is not text." instead of being ignored. A key left out is
+  unchanged, and the dashboard's own saves (which send `""` to clear) are unchanged. Every chat
+  system and harness.
 - Fixed: in a Gemini voice call at a conversation's top level (no thread open), whether the
   voice said "there is no thread here" depended on which scope the model asked for, and once it
   left out the conversation's name. Now every settings answer there starts with the same short
