@@ -39,7 +39,8 @@ export interface ThreadSettingView {
   last4?: string;
   /** What applies after inheritance. */
   effective: unknown;
-  inheritedFrom: "channel" | "template" | "gateway" | null;
+  /** `session`: the engine session the thread already has keeps it (a harness or license only). */
+  inheritedFrom: "channel" | "template" | "gateway" | "session" | null;
   options: ThreadSettingOption[] | null;
   /**
    * The values this person may choose here now, without a card (a choice's option values, a

@@ -26,6 +26,80 @@ node scripts/run-tests.mjs test/install-linux-only.test.ts test/operations-readi
   put a `uname` script that prints `Darwin` first on `PATH`, run `bash scripts/install.sh`;
   pass: one line, exit 2, no banner. Registry case CTO-07.
 
+## What a thread runs on, read and named truthfully (0.7.3, 2026-12-14)
+
+Fixes (FEATURES.md: Engines, the per-thread engine directive; the settings layer). Registry
+cases: AGENT-SETTINGS-02 (model id not a directive), AGENT-SETTINGS-05 (reset read-back),
+AGENT-SETTINGS-01 (sources of harness, model and effort).
+
+```sh
+node scripts/run-tests.mjs test/engine-directive-files.test.ts test/engine-failover.test.js test/pinned-model-recovery.test.ts test/agy-manifest-surfaces.test.ts test/slack-runtime-doors.test.ts
+npm run check:types && npm run check:static
+```
+
+### A model or license id is not a harness directive (AGENT-SETTINGS-02)
+
+- [x] `test/engine-directive-files.test.ts`: "use claude-sonnet-5-5 for this thread", "use
+  claude-sonnet-5-5 for this thread from now on", "claude-sonnet-5-5 please summarize", "switch to
+  codex-lic-12345678", "codex-lic-12345678 review the diff" and "use gpt-6.1-sol" parse as no
+  directive; "claude: do x", "claude - do x", "claude, do x", "codex — do x", "use codex for
+  this", "switch to claude." and a bare "codex" parse as before. `test/engine-failover.test.js`
+  builds its anchored pattern with the shared `anchoredEngineDirective` and refuses
+  "codex-eu-west …" and "claude-sonnet-5-5 …".
+
+Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier, a fresh
+thread, conversation default Claude Code.
+- [ ] Claude Code: "@Xavier use claude-sonnet-5-5 for this thread from now on". Expected: one
+  `thread_setting_changed` event (the agent's model change), none with `door: "command"` /
+  `source: "directive"`. Pass: exactly one settings event for the request, and the reply names the
+  new model.
+- [ ] Codex: the same in a thread whose conversation default is Codex, asking for
+  "use codex-<a model id the Codex license lists> for this thread". Same pass rule.
+
+### A session's kept harness is read as kept (AGENT-SETTINGS-05)
+
+```sh
+node scripts/run-tests.mjs test/settings-runtime.test.ts test/settings-tool.test.ts test/settings-api.test.ts test/activity-thread-settings.test.ts test/voice-settings-tools.test.ts
+```
+
+- [x] `test/settings-runtime.test.ts` "a session kept on the license it started on …": a thread
+  minted on Codex in a conversation that names Claude Code reads `Harness: codex (this session
+  started on it and keeps it; the conversation’s default is claude)` (`inheritedFrom: "session"`,
+  `levelDefault: { effective: "claude", from: "channel" }`), the same for its license, `Model:
+  gpt-6-sol (from the gateway default)` although the conversation names `sonnet`; with no
+  conversation default the gateway default is named; a session started on the default reads as
+  the conversation's. Switched to Codex and set back with `runtime.harness` `""`: no rows left,
+  the outcome reads the kept harness and `notes` carries the "still runs on codex" sentence; the
+  same reset in a session that follows the default adds no such note.
+
+Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier whose
+conversation default is Claude Code, a fresh thread.
+- [ ] Claude Code start: "@Xavier switch this thread to Codex", one message on Codex, then "@Xavier
+  go back to the conversation's default harness for this thread", then "@Xavier which harness will
+  this thread use now?". Expected: the reset's answer says the thread still runs on codex and
+  how to move it; `list_settings` shows `Harness: codex (this session started on it and keeps it;
+  the conversation’s default is claude)`. Pass: no answer calls codex inherited from the
+  conversation or the gateway default, and the next message's footer shows Codex.
+- [ ] Codex start: the same in a conversation whose default is Codex, switching to Claude Code.
+  Same pass rule with the harnesses swapped.
+
+### Where harness, model and effort come from (AGENT-SETTINGS-01)
+
+```sh
+node scripts/run-tests.mjs test/runtime-identity-preamble.test.js test/thread-settings-run.test.js
+```
+
+- [x] `test/runtime-identity-preamble.test.js`: every launched attempt's runtime facts (Claude and
+  Codex; fresh, resumed and Clean attempts and a cross-engine fallback) carry "Whether a value is
+  this thread's own or inherited (conversation, gateway default): call list_settings."
+
+Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier with a
+conversation default harness and model set and no effort set, a fresh thread.
+- [ ] Claude Code: "@Xavier which model and effort does this thread use?". Expected: one
+  `list_settings` call; the reply names the harness, model and effort and says each is inherited
+  from the conversation (or the gateway default for the effort). Pass: the sources match
+  `list_settings` and nothing is called the thread's own.
+- [ ] Codex: the same in a conversation whose default is Codex. Same pass rule.
 
 ## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
 

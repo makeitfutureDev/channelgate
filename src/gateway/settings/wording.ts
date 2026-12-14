@@ -4,7 +4,7 @@
 // the doors that have none (a typed command, the voice agent, a tool's answer).
 //
 // A secret is never worded from its value: all that is ever said is whether one is set.
-import type { SecretState, SessionFollowed, SettingOutcome, SettingScope, SettingValue, SettingView } from "./types.ts";
+import type { LevelDefault, SecretState, SessionFollowed, SettingOutcome, SettingScope, SettingValue, SettingView } from "./types.ts";
 
 const isSecretState = (value: unknown): value is SecretState =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value) && typeof (value as SecretState).configured === "boolean";
@@ -22,12 +22,35 @@ function valueText(value: SettingValue, unset = "default"): string {
   return value || unset;
 }
 
-const SOURCES: Record<NonNullable<SettingView["inheritedFrom"]>, string> = { channel: "the conversation", template: "its template", gateway: "the gateway default" };
+const SOURCES: Record<Exclude<NonNullable<SettingView["inheritedFrom"]>, "session">, string> = { channel: "the conversation", template: "its template", gateway: "the gateway default" };
+const DEFAULTS: Record<LevelDefault["from"], string> = { channel: "the conversation’s default", template: "its template’s default", gateway: "the gateway default" };
 
-/** One setting in one line: "Model: gpt-6-sol", "Effort: high (from the conversation)", "API key: set". */
-export function settingSaid(setting: Pick<SettingView, "label" | "value" | "effective" | "inheritedFrom">): string {
+/**
+ * Said of a value a session keeps from the engine session it already has (inheritedFrom
+ * "session"): a session with no pin stays on the license that started it, so the default above
+ * it is named beside it, never as where the value comes from.
+ */
+export function sessionKeepsText(levelDefault?: LevelDefault, session = "session"): string {
+  return `this ${session} started on it and keeps it${levelDefault ? `; ${DEFAULTS[levelDefault.from]} is ${valueText(levelDefault.effective)}` : ""}`;
+}
+
+/**
+ * One setting in one line: "Model: gpt-6-sol", "Effort: high (from the conversation)", "API key: set",
+ * "Harness: codex (this session started on it and keeps it; the conversation’s default is claude)".
+ */
+export function settingSaid(setting: Pick<SettingView, "label" | "value" | "effective" | "inheritedFrom" | "levelDefault">): string {
   if (isSecretState(setting.value) || !setting.inheritedFrom) return `${setting.label}: ${valueText(setting.value)}`;
+  if (setting.inheritedFrom === "session") return `${setting.label}: ${valueText(setting.effective)} (${sessionKeepsText(setting.levelDefault)})`;
   return `${setting.label}: ${valueText(setting.effective)} (from ${SOURCES[setting.inheritedFrom]})`;
+}
+
+/**
+ * Said with a change that left a session without a harness or license of its own while its live
+ * engine session keeps another one than the default: the change is stored, the session does not
+ * move by it. `kept` and `default_` are the harness or license as a setting says them.
+ */
+export function sessionStaysText(kept: string, default_: string, from: LevelDefault["from"]): string {
+  return `This session has no harness or license of its own now, but it started on ${kept} and keeps it: its next message still runs on ${kept}, not on ${DEFAULTS[from]} (${default_}). To move it, set its harness or license to ${default_} for this session.`;
 }
 
 /**

@@ -138,7 +138,17 @@ export interface SettingView {
   last4?: string;
   /** What applies after inheritance. */
   effective: SettingValue;
-  inheritedFrom: "channel" | "template" | "gateway" | null;
+  /**
+   * Where `effective` comes from when this scope stores no value: the conversation, its template,
+   * the gateway default, or (`session`, a session's harness or license only) the engine session
+   * the thread already has, which a session with no pin of its own keeps (resolveThreadEngine).
+   */
+  inheritedFrom: "channel" | "template" | "gateway" | "session" | null;
+  /**
+   * With `inheritedFrom: "session"`: what the level above would give a session that had none,
+   * and from where, when that differs from what the session keeps.
+   */
+  levelDefault?: LevelDefault;
   options: SettingOption[] | null;
   /**
    * The values this actor may commit through this door now, without a card: for a choice the
@@ -176,6 +186,9 @@ export interface SettingsChangeRequest {
    */
   expected?: Record<string, SettingValue>;
 }
+
+/** What a session with no value of its own would follow instead of the one its live session keeps. */
+export type LevelDefault = { effective: SettingValue; from: "channel" | "template" | "gateway" };
 
 export interface SettingOutcome {
   key: string;
@@ -323,7 +336,7 @@ export interface SettingDefinition<V = SettingValue> {
   /** Why the setting does not exist for this target, or null. */
   appliesTo?(target: SettingTarget, meta: ChannelSettings | null): string | null;
   /** `detail`: status words beyond the value (SettingView.detail); never a secret, never another conversation's data. */
-  read(ctx: ReadContext): Promise<{ value: V; effective: V; inheritedFrom: SettingView["inheritedFrom"]; detail?: string }>;
+  read(ctx: ReadContext): Promise<{ value: V; effective: V; inheritedFrom: SettingView["inheritedFrom"]; levelDefault?: LevelDefault; detail?: string }>;
   options?(ctx: ReadContext, draft: Record<string, SettingValue>): Promise<SettingOption[]>;
   /**
    * A deployment fact that refuses a change whoever asks (an Enterprise entitlement, a provider

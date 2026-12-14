@@ -6,6 +6,29 @@
   and the repository path before refusing, and marked the refusal with a symbol. It now checks
   the platform before printing anything and answers with the same single plain line as
   `npm start`, on standard error, exit code 2.
+- Fixed: asked "which model and effort does this thread use?", the agent answered from its
+  per-attempt runtime facts and never said which values were the thread's own and which it
+  inherited from the conversation or the gateway default. The facts now add one sentence (100
+  characters per attempt) telling the agent to read that with `list_settings`, on Claude Code and
+  Codex alike.
+
+- Fixed: a thread that keeps the harness its session started on, with no harness of its own, was
+  described as inheriting it: after a thread was switched to Codex and then set back to "the
+  conversation's default", `list_settings` and the change's answer said "codex (from the gateway
+  default)" or "claude (from the conversation)" while the next message still ran on Codex. Every
+  settings door now says the value the thread runs on, that its session keeps it, and the
+  conversation's default beside it, and a reset that leaves the thread there says its next message
+  still runs on the kept harness and how to move it. A model or effort is said to come from the
+  conversation only when that value is the one that runs. Which harness the thread runs on is
+  unchanged.
+
+- Fixed: a model or license id that begins with a harness word was read as a harness directive.
+  "use claude-sonnet-5-5 for this thread" first pinned the thread's harness and license (a
+  directive) and only then let the agent change the model, so two changes were recorded for one
+  request; "claude-sonnet-5-5 please summarize" and "switch to codex-lic-…" did the same. A
+  harness word followed by a hyphen and a letter or digit is now never a directive, on Slack,
+  Microsoft Teams and Google Chat; "claude: …", "claude - …", "claude, …" and "use codex for
+  this" work as before.
 
 - Fixed: reading one of a person's threads for them (`my_conversations` `read`, a voice call's
   read) called any app's message "Agent": a person's file posted through an app acting with their
