@@ -278,6 +278,14 @@ test("change_credential (type secret) mode and allow_host: scoped authority, the
   assert.match(await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "MY_PAY_TOKEN", mode: "readable" }), /now readable/);
   assert.equal((await scoped.getUserEnv(DEV)).MY_PAY_TOKEN.value, "my-pay-value-1234567", "the value is untouched");
   assert.match(await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "MY_PAY_TOKEN", mode: "auto" }), /now hidden \(decided automatically\)/);
+  // Hidden chosen for a secret used outside HTTPS: the choice is stored but cannot take effect, and
+  // the answer says so instead of reporting "is now readable" as a success.
+  await scoped.patchUserEnv(DEV, { set: { name: "MY_DB_URL", value: "postgres://u:p@db.example/app" } });
+  const kept = await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "MY_DB_URL", mode: "hidden" });
+  assert.match(kept, /^⚠️ `MY_DB_URL` is NOT hidden: your choice is stored, but it stays readable \(kept readable although hidden was chosen/);
+  assert.doesNotMatch(kept, /✅|is now readable/);
+  assert.equal((await scoped.getUserEnv(DEV)).MY_DB_URL.exposure, "hidden", "the choice is stored");
+  await scoped.patchUserEnv(DEV, { remove: "MY_DB_URL" });
   // A member cannot change the organization's, nor this conversation's without managing it.
   assert.match(await reply(toolsFor(DEV), "change_credential", { type: "secret", name: "ORG_TOKEN", mode: "readable", scope: "organization" }), /Only organization admins/);
   // Approved members manage a channel by default (2026-10-07), so a member changes this

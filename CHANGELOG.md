@@ -11,6 +11,11 @@
   channel's new worktree is written without smudge filters (Git LFS files arrive as pointers until
   the agent runs `git lfs pull`); the updater's fetch uses the credential helper and ssh command
   from the operator's own `~/.gitconfig`, not the checkout's `.git/config`.
+- Fixed: `change_credential` with `mode: "hidden"` on a secret that is used outside HTTPS (a
+  database URL, a mail password, a signing key) answered "✅ … is now readable". The choice is
+  stored but such a secret stays readable by design, and the answer now says so: "⚠️ … is NOT
+  hidden: your choice is stored, but it stays readable (…add the domains it is used on to hide
+  it)".
 
 - Fixed: the admin connection lists (and `GET /api/mcp/available`) showed lines of Claude Code's
   `claude mcp list` diagnostics as servers, such as "└ [Warning] [<server>] …", "For help

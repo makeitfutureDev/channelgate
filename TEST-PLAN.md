@@ -1132,6 +1132,13 @@ npm run check:static && npm run check:types
   hours", "Anyone with this URL can download the file" and the revoke line with the id; only a
   share with no named duration asks to offer another; the list leads each line with
   "• Link id `<id>`" and asks for links by id, never a URL.
+- [x] `test/secrets-tool.test.js` (2026-12-14): `change_credential` `mode: "hidden"` on a secret used
+  outside HTTPS (a database URL) stores the choice and answers "⚠️ … is NOT hidden: your choice is
+  stored, but it stays readable (kept readable although hidden was chosen …)", never "✅ … is now
+  readable". Live (Claude Code and Codex, engine-independent wording: the tool writes it): as a
+  manager add a conversation variable named like a database URL, ask the agent to hide it, and
+  read the tool's answer in the run record; then ask to hide a token-shaped variable and see
+  "is now hidden".
 - [x] `test/secrets-tool.test.js` (2026-12-09, second fix): in SDK mode the descriptions of
   `add_credential` and `change_setting` name SDK mode and hold no direct-message procedure for a
   Composio key; in personal mode both are unchanged. Live: registry case MY-SETTINGS-03.
