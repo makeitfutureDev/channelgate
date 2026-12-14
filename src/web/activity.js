@@ -66,7 +66,7 @@ import { activityAttention } from "./activity-attention.ts";
 import { activityConnectionInventory } from "../gateway/activity-connections.js";
 import { loadComposioInventory } from "../gateway/composio-inventory.js";
 import { listPlatformThreadsForUser, isPlatformThreadParticipant, platformThreadUrl, platformThreadIsLive } from '../gateway/platform-threads.js';
-import { countConversation, emptyConversationCounts } from "../gateway/conversation-counts.ts";
+import { addConversationCounts, beyondCounts, countConversation, countedTotal, emptyConversationCounts, MAX_THREAD_INDEX_BOUND, threadIndexBound } from "../gateway/conversation-counts.ts";
 
 // The list of a person's own conversations is the one a voice call and the direct-message
 // conversation tools use (src/gateway/conversations.ts): one registered surface. Resolved per
@@ -229,6 +229,8 @@ function timed(res, name, started, rows) {
 // completed, hidden), newest activity first, ACTIVITY_PAGE_SIZE per page. "Load more" raises a
 // group's limit for this session; live pushes keep the same window. Counts cover everything.
 export const ACTIVITY_PAGE_SIZE = 100;
+// The feed's server search answers at most this many matches of each group.
+export const ACTIVITY_SEARCH_LIMIT = 200;
 const FEED_GROUPS = ["open", "done", "hidden"];
 export const feedGroup = (row) => row.hidden ? "hidden" : row.status === "done" ? "done" : "open";
 export function activityFeedWindow(all, limits = {}) {
@@ -496,7 +498,11 @@ export function createActivityRouter({
       return known.get(channelId);
     };
   };
-  const browserSnapshot = async (client, session, id) => {
+  // `search`: the feed's server search (GET /api/threads/search) — the same snapshot with the words
+  // applied to every thread of the indexes before their bound, so a thread past it is found.
+  const browserSnapshot = async (client, session, id, { search = "" } = {}) => {
+    // Each index lists at least THREAD_INDEX_BOUND threads; "Load more" past that raises it.
+    const bound = threadIndexBound(Math.max(0, ...FEED_GROUPS.map((g) => Number(session.feedLimits?.[g]) || 0)));
     const user = await getUser(session.ownerId);
     const pins = new Set(Array.isArray(user?.activityPinnedThreads) ? user.activityPinnedThreads : []);
     const channelPins = new Set(Array.isArray(user?.activityPinnedChannels) ? user.activityPinnedChannels : []);
@@ -516,11 +522,11 @@ export function createActivityRouter({
     // The default chat system's threads are listed for the person's account there, only while
     // that system is connected: an account that cannot be checked right now lists nothing and
     // the snapshot says so. A person with no account there has none to list.
-    const data = own?.client ? await snapshot(own.client, own.userId, { filter: "all-statuses", pageSize: 1000, includeHidden: true,
-      pinnedThreads: [...pins], pinnedChannels: pinnedChannels.map((entry) => entry.channelId) }, { backgroundRootReads: true })
+    const data = own?.client ? await snapshot(own.client, own.userId, { filter: "all-statuses", pageSize: bound, bound, includeHidden: true,
+      ...(search ? { search } : {}), pinnedThreads: [...pins], pinnedChannels: pinnedChannels.map((entry) => entry.channelId) }, { backgroundRootReads: true })
       : { rows: [], total: 0, unavailable: Boolean(own), truncated: false };
     people.set(session.ownerId, { nativeId: own?.userId || "", ids: (await identities(session.ownerId)).map((identity) => identity.userId) });
-    const external = await platformActivitySnapshot(session.ownerId);
+    const external = await platformActivitySnapshot(session.ownerId, { bound, search });
     data.rows.push(...external.rows);
     const turnProjection = activityTurnProjection(await pendingActivityTurns(external.rows));
     const all = data.rows.map((row) => ({ platform: row.platform || DEFAULT_PLATFORM, channelId: row.channel_id, threadTs: row.thread_ts,
@@ -534,12 +540,19 @@ export function createActivityRouter({
         // Only a conversation and thread a call can be bound to offers the row's Call link.
         ...(parseCallTarget(row.channel_id, row.thread_ts)?.threadTs ? { call: true } : {}),
         url: `/activity/${id}/open/${encodeURIComponent(row.channel_id)}/${encodeURIComponent(row.thread_ts)}` }));
-    const page = activityFeedWindow(all, session.feedLimits);
+    const page = activityFeedWindow(all, search ? { open: ACTIVITY_SEARCH_LIMIT, done: ACTIVITY_SEARCH_LIMIT, hidden: ACTIVITY_SEARCH_LIMIT } : session.feedLimits);
+    // The threads past an index's bound: counted into the true totals, and the feed says how many
+    // each group has that are not loaded (`beyond`), so the page can say the list was cut.
+    const left = addConversationCounts(beyondCounts(data.beyond), beyondCounts(external.beyond));
+    const counts = addConversationCounts(page.counts, left);
+    const beyond = { open: left.open, done: left.done, hidden: left.hidden };
+    const more = Object.fromEntries(FEED_GROUPS.map((g) => [g, Boolean(page.more[g] || beyond[g] > 0)]));
     // API v2: each row says what its chat system offers (activity-boot.ts feedPlatformFacts).
     for (const row of page.rows) Object.assign(row, feedPlatformFacts(row.platform, capabilities), await channelHref(row.channelId));
     return {
-      rows: page.rows, counts: page.counts, more: page.more, limits: page.limits,
-      pinnedChannels, unavailable: Boolean(data.unavailable || pinsUnavailable || external.unavailable), truncated: Boolean(data.truncated || external.truncated), total: data.total + external.rows.length, updatedAt: now(),
+      rows: page.rows, counts, more, limits: page.limits, beyond, ...(search ? { search } : {}),
+      pinnedChannels, unavailable: Boolean(data.unavailable || pinsUnavailable || external.unavailable), truncated: Boolean(data.truncated || external.truncated),
+      total: countedTotal(counts), updatedAt: now(),
       groupBy: activityGrouping(user?.activityGroupBy), groupByVersion: activityGroupOrderVersion(user?.activityGroupByVersion),
       groupOrder: activityGroupOrder(user?.activityGroupOrder), groupOrderVersion: activityGroupOrderVersion(user?.activityGroupOrderVersion),
       columns: activityColumns(user?.activityColumns), columnsVersion: activityGroupOrderVersion(user?.activityColumnsVersion),
@@ -1300,6 +1313,21 @@ export function createActivityRouter({
       return res.json(data);
     } catch (error) { return unavailable(res, error.status || 503); }
   });
+  // The feed's search over EVERY thread of the person's indexes, not only the loaded window: the
+  // newest ACTIVITY_SEARCH_LIMIT matches of each group, with the counts of all matches.
+  router.get("/:id/api/threads/search", async (req, res) => {
+    try {
+      const { session, client } = await context(req);
+      const search = String(req.query?.q ?? "").trim().slice(0, 200);
+      if (!search) return res.status(400).json({ error: "Say what to search for." });
+      const version = configVersion, started = performance.now();
+      const data = await browserSnapshot(client, session, req.params.id, { search });
+      await context(req);
+      if (version !== configVersion) return unavailable(res, 503);
+      timed(res, "threads-search", started, data.rows?.length);
+      return res.json(data);
+    } catch (error) { return unavailable(res, error.status || 503); }
+  });
   router.post("/:id/api/threads/more", async (req, res) => {
     try {
       const { session, client } = await context(req);
@@ -1307,7 +1335,8 @@ export function createActivityRouter({
       const group = req.body?.group;
       if (!FEED_GROUPS.includes(group)) return res.status(400).json({ error: "Unknown group" });
       const current = session.feedLimits?.[group] || ACTIVITY_PAGE_SIZE;
-      session.feedLimits = { ...session.feedLimits, [group]: Math.min(current + ACTIVITY_PAGE_SIZE, 5000) };
+      // Past the indexes' bound "Load more" raises the bound too (browserSnapshot), up to its maximum.
+      session.feedLimits = { ...session.feedLimits, [group]: Math.min(current + ACTIVITY_PAGE_SIZE, MAX_THREAD_INDEX_BOUND) };
       const version = configVersion;
       const data = await browserSnapshot(client, session, req.params.id);
       await context(req);

@@ -25,7 +25,7 @@ import {
   type AcceptedLayout, clampWidth, columnDevice, columnsDialog, defaultLayout, headerRow, installColumnGestures, keyedWidth, type Layout,
   layoutBody, layoutFromSnapshot, movedOrder, paintTables, tableVars, toLayout, validColumnOrder,
 } from "./columns.ts";
-import { countRows, emptyText, type FeedFilter, filterBar, isFilter, matches, summaryText } from "./filters.ts";
+import { countRows, cutText, emptyText, type FeedFilter, filterBar, isFilter, matches, summaryText, withFound } from "./filters.ts";
 import { arrange, type Arranged, type Grouping, groupBySelect, isGrouping, isSavedGrouping, orderDialog, validOrder, versionOf } from "./groups.ts";
 import { agoText, browserHref, elapsedText, readSnapshot, type RowSlots, rowKey, rowView } from "./rows.ts";
 
@@ -33,6 +33,12 @@ export interface FeedState {
   rows: FeedRow[];
   serverCounts: Record<string, number> | null;
   more: Record<string, boolean>;
+  // Per feed group, the threads past the server's bound: counted, not loaded (the cut line).
+  beyond: Record<string, number>;
+  // The server search's matches (GET /api/threads/search) for `foundQuery`: shown with the loaded
+  // rows while the search box still holds that query.
+  found: FeedRow[];
+  foundQuery: string;
   pinnedChannels: FeedPinnedChannel[];
   loaded: boolean;
   unavailable: boolean;
@@ -164,6 +170,10 @@ const sameOrder = (a: readonly string[], b: readonly string[]) => a.length === b
 const sameLayout = (a: Layout, b: Layout) => sameOrder(a.order, b.order) && sameOrder([...a.hidden].sort(), [...b.hidden].sort())
   && sameOrder(Object.keys(a.widths).sort(), Object.keys(b.widths).sort()) && Object.keys(a.widths).every(id => a.widths[id] === b.widths[id]);
 const copyLayout = (layout: Layout): Layout => ({ order: [...layout.order], widths: { ...layout.widths }, hidden: new Set(layout.hidden) });
+const isCountRecord = (value: unknown): value is Record<string, number> => typeof value === "object" && value !== null && !Array.isArray(value)
+  && Object.values(value).every(count => Number.isSafeInteger(count));
+// How long the search box must rest before the server search runs.
+const SEARCH_DELAY_MS = 300;
 
 export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTable {
   const { api, feed: facts } = options;
@@ -175,7 +185,7 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
   const threadPrefix = api.url("/open/"), channelPrefix = api.url("/open-channel/");
   const left = new AbortController();
   let state: FeedState = {
-    rows: [], serverCounts: null, more: {}, pinnedChannels: [], loaded: false, unavailable: false, lastUpdated: 0,
+    rows: [], serverCounts: null, more: {}, beyond: {}, found: [], foundQuery: "", pinnedChannels: [], loaded: false, unavailable: false, lastUpdated: 0,
     filter: "active", query: "", ended: "", message: "", actionMessage: "",
     groupBy: isSavedGrouping(facts.defaultGrouping) ? facts.defaultGrouping : "channel", groupByVersion: -1, completedGroupBy: "none", savingGrouping: false,
     groupOrder: [...defaults], groupOrderVersion: -1, orderDraft: [], orderBase: [], savingOrder: false, orderError: "",
@@ -193,7 +203,9 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
   const grouping = (): Grouping => (state.filter === "done" ? state.completedGroupBy : state.groupBy);
   function arranged(): Arranged {
     if (!arrangedCache) {
-      const shown = state.ended ? [] : state.rows.filter(row => matches(row, state.filter, state.query));
+      const searched = state.query.trim() !== "" && state.foundQuery === state.query.trim();
+      const pool = searched ? withFound(state.rows, state.found) : state.rows;
+      const shown = state.ended ? [] : pool.filter(row => matches(row, state.filter, state.query));
       arrangedCache = arrange(shown, { filter: state.filter, grouping: grouping(), order: state.groupOrder });
     }
     return arrangedCache;
@@ -240,6 +252,8 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
     const shown = pinned.length + ordinary.length;
     const pinnedExtra = ended ? null : slots.pinned?.(controller) ?? null;
     const notice = state.ended || state.actionMessage || state.message || (state.unavailable ? UNAVAILABLE : "");
+    // The server's list was cut at its bound: one line says how many are loaded of how many, and how to reach the rest.
+    const cut = ended || !state.loaded ? "" : cutText(state.rows, counts, state.beyond, state.filter);
     // Until the first snapshot the saved group order and column layout are unknown: a dialog opened
     // then would offer the defaults, and saving it would overwrite the person's own.
     const orderUnknown = !state.loaded, columnsUnknown = !state.loaded;
@@ -251,6 +265,7 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
         filterBar({ filter: state.filter, counts, query: state.query, ended, columnsUnknown,
           grouping: groupBySelect({ grouping: grouping(), completed: state.filter === "done", disabled: ended || state.savingGrouping }) }),
         h("div", { class: "notice", attrs: { id: "notice", role: "alert", hidden: !notice } }, notice),
+        h("p", { class: "feed-cut", attrs: { id: "feed-cut", role: "status", hidden: !cut } }, cut),
         h("section", { class: "pinned-section", attrs: { id: "pinned-section", hidden: pinned.length === 0 && !pinnedExtra }, aria: { labelledby: "pinned-title" } },
           h("h2", { class: "pinned-heading", attrs: { id: "pinned-title" } }, "Pinned conversations ", h("span", { attrs: { id: "pinned-count" } }, String(pinned.length))),
           pinnedExtra,
@@ -297,7 +312,7 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
     try { data = readSnapshot(value); } catch { return false; }
     const fields: Partial<FeedState> = {
       rows: data.rows.map(row => combined.adjustRow(row)),
-      serverCounts: data.counts ?? null, more: data.more ?? {}, pinnedChannels: data.pinnedChannels ?? [],
+      serverCounts: data.counts ?? null, more: data.more ?? {}, beyond: isCountRecord(data.beyond) ? data.beyond : {}, pinnedChannels: data.pinnedChannels ?? [],
       loaded: true, unavailable: Boolean(data.unavailable), message: "", lastUpdated: Date.now(),
     };
     const orderVersion = versionOf(data.groupOrderVersion);
@@ -338,12 +353,37 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
     }
   }
 
+  // The search box reads the loaded rows at once; once it rests, the server searches EVERY thread
+  // (GET /api/threads/search: past the window and past the indexes' bound) and its matches join
+  // the loaded rows while the box still holds that query. A newer query wins over an older answer.
+  let searchTimer: ReturnType<typeof setTimeout> | null = null, searchId = 0;
+  function searchSoon(): void {
+    if (searchTimer !== null) clearTimeout(searchTimer);
+    searchTimer = null;
+    const query = state.query.trim();
+    if (!query) { searchId++; if (state.found.length || state.foundQuery) update({ found: [], foundQuery: "" }); return; }
+    searchTimer = setTimeout(() => { searchTimer = null; void searchServer(query); }, SEARCH_DELAY_MS);
+  }
+  async function searchServer(query: string): Promise<void> {
+    if (state.ended || left.signal.aborted) return;
+    const id = ++searchId;
+    try {
+      const data = readSnapshot(await call(() => api.get(`/api/threads/search?q=${encodeURIComponent(query)}`, { signal: left.signal })));
+      if (id !== searchId || state.ended || state.query.trim() !== query) return;
+      update({ found: data.rows.map(row => combined.adjustRow(row)), foundQuery: query });
+    } catch {
+      // The loaded rows still answer the search; the server's matches are an addition.
+    }
+  }
+
   function end(message: string = SESSION_ENDED): void {
     if (state.ended) return;
     revision++;
     if (columnTimer !== null) { clearTimeout(columnTimer); columnTimer = null; }
+    if (searchTimer !== null) { clearTimeout(searchTimer); searchTimer = null; }
+    searchId++;
     for (const dialog of Array.from(root.querySelectorAll<HTMLDialogElement>("dialog[open]"))) dialog.close();
-    update({ ended: message || SESSION_ENDED, rows: [], serverCounts: null, more: {}, pinnedChannels: [], query: "", lastUpdated: 0,
+    update({ ended: message || SESSION_ENDED, rows: [], serverCounts: null, more: {}, beyond: {}, found: [], foundQuery: "", pinnedChannels: [], query: "", lastUpdated: 0,
       actionMessage: "", message: "", orderDraft: [], orderBase: [], columnsDraft: null, columnsBase: null, expanded: new Set() });
   }
 
@@ -467,7 +507,11 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
   const handlers: Record<string, (action: ActionEvent) => unknown> = {
     filter: action => { if (!state.ended && isFilter(action.data.filter)) update({ filter: action.data.filter }); },
     "filter-select": action => { if (!state.ended && isFilter(action.value)) update({ filter: action.value }); },
-    search: action => { if (!state.ended) update({ query: action.value }); },
+    search: action => {
+      if (state.ended) return;
+      update({ query: action.value });
+      searchSoon();
+    },
     "group-by": action => saveGrouping(action.value),
     "order-open": () => { if (!state.ended && state.loaded) openDialog("order-dialog", { orderDraft: [...state.groupOrder], orderBase: [...state.groupOrder], orderError: "" }); },
     "order-move": action => {
@@ -583,6 +627,7 @@ export function mountFeedTable(root: Element, options: FeedTableOptions): FeedTa
       if (left.signal.aborted) return;
       left.abort();
       if (columnTimer !== null) clearTimeout(columnTimer);
+      if (searchTimer !== null) clearTimeout(searchTimer);
       for (const cleanup of cleanups.splice(0)) cleanup();
       root.replaceChildren();
     },

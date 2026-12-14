@@ -9,6 +9,7 @@ import { capabilitiesFor, platformLabel } from '../platforms/registry.js';
 import { conversationSurface, hasConversationSurface } from '../platforms/conversation-surface.ts';
 import { getThreadSudo } from '../gateway/thread-engine.js';
 import { listPlatformThreadsForUser, getPlatformThread, isPlatformThreadParticipant } from '../gateway/platform-threads.js';
+import { countBeyond, emptyIndexCut, indexCutResult, threadIndexBound } from '../gateway/conversation-counts.ts';
 
 // Every account of the person the signed-in account belongs to, re-read on each use.
 const activityIdentityIds = async ownerId => (await personIdentities(ownerId)).map(identity => identity.userId);
@@ -38,26 +39,37 @@ export async function platformActivityThread(ownerId, channelId, threadKey) {
   return access ? { ...row, activityUserId: access.userId, canComplete: row.starter_id === access.userId } : null;
 }
 
-export async function platformActivitySnapshot(ownerId) {
+// At most `bound` threads are listed (src/gateway/conversation-counts.ts); a thread past it, in a
+// conversation the person may open, is counted in `beyond`, never dropped from the counts. `search`
+// (title or conversation name) is applied to every thread before the bound, so it reaches all.
+export async function platformActivitySnapshot(ownerId, { bound: asked, search = '' } = {}) {
+  const bound = threadIndexBound(asked);
+  const needle = String(search || '').trim().toLocaleLowerCase();
   const rows = [], seen = new Set(), channels = new Map();
-  let unavailable = false, truncated = false;
+  const cut = emptyIndexCut();
+  let unavailable = false;
   const candidates = (await activityIdentityIds(ownerId)).flatMap(userId => listPlatformThreadsForUser(userId).map(row => ({ userId, row })))
     .sort((a, b) => Number(b.row.starter_id === b.userId) - Number(a.row.starter_id === a.userId) || b.row.last_message_ms - a.row.last_message_ms);
   for (const { userId, row } of candidates) {
     const key = JSON.stringify([row.channel_id, row.thread_ts]);
     if (seen.has(key)) continue;
-    if (rows.length >= 1000) { truncated = true; break; }
     const channelKey = JSON.stringify([row.channel_id, userId]);
     // Coalesce native roster reads within this snapshot only, scoped to the checked identity.
     if (!channels.has(channelKey)) channels.set(channelKey, await platformActivityAccess(ownerId, row.channel_id, '', userId));
     const access = channels.get(channelKey);
     if (!access) { unavailable = true; continue; }
+    const channelName = `${access.entry.name || 'Conversation'} · ${platformLabel(access.platform)}`;
+    if (needle && !`${row.title} ${channelName}`.toLocaleLowerCase().includes(needle)) continue;
+    if (rows.length >= bound) {
+      seen.add(key);
+      countBeyond(cut, { channel_id: row.channel_id, channelName, isDM: Boolean(access.meta.isDM) },
+        { status: row.status, hidden: row.hidden_ms > 0, dismissed: row.dismissed_ms > 0 });
+      continue;
+    }
     if (!isPlatformThreadParticipant(row.channel_id, row.thread_ts, userId)) continue;
     if (!access.userIsAdmin && await getThreadSudo(row.slug, row.thread_ts)) continue;
     seen.add(key);
-    rows.push({ ...row, activityUserId: userId, canComplete: row.starter_id === userId,
-      channelName: `${access.entry.name || 'Conversation'} · ${platformLabel(access.platform)}`,
-      isDM: Boolean(access.meta.isDM) });
+    rows.push({ ...row, activityUserId: userId, canComplete: row.starter_id === userId, channelName, isDM: Boolean(access.meta.isDM) });
   }
-  return { rows, unavailable, truncated };
+  return { rows, unavailable, ...indexCutResult(cut) };
 }

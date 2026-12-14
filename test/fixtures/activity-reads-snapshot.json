@@ -71,6 +71,11 @@
         "done": 100,
         "hidden": 100
       },
+      "beyond": {
+        "open": 0,
+        "done": 0,
+        "hidden": 0
+      },
       "pinnedChannels": [
         {
           "channelId": "G_READS",
@@ -180,6 +185,11 @@
           "open": 200,
           "done": 100,
           "hidden": 100
+        },
+        "beyond": {
+          "open": 0,
+          "done": 0,
+          "hidden": 0
         },
         "pinnedChannels": [
           {
@@ -314,6 +324,11 @@
           "open": 200,
           "done": 100,
           "hidden": 100
+        },
+        "beyond": {
+          "open": 0,
+          "done": 0,
+          "hidden": 0
         },
         "pinnedChannels": [
           {
@@ -463,6 +478,11 @@
           "open": 200,
           "done": 100,
           "hidden": 100
+        },
+        "beyond": {
+          "open": 0,
+          "done": 0,
+          "hidden": 0
         },
         "pinnedChannels": [
           {
@@ -618,6 +638,11 @@
           "done": 100,
           "hidden": 100
         },
+        "beyond": {
+          "open": 0,
+          "done": 0,
+          "hidden": 0
+        },
         "pinnedChannels": [
           {
             "channelId": "G_READS",
@@ -730,6 +755,11 @@
         "done": 100,
         "hidden": 100
       },
+      "beyond": {
+        "open": 0,
+        "done": 0,
+        "hidden": 0
+      },
       "pinnedChannels": [
         {
           "channelId": "gchat:spaces/READS",
@@ -840,6 +870,11 @@
           "open": 200,
           "done": 100,
           "hidden": 100
+        },
+        "beyond": {
+          "open": 0,
+          "done": 0,
+          "hidden": 0
         },
         "pinnedChannels": [
           {
@@ -952,6 +987,11 @@
           "open": 200,
           "done": 100,
           "hidden": 100
+        },
+        "beyond": {
+          "open": 0,
+          "done": 0,
+          "hidden": 0
         },
         "pinnedChannels": [
           {
@@ -1079,6 +1119,11 @@
           "open": 200,
           "done": 100,
           "hidden": 100
+        },
+        "beyond": {
+          "open": 0,
+          "done": 0,
+          "hidden": 0
         },
         "pinnedChannels": [
           {
@@ -1213,6 +1258,11 @@
           "done": 100,
           "hidden": 100
         },
+        "beyond": {
+          "open": 0,
+          "done": 0,
+          "hidden": 0
+        },
         "pinnedChannels": [
           {
             "channelId": "gchat:spaces/READS",
@@ -1323,6 +1373,11 @@
         "done": 100,
         "hidden": 100
       },
+      "beyond": {
+        "open": 0,
+        "done": 0,
+        "hidden": 0
+      },
       "pinnedChannels": [
         {
           "channelId": "teams:19:reads@thread.tacv2",
@@ -1430,6 +1485,11 @@
           "open": 200,
           "done": 100,
           "hidden": 100
+        },
+        "beyond": {
+          "open": 0,
+          "done": 0,
+          "hidden": 0
         },
         "pinnedChannels": [
           {
@@ -1539,6 +1599,11 @@
           "open": 200,
           "done": 100,
           "hidden": 100
+        },
+        "beyond": {
+          "open": 0,
+          "done": 0,
+          "hidden": 0
         },
         "pinnedChannels": [
           {
@@ -1663,6 +1728,11 @@
           "open": 200,
           "done": 100,
           "hidden": 100
+        },
+        "beyond": {
+          "open": 0,
+          "done": 0,
+          "hidden": 0
         },
         "pinnedChannels": [
           {
@@ -1792,6 +1862,11 @@
           "open": 200,
           "done": 100,
           "hidden": 100
+        },
+        "beyond": {
+          "open": 0,
+          "done": 0,
+          "hidden": 0
         },
         "pinnedChannels": [
           {

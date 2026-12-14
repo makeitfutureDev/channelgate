@@ -928,7 +928,11 @@ export function createCallManager({
     const what = `${kind} conversation${total === 1 ? "" : "s"}`;
     if (!shown) return `There are no ${kind} conversations${listed.unavailable ? " that could be read right now" : ""}.`;
     const where = placesLine(listed.places, kind);
-    if (listed.more || total > shown) return `These are the ${shown} most recent of ${total} ${what}; ${total - shown} more are not listed. When asked how many there are, say ${total}, and say you read only the most recent ${shown}.${where ? ` ${where}` : ""}`;
+    // A chat system's read of the index was cut at its bound (conversation service `cut`): the
+    // total still counts every one; say that only the newest were read and how to find the others.
+    const cut = Number.isInteger(listed.cut?.read) && Number.isInteger(listed.cut?.total)
+      ? ` The list holds only the newest ${listed.cut.read} of the ${listed.cut.total}; search_conversations with words of a title finds an older one.` : "";
+    if (listed.more || total > shown) return `These are the ${shown} most recent of ${total} ${what}; ${total - shown} more are not listed. When asked how many there are, say ${total}, and say you read only the most recent ${shown}.${cut}${where ? ` ${where}` : ""}`;
     return `These are all ${total} ${what}.${where ? ` ${where}` : ""}`;
   }
   // Each row names its own channel in a ready-to-say line, so rows that share a title ("Voice call

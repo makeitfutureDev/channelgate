@@ -15,6 +15,7 @@ import { syncThreadDoneMarker } from "./thread-done-marker.js";
 import { notifyThreadChanged } from "../gateway/thread-changes.js";
 import { inspectThreadCompletion } from "../gateway/thread-completion.js";
 import { activityChannelName, isActivityDM } from "../gateway/activity-names.ts";
+import { countBeyond, emptyIndexCut, indexCutResult, threadIndexBound } from "../gateway/conversation-counts.ts";
 import {
   getSlackThread, getSlackThreadParticipant, indexSlackThread, slackThreadRootOwner, skipSlackThreadCandidate, setSlackThreadDone, updateSlackThreadRootCompletion, slackThreadCandidates,
   eligibleSlackThreadsForUser, isSlackThreadEligible, slackThreadIsDone, slackThreadRuntime, slackThreadStatus, slackThreadWorkingSince, liveSlackThreadCandidates,
@@ -394,8 +395,11 @@ export function activityRootPassForTests(userId) { return backgroundRootPasses.g
 export async function activityThreadSnapshot(client, userId, requested = {}, { now = Date.now, rootReadBudgetMs = 2000, backgroundRootReads = false } = {}) {
   const view = requested.filter === "all-statuses" ? { ...normalizeThreadView(requested), filter: "all-statuses" } : normalizeThreadView(requested);
   const search = String(requested.search || "").trim().slice(0, 200);
+  // How many threads of each kind this read lists (core: gateway/conversation-counts.ts). Past it
+  // a matching thread is counted, never dropped from the total.
+  const bound = threadIndexBound(requested.bound);
   const size = Number(requested.pageSize);
-  const pageSize = Number.isSafeInteger(size) && size > 0 ? Math.min(size, 1000) : 100;
+  const pageSize = Number.isSafeInteger(size) && size > 0 ? Math.min(size, bound) : 100;
   let access = await accessContext(client, userId);
   const channels = new Map((await listChannels()).map((entry) => [entry.channelId, entry]));
   let discovery = { unavailable: false }, repair = { unavailable: false };
@@ -418,38 +422,67 @@ export async function activityThreadSnapshot(client, userId, requested = {}, { n
   const isPinned = (row) => !row.hidden_ms && !(row.status === "done" && row.dismissed_ms > 0)
     && (pinned.has(JSON.stringify([row.channel_id, row.thread_ts])) || pinnedChannels.has(row.channel_id));
   let ordinaryCount = 0, hiddenCount = 0, archivedCount = 0;
-  let truncated = false;
+  // The matching threads past the bound: counted, not listed (gateway/conversation-counts.ts).
+  const cut = emptyIndexCut();
   const eligibleRows = eligibleSlackThreadsForUser(userId);
   const names = new Map();
+  const nameOf = async (entry, channelId) => {
+    if (!names.has(channelId)) names.set(channelId, await activityChannelName(entry));
+    return names.get(channelId);
+  };
+  // A thread past the bound is counted only in a conversation the viewer may open right now: the
+  // conversation-level check, once per conversation (the per-thread `/sudo` read is skipped there).
+  const conversationAllowed = new Map();
+  const allowsConversation = async (entry, channelId) => {
+    if (!conversationAllowed.has(channelId)) conversationAllowed.set(channelId, await access.allows(entry));
+    return conversationAllowed.get(channelId);
+  };
+  const needle = search.toLocaleLowerCase();
+  // The search reads EVERY thread of the index before the bound applies, so a thread older than
+  // the newest `bound` is still found. The title is tried first; the conversation's name only
+  // when the title does not match.
+  const matchesSearch = async (row, entry) => !needle || String(row.title || "").toLocaleLowerCase().includes(needle)
+    || `${row.title} ${await nameOf(entry, row.channel_id)}`.toLocaleLowerCase().includes(needle);
+  const inView = (row, status) => view.filter === "all-statuses" || (view.filter === "all" ? status !== "done"
+    : view.filter === "active" ? status !== "later" && !(status === "done" && row.dismissed_ms > 0) : status === view.filter);
+  const only = typeof requested.thread === "string" && requested.thread ? requested.thread : "";
   await access.prefetch(eligibleRows.map((row) => channels.get(row.channel_id)));
   for (const row of eligibleRows) {
+    if (only && `${row.channel_id}:${row.thread_ts}` !== only) continue;
     if (row.hidden_ms > 0 && !requested.includeHidden) continue;
     // Shared Done stays visible until this viewer completes it personally or hides it.
     const status = slackThreadStatus(row, runtime);
+    if (!inView(row, status)) continue;
     const archived = status === "done" && row.dismissed_ms > 0;
     const hidden = row.hidden_ms > 0;
     const saved = !hidden && isPinned({ ...row, status });
+    const entry = channels.get(row.channel_id);
     // Keep saved pins reachable when newer history fills the ordinary feed's bound. Pins
     // still pass exactly the same ownership, eligibility and live access checks below.
-    if ((hidden ? hiddenCount : archived ? archivedCount : ordinaryCount) === 1000 && !saved) { truncated = true; continue; }
-    const entry = channels.get(row.channel_id);
+    if ((hidden ? hiddenCount : archived ? archivedCount : ordinaryCount) >= bound && !saved) {
+      if (await allowsConversation(entry, row.channel_id) && await matchesSearch(row, entry)) {
+        countBeyond(cut, { channel_id: row.channel_id, channelName: await nameOf(entry, row.channel_id), isDM: isActivityDM(entry) },
+          { status, hidden, dismissed: row.dismissed_ms > 0 });
+      }
+      continue;
+    }
     if (!await access.allows(entry, row.thread_ts)) continue;
+    if (!await matchesSearch(row, entry)) continue;
     if (hidden) hiddenCount++; else if (archived) archivedCount++; else if (!saved) ordinaryCount++;
     // Completion does not cancel runtime work; the row keeps its shared Done state.
     const since = status === "working" ? workingSince.get(`${row.channel_id}::${row.thread_ts}`) : undefined;
-    if (!names.has(row.channel_id)) names.set(row.channel_id, await activityChannelName(entry));
-    authorized.push({ ...row, channelName: names.get(row.channel_id), isDM: isActivityDM(entry), status, ...(since ? { working_since_ms: since } : {}) });
+    authorized.push({ ...row, channelName: await nameOf(entry, row.channel_id), isDM: isActivityDM(entry), status, ...(since ? { working_since_ms: since } : {}) });
   }
-  const needle = search.toLocaleLowerCase();
-  const filtered = authorized.filter((row) =>
-    (view.filter === "all-statuses" || (view.filter === "all" ? row.status !== "done" : view.filter === "active" ? row.status !== "later" && !(row.status === "done" && row.dismissed_ms > 0) : row.status === view.filter))
-    && (!needle || `${row.title} ${row.channelName}`.toLocaleLowerCase().includes(needle)))
+  const filtered = authorized
     .sort((a, b) => Number(a.hidden_ms > 0) - Number(b.hidden_ms > 0) || Number(a.status === "done" && a.dismissed_ms > 0) - Number(b.status === "done" && b.dismissed_ms > 0) || RANK[a.status] - RANK[b.status] || b.last_message_ms - a.last_message_ms || Number(b.thread_ts) - Number(a.thread_ts));
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const page = Math.min(view.page, pages - 1);
-  return { ...view, search, pageSize, page, pages, total: filtered.length,
+  // `total` is every match, the listed ones and those past the bound; `listed` the ones listed.
+  const left = indexCutResult(cut);
+  return { ...view, search, pageSize, page, pages, total: filtered.length + left.beyondTotal, listed: filtered.length, bound,
     rows: filtered.filter((row, index) => (index >= page * pageSize && index < (page + 1) * pageSize)
-      || (requested.includeHidden && row.hidden_ms > 0) || (view.filter === "all-statuses" && row.status === "done" && row.dismissed_ms > 0) || isPinned(row)), unavailable: discovery.unavailable || repair.unavailable || access.unavailable, truncated };
+      || (requested.includeHidden && row.hidden_ms > 0) || (view.filter === "all-statuses" && row.status === "done" && row.dismissed_ms > 0) || isPinned(row)), unavailable: discovery.unavailable || repair.unavailable || access.unavailable,
+    ...left };
 }
 
 // Only local display state participates: unchanged Activity pages never poll Slack history.

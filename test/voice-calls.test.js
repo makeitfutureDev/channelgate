@@ -2034,6 +2034,30 @@ test("CONV-SERVICE-ACTIVITY-01: a list result names each row with its own channe
   await f.manager.end(call.id, "U_MINE", "test");
 });
 
+// CONV-SERVICE-ACTIVITY-01 (2026-12-14): the voice said "1,000 open conversations" for a caller who
+// had 1,028: the chat system's read listed 1,000 and the service counted only those. The read now
+// counts the threads past its bound (`beyond`), and the list's total, places and words carry them.
+test("CONV-SERVICE-ACTIVITY-01: a list cut at the index bound says the real total, that only the newest were read, and how to find older ones", async () => {
+  await channel();
+  const listed = Array.from({ length: 1000 }, (_, i) => ({ channel_id: "C_WORK", thread_ts: `${5000 + i}.000001`, title: `Thread ${i}`, channelName: "#c_work", status: "idle", last_message_ms: 50_000 + i }));
+  const beyond = [{ channel_id: "C_WORK", channelName: "#c_work", isDM: false, total: 28,
+    counts: { active: 28, open: 28, working: 0, waiting: 0, error: 0, idle: 28, later: 0, done: 0, hidden: 0 } }];
+  const f = fixture({ snapshot: async () => ({ rows: listed, total: 1028, truncated: true, beyondTotal: 28, beyond, unavailable: false }) });
+  const call = await f.manager.start({ ownerId: "U_MINE", client: f.client, teamId: "T_WORK" });
+  const session = FakeSession.instances.at(-1);
+  // The call-start briefing says the real total.
+  assert.match(session.options.systemInstruction, /The caller has 1028 open conversations in all/);
+  session.live();
+  session.emit("tool_call", { id: "c1", name: "list_conversations", args: {} });
+  await until(() => session.responses.some((r) => r.id === "c1"), "the list");
+  const answer = session.responses.find((r) => r.id === "c1").response;
+  assert.equal(answer.total, 1028); assert.equal(answer.counts.open, 1028);
+  assert.deepEqual([answer.cut.read, answer.cut.total], [1000, 1028]);
+  assert.match(answer.summary, /^These are the 8 most recent of 1028 open conversations; 1020 more are not listed\. When asked how many there are, say 1028[^]*The list holds only the newest 1000 of the 1028; search_conversations with words of a title finds an older one\./);
+  assert.match(answer.summary, /#c_work: 1028 open threads \(8 in the rows\)/, "the place's count includes the threads past the bound");
+  await f.manager.end(call.id, "U_MINE", "test");
+});
+
 // ACTIVITY-DM-LABEL-01-A (live QA 2026-12-14, the voice leg, failed twice): asked "which
 // conversations do I have … including my personal messages", the voice listed eight channel
 // threads and left the direct message out (its threads were older than the page's cut), and it

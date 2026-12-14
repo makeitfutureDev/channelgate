@@ -17,6 +17,7 @@ import {
 import { footerText } from "../gateway/reply-stats.js";
 import { getThreadSudo } from "../gateway/thread-engine.js";
 import { personIdentities } from "../gateway/person-identities.ts";
+import { countBeyond, emptyIndexCut, indexCutResult, threadIndexBound } from "../gateway/conversation-counts.ts";
 import { deliverConversationAnswer } from "./answer-delivery.js";
 import { createConversationProgress } from "./conversation-progress.js";
 import type { ActivityAccess, ActivityPerson, ConversationRow, ConversationSurface, PersonAccess, SurfaceConnection, ThreadState } from "./conversation-surface.ts";
@@ -130,27 +131,44 @@ export function createThreadConversationSurface({ platform, workspaceContext, co
     return refused;
   }
 
-  async function snapshot(_client: unknown, userId: string, requested: { filter?: string; search?: string; pageSize?: number } = {}) {
+  async function snapshot(_client: unknown, userId: string, requested: { filter?: string; search?: string; pageSize?: number; bound?: number; thread?: string } = {}) {
     const filter = String(requested.filter || "all"), needle = String(requested.search || "").trim().toLowerCase();
-    const size = Math.min(Math.max(Number(requested.pageSize) || 1000, 1), 1000);
+    // At most `size` threads are listed; a matching thread past them is counted (`beyond`), so the
+    // list's total is the real number (src/gateway/conversation-counts.ts).
+    const bound = threadIndexBound(requested.bound);
+    const size = Math.min(Math.max(Number(requested.pageSize) || bound, 1), bound);
+    const only = typeof requested.thread === "string" ? requested.thread : "";
     const ctx = await access(null, userId);
     if (!ctx.user.approved && !ctx.user.isAdmin) return { rows: [] };
     const entries = new Map<string, any>();
+    // Past the bound a thread is counted only in a conversation the account may open right now
+    // (the conversation-level check, once per conversation).
+    const conversationAllowed = new Map<string, boolean>();
     const rows: ConversationRow[] = [];
+    const cut = emptyIndexCut();
     for (const row of listPlatformThreadsForUser(userId) as any[]) {
       if (row.platform !== platform || row.hidden_ms > 0) continue;
+      if (only && `${row.channel_id}:${row.thread_ts}` !== only) continue;
       if (!(filter === "all-statuses" || (filter === "all" ? row.status !== "done" : row.status === filter))) continue;
       if (!entries.has(row.channel_id)) entries.set(row.channel_id, await getChannelEntry(row.channel_id));
       const entry = entries.get(row.channel_id);
       if (!entry || entry.slug !== row.slug) continue;
       const channelName = String(entry.name || "Conversation");
+      // The search reads every thread of the index before the bound applies.
       if (needle && !`${row.title} ${channelName}`.toLowerCase().includes(needle)) continue;
+      if (rows.length >= size) {
+        if (!conversationAllowed.has(row.channel_id)) conversationAllowed.set(row.channel_id, Boolean(await ctx.allows({ ...entry, channelId: row.channel_id }, "")));
+        if (conversationAllowed.get(row.channel_id)) {
+          countBeyond(cut, { channel_id: row.channel_id, channelName, isDM: isDirect(entry) }, { status: row.status, dismissed: row.dismissed_ms > 0 });
+        }
+        continue;
+      }
       if (!await ctx.allows({ ...entry, channelId: row.channel_id }, row.thread_ts)) continue;
       rows.push({ channel_id: row.channel_id, thread_ts: row.thread_ts, title: row.title, channelName, status: row.status,
         last_message_ms: row.last_message_ms, isDM: isDirect(entry) });
-      if (rows.length >= size) break;
     }
-    return { rows, unavailable: Boolean(ctx.unavailable) };
+    const left = indexCutResult(cut);
+    return { rows, total: rows.length + left.beyondTotal, unavailable: Boolean(ctx.unavailable), ...left };
   }
 
   // Every agent thread in ONE conversation the account may see: it is a member of the

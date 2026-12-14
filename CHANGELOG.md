@@ -40,6 +40,18 @@
   itself. A read of another conversation now says first which conversation the messages come
   from, and "open my direct messages" in any language moves the call there. The ChatGPT voice
   (GPT-Live, no tools) is unchanged.
+- Fixed: a person with more than 1,000 of their own conversations saw exactly 1,000. The Activity
+  page's counts, the `my_conversations` list and a voice call's list all said "1,000", nothing said
+  the list was cut, and the oldest ones could not be reached, not even by search: every read of a
+  person's thread index (Slack's and the gateway's own for Microsoft Teams and Google Chat) listed
+  at most 1,000 and stopped counting there, and Slack's searched only what it kept. A read still
+  lists at most 1,000, but now counts every match past that, and its search and an exact lookup
+  read every thread. The counts everywhere are the real numbers. When the list was cut, the
+  Activity page says so in one line ("Showing the newest 100 of 1,028 open conversations. Search
+  looks through all of them; Load more shows older ones."), its search box also asks the server,
+  which searches every thread, and Load more keeps going past 1,000. `my_conversations` adds
+  "Showing the newest 1,000 of 1,028; search with a word from the title, or name the channel, to
+  find older ones." and a voice call says the same.
 - Fixed: on the admin dashboard's Conversations page, opening a Microsoft Teams or Google Chat
   conversation left the address at `/conversations`, so a reload or a shared link did not reopen
   it (a Slack conversation's address did). Every conversation now gets its own address, the id
