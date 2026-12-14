@@ -22,7 +22,8 @@ const { saveSettings } = await import("../src/config/settings.js");
 const { getDb } = await import("../src/db/index.js");
 const { runMessage, resetEngineCooldowns } = await import("../src/gateway/run.js");
 const { saveSession } = await import("../src/gateway/sessions.js");
-const { recordUsage, createUsageBank, isUnspentRefusal } = await import("../src/gateway/usage.js");
+const { recordUsage, createUsageBank, isUnspentRefusal } = await import("../src/gateway/usage.js") as unknown as {
+  recordUsage: (entry: Record<string, any>) => Promise<any>; createUsageBank: (...args: any[]) => any; isUnspentRefusal: (result: unknown) => boolean };
 
 const rowsIn = (slug: string) => (getDb().prepare("SELECT engine, model, tokens_in, tokens_out, task_kind FROM usage WHERE slug = ?").all(slug) as any[]);
 
