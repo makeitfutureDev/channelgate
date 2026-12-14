@@ -32,6 +32,15 @@ const MEMORY = toolPosture({ memoryEnabled: true });
 const decide = (posture: Row, tool: string, args: Row = {}, extra: Row = {}) =>
   policy.agyToolDecision({ posture: posture as any, network: true, tool, args, allowRefs: [], paths, ...extra });
 
+test("the nightly canary can read the policy's tool catalog", async () => {
+  const { TOOL_POLICY, diffTools } = await import("../scripts/agy-cli-canary.ts");
+  const catalog = policy[TOOL_POLICY.name];
+  assert.ok(Array.isArray(catalog));
+  assert.ok(Object.isFrozen(catalog));
+  assert.deepEqual(diffTools(["run_command", "call_mcp_tool", "read_file"], catalog).unknown, []);
+  assert.deepEqual(diffTools(["future_unknown_tool"], catalog).unknown, ["future_unknown_tool"]);
+});
+
 test("the table: the shell and writes follow the posture", () => {
   assert.equal(decide(READ, "run_command", { CommandLine: "ls" }).decision, "ask");
   assert.equal(decide(READ, "write_file", { Path: "a.txt" }).decision, "ask");
