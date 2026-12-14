@@ -32,6 +32,12 @@ function scopeLines(names, scopes) {
 // PLACEHOLDER that only works through the proxy and on which hosts, which hold the raw value, and
 // which were withheld under egressSecretsStrict. Only said when the proxy is this run's egress —
 // otherwise every value is real and there is nothing to tell apart.
+/**
+ * What the note's list is and is not. Asked to "list the API tokens", a run answered with these
+ * environment variable names and called no tool.
+ */
+export const NOTE_SCOPE = "These are environment variables only; API tokens, skill tokens, SSH keys and app connections are listed by list_credentials.";
+
 /** The closing rule of the egress part of the note: a change is the tool's, never this note's answer. */
 export const CHANGE_RULE = "A request to make a secret hidden or readable, or to let it be sent to a server, is carried out with change_credential (type `secret`) even when this note already shows it that way: never answer it from this note.";
 
@@ -83,7 +89,7 @@ export function channelCredentialsPreamble(resolved = {}, { clean = false, scope
   if (clean) return "";
   const names = Object.keys(safeSpawnEnv(resolved)).sort();
   return "[Channel credentials for THIS attempt]\n"
-    + `Available channel environment variable names: ${JSON.stringify(names)}.\n`
+    + `Available channel environment variable names: ${JSON.stringify(names)}. ${NOTE_SCOPE}\n`
     + scopeLines(names, scopes).map((line) => `${line}\n`).join("")
     + egressLines(names, { scopes, placeholders, hosts, unprotected, withheld, approval, personalPaused, threadWithheld, threadPaused }).map((line) => `${line}\n`).join("")
     + "This inventory replaces earlier turns' channel credential inventories. It lists only variables injected into this run; an empty list means none were injected, not that all CLI logins or MCP connections are absent.\n"

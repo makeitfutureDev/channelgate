@@ -22,7 +22,7 @@ const prefix = "[Channel credentials for THIS attempt]";
 const promptOf = (call) => call.args.find((arg) => String(arg).includes("[Gateway runtime for THIS attempt:"));
 const attempts = (start) => backend.calls.spawn.slice(start).filter(promptOf);
 function namesOf(prompt) {
-  const match = prompt.match(/^Available channel environment variable names: (\[[^\n]*\])\.$/m);
+  const match = prompt.match(/^Available channel environment variable names: (\[[^\n]*?\])\. These are environment variables only; API tokens, skill tokens, SSH keys and app connections are listed by list_credentials\.$/m);
   assert.ok(match, "inventory must be a names-only JSON array");
   assert.equal(prompt.split(prefix).length - 1, 1);
   return JSON.parse(match[1]);

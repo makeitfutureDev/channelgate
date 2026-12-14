@@ -8,7 +8,7 @@ import { ensureTestEnv } from "./helpers.js";
 
 ensureTestEnv();
 const load = (name: string) => import(name);
-const { channelCredentialsPreamble, CHANGE_RULE } = await load("../src/gateway/channel-credentials.js");
+const { channelCredentialsPreamble, CHANGE_RULE, NOTE_SCOPE } = await load("../src/gateway/channel-credentials.js");
 const { SECRET_LINES } = await load("../src/mcp/tools/tokens.js");
 
 const linesOf = (prompt: string) => prompt.split("\n");
@@ -28,6 +28,12 @@ test("a note that shows readable, hidden or withheld secrets ends its egress par
   const withheld = channelCredentialsPreamble({ OTHER: "v" }, { withheld: ["LEGACY_KEY"] });
   assert.ok(linesOf(withheld).includes(CHANGE_RULE), "a withheld secret is still the tool's to change");
   assert.match(CHANGE_RULE, /carried out with change_credential \(type `secret`\) even when this note already shows it that way: never answer it from this note/);
+});
+
+test("the note's opening line says the list is environment variables and where the other credentials are listed", () => {
+  const prompt = channelCredentialsPreamble({ PLAIN: "v" }, {});
+  assert.match(prompt, /^Available channel environment variable names: \["PLAIN"\]\. These are environment variables only; API tokens, skill tokens, SSH keys and app connections are listed by list_credentials\.$/m);
+  assert.equal(NOTE_SCOPE, "These are environment variables only; API tokens, skill tokens, SSH keys and app connections are listed by list_credentials.");
 });
 
 test("a note with no egress facts, and a lean conversation's, carry no change rule", () => {
