@@ -19663,13 +19663,25 @@ are retired, bullet by bullet; everything else stands.
   `library_get_skill_file`, `library_list_templates`, `library_whoami`,
   `library_suggest_skill_change`, `library_create_skill`, `library_update_skill`) plus
   `library_export` / `library_export_skill` for peers. Personal skills never leave the gateway.
-  → TEST-PLAN: Skills platform (round two).
+  Replies are bounded by who reads them (0.7.3): the export tools and a binary file's base64
+  envelope are DATA for a program, sent whole and compact (one reply is the manifest, metadata
+  only, or one skill's files, at most 16 MiB decoded), with a 32 MiB backstop per reply that is
+  refused with `isError` in words naming the size and remedy, never cut and never JSON; every
+  other reply is TEXT for a model, held to 60,000 characters without ever being cut into half a
+  JSON document — a long text file is shortened on a line boundary with a closing line naming the
+  `offset` argument of `library_get_skill_file` that reads the rest, a search page shrinks to fit
+  and points at the next offset, and any other JSON too long for one reply is refused in words.
+  → TEST-PLAN: Skills platform (round two); The skill catalog's export reaches a peer whole.
 - **Gateway-to-gateway sources** (`src/gateway/skills/peer-sync.js`): a source of kind `gateway`
   (a peer's URL + a token with the `sync` scope, stored write-only) pulls the peer's organization
   skills through that endpoint — staged in review mode, active in auto mode, tombstoned when the
   peer drops them, last-good kept on failure — so a second gateway (a follower gateway tracking a primary one) shares
   one library with nothing but a URL and a token. All source kinds (git / folder / gateway) sync
-  through one dispatcher on the interval, from the UI and from chat.
+  through one dispatcher on the interval, from the UI and from chat. A peer reply that is not
+  JSON fails the sync in words: a reply of exactly 60,000 characters is named as cut by a peer
+  on a release before 0.7.3 (update the peer), any other names its length and start, a refusal
+  flagged `isError` quotes the peer, and a manifest without its `items` list is refused instead
+  of being read as an empty library (which would tombstone every synced skill).
   → TEST-PLAN: Skills platform (round two).
 - **Compatibility declarations** (`compatibility:` in a skill's frontmatter: `engines`,
   `platforms`, `min_gateway`, `mcp`) are checked against the conversation's engine, platform,

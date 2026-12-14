@@ -442,6 +442,15 @@ tokens*: random, shown once, stored hashed, revocable, with scopes:
 | manage  | `library_create_skill`, `library_update_skill`                                          |
 | sync    | `library_export`, `library_export_skill` (what a peer gateway needs)                    |
 
+Reply size. The `sync` tools, and `library_get_skill_file` for a binary file, return data for a
+program: whole, compact JSON, never cut. One reply is the manifest (metadata only) or one skill's
+files (at most 16 MiB decoded), and a reply over the 32 MiB backstop is refused (`isError`, plain
+words naming its size and the remedy) rather than cut. Every other tool answers a model and is
+held to 60,000 characters: a long text file ends with a `[Reply shortened: …]` line naming the
+`offset` to call `library_get_skill_file` with for the rest, a search page too long for one reply
+returns fewer items with `shortened: true` and the offset of the next page, and any other JSON reply too long to
+send whole is refused in words. No reply is ever half a JSON document.
+
 Claude Code: `claude mcp add --transport http channelgate-skills <public URL>/mcp/skills --header
 "Authorization: Bearer <token>"`.
 
@@ -460,7 +469,10 @@ A source of kind **gateway** (Skills → Sources → *Another ChannelGate*) is a
 token minted on that peer with the `sync` scope (stored write-only). Sync pulls the peer's
 organization skills through its MCP endpoint — staged in review mode, active in auto mode,
 tombstoned when the peer drops them, last-good kept on failure. Two gateways on one host share a
-library with nothing but a URL and a token.
+library with nothing but a URL and a token. A library of any size syncs: the peer sends its
+manifest and each skill whole. A peer on a release before 0.7.3 cut its replies at 60,000
+characters; syncing from one fails with "the peer's library_export reply was cut at exactly
+60,000 characters … Update the peer gateway", and the source keeps its last good copies.
 
 ## Migrating from Skills Manager
 
