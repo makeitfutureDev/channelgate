@@ -47,6 +47,9 @@ limit_stderr="no"
 limit_after_tool="no"
 auth_hang="no"
 auth_after_tool="no"
+refresh_failed="no"
+refresh_failed_after_tool="no"
+disconnect_after_tool="no"
 stall_401="no"
 model=""
 network_proxy="no"
@@ -90,6 +93,9 @@ for arg in "$@"; do
     *CODEX_STUB_LIMIT_AFTER_TOOL*) limit_after_tool="yes" ;;
     *CODEX_STUB_AUTH_HANG*) auth_hang="yes" ;;
     *CODEX_STUB_AUTH_AFTER_TOOL*) auth_after_tool="yes" ;;
+    *CODEX_STUB_REFRESH_FAILED_AFTER_TOOL*) refresh_failed_after_tool="yes" ;;
+    *CODEX_STUB_REFRESH_FAILED*) refresh_failed="yes" ;;
+    *CODEX_STUB_DISCONNECT_AFTER_TOOL*) disconnect_after_tool="yes" ;;
     *CODEX_STUB_STALL_401*) stall_401="yes" ;;
   esac
   previous="$arg"
@@ -172,6 +178,36 @@ if [ "$auth_after_tool" = "yes" ]; then
   printf '%s\n' '{"type":"item.started","item":{"id":"tool-before-auth","type":"command_execution","command":"already-ran"}}'
   printf '%s\n' 'ERROR: not logged in. Run `codex login` to authenticate.' >&2
   exec sleep 30
+fi
+# The CLI's access token refused and its refresh failed, reported as the terminal `turn.failed`
+# event (no stderr line): the shape a Codex sign-in license ends with when the egress proxy stops
+# swapping its login mid-turn (live QA 2026-12-14) or a login genuinely expires. Before any tool,
+# and after one ran. The pause stands for the provider round trip, so a test that changes the
+# conversation as the process starts has written it before the failure arrives.
+if [ "$refresh_failed" = "yes" ]; then
+  printf '%s\n' '{"type":"thread.started","thread_id":"codex-stub-refresh-session"}'
+  sleep 1
+  printf '%s\n' '{"type":"turn.failed","error":{"message":"Failed to refresh token: 400 Bad Request"}}'
+  exit 1
+fi
+if [ "$refresh_failed_after_tool" = "yes" ]; then
+  printf '%s\n' '{"type":"thread.started","thread_id":"codex-stub-refresh-session"}'
+  printf '%s\n' '{"type":"item.started","item":{"id":"tool-before-refresh","type":"command_execution","command":"ls"}}'
+  printf '%s\n' '{"type":"item.completed","item":{"id":"tool-before-refresh","type":"command_execution","command":"ls","aggregated_output":"a\nb\n","exit_code":0,"status":"completed"}}'
+  sleep 1
+  printf '%s\n' '{"type":"turn.failed","error":{"message":"Failed to refresh token: 400 Bad Request"}}'
+  exit 1
+fi
+# The open stream closed under a running turn after a tool ran (the proxy closes a WebSocket whose
+# swapped login stops resolving): Codex's reconnects run out and it reports the disconnect.
+if [ "$disconnect_after_tool" = "yes" ]; then
+  printf '%s\n' '{"type":"thread.started","thread_id":"codex-stub-disconnect-session"}'
+  printf '%s\n' '{"type":"item.started","item":{"id":"tool-before-disconnect","type":"command_execution","command":"ls"}}'
+  printf '%s\n' '{"type":"item.completed","item":{"id":"tool-before-disconnect","type":"command_execution","command":"ls","aggregated_output":"a\n","exit_code":0,"status":"completed"}}'
+  sleep 1
+  printf '%s\n' '{"type":"error","message":"stream disconnected before completion: error sending request for url (https://chatgpt.com/backend-api/codex/responses)"}'
+  printf '%s\n' '{"type":"turn.failed","error":{"message":"stream disconnected before completion: error sending request for url (https://chatgpt.com/backend-api/codex/responses)"}}'
+  exit 1
 fi
 # A wedged turn that never says anything unambiguous: provider 401s retried forever on stderr with
 # no stdout at all. Chatter must not extend the silence budget, and the buffered stderr must still

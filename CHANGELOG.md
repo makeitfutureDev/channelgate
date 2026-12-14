@@ -2,6 +2,18 @@
 
 ## 0.7.3 — in development
 
+- Fixed: taking Codex off a conversation's approved harnesses while a Codex turn was running there
+  on a sign-in license, after its first tool, ended the thread with "Something went wrong running
+  that. (Failed to refresh token: 400 Bad Request)" and opened a root-cause diagnosis thread: the
+  proxy closed the turn's stream, Codex's reconnect could not refresh its token, and that terminal
+  message was not recognized as a sign-in failure, so it was not read as the revocation. It now
+  ends like the Claude lane: "This turn stopped part-way: Codex is not approved for this
+  conversation. Approved here: …", with no takeover, no cooldown and no diagnosis. Any provider
+  failure of a harness the conversation no longer approves now ends that way (a closed stream
+  too), on sign-in and API-key licenses. A failed token refresh on a license the conversation
+  still approves is now handled as the authentication failure it is: before any tool the other
+  harness takes over as for every Codex sign-in failure, after a tool the turn ends with the
+  error and no diagnosis thread.
 - Fixed: "search everything in this channel" (`my_conversations` or a voice call's search with
   `everything: true`) read only a channel's newest 500 agent threads and gave that as the total,
   without saying the list was cut; a thread older than those 500 could not be found by its title

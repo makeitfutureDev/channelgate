@@ -2,8 +2,9 @@
 //
 // The egress proxy asks the conversation's CURRENT approved list at every swap of an engine login
 // (egress/grants.js `gatewayClaudeApprovedIn`, `licenseUsableIn`), so from the next provider
-// request on the running engine's placeholder leaves unswapped and the provider answers 401. The
-// runner reads that as an AUTHENTICATION failure. Carried out as one, it would start the license's
+// request on the running engine's placeholder leaves unswapped and the provider answers 401 (or an
+// open WebSocket is closed, and Codex's reconnect then fails its token refresh). The runner reads
+// that as an AUTHENTICATION failure, or an outage. Carried out as one, it would start the license's
 // gateway-wide authentication cooldown (./cooldowns.ts: every other conversation on that login
 // passed over for the window) and hand the turn to another license, as if the login were broken.
 // Nothing is wrong with the login; this conversation no longer approves it. So the turn ends with
@@ -48,13 +49,21 @@ export async function stillApprovedHere(slug: string, engine: string, fallbackMe
 }
 
 /**
- * When `err` is an authentication failure of `engine` and the conversation no longer approves
- * `engine`, the same error reworded as the refusal (its usage and session facts kept, so the
- * failed turn is still banked); otherwise null and the failure is read as it always was.
+ * When `err` is a provider failure of `engine` and the conversation no longer approves `engine`,
+ * the same error reworded as the refusal (its usage and session facts kept, so the failed turn is
+ * still banked); otherwise null and the failure is read as it always was.
+ *
+ * Any provider failure, not only one classed as authentication: what a withdrawn grant looks like
+ * from inside the engine depends on the harness and on where in the request it lands — a 401 on
+ * the next request, a closed WebSocket ("stream disconnected", transient), the CLI's failed token
+ * refresh. Whatever the provider said, this engine may not run here any more, so no retry,
+ * takeover, cooldown or diagnosis follows. A stop the person asked for, and a failure that is not
+ * the provider's (a crash, a wedge), keep their own reading.
  */
 export async function revokedHarnessRefusal(err: TurnError, { engine, slug, fallbackMeta }: { engine: string; slug: string; fallbackMeta: unknown }): Promise<TurnError | null> {
   const details = err?.details || {};
-  if (details.providerKind !== "authentication") return null;
+  if (details.providerError !== true && details.providerKind !== "authentication") return null;
+  if (details.explicitStop === true || err?.name === "AbortError") return null;
   if (details.engine && details.engine !== engine) return null;
   const current = await (getChannelMeta as (slug: string) => Promise<unknown>)(slug).catch(() => null);
   const meta = current ?? fallbackMeta ?? {};

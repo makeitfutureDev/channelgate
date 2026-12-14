@@ -10186,6 +10186,22 @@ either. An authentication failure of a license the conversation still approves i
 before. Since the swap gate below covers every license kind, Codex behaves like Claude on every
 license.
 
+Since 2026-12-14 (0.7.3) the rule is not tied to the failure's class. What a withdrawn login
+looks like from inside the engine depends on the harness and on where it lands: a 401 on the next
+request, a closed WebSocket ("stream disconnected", read as an outage), or — for a Codex sign-in
+license whose stream the proxy closed — the CLI's own terminal "Failed to refresh token: 400 Bad
+Request" when its reconnect's refresh is refused. Any PROVIDER failure of a license the
+conversation no longer approves now ends the turn with the same refusal; a stop the person asked
+for, a crash and a wedge keep their own reading, and so does every failure of a license the
+conversation still approves. Separately, Codex's terminal event "Failed to refresh token …" (and
+every other sign-in wording that already ends a live turn from stderr, `LIVE_AUTH_FAILURE_RE` in
+`src/engines/codex-events.ts`) is now an authentication failure, as the same line on stderr
+always was: on a still-approved license, before any tool, the other harness takes over with the
+login's authentication cooldown and the "authentication failed" note; after a tool, the turn
+ends with that error, never replayed, and opens no diagnosis thread (a login is not a code
+defect); a schedule files it as a login problem. Before, it was an unclassified provider error
+with a diagnosis thread.
+
 ### One swap gate for every license kind; WebSockets are rechecked (2026-12-14)
 
 Every relay a proxy-mode container holds a placeholder for names the license it is

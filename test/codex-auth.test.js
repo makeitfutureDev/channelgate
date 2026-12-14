@@ -251,6 +251,26 @@ test("only Codex's own sign-in phrasing ends a live turn", async () => {
   assert.equal(classifyCodexFailure({ message: "request failed: 401 Unauthorized" }), "authentication");
 });
 
+// Live QA 2026-12-14: a Codex sign-in license whose relay grant the egress proxy withdrew mid-turn
+// ended with the terminal event `turn.failed` "Failed to refresh token: 400 Bad Request". The same
+// line on stderr ends a live turn as "authentication"; as a terminal event it was unclassified, so
+// the turn became a generic provider error with a diagnosis thread. Every sign-in wording the live
+// matcher acts on is the same verdict from the terminal event and from a dead process's log.
+test("a failed token refresh is an authentication failure whichever way Codex reports it", async () => {
+  const { codexTurnError } = await import("../src/engines/codex-events.ts");
+  const failed = codexTurnError({ type: "turn.failed", error: { message: "Failed to refresh token: 400 Bad Request" } });
+  assert.equal(failed.details.providerError, true);
+  assert.equal(failed.details.providerKind, "authentication", "the terminal refresh failure is the login's, not an opaque error");
+  assert.equal(failed.message, "Failed to refresh token: 400 Bad Request");
+  for (const line of ["Failed to refresh token: 400 Bad Request", "token refresh failed: 400", "Your refresh token has expired", "Your refresh token is invalid"]) {
+    assert.equal(classifyCodexLiveStderr(line), "authentication", `live: ${line}`);
+    assert.equal(classifyCodexFailure({ message: line }), "authentication", `terminal event: ${line}`);
+    assert.equal(classifyCodexFailure({ message: line, source: "stderr" }), "authentication", `dead process's log: ${line}`);
+  }
+  // The 400 in the refresh line is not a request the gateway built wrong or a model refusal.
+  assert.notEqual(classifyCodexFailure({ message: "Failed to refresh token: 400 Bad Request", status: 400 }), "model_rejected");
+});
+
 test("a diagnostic line reaches the user short, useful, and free of credentials", async () => {
   const noisy = [
     "2026-08-24T21:02:10Z DEBUG spawning subprocess",

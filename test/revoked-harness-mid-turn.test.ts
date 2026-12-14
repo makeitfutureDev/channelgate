@@ -89,3 +89,119 @@ test("the same authentication failure while the license is still approved is sti
   assert.match(String(result.content), /Codex authentication failed.*using Claude/i);
   resetEngineCooldowns();
 });
+
+// Live QA 2026-12-14 (HARNESS-REVOKED-MID-TURN-01, Codex late leg): revoked AFTER the first tool,
+// a Codex sign-in license ends with the terminal `turn.failed` "Failed to refresh token: 400 Bad
+// Request" — the proxy closed its stream and the reconnect's refresh was refused. It used to end as
+// "Something went wrong running that" and open a diagnosis thread.
+const assertRefusal = (result: any, label: string) => {
+  assert.equal(result?.channelEngineRefused, true, `${label}: the turn ended with the refusal (${String(result?.content).slice(0, 200)})`);
+  assert.equal(result.revokedMidTurn, true, label);
+  assert.equal(result.engineStarted, true, label);
+  assert.match(String(result.content), /^This turn stopped part-way: Codex is not approved for this conversation\./, label);
+  assert.doesNotMatch(String(result.content), /authentication failed|Something went wrong|Failed to refresh/i, label);
+};
+
+for (const [label, prompt, thread] of [
+  ["a failed token refresh after a tool ran", "CODEX_STUB_REFRESH_FAILED_AFTER_TOOL", "1990.010"],
+  ["a failed token refresh before any tool", "CODEX_STUB_REFRESH_FAILED", "1990.011"],
+  ["a closed stream after a tool ran", "CODEX_STUB_DISCONNECT_AFTER_TOOL", "1990.012"],
+] as const) {
+  test(`revoked mid-turn, ${label}: the refusal, no takeover, no cooldown`, async () => {
+    resetEngineCooldowns();
+    saveSettings({ engine: "codex", engineFallback: true, engineEnabled: { claude: true, codex: true }, composioMode: "personal" });
+    await setUser("U_REVOKED_LATE", { name: "Late", approved: true, isAdmin: false });
+    const channelId = `D_REVOKED_LATE_${thread.replace(".", "_")}`;
+    const revoked = await codexChannel(channelId, `revoked-late-${thread.replace(".", "-")}`);
+    await codexChannel("D_REVOKED_LATE_OTHER", "revoked-late-other");
+    revokeIn = revoked.slug;
+    const spawnsBefore = backend.calls.spawn.length;
+    // The refusal is the turn's RESULT, not a thrown failure: nothing for the chat surface to word
+    // as "Something went wrong", and nothing for it to diagnose.
+    const result: any = await send(channelId, "U_REVOKED_LATE", prompt, thread);
+    assert.equal(revokeIn, "", "the revocation was written while the turn ran");
+    assertRefusal(result, label);
+    const spawned = backend.calls.spawn.slice(spawnsBefore).map((call: any) => path.basename(String(call.cmd)));
+    assert.deepEqual(spawned.filter((cmd: string) => cmd === "claude"), [], "no other harness took the turn over");
+    assert.equal(spawned.filter((cmd: string) => cmd === "codex").length, 1, "and Codex was not retried in place");
+    const elsewhere: any = await send("D_REVOKED_LATE_OTHER", "U_REVOKED_LATE", "hello", `${thread}9`);
+    assert.equal(elsewhere.engine, "codex", "no authentication cooldown was started for the login");
+  });
+}
+
+// The same terminal refresh failure while the conversation still approves Codex is a broken login:
+// before any tool it is replay-safe and the other harness takes over (with the login's cooldown and
+// the "authentication failed" note, as for every other Codex sign-in failure); after a tool it ends
+// the turn as an authentication failure — no replay, and no diagnosis thread, because a login is
+// not something a reader of this repository can fix.
+test("a genuine token-refresh failure on an approved Codex is an authentication failure", async () => {
+  const { isDiagnosableRunError } = await import("../src/gateway/diagnosis.js");
+  resetEngineCooldowns();
+  saveSettings({ engine: "codex", engineFallback: true, engineEnabled: { claude: true, codex: true }, composioMode: "personal" });
+  await setUser("U_REFRESH_CTRL", { name: "Refresh", approved: true, isAdmin: false });
+  await codexChannel("D_REFRESH_CTRL", "refresh-control");
+
+  const before: any = await send("D_REFRESH_CTRL", "U_REFRESH_CTRL", "CODEX_STUB_REFRESH_FAILED", "1990.020");
+  assert.equal(before.engine, "claude", "nothing ran, so the other harness answered");
+  assert.match(String(before.content), /Codex authentication failed.*using Claude/i);
+  resetEngineCooldowns();
+
+  const spawnsBefore = backend.calls.spawn.length;
+  const failure: any = await send("D_REFRESH_CTRL", "U_REFRESH_CTRL", "CODEX_STUB_REFRESH_FAILED_AFTER_TOOL", "1990.021").then(
+    (value) => assert.fail(`expected the turn to fail, got ${JSON.stringify(value).slice(0, 200)}`),
+    (error) => error,
+  );
+  assert.equal(failure.details?.providerKind, "authentication");
+  assert.equal(failure.details?.replaySafe, false, "a tool ran: never replayed");
+  assert.notEqual(failure.details?.channelEngineRefused, true, "still approved: not the refusal");
+  assert.match(String(failure.message), /Failed to refresh token/);
+  assert.equal(isDiagnosableRunError(failure), false, "a login failure opens no diagnosis thread");
+  const spawned = backend.calls.spawn.slice(spawnsBefore).map((call: any) => path.basename(String(call.cmd)));
+  assert.deepEqual(spawned.filter((cmd: string) => cmd === "claude"), [], "no takeover after a tool ran");
+  resetEngineCooldowns();
+});
+
+// What the rewording leaves alone: an unrelated provider failure while the engine is still
+// approved, a stop the person asked for and a failure that is not the provider's.
+test("the rewording is only for a provider failure of an engine the conversation no longer approves", async () => {
+  const { revokedHarnessRefusal } = await import("../src/gateway/run-attempts/revoked-harness.ts");
+  const { isDiagnosableRunError } = await import("../src/gateway/diagnosis.js");
+  resetEngineCooldowns();
+  saveSettings({ engine: "codex", engineFallback: true, engineEnabled: { claude: true, codex: true }, composioMode: "personal" });
+  await setUser("U_REWORD", { name: "Reword", approved: true, isAdmin: false });
+  const approved = await codexChannel("D_REWORD_OK", "reword-approved");
+  const closed = await codexChannel("D_REWORD_REVOKED", "reword-revoked");
+  await saveChannelMeta(closed.slug, { ...(await getChannelMeta(closed.slug)), approvedEngines: ["harness:claude"] });
+
+  const providerError = () => Object.assign(new Error("stream disconnected before completion"), {
+    details: { engine: "codex", providerError: true, providerKind: "transient", replaySafe: false, toolUseCount: 1 },
+  });
+  assert.equal(await revokedHarnessRefusal(providerError(), { engine: "codex", slug: approved.slug, fallbackMeta: {} }), null, "still approved: read as it always was");
+  const reworded: any = await revokedHarnessRefusal(providerError(), { engine: "codex", slug: closed.slug, fallbackMeta: {} });
+  assert.equal(reworded?.details?.channelEngineRefused, true, "a transient provider failure of a revoked engine is the refusal");
+  assert.equal(reworded.details.providerKind, "engine_not_approved");
+  assert.equal(reworded.details.revokedProviderMessage, "stream disconnected before completion");
+  assert.equal(isDiagnosableRunError(reworded), false);
+
+  const stopped = Object.assign(new Error("Codex run was stopped before it finished."), { name: "AbortError", details: { engine: "codex", providerError: true, providerKind: "" } });
+  assert.equal(await revokedHarnessRefusal(stopped, { engine: "codex", slug: closed.slug, fallbackMeta: {} }), null, "a stop stays a stop");
+  const crash = Object.assign(new Error("Codex exited with code 139"), { details: { engine: "codex", processEnded: true, exitCode: 139 } });
+  assert.equal(await revokedHarnessRefusal(crash, { engine: "codex", slug: closed.slug, fallbackMeta: {} }), null, "a crash stays a crash");
+  const otherEngine = Object.assign(providerError(), { details: { ...providerError().details, engine: "claude" } });
+  assert.equal(await revokedHarnessRefusal(otherEngine, { engine: "codex", slug: closed.slug, fallbackMeta: {} }), null, "another engine's failure is not this engine's revocation");
+});
+
+// The same closed stream after a tool ran, still approved: an ordinary failure, as before.
+test("a closed stream after a tool ran on an approved Codex is still an ordinary provider failure", async () => {
+  resetEngineCooldowns();
+  saveSettings({ engine: "codex", engineFallback: true, engineEnabled: { claude: true, codex: true }, composioMode: "personal" });
+  await setUser("U_DISCONNECT_CTRL", { name: "Disconnect", approved: true, isAdmin: false });
+  await codexChannel("D_DISCONNECT_CTRL", "disconnect-control");
+  const failure: any = await send("D_DISCONNECT_CTRL", "U_DISCONNECT_CTRL", "CODEX_STUB_DISCONNECT_AFTER_TOOL", "1990.030").then(
+    (value) => assert.fail(`expected the turn to fail, got ${JSON.stringify(value).slice(0, 200)}`),
+    (error) => error,
+  );
+  assert.equal(failure.details?.providerKind, "transient");
+  assert.notEqual(failure.details?.channelEngineRefused, true);
+  assert.match(String(failure.message), /stream disconnected/);
+});
