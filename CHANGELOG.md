@@ -21,6 +21,12 @@
   next offset, and a binary file comes back whole. A gateway syncing from a peer now says when
   the peer's reply was cut by an older release and that the peer needs this release, and a
   manifest without its list of skills fails the sync instead of being read as an empty library.
+- Changed: a schedule or `/loop` whose run is refused because the harness it needs is not
+  approved in the conversation (a loop thread's session on a harness since taken off the list)
+  posted the same refusal at every fire, every two minutes for a loop, until someone stopped it.
+  It is now paused after the first refusal, with one notice where it delivers that gives the
+  refusal and says to resume it once that is settled — the rule that already pauses a schedule
+  whose creator lost access. A run that started and was stopped part-way is delivered as before.
 - Fixed: taking a Codex license off a conversation's approved harnesses did not stop a Codex
   turn already running there: Codex sends a turn's model requests over one WebSocket, and the
   egress proxy checked the login only when the connection opened, so the turn finished on the

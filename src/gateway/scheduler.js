@@ -86,17 +86,48 @@ async function pauseForArchivedChannel(sched, meta = null) {
 // retired like any one-time row whose run is over (it would otherwise stay, disabled, for ever).
 // The run ledger and the audit row keep what happened.
 export const CREATOR_PAUSED_STATUS = "paused: its creator is no longer allowed to use the agent here";
+// The same rule for the other refusal no later fire can get past on its own: the harness its run
+// needs (its loop thread's session, a pin) is not approved in this conversation, so every fire
+// would post the same refusal until someone changed the approved harnesses or stopped it
+// (channel-engines.js). Refused by the run itself (run.ts / admission), so the run did happen.
+export const HARNESS_PAUSED_STATUS = "paused: its harness is not approved in this conversation";
+
+const PAUSE_REASONS = Object.freeze({
+  creator_not_allowed: {
+    status: CREATOR_PAUSED_STATUS, errorKind: "creator_access",
+    summary: "its creator is no longer allowed to use the agent in this conversation.",
+    why: () => "the person who created it is no longer allowed to use the agent in this conversation.",
+    remedy: (once) => (once ? "A current user can create it again." : "A current user can create it again, or an admin can approve its creator again and resume it."),
+  },
+  harness_not_approved: {
+    status: HARNESS_PAUSED_STATUS, errorKind: "engine_disabled",
+    summary: "the harness its run needs is not approved in this conversation.",
+    why: (refusal) => refusal,
+    remedy: (once) => (once ? "Create it again once that is settled." : "Resume it once that is settled."),
+  },
+});
 
 async function pauseForCreatorAccess(client, sched, run, threadTs) {
+  await pauseSchedule(client, sched, run, threadTs, "creator_not_allowed");
+}
+
+// The run was refused because its harness is not approved here: paused like a creator who lost
+// access, its refusal said once instead of at every fire.
+async function pauseForUnapprovedHarness(client, sched, run, threadTs, refusal) {
+  await pauseSchedule(client, sched, run, threadTs, "harness_not_approved", String(refusal || "").trim());
+}
+
+async function pauseSchedule(client, sched, run, threadTs, reason, refusal = "") {
+  const facts = PAUSE_REASONS[reason];
   const title = (sched.description || sched.prompt || "scheduled task").trim().slice(0, 200);
   const loop = isLoopRow(sched);
   const once = isOneTime(sched);
   sched.enabled = false;
-  updateSchedule(sched.id, { enabled: false, lastStatus: CREATOR_PAUSED_STATUS, executionState: "paused", executionThread: null, activeRunId: null });
-  updateScheduleRun(run.id, { status: "skipped", outcomeSource: "gateway", errorKind: "creator_access", deliveryStatus: "suppressed", completedAt: new Date().toISOString(),
-    summary: `${once ? "Cancelled" : "Paused"}: its creator is no longer allowed to use the agent in this conversation.` });
-  appendScheduleRunEvent(run.id, { kind: "creator_not_allowed" });
-  await logEvent("schedule_paused", { id: sched.id, channel: sched.channelId, slug: sched.slug, author: sched.createdBy, reason: "creator_not_allowed", ...(once ? { retired: true } : {}) });
+  updateSchedule(sched.id, { enabled: false, lastStatus: facts.status, executionState: "paused", executionThread: null, activeRunId: null });
+  updateScheduleRun(run.id, { status: "skipped", outcomeSource: "gateway", errorKind: facts.errorKind, deliveryStatus: "suppressed", completedAt: new Date().toISOString(),
+    summary: `${once ? "Cancelled" : "Paused"}: ${facts.summary}` });
+  appendScheduleRunEvent(run.id, { kind: reason });
+  await logEvent("schedule_paused", { id: sched.id, channel: sched.channelId, slug: sched.slug, author: sched.createdBy, reason, ...(once ? { retired: true } : {}) });
   retireOneTime(sched);
   // A schedule whose failures are silenced (`failureNotify: false`) or that only ever speaks in a
   // direct message on a match is not announced in the conversation, as for every other failure of
@@ -105,10 +136,9 @@ async function pauseForCreatorAccess(client, sched, run, threadTs) {
   // One plain notice where the schedule delivers: its own thread when it has one, else the conversation.
   const what = loop ? "This loop" : sched.kind === "reminder" ? `The reminder *${title}*` : `The scheduled task *${title}*`;
   const then = once ? "was cancelled and did not run" : "was paused and did not run";
-  const remedy = once ? "A current user can create it again." : "A current user can create it again, or an admin can approve its creator again and resume it.";
   try {
     await postNotice(client, { conversationId: sched.channelId, threadKey: threadTs || "",
-      text: `⏸️ ${what} ${then}: the person who created it is no longer allowed to use the agent in this conversation. ${remedy}` });
+      text: `⏸️ ${what} ${then}: ${facts.why(refusal)} ${facts.remedy(once)}` });
   } catch {
     /* the pause and its audit rows stand; the notice is best-effort */
   }
@@ -634,6 +664,12 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
     }
     result = classifyScheduleResult(result);
     recordTaskOutcome(run.id, result);
+    // Refused because the harness it needs is not approved here, before anything ran: no later
+    // fire gets past that on its own, so it is paused and said once (pauseForUnapprovedHarness).
+    if (result.channelEngineRefused === true && result.engineStarted !== true) {
+      await pauseForUnapprovedHarness(client, sched, run, threadTs || (loopTick ? sched.threadTs : ""), result.content);
+      return;
+    }
     sched.executionState = "completed";
     sched.pendingDelivery = result;
     updateSchedule(sched.id, { executionState: "completed", pendingDelivery: result, executionThread: threadTs });

@@ -9886,6 +9886,21 @@ wrong running that." — and a schedule, loop or API run files it as an admissio
 was pinned or defaulted. A takeover candidate the list no longer approves never spawns; the walk
 passes it over, and when none is left the turn's own failure stays the error.
 
+### A schedule or loop refused for its harness pauses (2026-12-14)
+
+A schedule fire or `/loop` tick refused because the harness it needs is not approved in the
+conversation (`channelEngineRefused`, nothing started) would be refused again at every later fire
+until an administrator changed the list or someone stopped it. It follows the rule a schedule
+whose creator lost access already follows (`pauseSchedule`, `src/gateway/scheduler.js`): the row is
+disabled with the status `paused: its harness is not approved in this conversation`, the run
+ledger records the fire as skipped (`errorKind` `engine_disabled`, event `harness_not_approved`),
+a `schedule_paused` audit row names the reason `harness_not_approved`, a one-time schedule is
+retired, and ONE notice is posted where the schedule delivers (a loop's own thread): "⏸️ This loop
+was paused and did not run: <the refusal>. Resume it once that is settled." A schedule whose
+failures are silenced posts nothing, as before. Nothing resumes it on its own. A run that started
+and was stopped part-way (the mid-turn refusal) is delivered as before; the next fire, refused
+before it starts, pauses. API runs and background agents are one-off and unchanged.
+
 ### A refused turn leaves no usage row (2026-12-14)
 
 A turn the gateway refuses before any engine process starts — a harness or license the

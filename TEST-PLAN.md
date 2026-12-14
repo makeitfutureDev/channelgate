@@ -163,6 +163,35 @@ Live acceptance: part of HARNESS-APPROVALS-AUTOMATION-01-LIVE (Claude and Codex)
 - [ ] Codex excluded: the mirror with a thread on Codex and Approved harnesses Claude Code only.
   Pass: no new row on Codex.
 
+## A schedule or loop refused for its harness pauses (0.7.3, 2026-12-14)
+
+Change (CHANGELOG.md, 0.7.3). `pauseSchedule` / `pauseForUnapprovedHarness` in
+`src/gateway/scheduler.js`, the creator-access pause's rule with a second reason.
+
+```sh
+node scripts/run-tests.mjs test/unapproved-harness-automation-pause.test.ts test/stored-author-automation.test.ts
+```
+
+- [x] Automated (2026-12-14): `test/unapproved-harness-automation-pause.test.ts`: a recurring
+  schedule whose run returns the approved-harness refusal is disabled with
+  `paused: its harness is not approved in this conversation`, one `schedule_paused` row
+  (`harness_not_approved`), one notice carrying the refusal's words, and does not fire again; a
+  loop tick pauses its loop with the notice in the loop's own thread; a run stopped part-way
+  (`engineStarted`) is delivered and the schedule stays enabled. The creator-access pause is
+  unchanged (`test/stored-author-automation.test.ts`).
+
+Live acceptance (Claude and Codex), registry case HARNESS-APPROVALS-AUTOMATION-01-LIVE: a private
+Slack QA channel on Xavier, as an organization admin.
+- [ ] Claude excluded: in a thread answered on Claude, start `/loop 2m check the time`; after the
+  first tick set Approved harnesses to Codex only. Pass: the next tick posts ONE notice "⏸️ This
+  loop was paused and did not run: Claude Code is not approved for this conversation. Approved
+  here: Codex (any license). … Resume it once that is settled." and no further tick posts; the
+  Automations page shows the loop paused with that status; the usage ledger has no new Claude row.
+- [ ] Codex excluded: the mirror on a thread answered on Codex with Approved harnesses Claude Code
+  only. Pass: the same, naming Codex.
+- [ ] A daily schedule in the same channel pinned (by its thread) to the excluded harness: run it
+  now from the Automations page. Pass: paused with one notice, as above.
+
 ## A member row's Manage tick keeps the person named (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3). Engine-independent: a settings write, no turn runs. Only Slack's
