@@ -21,6 +21,16 @@
   next offset, and a binary file comes back whole. A gateway syncing from a peer now says when
   the peer's reply was cut by an older release and that the peer needs this release, and a
   manifest without its list of skills fails the sync instead of being read as an empty library.
+- Fixed: taking a Codex license off a conversation's approved harnesses did not stop a Codex
+  turn already running there: Codex sends a turn's model requests over one WebSocket, and the
+  egress proxy checked the login only when the connection opened, so the turn finished on the
+  license that was no longer approved. The proxy now checks an open WebSocket's login every few
+  seconds and closes it once the login may no longer be used, audited; the turn then ends with
+  "This turn stopped part-way: … is not approved for this conversation." The proxy also now asks
+  the approved list about the gateway's own Codex login (sign-in and API key), the channel's own
+  Codex account, Codex EU and the Bedrock and extra Claude logins, as it already did for the
+  gateway's Claude login and every added license. Legacy bridge mode, raw-network channels and
+  `/sudo` host threads have no proxy in the way, so there a running turn still finishes.
 - Fixed: when a conversation's approved harnesses changed just after a turn was admitted, the
   check at the start of its attempt refused it, but the thread said only "Something went wrong
   running that." and a root-cause diagnosis thread was opened. The turn that stopped part-way

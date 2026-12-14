@@ -77,8 +77,35 @@ channel on Xavier, as an organization admin, approved harnesses unrestricted.
   turn in another channel right after answers on Claude with no "authentication is unavailable"
   note.
 - [ ] Codex: the same with a Codex turn on a Codex sign-in LICENSE (`codex-lic-…`) and Approved
-  harnesses set to Claude Code only. Pass: the same sentence naming the license. (On the
-  gateway's own `codex` login a running turn keeps working today: its relay asks no approved list.)
+  harnesses set to Claude Code only, after the turn's first tool call. Pass: within about five
+  seconds of the change the turn stops with the same sentence naming the license (as the reply,
+  no "Something went wrong"), its token count stays small, and the Audit feed has an `egress` row
+  with `blocked: "grant-withdrawn"` for the license's relay. Repeat on the gateway's own `codex`
+  login: the same.
+
+## One swap gate for every license kind; WebSockets rechecked (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3). `relayLicenseOf` (`src/gateway/egress/catalog-rules.js`),
+`relayApprovedIn` (`src/gateway/egress/grants.js`), `watchUpgradedGrants`
+(`src/gateway/egress/proxy.js`).
+
+```sh
+node scripts/run-tests.mjs test/relay-approval-gate.test.ts test/egress-proxy.test.js test/egress-grants.test.js test/egress-service.test.js
+```
+
+- [x] Automated (2026-12-14): `test/relay-approval-gate.test.ts`: for an added Codex sign-in,
+  an added Claude sign-in, a Codex and a Claude provider key, the gateway's Claude login and API
+  key, the gateway's Codex login and API-key relay, the channel Codex account, Codex EU, the extra
+  Claude login and the Bedrock bearer, the relay resolves while the conversation approves its
+  harness (or has no list) and is paused (no value, not revoked) once the list names only the
+  other harness. A Codex `turn.failed` 401 on an added Codex license whose conversation no longer
+  approves it is read as "This turn stopped part-way: <license> is not approved …".
+  `test/egress-proxy.test.js` ("an open WebSocket whose swapped login stops resolving is
+  closed"): a WebSocket swapped at its handshake stays open while its grant resolves, and is
+  closed within the recheck interval once it does not, with a `grant-withdrawn` audit naming the
+  secret and carrying no value.
+- [ ] Not covered, by design: legacy bridge mode, a `rawNetwork` channel and `/sudo` host threads
+  (no proxy in the way: a running turn finishes; admission and the next attempt refuse).
 
 ## Revoked after admission: the refusal, not "Something went wrong" (0.7.3, 2026-12-14)
 

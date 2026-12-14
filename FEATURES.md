@@ -9815,8 +9815,10 @@ What is unchanged, and what this does not do:
   turns and its terminal run on the added license.
 - Legacy bridge mode (`containerEgressMode = "bridge"`) and host `/sudo` threads have no proxy
   and never had this protected login; nothing changes there.
-- Not built: the Codex twin. A Claude-only channel whose HOME still holds an access-only Codex
-  login from before the list changed can still have that placeholder swapped.
+- The Codex twin (since 2026-12-14, below): the proxy refuses the gateway's own Codex login and
+  every other license's relay in a conversation that does not approve it. Not built: a Codex
+  launcher line like Claude's — a nested `codex` in such a channel starts and then fails on the
+  provider's 401.
 
 ### A license taken off the list while its turn is running (2026-12-14)
 
@@ -9831,8 +9833,41 @@ keep using it), is not handed to another license, carries no switch hint, opens 
 thread and is not filed as a login problem by schedules or API runs; the turn's usage is still
 banked. A license that was taking a turn over when it was taken off the list gets no cooldown
 either. An authentication failure of a license the conversation still approves is handled as
-before. The gateway's own Codex login is not checked against the list by the proxy (the twin
-above), so a running turn on it finishes; an added Codex license behaves like Claude.
+before. Since the swap gate below covers every license kind, Codex behaves like Claude on every
+license.
+
+### One swap gate for every license kind; WebSockets are rechecked (2026-12-14)
+
+Every relay a proxy-mode container holds a placeholder for names the license it is
+(`relayLicenseOf`, `src/gateway/egress/catalog-rules.js`): an admin-added license by the id in its
+relay name (sign-ins `claude-lic-`/`codex-lic-`, provider keys `claude-api-`/`codex-api-` and the
+cloud kinds), the gateway's own logins as the built-in licenses — `claude` (its sign-in and the
+`ANTHROPIC_API_KEY`/`ANTHROPIC_AUTH_TOKEN` form), `codex` (its sign-in and API-key relay),
+`codex-channel`, `codex-eu`, `claude-bedrock` (the extra Claude login and the Bedrock bearer). At
+every swap `relayApprovedIn` (`src/gateway/egress/grants.js`) asks the conversation's current
+approved harnesses about that license (an added license must also be switched on). Until now the
+gateway's own Codex, Codex EU, channel Codex and Bedrock relays were not asked. A refused relay is
+paused, never revoked: the request leaves with the placeholder unswapped, the provider answers 401,
+the proxy's `egress` audit row records the unresolved placeholder (as for Claude), and approving
+the license again makes the same placeholder work. The research session token is no engine login
+and is not governed by the list.
+
+A WebSocket is swapped once, at its handshake, and Codex sends a whole turn's model requests over
+one, so a running Codex turn never met the per-request gate again and finished on a license taken
+off the list. The proxy now resolves an open upgraded connection's swapped grants again every five
+seconds (`watchUpgradedGrants`, `src/gateway/egress/proxy.js`) and closes it the moment one no
+longer resolves — revoked, removed, signed out, switched off or no longer approved — with an
+`egress` audit row (`blocked: "grant-withdrawn"`, the secret's name, never a value). A token that
+only rotated still resolves and keeps the connection; a liveness change (the turn ending) is not
+rechecked on an open socket. Codex's reconnect then meets the per-request gate and fails with 401,
+which the attempt loop reads as the mid-turn refusal; a disconnect it reports as transient is
+retried in place, and the retry meets the approval check at the attempt's start — the same refusal.
+
+Where the proxy is not the container's only way out the list cannot stop a running turn: the legacy
+bridge mode (`containerEgressMode = "bridge"`) and a channel's `rawNetwork` hand the container real
+credentials, and a `/sudo` host thread runs on the daemon account's own logins. There the approved
+list is asked only at admission and at each attempt's start (above); a turn already running
+finishes.
 
 ### Every later approval check ends the turn with the same refusal (2026-12-14)
 
