@@ -24,6 +24,7 @@
 import { normalizeName } from "./directory.js";
 import { createMentionResolver } from "../platforms/format/mentions.js";
 import { splitCode } from "../platforms/format/code-regions.ts";
+import { normalizeInlineTables } from "../platforms/format/inline-tables.ts";
 
 const MAX_CELL = 80; // cap very long table cells so a code-block grid stays readable
 
@@ -119,7 +120,8 @@ function renderTable(rows) {
 
 export function mdToMrkdwn(text) {
   if (!text) return "";
-  const src = String(text).replace(/\r\n/g, "\n").split("\n");
+  // Trailing all-blank table rows dropped, blank middle rows kept visible (inline-tables.ts).
+  const src = normalizeInlineTables(String(text).replace(/\r\n/g, "\n")).split("\n");
   const out = [];
   let i = 0;
   let inFence = false;

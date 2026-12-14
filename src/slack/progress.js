@@ -11,6 +11,7 @@ import { setAgentSessionStatus, keepsSessionProcessing, noteSessionStatusRefused
 import { runtimeStatusLabel } from "../gateway/model-info.js";
 import { describeSilence } from "../engines/watchdog.js";
 import { INITIAL_TURN_STATUS, statusFor } from "../gateway/turn-status.ts";
+import { createInlineTableStream, normalizeInlineTables } from "../platforms/format/inline-tables.ts";
 
 // Live feedback: while Claude runs, edit the placeholder every ~1.5s (Slack's chat.update rate
 // limit) with the streamed text + a cursor, falling back to an activity line before any text.
@@ -34,6 +35,17 @@ const STATUS_REASSERT_AFTER_MESSAGE_MS = 1_500;
 // the answer lands, short enough that a jammed status surface costs the reader seconds rather
 // than the answer. The clear itself is never abandoned — only the waiting is bounded.
 const STATUS_CLEAR_GRACE_MS = 5_000;
+
+// The answer stream: the shared inline-table rule (platforms/format/inline-tables.ts), then
+// mention resolution. Same push/flush shape as the mention stream it wraps.
+function createAnswerStream(dir) {
+  const tables = createInlineTableStream();
+  const mentions = createMentionStream(dir);
+  return {
+    push: (text) => mentions.push(tables.push(text)),
+    flush: () => mentions.push(tables.flush()) + mentions.flush(),
+  };
+}
 
 function normalizeLoadingMessage(message) {
   const text = String(message);
@@ -747,8 +759,10 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
   // not a Slack user (an API run's caller-named author) passes "" for an unbound menu.
   const menu = { channel, threadTs, authorId: menuOwnerId === undefined ? authorId : menuOwnerId };
   // Resolve "@Name" → "<@id>" as the answer streams in; the holdback buffer keeps a mention whole
-  // even when it straddles two delta slices (flushed in finalize).
-  let mentionStream = createMentionStream(dir);
+  // even when it straddles two delta slices (flushed in finalize). Inline tables pass the shared
+  // table rule first: a streamed message is never rewritten, so a trailing all-blank row (which
+  // Slack's renderer turns into a cut table and literal pipes) must be held back, not sent.
+  let mentionStream = createAnswerStream(dir);
   // Automatic reply notifications follow the authenticated author's personal preference.
   // DMs already notify their peer; author-less automation never produces an empty mention.
   const requesterTag = replyMentions === true && !isDM && authorId ? `<@${authorId}>` : "";
@@ -1368,7 +1382,7 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
           truncated = false;
           answerStarted = false;
           replyBlocks = [];
-          mentionStream = createMentionStream(dir);
+          mentionStream = createAnswerStream(dir);
           if (e.kind === "answer_note") prefaceParts.unshift(e.text);
           pendingPreface = prefaceParts.join("");
           disarmIdleFlush();
@@ -1464,7 +1478,7 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
           const at = owed.indexOf(part);
           return at === -1 ? owed : owed.slice(0, at) + owed.slice(at + part.length);
         }, fullRaw);
-        const full = pending.trim();
+        const full = normalizeInlineTables(pending.trim());
         // Release any "@name" the holdback buffer was still waiting on (already counted in rawLen).
         const remainder = mentionStream.flush();
         if (remainder && !failed && rawLen > 0) enqueue(() => appendCurrent({ markdown_text: remainder }));

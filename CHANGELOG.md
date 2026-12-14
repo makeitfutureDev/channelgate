@@ -9,6 +9,13 @@
   yes/no on a plan, is `request_approval` (the approval card), then wait for the decision — never
   a plain-text question and never a question form. A deployment that overrides the main page
   keeps its own text until an admin compares it with the new default.
+- Fixed: asked for a table "with one completely empty row at the end", Claude Code and Codex
+  wrote it as a Markdown table in the answer, and Slack showed a table of the first data row only,
+  followed by the literal text `| Tue | 15 |` and `|  |  |`: Slack's renderer ends a table one
+  row before a row whose cells are all blank. Trailing all-blank rows of an inline table are now
+  dropped before the reply is sent (as they already were for `post_table`), on Slack, Microsoft
+  Teams and Google Chat; a blank row in the middle of a table stays as a visibly empty row instead
+  of cutting the table. Tables inside code blocks are unchanged.
 - Fixed: on the admin dashboard's Conversations page, opening a Microsoft Teams or Google Chat
   conversation left the address at `/conversations`, so a reload or a shared link did not reopen
   it (a Slack conversation's address did). Every conversation now gets its own address, the id

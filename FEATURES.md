@@ -16878,6 +16878,16 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   button) are dropped in the one table schema `post_table` and every composed reply's table are
   read through (`tableFieldsSchema`, `src/platforms/reply-blocks.ts`); an empty row in the middle
   stays, and a table of only empty rows is refused. → TEST-PLAN: After a posted chart or table.
+  **Inline Markdown tables follow the same rule** (0.7.3, 2026-12-14): a pipe table written in
+  the answer text loses its trailing rows whose cells are all blank before it is sent, on every
+  chat system — Slack's live `markdown_text` stream (the row is held back until the next line
+  shows whether the table goes on, so it is never sent), Slack's mrkdwn path, and the shared
+  `degradeMarkdown` entry Google Chat and Microsoft Teams format through — all from one module,
+  `src/platforms/format/inline-tables.ts`. Slack's renderer cannot take an all-blank row: it ended
+  the table one data row before it and showed the rest as literal pipes. An all-blank row in the
+  middle is kept, its first cell carrying one no-break space so the table is not cut; a header-only
+  table keeps its header, rows with some blank cells and fenced code are unchanged. → TEST-PLAN:
+  An inline table's trailing blank rows are dropped.
 - **Composed replies** — `compose_reply` (gateway control MCP, `src/slack/reply-blocks.js`)
   attaches native Block Kit to the agent's FINAL answer so one message carries the takeaway and
   its visuals: 1–12 ordered `sections` of type `text` (Markdown → mrkdwn section), `chart` (the
