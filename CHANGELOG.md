@@ -2,6 +2,13 @@
 
 ## 0.7.3 — in development
 
+- Fixed: approving a Slack code channel within about a minute of a Slack reconnect created the
+  channel and then answered "Approved action could not start" ("Slack channel membership has not
+  been verified"), and the open was not recorded. The bot created the channel, so it is a member:
+  the open now records and confirms that, and the code channel no longer takes the origin
+  channel's membership state (its "being verified" mark, or a removal) as its own. Any other
+  channel still waits for the membership check as before.
+
 - Fixed: reading one of a person's threads for them (`my_conversations` `read`, a voice call's
   read) called any app's message "Agent": a person's file posted through an app acting with their
   own token, or another app's message. Only this gateway's own bot is the agent now, on Slack,

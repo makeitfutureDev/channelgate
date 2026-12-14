@@ -70,8 +70,13 @@ export function decideCodeChannelMode(originDir, requested = "auto") {
   return { mode: "worktree", repo, forced: mode === "worktree" };
 }
 
+// The conversation's own lifecycle on its chat system: whether the bot is in it and whether it was
+// closed (conversation-presence.ts). Never inherited: the origin's "pending" stamp after a
+// reconnect, or its removal, says nothing about the code channel, and the code channel's own
+// removal must not be undone by the origin's presence.
+const LIFECYCLE_FIELDS = ["archived", "archivedAt", "archivedReason", "archivedGroups", "botMembership", "botMembershipEventTs"];
 // The code channel's own identity fields; everything else is the origin's.
-const OWN_FIELDS = ["monthlySpendingLimitUSD", "channelId", "name", "type", "platform", "codeChannel", "engine", "licensePool", "model", "effort", "codexAuthSource", "approvedEngines", "workspaceOwnerSlug", "workspaceOrigin", "workspacePolicyIsDM", "workspaceLink"];
+const OWN_FIELDS = ["monthlySpendingLimitUSD", "channelId", "name", "type", "platform", "codeChannel", "engine", "licensePool", "model", "effort", "codexAuthSource", "approvedEngines", "workspaceOwnerSlug", "workspaceOrigin", "workspacePolicyIsDM", "workspaceLink", ...LIFECYCLE_FIELDS];
 
 // Project the ORIGIN's meta onto a code channel: the origin's policy, secrets, skills, engine and
 // switches, this channel's own identity, the origin's effective folder as `workDir` (so the same
@@ -81,6 +86,8 @@ export function inheritedCodeChannelMeta(originMeta, own) {
   const base = { ...(originMeta || {}) };
   delete base._slug;
   delete base.dmUserId;
+  // Deleted only when the code channel has none of its own, so an own value keeps its key's place.
+  for (const field of LIFECYCLE_FIELDS) if (own?.[field] === undefined) delete base[field];
   const next = {
     ...base,
     monthlySpendingLimitUSD: own?.monthlySpendingLimitUSD ?? null,
@@ -92,8 +99,11 @@ export function inheritedCodeChannelMeta(originMeta, own) {
   return next;
 }
 
+// Field by field, so the order a store write left the top-level keys in does not count as a change.
 function sameRecord(a, b) {
-  return JSON.stringify(a) === JSON.stringify(b);
+  const keys = Object.keys(a || {});
+  if (keys.length !== Object.keys(b || {}).length) return false;
+  return keys.every((key) => Object.hasOwn(b, key) && JSON.stringify(a[key]) === JSON.stringify(b[key]));
 }
 
 // Re-project the origin's current meta onto a code channel's row. Called on every inbound message
