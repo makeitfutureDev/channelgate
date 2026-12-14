@@ -2,6 +2,12 @@
 
 ## 0.7.3 — in development
 
+- Fixed: asked to read another conversation's history, Codex went straight to the person's own
+  connected Slack account and reported only that result, once blaming the Network switch, without
+  saying that the gateway's history tool reads only the conversation it is in. The tool's
+  description and the manual's reading page on every chat system now lead with that boundary,
+  then ask for an honest report of what the person's own account returned, and never a cause no
+  tool reported. Nothing could be read from the other conversation before, and nothing can now.
 - Fixed: in a Slack thread, a voice note another person shared just before a request was put
   after the requester's own words in what the agent read. Although it was labelled as that
   person's, Codex could carry it out as if the requester had said it. The other person's

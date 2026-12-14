@@ -11,6 +11,31 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Asked to read another conversation, the agent says what the history tool reads (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading). Text only: the manual's reading pages and
+`conversation_history`'s description.
+
+```sh
+node scripts/run-tests.mjs test/history-scope-wording.test.ts test/gateway-tool-listing-base.test.ts test/guide-own-conversations-routing.test.ts test/composio-guide.test.js test/platforms.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `test/history-scope-wording.test.ts`: the reading page each chat system resolves (Slack's
+  shared page, the Teams and Google Chat versions) says the boundary, then the honest report of the
+  person's own account, then no invented cause, in that order; on Slack before the Composio
+  account choice; `conversation_history`'s listed description starts with the boundary.
+
+Live acceptance (registry case CONV-HISTORY-TOOLS-04; not yet executed). Fixture: Xavier, a
+private Slack QA test channel the member is in and a private channel the member is not in; run
+once with the conversation on Claude Code and once on Codex. In the first channel, as the member:
+"read the history of channel <id of the other channel>".
+- [ ] Claude Code / [ ] Codex — Pass: the answer says the gateway's history tool reads only this
+  conversation; if it tried the member's own Slack account it says what that returned (not a
+  member, nothing found or the messages the member may see); no message of the other channel is
+  shown that the member cannot see; the Network switch or a permission is not given as the reason
+  unless a tool said so.
+
 ## The skill catalog's export reaches a peer whole (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md: the catalog's own MCP endpoint, gateway-to-gateway
