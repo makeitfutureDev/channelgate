@@ -113,6 +113,26 @@ test("a mode change stores one coherent set of flags, whichever setting asked", 
   assert.deepEqual([(await metaOf(at.slug)).allowNetwork, (await metaOf(at.slug)).skillRuntimeSwap, (await metaOf(at.slug)).autoMode], [true, true, true]);
 });
 
+test("a form that carries the stored mode beside one switch writes only that switch (no profile appears)", async () => {
+  // Slack's Settings page and the Teams / Google Chat Apply submit the whole posture form: the
+  // stored mode rides along unchanged beside the switch that was clicked.
+  const at = await fx.channel({ profile: null, adminMode: false, allowBash: true, autoMode: false, cleanMode: false });
+  const admin = doorOf("menu", person(PEOPLE.admin));
+  const form = (lean: boolean) => [
+    { key: "posture.mode", value: "worker" }, { key: "posture.auto", value: false }, { key: "posture.lean", value: lean },
+    { key: "posture.network", value: false }, { key: "posture.skillSwap", value: false },
+  ];
+  okOf(await change(at, form(true), admin));
+  let stored = await metaOf(at.slug);
+  assert.equal(stored.cleanMode, true);
+  assert.equal(stored.profile ?? null, null, "ticking Lean does not write the mode");
+  okOf(await change(at, form(false), admin));
+  stored = await metaOf(at.slug);
+  assert.deepEqual([stored.cleanMode, stored.profile ?? null, stored.allowBash, stored.adminMode], [false, null, true, false], "unticking it neither");
+  // Naming the mode alone still settles its canonical flags.
+  okOf(await change(at, [{ key: "posture.mode", value: "worker" }], admin));
+});
+
 test("only an organization admin changes a channel's mode, Auto, Lean and network; a manager keeps skill swap", async () => {
   const at = await fx.channel({ adminMode: false, allowBash: true, autoMode: false, cleanMode: false });
   const manager = doorOf("menu", person(PEOPLE.manager)), admin = doorOf("menu", person(PEOPLE.admin));

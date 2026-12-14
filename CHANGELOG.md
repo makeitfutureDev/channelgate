@@ -2,6 +2,10 @@
 
 ## 0.7.3 — in development
 
+- Fixed: ticking or unticking Lean (or another switch) on Slack's Settings page also stored the
+  conversation's mode, so a conversation with no stored profile gained `profile: "worker"`. A save
+  now writes only the switch it changes, whichever door sends the mode beside it.
+
 - Fixed (privacy): Slack App Home → Channels, the Activity page and `my_conversations` could
   list a private Slack conversation to authorized people who are not in it, when the gateway had
   stored it as a public channel (rows registered before 2026-08-19, or a channel converted to

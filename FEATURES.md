@@ -1,5 +1,20 @@
 # ChannelGate — Features
 
+## A save that changes one switch writes only that switch (0.7.3, 2026-12-14)
+
+Slack's Settings page (Agent and Access) submits a conversation's whole posture: the stored mode
+rides along beside the switch a person changed. The settings layer's posture writer (`src/gateway/settings/posture.ts`) treated that
+carried mode as a request and stored its canonical form, so ticking or unticking Lean on a
+conversation with no stored profile wrote `profile: "worker"`. The writer now settles an unchanged
+mode only when nothing else of the posture moves (a mode named on its own, such as `/mode worker`,
+still settles its canonical flags); beside a changed switch the save writes that switch alone.
+The rule sits in the layer, so any door that sends the mode with a switch gets it (the admin
+dashboard's conversation editor sends its profile on a save). The Microsoft Teams and Google Chat
+settings card already handed over only the controls a person changed
+(`src/platforms/conversation-settings/general.ts` `submittedAccessChanges`), so it was not affected.
+
+→ TEST-PLAN: A save that changes one switch writes only that switch.
+
 ## A private Slack conversation stored as public is shown to its members only (0.7.3, 2026-12-14)
 
 A Slack conversation's stored kind (`channel`, or the membership-event letter `C`) is no longer

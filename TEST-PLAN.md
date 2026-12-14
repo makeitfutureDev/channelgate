@@ -11,6 +11,26 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A save that changes one switch writes only that switch (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading). Engine-independent: a settings write, no turn runs.
+
+```sh
+node scripts/run-tests.mjs test/settings-posture-access.test.ts test/posture-access-characterization.test.ts test/access-settings.test.js test/channel-settings-modal.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14): `test/settings-posture-access.test.ts`: on a Worker channel with
+  `profile: null`, the whole form (mode `worker` carried, Lean on, then off) stores only
+  `cleanMode` and the profile stays null; the mode named alone still settles.
+
+Live acceptance (engine-independent). Fixture: a private Slack QA channel on Xavier whose stored
+`profile` is null (read-only: `channel_meta`'s `json_extract(data,'$.profile')`), as an organization
+admin.
+- [ ] Settings → Agent: tick Lean, then untick it. Pass: both saves answer "Saved", Lean is shown
+  as it was set, and the stored `profile` is still null afterwards; the `channel_meta_changed`
+  audit rows name `cleanMode` only.
+
 ## A private Slack conversation stored as public is shown to its members only (0.7.3, 2026-12-14)
 
 Fix (FEATURES.md, same heading). Engine-independent: the listing is decided before any turn and no

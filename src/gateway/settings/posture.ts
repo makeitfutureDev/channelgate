@@ -245,8 +245,12 @@ async function reprovision(slug: string): Promise<void> {
 export const postureWriter: SettingWriter = {
   async plan(input: WriterInput): Promise<WriterPlan> {
     if (input.scope !== "channel") throw invalid("A conversation's mode, options and network are settings of the conversation.");
-    // A mode asked for by name that a turn already reads still settles its canonical flags.
-    const asked = [...input.changes, ...input.unchanged.filter((entry) => entry.definition.key === POSTURE_MODE)];
+    // A mode asked for by name that a turn already reads still settles its canonical flags, but
+    // only when nothing else of the posture moves: a form that carries the stored mode beside a
+    // switch it changes (Slack's Settings page, the Teams and Google Chat Apply) asks for that
+    // switch alone, and must not write the mode (a record with no stored profile keeps none).
+    const settlesMode = input.changes.length === 0;
+    const asked = [...input.changes, ...(settlesMode ? input.unchanged.filter((entry) => entry.definition.key === POSTURE_MODE) : [])];
     const changes = new Map(asked.map((change) => [change.definition.key, change.value as unknown]));
     const meta = input.ctx.meta || {};
     const slug = String(input.target.slug || "");
