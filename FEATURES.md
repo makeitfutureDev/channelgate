@@ -88,6 +88,12 @@ ahead, reject, deny). The agent gets "This is an approval, not a question: call 
 with the plan or action in `details` …" as the tool's error and corrects itself in the same turn.
 A plain Yes/No question, a third option such as "Maybe" or "Approve with changes", a
 multiple-choice question and a form with more than one question are posted as before.
+The main page's own sign-off row needs no reference opened: when a person asks for their sign-off
+before the agent acts ("ask me to approve …", "get my OK before …", "confirm with me before you
+…") or the agent needs a yes/no on a plan or action, it calls `request_approval` (the approval
+card) and waits for the decision, never a plain-text question and never a question form. The row
+is shared by every chat system and harness; a deployment that overrides `SKILL.md` keeps its own
+text until an admin compares it with the new default (`gateway_guide` `compare` / `keep`).
 ## A voice call names the caller's direct message as the dashboards do (0.7.3, 2026-12-14)
 
 Every dashboard names a person's own direct message with the agent "Personal conversation with
@@ -16872,6 +16878,16 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   button) are dropped in the one table schema `post_table` and every composed reply's table are
   read through (`tableFieldsSchema`, `src/platforms/reply-blocks.ts`); an empty row in the middle
   stays, and a table of only empty rows is refused. → TEST-PLAN: After a posted chart or table.
+  **Inline Markdown tables follow the same rule** (0.7.3, 2026-12-14): a pipe table written in
+  the answer text loses its trailing rows whose cells are all blank before it is sent, on every
+  chat system — Slack's live `markdown_text` stream (the row is held back until the next line
+  shows whether the table goes on, so it is never sent), Slack's mrkdwn path, and the shared
+  `degradeMarkdown` entry Google Chat and Microsoft Teams format through — all from one module,
+  `src/platforms/format/inline-tables.ts`. Slack's renderer cannot take an all-blank row: it ended
+  the table one data row before it and showed the rest as literal pipes. An all-blank row in the
+  middle is kept, its first cell carrying one no-break space so the table is not cut; a header-only
+  table keeps its header, rows with some blank cells and fenced code are unchanged. → TEST-PLAN:
+  An inline table's trailing blank rows are dropped.
 - **Composed replies** — `compose_reply` (gateway control MCP, `src/slack/reply-blocks.js`)
   attaches native Block Kit to the agent's FINAL answer so one message carries the takeaway and
   its visuals: 1–12 ordered `sections` of type `text` (Markdown → mrkdwn section), `chart` (the

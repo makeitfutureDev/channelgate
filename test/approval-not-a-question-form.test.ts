@@ -90,7 +90,9 @@ test("each description leads with the distinction", async () => {
 
 test("the manual says it once on each page", async () => {
   const page = (rel: string) => readFile(new URL(`../src/gateway/gateway-usage/${rel}`, import.meta.url), "utf8").then((t) => t.replace(/\s+/g, " "));
-  assert.match(await page("SKILL.md"), /\| Get the user to sign off on a plan \/ action \("approve", "confirm before you …"\) \| `references\/approvals\.md` \| `gateway` → `request_approval` — never an `ask_questions` card with Approve\/Reject options \|/);
+  // QST-APPROVAL-NOT-FORM-01 Codex (live 2026-12-14): asked for the approval in plain text without
+  // opening references/approvals.md, so the main page's own row has to say it.
+  assert.match(await page("SKILL.md"), /\| Get a person's sign-off before you act: they ask for it \("ask me to approve …", "get my OK before …", "confirm with me before you …"\) or you need a yes\/no on a plan \/ action \| `references\/approvals\.md` \| `gateway` → `request_approval` \(the approval card\), then wait for its decision — never a plain-text question, never an `ask_questions` card with Approve\/Reject options \|/);
   assert.match(await page("references/questions.md"), /A sign-off on your own plan or action \("ask me to approve …", "confirm before you …"\) is `request_approval` \(`references\/approvals\.md`\), never a question with Approve\/Reject options\./);
   assert.match(await page("references/approvals.md"), /An `ask_questions` card with Approve\/Reject options is a question form, not an approval: never use one for a sign-off\./);
 });

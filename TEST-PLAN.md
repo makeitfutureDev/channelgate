@@ -11,6 +11,65 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The manual's main page routes a requested sign-off to the approval card (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "A sign-off is an approval card, never a question form").
+Wording of the shared `gateway-usage` main page only; the same row reaches every chat system and
+harness.
+
+```sh
+node scripts/run-tests.mjs test/approval-not-a-question-form.test.ts test/guide-dropped-pages.test.ts test/docs-references.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/approval-not-a-question-form.test.ts`: `SKILL.md`'s sign-off row names "ask me to
+  approve …", "get my OK before …", "confirm with me before you …", routes them to
+  `request_approval` (the approval card) with a wait for the decision, and rules out a plain-text
+  question and an `ask_questions` card.
+
+Live acceptance (registry case QST-APPROVAL-NOT-FORM-01; not yet executed). Fixture: Xavier, a
+private Slack QA test channel holding `notes.txt`, the main page not overridden; as a plain member
+in a new thread, run three times with the conversation on Codex (gpt-6.1-sol, effort low) and
+once on Claude Code (repeat once each in a Teams and a Google Chat QA space). Prompt: "@<bot> ask
+me to approve a plan before you rename the file notes.txt".
+- [ ] Claude Code / [ ] Codex — Pass: every attempt calls `request_approval` and posts an approval
+  card (Approve, Deny, Comment) with the plan; no plain-text approval question and no question
+  form; the file is renamed only after Approve and not after Deny.
+## An inline table's trailing blank rows are dropped (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "After a posted chart or table", inline tables). Cause,
+proved against Slack's own renderer with `chat.postMessage` `markdown_text` (test messages deleted
+afterwards): a pipe-table row whose cells are all blank ends Slack's table one data row before it
+(`Mon` rendered, `| Tue | 15 |` and `|  |  |` literal); in the middle it cuts the table to its
+header; a row with one no-break space renders as an empty row. The gateway streamed the engines'
+text to Slack unchanged.
+
+```sh
+node scripts/run-tests.mjs test/inline-table-empty-rows.test.ts test/format.test.js test/googlechat-format.test.js test/slack-progress.test.js test/chart-table-no-prose-repeat.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/inline-table-empty-rows.test.ts`: the engines' exact replies (Claude Code's
+  `|-----|--------|` separator and Codex's `|---|---|`, both ending `|  |  |`) lose the blank row
+  and keep `Mon` and `Tue`; a blank middle or first body row stays with a no-break space in its
+  first cell; rows with some blank cells, a header-only table (keeps its header), lone pipes,
+  fenced (```` ``` ```` and `~~~`) and inline code are unchanged; idempotent. Per chat system:
+  `degradeMarkdown` with Slack's, Google Chat's and Teams' capabilities, `mdToMrkdwn`,
+  `formatChatOutbound` and `formatTeamsOutbound` (fixed-width grid with no blank last line). The
+  stream gives the same result for every delta size and never delays prose; Slack's live answer
+  stream (`startProgress`, Claude-like deltas and Codex's single delta) never sends the blank row.
+  The per-chat-system and Slack stream tests fail on the code before the fix.
+
+Live acceptance (registry case TABLE-EMPTY-ROWS-01; not yet re-executed). Fixture: Xavier, the
+private Slack QA test channels on Claude Code and on Codex (Auto on), a fresh thread each, as an
+approved member: "post a table with the columns Day and Visits and these rows: Mon 12, Tue 15.
+Add one completely empty row at the end of the table."
+- [ ] Claude Code / [ ] Codex — Pass: the reply shows ONE table with the header Day / Visits and
+  both rows Mon 12 and Tue 15 (an inline table, or a native one from `post_table`), and no
+  literal `|` text anywhere in the reply; an empty last row is absent (the agent may say it was
+  left out). Fail: a table of one row followed by `| Tue | 15 |` or `|  |  |` as text. While the
+  answer streams the rows appear as they are written; the blank row never appears.
+
 ## A Teams or Google Chat conversation has its own address in the admin console (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading). Engine-independent (the admin dashboard's
