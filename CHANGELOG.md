@@ -21,6 +21,13 @@
   next offset, and a binary file comes back whole. A gateway syncing from a peer now says when
   the peer's reply was cut by an older release and that the peer needs this release, and a
   manifest without its list of skills fails the sync instead of being read as an empty library.
+- Fixed: a turn the gateway refused before any engine started (a harness the conversation does
+  not approve, a switched-off license, the product license, access, the spending limit) wrote a
+  usage row on the refused license: no model, no tokens, no session. A conversation that approved
+  only Codex while its threads were on Claude collected one such Claude row per refused message,
+  schedule fire, loop tick and API run, and the dashboard counted each as a run. A refusal now
+  writes no row. A refusal after an attempt that did start still keeps that attempt's own row, and
+  a failed attempt that started keeps its row even with zero tokens.
 - Fixed: when an administrator took a license off a conversation's approved harnesses while a
   turn on it was running there, the egress proxy stopped that login for the conversation and the
   engine failed with a 401, which the gateway read as a broken login. When the failure came before

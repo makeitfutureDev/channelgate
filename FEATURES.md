@@ -9834,6 +9834,20 @@ either. An authentication failure of a license the conversation still approves i
 before. The gateway's own Codex login is not checked against the list by the proxy (the twin
 above), so a running turn on it finishes; an added Codex license behaves like Claude.
 
+### A refused turn leaves no usage row (2026-12-14)
+
+A turn the gateway refuses before any engine process starts — a harness or license the
+conversation does not approve, a switched-off license, the product license, access, the spending
+limit (`runAdmissionRefusalKind`, `src/gateway/run-admission-result.js`) — is not a run, and the
+usage ledger gets no row for it, whichever surface banks the result: a chat message, a schedule
+fire or loop tick, a background agent, an API run (`isUnspentRefusal` in `src/gateway/usage.js`,
+asked by `recordUsage` itself). Decided from what happened, never from the wording: the result is
+a refusal, carries no token, no cost and no component accounting, and either no attempt started or
+the attempt that did already banked its own row (`usageRecorded`). Kept as before: the row of a
+failed attempt that started (`recordFailedTurn`), zero tokens or not, and the zero row of a
+refusal that follows an attempt nothing banked (a spending-limit refusal of a retry). The product
+license's monthly per-conversation count is a separate table (`license_usage`) and is unchanged.
+
 ## Google Chat: Composio SDK identities (2026-11-22)
 
 Composio SDK mode (Enterprise) now names Google Chat authors and spaces, on the seam the Teams slice

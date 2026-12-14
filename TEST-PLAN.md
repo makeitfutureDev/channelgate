@@ -75,6 +75,30 @@ approved harnesses unrestricted.
   harnesses set to Claude Code only. Pass: the same sentence naming the license. (On the
   gateway's own `codex` login a running turn keeps working today: its relay asks no approved list.)
 
+## A refused turn leaves no usage row (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3). `isUnspentRefusal` in `src/gateway/usage.js`, asked by `recordUsage`.
+
+```sh
+node scripts/run-tests.mjs test/refused-turn-usage.test.ts
+```
+
+- [x] Automated (2026-12-14): `test/refused-turn-usage.test.ts`: a conversation approving
+  `harness:codex` only, a thread whose session is on Claude; the real orchestrator refuses the
+  message with no process spawned, and banking that result as a message, a schedule fire, a
+  background agent and an API run writes no `usage` row. Control: a failed attempt that started
+  (zero tokens), a spending-limit refusal after an unbanked attempt and a refusal that carries
+  tokens each keep their row; the mid-turn refusal whose attempt was banked adds none.
+
+Live acceptance: part of HARNESS-APPROVALS-AUTOMATION-01-LIVE (Claude and Codex), below.
+- [ ] Claude excluded: a private Slack QA channel on Xavier, a thread answered on Claude, then
+  Approved harnesses set to Codex only. Send a message in the thread, let a schedule and a `/loop`
+  of that thread fire once each and start an API run on the thread. Pass: each is refused with
+  "Claude Code is not approved for this conversation. Approved here: Codex (any license)." and the
+  usage ledger (`/api/usage` or the Usage page filtered to the channel) has no new row on Claude.
+- [ ] Codex excluded: the mirror with a thread on Codex and Approved harnesses Claude Code only.
+  Pass: no new row on Codex.
+
 ## A member row's Manage tick keeps the person named (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3). Engine-independent: a settings write, no turn runs. Only Slack's

@@ -12,6 +12,7 @@ export { costHistoryStart } from "../ee/cost-history.js";
 import { getDb } from "../db/index.js";
 import { getSettings, getCodexModelRates, getAssumedModels } from "../config/settings.js";
 import { countDrop } from "../util/drops.js";
+import { runAdmissionRefusalKind } from "./run-admission-result.js";
 import { resolveCurrentModel, modelDisplayLabel } from "./model-info.js";
 import { engineSupports, engineCostRateKey } from "../engines/registry.js";
 import { engineTokenFigures, isCliModelAlias, reportsCumulativeSessionCost } from "../engines/harness-usage.ts";
@@ -236,6 +237,23 @@ export function claudeTurnCostUSD(result = {}) {
   }
 }
 
+// A turn the gateway REFUSED (run-admission-result.js: a harness this conversation does not
+// approve, a disabled license, the product license, access, the spending limit) that spent
+// nothing: no engine process was started for it — or the attempt that was started already banked
+// its own row (run-attempts/post-run.ts `recordFailedTurn`, `usageRecorded`) — and it carries no
+// token, no cost and no component accounting. Decided from what happened, never from the wording.
+// Writing it anyway put a zero-token, model-less row on the refused license for every refused
+// message, schedule fire, loop tick and API run. A failed attempt that DID spawn is not a refusal
+// result and keeps its row, zero tokens or not.
+export function isUnspentRefusal(result) {
+  if (!result || typeof result !== "object" || !runAdmissionRefusalKind(result)) return false;
+  if (result.engineStarted === true && result.usageRecorded !== true) return false;
+  if (result.usageAccounting?.root || result.raw) return false;
+  if (Number(result.costUSD) > 0 || Number(result.turnCostUSD) > 0) return false;
+  const usage = result.usage && typeof result.usage === "object" ? result.usage : {};
+  return Object.values(usage).every((value) => typeof value !== "number" || value === 0);
+}
+
 // Append one normalized record. Best-effort: a logging failure must never break a run.
 // taskKind: "interactive" | "scheduled" | "background" — where the run originated.
 //
@@ -245,6 +263,9 @@ export function claudeTurnCostUSD(result = {}) {
 // whenever the engine reports no dollar amount of its own (Codex never does — QA API-001). Null on
 // a failure, because a caller must not invent a number the ledger does not have.
 export async function recordUsage({ channelId, slug, authorId, engine, model, taskKind = "interactive", result = {} } = {}) {
+  // A refusal is not a run: nothing of it reached an engine, so it leaves no row (null, as for a
+  // row that could not be written — no caller may publish a cost the ledger does not have).
+  if (isUnspentRefusal(result)) return null;
   try {
     const normalizedResult = { ...result, engine: engine || result.engine || "", model: result.model || model || "" };
     const resolvedEngine = normalizedResult.engine;
