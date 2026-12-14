@@ -2,6 +2,12 @@
 
 ## 0.7.3 — in development
 
+- Fixed: asked "which model and effort does this thread use?", the agent answered from its
+  per-attempt runtime facts and never said which values were the thread's own and which it
+  inherited from the conversation or the gateway default. The facts now add one sentence (100
+  characters per attempt) telling the agent to read that with `list_settings`, on Claude Code and
+  Codex alike.
+
 - Fixed: a thread that keeps the harness its session started on, with no harness of its own, was
   described as inheriting it: after a thread was switched to Codex and then set back to "the
   conversation's default", `list_settings` and the change's answer said "codex (from the gateway

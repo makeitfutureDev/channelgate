@@ -16549,6 +16549,13 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   own now, but it started on codex and keeps it: its next message still runs on codex, not on the
   conversation’s default (claude). To move it, set its harness or license to claude for this
   session." Whether an explicit reset should also move the session is an open owner decision.
+- Per-attempt runtime facts (`src/gateway/runtime-identity.js`): every attempt's prompt carries
+  the engine, configured model and effort it runs with, and (since 0.7.3) one sentence sending a
+  question about where a value comes from to the settings layer: "Whether a value is this
+  thread's own or inherited (conversation, gateway default): call list_settings." The facts name
+  no source themselves: an attempt can run on a retry, a skill's model or another license, and
+  `list_settings` is the one read that says this thread's own, the conversation's, the gateway
+  default's or the session's kept value.
 - Per-thread engine directive: a message starting with `claude` or `codex` (e.g. "@bot codex build
   the feature") switches that thread's engine; it sticks until changed (persisted per channel).
   Direct file attachments and files recovered from an earlier thread message do not suppress the

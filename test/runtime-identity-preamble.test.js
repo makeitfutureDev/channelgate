@@ -49,6 +49,8 @@ function metadata(call) {
   const match = prompt.match(/^\[Gateway runtime for THIS attempt: (\{[^\n]*\})\n/m);
   assert.ok(match, "runtime facts occupy one JSON data line");
   assert.match(prompt, /configured model.*not.*provider-reported/i);
+  // Where a value comes from is the settings layer's answer, not a guess from these facts.
+  assert.match(prompt, /Whether a value is this thread's own or inherited \(conversation, gateway default\): call list_settings\. /);
   assert.match(prompt, /\[Gateway container access for THIS attempt\]/);
   assert.match(prompt, /current access facts supersede earlier turns/);
   assert.match(prompt, /Write-only means masked listing\/reveal surfaces and redacted outputs/);

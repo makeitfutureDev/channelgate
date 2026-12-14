@@ -68,6 +68,24 @@ conversation default is Claude Code, a fresh thread.
 - [ ] Codex start: the same in a conversation whose default is Codex, switching to Claude Code.
   Same pass rule with the harnesses swapped.
 
+### Where harness, model and effort come from (AGENT-SETTINGS-01)
+
+```sh
+node scripts/run-tests.mjs test/runtime-identity-preamble.test.js test/thread-settings-run.test.js
+```
+
+- [x] `test/runtime-identity-preamble.test.js`: every launched attempt's runtime facts (Claude and
+  Codex; fresh, resumed and Clean attempts and a cross-engine fallback) carry "Whether a value is
+  this thread's own or inherited (conversation, gateway default): call list_settings."
+
+Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier with a
+conversation default harness and model set and no effort set, a fresh thread.
+- [ ] Claude Code: "@Xavier which model and effort does this thread use?". Expected: one
+  `list_settings` call; the reply names the harness, model and effort and says each is inherited
+  from the conversation (or the gateway default for the effort). Pass: the sources match
+  `list_settings` and nothing is called the thread's own.
+- [ ] Codex: the same in a conversation whose default is Codex. Same pass rule.
+
 ## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
 
 Fix (FEATURES.md, same heading).
