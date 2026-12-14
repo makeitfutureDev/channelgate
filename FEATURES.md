@@ -19892,7 +19892,14 @@ are retired, bullet by bullet; everything else stands.
 - **Governed skill discovery and mandatory loading**: every catalog row can be disabled without
   disabling its source, approved for member/agent discovery, or made mandatory in every
   conversation. Mandatory implies enabled + discoverable; effective profiles remain mandatory ∪
-  template ∪ channel ∪ personal ∪ dependencies. Catalog search includes source labels, category
+  template ∪ channel ∪ personal ∪ dependencies. Every door that moves one of these switches (the
+  admin Skills page's switches, Restore and organization grant/revoke; the `skill`
+  `set_governance`, `skill_sources` `exclude` and organization-scope `skill_grants` tools) writes
+  ONE `skill_governance_changed` event per request that moved something: `skill` (when one
+  skill moved), `skills`, `changes` (per skill, each moved switch `{ from, to }` as stored after
+  the write, implied moves included), `author` and `source` (`admin-ui` or `gateway-mcp`, with the
+  conversation for the tool), through the one recorder `src/gateway/skills/governance-audit.ts`
+  (0.7.3). Catalog search includes source labels, category
   and source API filters; usage-led screens sort descending and Overview charts the top ten skills.
   Explicit folder sources report missing, unreadable or non-directory roots as failed syncs in
   the API and source status, preserving the last approved skill revision. A valid empty directory

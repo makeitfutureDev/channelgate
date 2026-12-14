@@ -20,6 +20,15 @@
   panel shows them ("This thread runs on harness Codex, model GPT-6-SOL, effort high."), and the
   voice is told to say it whole whether the caller asked about the model, harness, engine or
   effort. Reading still changes nothing, posts nothing and starts no task.
+- Fixed: switching a catalog skill's Enabled, Discoverable or Mandatory state left no audit
+  record, although it changes what every conversation receives. Each such change, from the admin
+  dashboard's Skills page (the switches, Restore, the organization grant and revoke) or from the
+  agent's `skill` `set_governance`, `skill_sources` `exclude` and organization-scope
+  `skill_grants`, now writes one `skill_governance_changed` event naming the skill, each switch
+  that moved with its value before and after (the implied moves included: Mandatory turns
+  Enabled and Discoverable on, disabling drops Mandatory), who did it and from where. A request
+  that changes nothing writes nothing. The admin Activity page lists it as "Skill governance
+  changed".
 - Fixed: on a phone-width screen, an Automations board card that needs attention squeezed its
   main action ("Edit instructions", "Run now"…) into a small button beside Acknowledge, the
   switch and the menu. The main action is now a full-width button on its own row, with the other

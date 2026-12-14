@@ -57,11 +57,14 @@ import { getUsers, getChannelMeta, listChannels } from "../../config/store.js";
 import { listSkillFolderIssues } from "../../gateway/skills/folder-issues.js";
 import { skillSourceDirs } from "../../gateway/folders.js";
 import { logEvent } from "../../util/logger.js";
+import { auditSkillGovernance } from "../../gateway/skills/governance-audit.ts";
 import { syncWorkspaceSkillsOrThrow } from "../../gateway/skills/workspace-sync.js";
 import { skillModelPreference } from "../../gateway/skill-runtime.js";
 
 // The one spelling of the admin-UI principal across the whole audit trail (config/channel-audit.js).
 const ADMIN_UI = ADMIN_UI_ACTOR;
+// The admin dashboard as a door of the skill governance record (src/gateway/skills/governance-audit.ts).
+const ADMIN_DOOR = { author: ADMIN_UI, source: ADMIN_UI };
 
 function guard(fn) {
   return async (req, res, next) => {
@@ -192,19 +195,21 @@ export function createSkillsRouter() {
     const b = req.body || {};
     validateSkillGovernanceChange(skill, b);
     const from = getSettingsVersion();
-    if (b.enabled === false) {
-      revokeSkillsFromOrg([skill.slug]);
-      excludeSkill(skill.slug);
-    } else if (b.enabled === true) restoreSkill(skill.slug);
-    const mandatoryNow = (getOrgAccessGrants().skills || []).some((s) => String(s).toLowerCase() === skill.slug.toLowerCase());
-    if (typeof b.discoverable === "boolean" && !(mandatoryNow && b.discoverable === false && b.mandatory !== false)) setSkillDiscoverable(skill.slug, b.discoverable);
-    if (typeof b.mandatory === "boolean") {
-      if (b.mandatory) {
-        restoreSkill(skill.slug);
-        setSkillDiscoverable(skill.slug, true);
-        grantSkillsToOrg([skill.slug]);
-      } else revokeSkillsFromOrg([skill.slug]);
-    }
+    await auditSkillGovernance([skill.slug], ADMIN_DOOR, () => {
+      if (b.enabled === false) {
+        revokeSkillsFromOrg([skill.slug]);
+        excludeSkill(skill.slug);
+      } else if (b.enabled === true) restoreSkill(skill.slug);
+      const mandatoryNow = (getOrgAccessGrants().skills || []).some((s) => String(s).toLowerCase() === skill.slug.toLowerCase());
+      if (typeof b.discoverable === "boolean" && !(mandatoryNow && b.discoverable === false && b.mandatory !== false)) setSkillDiscoverable(skill.slug, b.discoverable);
+      if (typeof b.mandatory === "boolean") {
+        if (b.mandatory) {
+          restoreSkill(skill.slug);
+          setSkillDiscoverable(skill.slug, true);
+          grantSkillsToOrg([skill.slug]);
+        } else revokeSkillsFromOrg([skill.slug]);
+      }
+    });
     res.json(await synced({ ok: true, skill: skillToApi(getSkill(skill.slug)), settingsVersion: { from, to: getSettingsVersion() } }));
   }));
 
@@ -254,7 +259,7 @@ export function createSkillsRouter() {
   router.post("/skills/catalog/:slug/restore", guard(async (req, res) => {
     const skill = getSkill(req.params.slug);
     if (!skill) return res.status(404).json({ error: "skill not found" });
-    restoreSkill(skill.slug);
+    await auditSkillGovernance([skill.slug], ADMIN_DOOR, () => restoreSkill(skill.slug));
     res.json(await synced({ ok: true, skill: skillToApi(getSkill(skill.slug)) }));
   }));
 
@@ -481,7 +486,7 @@ export function createSkillsRouter() {
     const slugs = Array.isArray(req.body?.slugs) ? req.body.slugs : [];
     if (!slugs.length) return res.status(400).json({ error: "slugs is required" });
     const from = getSettingsVersion();
-    const result = grantSkillsToOrg(slugs);
+    const result = await auditSkillGovernance(slugs, ADMIN_DOOR, () => grantSkillsToOrg(slugs));
     res.json(await synced({ ok: true, ...result, settingsVersion: { from, to: getSettingsVersion() } }));
   }));
 
@@ -489,7 +494,7 @@ export function createSkillsRouter() {
     const slugs = Array.isArray(req.body?.slugs) ? req.body.slugs : [];
     if (!slugs.length) return res.status(400).json({ error: "slugs is required" });
     const from = getSettingsVersion();
-    const result = revokeSkillsFromOrg(slugs);
+    const result = await auditSkillGovernance(slugs, ADMIN_DOOR, () => revokeSkillsFromOrg(slugs));
     res.json(await synced({ ok: true, ...result, settingsVersion: { from, to: getSettingsVersion() } }));
   }));
 

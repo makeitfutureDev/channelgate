@@ -36,6 +36,9 @@ export const EVENT_LABELS = Object.freeze({
   skill_granted: "Skills granted",
   skill_revoked: "Skills revoked",
   skill_template_assigned: "Skill template assigned",
+  // A catalog skill's Enabled, Discoverable or Mandatory switch moved (admin Skills page or the
+  // agent's skill tools; src/gateway/skills/governance-audit.ts).
+  skill_governance_changed: "Skill governance changed",
   gateway_update_started: "Gateway update started",
   // A saved page of the chat operating manual (admin Settings): reviewed against today's shipped
   // page and kept, or replaced by the shipped page.
@@ -85,6 +88,10 @@ export function describeEvent(e = {}) {
     return Object.entries(e.changes)
       .map(([k, c]) => (c && "truncated" in c ? `${k}: ${c.fromCount} → ${c.toCount} entries` : `${k}: ${eventValue(c?.from)} → ${eventValue(c?.to)}`))
       .join(" · ");
+  }
+  if (e.event === "skill_governance_changed" && e.changes && typeof e.changes === "object") {
+    const moved = Object.entries(e.changes).map(([skill, flags]) => `${skill}: ${Object.entries(flags || {}).map(([flag, c]) => `${flag} ${eventValue(c?.from)} → ${eventValue(c?.to)}`).join(", ")}`);
+    return [...moved, ...(e.source ? [`source: ${e.source}`] : [])].join(" · ");
   }
   const bits = [];
   for (const [k, v] of Object.entries(e)) {
