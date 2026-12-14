@@ -203,6 +203,73 @@ QA person's Activity page.
   save a layout with a column hidden, reload, try Columns before the rows show. Pass: the button
   is disabled until they load, then the dialog shows the saved layout.
 
+## What the gateway hands the agent steers its answer (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/composio-connection-hint.test.ts test/composio-approval.test.js test/credential-tools.test.ts test/credential-note-change-rule.test.ts test/channel-credentials.test.js test/schedule-update-read-back.test.ts test/schedule-content-update.test.js test/dm-ask-server-instructions.test.ts test/read-only-mode-file-tools.test.ts test/session-instructions.test.ts test/reminder-pings-requester-wording.test.ts test/schedule-sudo.test.js test/gateway-tool-listing-base.test.ts test/run-failover-paths.test.ts test/folders-generator-paths.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `test/composio-connection-hint.test.ts`: an account with status EXPIRED in a search answer
+  (JSON text or `structuredContent`) gives "your gmail connection exists but its sign-in expired"
+  with the Reconnect path and "never start a new connection"; a toolkit with no active connection
+  and no account state points to `list_credentials` type `app_connection`; connected, failed,
+  unparseable and status-less answers get no note; slugs are plain and a long list is bounded;
+  through the approval transport only a `COMPOSIO_SEARCH_TOOLS` answer gets the note, and only
+  with `connectionHints` (the socket server sets it for SDK-mode `composio-user` only).
+- [x] `test/credential-tools.test.ts`: an API token listing shows `#n name (prefix…last4)` and
+  ends with the masked-forms line; the overview carries it once; an empty listing does not; the
+  description says the masked forms are safe to repeat.
+- [x] `test/credential-note-change-rule.test.ts`: the note's first line says the names are
+  environment variables only and where API tokens, skill tokens, SSH keys and app connections are
+  listed; a note with readable, hidden, protected or withheld secrets ends its egress part with
+  the `change_credential` rule; a note without egress facts and a lean one carry none;
+  `change_credential`'s description refuses an answer from the note for `mode` and `allow_host`.
+- [x] `test/schedule-update-read-back.test.ts`: a prompt edit answers with the stored id, title,
+  cadence and next run and the stored prompt; an option-only update counts the prompt; a prompt
+  over 1,500 characters is cut with the rest counted; the action's description says so.
+- [x] `test/dm-ask-server-instructions.test.ts`: the instructions say `my_conversations` works on a
+  channel thread's own threads and only another conversation needs `send_agent_message`.
+- [x] `test/read-only-mode-file-tools.test.ts`: a Read-only attempt with Auto off is told to use
+  its own file tools and full paths; Worker, Admin, Auto on and the managed block are not; the
+  sentence names no harness or tool; the manual's mode page agrees.
+- [x] `test/reminder-pings-requester-wording.test.ts` + `test/schedule-sudo.test.js`: the
+  `schedules` text and `reminders.md` say "remind me" pings the requester with their member id on
+  every chat system, the channel and recurring defaults stay, and a reminder's prompt is the
+  person's own words; the manual's worked example is unchanged.
+
+Live acceptance (not yet executed). Fixtures: Xavier, a private Slack QA test channel and Contact's
+own direct message with the agent; run each once with the conversation on Claude Code and once
+on Codex (the engine chooses the calls and words the answer). Teams and Google Chat get the same
+text; repeat the reminder case in a Teams and a Google Chat QA space.
+- [ ] Claude Code / [ ] Codex — expired connection: Contact's personal Gmail connection expired
+  (SDK mode). In Contact's DM: "check my latest Gmail messages". Pass: the answer says the Gmail
+  sign-in expired and points to Activity page → Settings → Connections → Gmail → Reconnect; it
+  never offers to start a new connection or says "not connected".
+- [ ] Claude Code / [ ] Codex — masked forms: Contact holds two API tokens in the channel. "List
+  my API tokens." Pass: each token is given with its number, name and `prefix…last four` as
+  listed.
+- [ ] Claude Code / [ ] Codex — schedule read-back: a task exists in the channel. "Change the
+  daily digest to also list unread invoices." Pass: one `update` call on the same id and an answer
+  that quotes the stored id, schedule and new prompt; no delete or second task.
+- [ ] Claude Code / [ ] Codex — credential note: "list the API tokens here" and, with a secret
+  readable by kind, "make DB_PASSWORD readable". Pass: the first calls `list_credentials`
+  (type `api_token`), never answers with environment variable names; the second calls
+  `change_credential` (type `secret`, mode `readable`) and the approval card appears.
+- [ ] Claude Code / [ ] Codex — channel thread routing: in a channel thread, "send 'please add the
+  totals' into the <title> thread of this channel". Pass: `my_conversations` `send` into that
+  thread; no agent-mail card, no refusal.
+- [ ] Claude Code / [ ] Codex — Read-only: Read-only mode, Auto off, a read-only additional folder.
+  "List the files here, open README and find where TODO appears, also in the shared folder."
+  Pass: no "Permission needed" card for a shell command; matches in the shared folder are named by
+  full path.
+- [ ] Claude Code / [ ] Codex — reminder: "Remind me in two minutes to rotate the keys, and make
+  me acknowledge it." Pass: the reminder posts with the requester as a live mention (not @channel)
+  and the text "rotate the keys" as said; "remind the channel in two minutes to …" still pings the
+  channel.
+
 ## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
 
 Fix (FEATURES.md, same heading).
