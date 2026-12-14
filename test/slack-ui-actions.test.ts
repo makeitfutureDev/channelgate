@@ -127,11 +127,51 @@ test("a settled answer repaints the clicked card for everyone; on an ephemeral c
   assert.equal(update.blocks.some((block: any) => block.type === "actions"), false, "a settled card has nothing to click");
   assert.equal(client.of("chat.postEphemeral").length, 0);
 
+  // A top-level ephemeral card is replaced in place through its response_url.
   const responses: any[] = [];
-  await applySlackCardResult(client, { ...envelope, ephemeral: true }, { final: true, text: "Done", replace: uiNotice("Done", "Closed.") },
+  await applySlackCardResult(client, { ...envelope, threadTs: "", ephemeral: true }, { final: true, text: "Done", replace: uiNotice("Done", "Closed.") },
     { respond: async (message: any) => { responses.push(message); }, log: quiet });
   assert.equal(client.of("chat.update").length, 1, "an ephemeral card is not chat.update's");
   assert.deepEqual([responses[0].replace_original, responses[0].text], [true, "Closed."]);
+  assert.equal(client.of("chat.postEphemeral").length, 0);
+
+  // An ephemeral card in a thread is never replaced through its response_url (Slack then shows the
+  // replacement in the channel pane too): it is deleted, and the settled card posted in the thread.
+  const threaded: any[] = [];
+  await applySlackCardResult(client, { ...envelope, ephemeral: true }, { final: true, text: "Done", replace: uiNotice("Done", "Closed.") },
+    { respond: async (message: any) => { threaded.push(message); }, log: quiet });
+  assert.deepEqual(threaded, [{ delete_original: true }]);
+  const [posted] = client.of("chat.postEphemeral");
+  assert.deepEqual([posted.channel, posted.user, posted.thread_ts, posted.text], [CHANNEL, USER, THREAD, "Closed."]);
+  assert.equal(client.of("chat.update").length, 1);
+});
+
+test("a private answer from an ephemeral card in a thread leaves exactly one card, in the thread", async () => {
+  const client = fakeClient();
+  const responses: Array<Record<string, unknown>> = [];
+  const respond = async (message: Record<string, unknown>) => { responses.push(message); };
+  await applySlackCardResult(client, { ...envelope, ephemeral: true }, { final: false, text: "Status", reply: { text: "Status", privately: true } },
+    { respond, log: quiet });
+  // Deleted first, then posted again: never a replace_original that Slack would also show in the channel pane.
+  assert.deepEqual(responses, [{ delete_original: true }]);
+  assert.deepEqual(client.of("chat.postEphemeral").map((args) => [args.channel, args.user, args.thread_ts, args.text]), [[CHANNEL, USER, THREAD, "Status"]]);
+  assert.equal(client.of("chat.postMessage").length, 0);
+
+  // The delete failing does not stop the answer: it is still posted in the thread.
+  const failing = fakeClient();
+  const logged: string[] = [];
+  await applySlackCardResult(failing, { ...envelope, ephemeral: true }, { final: false, text: "Status", reply: { text: "Status", privately: true } },
+    { respond: async () => { throw Object.assign(new Error("gone"), { data: { error: "expired_url" } }); }, log: (line: string) => logged.push(line) });
+  assert.equal(failing.of("chat.postEphemeral").length, 1);
+  assert.match(logged.join("\n"), /card answer \(delete\) failed: expired_url/);
+
+  // A top-level ephemeral card is still replaced in place, and nothing new is posted.
+  const top = fakeClient();
+  const replaced: any[] = [];
+  await applySlackCardResult(top, { ...envelope, threadTs: "", ephemeral: true }, { final: false, text: "Status", reply: { text: "Status", privately: true } },
+    { respond: async (message: any) => { replaced.push(message); }, log: quiet });
+  assert.deepEqual(replaced.map((message) => [message.replace_original, message.response_type, message.text]), [[true, "ephemeral", "Status"]]);
+  assert.equal(top.of("chat.postEphemeral").length, 0);
 });
 
 test("a private answer is an ephemeral message; a refusal is never posted visibly when that fails", async () => {
@@ -244,13 +284,18 @@ test("the legacy cg_bgjob_status button is answered by the router's bgjob.status
   const refresh = status.blocks.at(-1).elements[0];
   assert.deepEqual([refresh.action_id, refresh.value], ["cgui:bgjob.status:0", JSON.stringify({ r: JOB })]);
 
-  // Its Refresh button comes back through the one cgui: handler and replaces the ephemeral answer.
+  // Its Refresh button comes back through the one cgui: handler. The status card sits in the thread,
+  // so it is deleted through its response_url and the refreshed card posted in the same thread:
+  // one card remains, in the thread (a response_url replacement also showed in the channel pane).
   const responses: any[] = [];
   await handleSlackUiAction({ ack: t.ack, respond: async (message: any) => { responses.push(message); },
     body: clickBody(refresh, { container: { is_ephemeral: true } }), client }, { route: router.route, log: quiet });
-  assert.equal(responses[0].replace_original, true);
-  assert.match(responses[0].text, /nightly report/);
-  assert.equal(client.of("chat.postEphemeral").length, 1);
+  assert.deepEqual(responses, [{ delete_original: true }]);
+  const refreshed = client.of("chat.postEphemeral");
+  assert.equal(refreshed.length, 2);
+  assert.deepEqual([refreshed[1].channel, refreshed[1].user, refreshed[1].thread_ts], [CHANNEL, USER, THREAD]);
+  assert.match(refreshed[1].text, /nightly report/);
+  assert.equal(refreshed[1].blocks.at(-1).elements[0].action_id, "cgui:bgjob.status:0", "the refreshed card keeps its Refresh button");
 
   // Another conversation's job reads nothing; an outsider is told privately, and nothing is posted visibly.
   await legacy(OTHER_JOB);

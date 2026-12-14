@@ -100,6 +100,59 @@ conversation default harness and model set and no effort set, a fresh thread.
   from the conversation (or the gateway default for the effort). Pass: the sources match
   `list_settings` and nothing is called the thread's own.
 - [ ] Codex: the same in a conversation whose default is Codex. Same pass rule.
+## A refreshed private status card on Slack stays one card, in its thread (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading). Registry case SLACK-CARD-ROUTER-01.
+
+```sh
+node scripts/run-tests.mjs test/slack-ui-actions.test.ts test/busy-thread-choice.test.js test/slack-approval-object.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `test/slack-ui-actions.test.ts`: Refresh on a thread's private status card answers its
+  `response_url` with `{ delete_original: true }` only and posts the refreshed card with
+  `chat.postEphemeral` and the thread's `thread_ts` (with its Refresh button); a settled card in a
+  thread goes the same way; a failed delete still posts the answer; a top-level ephemeral card is
+  still replaced in place and nothing new is posted.
+
+Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier with Bash on.
+- [ ] Claude Code: as Apps, "Run a background agent that waits two minutes and then tells me the
+  time."; click **Check status** on the started note, then **Refresh** on the private card. Expected:
+  one private status card, in the thread, showing the newer elapsed time. Pass: the channel pane
+  shows no private status card and the thread shows exactly one.
+- [ ] Codex: the same in a thread on Codex. Same pass rule.
+
+## A session continued in a terminal is what its thread continues (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading). Registry case TYPED-CMD-XPLAT-01.
+
+```sh
+node scripts/run-tests.mjs test/session-adopt.test.js test/terminal-attach.test.ts test/typed-commands-xplat.test.ts test/engine-registry.test.js test/codex-eu.test.js test/engine-runtime-seam.test.js test/channel-settings-modal.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `test/session-adopt.test.js`: `/resume` of the thread's own session is planned as a reload
+  (`current: true`, "already continues", "saved history"); `codex resume --no-daemon <id>` reads
+  back in every form (plain, attach helper, with `CODEX_HOME`), an option alone is no id.
+- [x] `test/typed-commands-xplat.test.ts` (`fixtures/chat-resume-handler.mjs`): on Microsoft Teams
+  and Google Chat, for Claude Code and Codex, pasting the thread's own session back retires the
+  thread's warm process (Claude Code), keeps the pin and the session, says the next message reads
+  the saved history and is audited as `session_reloaded`; the next turn resumes the session.
+- [x] `test/terminal-attach.test.ts`: an attach that ends retires the conversation's warm
+  processes after the lease is released (`warmRetired` on `terminal_attach_end`); a refused attach
+  retires none; the retirement takes only that conversation's pool keys.
+- [x] `test/engine-registry.test.js`, `test/codex-eu.test.js`, `test/engine-runtime-seam.test.js`,
+  `test/channel-settings-modal.test.js`: the Codex terminal command is `codex resume --no-daemon`.
+
+Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier.
+- [ ] Claude Code: as Contact, get an answered request in a thread; send `/resume`, run the printed
+  command on the gateway machine, say "remember the word teal", leave; paste `/resume <command>`
+  in the thread; ask "what word did I ask you to remember?". Expected: the paste says the next
+  message reads the saved history; the answer is teal. Pass: the answer names teal.
+- [ ] Codex: the same in a thread on Codex; the printed command contains `codex resume
+  --no-daemon`. Expected: after leaving the terminal no `codex app-server` runs in the channel's
+  container for that session, and the recall turn answers teal. Pass: no "active writer" error and
+  the answer names teal.
 
 ## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
 

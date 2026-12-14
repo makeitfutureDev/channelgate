@@ -1,6 +1,7 @@
 // An isolated ChatGPT login using the existing Codex runner. Residency remains a workspace
 // policy: selecting this harness never changes or proves the workspace's configured region.
 import { readFile } from "node:fs/promises";
+import { CODEX_INTERACTIVE_RESUME } from "./codex-resume.ts";
 import path from "node:path";
 import { commandHealth, validateEngineAdapter } from "./contract.js";
 import { readCodexAuthState } from "./codex-auth.js";
@@ -59,7 +60,7 @@ export function makeCodexEuAdapter(base) {
       const home = target?.runtime?.capabilities?.isolated === true || target?.backend === "container"
         ? target?.container?.codexEuHome || `${target?.container?.home || "/home/agent"}/.codex-eu`
         : codexEuLoginHome();
-      return `env CODEX_HOME='${home.replaceAll("'", "'\\''")}' codex resume '${String(id).replaceAll("'", "'\\''")}'`;
+      return `env CODEX_HOME='${home.replaceAll("'", "'\\''")}' ${CODEX_INTERACTIVE_RESUME} '${String(id).replaceAll("'", "'\\''")}'`;
     },
     sessionState: { ...base.sessionState, channelHistory: false, hostDir: codexEuLoginHome, containerDirKey: "codexEuHome" },
     // Default Codex MCP account configuration must not cross into this isolated login: it reads

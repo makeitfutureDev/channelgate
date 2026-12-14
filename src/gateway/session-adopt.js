@@ -87,7 +87,8 @@ const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
 // live in the terminal type instead.
 const COMMAND_FORMS = [
   { engine: "claude", re: /\bclaude\b[^&|;]*?\s(?:--resume|-r)\s+("[^"]+"|'[^']+'|\S+)/i },
-  { engine: "codex", re: /\bcodex\b(?:\s+exec)?\s+resume\s+("[^"]+"|'[^']+'|\S+)/i },
+  // Options before the id (`codex resume --no-daemon <id>`, engines/codex-resume.ts) are skipped.
+  { engine: "codex", re: /\bcodex\b(?:\s+exec)?\s+resume\s+(?:--?[A-Za-z][\w-]*\s+)*("[^"]+"|'[^']+'|\S+)/i },
 ];
 
 const CD_RE = /\bcd\s+("[^"]+"|'[^']+'|[^\s&|;]+)/i;
@@ -567,7 +568,8 @@ function ago(ms) {
 // and so which of their directories are searched. `engine` in the answer is the LICENSE whose
 // directory held the session — the one the thread must run on to continue it.
 //
-// Returns { ok:true, sessionId, engine, cwd, replacing, message } or { ok:false, message }.
+// Returns { ok:true, sessionId, engine, cwd, replacing, message, current? } or { ok:false, message };
+// `current` is true when the thread already holds that session (nothing to re-pin).
 export async function planSessionAdoption({ arg, slug, threadKey, workDir, threadEngine = "", currentSessionId = "", dirs = {}, target = null, meta = {}, log = () => {} }) {
   const parsed = parseResumeRequest(arg);
   if (!parsed) {
@@ -662,8 +664,22 @@ export async function planSessionAdoption({ arg, slug, threadKey, workDir, threa
     };
   }
 
+  // The thread already holds this session, but it may have been continued somewhere else since (a
+  // terminal on the gateway machine writes the same session file). Nothing is re-pinned; the
+  // caller retires any warm process still holding the thread's older in-memory copy, so the next
+  // message reads the session again from its saved history (`current`).
   if (currentSessionId && currentSessionId === parsed.sessionId) {
-    return { ok: false, message: `This thread is already continuing session \`${shortId(parsed.sessionId)}\` — just send your next message.` };
+    return {
+      ok: true,
+      current: true,
+      sessionId: parsed.sessionId,
+      engine: resolvedEngine,
+      cwd: workDir,
+      replacing: false,
+      message:
+        `This thread already continues session \`${shortId(parsed.sessionId)}\`. ` +
+        "Your next message here picks it up from its saved history, including anything done in it elsewhere since (in a terminal, for example).",
+    };
   }
 
   const last = ago(located.lastActivity);

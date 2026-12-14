@@ -29,6 +29,18 @@
   harness word followed by a hyphen and a letter or digit is now never a directive, on Slack,
   Microsoft Teams and Google Chat; "claude: …", "claude - …", "claude, …" and "use codex for
   this" work as before.
+- Fixed: on Slack, **Refresh** on a private ("Only visible to you") status card in a thread left
+  two private cards, one in the channel pane and one in the thread. A private answer to a card in a
+  thread now deletes that card and posts the new one in the same thread, so exactly one card
+  remains, in the thread. Microsoft Teams and Google Chat were not affected.
+
+- Fixed: pasting the reply footer's terminal command back as `/resume <command>` after continuing
+  the session in a terminal answered "already continuing" and the thread did not continue what was
+  done in the terminal. On Claude Code the thread's warm process kept the session as it was; it is
+  now retired on that paste and whenever an operator's terminal or VS Code attach ends, and the
+  answer says the next message reads the session's saved history. On Codex the next turns failed
+  with "thread already has an active writer" because the terminal's Codex kept a background
+  app-server holding the session; the offered command is now `codex resume --no-daemon <id>`.
 
 - Fixed: reading one of a person's threads for them (`my_conversations` `read`, a voice call's
   read) called any app's message "Agent": a person's file posted through an app acting with their
