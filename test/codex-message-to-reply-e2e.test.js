@@ -171,6 +171,44 @@ test("consecutive Codex message segments reach Slack as separate paragraphs", as
   assert.equal(result.content, "ChannelGate isolates each Slack channel in its own folder.");
 });
 
+// VO-203. A "summarize in exactly two bullets" turn posted THREE bullets on Codex: its commentary
+// message streamed into the Slack reply and, the stream being the reply, stayed in it. The final
+// answer now supersedes streamed commentary (answer_reset), so the thread keeps the answer alone.
+test("Codex commentary is live progress only: the Slack reply keeps the final answer alone", async () => {
+  await setUser("U_CODEX_COMMENTARY", { name: "Codex Commentary", approved: true });
+  // A Slack double that keeps each message by ts, so a retired stream's delete is visible.
+  const messages = new Map();
+  let seq = 0;
+  const ok = async () => ({ ok: true });
+  const client = {
+    chat: {
+      postMessage: async (m) => { const ts = `bot.${++seq}`; messages.set(ts, { ...m, text: String(m.text || "") }); return { ok: true, ts }; },
+      update: ok, postEphemeral: ok,
+      delete: async ({ ts }) => { messages.delete(ts); return { ok: true }; },
+    },
+    users: { info: async ({ user }) => ({ user: { id: user, real_name: "Codex Commentary" } }), list: async () => ({ members: [], response_metadata: {} }) },
+    conversations: { history: async () => ({ messages: [] }), replies: async () => ({ messages: [], response_metadata: {} }) },
+    apiCall: ok,
+    chatStream: ({ channel, thread_ts }) => {
+      const ts = `stream.${++seq}`;
+      let text = "";
+      const streamer = {
+        ts: undefined,
+        append: async ({ markdown_text = "" }) => { streamer.ts = ts; text += markdown_text; messages.set(ts, { channel, thread_ts, text }); },
+        stop: async ({ markdown_text = "", blocks } = {}) => { streamer.ts = ts; text += markdown_text; messages.set(ts, { channel, thread_ts, text, blocks }); return { ok: true }; },
+      };
+      return streamer;
+    },
+  };
+  const root = { type: "message", channel: "D_CODEX_COMMENTARY", channel_type: "im", user: "U_CODEX_COMMENTARY", text: "CODEX_STUB_COMMENTARY_THEN_ANSWER summarize in exactly two bullets", ts: "2004.001" };
+  await processMessageEvent(root, client, { botUserId: "U_BOT", teamId: "T_E2E" });
+  const texts = [...messages.values()].map((m) => m.text).filter(Boolean);
+  const replies = texts.filter((text) => /First point/.test(text));
+  assert.equal(replies.length, 1, `exactly one reply carries the answer: ${JSON.stringify(texts)}`);
+  assert.equal((replies[0].match(/^\s*[-•]\s/gm) || []).length, 2, `the reply has exactly two bullets: ${replies[0]}`);
+  assert.ok(texts.every((text) => !/I will read the note/.test(text)), `no message keeps the commentary: ${JSON.stringify(texts)}`);
+});
+
 // SLK-203. Two subagents left ONE anonymous `wait_agent` row on the card while Claude's equivalent
 // turn showed a named row per child. The cause is upstream and not a parsing slip: `codex exec
 // --json` (CLI 0.153.4, multi-agent v2) never puts child identity on stdout — no spawn call, no

@@ -1,5 +1,19 @@
 # ChannelGate — Features
 
+## A Codex reply is its final answer, never its commentary (0.7.3, 2026-12-14)
+
+Fixed. A current Codex CLI marks each assistant message with a phase: `commentary` (what it is
+about to do) or `final_answer`. The turn's answer was already the final answer alone (`answerContent`
+in `src/engines/codex-stream.ts`), and Microsoft Teams, Google Chat, schedules and background
+agents post that answer. Slack, however, streams the reply live and the streamed message IS the
+reply, so the commentary streamed ahead of the answer stayed in it: "exactly two bullets" arrived
+with three. Commentary is still shown live while the turn works, but when the final answer begins
+after streamed commentary, the Codex stream now sends the shared `answer_reset` event (the one a
+Claude background join already sends): Slack retires the commentary message and the answer is
+streamed as the reply, alone. A turn that ends with commentary only (no final answer) is
+unchanged: the commentary stays and the answerless notice is posted under it. A Codex CLI without
+phases and Claude Code are unchanged.
+→ TEST-PLAN: A Codex reply is its final answer, never its commentary.
 ## On a phone, an automation card's primary action has its own full-width row (0.7.3, 2026-12-14)
 
 Fixed. On the Automations board (Activity and the admin dashboard, one release view,

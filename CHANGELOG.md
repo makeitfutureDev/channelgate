@@ -2,6 +2,10 @@
 
 ## 0.7.3 — in development
 
+- Fixed: on Slack, a Codex reply could keep the commentary Codex writes before its answer ("I will
+  read the note and summarize it"), so a request for "exactly two bullets" got three. Commentary
+  still shows while Codex works; when the final answer starts, it replaces the commentary, and
+  the reply is the answer alone. Teams, Google Chat, schedules and Claude Code were not affected.
 - Fixed: on a phone-width screen, an Automations board card that needs attention squeezed its
   main action ("Edit instructions", "Run now"…) into a small button beside Acknowledge, the
   switch and the menu. The main action is now a full-width button on its own row, with the other
