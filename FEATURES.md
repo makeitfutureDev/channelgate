@@ -7851,8 +7851,11 @@ the deploy", "mark it done". The agent uses one tool, `my_conversations`, with t
   instructions, which every full-toolset turn receives up front, now state the same rule
   (`DM_ASK_ROUTING` in `src/mcp/gateway-server.js`): in the person's own direct message their
   "ask #sales …" goes to `my_conversations` (action `send`) with `channel`; agent mail is for an answer
-  the agent's own task needs, and from a channel thread another channel is reached only with
-  agent mail (one instruction text serves both, so it says both). Codex reads tool
+  the agent's own task needs, and from a channel thread `my_conversations` still works on that
+  channel's own threads (`list`, `read`, `send` into another thread there) while only another
+  conversation is reached with agent mail (one instruction text serves both, so it says both;
+  the earlier "another channel is reached only with agent mail" made Claude refuse a request
+  into another thread of the same channel, 2026-12-14). Codex reads tool
   descriptions directly and was already correct.
 - **The reading and posting pages point to these tools first (2026-12-02).** Asked "What's open in
   #<channel>?" and "tell the <title> thread to …" in a direct message, Codex opened the guide's
