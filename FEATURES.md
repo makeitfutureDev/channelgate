@@ -14779,7 +14779,13 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
 - **One owner for native loop ticks:** after a warm Claude turn completes a native pacing
   call, its process retires so its idle timer cannot duplicate the daemon's durable tick.
   Already queued messages resume the stored session in a fresh process; ordinary turns keep
-  warm reuse. No running turn is interrupted. → TEST-PLAN: Native loop timer ownership.
+  warm reuse. No running turn is interrupted. A cold `claude -p` turn (every Claude sign-in and
+  provider license, and any turn that cannot use the warm pool) is held to the same rule: the
+  CLI writes the turn's result and then stays alive to fire its own wake-up as a hidden turn of
+  the same process, so the runner (`runClaude`) ends the turn at the result of a turn that made
+  a pacing call and stops the process there, before its timer can fire. A turn without a pacing
+  call still ends when the process exits. → TEST-PLAN: Native loop timer ownership; Cold
+  Claude turns hand their loop to the gateway (2026-12-14).
 
 - **Skill usage provenance:** the chat usage report shows one total per skill, current
   conversation metadata, an exact UTC window and authors from recorded usage events. Inferred

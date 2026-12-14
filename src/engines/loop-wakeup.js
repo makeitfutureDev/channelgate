@@ -11,8 +11,12 @@
 // gateway skill, we let the native one run unchanged and adopt its intent: the daemon already
 // watches every tool-use block in the engine stream (see isProgressReportTool), so it can read the
 // pacing decision the model just made and re-arm the thread itself, durably, from the schedule
-// store. A warm process can fire its own timer while idle, so PersistentClaudeSession retires
-// a pacing process after its completed result. Only the daemon owns subsequent ticks.
+// store. A print-mode CLI does not actually exit while one of its timers is pending: it writes
+// the turn's result and stays alive to fire the wakeup itself as a further turn of the same
+// process (Claude Code 2.1.337, cold and warm alike). So both runners treat the result line of
+// a turn that paced itself as the turn's end and retire that process there — runClaude
+// (claude.js) for a cold turn, PersistentClaudeSession for a warm one. Only the daemon owns
+// subsequent ticks.
 //
 // This module is pure normalization: no store access, no scheduling. `gateway/loops.js` owns the
 // arming, so the parsing can be unit-tested without a database.
