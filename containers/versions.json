@@ -4,7 +4,7 @@
   "base": "node:24-bookworm-slim",
   "npm": {
     "@anthropic-ai/claude-code": "2.1.337",
-    "@openai/codex": "0.174.0",
+    "@openai/codex": "0.177.4",
     "mcp-remote": "0.17.4",
     "vercel": "68.6.0",
     "supabase": "3.5.0",

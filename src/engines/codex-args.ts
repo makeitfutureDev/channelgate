@@ -70,6 +70,8 @@ export type CodexArgsInput = {
 };
 
 const IMAGE_RE = /\.(png|jpe?g|gif|webp|bmp|heic|heif)$/i;
+/** `-c` override on every turn: natively discovered skills keep their descriptions (see buildCodexArgs). */
+export const CODEX_KEEP_SKILL_DESCRIPTIONS = "features.omit_skill_descriptions=false";
 
 // The daemon-side helpers an engine spawns during a run (the gateway control MCP, the secret
 // bridges) are NOT resolved from this checkout any more: on the host they are these scripts, but
@@ -162,7 +164,7 @@ export function buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSess
   // A resumed or forked session otherwise keeps the folder its rollout recorded: after the
   // conversation's work folder changed, its commands would start in a folder that is no longer
   // mounted and fail. `-C` is an option of `exec` itself, so it goes BEFORE the subcommand (the
-  // `resume` and `fork` subcommands refuse it after their own name; checked against codex 0.174).
+  // `resume` and `fork` subcommands refuse it after their own name; checked against codex 0.174 and 0.177.4).
   const base = forkSourceSessionId ? ["exec", "-C", cwd, "fork", forkSourceSessionId] : isNewSession ? ["exec"] : ["exec", "-C", cwd, "resume", sessionId as string];
   // An EPHEMERAL run writes no rollout (the gateway's own restricted utility turn, utility-turn.ts):
   // it is fresh by definition, so a resume or fork asked to be one is refused, not half-honoured.
@@ -170,6 +172,12 @@ export function buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSess
   const args = [...base, ...(ephemeral ? ["--ephemeral"] : []), "--json", "--skip-git-repo-check", "-o", outFile];
   // No anonymous usage metrics to OpenAI from any turn (src/engines/codex-telemetry.js).
   args.push("-c", CODEX_NO_TELEMETRY);
+  // Skill descriptions stay in the model's skill list. From codex 0.176 the CLI lists natively
+  // discovered skills (the conversation's shared grants under `.agents/skills`) by name and path
+  // only (`omit_skill_descriptions`, on by default), so the model could no longer tell when a
+  // granted skill applies; `codex debug prompt-input` shows the list with this override as 0.174
+  // gave it. The personal and plugin catalogs below carry their descriptions in the prompt anyway.
+  args.push("-c", CODEX_KEEP_SKILL_DESCRIPTIONS);
   if (isDedicatedCodex(runtimeTarget?.meta) || isChannelCodex(runtimeTarget?.meta) || provider) args.push("-c", 'cli_auth_credentials_store="file"');
   // A provider license (engines/license-adapters.js) points this CLI at its own server. The
   // overrides ride argv because --ignore-user-config drops config.toml; they name the environment

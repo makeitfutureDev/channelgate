@@ -956,6 +956,12 @@ test("every Codex turn switches off anonymous usage metrics, bypass and resume i
   }
 });
 
+test("every Codex turn keeps skill descriptions in the model's skill list (codex 0.176+ omits them by default)", () => {
+  for (const overrides of [{}, { dangerouslySkip: true }, { isNewSession: false }, { clean: true }, { ephemeral: true }, { forkSourceSessionId: "src-session", isNewSession: true }]) {
+    assert.ok(cfgValues(argsFor(overrides)).includes("features.omit_skill_descriptions=false"), JSON.stringify(overrides));
+  }
+});
+
 test("an SSH session's Codex overrides carry the telemetry switch into the interactive CLI", async () => {
   const { codexSessionOverrides } = await import("../src/gateway/ssh-session.js");
   assert.ok(codexSessionOverrides(argsFor()).includes("analytics.enabled=false"));

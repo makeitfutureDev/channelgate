@@ -3,7 +3,7 @@
 // `moveAsideHomeSkills`).
 //
 // Which folders, verified against the pinned CLIs (containers/versions.json) in a scratch HOME:
-//   • Codex 0.174.0 loads every skill under `$CODEX_HOME/skills` of the home it runs with and under
+//   • Codex 0.174.0 and 0.177.4 load every skill under `$CODEX_HOME/skills` of the home it runs with and under
 //     `$HOME/.agents/skills`: recursively (a SKILL.md several folders down counts), through
 //     symbolic links, a loose SKILL.md at the root included. Dot-named entries are not loaded;
 //     `$CODEX_HOME/skills/.system` is Codex's own bundled set, which it rewrites itself.
