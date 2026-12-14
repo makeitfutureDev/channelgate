@@ -11,6 +11,31 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A member row's Manage tick keeps the person named (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3). Engine-independent: a settings write, no turn runs. Only Slack's
+member rows hand over both boxes; Teams, Google Chat, the admin dashboard and the Activity page
+edit each list on its own.
+
+```sh
+node scripts/run-tests.mjs test/access-member-tick.test.ts test/access-settings.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14): `test/access-member-tick.test.ts`: named members [A, B], Named
+  managers, policy Approved members and again Admins only: ticking Manage on A stores
+  `managers: [A]`, keeps `allowedUsers: [A, B]`, and the `channel_meta_changed` row names
+  `managers` only; unticking it restores the managers with the named members untouched. A Use
+  untick still un-names and (under Approved members) excludes without reordering the managers; a
+  re-tick clears the exclusion and does not name again (by design); under Admins only a re-tick
+  names again.
+
+Live acceptance (engine-independent): QA registry case SLACK-ACCESS-01. Fixture: a private Slack
+QA channel on Xavier with Named managers and two named members, as an organization admin.
+- [ ] Settings → Access: tick only Manage on the first named member. Pass: the row shows Use and
+  Manage ticked, `allowedUsers` still holds both people, and the `channel_meta_changed` audit row
+  names `managers` only. Untick Manage: the same, managers back as before.
+
 ## The installer refuses another platform with one plain line (0.7.3, 2026-12-14)
 
 ```sh

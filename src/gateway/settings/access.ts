@@ -112,21 +112,32 @@ export function assertAccessManager(meta: Meta, actor: Who): void {
  * when the policy would still admit them, excludes them. Admins are never excluded, and only an
  * admin or approved user can be ticked: no list admits anyone else. "Manage" is the named-managers
  * list. `who` is the member's standing from the user store.
+ *
+ * A tick that already says what the person has leaves its lists exactly as they are: a member row
+ * hands over BOTH of its boxes whichever one was clicked, so a Manage click carries the unchanged
+ * Use box (and a Use click the unchanged Manage box). Only the box that moved writes, so ticking
+ * Manage never takes a person off the named members (who keep them in if the policy is narrowed
+ * later) and ticking Use never reorders the managers. Ticking Use keeps an existing name. An
+ * unticked Use still takes off a name that admits nobody (a person who is not a user any more):
+ * such a name is a way in the moment they are approved again, and nobody chose that.
  */
 export function memberAccessLists(meta: Meta, userId: string, { use, manage }: { use?: boolean; manage?: boolean }, who: Who = {}) {
   const without = (list: string[]) => list.filter((id) => id !== userId);
   const lists = { allowedUsers: people("allowedUsers")(meta), excludedUsers: people("excludedUsers")(meta), managers: people("managers")(meta) };
-  if (typeof use === "boolean") {
-    lists.allowedUsers = without(lists.allowedUsers);
-    lists.excludedUsers = without(lists.excludedUsers);
-    const policyAdmits = authorized({ ...meta, allowedUsers: [], excludedUsers: [] }, userId, false, who);
+  const canUse = authorized(meta, userId, false, who);
+  const inertName = !who.isAdminUser && !who.isApprovedUser && lists.allowedUsers.includes(userId);
+  const alreadySaid = use ? canUse : !canUse && !inertName;
+  if (typeof use === "boolean" && !alreadySaid) {
     if (use && !who.isAdminUser && !who.isApprovedUser) {
       throw new Error("This person is not a ChannelGate user yet, so no channel setting can let them in. An organization admin approves users (admin dashboard → Users, or the approval card posted when they write to the agent).");
     }
-    if (use && !policyAdmits) lists.allowedUsers.push(userId);
+    const policyAdmits = authorized({ ...meta, allowedUsers: [], excludedUsers: [] }, userId, false, who);
+    lists.excludedUsers = without(lists.excludedUsers);
+    if (use && !policyAdmits && !lists.allowedUsers.includes(userId)) lists.allowedUsers.push(userId);
+    if (!use) lists.allowedUsers = without(lists.allowedUsers);
     if (!use && policyAdmits && !who.isAdminUser) lists.excludedUsers.push(userId);
   }
-  if (typeof manage === "boolean") {
+  if (typeof manage === "boolean" && manage !== lists.managers.includes(userId)) {
     lists.managers = without(lists.managers);
     if (manage) lists.managers.push(userId);
   }
