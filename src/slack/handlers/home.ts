@@ -26,6 +26,7 @@ import { buildHomeTabView as buildHomeTabViewJs, createHomePublisher as createHo
 import { createHomeThreadReader } from "../home-thread-reader.js";
 import { homeThreadBlocks, homeThreadsRefreshKey, homeThreadsSnapshot as homeThreadsSnapshotJs } from "../home-threads.js";
 import { voiceAutoStartHomeBlocks } from "../home-voice-auto-start.js";
+import { confirmedPublicConversation } from "../conversation-privacy.ts";
 import { listConversationMemberIds } from "../members.js";
 import { ensureUserKnown } from "../message-pipeline.js";
 import type { AppContextStore } from "./messages.ts";
@@ -62,14 +63,11 @@ export interface HomeDeps {
   activeAppContexts: AppContextStore;
 }
 
-// Slack spells a conversation's kind two ways: message events use channel/group/mpim/im, while
-// membership events (member_joined_channel) use the single letters C/G. Only these two mean
-// "public channel"; everything else — including a legacy entry whose type was never recorded — is
-// treated as private so it can never leak by accident. store.upsertChannelEntry now agrees: it
-// records "" for an unknown kind (never a manufactured "channel") and never overwrites a type it
-// already knows, so a synthetic event can't relabel a private channel into this set.
-const PUBLIC_CHANNEL_TYPES = new Set(["channel", "C"]);
-
+// A stored public type ("channel", or the membership-event letter "C") is only a CLAIM: rows
+// written before the kind was read from Slack, and channels converted to private since, can say
+// "channel" for a private conversation. ../conversation-privacy.ts confirms the claim with Slack
+// (one cached listing for the whole page, and corrects a stored type Slack contradicts); a row it
+// does not confirm takes the membership path below like any private one.
 // App Home channel list: authorization decides who may USE a channel, but a PRIVATE channel's
 // NAME is itself confidential — Slack only shows it to members. Mirror that: private entries stay
 // in the list only when the viewing user is actually a member, and a failed lookup fails closed
@@ -89,7 +87,7 @@ const homeMembersCache = new Map<string, MembersEntry>(); // channelId -> { at, 
 export async function homeVisibleChannels<T extends HomeConversation>(client: unknown, channels: readonly T[], userId: string,
   { now = Date.now, cache = homeMembersCache, limit = Infinity }: { now?: () => number; cache?: Map<string, MembersEntry>; limit?: number } = {}): Promise<T[]> {
   const { visible } = await visibleConversations(channels, async (c) => {
-    if (PUBLIC_CHANNEL_TYPES.has(c.type as string)) return true;
+    if (await confirmedPublicConversation(client, c, { now })) return true;
     let entry = cache.get(c.channelId);
     if (!entry || now() - entry.at > HOME_MEMBERS_TTL_MS) {
       // A failed lookup throws: the shared pass hides the entry (the private name is not leaked).

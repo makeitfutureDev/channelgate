@@ -60,7 +60,8 @@ export async function runThreadForkBatch(record, { slack, process, create = crea
         // Show the exact approved opening prompt in the child, separately from its compact title.
         await client.chat.postMessage({ channel: channelId, thread_ts: child.forkKey, text: plain(fork.prompt), unfurl_links: false, unfurl_media: false });
         startTurn(release => {
-          const work = Promise.resolve().then(() => run({ type: "message", channel: channelId, channel_type: target.entry.isDM ? "im" : "channel", user: authorId,
+          // Only the DM kind is certain; any other is read from Slack at registration (never "channel").
+          const work = Promise.resolve().then(() => run({ type: "message", channel: channelId, channel_type: target.entry.isDM ? "im" : undefined, user: authorId,
             ts: child.requestTs, thread_ts: child.forkKey, text: fork.prompt, files: [] }, client, {
             botUserId: snapshot.botUserId || "", teamId: snapshot.teamId || "", bypassMention: true,
             syntheticFork: {

@@ -103,7 +103,9 @@ export function startQuestionContinuation(record, client, processMessage, { onEr
     const behalf = await questionBehalfFacts(record, responderId);
     const event = {
       type: "message", channel: record.channelId, user: record.authorId,
-      channel_type: record.isDM ? "im" : "channel", thread_ts: record.threadKey,
+      // Only the DM kind is certain here; any other is read from Slack at registration, so a
+      // synthetic answer never records a private conversation as a public channel.
+      channel_type: record.isDM ? "im" : undefined, thread_ts: record.threadKey,
       ts: `question-${record.id}`, text: formatQuestionAnswers({ ...record, ...behalf }),
     };
     return processMessage(event, client, {

@@ -17,7 +17,9 @@ export async function kickoffCodeChannel({ channelId, requesterId }, { slack, pr
   const now = Date.now();
   const event = {
     channel: channelId,
-    channel_type: entry.type === "group" ? "group" : "channel",
+    // The kind the channel was created with; an unknown one is read from Slack at registration
+    // rather than guessed public.
+    channel_type: ["group", "channel"].includes(entry.type) ? entry.type : undefined,
     user: requesterId,
     text: codeChannelKickoffPrompt(meta.codeChannel),
     ts: `${Math.floor(now / 1000)}.${String(now % 1000).padStart(3, "0")}000`,

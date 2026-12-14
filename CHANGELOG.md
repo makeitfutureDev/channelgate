@@ -16,6 +16,23 @@
   and the guide now say that reading and sending into the person's threads is `my_conversations`,
   and that a post with their own account is not a request to the agent there.
 
+- Fixed: an approved user whom a conversation's Access settings exclude was told "you're not
+  approved to use ChannelGate yet". They are now told they are an approved user that this
+  conversation's Access settings leave out, and to ask an admin or one of its managers; on Slack,
+  Microsoft Teams (messages and message actions) and Google Chat.
+
+- Fixed: ticking or unticking Lean (or another switch) on Slack's Settings page also stored the
+  conversation's mode, so a conversation with no stored profile gained `profile: "worker"`. A save
+  now writes only the switch it changes, whichever door sends the mode beside it.
+
+- Fixed (privacy): Slack App Home → Channels, the Activity page and `my_conversations` could
+  list a private Slack conversation to authorized people who are not in it, when the gateway had
+  stored it as a public channel (rows registered before 2026-08-19, or a channel converted to
+  private since). A conversation is now shown without a membership check only when Slack confirms
+  it is public (one cached listing per page), anything else needs membership, and a stored kind
+  Slack contradicts is corrected to private. A question form's answers and a fork's opening turn
+  no longer record a guessed public kind.
+
 - Fixed: the admin connection lists (and `GET /api/mcp/available`) showed lines of Claude Code's
   `claude mcp list` diagnostics as servers, such as "└ [Warning] [<server>] …", "For help
   configuring MCP servers, see" and "Location". Only real server rows are listed now; they could

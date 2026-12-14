@@ -29,7 +29,10 @@ beforeEach(async () => {
   entry = await getChannelEntry(channelId);
   await saveChannelMeta(entry.slug, { access: "approved" });
   messages = new Map(); reads = 0;
+  // The app's own public-channel listing is what confirms the stored "channel" is public
+  // (src/slack/conversation-privacy.ts); without it the channel takes the membership path.
   client = { auth: { test: async () => ({ ok: true, user_id: bot }) },
+    users: { conversations: async () => ({ channels: [{ id: channelId }] }) },
     conversations: { replies: async ({ ts: thread }) => { reads++; return { messages: messages.get(thread) }; } },
     chat: { getPermalink: async () => ({ permalink: "https://example.slack.com/thread" }) } };
 });

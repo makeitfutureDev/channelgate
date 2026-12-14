@@ -72,6 +72,87 @@ direct message with the agent.
 - [ ] Engine-independent spot check on Teams and Google Chat when their fixtures are resumed: the
   same two messages there. Pass: the same, once per engine.
 
+## An excluded member is told the conversation leaves them out (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading). Engine-independent: the refusal is answered before any turn runs.
+
+```sh
+node scripts/run-tests.mjs test/authorization.test.js test/one-kind-of-user.test.ts test/modes.test.js test/teams-message-actions.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14): `test/authorization.test.js`: each branch with the author's facts —
+  excluded approved member (also in an admins-only conversation), a non-user on the list (still
+  "not approved"), someone else excluded (the policy sentence), admins-only, named members only,
+  not a user, a direct message and a linked source DM (no exclusion), a linked source channel
+  through a DM-shaped surface (exclusion kept). `test/one-kind-of-user.test.ts`: on Microsoft
+  Teams and Google Chat an excluded approved member's message gets the new sentence and no card.
+
+Live acceptance (engine-independent). Fixture: a private Slack QA channel on Xavier with an
+approved non-admin QA account that is a member, whose "Use" box an admin unticks in Settings →
+Access.
+- [ ] As that account, "@agent hello" in the channel. Pass: the reply says the account is an
+  approved ChannelGate user and that this conversation's Access settings leave it out, names an
+  admin or the conversation's managers, does not say "not approved", and no access card is posted.
+  Restore the tick afterwards.
+- [ ] The same on a Microsoft Teams or Google Chat QA conversation, where the account and fixture
+  exist. Pass: as above.
+
+## A save that changes one switch writes only that switch (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading). Engine-independent: a settings write, no turn runs.
+
+```sh
+node scripts/run-tests.mjs test/settings-posture-access.test.ts test/posture-access-characterization.test.ts test/access-settings.test.js test/channel-settings-modal.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14): `test/settings-posture-access.test.ts`: on a Worker channel with
+  `profile: null`, the whole form (mode `worker` carried, Lean on, then off) stores only
+  `cleanMode` and the profile stays null; the mode named alone still settles.
+
+Live acceptance (engine-independent). Fixture: a private Slack QA channel on Xavier whose stored
+`profile` is null (read-only: `channel_meta`'s `json_extract(data,'$.profile')`), as an organization
+admin.
+- [ ] Settings → Agent: tick Lean, then untick it. Pass: both saves answer "Saved", Lean is shown
+  as it was set, and the stored `profile` is still null afterwards; the `channel_meta_changed`
+  audit rows name `cleanMode` only.
+
+## A private Slack conversation stored as public is shown to its members only (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading). Engine-independent: the listing is decided before any turn and no
+engine runs; Claude and Codex cannot affect it.
+
+```sh
+node scripts/run-tests.mjs test/app-home-channels.test.js test/home-threads.test.js test/historical-completion.test.js test/activity.test.js test/activity-access-matrix.test.ts test/conversation-service.test.ts test/my-conversations-tools.test.ts test/question-interactions.test.js test/thread-fork-batch.test.js test/code-channels.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14): `test/app-home-channels.test.js`: a conversation stored as
+  `"channel"` that Slack reports private is hidden from a non-member and shown to a member; a
+  failed listing and lookup hide it; a page of 25 real public channels makes exactly one
+  `users.conversations` call and no `conversations.info` or `conversations.members` call, and a
+  second open within the cache makes none; the stored kind becomes `group`, the letter `C` of a
+  confirmed public channel becomes `channel`, and a stored private kind never becomes public.
+  `test/home-threads.test.js`: the same conversation's threads stay off a non-member's Activity
+  list and reach a member's, and an unanswered lookup hides them and changes nothing stored.
+  Fixtures whose subject is not privacy answer from the store
+  (`test/fixtures/slack-stored-privacy.ts`).
+
+Live acceptance (engine-independent). Fixture: on Xavier, a private Slack QA channel the app is a
+member of whose stored row says `"channel"` (find one read-only:
+`sqlite3 -readonly ~/.channelgate/gateway.db "select channel_id from channels where json_extract(data,'$.type') in ('channel','C')"`
+and pick one Slack reports private to the app), with one approved QA account that is a member and
+one approved QA account that is not.
+- [ ] As the non-member, open the app's Home → Channels. Pass: the private channel is not listed
+  and the header count does not include it. Then open the Activity page and ask the agent in a
+  direct message "list my conversations in every channel". Pass: neither names it.
+- [ ] As the member, do the same. Pass: the channel is listed on Home and its threads appear on
+  the Activity page.
+- [ ] After either open, read the row again (read-only). Pass: its stored type is `group`.
+- [ ] A public QA channel is still listed for an approved non-member, with no delay a person
+  notices.
+
 ## GPT-6.3 Astra in the Codex model choices (0.7.3, 2026-12-14)
 
 Feature (FEATURES.md, "Codex defaults include GPT-6.3 Astra").

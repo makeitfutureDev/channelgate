@@ -52,6 +52,75 @@ main page that predated the `my_conversations` routing rows (reset by an admin o
 The Composio identity rules are unchanged. Every chat system, Claude Code and Codex. → TEST-PLAN:
 Reading and sending into a person's thread from their direct message is `my_conversations`.
 
+## An excluded member is told the conversation leaves them out (0.7.3, 2026-12-14)
+
+An approved ChannelGate user whom a conversation's Access settings exclude (`excludedUsers`, the
+unticked "Use" box) was refused with "you're not approved to use ChannelGate yet. An admin can
+approve you in the Users settings." — untrue for them. `authorizationDenialReason`
+(`src/gateway/modes.js`) now takes the author's facts (`authorId`, `isAdminUser`,
+`isApprovedUser`) and, for an approved non-admin on the conversation's exclusion list, answers
+"you're an approved ChannelGate user, but this conversation's Access settings leave you out. Ask
+an admin or one of its managers to let you use it again." The exclusion is the decisive reason
+even where the policy is narrowed, as it is in `isAuthorized`; a direct message (and a linked
+source DM) has no exclusion list, and a person who is not a user yet is still told so. The other
+sentences are unchanged. Every refusal passes the facts: Slack messages
+(`src/slack/message-pipeline.js`), Microsoft Teams and Google Chat messages
+(`src/platforms/ingest.js`), and the Teams message actions (`src/platforms/msteams/message-actions.ts`,
+which used a fixed "not approved" sentence for every refusal and now gives the same sentence a
+refused message gets). No card is posted for an excluded person, as before.
+
+→ TEST-PLAN: An excluded member is told the conversation leaves them out.
+
+## A save that changes one switch writes only that switch (0.7.3, 2026-12-14)
+
+Slack's Settings page (Agent and Access) submits a conversation's whole posture: the stored mode
+rides along beside the switch a person changed. The settings layer's posture writer (`src/gateway/settings/posture.ts`) treated that
+carried mode as a request and stored its canonical form, so ticking or unticking Lean on a
+conversation with no stored profile wrote `profile: "worker"`. The writer now settles an unchanged
+mode only when nothing else of the posture moves (a mode named on its own, such as `/mode worker`,
+still settles its canonical flags); beside a changed switch the save writes that switch alone.
+The rule sits in the layer, so any door that sends the mode with a switch gets it (the admin
+dashboard's conversation editor sends its profile on a save). The Microsoft Teams and Google Chat
+settings card already handed over only the controls a person changed
+(`src/platforms/conversation-settings/general.ts` `submittedAccessChanges`), so it was not affected.
+
+→ TEST-PLAN: A save that changes one switch writes only that switch.
+
+## A private Slack conversation stored as public is shown to its members only (0.7.3, 2026-12-14)
+
+A Slack conversation's stored kind (`channel`, or the membership-event letter `C`) is no longer
+enough to show its name to someone who is not in it. Rows registered before 2026-08-19 were
+written by a registration that defaulted every unknown kind to `"channel"`, and the store kept a
+known kind for good afterwards, so a private channel recorded that way (or a public channel
+converted to private since) was listed in App Home → Channels, on the Activity page and by
+`my_conversations` to every authorized person, members or not.
+
+- **One rule for every Slack listing** (`src/slack/conversation-privacy.ts`,
+  `confirmedPublicConversation`): a conversation is shown without a membership check only when
+  Slack confirms now that it is public. The app's own listing of the public channels it is in
+  (`users.conversations`, one paged read cached for five minutes per connection) confirms a whole
+  page at once; a row stored as public that the listing does not hold is asked of
+  `conversations.info` (cached ten minutes; a failed lookup is remembered for one). Anything not
+  confirmed takes the membership path private conversations always took, where a failed lookup
+  hides the row. App Home's Channels tab (`src/slack/handlers/home.ts` `homeVisibleChannels`) and
+  the Slack access the Activity page, App Home's Activity tab, the conversation service and
+  `my_conversations` share (`src/slack/home-threads.js` `accessContext`) both call it. A page of 25
+  real public channels costs one listing call and no per-row lookup.
+- **The stored kind is corrected in the safe direction.** When Slack reports a private kind for a
+  row stored as public, the row is rewritten through `upsertChannelEntry` (`src/config/store.js`),
+  which now accepts exactly one change of a known kind: `channel` → `group`/`mpim`. A private kind
+  is never turned public, and a row is never created by the check.
+- **No writer records a guessed public kind.** A question form's submitted answers
+  (`src/slack/questions.js`) and a fork's opening turn (`src/slack/thread-fork-batch.js`) passed
+  `channel_type: "channel"` for every non-DM conversation, which registration takes as Slack's own
+  word; a code channel's first turn (`src/slack/code-channel-kickoff.js`) did the same for an
+  unknown kind. They now leave a non-DM kind unset, so registration reads it from Slack.
+- Microsoft Teams and Google Chat are unaffected: their `/home` list and Activity access read the
+  conversation's roster for every kind (`src/platforms/thread-conversation-surface.ts`,
+  `membersOnly`), never a stored kind.
+
+→ TEST-PLAN: A private Slack conversation stored as public is shown to its members only.
+
 ## Claude Code's Monitor tool has the shell's posture (0.7.3, 2026-12-13)
 
 Fixed. In a Worker channel (shell allowed, Auto off) Claude Code refused its own blocking
