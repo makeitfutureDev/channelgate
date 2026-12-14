@@ -48,6 +48,7 @@ export function combineParts(parts) {
 const REFRESH_FAILED = "Activity couldn’t refresh. We’ll try again automatically.";
 const UNAVAILABLE = "Some activity is temporarily unavailable. We’ll keep trying to refresh it.";
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
+const sameOrder = (a, b) => a.length === b.length && a.every((status, index) => status === b[index]);
 const copyLayout = (layout) => ({ order: [...layout.order], widths: { ...layout.widths }, hidden: new Set(layout.hidden) });
 export function mountFeedTable(root, options) {
     const { api, feed: facts } = options;
@@ -62,7 +63,7 @@ export function mountFeedTable(root, options) {
         rows: [], serverCounts: null, more: {}, pinnedChannels: [], loaded: false, unavailable: false, lastUpdated: 0,
         filter: "active", query: "", ended: "", message: "", actionMessage: "",
         groupBy: isSavedGrouping(facts.defaultGrouping) ? facts.defaultGrouping : "channel", groupByVersion: -1, completedGroupBy: "none", savingGrouping: false,
-        groupOrder: [...defaults], groupOrderVersion: -1, orderDraft: [], savingOrder: false, orderError: "",
+        groupOrder: [...defaults], groupOrderVersion: -1, orderDraft: [], orderBase: [], savingOrder: false, orderError: "",
         layout: defaultLayout(meta), layoutVersion: -1, layoutSource: "", columnsDraft: null, savingColumns: false, columnsError: "",
         expanded: new Set(),
     };
@@ -121,13 +122,16 @@ export function mountFeedTable(root, options) {
         const shown = pinned.length + ordinary.length;
         const pinnedExtra = ended ? null : slots.pinned?.(controller) ?? null;
         const notice = state.ended || state.actionMessage || state.message || (state.unavailable ? UNAVAILABLE : "");
+        // Until the first snapshot the saved group order is unknown: a dialog opened then would offer the
+        // defaults, and saving it would overwrite the person's own order.
+        const orderUnknown = !state.loaded;
         return [
             orderDialog({ draft: state.orderDraft, saving: state.savingOrder, error: state.orderError }),
             columnsDialog({ draft: state.columnsDraft, meta, device, saving: state.savingColumns, error: state.columnsError }),
             slots.dialogs?.(controller),
             h("section", { aria: { label: "Conversations" } }, filterBar({ filter: state.filter, counts, query: state.query, ended,
                 grouping: groupBySelect({ grouping: grouping(), completed: state.filter === "done", disabled: ended || state.savingGrouping }) }), h("div", { class: "notice", attrs: { id: "notice", role: "alert", hidden: !notice } }, notice), h("section", { class: "pinned-section", attrs: { id: "pinned-section", hidden: pinned.length === 0 && !pinnedExtra }, aria: { labelledby: "pinned-title" } }, h("h2", { class: "pinned-heading", attrs: { id: "pinned-title" } }, "Pinned conversations ", h("span", { attrs: { id: "pinned-count" } }, String(pinned.length))), pinnedExtra, table("pinned-table", "pinned-threads", pinned, "Pinned conversations", byChannel)), table("table", "threads", ordinary, null, byChannel), ended ? null : slots.belowTable?.(controller), h("div", { class: "empty", attrs: { id: "empty", role: "status", hidden: shown > 0 || ended } }, h("div", { class: "empty-symbol", aria: { hidden: true } }, "◎"), h("h2", { attrs: { id: "empty-title" } }, empty.title), h("p", { attrs: { id: "empty-copy" } }, empty.copy))),
-            h("footer", { class: "footer" }, h("div", { class: "footer-actions" }, h("span", { class: "summary", attrs: { id: "summary" } }, state.loaded ? summaryText(counts) : "Loading activity…"), h("button", { class: "link-button", attrs: { id: "group-order", type: "button", disabled: ended }, aria: { haspopup: "dialog" }, dataset: { action: "order-open" } }, "⇅ Group order"), h("button", { class: "link-button", attrs: { id: "columns-button", type: "button", disabled: ended }, aria: { haspopup: "dialog" }, dataset: { action: "columns-open" } }, "▤ Columns"), ended ? null : slots.footer?.(controller)), h("div", { class: "footer-actions" }, h("span", { attrs: { id: "result-count" } }, ended ? "" : plural(shown, "conversation")), h("span", { attrs: { id: "updated" } }, state.lastUpdated ? `Updated ${timeFormat.format(state.lastUpdated)}` : "Waiting for updates"))),
+            h("footer", { class: "footer" }, h("div", { class: "footer-actions" }, h("span", { class: "summary", attrs: { id: "summary" } }, state.loaded ? summaryText(counts) : "Loading activity…"), h("button", { class: "link-button", attrs: { id: "group-order", type: "button", disabled: ended || orderUnknown }, aria: { haspopup: "dialog" }, dataset: { action: "order-open" } }, "⇅ Group order"), h("button", { class: "link-button", attrs: { id: "columns-button", type: "button", disabled: ended }, aria: { haspopup: "dialog" }, dataset: { action: "columns-open" } }, "▤ Columns"), ended ? null : slots.footer?.(controller)), h("div", { class: "footer-actions" }, h("span", { attrs: { id: "result-count" } }, ended ? "" : plural(shown, "conversation")), h("span", { attrs: { id: "updated" } }, state.lastUpdated ? `Updated ${timeFormat.format(state.lastUpdated)}` : "Waiting for updates"))),
         ];
     }
     function renderNow() {
@@ -172,8 +176,13 @@ export function mountFeedTable(root, options) {
             loaded: true, unavailable: Boolean(data.unavailable), message: "", lastUpdated: Date.now(),
         };
         const orderVersion = versionOf(data.groupOrderVersion);
-        if (validOrder(data.groupOrder, defaults) && orderVersion >= state.groupOrderVersion)
+        if (validOrder(data.groupOrder, defaults) && orderVersion >= state.groupOrderVersion) {
             Object.assign(fields, { groupOrder: [...data.groupOrder], groupOrderVersion: orderVersion });
+            // An open dialog the person has not touched follows the saved order; a changed draft is theirs.
+            if (state.orderDraft.length && !state.savingOrder && sameOrder(state.orderDraft, state.orderBase)) {
+                Object.assign(fields, { orderDraft: [...data.groupOrder], orderBase: [...data.groupOrder] });
+            }
+        }
         const groupByVersion = versionOf(data.groupByVersion);
         if (isSavedGrouping(data.groupBy) && groupByVersion >= state.groupByVersion && !state.savingGrouping)
             Object.assign(fields, { groupBy: data.groupBy, groupByVersion });
@@ -214,7 +223,7 @@ export function mountFeedTable(root, options) {
         for (const dialog of Array.from(root.querySelectorAll("dialog[open]")))
             dialog.close();
         update({ ended: message || SESSION_ENDED, rows: [], serverCounts: null, more: {}, pinnedChannels: [], query: "", lastUpdated: 0,
-            actionMessage: "", message: "", orderDraft: [], columnsDraft: null, expanded: new Set() });
+            actionMessage: "", message: "", orderDraft: [], orderBase: [], columnsDraft: null, expanded: new Set() });
     }
     // ---------------------------------------------------------------------------------------------
     // Grouping and group order.
@@ -361,8 +370,8 @@ export function mountFeedTable(root, options) {
         search: action => { if (!state.ended)
             update({ query: action.value }); },
         "group-by": action => saveGrouping(action.value),
-        "order-open": () => { if (!state.ended)
-            openDialog("order-dialog", { orderDraft: [...state.groupOrder], orderError: "" }); },
+        "order-open": () => { if (!state.ended && state.loaded)
+            openDialog("order-dialog", { orderDraft: [...state.groupOrder], orderBase: [...state.groupOrder], orderError: "" }); },
         "order-move": action => {
             if (state.savingOrder || state.ended)
                 return;
@@ -476,7 +485,7 @@ export function mountFeedTable(root, options) {
     const closed = (event) => {
         const id = event.target?.id;
         if (id === "order-dialog" && !state.savingOrder)
-            update({ orderDraft: [], orderError: "" });
+            update({ orderDraft: [], orderBase: [], orderError: "" });
         if (id === "columns-dialog" && !state.savingColumns)
             update({ columnsDraft: null, columnsError: "" });
     };

@@ -11,6 +11,48 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Dashboard QA fixes: chart totals, the status cell, Group order before the feed loads (0.7.3, 2026-12-14)
+
+Fixes found by live QA (FEATURES.md: the admin Overview's charts; the Activity status label; the
+Group order dialog). Registry cases UI-DASH-02, ACTIVITY-WEB-04 and ACTIVITY-WEB-10;
+engine-independent (dashboard rendering only: no engine runs any of it).
+
+```sh
+node scripts/run-tests.mjs test/ui-admin-overview.test.ts
+CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-tests.mjs test/activity-feed-table-ui-browser.test.ts test/admin-overview-browser.test.ts
+npm run build:ui && npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14): `test/ui-admin-overview.test.ts`: a bucket of 2,406 runs, 2,345 of
+  them on a model and 61 with an empty model key, tooltips 2,406 with a "No model recorded" row of
+  61 in the neutral colour; a bucket of only no-model runs tooltips 4 with that row alone; cost
+  never gets the row; the runs column stacks the no-model part on top and the tallest column is
+  the whole bucket; `chartData` flags the part for the legend only when a bucket has one.
+- [x] Automated (2026-12-14): `test/activity-feed-table-ui-browser.test.ts`: a working row whose
+  status reads "Working · Direct message (yours) · 2 queued" (the server's answer with that label),
+  at 1440, 1280, 1100, 980, 640 and 390 px: every row's pill stays inside its status cell, paints
+  over no other cell, its clock stays inside the pill, a short label is whole, the long one is cut
+  with an ellipsis at 1440 px and its tooltip starts with the whole label. Without the stylesheet
+  change the clock check fails at 1440 px.
+- [x] Automated (2026-12-14): same file: with a saved order Idle, Error, Waiting, Working and the
+  first `/api/threads` answer held, Group order is disabled while "Loading activity…"; once the
+  answer arrives the dialog shows the saved order; a newer order saved elsewhere replaces an open,
+  untouched draft on the next snapshot; a moved draft stays as moved after another save and
+  snapshot; reopened, the dialog shows the newest saved order. Without the change the button is
+  enabled while loading and the test fails there.
+
+Live acceptance (not yet executed; engine-independent). Fixture: Xavier's admin dashboard and a
+QA person's Activity page.
+- [ ] UI-DASH-02: Overview, Last 30 days; hover a day whose `/api/dashboard` series has runs with
+  model `""`. Expected: the Runs tooltip total equals that day's `series[].runs` and lists "No model
+  recorded" with the difference; the legend lists "No model recorded". Pass: totals equal.
+- [ ] ACTIVITY-WEB-04: at 1440 px, mention the agent with a request that runs about 20 seconds and
+  watch the row while Working. Expected: the status and its clock stay inside the Status column,
+  cut with "…" if long, the full status on hover. Pass: nothing overlaps the Last time.
+- [ ] ACTIVITY-WEB-10: save an order with Idle first, reload, try Group order before the rows show.
+  Expected: the button is disabled until they load; then the dialog shows Idle first. Pass: the
+  dialog never shows the default order in place of the saved one.
+
 ## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
 
 Fix (FEATURES.md, same heading).

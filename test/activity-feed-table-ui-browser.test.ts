@@ -536,3 +536,53 @@ test("a working row's long status label and its clock stay inside the status cel
   await ctx.close();
 });
 
+test("Group order waits for the saved order: disabled while the feed loads, then the saved order, and an untouched open dialog follows a newer one", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+  await fixtures();
+  const f = await activityApp(t, { source: harnessSource(), options: { snapshot: slackSnapshot } });
+  const session = await f.signIn("teams");
+  const save = async (groupOrder: string[]) => assert.equal((await f.post(session, "/api/group-order", { groupOrder })).status, 200);
+  await save(["idle", "error", "waiting", "working"]);
+  const browser = await launchBrowser(t);
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(10_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error: Error) => errors.push(error.message));
+  const csp = await cspCollector(page);
+  await page.goto(await f.link("teams"));
+  await page.waitForURL(/\/activity\/[A-Za-z0-9_-]{16}$/);
+  const home = page.url();
+  // The first snapshot is held until the test lets it through.
+  let release: () => void = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route((url: URL) => url.pathname.endsWith("/api/threads"), async (route: any) => { await held; await route.continue(); });
+  await page.goto(`${home}/feed-harness`);
+  await page.locator("#group-order").waitFor();
+  assert.equal(await page.locator("#summary").textContent(), "Loading activity…");
+  assert.equal(await page.locator("#group-order").isDisabled(), true, "no dialog of the defaults before the saved order is known");
+  release();
+  await page.waitForFunction(() => globalThis.document.getElementById("summary")?.textContent !== "Loading activity…");
+  assert.equal(await page.locator("#group-order").isDisabled(), false);
+  const labels = () => page.locator("#order-list .order-label").allTextContents();
+  await page.locator("#group-order").click();
+  await page.locator("#order-dialog[open]").waitFor();
+  assert.deepEqual(await labels(), ["Idle", "Error", "Waiting", "Working"], "the saved order");
+  // Saved in another tab while this dialog is open and untouched: the dialog follows it.
+  await save(["working", "idle", "error", "waiting"]);
+  await page.evaluate(() => (globalThis as any).__feed.refresh());
+  await page.waitForFunction(() => Array.from(globalThis.document.querySelectorAll("#order-list .order-label")).map(node => node.textContent).join() === "Working,Idle,Error,Waiting");
+  // A draft the person changed stays theirs.
+  await page.getByRole("button", { name: "Move Working down" }).click();
+  assert.deepEqual(await labels(), ["Idle", "Working", "Error", "Waiting"]);
+  await save(["error", "waiting", "working", "idle"]);
+  await page.evaluate(() => (globalThis as any).__feed.refresh());
+  assert.deepEqual(await labels(), ["Idle", "Working", "Error", "Waiting"], "a changed draft is never overwritten");
+  await page.locator("#order-cancel").click();
+  await page.locator("#order-dialog").waitFor({ state: "hidden" });
+  await page.locator("#group-order").click();
+  assert.deepEqual(await labels(), ["Error", "Waiting", "Working", "Idle"], "reopened, the newest saved order");
+  assert.deepEqual(await csp.violations(), []);
+  assert.deepEqual(csp.console, []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

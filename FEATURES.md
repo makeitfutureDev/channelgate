@@ -12466,7 +12466,9 @@ Within each channel (or in Status view), open conversations follow **Error → W
 opens a keyboard- and touch-accessible dialog with up/down buttons, Cancel, Save order and Reset
 to default. Saving stores only the authenticated viewer's preference in their user record; the
 order follows them across browser sessions/devices and live snapshots. Draft moves apply only
-after a successful save. Status filters and search retain the chosen order; Completed stays separate.
+after a successful save. The button is disabled until the first snapshot has said the saved order,
+so the dialog never offers the defaults in its place; an open dialog whose draft is still as it
+was opened follows a newer saved order, and a draft the viewer changed is never replaced. Status filters and search retain the chosen order; Completed stays separate.
 The preference endpoint requires the same session, current admission, Origin and CSRF protections
 as other personal Activity actions. No browser storage or engine call is needed.
 

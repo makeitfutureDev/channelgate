@@ -12,6 +12,11 @@
   ellipsis before the clock and stays in its column at every width; the whole status is its
   tooltip.
 
+- Fixed: on the Activity page, Group order opened right after a reload showed the default order,
+  even once the conversations had loaded, and saving it replaced the person's saved order. The
+  button now waits until the saved order is known, and an open dialog nobody changed follows a
+  newer saved order; a changed draft is never replaced.
+
 - Fixed: reading one of a person's threads for them (`my_conversations` `read`, a voice call's
   read) called any app's message "Agent": a person's file posted through an app acting with their
   own token, or another app's message. Only this gateway's own bot is the agent now, on Slack,
