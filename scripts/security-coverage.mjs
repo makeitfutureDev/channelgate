@@ -73,7 +73,8 @@ const areas = [
   {
     name: "composio-transport", floor: [99, 93, 93],
     include: ["src/mcp/composio-approval.js", "src/mcp/composio-connection-guard.ts"],
-    tests: ["test/composio-connection-guard.test.ts", "test/composio-approval.test.js", "test/composio-chat-toolkits.test.ts"],
+    // The connection note added to a search answer rides the same transport: its test drives that path.
+    tests: ["test/composio-connection-guard.test.ts", "test/composio-approval.test.js", "test/composio-chat-toolkits.test.ts", "test/composio-connection-hint.test.ts"],
   },
   // Who becomes a ChannelGate user, and who is let into a restricted conversation: the two access
   // cards (their request rules and their executors' authority re-checks), the one entry both
