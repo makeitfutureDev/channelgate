@@ -106,7 +106,10 @@ export interface RunQueuedEvent {
   queuedForMs: number;
 }
 
-/** The answer written so far is abandoned (a native background join); a new one follows. */
+/**
+ * The answer written so far is abandoned and a new one follows: a native background join, or
+ * Codex's final answer starting after its streamed commentary (progress, never the reply).
+ */
 export interface AnswerResetEvent {
   kind: "answer_reset";
 }

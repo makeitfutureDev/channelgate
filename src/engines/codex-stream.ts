@@ -101,6 +101,9 @@ export function createCodexStreamHandler(state: CodexStreamState, callbacks: Cod
   let answerText = "";
   let phasedAnswerText = "";
   let hasMessagePhase = false;
+  // Text handed to onDelta since the last answer_reset that is not (yet) known to be the final
+  // answer: commentary, or a message whose phase only its completion will name.
+  let interimStreamed = false;
   const messagePhases = new Map<string, string>();
   let completed = false;
   const answerState = createCodexProgressState();
@@ -249,8 +252,21 @@ export function createCodexStreamHandler(state: CodexStreamState, callbacks: Cod
         // this stream at all. Use it as the cue to go and read who those children are.
         if (codexIsCollabItem(p.item)) announceChildAgents();
         // Best-effort live progress for Slack; final answer content still comes from outFile.
-        const progress = progressFromCodexEvent(p, progressState);
         const phase = explicitPhase || (messageId ? messagePhases.get(messageId) : undefined);
+        const finalPhase = phase === "final" || phase === "final_answer";
+        // Commentary streams live as progress, but it is not the answer: the reply a person keeps
+        // is the final answer alone (result content is final-phase only, see answerContent). So
+        // when the final answer starts after interim text was streamed, the streamed text is
+        // superseded — the same answer_reset a surface already honours for Claude's background
+        // join (Slack retires the streamed message; the others never showed it). Reset the
+        // paragraph state too, so the answer's first delta does not open with a separator.
+        if (finalPhase && interimStreamed && codexItemKey(p.item?.type || "agent_message") === "agentmessage") {
+          interimStreamed = false;
+          progressState.messageItemId = "";
+          progressState.messageTail = "";
+          try { onEvent?.({ kind: "answer_reset" }); } catch { /* a status callback must never end a live run */ }
+        }
+        const progress = progressFromCodexEvent(p, progressState);
         if (progress?.delta || (phase && codexItemKey(p.item?.type) === "agentmessage")) {
           // Commentary remains live progress, never a final answer. Older CLI releases omit
           // phase entirely; their text stays compatible once turn.completed proves success.
@@ -266,6 +282,7 @@ export function createCodexStreamHandler(state: CodexStreamState, callbacks: Cod
         }
         if (progress?.delta) {
           deltaText = appendTail(deltaText, progress.delta, MAX_RETAINED); // fallback content only — outFile is authoritative
+          if (!finalPhase) interimStreamed = true;
           onDelta?.(progress.delta);
         }
         for (const event of [progress?.event, ...(progress?.events || [])]) {

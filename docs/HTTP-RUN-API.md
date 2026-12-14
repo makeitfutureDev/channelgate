@@ -193,7 +193,12 @@ license does not list:
 
 ### Effort and mode for one run: `effort`, `mode`
 
-`effort` sets the reasoning effort for this run. `mode` (`read`, `worker`, `auto`, `full`, `lean`;
+`effort` sets the reasoning effort for this run. It must be one the model that will run offers
+(the run's `model`, else the conversation's or the gateway's default for that license); any other
+returns 400 naming the effort and what is offered, before a job starts. A reused conversation
+(`conversationKey`) without `model` may hold its own model, so its effort is checked against the
+license's whole list at the start and against the thread's model when its turn starts: a mismatch
+then fails that job with the same message in `error`. Omit `effort` to use the default. `mode` (`read`, `worker`, `auto`, `full`, `lean`;
 `bash`, `admin`, `autonomous` and `clean` are aliases) can only narrow what the conversation
 allows: it never grants Admin mode, shell commands or Auto beyond what the conversation's own
 mode permits, never turns Lean off, and never chooses the runtime or what the container mounts. An unknown `mode` returns

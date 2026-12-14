@@ -85,7 +85,12 @@
           "delta": "\n\nLooking at the logs."
         },
         {
-          "delta": "\n\nThe fix "
+          "event": {
+            "kind": "answer_reset"
+          }
+        },
+        {
+          "delta": "The fix "
         },
         {
           "delta": "is in."

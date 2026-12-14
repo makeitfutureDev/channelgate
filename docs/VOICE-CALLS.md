@@ -379,7 +379,9 @@ retained release that does not claim a page still reaches.
 - `src/gateway/voice/settings-tools.ts` — the voice door of the settings layer
   (`src/gateway/settings/`): `read_settings` and `change_setting` for the thread the call is in
   (never a `personal.*` setting: that call is answered with the layer's voice refusal),
-  acting as the account the conversation service admitted. It decides nothing about a setting;
+  acting as the account the conversation service admitted. `read_settings` leads with `say`,
+  one sentence naming harness, model and effort as the Activity Settings panel shows them
+  (`runtimeSummaryText`), which the voice is told to say whole. It decides nothing about a setting;
   what it does decide is the confirmation. The tool has no `confirmed` argument: the first call
   prepares a plan (`prepareSettingsChange`) and returns its read-back, the plan is held on the
   call, and a second call with the same setting and value commits it only when the call is still

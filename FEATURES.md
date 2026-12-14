@@ -1,5 +1,19 @@
 # ChannelGate — Features
 
+## A Codex reply is its final answer, never its commentary (0.7.3, 2026-12-14)
+
+Fixed. A current Codex CLI marks each assistant message with a phase: `commentary` (what it is
+about to do) or `final_answer`. The turn's answer was already the final answer alone (`answerContent`
+in `src/engines/codex-stream.ts`), and Microsoft Teams, Google Chat, schedules and background
+agents post that answer. Slack, however, streams the reply live and the streamed message IS the
+reply, so the commentary streamed ahead of the answer stayed in it: "exactly two bullets" arrived
+with three. Commentary is still shown live while the turn works, but when the final answer begins
+after streamed commentary, the Codex stream now sends the shared `answer_reset` event (the one a
+Claude background join already sends): Slack retires the commentary message and the answer is
+streamed as the reply, alone. A turn that ends with commentary only (no final answer) is
+unchanged: the commentary stays and the answerless notice is posted under it. A Codex CLI without
+phases and Claude Code are unchanged.
+→ TEST-PLAN: A Codex reply is its final answer, never its commentary.
 ## On a phone, an automation card's primary action has its own full-width row (0.7.3, 2026-12-14)
 
 Fixed. On the Automations board (Activity and the admin dashboard, one release view,
@@ -5741,6 +5755,18 @@ commands start no harness):
   harness has several here), model and effort; "the default" gives the thread back to the
   conversation's choice. It works for a thread on Slack, Microsoft Teams and Google Chat and
   whichever harness the thread runs on.
+- **Asked about any one of the three, the voice names all three (0.7.3).** `read_settings`
+  starts with `say`, one sentence built by the layer (`runtimeSummaryText` in
+  `src/gateway/settings/runtime.ts`, each value worded by `panelValueText` in `wording.ts`):
+  harness, model and effort as the Activity page's Settings panel shows them, a harness's
+  display name and a model's display label instead of their ids, "(default from the gateway)"
+  or "(default from the conversation)" for an inherited value, "(this thread started on it and
+  keeps it)" for a session's own, and "default (follows the conversation)" for an effort left
+  to the model ("This thread runs on harness Claude Code (default from the gateway), model …,
+  effort default (follows the conversation)."). The tool's description and the voice's settings
+  rule tell it to say that sentence whole when the caller asks about the model, harness, engine
+  or effort. The per-setting lines and choices are still in the answer. GPT-Live has no tools: it
+  delegates such a question to the channel agent as a question (unchanged).
 - **A spoken change is never made on the voice model's word alone.** The tool has no "confirmed"
   argument. Its first call changes nothing: the layer says what would change ("Change Effort
   from default to high."), the plan is held on the call and the voice reads the sentence to the
@@ -10654,6 +10680,29 @@ successful job from a model it had not asked for, with nothing saying so.
   serve the model is still skipped, and the pool is never searched for one that can serve a model
   the named license cannot); every stored value — a thread, channel or gateway model of the other
   harness is still dropped silently, because nobody is waiting on that request to be told.
+
+## The run API refuses an effort its model does not offer (2026-12-14)
+
+`POST /api/runs` with an `effort` the model that will run does not offer (`"ludicrous"`, or
+`"ultra"` on a model without it) used to answer 202 and run on the default effort (Claude `high`,
+Codex `medium`). The per-run `effort` is a pin, judged by the settings layer's rule for a new
+effort (`effortBelongsToModel`; a model without its own list offers its harness's).
+
+- Admission (`startClaimedRun`) answers 400 before a job, kickoff, file or in-flight slot exists.
+  The model judged is the run's `model`, else the conversation's, else the gateway default for that
+  license (`apiRunModel`, `src/gateway/api-run-effort.ts`). The sentence is
+  `unofferedEffortReason` (`src/engines/registry.js`) plus the remedy: `Effort "ludicrous" is not
+  offered by Claude Code's default model. It offers: low, medium, high, xhigh. Name an offered
+  effort in `effort`, or omit `effort` to use the default.`
+- A continued conversation (`conversationKey`) without `model` may hold its own model pin: there
+  admission refuses only an effort the license offers for no model (or, without `harness`, that no
+  license offers), and the turn asks again with the model it resolved (`resolveModel`,
+  `src/gateway/run-stages/session.ts`, origin `api_foreground` only): the job fails with the same
+  sentence and no engine starts.
+- The effort is matched and stored in lower case. Unchanged: an omitted `effort`, a replay of an
+  accepted request (the original job), and every stored effort (still kept while it fits).
+- A model with no effort levels at all would be refused with "it has no effort levels"; no shipped
+  model has none today (a model without its own list offers its harness's list).
 
 ## A health check starts each CLI once (2026-11-22)
 

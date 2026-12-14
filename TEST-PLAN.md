@@ -11,6 +11,34 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A Codex reply is its final answer, never its commentary (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading). Codex only by nature (Claude Code has no
+message phases); Claude is checked unchanged.
+
+```sh
+node scripts/run-tests.mjs test/codex-stream.test.ts test/codex-message-to-reply-e2e.test.js test/codex-event-streams.test.js test/codex-completion.test.js test/slack-progress.test.js test/answerless-turn.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/codex-stream.test.ts`: commentary, then a final answer → the deltas, then one
+  `answer_reset`, then the answer with no leading separator; no reset for a final answer alone, a
+  stream without phases, or commentary alone; one reset when the phase is named only by the
+  message's start or only by its completion.
+- [x] `test/codex-message-to-reply-e2e.test.js` ("Codex commentary is live progress only…"): the
+  stub's commentary bullet + command + two-bullet final answer through the real Slack pipeline
+  leaves exactly one message with the answer, two bullets, and no message with the commentary.
+  Fails without the fix (three bullets).
+- [x] `test/codex-event-streams.test.js`: the golden "commentary and final phases with streamed
+  deltas" now records the `answer_reset` before the final answer's first delta.
+
+Live acceptance (registry case VO-203; not yet re-executed). Fixture: Xavier, a private Slack QA
+test channel; run once on Codex and once on Claude Code (repeat the Codex run in a Teams and a
+Google Chat QA space). Prompt (typed or a short voice note): "summarize what ChannelGate is in
+exactly two bullets".
+- [ ] Codex / [ ] Claude Code — Pass: while the turn works any commentary may show; the finished
+  thread holds one reply with exactly two bullets and no commentary sentence; footer and menu
+  under it. Teams / Google Chat: the posted reply has two bullets.
 ## On a phone, an automation card's primary action has its own full-width row (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md). Engine-independent: a dashboard stylesheet, no turn runs.
@@ -8480,6 +8508,17 @@ node scripts/run-tests.mjs test/voice-settings-tools.test.ts test/voice-request-
   and made on the second call after the caller's yes: one `thread_setting_changed` row with the
   caller as author, door `voice`, source `voice`; one line in the thread; no task dispatched
   and nothing else posted; the plan is used once.
+- [x] `voice-settings-tools` (0.7.3, QA VOICE-SETTINGS-01): `read_settings` leads with `say`,
+  one sentence naming harness, model and effort as the Settings panel shows them — "This thread
+  runs on harness Claude Code (default from the gateway), model sonnet (default from the
+  gateway), effort default (follows the conversation)." with nothing chosen, "This thread runs
+  on harness Codex, model <the model's display label>, effort high." on a Codex thread of its
+  own, "This conversation's default is …" at scope conversation — writes, posts and dispatches
+  nothing; the tool description and the settings rule say to give all three when asked about
+  any one. `panelValueText` words an own, inherited, session-kept and unset value, a value no
+  option lists and a list. Live (Claude and Codex): in a thread, start a Gemini call and ask
+  "which model is this thread on?"; pass when the voice names harness, model and effort as the
+  thread's Settings panel shows them, nothing is posted and no task appears.
 - [x] `voice-settings-tools`, what changes nothing: two calls in a row with no caller
   utterance (and the plan still waits for the yes that then comes); a yes said before the plan,
   the end of the request recognised late, and a yes heard before the voice spoke; a "yes" the
@@ -15388,6 +15427,26 @@ per harness. The automated cases start no engine.
 - [x] `test/api-runs-harness.test.js` "a reused conversation's job fails by name when its license
       cannot serve the model" (always runs): an `api_foreground` run with a GPT model on a Claude
       thread rejects with the sentence and spawns no engine.
+
+## The run API refuses an effort its model does not offer (2026-12-14)
+
+- [x] `test/api-run-effort.test.ts` (always runs): `effort: "ludicrous"` with `harness` `claude`,
+      `codex` and `claude` + `licenses: "any"`, `"ultra"` on the Claude channel default and on
+      `gpt-6.3-astra` → 400 naming the effort, what is offered and the remedy, and the driver never
+      runs; `high`, `HIGH` (stored `high`), Codex `ultra` without a model and on `gpt-6.2-astra`
+      start; a same-key replay returns the original job; before the license is known only an effort
+      no license offers is refused; an `api_foreground` turn with `ludicrous`, and Codex
+      `gpt-6.3-astra` with `ultra`, rejects with the sentence and spawns no engine.
+- [ ] Live, Claude: `POST /api/runs {"message":"Say hi","harness":"claude","effort":"ludicrous"}`
+      → 400 `Effort "ludicrous" is not offered by Claude Code's default model. It offers: …`; no
+      job in `GET /api/runs`. The same with `"effort":"low"` → 202, and the job's `run_config` /
+      spawn shows `--effort low`.
+- [ ] Live, Codex: the same with `"harness":"codex"` → 400 naming Codex's list; with
+      `"model":"gpt-6.3-astra","effort":"ultra"` → 400 naming that model; `"effort":"low"` → 202
+      and the spawn carries `model_reasoning_effort="low"`.
+- [ ] Live, continued conversation: a `conversationKey` thread pinned to a model without `ultra`,
+      `{"conversationKey":…,"effort":"ultra"}` → 202, then the job fails with the sentence in
+      `error` and no engine starts.
 
 ## A run API mode holds at the permission prompt (2026-12-04)
 

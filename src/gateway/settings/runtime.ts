@@ -34,8 +34,8 @@ import { logThreadSettingChange } from "./audit.ts";
 import { POLICY_APPROVED_HARNESSES } from "./policy.ts";
 import { invalid } from "./refusal.ts";
 import type { OutcomeDiff, SettingWriter, ThreadRuntimeRows, ThreadRuntimeWrite, WriterInput, WriterPlan } from "./service.ts";
-import type { AuthorityRule, LicenseOption, ReadContext, SessionFollowed, SettingDefinition, SettingOption, SettingValue } from "./types.ts";
-import { SESSION_NOT_FOLLOWED, sessionFollowedText, sessionStaysText } from "./wording.ts";
+import type { AuthorityRule, LicenseOption, ReadContext, SessionFollowed, SettingDefinition, SettingOption, SettingValue, SettingView } from "./types.ts";
+import { SESSION_NOT_FOLLOWED, panelValueText, sessionFollowedText, sessionStaysText } from "./wording.ts";
 
 type Meta = ChannelSettings;
 type Pool = "" | "any" | string[];
@@ -442,6 +442,18 @@ const effort: SettingDefinition<string> = {
   // door judged itself is stored as it judged it, in the letters it was handed over in.
   parse: (raw) => (raw instanceof DoorResolved ? resolvedText(raw) : orDefault(typed(raw)).toLowerCase()),
 };
+
+/**
+ * What a thread (or, at scope channel, a conversation's default) runs on, in one sentence a door
+ * can say as it is: harness, model and effort, each as the Activity page's Settings panel shows
+ * it (panelValueText). Empty when the views hold none of the three.
+ */
+export function runtimeSummaryText(views: readonly SettingView[], scope: "thread" | "channel"): string {
+  const parts = ([[RUNTIME_HARNESS, "harness"], [RUNTIME_MODEL, "model"], [RUNTIME_EFFORT, "effort"]] as const)
+    .flatMap(([key, word]) => { const view = views.find((item) => item.key === key); return view ? [`${word} ${panelValueText(view)}`] : []; });
+  if (!parts.length) return "";
+  return `${scope === "thread" ? "This thread runs on" : "This conversation's default is"} ${parts.join(", ")}.`;
+}
 
 export const RUNTIME_SETTINGS: readonly SettingDefinition[] = Object.freeze([harness, license, model, effort].map((definition) => Object.freeze(definition) as unknown as SettingDefinition));
 
