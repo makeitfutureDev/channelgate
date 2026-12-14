@@ -1,5 +1,42 @@
 # ChannelGate — Features
 
+## A decision on an approval card reaches the session that asked for it (0.7.3, 2026-12-14)
+
+Fixed. A durable approval card (a gated gateway tool's saved call such as `change_credential`, a
+background shell job, a standing-rule change, a fork batch, a hidden secret's new server) ends
+the turn that asked for it: the tool answers "awaiting approval", and the daemon applies or
+refuses the saved action when someone clicks, drawing the outcome on the card. The engine never
+reads the card, so a resumed session still believed it was open and, asked again after a Deny,
+answered "still pending" (seen live on Claude Code and Codex).
+
+- The decided row (`approval_requests`) carries `sessionNote: "due"` when its kind is one a turn
+  asks for (`SESSION_REQUESTED_APPROVAL_KINDS` in `src/gateway/approval-requests.js`; the two
+  cards about a person's access and the Antigravity workspace-file card are not) and it names a
+  thread: on Deny or Comment, on an approval applied or one that could not be applied, and when a
+  restart's recovery closes an interrupted one. An executor whose own continuation turn tells the
+  session (`sessionTold`: a hidden secret's server approval with its automatic continuation
+  queued) owes nothing.
+- The thread's next turn, whatever started it, reads the due decisions once in the preamble stage
+  (`src/gateway/run-stages/grants.ts`, `src/gateway/approval-decision-notes.ts`), carries them on
+  every attempt of that turn (a retry, a takeover), and marks them told when its first attempt
+  starts (`src/gateway/run-attempts/attempt.ts`; a native `/compact` carries none). The block
+  reads: `[Approval decisions — the gateway reports what people decided on approval cards you
+  asked for in this thread since you last heard. None of these cards is pending any more.]`, then
+  one line per decision, for example "The approval you asked for (`change_credential` — Make
+  your personal secret `NAME` READABLE …) was DENIED by <person> at 2026-12-14 10:32 UTC; it was
+  not carried out. Ask again (call the tool again, which posts a new card) only if the person asks
+  for it again." A comment is quoted; an applied approval quotes the result; at most ten per turn.
+  Secret names appear as the card showed them; a held secret argument is never saved on the row.
+- Durable across a restart (the rows are). The in-memory cards (a tool permission prompt,
+  `request_approval`) keep the tool call open and answer it with the decision or the expiry, so
+  they need no note. A repeated call after a denial posts a new card (only a PENDING card with the
+  same exact action is reused). The control-plane tool's pending answer now also says the decision
+  is told at the next turn and to call the tool again if the person asks again.
+- Every chat system and harness: the note is part of the one prompt chain.
+
+Tests `test/approval-decision-notes.test.ts`. → TEST-PLAN: A decision on an approval card reaches
+the session that asked for it.
+
 ## A refreshed private status card on Slack stays one card, in its thread (0.7.3, 2026-12-14)
 
 Fixed. In a Slack thread, a background job's **Check status** shows the clicker a private ("Only

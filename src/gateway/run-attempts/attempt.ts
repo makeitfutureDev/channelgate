@@ -23,6 +23,7 @@ import { assertChannelBudget } from "../channel-budget.js";
 import { assertChannelEngineApproved } from "../channel-engines.js";
 import { codeChannelPreamble } from "../code-channels.js";
 import { threadLoopPreamble } from "../loops.js";
+import { markApprovalDecisionNoteTold } from "../approval-decision-notes.ts";
 import { perplexityResearchPreamble } from "../perplexity-research.js";
 import { annotateProcessLimit } from "../process-limit.js";
 import { runtimeAccessPreamble } from "../runtime-access.js";
@@ -139,6 +140,7 @@ async function assemblePrompt(turn: AttemptLoopTurn, plan: AttemptPlan, instruct
   return (memoryCatalog ? ctx.memoryPrefix : "") + ctx.composioIdentityPrefix + (clean ? "" : await io.composioScriptPrefix()) + ctx.channelCredentialsPrefix + ctx.linkedGuidePrefix + ctx.displacedSkillPrefix
     + sessionSkillPreamble(ctx.entry.slug, rememberedSession(plan), ctx.skillOffer)
     + threadLoopPreamble(ctx.channelId, ctx.threadKey)
+    + ctx.approvalDecisions.text
     + instructions.preamble
     + runtimeIdentityPreamble({ engine: plan.engine, model: plan.model, effort: plan.effort, fresh: plan.session.fresh })
     + runtimeAccessPreamble(plan.target, { clean, allowNetwork: Boolean(meta.allowNetwork), dangerouslySkip, mode: channelMode(meta), autoMode: Boolean(meta.autoMode) })
@@ -173,6 +175,9 @@ export async function runAttempt(turn: AttemptLoopTurn, plan: AttemptPlan): Prom
   }
   await assertChannelBudget(channelId, entry.slug);
   state.engineStarted = true;
+  // The approval decisions this turn's prompt reports are spent once an attempt carrying them
+  // starts (../approval-decision-notes.ts); a native `/compact` carries no preamble.
+  if (!plan.compact) markApprovalDecisionNoteTold(ctx.approvalDecisions);
   if (plan.kind === "takeover") {
     plan.walk.spawned = true;
     prompt = await assemblePrompt(turn, plan, instructions);

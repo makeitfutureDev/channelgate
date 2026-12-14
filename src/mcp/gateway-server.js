@@ -1248,7 +1248,7 @@ export function createGatewayMcpServer(ctx) {
           const labels = typeof entry.labels === "function" && durableAction ? entry.labels(durableAction) : null;
           const d = await requireToolApproval(name, details, tier, durableAction, labels);
           if (d.pending) {
-            return text(`⏳ ${subject} is awaiting approval (request ${d.approvalId}). The exact change is saved with no deadline and survives gateway restarts. End your turn; the gateway applies it when ${describeControlPlaneTier(tier)} clicks Approve, and posts the outcome on the card. Deny or Comment cancels it. Nothing has changed yet.`);
+            return text(`⏳ ${subject} is awaiting approval (request ${d.approvalId}). The exact change is saved with no deadline and survives gateway restarts. End your turn; the gateway applies it when ${describeControlPlaneTier(tier)} clicks Approve, and posts the outcome on the card. Deny or Comment cancels it. Nothing has changed yet. You are told the decision at the start of your next turn in this thread; until then, do not assume the card is still open: if the person asks for the same change again, call this tool again.`);
           }
           // Durable actions are applied only by the daemon's single-use executor. An unexpected
           // transport response must never also run the live handler and duplicate the write.

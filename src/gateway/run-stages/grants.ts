@@ -12,6 +12,7 @@ import { memorySnapshotPrefix } from "../channel-memory.js";
 import { linkedWorkspaceGuidePreamble } from "../guide.js";
 import { displacedSkillPreamble, displacedSkillWarning } from "../skills/displaced.ts";
 import { turnSkillOffer } from "../skills/session-offers.ts";
+import { approvalDecisionNote } from "../approval-decision-notes.ts";
 import type { AfterGrants, AfterPosture, GrantsFacts, PreambleFacts, Untyped } from "./types.ts";
 
 export async function prepareGrantArtifacts(ctx: AfterPosture): Promise<GrantsFacts> {
@@ -75,7 +76,7 @@ export async function prepareGrantArtifacts(ctx: AfterPosture): Promise<GrantsFa
 }
 
 export async function resolvePreambles(ctx: AfterGrants): Promise<PreambleFacts> {
-  const { meta, target, cwd, displacedSkills, authorId, untrustedPrincipal, runGrants, clean, userSkills } = ctx;
+  const { meta, target, cwd, displacedSkills, authorId, untrustedPrincipal, runGrants, clean, userSkills, entry, threadKey } = ctx;
   // Recall at session start (Hermes' frozen-snapshot pattern): a FRESH session — first turn of a
   // thread, a heal, a cross-engine fallback — gets the channel's memory index in front of its
   // first message; a resumed session already carries it in its history. Empty when memory is off
@@ -95,5 +96,9 @@ export async function resolvePreambles(ctx: AfterGrants): Promise<PreambleFacts>
     threadSkills: runGrants?.thread?.skills || [],
     clean,
   });
-  return { memoryPrefix, linkedGuidePrefix, displacedSkillPrefix, skillOffer };
+  // What people decided on the approval cards this thread's session asked for since it last heard
+  // (../approval-decision-notes.ts). Read once for the turn, so every attempt of it (a retry, a
+  // takeover) carries the same block; marked told when the first attempt starts.
+  const approvalDecisions = approvalDecisionNote(entry.slug, threadKey);
+  return { memoryPrefix, linkedGuidePrefix, displacedSkillPrefix, skillOffer, approvalDecisions };
 }
