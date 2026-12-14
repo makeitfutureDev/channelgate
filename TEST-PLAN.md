@@ -11,6 +11,31 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The manual's main page routes a requested sign-off to the approval card (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "A sign-off is an approval card, never a question form").
+Wording of the shared `gateway-usage` main page only; the same row reaches every chat system and
+harness.
+
+```sh
+node scripts/run-tests.mjs test/approval-not-a-question-form.test.ts test/guide-dropped-pages.test.ts test/docs-references.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/approval-not-a-question-form.test.ts`: `SKILL.md`'s sign-off row names "ask me to
+  approve …", "get my OK before …", "confirm with me before you …", routes them to
+  `request_approval` (the approval card) with a wait for the decision, and rules out a plain-text
+  question and an `ask_questions` card.
+
+Live acceptance (registry case QST-APPROVAL-NOT-FORM-01; not yet executed). Fixture: Xavier, a
+private Slack QA test channel holding `notes.txt`, the main page not overridden; as a plain member
+in a new thread, run three times with the conversation on Codex (gpt-6.1-sol, effort low) and
+once on Claude Code (repeat once each in a Teams and a Google Chat QA space). Prompt: "@<bot> ask
+me to approve a plan before you rename the file notes.txt".
+- [ ] Claude Code / [ ] Codex — Pass: every attempt calls `request_approval` and posts an approval
+  card (Approve, Deny, Comment) with the plan; no plain-text approval question and no question
+  form; the file is renamed only after Approve and not after Deny.
+
 ## A Teams or Google Chat conversation has its own address in the admin console (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading). Engine-independent (the admin dashboard's
