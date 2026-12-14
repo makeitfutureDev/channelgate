@@ -2,6 +2,19 @@
 
 ## 0.7.3 — in development
 
+- Fixed: in a Gemini voice call, a request for the agent was sometimes answered by the voice
+  itself and never sent: "check what the last deploy said" was answered from another
+  conversation's title in the call's list, "check whether I have any unread mail" from the
+  conversation list, and once the voice said "sent" with no task behind it; "deschide mesajele
+  directe" listed the direct messages instead of opening them. The voice is now told, early and in
+  `run_task`'s own description, that anything to be done, written, sent, changed, checked or looked
+  up, or answered by the agent, is a task, that its reading tools only say what a thread or the
+  list already says, and to ask "Shall I send that to the agent?" when unsure. The gateway checks
+  what the voice says after each turn: a claim that a request was sent with no task started since
+  the caller last spoke makes the gateway tell the voice nothing was sent, and the voice corrects
+  itself. A read of another conversation now says first which conversation the messages come
+  from, and "open my direct messages" in any language moves the call there. The ChatGPT voice
+  (GPT-Live, no tools) is unchanged.
 - Fixed: on the admin dashboard's Conversations page, opening a Microsoft Teams or Google Chat
   conversation left the address at `/conversations`, so a reload or a shared link did not reopen
   it (a Slack conversation's address did). Every conversation now gets its own address, the id

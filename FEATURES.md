@@ -1,5 +1,48 @@
 # ChannelGate — Features
 
+## The voice sends the agent what it is asked to do, and never says "sent" for nothing (0.7.3, 2026-12-14)
+
+Fixed. Live QA on the Gemini voice (VOICE-PERSONA-01, VOICE-DM-01, DELEGATED-CONTEXT-03) found
+three failure classes. (1) A request for the agent was answered by the voice itself: "check what
+the last deploy said and tell me", in a thread whose note was Cedar 4.2, was answered with the
+Birch 7.1 note of ANOTHER conversation. The call's briefing lists the caller's recent
+conversations by title, and that thread's title was its whole deploy note and the newest row;
+no tool call is recorded per call, so the exact path is inferred from the words spoken, not
+proven, and it was not a leak of the call's binding. "Check whether I have any unread mail" was
+answered from the conversation list ("38 unread conversations"). (2) Once the voice said it had
+sent the request with no `run_task` behind it. (3) "Deschide mesajele directe" (open my direct
+messages) listed them instead of moving the call there. What changed:
+- **Who answers, stated once and early.** The Gemini briefing's second paragraph is
+  `WHO_ANSWERS_RULE` (`src/gateway/voice/calls.js`): anything the caller asks to be done, written,
+  sent, changed, checked, found out or looked up (mail, a calendar, files, a deploy, any app or
+  account), and anything they want the agent to answer, is a task for `run_task`; the reading tools
+  are only for telling the caller what a thread or their list already says when they ask to hear
+  it; mail is never the conversation list; a list title is not what a conversation says; when
+  unsure the voice asks "Shall I send that to the agent?". `run_task`'s description says the same,
+  and the list in the briefing says a title only helps find a conversation. Wording only: the
+  model's choice can be confirmed by a live retest alone.
+- **"Sent" only after a start, checked by the gateway.** The voice is told to say a request was
+  sent only after `run_task` answered status "started". After each Gemini turn the gateway
+  (`src/gateway/voice/dispatch-claim.ts`) reads the voice's own words since the caller last spoke;
+  a past-tense claim of a sending (English or Romanian; not a negation, a question or an earlier
+  sending) with no task started since that line (or in the 20 seconds before it) and no `run_task`
+  still being answered makes it send the voice one `[gateway]` note per caller line: nothing was
+  sent, tell the caller so, and ask whether to send it. Logged as `voice_dispatch_claim_corrected`.
+  Deterministic in the gateway; what the voice then says is the model's.
+- **A read names its conversation.** A `read_thread` result now leads with `about`: the
+  conversation the messages come from and, when it is not the one the call is in, that it is
+  ANOTHER conversation (naming the call's own) and must be attributed as such. Reading another of
+  the caller's own conversations without moving the call stays allowed (it is theirs to read);
+  this is about attribution, not access.
+- **Opening the direct messages is a switch.** The direct-message rule and `switch_conversation`'s
+  description say that "open my direct messages", "go to my DMs" or "deschide mesajele directe",
+  in any language, is `switch_conversation` with channel "direct messages" at once, never a list
+  or a question. A `run_task` in an unbound call now answers that nothing was sent and names that
+  switch. Wording only.
+GPT-Live (the ChatGPT voice) has no tools and is unchanged. The same on Slack, Microsoft Teams and
+Google Chat; the dispatched task runs on Claude Code or Codex as before.
+→ TEST-PLAN: The voice sends the agent what it is asked to do, and never says "sent" for nothing.
+
 ## A Teams or Google Chat conversation has its own address in the admin console (0.7.3, 2026-12-14)
 
 Fixed. Opening a conversation on the admin dashboard's Conversations page puts its address in the
