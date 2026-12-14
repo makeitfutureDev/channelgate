@@ -11,6 +11,31 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A file another person shared earlier in a Slack thread is named as theirs (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md: Resilient image/file attachments). Registry case CONV-READ-ATTRIBUTION-01.
+
+```sh
+node scripts/run-tests.mjs test/slack-thread-file-attribution.test.ts test/slack-attachment-recovery.test.js test/attachment-note.test.ts test/switched-harness-files.test.ts test/slack-voice-prompts.test.js test/thread-replay-files.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14), through `hydrateSlackMessage` and the turn's attachment stage:
+  (a) A's file-only reply then B's mention: the prompt reads "Alice Uploader shared 1 file(s) in
+  this thread, in the message just before this request; the user did not attach it." and never
+  "The user attached"; (b) A uploads then A mentions: "The user attached 1 file(s)" as before;
+  (c) a root file by A, B's mention three replies later: "… in the thread's first message …";
+  (d) B's mention with its own file after A's file: only B's file, as "The user attached" (the
+  recovery runs only for a mention with no file). An app's message is labelled by its name, a
+  label cannot break the note's brackets, and another person's voice note is quoted with its
+  author and never becomes the request. Shown failing (2026-12-14): with the `src/` changes
+  stashed, (a), (c) and the three unit tests fail; (b) and (d) pass both ways.
+- [ ] Live, Claude Code (CONV-READ-ATTRIBUTION-01). Fixture: a private Slack QA test channel on
+  Xavier, two people (Contact and Apps). As Contact, post a root message without mentioning the
+  agent; as Apps, reply with only a small PDF attached; as Contact, reply "@agent who shared the
+  file in this thread?". Pass: the answer names Apps, never Contact.
+- [ ] Live, Codex: the same in a fresh thread of a channel set to Codex. Same pass rule.
+
 ## The installer refuses another platform with one plain line (0.7.3, 2026-12-14)
 
 ```sh

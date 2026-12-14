@@ -252,17 +252,26 @@ export async function resolveAudioTranscripts(files, {
   return { transcripts, failed, localFailed, cleanupFailed };
 }
 
+function sharedByLabel(value) {
+  if (!value) return "";
+  const label = String(value).replace(/[\x00-\x1f\x7f[\]]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "another person";
+  return `, a voice note ${label} shared earlier in this thread (not the requester's own words)`;
+}
+
 export function composeVoicePrompt({ text = "", transcripts = [], failed = [] } = {}) {
   const typed = String(text || "").trim();
   const good = (transcripts || []).filter((item) => String(item?.text || "").trim());
-  const bad = (failed || []).map((item) => ({ name: safeLabel(item?.name), reason: boundedReason(item?.reason) }));
-  if (!typed && good.length === 1 && bad.length === 0) return String(good[0].text).trim();
+  const bad = (failed || []).map((item) => ({ name: safeLabel(item?.name), reason: boundedReason(item?.reason), sharedBy: item?.sharedBy }));
+  // `sharedBy`: a voice note another person shared earlier in the thread (Slack's recovery of the
+  // previous message's file). Its words are that person's, never the requester's request, so it
+  // is always quoted with its author and never becomes the whole prompt.
+  if (!typed && good.length === 1 && bad.length === 0 && !good[0].sharedBy) return String(good[0].text).trim();
 
   const parts = typed ? [typed] : [];
   for (const item of good) {
-    parts.push(`[Voice transcript — ${safeLabel(item.name)}]\n${String(item.text).trim()}\n[/Voice transcript]`);
+    parts.push(`[Voice transcript — ${safeLabel(item.name)}${sharedByLabel(item.sharedBy)}]\n${String(item.text).trim()}\n[/Voice transcript]`);
   }
-  for (const item of bad) parts.push(`[Voice transcription failed — ${item.name}: ${item.reason}]`);
+  for (const item of bad) parts.push(`[Voice transcription failed — ${item.name}${sharedByLabel(item.sharedBy)}: ${item.reason}]`);
   return parts.join("\n\n").trim();
 }
 

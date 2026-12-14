@@ -16,7 +16,9 @@ import { logEvent } from "../../util/logger.js";
 import { removeRegularFileWithin } from "../../gateway/safe-fs.js";
 import { composeVoicePrompt as composeVoicePromptJs, isAudioFile, resolveAudioTranscripts as resolveAudioTranscriptsJs } from "../../gateway/transcribe.js";
 import { attachmentNote } from "../../gateway/attachment-note.ts";
-import type { AttachmentNoteFile } from "../../gateway/attachment-note.ts";
+import type { AttachmentNoteFile, AttachmentSharer } from "../../gateway/attachment-note.ts";
+import { resolveSlackAuthorLabel } from "./thread-context.ts";
+import type { SlackHistoryClient } from "./thread-context.ts";
 import { WHISPER_REPAIR_HINT, whisperStatus, whisperUnavailableReason } from "../../gateway/whisper-status.ts";
 import { resolveSlackConfig } from "../../config/settings.js";
 import { ATTACHMENT_MAX_BYTES } from "../../util/bounded-bytes.js";
@@ -29,9 +31,12 @@ import { formatAppContextProvenance } from "../app-context.js";
 import { setAssistantStatus } from "../progress.js";
 import { SLACK_MENTION_RE } from "../message-normalize.js";
 
-type SlackFile = { id?: string; name?: string; size?: number; carriedFrom?: string; [key: string]: unknown };
+// `sharedIn`: set by the canonical-message recovery (src/slack/attachments.js) on a file taken from
+// an EARLIER thread message: which message, and who posted it.
+type SharedIn = { from?: string; ts?: string; user?: string; bot_id?: string; username?: string };
+type SlackFile = { id?: string; name?: string; size?: number; carriedFrom?: string; sharedIn?: SharedIn; [key: string]: unknown };
 type SavedFile = { path?: string; name?: string; skipped?: string; mimetype?: string; [key: string]: unknown };
-type VoiceItem = { name?: string; reason?: string; code?: string };
+type VoiceItem = { name?: string; reason?: string; code?: string; sharedBy?: string };
 type VoiceResult = {
   transcripts: unknown[];
   failed: VoiceItem[];
@@ -53,7 +58,7 @@ const composeVoicePrompt = composeVoicePromptJs as unknown as VoicePromptCompose
 
 /** The fields of a Slack turn (slackMessages.admitted in src/slack/message-pipeline.js) this stage reads. */
 export type SlackAttachmentTurn = {
-  client: { chat: { postMessage: (message: Record<string, unknown>) => Promise<unknown> } };
+  client: { chat: { postMessage: (message: Record<string, unknown>) => Promise<unknown> }; users?: SlackHistoryClient["users"] };
   event: { channel: string; user: string; ts: string; thread_ts?: string };
   entry: { slug: string; name?: string };
   meta: { isDM?: boolean; [key: string]: unknown };
@@ -65,8 +70,32 @@ export type SlackAttachmentTurn = {
   slackTables: unknown[];
   compactPassthrough: boolean;
   threadClean: boolean;
-  options: { activeViewContext?: unknown };
+  options: { activeViewContext?: unknown; botUserId?: string };
 };
+
+/**
+ * Who shared each file the requester did not attach: a file the recovery took from an earlier
+ * thread message posted by someone else, named the way the thread context names that author
+ * (turn/thread-context.ts). A file of the requester's own, earlier message or this one, has none.
+ */
+export async function fileSharers(
+  files: SlackFile[],
+  { client, requester, botUserId = "" }: { client: SlackAttachmentTurn["client"]; requester: string; botUserId?: string },
+): Promise<Map<SlackFile, AttachmentSharer>> {
+  const sharers = new Map<SlackFile, AttachmentSharer>();
+  const labels = new Map<string, Promise<string>>();
+  const directory = { users: client.users || { info: async () => ({}) } };
+  for (const file of files) {
+    const source = file?.sharedIn;
+    if (!source || typeof source !== "object") continue;
+    if (source.user && source.user === requester) continue;
+    const key = `${source.user || ""}\u0000${source.bot_id || ""}\u0000${source.username || ""}`;
+    if (!labels.has(key)) labels.set(key, resolveSlackAuthorLabel(directory, source, botUserId));
+    const label = neutralizeSentinels(await labels.get(key));
+    sharers.set(file, { label, from: source.from === "root" ? "root" : "previous" });
+  }
+  return sharers;
+}
 
 export type PreparedSlackAttachments = {
   promptForClaude: string;
@@ -144,7 +173,7 @@ function missingDeliveredAttachmentNote(files: SlackFile[]): string {
 
 export async function prepareSlackAttachments({
   client, event, entry, meta, threadKey, threadOpts, isDM, prompt, files, slackTables,
-  compactPassthrough, threadClean, options: { activeViewContext },
+  compactPassthrough, threadClean, options: { activeViewContext, botUserId = "" },
 }: SlackAttachmentTurn) {
   // Download accepted ordinary attachments into the gated folder. Audio is resolved local-first
   // when Whisper is enabled, then through a completed Slack transcript. Raw audio never becomes
@@ -165,14 +194,20 @@ export async function prepareSlackAttachments({
   // actual request, before it is saved in the durable queue or used to create automation.
   const namedPrompt = compactPassthrough ? prompt : await renderInboundMentions(prompt,
     [...prompt.matchAll(SLACK_MENTION_RE)].map(([token, id]) => ({ token, id })), () => getDirectory(client));
+  // A file recovered from someone else's earlier message is named as theirs, never as the
+  // requester's attachment (the shared note's `sharedBy`).
+  const sharers = await fileSharers(wantedFiles, { client, requester: event.user, botUserId });
+  const onlyShared = wantedFiles.length > 0 && wantedFiles.every((file) => sharers.has(file));
   let promptForClaude = namedPrompt || (
     wantedFiles.length && slackTables.length
       ? "Please review the attached file(s) and pasted Slack table(s), then respond."
       : slackTables.length
         ? "Please read the pasted Slack table(s) and respond."
-        : wantedFiles.length
-          ? "Please look at the attached file(s) and respond."
-          : "Please look at this thread and respond."
+        : onlyShared
+          ? "Please look at the file(s) shared earlier in this thread and respond."
+          : wantedFiles.length
+            ? "Please look at the attached file(s) and respond."
+            : "Please look at this thread and respond."
   );
   let attachmentPaths: string[] = [];
   if (wantedFiles.length) {
@@ -195,7 +230,10 @@ export async function prepareSlackAttachments({
         if (announce) setAssistantStatus(client, event.channel, threadKey, "");
       }
     }
-    const ordinary = saved.filter((s) => s.path) as Array<SavedFile & { path: string }>;
+    // downloadSlackFiles answers one entry per file, in order: entry i is ordinaryFiles[i].
+    const ordinary = saved
+      .map((s, index) => ({ ...s, sharedBy: sharers.get(ordinaryFiles[index]) || null }))
+      .filter((s) => s.path) as Array<SavedFile & { path: string; sharedBy: AttachmentSharer | null }>;
     attachmentPaths = ordinary.map((s) => s.path);
     const failed = saved.filter((s) => s.skipped);
     let note = "";
@@ -220,18 +258,38 @@ export async function prepareSlackAttachments({
         localEnabled ? "is transcribing voice locally…" : "is reading a Slack transcript…",
         [localEnabled ? "Transcribing voice locally…" : "Reading Slack transcript…"],
       );
-      let voice: VoiceResult;
+      let voice: VoiceResult = { transcripts: [], failed: [], localFailed: [], cleanupFailed: [] };
       try {
-        voice = await resolveAudioTranscripts(audio, {
-          localEnabled,
-          downloadLocal: async (file: SlackFile) => {
-            const [local] = await downloadSlackFiles([file], botToken, dest);
-            if (!local?.path) throw new Error(local?.skipped || "Slack audio download failed.");
-            return local;
-          },
-          removeProcessed: (file: SavedFile) => removeRegularFileWithin(path.join(dest.root, "uploads"), file.path),
-          slackOptions: { botToken },
-        });
+        // A voice note someone else shared earlier in the thread is resolved apart from the
+        // requester's own, so its transcript is labelled as that person's words and never becomes
+        // the request itself (composeVoicePrompt).
+        const groups = new Map<string, { sharedBy?: string; files: SlackFile[] }>();
+        for (const file of audio) {
+          const sharer = sharers.get(file);
+          const key = sharer ? `${sharer.from}\u0000${sharer.label}` : "";
+          const group = groups.get(key) || { ...(sharer ? { sharedBy: sharer.label } : {}), files: [] };
+          group.files.push(file);
+          groups.set(key, group);
+        }
+        for (const group of groups.values()) {
+          const result = await resolveAudioTranscripts(group.files, {
+            localEnabled,
+            downloadLocal: async (file: SlackFile) => {
+              const [local] = await downloadSlackFiles([file], botToken, dest);
+              if (!local?.path) throw new Error(local?.skipped || "Slack audio download failed.");
+              return local;
+            },
+            removeProcessed: (file: SavedFile) => removeRegularFileWithin(path.join(dest.root, "uploads"), file.path),
+            slackOptions: { botToken },
+          });
+          const tag = <T,>(items: T[]) => group.sharedBy ? items.map((item) => ({ ...item, sharedBy: group.sharedBy })) : items;
+          voice = {
+            transcripts: [...voice.transcripts, ...tag(result.transcripts)],
+            failed: [...voice.failed, ...tag(result.failed)],
+            localFailed: [...voice.localFailed, ...result.localFailed],
+            cleanupFailed: [...voice.cleanupFailed, ...result.cleanupFailed],
+          };
+        }
       } finally {
         // Clear this pre-run phase. startProgress() below establishes the normal model status.
         setAssistantStatus(client, event.channel, threadKey, "");
