@@ -1,5 +1,34 @@
 # ChannelGate — Features
 
+## A refreshed private status card on Slack stays one card, in its thread (0.7.3, 2026-12-14)
+
+Fixed. In a Slack thread, a background job's **Check status** shows the clicker a private ("Only
+visible to you") status card in the thread (`chat.postEphemeral` with the thread's `thread_ts`).
+Its **Refresh** replaced that card through the click's `response_url` (`replace_original: true`,
+`response_type: "ephemeral"`), and Slack then showed the refreshed card twice: once in the channel
+pane and once in the thread (recorded live on Claude Code and Codex threads). Slack documents
+`replace_original` and `delete_original` for a `response_url`, and nothing about where a replaced
+ephemeral message in a thread is shown.
+
+- `src/slack/ui-actions.ts`: a private answer to a click on an ephemeral card that sits in a thread
+  (the click's `container.thread_ts`) is no longer a `replace_original`. The card is deleted through
+  its `response_url` (`{ delete_original: true }`, the documented sole attribute) and the answer is
+  posted with `chat.postEphemeral` and the same `thread_ts`, the call that placed the first card in
+  the thread alone. A settled card (`replace`) of an ephemeral card in a thread goes the same way. A
+  delete that fails is logged and the answer is still posted; a post that fails falls back as
+  before (a visible thread reply naming the clicker, never for a refusal). A top-level ephemeral
+  card is still replaced in place.
+- Slack only: the card model and the router (`src/platforms/ui-intent.ts`,
+  `src/gateway/card-actions.ts`) decide nothing about where a private answer is shown; Microsoft
+  Teams and Google Chat answer privately through their own click sides and are unchanged.
+- Limit: the in-thread form is chosen when Slack's click names the card's thread
+  (`container.thread_ts`); a click on a thread's ephemeral card that named none would still be
+  replaced in place.
+
+Engine-independent (the card is the gateway's); run live once per engine because the job is an
+engine's. Tests `test/slack-ui-actions.test.ts`. → TEST-PLAN: A refreshed private status card on
+Slack stays one card, in its thread.
+
 ## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
 
 Fixed. `my_conversations` `read` and a voice call's read named the sender of every Slack message

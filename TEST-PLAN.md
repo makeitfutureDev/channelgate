@@ -11,6 +11,28 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A refreshed private status card on Slack stays one card, in its thread (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading). Registry case SLACK-CARD-ROUTER-01.
+
+```sh
+node scripts/run-tests.mjs test/slack-ui-actions.test.ts test/busy-thread-choice.test.js test/slack-approval-object.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `test/slack-ui-actions.test.ts`: Refresh on a thread's private status card answers its
+  `response_url` with `{ delete_original: true }` only and posts the refreshed card with
+  `chat.postEphemeral` and the thread's `thread_ts` (with its Refresh button); a settled card in a
+  thread goes the same way; a failed delete still posts the answer; a top-level ephemeral card is
+  still replaced in place and nothing new is posted.
+
+Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier with Bash on.
+- [ ] Claude Code: as Apps, "Run a background agent that waits two minutes and then tells me the
+  time."; click **Check status** on the started note, then **Refresh** on the private card. Expected:
+  one private status card, in the thread, showing the newer elapsed time. Pass: the channel pane
+  shows no private status card and the thread shows exactly one.
+- [ ] Codex: the same in a thread on Codex. Same pass rule.
+
 ## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
 
 Fix (FEATURES.md, same heading).

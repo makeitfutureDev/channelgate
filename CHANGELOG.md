@@ -2,6 +2,11 @@
 
 ## 0.7.3 — in development
 
+- Fixed: on Slack, **Refresh** on a private ("Only visible to you") status card in a thread left
+  two private cards, one in the channel pane and one in the thread. A private answer to a card in a
+  thread now deletes that card and posts the new one in the same thread, so exactly one card
+  remains, in the thread. Microsoft Teams and Google Chat were not affected.
+
 - Fixed: reading one of a person's threads for them (`my_conversations` `read`, a voice call's
   read) called any app's message "Agent": a person's file posted through an app acting with their
   own token, or another app's message. Only this gateway's own bot is the agent now, on Slack,
