@@ -2,6 +2,16 @@
 
 ## 0.7.3 — in development
 
+- Security: the gateway ran `git` on the host in folders a conversation's agent writes, so a
+  repository's hooks, `core.fsmonitor` or clean/smudge filters could run as the gateway's own
+  user outside the container (code channels creating their worktree and showing its diff; also
+  the updater and dashboard release in the gateway's own checkout, which an Admin channel can
+  write). Every host-side git now goes through one helper that turns the repository's configured
+  programs off and refuses a repository whose git directory lies outside the folder. A code
+  channel's new worktree is written without smudge filters (Git LFS files arrive as pointers until
+  the agent runs `git lfs pull`); the updater's fetch uses the credential helper and ssh command
+  from the operator's own `~/.gitconfig`, not the checkout's `.git/config`.
+
 - Fixed: the admin connection lists (and `GET /api/mcp/available`) showed lines of Claude Code's
   `claude mcp list` diagnostics as servers, such as "└ [Warning] [<server>] …", "For help
   configuring MCP servers, see" and "Location". Only real server rows are listed now; they could

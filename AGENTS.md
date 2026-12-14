@@ -500,6 +500,18 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   pipes the developer's SSH stream into `exec -i <container> cg-sshd` (an unprivileged inetd-mode
   sshd in the image). `scripts/cg-ssh-attach.mjs` is the host wrapper (self-contained, copied
   root-owned by the installer). Nothing listens on a port anywhere.
+- `src/gateway/safe-git.ts` — the ONE door for host-side git. The daemon runs git on the host in
+  repositories a conversation's agent writes (a code channel's origin folder, a custom work
+  folder) and in its own checkout (which an Admin channel on that folder writes); git executes
+  programs those repositories' files name (hooks, `core.fsmonitor`, filters, diff drivers,
+  pager, credential helper, ssh command, upload-pack). `hostGit` / `untrustedGit` add `-c`
+  overrides and a scrubbed environment that turn every fixed-name executing key off (profile
+  `untrusted`: no system or global config, no transport; profile `checkout`: the operator's own
+  config kept, `checkoutFetchArgs` for a fetch); `resolveUntrustedRepository` refuses a `.git`
+  link, gitfile, `commondir` or `alternates` outside the folder; `withScratchGitDir` runs
+  content-converting work (a checkout, a diff of the working tree) in a daemon-owned git
+  directory that borrows only the object store, because filter drivers named through
+  `info/attributes` cannot be overridden. The `hostGitSpawns` guard rail fails any other git.
 - `src/gateway/{updater,update-state,update-smoke,restart}.js` + `scripts/update-*` — the
   transactional self-update (the automatic path is an Enterprise entitlement; `scripts/update.sh`
   stays available to every operator): one durable transaction and lock, a detached built-ins-only
@@ -846,7 +858,7 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   (`build-image.mjs`), the checks (`run-tests.mjs`, `static-check.mjs` + `static-secret-writes.mjs`
   — no secret-resolver value written under an artifact dir; `static-layer-imports.mjs` — no
   import of a chat system from outside it, zero-tolerance;
-  `static-guard-rails.mjs` + `guard-rail-baseline.json` — the four zero-tolerance checks and the
+  `static-guard-rails.mjs` + `guard-rail-baseline.json` — the five zero-tolerance checks and the
   two file lists that only shrink; `static-ui-boundary.mjs` + `ui-legacy-baseline.json` and
   `check-ui-release.mjs` — the dashboard release's boundary and validity,
   `secret-scan.mjs`,
@@ -1100,8 +1112,8 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   import every chat system are the rule's `WIRING` list — the process entry (`src/server.js`),
   the transport boot (`src/platforms/boot.js`) and the conversation-surface registration
   (`src/platforms/conversation-surface.ts`); adding one needs a stated reason in the pull request.
-- **Guard rails: four checks at zero, two file lists that only shrink.** `npm run check:static`
-  also runs `scripts/static-guard-rails.mjs`. Four checks are **zero-tolerance** (all at zero
+- **Guard rails: five checks at zero, two file lists that only shrink.** `npm run check:static`
+  also runs `scripts/static-guard-rails.mjs`. Five checks are **zero-tolerance** (all at zero
   since 0.7.3): nothing is recorded for them, every site fails, `scripts/guard-rail-baseline.json`
   holds no entry for them, a hand-added record is refused, and `--prune` writes none. The only
   exemptions are the folders and files each check names below, in the script, with a reason.
@@ -1138,6 +1150,12 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
     outside the three chat folders and the card renderers (`ui-render.*`). Describe a card once
     with `uiCard` (`src/platforms/ui-intent.ts`) and hand it to `postNotice({ text, ui })` or a
     connector's `renderUi` / `updateUi`; each chat system renders it.
+  - **Host git** (`hostGitSpawns`, 0 at adoption on 2026-12-14, zero-tolerance): a child process
+    started with `git` (`execFile` / `spawn` / `exec`, their sync and promisified forms and local
+    aliases, or a shell string beginning `git `) anywhere in `src/` or in the scripts the daemon
+    runs (`DAEMON_SCRIPTS`: `scripts/update-runner.mjs`, `update-launcher.mjs`,
+    `with-landing-lock.mjs`) outside `src/gateway/safe-git.ts`. The one exemption is
+    `src/gateway/ssh-statusline.js`, which runs inside the container. Run git through the helper.
   - **JavaScript files** (`javascriptFiles`, 552 at adoption): a `.js`, `.mjs` or `.cjs` file
     under `src/` that is not on the recorded list. New source is TypeScript; converting or
     deleting a recorded file means pruning its entry.
