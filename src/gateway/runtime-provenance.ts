@@ -30,6 +30,14 @@ export interface TurnRuntimeFacts {
   turn: Record<Key, string>;
   /** A per-run override's values ("" for none). */
   overrides: Record<Key, string>;
+  /**
+   * The keys the turn's own selection cleared: it named no value and skipped the thread's pin
+   * (a queued Slack model shortcut without an effort, run/session.ts resolveModel). Its value then
+   * comes from the levels below the thread, whatever the thread holds by the time the turn runs.
+   */
+  cleared: Record<Key, boolean>;
+  /** The conversation's own stored values ("" for none). */
+  conversation: Record<Key, string>;
   /** The skill model the turn's model came from, "" for none. */
   skillModel: string;
   /** The values a direct message's template supplies where its own record names none. */
@@ -58,6 +66,10 @@ export async function turnRuntimeFacts(input: {
     layer,
     turn: { engine: input.engine, model: input.model, effort: input.effort },
     overrides: { engine: str(input.overrides?.engine), model: str(input.overrides?.model), effort: str(input.overrides?.effort) },
+    // Only the effort can be cleared: an empty per-run effort skips the thread's pin, an empty
+    // engine or model inherits it (run-stages/session.ts resolveModel).
+    cleared: { engine: false, model: false, effort: input.overrides?.effort === "" },
+    conversation: { engine: str(stored.engine), model: str(stored.model), effort: str(stored.effort) },
     skillModel: input.skillModel,
     template: { engine: templated("engine"), model: templated("model"), effort: templated("effort") },
     gatewayDefault: input.gatewayDefault,
@@ -82,9 +94,21 @@ function defaultSource(key: Key, value: string, facts: TurnRuntimeFacts): Runtim
   return value && value === facts.gatewayDefault[key] ? "gateway default" : "harness default";
 }
 
+/**
+ * The turn's own value for a key its selection cleared: the thread level was skipped, so it is
+ * the conversation's, its template's, or the default below them, never the thread's pin (which a
+ * later queued message may already have rewritten).
+ */
+function belowThread(key: Key, value: string, facts: TurnRuntimeFacts): RuntimeSource {
+  if (value && value === facts.conversation[key]) return "conversation";
+  if (value && value === facts.template[key]) return "conversation template";
+  return defaultSource(key, value, facts);
+}
+
 function sourceOf(key: Key, value: string, facts: TurnRuntimeFacts, layer: Record<Key, ThreadRuntimeValue>): RuntimeSource {
   if (facts.overrides[key] && facts.overrides[key] === value) return "this run";
   if (key === "model" && value && value === facts.skillModel) return "skill";
+  if (facts.cleared[key] && value === facts.turn[key]) return belowThread(key, value, facts);
   const read = layer[key];
   if (value === read.effective) return fromLayer(key, value, read, facts);
   if (value && value === facts.template[key]) return "conversation template";

@@ -16982,7 +16982,12 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   reports for the thread, `set_by` IS the layer's answer — the same read `list_settings` reports
   (`readThreadRuntime` in `src/gateway/settings/runtime.ts`, read once per turn in the model
   stage by `src/gateway/runtime-provenance.ts`); only what the layer cannot know (an override, a
-  skill's model, a moved attempt) is added by the run. The note tells the agent to say, for each
+  skill's model, a moved attempt) is added by the run. A queued Slack model shortcut that names
+  no effort clears the thread's effort pin for its own task, which then runs on the
+  conversation's effort, its template's, or the gateway's or the harness's default; the note says
+  exactly that (`conversation`, `conversation template`, `gateway default`, `harness default`),
+  whatever pin a later queued message has written to the thread meanwhile, and never `failover`
+  (since 0.7.3, MODEL-SHORTCUT-EFFORT-01). The note tells the agent to say, for each
   value, whether it is this thread's own or inherited and from where, and keeps `list_settings`
   for the full list or a change. When the read fails the note carries no `set_by` and sends the
   question to `list_settings` instead. Utility turns (the memory review) carry no runtime note.
