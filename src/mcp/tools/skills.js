@@ -55,6 +55,7 @@ import { syncOneSource, runScheduledSkillSync } from "../../gateway/skills/index
 // every future run here. The admin UI's grant/revoke/template routes already wrote these rows; the
 // chat path wrote nothing at all until now.
 import { logEvent } from "../../util/logger.js";
+import { auditSkillGovernance } from "../../gateway/skills/governance-audit.ts";
 import { patchSkillRoi, getSkillRoi, getDefaultRoiRate, roiMinutes, roiRate, ROI_MAX_MINUTES, ROI_MAX_RATE } from "../../gateway/roi.js";
 import { audience } from "../tool-audience.ts";
 import { DepartmentError, departmentSkillsAuthority, departmentSkillsOf, departmentsOf, getDepartment, listDepartments, managedDepartments, setDepartmentSkills } from "../../gateway/departments.ts";
@@ -190,6 +191,8 @@ function authorChecks(ctx) {
 
 export function register(server, ctx) {
   const { channelId, slug, createdBy, text, requireAdmin, requireManage, loadMeta, threadKey, daemon } = ctx;
+  // This tool server as a door of the skill governance record (src/gateway/skills/governance-audit.ts).
+  const toolDoor = () => ({ author: createdBy, source: "gateway-mcp", channel: channelId, slug });
 
   // ── Model-specific skills (src/gateway/skill-runtime.js) ─────────────────────────────────
   // The explicit "I am now following this skill" signal. A materialized skill that declares a
@@ -566,13 +569,13 @@ export function register(server, ctx) {
     if (!(await requireAdmin())) return text("Only admins change the organization tier.");
     const known = slugs.map((s) => getSkill(s)).filter((s) => s && !s.deleted && s.visibility !== "personal").map((s) => s.slug);
     if (!known.length) return text("None of those are grantable catalog skills.");
-    const r = grantSkillsToOrg(known);
+    const r = await auditSkillGovernance(known, toolDoor(), () => grantSkillsToOrg(known));
     return text(`✅ Organization-wide now: +${r.added.length} (${r.added.join(", ") || "nothing new"}). Total ${r.names.length}: ${r.names.join(", ")}. Every conversation gets them on its next message.${dependencyLine(r.dependencies)}`);
   };
 
   const removeOrganizationGrants = async ({ slugs }) => {
     if (!(await requireAdmin())) return text("Only admins change the organization tier.");
-    const r = revokeSkillsFromOrg(slugs);
+    const r = await auditSkillGovernance(slugs, toolDoor(), () => revokeSkillsFromOrg(slugs));
     if (r.removed.length) await logEvent("skill_revoked", { scope: "organization", author: createdBy, channel: channelId, slug, source: "gateway-mcp", skills: r.removed });
     return text(`🗑️ Removed ${r.removed.length} organization grant(s)${r.removed.length ? `: ${r.removed.join(", ")}` : ""}. Organization-wide now: ${r.names.join(", ") || "(none)"}.${stillRequiredLine(r.stillRequired)}`);
   };
@@ -930,19 +933,21 @@ export function register(server, ctx) {
     const skill = getSkill(key);
     if (!skill) return text(`No catalog skill named "${key}".`);
     validateSkillGovernanceChange(skill, { enabled, mandatory });
-    if (enabled === false) {
-      revokeSkillsFromOrg([skill.slug]);
-      excludeSkill(skill.slug);
-    } else if (enabled === true) restoreSkill(skill.slug);
-    const mandatoryNow = (getOrgAccessGrants().skills || []).some((s) => String(s).toLowerCase() === skill.slug.toLowerCase());
-    if (typeof discoverable === "boolean" && !(mandatoryNow && discoverable === false && mandatory !== false)) setSkillDiscoverable(skill.slug, discoverable);
-    if (typeof mandatory === "boolean") {
-      if (mandatory) {
-        restoreSkill(skill.slug);
-        setSkillDiscoverable(skill.slug, true);
-        grantSkillsToOrg([skill.slug]);
-      } else revokeSkillsFromOrg([skill.slug]);
-    }
+    await auditSkillGovernance([skill.slug], toolDoor(), () => {
+      if (enabled === false) {
+        revokeSkillsFromOrg([skill.slug]);
+        excludeSkill(skill.slug);
+      } else if (enabled === true) restoreSkill(skill.slug);
+      const mandatoryNow = (getOrgAccessGrants().skills || []).some((s) => String(s).toLowerCase() === skill.slug.toLowerCase());
+      if (typeof discoverable === "boolean" && !(mandatoryNow && discoverable === false && mandatory !== false)) setSkillDiscoverable(skill.slug, discoverable);
+      if (typeof mandatory === "boolean") {
+        if (mandatory) {
+          restoreSkill(skill.slug);
+          setSkillDiscoverable(skill.slug, true);
+          grantSkillsToOrg([skill.slug]);
+        } else revokeSkillsFromOrg([skill.slug]);
+      }
+    });
     const next = getSkill(skill.slug);
     const isMandatory = (getOrgAccessGrants().skills || []).some((s) => String(s).toLowerCase() === next.slug.toLowerCase());
     return text(`✅ \`${next.slug}\`: ${next.deleted ? "disabled" : "enabled"}, ${next.discoverable ? "discoverable" : "admin/current-channel only"}, ${isMandatory ? "mandatory in every conversation" : "optional"}. Active on the next message.`);
@@ -1161,8 +1166,7 @@ export function register(server, ctx) {
     if (!(await requireAdmin())) return text("Only admins exclude skills.");
     const skill = getSkill(key);
     if (!skill) return text(`No catalog skill named "${key}".`);
-    if (excluded) excludeSkill(skill.slug);
-    else restoreSkill(skill.slug);
+    await auditSkillGovernance([skill.slug], toolDoor(), () => (excluded ? excludeSkill(skill.slug) : restoreSkill(skill.slug)));
     return text(excluded ? `🚫 \`${skill.slug}\` excluded — it stays out of the catalog across syncs. Include it again with excluded: false.` : `✅ \`${skill.slug}\` included again.`);
   };
 

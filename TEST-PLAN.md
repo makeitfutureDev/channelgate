@@ -26832,6 +26832,20 @@ Manual checks for the daemon-level behavior:
 - [x] MCP: ordinary users search discoverable skills plus skills already active here by query,
       category or source; managers change channel skills/templates; only admins may call
       `skill` (action `set_governance`).
+- [x] Audit (0.7.3, `test/skill-governance-audit.test.ts`): each governance request on the admin
+      routes (`/governance`, `/restore`, `/skills/org/grant|revoke`) and the tool door
+      (`skill` `set_governance`, `skill_sources` `exclude`, `skill_grants` at organization scope)
+      writes exactly one `skill_governance_changed` event with the stored before/after of each
+      moved switch (Mandatory on also records Enabled/Discoverable; disabling records Mandatory
+      off), `author` `admin-ui` or the verified author, `source` `admin-ui` / `gateway-mcp`; a
+      request that moves nothing writes none; the Activity page labels and describes it.
+- [ ] Live (Claude and Codex, engine-independent for the admin steps): on Xavier, in a disposable
+      catalog skill, flip Discoverable off, then Mandatory on, then Enabled off on Admin → Skills;
+      Admin → Activity → events shows three "Skill governance changed" rows reading e.g.
+      `<skill>: enabled on → off, mandatory on → off · source: admin-ui`. In an Admin channel ask
+      the agent "make <skill> mandatory for the whole organization" on each engine: one row with
+      `source: gateway-mcp` and the asking admin as author. Pass: one row per changing request,
+      none for a repeat.
 
 ### Skills platform (skill ownership without approvals)
 

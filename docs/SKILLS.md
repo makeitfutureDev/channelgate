@@ -273,7 +273,9 @@ only the verbs that push content into every conversation post a card — `skill_
 (except a channel's members deciding an edit of their own channel skill) — and that card is durable: saved as the exact call, never expiring, applied on the admin's click
 even after a restart. The rest (`skill_grants` `remove` at organization scope, template removals, proposal rejections,
 sources' set/sync/remove, governance, exclusion, `skill` `set_scope` and `publish`) are
-automatic for the admin (or manager) who asked, audited and announced. Auto mode never decides a
+automatic for the admin (or manager) who asked, audited and announced. A change of a skill's
+Enabled, Discoverable or Mandatory switch, from chat or the admin UI, is audited as one
+`skill_governance_changed` event with each moved switch's value before and after. Auto mode never decides a
 card: auto-approval applies to tool permission prompts only.
 Accepted residual risk: content injected into an
 authorized turn can write a skill that loads in that channel's (or that author's) later turns;
