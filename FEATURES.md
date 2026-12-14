@@ -9818,6 +9818,22 @@ What is unchanged, and what this does not do:
 - Not built: the Codex twin. A Claude-only channel whose HOME still holds an access-only Codex
   login from before the list changed can still have that placeholder swapped.
 
+### A license taken off the list while its turn is running (2026-12-14)
+
+Because the proxy reads the list at every swap, a turn that was admitted before an administrator
+took its license off the conversation's approved harnesses loses its login on the next provider
+request and the engine fails with a 401. That is the list at work, not a broken login, and the
+turn now says so (`src/gateway/run-attempts/revoked-harness.ts`): before any recovery step, an
+authentication failure of a license the conversation's stored record no longer approves ends the
+turn with "This turn stopped part-way: <harness> is not approved for this conversation. Approved
+here: …". It starts no gateway-wide authentication cooldown for that login (other conversations
+keep using it), is not handed to another license, carries no switch hint, opens no diagnosis
+thread and is not filed as a login problem by schedules or API runs; the turn's usage is still
+banked. A license that was taking a turn over when it was taken off the list gets no cooldown
+either. An authentication failure of a license the conversation still approves is handled as
+before. The gateway's own Codex login is not checked against the list by the proxy (the twin
+above), so a running turn on it finishes; an added Codex license behaves like Claude.
+
 ## Google Chat: Composio SDK identities (2026-11-22)
 
 Composio SDK mode (Enterprise) now names Google Chat authors and spaces, on the seam the Teams slice
