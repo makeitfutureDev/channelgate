@@ -50,8 +50,10 @@ function metadata(call) {
   assert.ok(match, "runtime facts occupy one JSON data line");
   assert.match(prompt, /configured model.*not.*provider-reported/i);
   // Where each value comes from is in the facts (set_by, the settings layer's read): no tool call.
-  assert.match(prompt, /set_by says where each value comes from: thread = this thread's own setting; /);
-  assert.match(prompt, /Asked what this thread runs on, say for each value whether it is this thread's own or inherited and from where, from set_by; list_settings is only for the full list or for changing something\. /);
+  // ...and said once more in one plain sentence on the line after them, built from set_by.
+  assert.match(prompt, /\}\nWhere each comes from: [^\n]*\. Use these current facts/);
+  assert.match(prompt, /set_by is that sentence as data \(session = kept because this thread's engine session started on it/);
+  assert.match(prompt, /Asked what this thread runs on, say for each value whether it is this thread's own or inherited and from where, as that sentence says; list_settings is only for the full list or for changing something\. /);
   assert.doesNotMatch(prompt, /call list_settings/);
   assert.match(prompt, /\[Gateway container access for THIS attempt\]/);
   assert.match(prompt, /current access facts supersede earlier turns/);
@@ -65,6 +67,12 @@ function metadata(call) {
   assert.match(prompt, /If metadata cannot establish write access, report it as unverified/);
   assertBypassMatchesLaunch(call);
   return JSON.parse(match[1]);
+}
+
+/** The origins sentence of a launched attempt's runtime note. */
+function originsOf(call) {
+  const prompt = call.args.find((arg) => String(arg).includes("[Gateway runtime for THIS attempt:"));
+  return (prompt.match(/\n(Where each comes from: [^\n]*?\.) Use these current facts/) || [])[1] || "";
 }
 
 function assertBypassMatchesLaunch(call) {
@@ -254,6 +262,9 @@ for (const engine of ["claude", "codex"]) {
     assert.deepEqual(metadata(calls[1]), { engine, configured_model: changedModel, configured_effort: "high", session: "resumed",
       set_by: { engine: "conversation", model: "thread", effort: "conversation" } });
     assert.ok(calls[1].args.includes(changedModel), "metadata agrees with the model passed to the CLI");
+    // The same origins in words: all three agree, then the thread's own model said first.
+    assert.equal(originsOf(calls[0]), "Where each comes from: all three are this conversation's own settings.");
+    assert.equal(originsOf(calls[1]), `Where each comes from: the model is this thread's own setting; the harness (${engine}) and the effort are this conversation's own settings.`);
   });
 }
 
@@ -309,6 +320,10 @@ test("cross-engine fallback and its model retry use their own engine, model, eff
   // The next turn: the thread's session now runs on Codex and keeps it (never "the conversation"),
   // and its model retry runs on a model no setting names.
   assert.deepEqual(metadata(followup[0]).set_by, { engine: "session", model: "conversation", effort: "conversation" });
+  // ...and the note names what a new session here would start on: the conversation's claude.
+  assert.equal(originsOf(followup[0]), "Where each comes from: the harness (codex) is kept from this session's start, and a new session here would start on claude (the conversation's default); the model and the effort are this conversation's own settings.");
+  // The takeover itself ran on no setting: all three failover, no new-session words.
+  assert.equal(originsOf(calls[1]), "Where each comes from: all three are chosen by the gateway's recovery (no setting names it).");
   assert.deepEqual(metadata(followup[1]), { engine: "codex", configured_model: "gpt-5.6-sol", configured_effort: "high", session: "resumed",
     set_by: { engine: "session", model: "failover", effort: "conversation" } });
 });
