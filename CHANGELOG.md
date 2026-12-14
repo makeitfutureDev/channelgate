@@ -2,6 +2,12 @@
 
 ## 0.7.3 — in development
 
+- Fixed: on the admin dashboard's Conversations page, opening a Microsoft Teams or Google Chat
+  conversation left the address at `/conversations`, so a reload or a shared link did not reopen
+  it (a Slack conversation's address did). Every conversation now gets its own address, the id
+  percent-encoded as one segment (`/conversations/dm/teams:a:1xyz`,
+  `/conversations/dm/gchat:spaces%2FAAAA`), and a reload reopens the same editor. An id that is
+  not of a shape the gateway issues still gets no address.
 - Fixed: the HTTP run API accepted an `effort` the model would not run at (`"ludicrous"`, or
   `"ultra"` for a model without it), answered 202, and the run went ahead on the default effort.
   Such a request is now refused with 400 before any job starts, the way an unservable `model` is:

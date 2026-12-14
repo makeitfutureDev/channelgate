@@ -6,9 +6,21 @@
 // router (public/admin-routes.js, with the pages the served dashboard release adds) decides which
 // view a path is and shows its not-found state for any other, so the server never needs the list.
 export const ADMIN_SHELL_PATH = /^\/[a-z][a-z0-9-]*(?:\/[^.]*)?$/;
-// A conversation's own address may carry a dot in its id (a group conversation's name, say); keep
-// in step with ADMIN_CONVERSATION_PATH_RE in public/admin-routes.js.
-const CONVERSATION_PATH = /^\/conversations\/(?:channel|dm|group)\/[A-Za-z0-9._-]+\/?$/;
+// A conversation's own address carries its id as one percent-encoded segment, which may hold a dot
+// (a group conversation's name, a namespaced id's "@thread.tacv2"), ':' , '@' and escapes such as
+// %2F; keep in step with ADMIN_CONVERSATION_PATH_RE in public/admin-routes.js. The segment must
+// decode to an id of the shape the gateway issues (no raw '/', never "." or ".."). The shell
+// only paints; the page then looks the conversation up by its exact id.
+const CONVERSATION_PATH = /^\/conversations\/(?:channel|dm|group)\/([A-Za-z0-9._:@%-]+)\/?$/;
+const CONVERSATION_ID_SHAPE = /^(?:[a-z0-9]+:[A-Za-z0-9._:@/-]+|[A-Za-z0-9._-]+)$/;
+
+function isConversationPath(p: string): boolean {
+  const segment = CONVERSATION_PATH.exec(p)?.[1];
+  if (!segment) return false;
+  let id: string;
+  try { id = decodeURIComponent(segment); } catch { return false; }
+  return id.length <= 400 && CONVERSATION_ID_SHAPE.test(id) && !/^\.+$/.test(id);
+}
 
 // First segments that belong to another router or to the sign-in paths (src/web/auth.js
 // OPEN_PATHS: /login, /api/login, /api/health, /mcp/skills; the others have a dot). "/activity"
@@ -16,7 +28,7 @@ const CONVERSATION_PATH = /^\/conversations\/(?:channel|dm|group)\/[A-Za-z0-9._-
 const OTHER_ROUTERS = new Set(["api", "ui", "f", "approve", "conversation-settings", "resume", "activity-sign-in", "internal", "mcp", "login"]);
 
 export function isAdminShellPath(p: string): boolean {
-  if (CONVERSATION_PATH.test(p)) return true;
+  if (isConversationPath(p)) return true;
   if (!ADMIN_SHELL_PATH.test(p)) return false;
   const [first = "", ...rest] = p.slice(1).split("/");
   if (OTHER_ROUTERS.has(first) || first.startsWith("file-")) return false;

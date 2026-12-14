@@ -121,6 +121,43 @@ test("channel, DM, and group detail paths round-trip to selection keys", () => {
   assert.equal(conversationRouteForPath("/conversations/channel/bad/id"), null);
 });
 
+test("a namespaced conversation id (Teams, Google Chat) gets an address that reopens the same conversation", async () => {
+  const model = await import("../ui/admin-pages/channels/model.ts");
+  const cases = [
+    ["dm", "teams:a:1Xy-Z_9abc", "/conversations/dm/teams:a:1Xy-Z_9abc", "dm:teams:a:1Xy-Z_9abc"],
+    ["channel", "teams:19:abc123@thread.tacv2", "/conversations/channel/teams:19:abc123@thread.tacv2", "ch:teams:19:abc123@thread.tacv2"],
+    ["dm", "gchat:spaces/AAAAbC-d_1", "/conversations/dm/gchat:spaces%2FAAAAbC-d_1", "dm:gchat:spaces/AAAAbC-d_1"],
+    ["group", "gchat:spaces/AAQ9", "/conversations/group/gchat:spaces%2FAAQ9", "ch:gchat:spaces/AAQ9"],
+  ];
+  for (const [kind, channelId, path, key] of cases) {
+    assert.equal(pathForConversation(kind, channelId), path, `the shell writes ${channelId}`);
+    assert.equal(model.pathForConversation(kind, channelId), path, `the release page writes ${channelId} the same way`);
+    assert.deepEqual(conversationRouteForPath(path), { kind, channelId, key }, `${path} reads back the exact id`);
+    assert.deepEqual(conversationRouteForPath(`${path}/`), { kind, channelId, key });
+    // A pasted link with ':' and '@' escaped too reads back the same id.
+    assert.deepEqual(conversationRouteForPath(`/conversations/${kind}/${encodeURIComponent(channelId)}`), { kind, channelId, key });
+    assert.equal(viewForPath(path), "channels");
+    assert.equal(isAdminShellPath(path), true, `the server serves the shell at ${path}`);
+  }
+  // The release list's row link names the same address the shell writes.
+  assert.equal(model.pathForKey("dm:gchat:spaces/AAAAbC-d_1", []), "/conversations/dm/gchat:spaces%2FAAAAbC-d_1");
+  assert.equal(model.pathForKey("ch:teams:19:abc123@thread.tacv2", [{ channelId: "teams:19:abc123@thread.tacv2", type: "channel" }]),
+    "/conversations/channel/teams:19:abc123@thread.tacv2");
+  // Not a shape the gateway issues: no address, and nothing an address can smuggle in.
+  for (const id of ["..", ".", "bad/id", "../etc", "x y", "<script>", "Teams:x", "teams:", ":x", "a%2Fb", `teams:${"a".repeat(400)}`]) {
+    assert.equal(pathForConversation("dm", id), "/conversations", id);
+    assert.equal(model.pathForConversation("dm", id), "/conversations", id);
+  }
+  for (const path of ["/conversations/dm/..", "/conversations/dm/%2E%2E", "/conversations/dm/%2e", "/conversations/dm/..%2Fsettings", "/conversations/dm/bad%2Fid",
+    "/conversations/dm/%E0%A4%A", "/conversations/dm/x%20y", "/conversations/dm/%3Cscript%3E", "/conversations/dm/gchat:spaces/AAA"]) {
+    assert.equal(conversationRouteForPath(path), null, path);
+  }
+  // A dot is a file to the server: only a segment that decodes to an issued id earns the shell.
+  for (const path of ["/conversations/dm/..", "/conversations/dm/..%2Fsettings", "/conversations/dm/a.b%2Fc", "/conversations/dm/x.y%20z", "/conversations/dm/teams:x.y%3Cb%3E"]) {
+    assert.equal(isAdminShellPath(path), false, path);
+  }
+});
+
 test("the server's shell predicate answers every address the browser router builds, and no sign-in path", () => {
   for (const path of ADMIN_VIEW_PATHS) assert.equal(isAdminShellPath(path), true, path);
   for (const [kind, id] of [["channel", "C123"], ["dm", "D456"], ["group", "mpdm-A1.B2-3"], ["template", "admin"]]) {
