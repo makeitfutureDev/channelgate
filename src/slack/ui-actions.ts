@@ -3,9 +3,11 @@
 // dialog it opens (callback_id `cgui:<action>:<index>`) lands in ONE Bolt action handler and ONE
 // view handler here; the click becomes the router's CardClick and the router's answer is applied:
 //
-//   replace (settled)  chat.update of the clicked card for everyone (an ephemeral card: its response_url)
+//   replace (settled)  chat.update of the clicked card for everyone (an ephemeral card: its response_url;
+//                      in a thread: delete_original, then chat.postEphemeral with the thread)
 //   remove (settled)   chat.delete of the clicked card (an ephemeral card: its response_url)
-//   reply (privately)  chat.postEphemeral to the clicker (from an ephemeral card: that card is replaced)
+//   reply (privately)  chat.postEphemeral to the clicker (from an ephemeral card: that card is replaced;
+//                      in a thread it is deleted and the answer posted in the thread, see answerPrivately)
 //   open               views.open of the dialog, remembered by its view id
 //   form               the form again with its error: views.update of the dialog, or privately
 //
@@ -207,14 +209,31 @@ function sealedDialog(decoded: { action: string; ref: string; data: Record<strin
   return { envelope, action: decoded.action };
 }
 
-// The clicker's private answer: from an ephemeral card it replaces that card; otherwise an ephemeral
-// message. Ephemeral delivery can fail (scope or membership quirks) and a dead-looking button is the
-// bug, so an answer that is not a refusal falls back to a visible thread reply naming the clicker.
+// An ephemeral card that lives in a thread is never replaced through its response_url: Slack shows
+// the replacement in the channel pane as well as in the thread (recorded live, 2026-12-14: one
+// Refresh left two private cards), and its documentation says nothing of a thread for an ephemeral
+// replacement. Such a card is deleted through its response_url (`delete_original`, documented) and
+// its successor posted with chat.postEphemeral and the card's thread_ts, so one card remains, in
+// the thread. A top-level ephemeral card is replaced in place as before.
+const replacesInPlace = (envelope: SlackClickEnvelope) => !envelope.threadTs;
+async function dropEphemeral(respond: Respond, log: (message: string) => void): Promise<boolean> {
+  try { await respond({ delete_original: true }); return true; }
+  catch (error) { log(`[slack] card answer (delete) failed: ${(error as any)?.data?.error || (error as Error)?.message}`); return false; }
+}
+
+// The clicker's private answer: from an ephemeral card it replaces that card (in a thread: deletes it
+// and posts the answer in its place); otherwise an ephemeral message. Ephemeral delivery can fail
+// (scope or membership quirks) and a dead-looking button is the bug, so an answer that is not a
+// refusal falls back to a visible thread reply naming the clicker.
 async function answerPrivately(client: SlackUiClient, envelope: SlackClickEnvelope, message: { text: string; blocks?: SlackBlock[] },
   { respond, denied = false, log }: { respond?: Respond; denied?: boolean; log: (message: string) => void }) {
   if (envelope.ephemeral && respond) {
-    try { await respond({ replace_original: true, response_type: "ephemeral", ...message }); return; }
-    catch (error) { log(`[slack] card answer (replace) failed: ${(error as any)?.data?.error || (error as Error)?.message}`); }
+    if (replacesInPlace(envelope)) {
+      try { await respond({ replace_original: true, response_type: "ephemeral", ...message }); return; }
+      catch (error) { log(`[slack] card answer (replace) failed: ${(error as any)?.data?.error || (error as Error)?.message}`); }
+    } else {
+      await dropEphemeral(respond, log);
+    }
   }
   try {
     await client.chat.postEphemeral({ channel: envelope.channel, user: envelope.userId,
@@ -264,7 +283,10 @@ export async function applySlackCardResult(client: SlackUiClient, envelope: Slac
   }
   if (result.final && result.replace) {
     const rendered = renderState(result.replace);
-    if (envelope.ephemeral && respond) {
+    if (envelope.ephemeral && respond && !replacesInPlace(envelope)) {
+      // In a thread: the settled card goes back to the clicker in the thread, never in the channel pane.
+      return answerPrivately(client, envelope, rendered, { respond, log });
+    } else if (envelope.ephemeral && respond) {
       await respond({ replace_original: true, response_type: "ephemeral", ...rendered })
         .catch((error) => log(`[slack] card repaint failed: ${(error as any)?.data?.error || (error as Error)?.message}`));
     } else if (envelope.messageTs) {

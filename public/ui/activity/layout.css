@@ -208,11 +208,15 @@ tbody tr.s-done{background-color:color-mix(in srgb,var(--s-done) 10%,var(--panel
   tbody tr:hover .channel-pin,tbody tr:focus-within .channel-pin{opacity:1}
 }
 .channel-link[href]:hover{color:var(--ink);text-decoration:underline}
+/* A long status label ("Working · Running a command (yours)") and its clock never paint over the
+   next cell: the pill keeps to its cell, the label gives way with an ellipsis (its whole text is the
+   pill's tooltip) and the dot and the clock keep their size. */
 .status-cell{min-width:0}
-.pill{display:inline-flex;align-items:center;gap:6px;max-width:100%;height:22px;padding:0 9px;border-radius:999px;font-size:11.5px;font-weight:500;white-space:nowrap;color:var(--c);background:color-mix(in srgb,var(--c) var(--tint),transparent);border:1px solid color-mix(in srgb,var(--c) 28%,transparent)}
+.pill>span:not(.status-dot):not(.elapsed){min-width:0;overflow:hidden;text-overflow:ellipsis}
+.pill{display:inline-flex;align-items:center;gap:6px;max-width:100%;overflow:hidden;height:22px;padding:0 9px;border-radius:999px;font-size:11.5px;font-weight:500;white-space:nowrap;color:var(--c);background:color-mix(in srgb,var(--c) var(--tint),transparent);border:1px solid color-mix(in srgb,var(--c) 28%,transparent)}
 .status-dot{flex:none;width:6px;height:6px;border-radius:50%;background:currentColor}
 .pill.working .status-dot{animation:pulse 1.6s infinite}
-.elapsed{font:10px var(--mono);opacity:.9}
+.elapsed{flex:none;font:10px var(--mono);opacity:.9}
 @keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--c) 60%,transparent)}100%{box-shadow:0 0 0 6px transparent}}
 .time-cell{font:11.5px var(--mono);color:var(--ink-2);text-align:left;white-space:nowrap}
 .actions{display:flex;flex-wrap:wrap;min-width:0;justify-content:flex-end;gap:4px;opacity:0;transition:opacity .12s}

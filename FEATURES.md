@@ -1,5 +1,73 @@
 # ChannelGate — Features
 
+## A refreshed private status card on Slack stays one card, in its thread (0.7.3, 2026-12-14)
+
+Fixed. In a Slack thread, a background job's **Check status** shows the clicker a private ("Only
+visible to you") status card in the thread (`chat.postEphemeral` with the thread's `thread_ts`).
+Its **Refresh** replaced that card through the click's `response_url` (`replace_original: true`,
+`response_type: "ephemeral"`), and Slack then showed the refreshed card twice: once in the channel
+pane and once in the thread (recorded live on Claude Code and Codex threads). Slack documents
+`replace_original` and `delete_original` for a `response_url`, and nothing about where a replaced
+ephemeral message in a thread is shown.
+
+- `src/slack/ui-actions.ts`: a private answer to a click on an ephemeral card that sits in a thread
+  (the click's `container.thread_ts`) is no longer a `replace_original`. The card is deleted through
+  its `response_url` (`{ delete_original: true }`, the documented sole attribute) and the answer is
+  posted with `chat.postEphemeral` and the same `thread_ts`, the call that placed the first card in
+  the thread alone. A settled card (`replace`) of an ephemeral card in a thread goes the same way. A
+  delete that fails is logged and the answer is still posted; a post that fails falls back as
+  before (a visible thread reply naming the clicker, never for a refusal). A top-level ephemeral
+  card is still replaced in place.
+- Slack only: the card model and the router (`src/platforms/ui-intent.ts`,
+  `src/gateway/card-actions.ts`) decide nothing about where a private answer is shown; Microsoft
+  Teams and Google Chat answer privately through their own click sides and are unchanged.
+- Limit: the in-thread form is chosen when Slack's click names the card's thread
+  (`container.thread_ts`); a click on a thread's ephemeral card that named none would still be
+  replaced in place.
+
+Engine-independent (the card is the gateway's); run live once per engine because the job is an
+engine's. Tests `test/slack-ui-actions.test.ts`. → TEST-PLAN: A refreshed private status card on
+Slack stays one card, in its thread.
+
+## A session continued in a terminal is what its thread continues (0.7.3, 2026-12-14)
+
+Fixed, on every chat system (`/resume` is the core command, `src/gateway/session-commands.ts`).
+The reply footer's terminal command (`npm run attach -- <channel> … -- <engine resume>`) opens a
+thread's own session in the channel's container; pasting the same command back as `/resume
+<command>` then answered "This thread is already continuing session … — just send your next
+message." and changed nothing.
+
+- **Claude Code**: the thread's warm process (`src/engines/session-pool.js`) still held the
+  session as it was before the terminal wrote to the same session file, so the next turn did not
+  know what was said in the terminal. `/resume` of the session the thread already holds is now a
+  reload (`planSessionAdoption` answers `current: true`, `src/gateway/session-adopt.js`): the pin
+  and the stored session stay, the thread's warm process is retired (`abortPooled`, as an
+  adoption of another session already did) and the next message resumes the session from its
+  saved history. The answer says so ("This thread already continues session `…`. Your next message
+  here picks it up from its saved history, including anything done in it elsewhere since (in a
+  terminal, for example)."), audited as `session_reloaded` (with whether a warm process went).
+  An operator's terminal or VS Code attach that ends (`src/gateway/terminal-attach.ts`) also
+  retires every warm process of that conversation (`retireConversationPooled`, drained so a
+  running turn finishes first; `terminal_attach_end` carries `warmRetired`), because the daemon
+  cannot know which session the terminal touched.
+- **Codex**: the next turns failed with Codex's own error "thread-store conflict: thread … already
+  has an active writer" (from `codex_core`, not a gateway refusal). Codex CLI's interactive TUI
+  runs a session through a shared background `codex app-server` daemon by default; the daemon
+  outlived the TUI by several minutes and kept the session's writer, while the gateway's
+  `codex exec resume` runs in its own process. It is Codex's own process, started by the TUI and
+  outside the attach's exec. The offered command is now `codex resume --no-daemon <id>`
+  (`src/engines/codex-resume.ts`, for the default sign-in, added sign-in licenses, Codex EU and the
+  channel account), which keeps the TUI in its own process (`codex resume --help`: "Run without the
+  shared background server, even if it is already running"), and `/resume <command>` reads that
+  form back. Nothing in the container is killed by name.
+- Limits: a person who starts plain `codex` in an attach shell (not the offered command) still
+  gets Codex's daemon; its writer goes when the daemon exits on its own. Commands copied before
+  this change lack `--no-daemon`.
+
+Engine-dependent. Tests `test/session-adopt.test.js`, `test/terminal-attach.test.ts`,
+`test/typed-commands-xplat.test.ts` (`test/fixtures/chat-resume-handler.mjs`, Teams and Google
+Chat, both harnesses). → TEST-PLAN: A session continued in a terminal is what its thread continues.
+
 ## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
 
 Fixed. `my_conversations` `read` and a voice call's read named the sender of every Slack message
@@ -8583,7 +8651,10 @@ arrow keys and closes on Escape; where usage came from; the Models card; the con
 three bars each split by model and a readout on hover and focus; runs per user; the top skills.
 A bar's readout totals what the row itself counts: runs that reached no model (refused or failed
 before one answered) are in no model's part, so the readout adds them as "No model recorded" in
-the neutral colour instead of showing a total smaller than the figure beside the bar.
+the neutral colour instead of showing a total smaller than the figure beside the bar. The run
+and token charts do the same: such runs sit on top of their time column in the neutral colour, the
+column's tooltip lists them as "No model recorded" and totals the whole bucket, and the legend
+names the part whenever a bucket has one (cost has no such part: a priced run has a model).
 The Active sessions tile counts the turns running now under the chosen harness, and its dialog
 lists them with clocks that tick. Pending approvals list every permission request and busy-thread
 choice waiting on a human, with the scope choice when there is one, decided here exactly as the
@@ -12165,7 +12236,10 @@ Geist Mono, self-hosted under `public/fonts/`), built to stay readable in a corn
   group is labelled on its first row with its count, in the viewer's saved group order. Working
   rows show a live running clock in the status label ("Working 4m 12s"), measured from the
   earliest accepted turn still running in that thread (`workingSinceMs` in the snapshot);
-  waiting turns carry no clock. Last shows relative time ("now", "5m", "3h", "2d", then a short
+  waiting turns carry no clock. A status label too long for its column (who is running the turn,
+  how many wait) is cut with an ellipsis before the clock, never drawn over the next column, and
+  the whole label is the status's tooltip.
+  Last shows relative time ("now", "5m", "3h", "2d", then a short
   date), with the full date on hover. The channel name links to the conversation in the Slack app
   (`slack://channel?team=…&id=…`; Ctrl/⌘-click opens `app.slack.com/client/…` in a new tab). Only a
   validated workspace id and a bare Slack conversation id are linked; Slack enforces access.
@@ -12460,7 +12534,11 @@ Within each channel (or in Status view), open conversations follow **Error → W
 opens a keyboard- and touch-accessible dialog with up/down buttons, Cancel, Save order and Reset
 to default. Saving stores only the authenticated viewer's preference in their user record; the
 order follows them across browser sessions/devices and live snapshots. Draft moves apply only
-after a successful save. Status filters and search retain the chosen order; Completed stays separate.
+after a successful save. The button is disabled until the first snapshot has said the saved order,
+so the dialog never offers the defaults in its place; an open dialog whose draft is still as it
+was opened follows a newer saved order, and a draft the viewer changed is never replaced. The
+Columns dialog follows the same rule with the saved column layout. Status filters and search
+retain the chosen order; Completed stays separate.
 The preference endpoint requires the same session, current admission, Origin and CSRF protections
 as other personal Activity actions. No browser storage or engine call is needed.
 
@@ -14779,7 +14857,13 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
 - **One owner for native loop ticks:** after a warm Claude turn completes a native pacing
   call, its process retires so its idle timer cannot duplicate the daemon's durable tick.
   Already queued messages resume the stored session in a fresh process; ordinary turns keep
-  warm reuse. No running turn is interrupted. → TEST-PLAN: Native loop timer ownership.
+  warm reuse. No running turn is interrupted. A cold `claude -p` turn (every Claude sign-in and
+  provider license, and any turn that cannot use the warm pool) is held to the same rule: the
+  CLI writes the turn's result and then stays alive to fire its own wake-up as a hidden turn of
+  the same process, so the runner (`runClaude`) ends the turn at the result of a turn that made
+  a pacing call and stops the process there, before its timer can fire. A turn without a pacing
+  call still ends when the process exits. → TEST-PLAN: Native loop timer ownership; Cold
+  Claude turns hand their loop to the gateway (2026-12-14).
 
 - **Skill usage provenance:** the chat usage report shows one total per skill, current
   conversation metadata, an exact UTC window and authors from recorded usage events. Inferred
@@ -16538,12 +16622,34 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   whose turn then dies BEFORE its engine starts (a pre-spawn credential gate, a runtime that cannot
   come up) is dropped with that turn, so the next message is a first turn again on the channel's
   current harness instead of "continuing on" one that never produced a session. → TEST-PLAN: Engines.
+  Every settings door says so when it applies (since 0.7.3): a thread with no harness or license
+  of its own whose session keeps another license than the default reads, in `list_settings`, a
+  change's answer and the other doors that show the layer's line, as "Harness: codex (this
+  session started on it and keeps it; the conversation’s default is claude)" (`inheritedFrom:
+  "session"` with `levelDefault` in the settings view; the Activity thread panel says "from this
+  thread's session, which started on it"). A model or effort is said to come from the
+  conversation only when the conversation's value is the one that runs. A reset of the thread's
+  harness or license that leaves it there adds: "This session has no harness or license of its
+  own now, but it started on codex and keeps it: its next message still runs on codex, not on the
+  conversation’s default (claude). To move it, set its harness or license to claude for this
+  session." Whether an explicit reset should also move the session is an open owner decision.
+- Per-attempt runtime facts (`src/gateway/runtime-identity.js`): every attempt's prompt carries
+  the engine, configured model and effort it runs with, and (since 0.7.3) one sentence sending a
+  question about where a value comes from to the settings layer: "Whether a value is this
+  thread's own or inherited (conversation, gateway default): call list_settings." The facts name
+  no source themselves: an attempt can run on a retry, a skill's model or another license, and
+  `list_settings` is the one read that says this thread's own, the conversation's, the gateway
+  default's or the session's kept value.
 - Per-thread engine directive: a message starting with `claude` or `codex` (e.g. "@bot codex build
   the feature") switches that thread's engine; it sticks until changed (persisted per channel).
   Direct file attachments and files recovered from an earlier thread message do not suppress the
   directive: the selected engine receives the remaining request and the files. A bare engine word
   with a file processes that file. Anchored engine names and early explicit switch phrases share
   parsing and selection across Slack, Teams and Google Chat; incidental mentions remain task text.
+  A harness word followed by a hyphen and a letter or digit is a model or license id, not a
+  directive ("use claude-sonnet-5-5 for this thread", "claude-sonnet-5-5 please …", "switch to
+  codex-lic-…"): the request reaches the agent unchanged and no pin is stored (since 0.7.3;
+  `engineDirectiveWord` in `src/gateway/engine-directive.ts` is the one pattern).
   Synthetic fork tasks, native compaction and Slack model shortcuts keep their own selection.
   The `/model` wizard's "just this thread" scope sets the same override (plus per-thread model +
   effort), and its "this channel" scope sets it too when clicked inside a thread whose live session

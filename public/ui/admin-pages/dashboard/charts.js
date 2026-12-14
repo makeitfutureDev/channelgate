@@ -1,12 +1,14 @@
 // Generated from ui/admin-pages/dashboard/charts.ts by npm run build:ui.
 import { h, svg } from "../../kit/dom.js";
-import { barPercent, barStack, bucketTip, CHART_WIDTH, columnRects, compact, count, gridLines, MODEL_OTHER, modelBars, usd, } from "./model.js";
+import { barPercent, barStack, bucketTip, CHART_WIDTH, columnRects, compact, count, gridLines, MODEL_OTHER, modelBars, NO_MODEL_LABEL, usd, } from "./model.js";
 const swatch = (color) => h("span", { class: "dot ov-c", vars: { "--ov-c": color } });
-// Identity is never carried by colour alone: a legend whenever there is more than one series.
-export function modelLegend(keys) {
-    if (keys.length < 2)
+// Identity is never carried by colour alone: a legend whenever there is more than one series,
+// the runs no model accounts for counted as one when the charts draw them.
+export function modelLegend(keys, noModel = false) {
+    const entries = noModel ? [...keys, { label: NO_MODEL_LABEL, color: MODEL_OTHER }] : keys;
+    if (entries.length < 2)
         return null;
-    return h("span", { class: "legend legend-wrap" }, keys.map(entry => h("span", null, swatch(entry.color), entry.label)));
+    return h("span", { class: "legend legend-wrap" }, entries.map(entry => h("span", null, swatch(entry.color), entry.label)));
 }
 const HEIGHT = 110;
 function columns(data, metric, grid) {

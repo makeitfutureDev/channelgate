@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { CODEX_INTERACTIVE_RESUME } from "./codex-resume.ts";
 import path from "node:path";
 import { resolveClaudeMcpConfig } from "./claude-mcp.js";
 import { runClaude, buildClaudeEnv, buildPersistentArgs, canUseClaudeWarmPool } from "./claude.js";
@@ -386,7 +387,7 @@ const codex = validateEngineAdapter({
   // The INTERACTIVE resume: a person pastes this in a terminal. `codex exec resume <id>` is the
   // non-interactive form the gateway's own turns use (codex-args.ts); without a prompt it only
   // prints "No prompt provided" and exits.
-  resumeCommand: (id) => `codex resume ${id}`,
+  resumeCommand: (id) => `${CODEX_INTERACTIVE_RESUME} ${id}`,
   sessionState: Object.freeze({
     channelHistory: true,
     // A direct `/sudo` turn uses the daemon account's native CODEX_HOME.

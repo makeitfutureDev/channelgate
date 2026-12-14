@@ -222,12 +222,27 @@ export function stackValue(row, entry, metric) {
         return Number(models[entry.key]?.[metric]) || 0;
     return entry.rest.reduce((total, model) => total + (Number(models[model]?.[metric]) || 0), 0);
 }
+// A row counts every run, and a run that ended before a model answered (refused, failed at
+// start) belongs to no model: the answer's model list leaves the empty model out, so the stack
+// keys add up to less than the row's own count. What they leave out is drawn and named as its own
+// part, "No model recorded", in the neutral, so every chart, tooltip and bar adds up to the row's
+// total. Cost has no such part: a priced run always has a model, and a sub-cent gap there is
+// rounding, not a run.
+export const NO_MODEL_LABEL = "No model recorded";
+export function noModelRest(row, split, metric) {
+    if (metric === "cost")
+        return 0;
+    const rest = Math.round((Number(row[metric]) || 0) - split);
+    return rest >= 1 ? rest : 0;
+}
 const chartCache = new WeakMap();
 export function chartData(answer) {
     let data = chartCache.get(answer);
     if (!data) {
         const colors = modelColorMap(answer.models.map(model => model.model));
-        data = { series: answer.series, keys: stackKeys(answer.models, colors), colors, unit: answer.unit };
+        const keys = stackKeys(answer.models, colors);
+        const noModel = answer.series.some(point => ["runs", "tokens"].some(metric => noModelRest(point, keys.reduce((sum, entry) => sum + stackValue(point, entry, metric), 0), metric) > 0));
+        data = { series: answer.series, keys, colors, unit: answer.unit, noModel };
         chartCache.set(answer, data);
     }
     return data;
@@ -241,8 +256,9 @@ export function columnRects(series, keys, metric, height) {
     const n = series.length, pad = 4;
     if (!n || !keys.length)
         return [];
-    const totals = series.map(point => keys.reduce((sum, entry) => sum + stackValue(point, entry, metric), 0));
-    const max = Math.max(1e-9, ...totals);
+    const splits = series.map(point => keys.reduce((sum, entry) => sum + stackValue(point, entry, metric), 0));
+    const rests = series.map((point, i) => noModelRest(point, splits[i], metric));
+    const max = Math.max(1e-9, ...splits.map((split, i) => split + rests[i]));
     const ys = (v) => height - pad - (v / max) * (height - pad * 2);
     const step = CHART_WIDTH / n;
     const width = Math.max(1, step - Math.min(2, step * 0.2));
@@ -259,6 +275,15 @@ export function columnRects(series, keys, metric, height) {
             rects.push({ x: fixed(i * step + (step - width) / 2), y: fixed(top), width: fixed(width), height: fixed(bottom - top), color: entry.color });
         }
     }
+    // The runs no model accounts for, on top of each column, in the neutral.
+    for (let i = 0; i < n; i++) {
+        if (!rests[i])
+            continue;
+        const bottom = ys(running[i]);
+        running[i] += rests[i];
+        const top = ys(running[i]);
+        rects.push({ x: fixed(i * step + (step - width) / 2), y: fixed(top), width: fixed(width), height: fixed(bottom - top), color: MODEL_OTHER });
+    }
     return rects;
 }
 // The two faint gridlines of the cost chart, at a third and two thirds of its height.
@@ -270,8 +295,11 @@ export function bucketTip(data, index, metric, format) {
     const fmt = FORMATS[format] ?? FORMATS.num;
     const rows = data.keys
         .map(entry => ({ entry, value: stackValue(point, entry, metric) }))
-        .filter(row => row.value > 0)
-        .sort((a, b) => b.value - a.value);
+        .filter(row => row.value > 0);
+    const rest = noModelRest(point, rows.reduce((sum, row) => sum + row.value, 0), metric);
+    if (rest)
+        rows.push({ entry: { label: NO_MODEL_LABEL, color: MODEL_OTHER }, value: rest });
+    rows.sort((a, b) => b.value - a.value);
     const total = rows.reduce((sum, row) => sum + row.value, 0);
     return {
         label: bucketLabel(point.key, data.unit),
@@ -281,17 +309,15 @@ export function bucketTip(data, index, metric, format) {
     };
 }
 const METRIC_NAMES = { cost: "Token cost", tokens: "Tokens", runs: "Runs" };
-// A row counts every run, and a run that ended before a model answered (refused, failed at
-// start) belongs to no model: the per-model parts then add up to less than the row's own count.
-// The readout says the row's total, as the figure beside the bar does, and names the rest.
-export const NO_MODEL_LABEL = "No model recorded";
+// The readout says the row's total, as the figure beside the bar does, and names the runs no model
+// accounts for (noModelRest above).
 export function barStack(row, keys, metric) {
     const parts = keys.map(entry => ({ entry: { label: entry.label, color: entry.color }, value: stackValue(row, entry, metric) })).filter(part => part.value > 0);
     const split = parts.reduce((sum, part) => sum + part.value, 0);
     if (!split)
         return null;
-    const rest = metric === "cost" ? 0 : Math.round((Number(row[metric]) || 0) - split);
-    if (rest >= 1)
+    const rest = noModelRest(row, split, metric);
+    if (rest)
         parts.push({ entry: { label: NO_MODEL_LABEL, color: MODEL_OTHER }, value: rest });
     const total = parts.reduce((sum, part) => sum + part.value, 0);
     const format = metric === "cost" ? usd : metric === "tokens" ? compact : count;

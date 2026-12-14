@@ -2,6 +2,71 @@
 
 ## 0.7.3 — in development
 
+- Fixed: on a host that is not Linux, `npm run setup` (`scripts/install.sh`) printed its banner
+  and the repository path before refusing, and marked the refusal with a symbol. It now checks
+  the platform before printing anything and answers with the same single plain line as
+  `npm start`, on standard error, exit code 2.
+- Fixed: asked "which model and effort does this thread use?", the agent answered from its
+  per-attempt runtime facts and never said which values were the thread's own and which it
+  inherited from the conversation or the gateway default. The facts now add one sentence (100
+  characters per attempt) telling the agent to read that with `list_settings`, on Claude Code and
+  Codex alike.
+
+- Fixed: a thread that keeps the harness its session started on, with no harness of its own, was
+  described as inheriting it: after a thread was switched to Codex and then set back to "the
+  conversation's default", `list_settings` and the change's answer said "codex (from the gateway
+  default)" or "claude (from the conversation)" while the next message still ran on Codex. Every
+  settings door now says the value the thread runs on, that its session keeps it, and the
+  conversation's default beside it, and a reset that leaves the thread there says its next message
+  still runs on the kept harness and how to move it. A model or effort is said to come from the
+  conversation only when that value is the one that runs. Which harness the thread runs on is
+  unchanged.
+
+- Fixed: a model or license id that begins with a harness word was read as a harness directive.
+  "use claude-sonnet-5-5 for this thread" first pinned the thread's harness and license (a
+  directive) and only then let the agent change the model, so two changes were recorded for one
+  request; "claude-sonnet-5-5 please summarize" and "switch to codex-lic-…" did the same. A
+  harness word followed by a hyphen and a letter or digit is now never a directive, on Slack,
+  Microsoft Teams and Google Chat; "claude: …", "claude - …", "claude, …" and "use codex for
+  this" work as before.
+- Fixed: on Slack, **Refresh** on a private ("Only visible to you") status card in a thread left
+  two private cards, one in the channel pane and one in the thread. A private answer to a card in a
+  thread now deletes that card and posts the new one in the same thread, so exactly one card
+  remains, in the thread. Microsoft Teams and Google Chat were not affected.
+
+- Fixed: pasting the reply footer's terminal command back as `/resume <command>` after continuing
+  the session in a terminal answered "already continuing" and the thread did not continue what was
+  done in the terminal. On Claude Code the thread's warm process kept the session as it was; it is
+  now retired on that paste and whenever an operator's terminal or VS Code attach ends, and the
+  answer says the next message reads the session's saved history. On Codex the next turns failed
+  with "thread already has an active writer" because the terminal's Codex kept a background
+  app-server holding the session; the offered command is now `codex resume --no-daemon <id>`.
+- Fixed: a Claude Code loop ("check every minute, stop after three checks", or `/loop 5m …`) ran
+  as one long turn instead of a gateway loop when the thread ran on a Claude sign-in or provider
+  license (those always start a fresh `claude -p` process). Claude Code writes the turn's answer
+  and then keeps the process alive to fire its own wake-up, so the gateway waited minutes for it
+  to exit: every check ran hidden inside that one turn, no loop was stored, `/loop status` showed
+  nothing, and a message sent meanwhile waited behind it. The answer now ends the turn, the
+  process is stopped before its own timer can fire, and the gateway stores the next tick as
+  before: each check is its own turn in the thread, announced, stoppable and kept across a
+  restart. On every chat system; Codex has no loop pacing and is unchanged.
+- Fixed: the admin Overview's run and token charts left out runs that recorded no model name (a
+  turn refused or failed before a model answered): a day's tooltip totalled less than the day's
+  runs. Those runs are now a part of their own, "No model recorded" in the neutral colour, on top
+  of the column, in its tooltip and in the legend, so a tooltip's total is the bucket's total.
+
+- Fixed: on the Activity page, a working conversation's status ("Working · Slack (yours)") and its
+  clock could run past the status column and over the Last time. A long status is now cut with an
+  ellipsis before the clock and stays in its column at every width; the whole status is its
+  tooltip.
+
+- Fixed: on the Activity page, Group order opened right after a reload showed the default order,
+  even once the conversations had loaded, and saving it replaced the person's saved order. The
+  button now waits until the saved order is known, and an open dialog nobody changed follows a
+  newer saved order; a changed draft is never replaced. The Columns dialog had the same fault with
+  the saved column layout and follows the same rule: both Columns buttons wait for the first
+  snapshot, an untouched open dialog follows a newer saved layout, a changed draft is kept.
+
 - Fixed: reading one of a person's threads for them (`my_conversations` `read`, a voice call's
   read) called any app's message "Agent": a person's file posted through an app acting with their
   own token, or another app's message. Only this gateway's own bot is the agent now, on Slack,

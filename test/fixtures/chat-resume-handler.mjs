@@ -24,6 +24,9 @@ mock.module("../../src/runtimes/resolve.js", {
   namedExports: { ...actualResolver, resolveRuntime: (...args) => resolver(...args) },
 });
 const { createIngest } = await import("../../src/platforms/ingest.js");
+const { createFakeRuntime } = await import("./fake-runtime-backend.js");
+const { requireAdapter } = await import("../../src/engines/registry.js");
+const { poolStats, abortPooled } = await import("../../src/engines/session-pool.js");
 const { getDb } = await import("../../src/db/index.js");
 
 const quiet = { error() {}, warn() {}, info() {}, log() {} };
@@ -89,6 +92,36 @@ try {
       const audit = getDb().prepare("SELECT data FROM events WHERE event = 'thread_setting_changed' AND channel = ? ORDER BY id DESC LIMIT 1").get(conversationId);
       assert.equal(JSON.parse(audit.data).source, "chat-resume");
       assert.ok(getDb().prepare("SELECT 1 FROM events WHERE event = 'session_adopted' AND channel = ?").get(conversationId), "the adoption is audited");
+
+      // The command pasted back after the session was continued in a terminal (the reply footer's
+      // command writes the same session file): the thread already holds that session, so nothing is
+      // re-pinned, but a warm process holding the session as it was goes, and the answer says the
+      // next message reads the saved history. A warm process exists only where the harness keeps one.
+      const poolKey = `${entry.slug}::${threadKey}`;
+      const warmHarness = requireAdapter(engine).supports?.warmPool === true;
+      if (warmHarness) {
+        const rt = createFakeRuntime();
+        const warmTarget = rt.target();
+        const spawn = rt.backend.spawn;
+        rt.backend.spawn = (runtime, spec) => {
+          const child = spawn(runtime, spec);
+          child.stdin.on("data", () => queueMicrotask(() => child.stdout.write(`${JSON.stringify({ type: "result", subtype: "success", result: "before the terminal", session_id: sessionId })}\n`)));
+          return child;
+        };
+        await requireAdapter(engine).run({ target: warmTarget, cwd: warmTarget.cwd, prompt: "warm", session: { id: sessionId, fresh: false },
+          runtime: { poolKey, keepAliveMs: 60_000, timeoutMs: 60_000 } });
+        assert.ok(poolStats().keys.includes(poolKey), `${platform}/${engine}: the thread has a warm process before the paste`);
+      }
+      await send(`/resume ${sessionId}`);
+      assert.match(said.at(-1), /already continues session .*saved history/s, `${platform}/${engine}: the paste says what happens: ${said.at(-1)}`);
+      assert.doesNotMatch(said.at(-1), /just send your next message/);
+      assert.equal(poolStats().keys.includes(poolKey), false, `${platform}/${engine}: no warm process keeps the older copy of the session`);
+      assert.equal(await getSession(entry.slug, threadKey), sessionId);
+      assert.equal(await getThreadEngine(entry.slug, threadKey), engine);
+      const reloaded = getDb().prepare("SELECT data FROM events WHERE event = 'session_reloaded' AND channel = ? ORDER BY id DESC LIMIT 1").get(conversationId);
+      assert.ok(reloaded, `${platform}/${engine}: the reload is audited`);
+      assert.deepEqual([JSON.parse(reloaded.data).session, JSON.parse(reloaded.data).warm], [sessionId, warmHarness]);
+      abortPooled(poolKey);
 
       // The next turn resumes the adopted session.
       const next = await runMessage({ channelId: conversationId, authorId: user, text: "Continue the native conversation", threadKey, origin: `${platform}_foreground`, preferCold: true });

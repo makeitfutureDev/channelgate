@@ -1,5 +1,6 @@
 // The channel's customer account is an explicit harness, independent of the gateway login.
 import { validateEngineAdapter, commandHealth } from "./contract.js";
+import { CODEX_INTERACTIVE_RESUME } from "./codex-resume.ts";
 import { preserveChannelCodexHistory } from "./codex-channel-history.js";
 import { readCodexAuthState } from "./codex-auth.js";
 import { channelCodexHome } from "../gateway/channel-codex-paths.js";
@@ -54,7 +55,7 @@ export function makeChannelCodexAdapter(base) {
         : channelCodexHome(target?.meta?.channelId);
       if (!home) throw new Error("Codex (channel account) resume requires its channel runtime target");
       const quote = value => `'${String(value).replaceAll("'", "'\\''")}'`;
-      return `env CODEX_HOME=${quote(home)} codex resume ${quote(id)}`;
+      return `env CODEX_HOME=${quote(home)} ${CODEX_INTERACTIVE_RESUME} ${quote(id)}`;
     },
     async selectionReadiness({ channelId = "", meta } = {}) {
       const { enterpriseFeatureEnabled } = await import("../ee/feature-entitlements.js");

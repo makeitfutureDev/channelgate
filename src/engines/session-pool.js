@@ -179,6 +179,18 @@ export function createSessionPool({
     return true;
   }
 
+  // Retire (drained, like retirePooled) every warm process whose key `match` accepts, and return
+  // their keys. A conversation's sessions continued outside the pool (an operator's terminal in
+  // its container) leave each warm process with an older in-memory copy of its session.
+  async function retirePooledMatching(match) {
+    const keys = [...pool.keys()].filter((key) => match(key));
+    await Promise.all(keys.map((key) => {
+      const entry = pool.get(key);
+      return entry ? drainForReplacement(key, entry) : null;
+    }));
+    return keys;
+  }
+
   // Explicit stop/heal remains immediate. Safe configuration replacement uses the drain path above.
   function abortPooled(key) {
     const entry = pool.get(key);
@@ -208,7 +220,7 @@ export function createSessionPool({
     return entries.length;
   }
 
-  return { runPooled, pooledBusy, interruptPooled, retirePooled, abortPooled, poolStats, shutdownPool };
+  return { runPooled, pooledBusy, interruptPooled, retirePooled, retirePooledMatching, abortPooled, poolStats, shutdownPool };
 }
 
 const defaultPool = createSessionPool();
@@ -217,6 +229,9 @@ export const runPooled = (options) => defaultPool.runPooled(options);
 export const pooledBusy = (key) => defaultPool.pooledBusy(key);
 export const interruptPooled = (key) => defaultPool.interruptPooled(key);
 export const retirePooled = (key) => defaultPool.retirePooled(key);
+export const retirePooledMatching = (match) => defaultPool.retirePooledMatching(match);
+/** Retire every warm process of one conversation (pool keys `<slug>::<session key>`). */
+export const retireConversationPooled = (slug) => defaultPool.retirePooledMatching((key) => key.startsWith(`${slug}::`));
 export const abortPooled = (key) => defaultPool.abortPooled(key);
 export const poolStats = () => defaultPool.poolStats();
 export const shutdownPool = () => defaultPool.shutdownPool();

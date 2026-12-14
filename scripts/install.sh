@@ -10,6 +10,13 @@
 # rootless Podman container. Anything else stops here.
 set -euo pipefail
 
+# 0. Linux only: checked before anything is printed, so another host gets exactly one plain line
+# (the same sentence `npm start` gives, src/platform-gate.js).
+if [ "$(uname -s)" != "Linux" ]; then
+  echo "ChannelGate runs on Linux only (systemd + rootless Podman); this host is $(uname -s)." >&2
+  exit 2
+fi
+
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$APP_DIR"
 NO_SERVICE=0
@@ -31,12 +38,6 @@ say() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 
 say "ChannelGate — install"
 echo "repo: $APP_DIR"
-
-# 0. Linux only ---------------------------------------------------------------------
-if [ "$(uname -s)" != "Linux" ]; then
-  echo "❌ ChannelGate runs on Linux only (systemd + rootless Podman); this host is $(uname -s)."
-  exit 2
-fi
 
 # 1. Node.js >= 24.22.3 (a full version: 24.22.3 is a High-rated security release) ---------
 if ! command -v node >/dev/null 2>&1; then

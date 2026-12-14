@@ -66,6 +66,26 @@ test("incidental or late engine mentions remain task text", () => {
   assert.equal(parseEngineDirective("the codex CLI reads this file"), null);
 });
 
+test("a model or license id that starts with a harness word is not a directive", () => {
+  reset();
+  // The words a person types to choose a MODEL or a license: the settings layer handles those
+  // (the agent's change_setting, /model, /license); the directive must not pin the harness first.
+  assert.equal(parseEngineDirective("use claude-sonnet-5-5 for this thread"), null);
+  assert.equal(parseEngineDirective("use claude-sonnet-5-5 for this thread from now on"), null);
+  assert.equal(parseEngineDirective("claude-sonnet-5-5 please summarize"), null);
+  assert.equal(parseEngineDirective("switch to codex-lic-12345678"), null);
+  assert.equal(parseEngineDirective("codex-lic-12345678 review the diff"), null);
+  assert.equal(parseEngineDirective("use gpt-6.1-sol"), null);
+  // The forms that name the harness itself keep working exactly as before.
+  assert.deepEqual(parseEngineDirective("claude: do x"), { word: "claude", task: "do x" });
+  assert.deepEqual(parseEngineDirective("claude - do x"), { word: "claude", task: "do x" });
+  assert.deepEqual(parseEngineDirective("claude, do x"), { word: "claude", task: "do x" });
+  assert.deepEqual(parseEngineDirective("codex — do x"), { word: "codex", task: "do x" });
+  assert.deepEqual(parseEngineDirective("use codex for this"), { word: "codex", task: "for this" });
+  assert.deepEqual(parseEngineDirective("switch to claude."), { word: "claude", task: "." });
+  assert.equal(parseEngineDirective("codex")?.word, "codex");
+});
+
 for (const platform of ["googlechat", "msteams"]) {
   for (const target of ["claude", "codex"]) {
     test(`${platform} shares ${target} directive behavior with and without files`, async () => {

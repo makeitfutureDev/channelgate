@@ -87,13 +87,16 @@ export function rowView(placed, ctx) {
     const channelHref = ownLink(row.channelHref, [ctx.channelPrefix]);
     const since = row.status === "working" && Number.isSafeInteger(Number(row.workingSinceMs)) && Number(row.workingSinceMs) > 0 ? Number(row.workingSinceMs) : 0;
     const stamp = Number(row.lastMessageMs) > 0 && Number.isFinite(new Date(Number(row.lastMessageMs)).getTime()) ? Number(row.lastMessageMs) : 0;
-    const detail = [since && `Running for ${formatDuration(ctx.now - since)}`, row.turnState?.detail].filter(Boolean).join("\n");
+    // The status label is cut with an ellipsis when its cell is narrower (activity/layout.css), so the
+    // pill's tooltip leads with the whole label.
+    const label = [STATUS_LABELS[row.status], row.turnState?.label].filter(Boolean).join(" · ");
+    const detail = [label, since && `Running for ${formatDuration(ctx.now - since)}`, row.turnState?.detail].filter(Boolean).join("\n");
     const expanded = ctx.expanded.has(key);
     const cells = {
         conversation: () => h("td", { class: "thread-cell" }, openAnchor("thread-title", href, row.canOpenInBrowser, { title }, title)),
         comment: () => h("td", { class: "comment-cell" }, ctx.slots.comment?.(row)),
         channel: () => h("td", { class: "channel-cell" }, conversationName(row, channelHref, row.canOpenInBrowser), ctx.slots.channel?.(row)),
-        status: () => h("td", { class: "status-cell" }, h("span", { class: ["pill", row.status], attrs: { title: detail || null } }, h("span", { class: "status-dot", aria: { hidden: true } }), h("span", null, [STATUS_LABELS[row.status], row.turnState?.label].filter(Boolean).join(" · ")), h("span", { class: "elapsed", attrs: { hidden: !since }, dataset: { since: since || null } }, elapsedText(since, ctx.now)))),
+        status: () => h("td", { class: "status-cell" }, h("span", { class: ["pill", row.status], attrs: { title: detail || null } }, h("span", { class: "status-dot", aria: { hidden: true } }), h("span", { class: "pill-label" }, label), h("span", { class: "elapsed", attrs: { hidden: !since }, dataset: { since: since || null } }, elapsedText(since, ctx.now)))),
         last: () => h("td", { class: "time-cell" }, h("time", {
             attrs: stamp ? { datetime: new Date(stamp).toISOString(), title: formatDateTime(stamp) } : undefined, dataset: { stamp: stamp || null },
         }, agoText(stamp, ctx.now))),

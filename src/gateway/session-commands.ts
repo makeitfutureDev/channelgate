@@ -25,7 +25,7 @@ import { forgetStoppedTurn } from "./stopped-turn-context.ts";
 import { getThreadClean, getThreadEngine, getThreadLicensePool, resolveThreadEngine, setThreadClean } from "./thread-engine.js";
 
 type Meta = Record<string, unknown>;
-type AdoptionPlan = { ok: true; sessionId: string; engine: string; cwd: string; replacing: boolean; message: string } | { ok: false; message: string };
+type AdoptionPlan = { ok: true; sessionId: string; engine: string; cwd: string; replacing: boolean; message: string; current?: boolean } | { ok: false; message: string };
 // The parts of JavaScript modules these commands use. The types TypeScript infers from their
 // destructuring defaults are narrower than what they accept.
 const effectiveMeta = effectiveMetaJs as unknown as (meta: unknown) => Meta;
@@ -99,6 +99,17 @@ async function adoptSession(context: CommandContext, arg: string, emit: CommandE
   try { runtimeTarget = resolveRuntime(slug, meta, { isAdminAuthor: isAdmin }); } catch { /* fall back to the host stores */ }
   const plan = await planSessionAdoption({ arg, slug, threadKey: sessionKey, workDir, threadEngine, currentSessionId: sessionId, target: runtimeTarget, meta, log: console.log });
   if (!plan.ok) { await emit({ kind: "said", text: plan.message }); return; }
+  if (plan.current) {
+    // The thread already holds this session. A warm process keeps the session as it was when the
+    // process last read it, so turns written to the same session elsewhere since (a terminal on
+    // the gateway machine) would stay invisible to it: it goes, and the next message resumes the
+    // session from its saved history. The pin and the stored session stay as they are.
+    const retired = abortPooled(`${slug}::${sessionKey}`);
+    forgetSessionContext(channelId, sessionKey);
+    await logEvent("session_reloaded", { channel: channelId, author: actor, slug, engine: plan.engine, session: plan.sessionId, warm: retired });
+    await emit({ kind: "said", text: plan.message });
+    return;
+  }
   // Pin the session to the license whose directory holds the id — otherwise the next turn's
   // engine resolution could hand a Claude session to Codex (or back), or to a license that keeps
   // its transcripts elsewhere, and the run would drop it or start over. A session already pinned

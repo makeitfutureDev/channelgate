@@ -54,7 +54,7 @@ export const HARNESS = "runtime.harness", LICENSE = "runtime.license", MODEL = "
 const ORDER = [HARNESS, LICENSE, MODEL, EFFORT];
 // What each setting's choices depend on: choosing one of these loads the choices again.
 const AFTER: Readonly<Record<string, readonly string[]>> = { [HARNESS]: [LICENSE, MODEL, EFFORT], [LICENSE]: [MODEL, EFFORT], [MODEL]: [EFFORT] };
-const FOLLOWS: Readonly<Record<string, string>> = { channel: "the conversation", template: "the conversation's template", gateway: "the gateway default" };
+const FOLLOWS: Readonly<Record<string, string>> = { channel: "the conversation", template: "the conversation's template", gateway: "the gateway default", session: "this thread's session, which started on it" };
 export const GONE = "You no longer have access to this thread. Reload the page, or open a new dashboard link from your chat with the agent.";
 const LOAD_FAILED = "The choices could not be loaded. Try again.";
 const SAVE_FAILED = "The settings could not be saved. Try again.";

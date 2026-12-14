@@ -487,3 +487,156 @@ test("a pinned conversation leads in the Pinned section, whatever the status fil
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test("a working row's long status label and its clock stay inside the status cell, cut with an ellipsis and whole in the tooltip, at every width", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+  await fixtures();
+  const f = await activityApp(t, { source: harnessSource(), options: { snapshot: slackSnapshot } });
+  const browser = await launchBrowser(t);
+  const { ctx, page, errors, csp } = await signedIn(browser, f, "slack");
+  // The server's own answer, with the longest label a working thread shows (QA: "Working · Slack
+  // (yours)" and its clock were drawn over the Last time at 1440 px).
+  const label = "Direct message (yours) · 2 queued";
+  await page.route((url: URL) => url.pathname.endsWith("/api/threads"), async (route: any) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const row of json.rows) if (row.status === "working") row.turnState = { active: { origin: "dm_request", mine: true }, queued: [], label, detail: "1. Chat\n2. Chat" };
+    await route.fulfill({ response, json });
+  });
+  await page.evaluate(() => (globalThis as any).__feed.refresh());
+  const pill = rowFor(page, "Migration running").locator(".pill");
+  assert.equal(await pill.locator(".pill-label").textContent(), `Working · ${label}`);
+  assert.match(await pill.getAttribute("title"), new RegExp(`^Working · ${label.replace(/[()]/g, "\\$&")}\\nRunning for \\d`), "the whole label is the tooltip");
+  // Each row's pill within its cell and clear of every other cell of the row.
+  const boxes = () => page.$$eval("#threads tr, #pinned-threads tr", (rows: HTMLElement[]) => rows.filter(row => row.querySelector(".pill")).map(row => {
+    const cell = row.querySelector<HTMLElement>(".status-cell")!, pill = cell.querySelector<HTMLElement>(".pill")!, text = pill.querySelector<HTMLElement>(".pill-label")!;
+    const clock = pill.querySelector<HTMLElement>(".elapsed")!;
+    const p = pill.getBoundingClientRect(), c = cell.getBoundingClientRect();
+    const others = Array.from(row.querySelectorAll<HTMLElement>(":scope > td:not(.status-cell):not([hidden])")).map(td => td.getBoundingClientRect())
+      .filter(r => r.width > 0 && r.height > 0 && r.left < p.right - 0.5 && r.right > p.left + 0.5 && r.top < p.bottom - 0.5 && r.bottom > p.top + 0.5);
+    const k = clock.getBoundingClientRect();
+    return { title: row.querySelector(".thread-title")?.textContent, inside: p.left >= c.left - 0.5 && p.right <= c.right + 0.5, overlaps: others.length,
+      cut: text.scrollWidth > text.clientWidth, clockInside: clock.hidden || (k.width > 0 && k.right <= p.right + 0.5) };
+  }));
+  for (const width of [1440, 1280, 1100, 980, 640, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(() => new Promise(resolve => globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve))));
+    const shown = await boxes();
+    assert.ok(shown.length >= 4, `${width}: rows with a status`);
+    for (const box of shown) {
+      assert.equal(box.inside, true, `${width}: ${box.title}'s pill stays in its cell`);
+      assert.equal(box.overlaps, 0, `${width}: ${box.title}'s pill paints over no other cell`);
+      assert.equal(box.clockInside, true, `${width}: ${box.title}'s clock stays in its pill`);
+      if (box.title !== "Migration running") assert.equal(box.cut, false, `${width}: a short label (${box.title}) is whole`);
+    }
+    if (width === 1440) assert.equal(shown.find((box: { title?: string | null }) => box.title === "Migration running")!.cut, true, "the long label gives way with an ellipsis");
+  }
+  assert.equal(await pill.evaluate((node: HTMLElement) => globalThis.getComputedStyle(node.querySelector(".pill-label")!).textOverflow), "ellipsis");
+  assert.deepEqual(await csp.violations(), []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("Group order waits for the saved order: disabled while the feed loads, then the saved order, and an untouched open dialog follows a newer one", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+  await fixtures();
+  const f = await activityApp(t, { source: harnessSource(), options: { snapshot: slackSnapshot } });
+  const session = await f.signIn("teams");
+  const save = async (groupOrder: string[]) => assert.equal((await f.post(session, "/api/group-order", { groupOrder })).status, 200);
+  await save(["idle", "error", "waiting", "working"]);
+  const browser = await launchBrowser(t);
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(10_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error: Error) => errors.push(error.message));
+  const csp = await cspCollector(page);
+  await page.goto(await f.link("teams"));
+  await page.waitForURL(/\/activity\/[A-Za-z0-9_-]{16}$/);
+  const home = page.url();
+  // The first snapshot is held until the test lets it through.
+  let release: () => void = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route((url: URL) => url.pathname.endsWith("/api/threads"), async (route: any) => { await held; await route.continue(); });
+  await page.goto(`${home}/feed-harness`);
+  await page.locator("#group-order").waitFor();
+  assert.equal(await page.locator("#summary").textContent(), "Loading activity…");
+  assert.equal(await page.locator("#group-order").isDisabled(), true, "no dialog of the defaults before the saved order is known");
+  release();
+  await page.waitForFunction(() => globalThis.document.getElementById("summary")?.textContent !== "Loading activity…");
+  assert.equal(await page.locator("#group-order").isDisabled(), false);
+  const labels = () => page.locator("#order-list .order-label").allTextContents();
+  await page.locator("#group-order").click();
+  await page.locator("#order-dialog[open]").waitFor();
+  assert.deepEqual(await labels(), ["Idle", "Error", "Waiting", "Working"], "the saved order");
+  // Saved in another tab while this dialog is open and untouched: the dialog follows it.
+  await save(["working", "idle", "error", "waiting"]);
+  await page.evaluate(() => (globalThis as any).__feed.refresh());
+  await page.waitForFunction(() => Array.from(globalThis.document.querySelectorAll("#order-list .order-label")).map(node => node.textContent).join() === "Working,Idle,Error,Waiting");
+  // A draft the person changed stays theirs.
+  await page.getByRole("button", { name: "Move Working down" }).click();
+  assert.deepEqual(await labels(), ["Idle", "Working", "Error", "Waiting"]);
+  await save(["error", "waiting", "working", "idle"]);
+  await page.evaluate(() => (globalThis as any).__feed.refresh());
+  assert.deepEqual(await labels(), ["Idle", "Working", "Error", "Waiting"], "a changed draft is never overwritten");
+  await page.locator("#order-cancel").click();
+  await page.locator("#order-dialog").waitFor({ state: "hidden" });
+  await page.locator("#group-order").click();
+  assert.deepEqual(await labels(), ["Error", "Waiting", "Working", "Idle"], "reopened, the newest saved order");
+  assert.deepEqual(await csp.violations(), []);
+  assert.deepEqual(csp.console, []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("Columns waits for the saved layout the same way: disabled while the feed loads, then the saved layout, an untouched open dialog follows a newer one and a changed draft stays", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+  await fixtures();
+  const f = await activityApp(t, { source: harnessSource(), options: { snapshot: slackSnapshot } });
+  const session = await f.signIn("gchat");
+  const save = async (order: string[], hidden: string[]) =>
+    assert.equal((await f.post(session, "/api/columns", { device: "desktop", order, widths: {}, hidden })).status, 200);
+  await save(["conversation", "status", "comment", "channel", "last", "actions"], ["comment"]);
+  const browser = await launchBrowser(t);
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(10_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error: Error) => errors.push(error.message));
+  const csp = await cspCollector(page);
+  await page.goto(await f.link("gchat"));
+  await page.waitForURL(/\/activity\/[A-Za-z0-9_-]{16}$/);
+  const home = page.url();
+  // The first snapshot is held until the test lets it through.
+  let release: () => void = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route((url: URL) => url.pathname.endsWith("/api/threads"), async (route: any) => { await held; await route.continue(); });
+  await page.goto(`${home}/feed-harness`);
+  await page.locator("#columns-quick").waitFor();
+  assert.equal(await page.locator("#summary").textContent(), "Loading activity…");
+  assert.equal(await page.locator("#columns-quick").isDisabled(), true, "no dialog of the default columns before the saved layout is known");
+  assert.equal(await page.locator("#columns-button").isDisabled(), true);
+  release();
+  await page.waitForFunction(() => globalThis.document.getElementById("summary")?.textContent !== "Loading activity…");
+  assert.equal(await page.locator("#columns-quick").isDisabled(), false);
+  assert.equal(await page.locator("#columns-button").isDisabled(), false);
+  const draft = () => page.$$eval("#columns-list li", (items: HTMLElement[]) => items.map(item => `${item.dataset.key}${item.dataset.hidden ? "-" : ""}`).join());
+  await page.locator("#columns-quick").click();
+  await page.locator("#columns-dialog[open]").waitFor();
+  assert.equal(await draft(), "conversation,status,comment-,channel,last,actions", "the saved layout");
+  // Saved in another tab while this dialog is open and untouched: the dialog follows it.
+  await save(["conversation", "comment", "channel", "status", "last", "actions"], []);
+  await page.evaluate(() => (globalThis as any).__feed.refresh());
+  await page.waitForFunction(() => Array.from(globalThis.document.querySelectorAll<HTMLElement>("#columns-list li")).map(item => item.dataset.key).join() === "conversation,comment,channel,status,last,actions");
+  // A draft the person changed stays theirs.
+  await page.getByRole("button", { name: "Move Status left" }).click();
+  assert.equal(await draft(), "conversation,comment,status,channel,last,actions");
+  await save(["conversation", "comment", "channel", "status", "last", "actions"], ["channel"]);
+  await page.evaluate(() => (globalThis as any).__feed.refresh());
+  assert.equal(await draft(), "conversation,comment,status,channel,last,actions", "a changed draft is never overwritten");
+  await page.locator("#columns-cancel").click();
+  await page.locator("#columns-dialog").waitFor({ state: "hidden" });
+  await page.locator("#columns-button").click();
+  assert.equal(await draft(), "conversation,comment,channel-,status,last,actions", "reopened, the newest saved layout");
+  assert.deepEqual(await csp.violations(), []);
+  assert.deepEqual(csp.console, []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

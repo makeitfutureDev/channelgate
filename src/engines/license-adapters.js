@@ -22,6 +22,7 @@
 // A license runs its harness's own CLI, so it keeps that harness's tool facts by spreading the base
 // (`nativeFileRead`: the CLI's own file tools) and never re-declares them.
 import { mkdirSync } from "node:fs";
+import { CODEX_INTERACTIVE_RESUME } from "./codex-resume.ts";
 import { commandHealth } from "./contract.js";
 import { runClaude } from "./claude.js";
 import { AGY_UTILITY_TURN, agyUtilityTurn, claudeUtilityTurn, codexUtilityTurn } from "./utility-turn.ts";
@@ -94,7 +95,7 @@ function codexLoginLicense(codex, record) {
     supports: { ...codex.supports },
     resumeCommand(sessionId, { target = null } = {}) {
       const home = isIsolatedTarget(target) ? licenseContainerDir(id, target?.container?.home) : licenseLoginHome(id);
-      return `env CODEX_HOME=${shellQuote(home)} codex resume ${shellQuote(sessionId)}`;
+      return `env CODEX_HOME=${shellQuote(home)} ${CODEX_INTERACTIVE_RESUME} ${shellQuote(sessionId)}`;
     },
     sessionState: sessionDirs(codex, id),
     discoverMcps: async () => [],

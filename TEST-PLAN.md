@@ -11,6 +11,198 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The installer refuses another platform with one plain line (0.7.3, 2026-12-14)
+
+```sh
+node scripts/run-tests.mjs test/install-linux-only.test.ts test/operations-readiness.test.js
+```
+
+- [x] Automated (2026-12-14): with a `uname` that answers Darwin first on `PATH`,
+  `bash scripts/install.sh` (no options, valid options, an unknown option) exits 2 with nothing
+  on standard output and exactly "ChannelGate runs on Linux only (systemd + rootless Podman);
+  this host is Darwin." on standard error, and writes nothing under the home directory; the
+  sentence equals `platformRefusal()` of `src/platform-gate.js`.
+- Engine-independent (no engine runs). Live: export the served revision to a scratch folder,
+  put a `uname` script that prints `Darwin` first on `PATH`, run `bash scripts/install.sh`;
+  pass: one line, exit 2, no banner. Registry case CTO-07.
+
+## What a thread runs on, read and named truthfully (0.7.3, 2026-12-14)
+
+Fixes (FEATURES.md: Engines, the per-thread engine directive; the settings layer). Registry
+cases: AGENT-SETTINGS-02 (model id not a directive), AGENT-SETTINGS-05 (reset read-back),
+AGENT-SETTINGS-01 (sources of harness, model and effort).
+
+```sh
+node scripts/run-tests.mjs test/engine-directive-files.test.ts test/engine-failover.test.js test/pinned-model-recovery.test.ts test/agy-manifest-surfaces.test.ts test/slack-runtime-doors.test.ts
+npm run check:types && npm run check:static
+```
+
+### A model or license id is not a harness directive (AGENT-SETTINGS-02)
+
+- [x] `test/engine-directive-files.test.ts`: "use claude-sonnet-5-5 for this thread", "use
+  claude-sonnet-5-5 for this thread from now on", "claude-sonnet-5-5 please summarize", "switch to
+  codex-lic-12345678", "codex-lic-12345678 review the diff" and "use gpt-6.1-sol" parse as no
+  directive; "claude: do x", "claude - do x", "claude, do x", "codex — do x", "use codex for
+  this", "switch to claude." and a bare "codex" parse as before. `test/engine-failover.test.js`
+  builds its anchored pattern with the shared `anchoredEngineDirective` and refuses
+  "codex-eu-west …" and "claude-sonnet-5-5 …".
+
+Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier, a fresh
+thread, conversation default Claude Code.
+- [ ] Claude Code: "@Xavier use claude-sonnet-5-5 for this thread from now on". Expected: one
+  `thread_setting_changed` event (the agent's model change), none with `door: "command"` /
+  `source: "directive"`. Pass: exactly one settings event for the request, and the reply names the
+  new model.
+- [ ] Codex: the same in a thread whose conversation default is Codex, asking for
+  "use codex-<a model id the Codex license lists> for this thread". Same pass rule.
+
+### A session's kept harness is read as kept (AGENT-SETTINGS-05)
+
+```sh
+node scripts/run-tests.mjs test/settings-runtime.test.ts test/settings-tool.test.ts test/settings-api.test.ts test/activity-thread-settings.test.ts test/voice-settings-tools.test.ts
+```
+
+- [x] `test/settings-runtime.test.ts` "a session kept on the license it started on …": a thread
+  minted on Codex in a conversation that names Claude Code reads `Harness: codex (this session
+  started on it and keeps it; the conversation’s default is claude)` (`inheritedFrom: "session"`,
+  `levelDefault: { effective: "claude", from: "channel" }`), the same for its license, `Model:
+  gpt-6-sol (from the gateway default)` although the conversation names `sonnet`; with no
+  conversation default the gateway default is named; a session started on the default reads as
+  the conversation's. Switched to Codex and set back with `runtime.harness` `""`: no rows left,
+  the outcome reads the kept harness and `notes` carries the "still runs on codex" sentence; the
+  same reset in a session that follows the default adds no such note.
+
+Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier whose
+conversation default is Claude Code, a fresh thread.
+- [ ] Claude Code start: "@Xavier switch this thread to Codex", one message on Codex, then "@Xavier
+  go back to the conversation's default harness for this thread", then "@Xavier which harness will
+  this thread use now?". Expected: the reset's answer says the thread still runs on codex and
+  how to move it; `list_settings` shows `Harness: codex (this session started on it and keeps it;
+  the conversation’s default is claude)`. Pass: no answer calls codex inherited from the
+  conversation or the gateway default, and the next message's footer shows Codex.
+- [ ] Codex start: the same in a conversation whose default is Codex, switching to Claude Code.
+  Same pass rule with the harnesses swapped.
+
+### Where harness, model and effort come from (AGENT-SETTINGS-01)
+
+```sh
+node scripts/run-tests.mjs test/runtime-identity-preamble.test.js test/thread-settings-run.test.js
+```
+
+- [x] `test/runtime-identity-preamble.test.js`: every launched attempt's runtime facts (Claude and
+  Codex; fresh, resumed and Clean attempts and a cross-engine fallback) carry "Whether a value is
+  this thread's own or inherited (conversation, gateway default): call list_settings."
+
+Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier with a
+conversation default harness and model set and no effort set, a fresh thread.
+- [ ] Claude Code: "@Xavier which model and effort does this thread use?". Expected: one
+  `list_settings` call; the reply names the harness, model and effort and says each is inherited
+  from the conversation (or the gateway default for the effort). Pass: the sources match
+  `list_settings` and nothing is called the thread's own.
+- [ ] Codex: the same in a conversation whose default is Codex. Same pass rule.
+## A refreshed private status card on Slack stays one card, in its thread (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading). Registry case SLACK-CARD-ROUTER-01.
+
+```sh
+node scripts/run-tests.mjs test/slack-ui-actions.test.ts test/busy-thread-choice.test.js test/slack-approval-object.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `test/slack-ui-actions.test.ts`: Refresh on a thread's private status card answers its
+  `response_url` with `{ delete_original: true }` only and posts the refreshed card with
+  `chat.postEphemeral` and the thread's `thread_ts` (with its Refresh button); a settled card in a
+  thread goes the same way; a failed delete still posts the answer; a top-level ephemeral card is
+  still replaced in place and nothing new is posted.
+
+Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier with Bash on.
+- [ ] Claude Code: as Apps, "Run a background agent that waits two minutes and then tells me the
+  time."; click **Check status** on the started note, then **Refresh** on the private card. Expected:
+  one private status card, in the thread, showing the newer elapsed time. Pass: the channel pane
+  shows no private status card and the thread shows exactly one.
+- [ ] Codex: the same in a thread on Codex. Same pass rule.
+
+## A session continued in a terminal is what its thread continues (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, same heading). Registry case TYPED-CMD-XPLAT-01.
+
+```sh
+node scripts/run-tests.mjs test/session-adopt.test.js test/terminal-attach.test.ts test/typed-commands-xplat.test.ts test/engine-registry.test.js test/codex-eu.test.js test/engine-runtime-seam.test.js test/channel-settings-modal.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] `test/session-adopt.test.js`: `/resume` of the thread's own session is planned as a reload
+  (`current: true`, "already continues", "saved history"); `codex resume --no-daemon <id>` reads
+  back in every form (plain, attach helper, with `CODEX_HOME`), an option alone is no id.
+- [x] `test/typed-commands-xplat.test.ts` (`fixtures/chat-resume-handler.mjs`): on Microsoft Teams
+  and Google Chat, for Claude Code and Codex, pasting the thread's own session back retires the
+  thread's warm process (Claude Code), keeps the pin and the session, says the next message reads
+  the saved history and is audited as `session_reloaded`; the next turn resumes the session.
+- [x] `test/terminal-attach.test.ts`: an attach that ends retires the conversation's warm
+  processes after the lease is released (`warmRetired` on `terminal_attach_end`); a refused attach
+  retires none; the retirement takes only that conversation's pool keys.
+- [x] `test/engine-registry.test.js`, `test/codex-eu.test.js`, `test/engine-runtime-seam.test.js`,
+  `test/channel-settings-modal.test.js`: the Codex terminal command is `codex resume --no-daemon`.
+
+Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier.
+- [ ] Claude Code: as Contact, get an answered request in a thread; send `/resume`, run the printed
+  command on the gateway machine, say "remember the word teal", leave; paste `/resume <command>`
+  in the thread; ask "what word did I ask you to remember?". Expected: the paste says the next
+  message reads the saved history; the answer is teal. Pass: the answer names teal.
+- [ ] Codex: the same in a thread on Codex; the printed command contains `codex resume
+  --no-daemon`. Expected: after leaving the terminal no `codex app-server` runs in the channel's
+  container for that session, and the recall turn answers teal. Pass: no "active writer" error and
+  the answer names teal.
+## Dashboard QA fixes: chart totals, status cell, Group order and Columns before load (0.7.3, 2026-12-14)
+
+Fixes found by live QA (FEATURES.md: the admin Overview's charts; the Activity status label; the
+Group order dialog). Registry cases UI-DASH-02, ACTIVITY-WEB-04 and ACTIVITY-WEB-10;
+engine-independent (dashboard rendering only: no engine runs any of it).
+
+```sh
+node scripts/run-tests.mjs test/ui-admin-overview.test.ts
+CG_BROWSER_MODULE=<playwright index.mjs> node scripts/run-tests.mjs test/activity-feed-table-ui-browser.test.ts test/admin-overview-browser.test.ts
+npm run build:ui && npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14): `test/ui-admin-overview.test.ts`: a bucket of 2,406 runs, 2,345 of
+  them on a model and 61 with an empty model key, tooltips 2,406 with a "No model recorded" row of
+  61 in the neutral colour; a bucket of only no-model runs tooltips 4 with that row alone; cost
+  never gets the row; the runs column stacks the no-model part on top and the tallest column is
+  the whole bucket; `chartData` flags the part for the legend only when a bucket has one.
+- [x] Automated (2026-12-14): `test/activity-feed-table-ui-browser.test.ts`: a working row whose
+  status reads "Working · Direct message (yours) · 2 queued" (the server's answer with that label),
+  at 1440, 1280, 1100, 980, 640 and 390 px: every row's pill stays inside its status cell, paints
+  over no other cell, its clock stays inside the pill, a short label is whole, the long one is cut
+  with an ellipsis at 1440 px and its tooltip starts with the whole label. Without the stylesheet
+  change the clock check fails at 1440 px.
+- [x] Automated (2026-12-14): same file: with a saved order Idle, Error, Waiting, Working and the
+  first `/api/threads` answer held, Group order is disabled while "Loading activity…"; once the
+  answer arrives the dialog shows the saved order; a newer order saved elsewhere replaces an open,
+  untouched draft on the next snapshot; a moved draft stays as moved after another save and
+  snapshot; reopened, the dialog shows the newest saved order. Without the change the button is
+  enabled while loading and the test fails there.
+- [x] Automated (2026-12-14): same file, Columns dialog, same rule: with a saved desktop layout
+  (Status before Comment, Comment hidden) and the first `/api/threads` answer held, both Columns
+  buttons are disabled while "Loading activity…"; once it arrives the dialog shows the saved
+  layout; a newer layout saved elsewhere replaces an open, untouched draft on the next snapshot; a
+  draft with Status moved stays as moved after another save and snapshot; reopened, the dialog
+  shows the newest saved layout. Without the change the test fails at the disabled check.
+
+Live acceptance (not yet executed; engine-independent). Fixture: Xavier's admin dashboard and a
+QA person's Activity page.
+- [ ] UI-DASH-02: Overview, Last 30 days; hover a day whose `/api/dashboard` series has runs with
+  model `""`. Expected: the Runs tooltip total equals that day's `series[].runs` and lists "No model
+  recorded" with the difference; the legend lists "No model recorded". Pass: totals equal.
+- [ ] ACTIVITY-WEB-04: at 1440 px, mention the agent with a request that runs about 20 seconds and
+  watch the row while Working. Expected: the status and its clock stay inside the Status column,
+  cut with "…" if long, the full status on hover. Pass: nothing overlaps the Last time.
+- [ ] ACTIVITY-WEB-10: save an order with Idle first, reload, try Group order before the rows show.
+  Expected: the button is disabled until they load; then the dialog shows Idle first. Pass: the
+  dialog never shows the default order in place of the saved one. Columns dialog, same rule:
+  save a layout with a column hidden, reload, try Columns before the rows show. Pass: the button
+  is disabled until they load, then the dialog shows the saved layout.
+
 ## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
 
 Fix (FEATURES.md, same heading).
@@ -22136,6 +22328,39 @@ pass. Many checks are manual (require a real Slack workspace + an authenticated 
   before the fix. Existing native-loop store budgets and thread-only cancellation remain tested.
 - Codex has no native pacing-tool bridge in this release; record that capability prerequisite
   explicitly instead of treating a simulated native-loop test as live Codex acceptance.
+
+## Cold Claude turns hand their loop to the gateway (2026-12-14)
+
+Cause: Claude Code 2.1.337 in print mode (`claude -p`, cold and `--input-format stream-json`
+alike) writes a turn's `result` after a `ScheduleWakeup`/`CronCreate` call and then stays alive
+to fire the wake-up itself as a further turn of the same process, exiting only when no timer is
+left. The cold runner waited for that exit, so on a Claude sign-in or provider license (always
+cold) the whole loop was one foreground turn and only its final `stop` reached the daemon.
+
+- [x] `node scripts/run-tests.mjs test/native-loop.test.js test/native-loop-warm-owner.test.js
+  test/claude-completion.test.js test/mid-tool-kill.test.js`: through the fake runtime backend,
+  a cold turn that paced itself resolves at its result with that tick's text, the process is
+  signalled (SIGTERM) before anything later is read, lines the CLI still writes are not part of
+  the turn, and exactly one `loop_wakeup` (the first tick's) reaches the caller; a cold turn
+  without a pacing call is never signalled and still ends at exit. The first test failed before
+  the fix.
+- [ ] Live, Claude Code on a Claude sign-in license (the ART-005 fixture: a Worker or Auto
+  channel, the QA contact identity, plain words, not the typed command): "@<bot> Check every
+  minute whether <folder>/qa-ready.txt exists. Stop after three checks and summarize what
+  happened." Pass: the first reply arrives within about a minute and ends its turn (`run_done`
+  well under 60 s), followed by the "🔁 Next loop tick in ~1 min … ticks left" notice; a loop row
+  for the thread exists between ticks (`schedules` `list`, or `/loop status`); each later check
+  is its own turn (`run_config` origin `loop_tick`) answering in the same thread; after the third
+  check no row is left. Fail: one `run_done` of several minutes, or no loop row while the loop is
+  waiting. QA case ART-005 (Claude lane).
+- [ ] Live, the stop between ticks (ART-006, Claude lane): start the same loop (or "@<bot> /loop
+  5m check whether qa-ready.txt exists; stop after two checks"), wait for the first tick's notice,
+  then send "@<bot> Stop the check loop now. Don't cancel any normal reminders." (and, in a second
+  thread, the bare `stop`). Pass: the stop is answered at once (nothing is running in the thread),
+  the gateway confirms "🔁 Loop stopped — removed 1 pending loop tick", no further check runs, and
+  an ordinary reminder in the channel stays. QA case ART-006 (Claude lane).
+- Codex has no pacing tools: ART-005's Codex lane (offer a schedule, create nothing) is unchanged
+  and is not evidence for this fix.
 
 ## Counted short repeat routes to the native loop (ART-005)
 
