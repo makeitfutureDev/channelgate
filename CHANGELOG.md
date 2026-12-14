@@ -2,6 +2,29 @@
 
 ## 0.7.3 — in development
 
+- Fixed: the skill catalog's MCP endpoint (`POST /mcp/skills`) cut every reply at 60,000
+  characters, so `library_export` of an ordinary library (a few hundred skills) and
+  `library_export_skill` of any package over about 60 KB arrived as invalid JSON, and syncing a
+  library from another gateway failed with "peer returned a non-JSON reply". The export tools
+  now send their data whole and compact, bounded by the catalog's own limits (a skill holds at
+  most 16 MiB of files) with a 32 MiB backstop per reply that is refused in words naming the
+  size, never cut. Replies meant for a model keep their 60,000-character limit but are never cut
+  into half a JSON document: a long text file is shortened on a line boundary with a closing line
+  saying so and naming the `offset` that reads the rest (a new argument of
+  `library_get_skill_file`), a search page too long for one reply returns fewer items and the
+  next offset, and a binary file comes back whole. A gateway syncing from a peer now says when
+  the peer's reply was cut by an older release and that the peer needs this release, and a
+  manifest without its list of skills fails the sync instead of being read as an empty library.
+- Fixed: when an administrator took a license off a conversation's approved harnesses while a
+  turn on it was running there, the egress proxy stopped that login for the conversation and the
+  engine failed with a 401, which the gateway read as a broken login. When the failure came before
+  any tool had run, the license got the gateway-wide authentication cooldown (every other
+  conversation on that login was passed over for 15 minutes, with "authentication is unavailable
+  right now") and another license took the turn over; otherwise the thread said "authentication
+  failed". Such a turn now ends with the approved-harness refusal in words ("This turn stopped
+  part-way: <harness> is not approved for this conversation. Approved here: …"), with no cooldown,
+  no takeover, no switch hint and no diagnosis thread. The same holds for a license taking a turn
+  over. Claude Code and Codex alike; every chat system.
 - Fixed: on Slack's Settings → Access, with "Named managers" chosen, ticking only **Manage** on a
   named member's row also took that person off the channel's named members (the audit row named
   both the managers and the named members). Their access did not change under "Approved members",

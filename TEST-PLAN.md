@@ -11,6 +11,70 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The skill catalog's export reaches a peer whole (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md: the catalog's own MCP endpoint, gateway-to-gateway
+sources; docs/SKILLS.md). Engine-independent: a gateway-to-gateway HTTP exchange, no turn runs.
+
+```sh
+node scripts/run-tests.mjs test/skills-export-not-cut.test.ts test/skills-standalone.test.js test/user-skill-tokens.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14): `test/skills-export-not-cut.test.ts` (fails on the previous
+  endpoint, which cut every reply at 60,000 characters): over real HTTP, `library_export` of a
+  151-skill library (manifest over 100,000 characters) parses and lists every skill;
+  `library_export_skill` of a package over 60 KB (an executable script and a binary file)
+  round-trips every file byte for byte with its executable bit and content hash; a long text file
+  read with `library_get_skill_file` is shortened on a line boundary, ends with the
+  "Reply shortened … call again with offset N" line, and the pages rebuild the whole file; a
+  binary file comes back whole; a search page too long for one reply is shrunk into valid JSON
+  with `shortened`, `has_more` and the next offset; a data reply over its byte ceiling is refused
+  with `isError` in words (size, ceiling, remedy), never JSON; a peer sync against a second
+  gateway in a child process (its own database) pulls the whole library and the big package byte
+  for byte, and a second sync finds every hash unchanged; a peer reply cut at exactly 60,000
+  characters, a non-JSON reply and a manifest without `items` each fail the sync in words and
+  tombstone nothing. Token and scope refusals: `test/skills-standalone.test.js`,
+  `test/user-skill-tokens.test.js` unchanged and passing.
+
+Live acceptance (engine-independent): QA registry case IFACE-LIBRARY-SYNC-01. Fixture: Xavier
+(the larger library) and the testing gateway, both on this release; a catalog token with the
+`sync` scope minted on Xavier.
+- [ ] On the testing gateway, add a source of kind *Another ChannelGate* with Xavier's URL and the
+  token, mode review, and sync. Pass: the sync succeeds, `discovered` equals the number of
+  skills `library_export` lists on Xavier, and a package over 60 KB on Xavier arrives with the
+  same content hash and executable bits.
+- [ ] Point the same source at a gateway on a release before this fix. Pass: the sync fails with
+  "the peer's library_export reply was cut at exactly 60,000 characters … Update the peer
+  gateway …", and the source's earlier synced skills stay.
+## A license revoked mid-turn is a refusal, not a broken login (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3). `src/gateway/run-attempts/revoked-harness.ts`, called first by the
+attempt loop's recovery and by the takeover walk before it writes an authentication cooldown.
+
+```sh
+node scripts/run-tests.mjs test/revoked-harness-mid-turn.test.ts test/run-failover-paths.test.ts
+```
+
+- [x] Automated (2026-12-14): `test/revoked-harness-mid-turn.test.ts`: a Codex conversation's
+  approved list becomes `harness:claude` as the Codex process spawns, and the stub fails with an
+  authentication error before any tool. The turn throws "This turn stopped part-way: Codex is not
+  approved for this conversation. Approved here: Claude Code (any license)." (code
+  `channel_engine_not_approved`, `providerKind` `engine_not_approved`), no Claude process is
+  spawned, and another conversation's next turn still runs on Codex (no gateway-wide cooldown).
+  Control: the same failure with Codex still approved falls back to Claude as before.
+
+Live acceptance (Claude and Codex): a private Slack QA channel on Xavier, as an organization admin,
+approved harnesses unrestricted.
+- [ ] Claude: start a Claude turn that takes a minute ("list the files here, then wait 60 seconds
+  with sleep, then summarize"); while it runs, set Approved harnesses to Codex only. Pass: the
+  thread says "This turn stopped part-way: Claude Code is not approved for this conversation.
+  Approved here: …", no "authentication failed" text, no failover note; a Claude turn in another
+  channel right after answers on Claude with no "authentication is unavailable" note.
+- [ ] Codex: the same with a Codex turn on a Codex sign-in LICENSE (`codex-lic-…`) and Approved
+  harnesses set to Claude Code only. Pass: the same sentence naming the license. (On the
+  gateway's own `codex` login a running turn keeps working today: its relay asks no approved list.)
+
 ## A member row's Manage tick keeps the person named (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3). Engine-independent: a settings write, no turn runs. Only Slack's

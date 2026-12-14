@@ -9818,6 +9818,22 @@ What is unchanged, and what this does not do:
 - Not built: the Codex twin. A Claude-only channel whose HOME still holds an access-only Codex
   login from before the list changed can still have that placeholder swapped.
 
+### A license taken off the list while its turn is running (2026-12-14)
+
+Because the proxy reads the list at every swap, a turn that was admitted before an administrator
+took its license off the conversation's approved harnesses loses its login on the next provider
+request and the engine fails with a 401. That is the list at work, not a broken login, and the
+turn now says so (`src/gateway/run-attempts/revoked-harness.ts`): before any recovery step, an
+authentication failure of a license the conversation's stored record no longer approves ends the
+turn with "This turn stopped part-way: <harness> is not approved for this conversation. Approved
+here: …". It starts no gateway-wide authentication cooldown for that login (other conversations
+keep using it), is not handed to another license, carries no switch hint, opens no diagnosis
+thread and is not filed as a login problem by schedules or API runs; the turn's usage is still
+banked. A license that was taking a turn over when it was taken off the list gets no cooldown
+either. An authentication failure of a license the conversation still approves is handled as
+before. The gateway's own Codex login is not checked against the list by the proxy (the twin
+above), so a running turn on it finishes; an added Codex license behaves like Claude.
+
 ## Google Chat: Composio SDK identities (2026-11-22)
 
 Composio SDK mode (Enterprise) now names Google Chat authors and spaces, on the seam the Teams slice
@@ -19663,13 +19679,25 @@ are retired, bullet by bullet; everything else stands.
   `library_get_skill_file`, `library_list_templates`, `library_whoami`,
   `library_suggest_skill_change`, `library_create_skill`, `library_update_skill`) plus
   `library_export` / `library_export_skill` for peers. Personal skills never leave the gateway.
-  → TEST-PLAN: Skills platform (round two).
+  Replies are bounded by who reads them (0.7.3): the export tools and a binary file's base64
+  envelope are DATA for a program, sent whole and compact (one reply is the manifest, metadata
+  only, or one skill's files, at most 16 MiB decoded), with a 32 MiB backstop per reply that is
+  refused with `isError` in words naming the size and remedy, never cut and never JSON; every
+  other reply is TEXT for a model, held to 60,000 characters without ever being cut into half a
+  JSON document — a long text file is shortened on a line boundary with a closing line naming the
+  `offset` argument of `library_get_skill_file` that reads the rest, a search page shrinks to fit
+  and points at the next offset, and any other JSON too long for one reply is refused in words.
+  → TEST-PLAN: Skills platform (round two); The skill catalog's export reaches a peer whole.
 - **Gateway-to-gateway sources** (`src/gateway/skills/peer-sync.js`): a source of kind `gateway`
   (a peer's URL + a token with the `sync` scope, stored write-only) pulls the peer's organization
   skills through that endpoint — staged in review mode, active in auto mode, tombstoned when the
   peer drops them, last-good kept on failure — so a second gateway (a follower gateway tracking a primary one) shares
   one library with nothing but a URL and a token. All source kinds (git / folder / gateway) sync
-  through one dispatcher on the interval, from the UI and from chat.
+  through one dispatcher on the interval, from the UI and from chat. A peer reply that is not
+  JSON fails the sync in words: a reply of exactly 60,000 characters is named as cut by a peer
+  on a release before 0.7.3 (update the peer), any other names its length and start, a refusal
+  flagged `isError` quotes the peer, and a manifest without its `items` list is refused instead
+  of being read as an empty library (which would tombstone every synced skill).
   → TEST-PLAN: Skills platform (round two).
 - **Compatibility declarations** (`compatibility:` in a skill's frontmatter: `engines`,
   `platforms`, `min_gateway`, `mcp`) are checked against the conversation's engine, platform,
