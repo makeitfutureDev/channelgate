@@ -183,7 +183,12 @@ export function classifyCodexFailure({ message = "", providerType = "", status =
   if (!fromLog && CHATGPT_MODEL_REJECTION_RE.test(message)) return "model_rejected";
   if ((httpStatus === 400 || httpStatus === 404 || /invalid[_ -]?request|model[_ -]?not[_ -]?found/i.test(providerType)) && MODEL_REJECTION_RE.test(message)) return "model_rejected";
   if (httpStatus === 429 || /rate[_ -]?limit|quota|insufficient[_ -]?quota|usage[_ -]?limit/i.test(providerType) || USAGE_LIMIT_RE.test(text)) return "usage_limit";
-  if (httpStatus === 401 || httpStatus === 403 || /auth|credential|unauthori[sz]ed/i.test(providerType) || AUTH_FAILURE_RE.test(text)) return "authentication";
+  // LIVE_AUTH_FAILURE_RE (below) is the CLI's own sign-in-state wording that ends a live turn from
+  // stderr; the same words in a terminal event or a corpse's log are the same verdict. Without it
+  // a `turn.failed` "Failed to refresh token: 400 Bad Request" (the CLI's answer when its access
+  // token is refused and the refresh fails — a withdrawn relay grant, an expired login) was an
+  // unclassified provider error, while the very same line on stderr was "authentication".
+  if (httpStatus === 401 || httpStatus === 403 || /auth|credential|unauthori[sz]ed/i.test(providerType) || AUTH_FAILURE_RE.test(text) || LIVE_AUTH_FAILURE_RE.test(text)) return "authentication";
   if (fromLog) return "";
   if (TRANSIENT_STATUSES.has(httpStatus) || httpStatus >= 500 || TRANSIENT_FAILURE_RE.test(text.replace(/_/g, " "))) return "transient";
   return "";

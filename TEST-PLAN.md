@@ -11,6 +11,53 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A Codex turn whose login is withdrawn after its first tool ends with the refusal (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "A license taken off the list while its turn is running",
+the 0.7.3 paragraph). Cause, from live QA: revoked after the first tool, a Codex sign-in license's
+stream was closed by the proxy, the reconnect's token refresh was refused, and Codex ended with
+`turn.failed` "Failed to refresh token: 400 Bad Request". `classifyCodexFailure` gave that no kind
+(only the live stderr matcher knew the wording), and `revokedHarnessRefusal` rewords only
+authentication failures, so the turn ended as "Something went wrong running that." with a
+diagnosis thread. Now the terminal classifier also accepts every live sign-in wording, and the
+rewording takes any provider failure of a license the conversation no longer approves.
+
+```sh
+node scripts/run-tests.mjs test/revoked-harness-mid-turn.test.ts test/codex-auth.test.js test/codex-event-streams.test.js test/run-failover-paths.test.ts test/channel-engines.test.js test/diagnosis-skip.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/codex-auth.test.js`: `codexTurnError` of `turn.failed` "Failed to refresh token: 400
+  Bad Request" is `authentication`; four refresh wordings are `authentication` live, as a terminal
+  event and from a dead process's log. Fails before the fix (`""`).
+- [x] `test/revoked-harness-mid-turn.test.ts`, three legs with Codex revoked while its process
+  runs (stub `CODEX_STUB_REFRESH_FAILED_AFTER_TOOL`, `CODEX_STUB_REFRESH_FAILED`,
+  `CODEX_STUB_DISCONNECT_AFTER_TOOL`): the result is "This turn stopped part-way: Codex is not
+  approved for this conversation." (`channelEngineRefused`, `revokedMidTurn`), no Claude spawn,
+  one Codex spawn, and Codex still answers in another conversation (no cooldown). All three fail
+  before the fix; the closed-stream leg fails with the classifier change alone.
+- [x] Same file, still approved: a refresh failure before any tool is taken over by Claude with
+  "Codex authentication failed … using Claude"; after a tool it throws `authentication`,
+  `replaySafe: false`, no Claude spawn, `isDiagnosableRunError` false. A closed stream after a tool
+  stays a `transient` failure. `revokedHarnessRefusal` leaves an approved engine's failure, an
+  `AbortError`, a crash (no `providerError`) and another engine's failure alone.
+
+Live acceptance — registry case HARNESS-REVOKED-MID-TURN-01, Codex late-leg retest (the Claude
+lane and the Codex early leg passed on 2026-12-14 and need no rerun). Fixture: Xavier, a private
+Slack QA test channel with Bash allowed, pinned to a Codex sign-in license (`codex-lic-…`),
+approved harnesses unrestricted, a diagnosis channel configured.
+- [ ] Codex: as the contact identity, "@<bot> list the files here, then run sleep 60, then tell me
+  how many files there are"; about four seconds after the first tool finishes, an organization
+  admin sets Approved harnesses to Claude Code only. Pass: the thread's last reply is "This turn
+  stopped part-way: Codex is not approved for this conversation. Approved here: …" as the reply
+  itself (no "Something went wrong", no "Failed to refresh token"), no `diagnosis_run` event after
+  the change, no Claude answer in the thread, and a Codex turn on the same license in another
+  channel right after answers with no "authentication is unavailable" note. Restore the list and
+  the pin afterwards.
+- [ ] Claude: rerun the case's Claude late leg as the regression (the rewording now takes any
+  provider failure of a revoked harness, Claude's included). Pass: the same sentence naming Claude
+  Code, exactly as it passed on 2026-12-14.
+
 ## A channel-wide search counts and reaches every thread (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "A person's own conversations are counted and reachable
