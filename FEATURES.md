@@ -1,5 +1,28 @@
 # ChannelGate — Features
 
+## A voice call at a conversation's top level changes the conversation's default (0.7.3, 2026-12-14)
+
+Fixed. In a voice call bound to a conversation but to no thread, the Gemini voice's settings
+tools (`src/gateway/voice/settings-tools.ts`) answered a request for the THREAD's setting (the
+scope the model usually sends, and the caller's "this thread") with a dead end, "there is no
+thread here". The voice then improvised its own question, the caller's yes reached the first
+`change_setting` call, which only reads back, and nothing was saved; the read-back did not name
+the conversation either (QA VOICE-SETTINGS-10). Now, at the top level, a thread named by either
+tool is answered in one result that says there is no thread here and goes on with the
+conversation's default: `read_settings` reads it, `change_setting` prepares it and reads it back.
+Every read-back of a conversation's default, at the top level or from inside a thread, names the
+conversation and says that its threads follow it unless they have a choice of their own. The
+caller's yes then commits it; at the top level the second call matches the plan whether it sends
+scope thread or conversation, since both mean the default the read-back named. Nothing about the
+confirmation changed: the caller's own words from the microphone, heard after the read-back, in
+the same conversation, within two minutes, no other tool call in between, used once. Who may
+change the default is still the settings layer's rule, asked through the voice door; a refusal is
+said in the layer's words after "there is no thread here". The tool descriptions and the
+briefing's settings rule (`voiceSettingsRule`) now tell the model to send scope conversation
+whenever the call has no thread. The same on Slack, Microsoft Teams and Google Chat;
+engine-independent (no turn runs). GPT-Live has no tools and is unchanged.
+→ TEST-PLAN: A voice call at a conversation's top level changes the conversation's default.
+
 ## A Teams or Google Chat conversation has its own address in the admin console (0.7.3, 2026-12-14)
 
 Fixed. Opening a conversation on the admin dashboard's Conversations page puts its address in the

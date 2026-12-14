@@ -2,6 +2,17 @@
 
 ## 0.7.3 — in development
 
+- Fixed: in a voice call at a conversation's top level (no thread open), "set the effort to high"
+  changed nothing. The Gemini voice asked for the thread's setting, the gateway answered that
+  there was no thread, the voice asked its own question, and the caller's yes then only produced
+  the read-back, which did not name the conversation. Now a thread asked for at the top level is
+  answered, in one sentence, that there is no thread here, followed by the read-back of the
+  conversation's default ("This changes the default of this conversation (#ops), which its
+  threads follow unless they have a choice of their own. Change Effort from default to high."),
+  and the caller's yes changes it. Every read-back of a conversation's default names the
+  conversation, also from inside a thread. The yes rules are unchanged (the caller's own words,
+  after the read-back, same conversation, within two minutes, no other tool call between), and
+  a member who may not change the default is refused in the settings layer's words.
 - Fixed: on the admin dashboard's Conversations page, opening a Microsoft Teams or Google Chat
   conversation left the address at `/conversations`, so a reload or a shared link did not reopen
   it (a Slack conversation's address did). Every conversation now gets its own address, the id

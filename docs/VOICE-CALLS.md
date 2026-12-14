@@ -75,7 +75,9 @@ conversation or channel, and keep talking.
    read or changed as the conversation's default, which every thread without a choice of its own
    follows; anyone the conversation admits may change it, as with the typed `/model channel`.
    At a channel's top level, where no thread is open, the conversation's default is what the
-   voice reads and changes. Asked for from inside a thread, a conversation's default also makes
+   voice reads and changes: ask there for "this thread" and the voice says there is no thread
+   here and reads back the conversation's default instead, so your yes changes the default. The
+   read-back of a conversation's default always names the conversation. Asked for from inside a thread, a conversation's default also makes
    that thread follow it: the thread's own choice is cleared, also when the default already was
    what you named, and the read-back says so before you answer. The voice first reads back what
    would change and waits. The change

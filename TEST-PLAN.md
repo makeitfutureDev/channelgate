@@ -11,6 +11,44 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A voice call at a conversation's top level changes the conversation's default (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading). Registry case VOICE-SETTINGS-10.
+Engine-independent (a settings change runs no turn). Covers Slack, Microsoft Teams and Google Chat
+through the one voice door. This supersedes the last clause of live case 10 of "A voice call shows
+and changes what its thread runs on" below: asked for "this thread" at the top level, the voice
+now says there is no thread here and offers the conversation's default, read back and named.
+
+```sh
+node scripts/run-tests.mjs test/voice-settings-tools.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/voice-settings-tools.test.ts` ("at the top level a thread asked for is answered with
+  'no thread here'…"): at the top level, `change_setting` with scope thread answers in one result
+  "There is no thread here: … What can be read and changed here is the conversation's default
+  instead." followed by the read-back naming the conversation; nothing is written before the yes;
+  the caller's yes (a second call with scope thread) changes the conversation's default, one
+  `channel_meta_changed` row by the voice door; "this thread to low" is read back the same way and
+  a "No." changes nothing. Fails on the code before the fix.
+- [x] Same file ("…the second call with scope conversation confirms a plan the thread word made…"):
+  a yes said before the read-back does not count; the yes after it, with scope conversation, does.
+- [x] Same file ("…a member who may not change the conversation's default is refused in the
+  layer's words…"): the layer's refusal follows "There is no thread here", nothing is held, a later
+  yes changes nothing.
+- [x] Same file ("the voice is told which scope to send when the call has no thread"): the
+  briefing rule and both tools' scope descriptions say to send scope conversation at the top level.
+- [x] Same file (existing in-thread cases): a conversation default's read-back names the
+  conversation from inside a thread too.
+- [ ] Live, VOICE-SETTINGS-10 on Xavier (Gemini voice; Apps in a test channel, call started at the
+  channel's top level, not from a thread; note the channel's default effort first): say "set the
+  effort to high". Pass: the voice says the change is to this conversation's default and names the
+  channel; ⚙️ Settings shows no change yet. Say "yes". Pass: the default effort is high. Say "set
+  the effort of this thread to low". Pass: the voice says there is no thread here and offers the
+  conversation's default; say "no": nothing changes. Restore the default effort. Fail: a "no
+  thread" dead end with no read-back, a read-back that does not name the conversation, a change
+  before the yes, or no change after the yes.
+
 ## A Teams or Google Chat conversation has its own address in the admin console (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading). Engine-independent (the admin dashboard's
