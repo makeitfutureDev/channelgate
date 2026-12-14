@@ -23,10 +23,11 @@ export function register(server, ctx, { post = null } = {}) {
     (scheduled && ctx.questionThreadKey !== "" && !ownThread(ctx.questionThreadKey))) return;
   const show = post || ((context, input) => adapter.postQuestionForm(context, input));
   server.registerTool("ask_questions", audience("everyone", {
-    description: "Ask the requesting user clarification questions in this thread using an interactive card or form. " +
+    description: "Not for approvals: a yes/no sign-off on your plan or an action (\"approve\", \"confirm before you …\") is request_approval, never a question with Approve/Reject options. " +
+      "Asks the requesting user clarification questions (choices and free-text answers you need to continue) in this thread using an interactive card or form. " +
       "Supply custom option labels/values; single (up to 4 options), multi (up to 10), or text questions; custom text answers are enabled by default. " +
       "Returns a saved pending request, NOT user answers. Continue only independent work or end this turn; the gateway queues a continuation with answers after the user clicks Submit. " +
-      "Do not poll or assume a selected/default answer. Use request_approval for permission to execute actions, not this tool.",
+      "Do not poll or assume a selected/default answer.",
     inputSchema: questionInput,
   }), async (args) => {
     try {

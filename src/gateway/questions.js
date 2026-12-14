@@ -31,7 +31,36 @@ export function normalizeQuestions(input) {
     if (q.type === "text") q.allowCustom = true;
   }
   if (value.presentation === "message" && value.questions.length > 4) throw new Error("Message cards support up to four questions. Use auto or modal for longer forms.");
+  if (isApprovalShaped(value.questions)) throw new Error(APPROVAL_NOT_A_QUESTION);
   return value;
+}
+
+// A form that is only a sign-off ("Approve" / "Reject") is an approval the agent asked as a
+// question: the person's decision would come back as an answer, not as an approval. Refused in
+// words so the agent calls request_approval in the same turn. Conservative on purpose: one
+// single-choice question whose every option is an approve-like or reject-like word, with at
+// least one of each and at least one word that only an approval uses (a plain Yes/No question
+// is still a question).
+export const APPROVAL_NOT_A_QUESTION =
+  "This is an approval, not a question: call request_approval with the plan or action in `details` instead of a question with Approve/Reject options.";
+const APPROVE_WORDS = new Set(["approve", "approved", "allow", "go ahead", "proceed", "yes", "ok", "okay", "confirm", "accept"]);
+const REJECT_WORDS = new Set(["reject", "rejected", "deny", "denied", "decline", "no", "cancel", "don't", "do not", "stop"]);
+const APPROVAL_ONLY_WORDS = new Set(["approve", "approved", "allow", "go ahead", "reject", "rejected", "deny", "denied"]);
+const word = (text) => String(text || "").toLowerCase().replace(/[’`]/g, "'").replace(/[^a-z' ]+/g, " ").replace(/\s+/g, " ").trim();
+export function isApprovalShaped(questions) {
+  if (!Array.isArray(questions) || questions.length !== 1) return false;
+  const [question] = questions;
+  if (question.type !== "single" || question.options.length < 2) return false;
+  let approve = false, reject = false, approvalOnly = false;
+  for (const option of question.options) {
+    const words = [word(option.label), word(option.value)];
+    const isApprove = words.some((w) => APPROVE_WORDS.has(w)), isReject = words.some((w) => REJECT_WORDS.has(w));
+    if (!isApprove && !isReject) return false;
+    approve ||= isApprove;
+    reject ||= isReject;
+    approvalOnly ||= words.some((w) => APPROVAL_ONLY_WORDS.has(w));
+  }
+  return approve && reject && approvalOnly;
 }
 
 export function getQuestion(id) {

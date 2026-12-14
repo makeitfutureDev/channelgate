@@ -4,6 +4,8 @@ Use `gateway` → `ask_questions` when you need information from the requester a
 available in this turn. It renders real {{PLATFORM}} controls; writing button labels in a normal reply
 does not create buttons. On a surface or run without this tool, ask a concise ordinary question.
 Do not add questions when existing instructions or a reasonable assumption already resolve them.
+A sign-off on your own plan or action ("ask me to approve …", "confirm before you …") is
+`request_approval` (`references/approvals.md`), never a question with Approve/Reject options.
 
 ## "Form" means this tool
 

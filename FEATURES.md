@@ -1,5 +1,22 @@
 # ChannelGate — Features
 
+## A sign-off is an approval card, never a question form (0.7.3, 2026-12-14)
+
+"Ask me to approve …", "confirm before you …" is `request_approval`: an approval card whose
+decision comes back as an approval. `request_approval`'s description now leads with those words
+("Approve, sign off, confirm before you act"), and `ask_questions`' description leads with what
+it is not for (a yes/no sign-off on the agent's plan or action) before what it is for (choices and
+free-text answers the agent needs to continue). The manual says it once on each page
+(`SKILL.md`'s sign-off row, `references/questions.md`, `references/approvals.md`).
+A question form that is only a sign-off is refused in words before anything is posted, on every
+chat system (`isApprovalShaped` in `src/gateway/questions.js`, the store every adapter creates its
+form through): one single-choice question whose every option is an approve-like or reject-like
+word, with at least one of each and at least one word only an approval uses (approve, allow, go
+ahead, reject, deny). The agent gets "This is an approval, not a question: call request_approval
+with the plan or action in `details` …" as the tool's error and corrects itself in the same turn.
+A plain Yes/No question, a third option such as "Maybe" or "Approve with changes", a
+multiple-choice question and a form with more than one question are posted as before.
+
 ## A decision on an approval card reaches the session that asked for it (0.7.3, 2026-12-14)
 
 Fixed. A durable approval card (a gated gateway tool's saved call such as `change_credential`, a

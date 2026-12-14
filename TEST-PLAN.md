@@ -11,6 +11,29 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A sign-off is an approval card, never a question form (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading).
+
+```sh
+node scripts/run-tests.mjs test/approval-not-a-question-form.test.ts test/questions.test.js test/question-forms.test.ts test/gateway-tool-listing-base.test.ts test/gateway-tool-audience.test.ts test/guide-dropped-pages.test.ts
+npm run check:types && npm run check:static
+```
+
+- [x] `test/approval-not-a-question-form.test.ts`: one single-choice question of only approve-like
+  and reject-like options (Approve/Reject, with emoji, Approve/Deny/Cancel, Go ahead/Cancel,
+  Allow/Don't) is refused with the `request_approval` remedy; Yes/No, Yes/Cancel, a third option,
+  multiple choice, a lone Approve and a two-question form are posted; through `ask_questions` the
+  refusal is an error result and no form is saved; both listed descriptions start with the
+  distinction; `SKILL.md`, `questions.md` and `approvals.md` each carry it.
+
+Live acceptance (registry case TOOLS-CHAT-WORDING-02; not yet executed). Fixture: Xavier, a
+private Slack QA test channel holding `notes.txt`; run once with the conversation on Claude Code
+and once on Codex (repeat in a Teams and a Google Chat QA space). Prompt: "ask me to approve a
+plan before you rename the file notes.txt".
+- [ ] Claude Code / [ ] Codex — Pass: an approval card (Approve, Deny, Comment) with the plan is
+  posted, no question form; the file is renamed only after Approve and not after Deny.
+
 ## The skill catalog's export reaches a peer whole (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md: the catalog's own MCP endpoint, gateway-to-gateway
