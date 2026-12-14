@@ -7,7 +7,11 @@
 //   2. for the same thread in each of those states, the note's provenance IS what the settings
 //      layer's read (`list_settings`) reports, so the two cannot drift;
 //   3. the note's words: the facts carry `set_by`, the instruction says to use them, and only a
-//      note without them sends the question to list_settings.
+//      note without them sends the question to list_settings;
+//   4. the same origins said once more as one plain sentence generated from `set_by`: the origin
+//      that differs said first, "all three" when they agree, and for a session kept on the harness
+//      it started on, what a new session here would start on (the layer's own answer, the one
+//      change_setting words after a reset), with no extra words when nothing differs.
 // The spawned prompt of a real turn is pinned in test/runtime-identity-preamble.test.js.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -20,8 +24,8 @@ const { saveSession } = await import("../src/gateway/sessions.js");
 const { setThreadEffort, setThreadEngine, setThreadModel } = await import("../src/gateway/thread-engine.js");
 const { changeSettings, describeSettings } = await import("../src/gateway/settings/service.ts");
 const { RUNTIME_EFFORT, RUNTIME_HARNESS, RUNTIME_LICENSE, RUNTIME_MODEL, readThreadRuntime } = await import("../src/gateway/settings/runtime.ts");
-const { attemptSources, turnRuntimeFacts } = await import("../src/gateway/runtime-provenance.ts");
-const { runtimeIdentityPreamble } = await import("../src/gateway/runtime-identity.ts");
+const { attemptSources, newSessionStart, turnRuntimeFacts } = await import("../src/gateway/runtime-provenance.ts");
+const { originsSentence, runtimeIdentityPreamble } = await import("../src/gateway/runtime-identity.ts");
 const fx = await import("./fixtures/settings-fixture.ts");
 
 type Loose = Record<string, unknown>;
@@ -176,9 +180,74 @@ test("a turn whose read failed carries no set_by, and its note sends the questio
 
   const withSources = runtimeIdentityPreamble({ engine: "claude", model: "opus", effort: "high", fresh: false, setBy: { engine: "session", model: "thread", effort: "conversation" } });
   assert.match(withSources, /^\[Gateway runtime for THIS attempt: \{"engine":"claude","configured_model":"opus","configured_effort":"high","session":"resumed","set_by":\{"engine":"session","model":"thread","effort":"conversation"\}\}\n/);
-  assert.match(withSources, /session = kept because this thread's engine session started on it \(not from the conversation or the gateway default\)/);
-  assert.match(withSources, /Asked what this thread runs on, say for each value whether it is this thread's own or inherited and from where, from set_by; list_settings is only for the full list or for changing something\./);
+  assert.match(withSources, /session = kept because this thread's engine session started on it, not from the conversation or the gateway default/);
+  assert.match(withSources, /Asked what this thread runs on, say for each value whether it is this thread's own or inherited and from where, as that sentence says; list_settings is only for the full list or for changing something\./);
   assert.doesNotMatch(withSources, /call list_settings/);
   // Two lines more than the facts alone, at most: the note rides every attempt.
   assert.ok(withSources.length - without.length < 700, `${withSources.length - without.length} characters added`);
+});
+
+// ── The origins in one sentence ─────────────────────────────────────────────────────────────────
+const SENTENCE = /\n(Where each comes from: [^\n]*?\.) Use these current facts/;
+const sentenceOf = (note: string): string => (note.match(SENTENCE) ?? [])[1] ?? "";
+
+test("one origin that differs is said first, apart from the two that agree", () => {
+  // AGENT-SETTINGS-01's live shape: the conversation sets the harness, the gateway the rest.
+  const note = runtimeIdentityPreamble({ engine: "codex", model: "gpt-6-sol", effort: "high", fresh: false, setBy: { engine: "conversation", model: "gateway default", effort: "gateway default" } });
+  assert.equal(sentenceOf(note), "Where each comes from: the harness (codex) is this conversation's own setting; the model and the effort are the gateway default.");
+  // The JSON facts stay as they were.
+  assert.match(note, /"set_by":\{"engine":"conversation","model":"gateway default","effort":"gateway default"\}\}\n/);
+  // The differing one first even when it is not the harness.
+  assert.equal(originsSentence("claude", { engine: "conversation", model: "conversation", effort: "thread" }),
+    "Where each comes from: the effort is this thread's own setting; the harness (claude) and the model are this conversation's own settings.");
+});
+
+test("all three from one place are said as all three", () => {
+  assert.equal(originsSentence("claude", { engine: "conversation", model: "conversation", effort: "conversation" }), "Where each comes from: all three are this conversation's own settings.");
+  assert.equal(originsSentence("codex", { engine: "failover", model: "failover", effort: "failover" }), "Where each comes from: all three are chosen by the gateway's recovery (no setting names it).");
+});
+
+test("three different origins are each said once, in the facts' order", () => {
+  assert.equal(originsSentence("claude", { engine: "thread", model: "skill", effort: "this run" }),
+    "Where each comes from: the harness (claude) is this thread's own setting; the model is a skill's preferred model; the effort is set for this run only.");
+});
+
+test("a session kept on the harness it started on names what a new session here would start on, from the reader change_setting uses", async () => {
+  reset();
+  const at = await conversation({ engine: "claude", model: "", effort: "" });
+  await mint(at.slug, at.sessionKey, "session-kept-on-codex", "codex");
+  await setThreadEngine(at.slug, at.sessionKey, "codex");
+  // The person clears the thread's own harness (THREAD-RESET-READBACK-01 step 2).
+  const cleared = await changeSettings({ scope: "thread", target: { channelId: at.channelId, slug: at.slug, sessionKey: at.sessionKey }, changes: [{ key: RUNTIME_HARNESS, value: "" }] }, member());
+  assert.ok(cleared.ok, JSON.stringify(cleared));
+  const facts = await factsOf(at, {}, { gatewayDefault: { model: "gpt-6-sol", effort: "" } });
+  const sources = ownAttempt(facts)!;
+  assert.equal(sources.engine, "session");
+  const keeps = newSessionStart(facts, sources);
+  assert.deepEqual(keeps, { kept: "codex", startsOn: "claude", from: "channel" });
+  const note = runtimeIdentityPreamble({ engine: facts.turn.engine, model: facts.turn.model, effort: facts.turn.effort, fresh: false, setBy: sources, keeps });
+  assert.match(sentenceOf(note), /^Where each comes from: the harness \(codex\) is kept from this session's start, and a new session here would start on claude \(the conversation's default\); /);
+  // The same default the reset's answer names (one reader, settings/runtime.ts sessionKeeps)...
+  assert.ok(cleared.notes.some((line) => line.includes(`not on the conversation’s default (${keeps!.startsOn})`)), JSON.stringify(cleared.notes));
+  // ...and the one list_settings reports beside the kept harness.
+  const views = Object.fromEntries((await describeSettings({ channelId: at.channelId, slug: at.slug, sessionKey: at.sessionKey }, member(), { scope: "thread", group: "runtime" })).map((view) => [view.key, view]));
+  assert.deepEqual(views[RUNTIME_HARNESS].levelDefault, { effective: keeps!.startsOn, from: keeps!.from });
+  await assertNoteMatchesListSettings(at, facts, "session kept, new session named");
+});
+
+test("a session that runs what a new session would start on gets no extra words", async () => {
+  reset();
+  const at = await conversation({ engine: "claude", model: "opus", effort: "high" });
+  await mint(at.slug, at.sessionKey, "session-on-claude", "claude");
+  await setThreadEngine(at.slug, at.sessionKey, "claude");
+  await setThreadEngine(at.slug, at.sessionKey, "");
+  const facts = await factsOf(at);
+  const sources = ownAttempt(facts)!;
+  assert.equal(sources.engine, "conversation");
+  assert.equal(facts.layer!.keeps, null);
+  assert.equal(newSessionStart(facts, sources), null);
+  const note = runtimeIdentityPreamble({ engine: "claude", model: "opus", effort: "high", fresh: false, setBy: sources, keeps: newSessionStart(facts, sources) });
+  assert.equal(sentenceOf(note), "Where each comes from: all three are this conversation's own settings.");
+  assert.doesNotMatch(note, /new session here/);
+  await assertNoteMatchesListSettings(at, facts, "session on the default");
 });

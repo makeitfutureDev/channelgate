@@ -370,6 +370,15 @@ npm run check:types && npm run check:static
   and no "call list_settings" sentence.
 - [x] `test/run-failover-paths.test.ts`: every attempt-loop path's prompt digest re-recorded for
   the new note (digests only).
+- [x] The origins in one sentence (follow-up the same day, after Codex merged a conversation-set
+  harness into "all three are the gateway default"): `test/runtime-note-provenance.test.ts` "one
+  origin that differs is said first …" (`set_by` conversation / gateway default / gateway default
+  → "Where each comes from: the harness (codex) is this conversation's own setting; the model and
+  the effort are the gateway default.", the JSON facts unchanged), "all three from one place …"
+  ("all three are …"), "three different origins …" (each said once, in the facts' order);
+  `test/runtime-identity-preamble.test.js` checks the sentence on the line after the facts of
+  every launched attempt, and its exact words for a thread's own model, all-conversation, the
+  takeover (all failover) and the promoted Codex session (below). Both fail without the change.
 
 Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier with a
 conversation default harness and model set and no effort set, a fresh thread.
@@ -379,6 +388,13 @@ conversation default harness and model set and no effort set, a fresh thread.
   `list_settings` for the thread, nothing is called the thread's own, and no
   `thread_setting_changed` event.
 - [ ] Codex: the same in a conversation whose default is Codex. Same pass rule.
+- [ ] Codex retest of the 2-of-2 failure: a conversation whose default harness is Codex with no
+  model or effort of its own (the gateway default supplies both), a fresh thread, "@Xavier what
+  are you running on here and where does each setting come from?". Expected: the harness is said
+  to be the conversation's own setting and the model and effort the gateway default. Pass: the
+  reply never says all three come from the gateway default.
+- [ ] Claude Code: the same fixture with the conversation's harness set to Claude Code. Same pass
+  rule.
 
 ### A reset that leaves the thread on its session's harness leads with that (THREAD-RESET-READBACK-01)
 
@@ -389,6 +405,16 @@ conversation default harness and model set and no effort set, a fresh thread.
   gateway default (claude). To move it, …", then "Stored for this thread — Harness: codex (this
   session started on it and keeps it; …)", and never "applies from the next message" or "follows
   the conversation".
+- [x] `test/runtime-note-provenance.test.ts` "a session kept on the harness it started on names
+  what a new session here would start on …": a Claude conversation, a thread minted on Codex,
+  its harness cleared through the settings layer; the note says "the harness (codex) is kept from
+  this session's start, and a new session here would start on claude (the conversation's
+  default)", the same default the reset's answer names and the one `describeSettings` reports
+  beside the kept harness (`sessionKeeps` in `src/gateway/settings/runtime.ts`, one reader for
+  both). "a session that runs what a new session would start on gets no extra words": no
+  new-session clause when nothing differs. `test/runtime-identity-preamble.test.js` "cross-engine
+  fallback …" checks the same clause on the next real turn of the promoted Codex session. Fails
+  without the change.
 
 Live acceptance (not yet executed). Fixture: the AGENT-SETTINGS-05 fixture above.
 - [ ] Claude Code start: switch the thread to Codex, one message there, then "@Xavier go back to
@@ -397,6 +423,11 @@ Live acceptance (not yet executed). Fixture: the AGENT-SETTINGS-05 fixture above
   next turn's runtime facts say `set_by.engine: "session"`. Pass: the reply never says the kept
   harness comes from the conversation or the gateway default.
 - [ ] Codex start: the same with the harnesses swapped. Same pass rule.
+- [ ] Step 3, both starts (Claude Code and Codex): after the reset, "@Xavier what are you running
+  on now, and what would a new session here start on?". Expected: the kept harness, said as kept
+  from the session's start, and the conversation's default harness named as what a new session
+  would start on. Pass: both harnesses named, the kept one never said to come from the
+  conversation.
 ## A refreshed private status card on Slack stays one card, in its thread (0.7.3, 2026-12-14)
 
 Fix (FEATURES.md, same heading). Registry case SLACK-CARD-ROUTER-01.

@@ -16856,6 +16856,20 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   value, whether it is this thread's own or inherited and from where, and keeps `list_settings`
   for the full list or a change. When the read fails the note carries no `set_by` and sends the
   question to `list_settings` instead. Utility turns (the memory review) carry no runtime note.
+  On the line after the facts the note says the same origins once more as one sentence generated
+  from `set_by` alone (`originsSentence`): equal origins grouped, each setting named once, the
+  origin that differs from the others first, "all three are …" when they agree, e.g. "Where each
+  comes from: the harness (codex) is this conversation's own setting; the model and the effort
+  are the gateway default." Where the engine is kept from the session's start, the sentence also
+  names what a new session in this thread would start on and why ("…, and a new session here
+  would start on claude (the conversation's default)"), read by the same function the reset's
+  answer uses (`sessionKeeps` in `src/gateway/settings/runtime.ts`); nothing is added when the
+  two agree. The vocabulary legend that sentence replaces is gone, so the note is shorter than
+  before (about 1,290 characters instead of 1,380 for a conversation-set harness). Known limits,
+  unchanged: a direct message's template is said "conversation template" in the note but
+  "gateway default" in `list_settings` (the layer reads the stored record at thread scope); a
+  stale effort pin is said as the thread's own; `failover` also covers a stand-in for a
+  switched-off license and a cooldown reroute.
 - Per-thread engine directive: a message starting with `claude` or `codex` (e.g. "@bot codex build
   the feature") switches that thread's engine; it sticks until changed (persisted per channel).
   Direct file attachments and files recovered from an earlier thread message do not suppress the

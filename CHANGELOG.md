@@ -46,6 +46,14 @@
   messages" rather than the "Personal conversation with <name>" every dashboard shows. The voice's
   list now names every place with its thread count, the direct message first, and both voice
   providers are told to say that label.
+- Fixed: asked what it runs on and where each setting comes from, Codex merged the sources and
+  said "all three are inherited from the gateway default" when the harness was the conversation's
+  own setting. The runtime facts every attempt carries now also say the sources in one plain
+  sentence, the one that differs first ("the harness (codex) is this conversation's own setting;
+  the model and the effort are the gateway default"). When a thread keeps the harness its session
+  started on, the sentence also names what a new session there would start on. The note is no
+  longer than before: the sentence replaces a list of the words' meanings. Claude Code and Codex
+  alike.
 - Fixed: in a Slack thread, a voice note another person shared just before a request was put
   after the requester's own words in what the agent read. Although it was labelled as that
   person's, Codex could carry it out as if the requester had said it. The other person's
