@@ -133,6 +133,20 @@ test("a form that carries the stored mode beside one switch writes only that swi
   okOf(await change(at, [{ key: "posture.mode", value: "worker" }], admin));
 });
 
+test("the carried mode still settles its flags when they differ, beside a switch that changes", async () => {
+  // A legacy record in Worker by Auto alone (no shell flag, no profile). The form carries Worker
+  // and turns Auto off: without the mode's own flags that would leave Read-only.
+  const at = await fx.channel({ profile: null, adminMode: false, allowBash: false, autoMode: true, cleanMode: false });
+  const admin = doorOf("menu", person(PEOPLE.admin));
+  okOf(await change(at, [{ key: "posture.mode", value: "worker" }, { key: "posture.auto", value: false }, { key: "posture.lean", value: false }], admin));
+  const stored = await metaOf(at.slug);
+  assert.deepEqual([stored.adminMode, stored.allowBash, stored.autoMode, stored.profile], [false, true, false, "worker"], "Worker kept, and stored by name because its flags settled");
+  // A stored name that disagrees with the mode a turn reads is settled by the carried mode too.
+  const stale = await fx.channel({ profile: "read", adminMode: false, allowBash: true, autoMode: false, cleanMode: false });
+  okOf(await change(stale, [{ key: "posture.mode", value: "worker" }, { key: "posture.lean", value: true }], admin));
+  assert.deepEqual([(await metaOf(stale.slug)).profile, (await metaOf(stale.slug)).cleanMode], ["worker", true]);
+});
+
 test("only an organization admin changes a channel's mode, Auto, Lean and network; a manager keeps skill swap", async () => {
   const at = await fx.channel({ adminMode: false, allowBash: true, autoMode: false, cleanMode: false });
   const manager = doorOf("menu", person(PEOPLE.manager)), admin = doorOf("menu", person(PEOPLE.admin));

@@ -109,7 +109,10 @@ npm run check:types && npm run check:static
 
 - [x] Automated (2026-12-14): `test/settings-posture-access.test.ts`: on a Worker channel with
   `profile: null`, the whole form (mode `worker` carried, Lean on, then off) stores only
-  `cleanMode` and the profile stays null; the mode named alone still settles.
+  `cleanMode` and the profile stays null; the mode named alone still settles. A Worker-by-Auto
+  record (no shell flag) whose form turns Auto off keeps Worker with its shell flag and stores the
+  name; a stored name that disagrees is settled. `test/admin-posture-characterization.test.ts`
+  ("custom with shell access and no Auto") is unchanged and passes.
 
 Live acceptance (engine-independent). Fixture: a private Slack QA channel on Xavier whose stored
 `profile` is null (read-only: `channel_meta`'s `json_extract(data,'$.profile')`), as an organization

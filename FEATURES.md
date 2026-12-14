@@ -76,9 +76,11 @@ refused message gets). No card is posted for an excluded person, as before.
 Slack's Settings page (Agent and Access) submits a conversation's whole posture: the stored mode
 rides along beside the switch a person changed. The settings layer's posture writer (`src/gateway/settings/posture.ts`) treated that
 carried mode as a request and stored its canonical form, so ticking or unticking Lean on a
-conversation with no stored profile wrote `profile: "worker"`. The writer now settles an unchanged
-mode only when nothing else of the posture moves (a mode named on its own, such as `/mode worker`,
-still settles its canonical flags); beside a changed switch the save writes that switch alone.
+conversation with no stored profile wrote `profile: "worker"`. The carried mode still settles its
+canonical flags (`posturePatch`), but its name is stored only when the mode is a change: the mode
+moves, its flags settle (a legacy Worker-by-Auto record gains its shell flag when Auto is turned
+off beside it), or a stored name disagrees with it. A save that changes only a switch writes that
+switch alone.
 The rule sits in the layer, so any door that sends the mode with a switch gets it (the admin
 dashboard's conversation editor sends its profile on a save). The Microsoft Teams and Google Chat
 settings card already handed over only the controls a person changed
