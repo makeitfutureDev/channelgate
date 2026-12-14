@@ -345,7 +345,19 @@ export async function runClaude({
     let providerError = null;
     let timedOut = false;
     let aborted = false;
-    const stream = createStreamConsumer({ onDelta, onEvent });
+    // Native `/loop` pacing (engines/loop-wakeup.js). A print-mode CLI with a pending
+    // ScheduleWakeup/CronCreate writes this turn's result and then STAYS ALIVE to fire the timer
+    // itself, as a further hidden turn of the same process, exiting only once no wakeup is left.
+    // Waiting for that exit turned a whole loop into one foreground turn that nobody could stop
+    // between ticks and that never reached the daemon's durable loop store. The result line is
+    // the turn boundary: once a pacing call was seen, the result ends the turn and the process
+    // (and with it the CLI's own timer) is retired, so only the daemon owns the next tick.
+    let pacingSeen = false;
+    let pacingRetired = false;
+    const stream = createStreamConsumer({ onDelta, onEvent: (event) => {
+      if (event?.kind === "loop_wakeup") pacingSeen = true;
+      return onEvent?.(event);
+    } });
 
     const startedAt = Date.now();
     // Stall watchdog — INACTIVITY-based, not a runtime cap: every stdout chunk re-arms it. Quiet
@@ -398,13 +410,23 @@ export async function runClaude({
 
     const handleLine = (line) => {
       const p = parseJsonLine(line);
-      if (!p) return;
+      if (!p || pacingRetired) return;
       // The LAST provider error wins: an earlier one the CLI recovered from must not label the
       // failure that actually ended the turn.
       providerError = claudeProviderError(p, providerLabel) || providerError;
       stream.consume(p);
       if (forkSourceSessionId && p.type === "system" && p.subtype === "init" && p.session_id) onSessionResolved?.(p.session_id);
-      if (p.type === "result") result = p;
+      if (p.type === "result" && !pacingRetired) {
+        result = p;
+        if (pacingSeen) {
+          // The turn is complete; nothing after this line belongs to it. Not a kill for being
+          // quiet: the CLI has said this turn is over and only its own timer keeps it running.
+          pacingRetired = true;
+          watchdog.stop();
+          signalEngineChild(child, "SIGTERM");
+          setTimeout(() => signalEngineChild(child, "SIGKILL"), 1_000).unref();
+        }
+      }
     };
 
     child.stdout?.on("data", (chunk) => {
@@ -440,6 +462,14 @@ export async function runClaude({
       const trailing = buffer.trim();
       if (trailing) handleLine(trailing);
 
+      // A pacing turn the runner itself retired at its result (above): the signal is ours, the
+      // turn completed, and a stop that arrived after the result has nothing left to stop.
+      if (pacingRetired) {
+        code = 0;
+        exitSignal = null;
+        aborted = false;
+        timedOut = false;
+      }
       if (aborted) {
         reject(commandError("Claude run was stopped before it finished.", { stdout: truncate(stdout), stderr: truncate(stderr), exitCode: code, signal: exitSignal || null, engine: engineId, runtime: runtime.backend, explicitStop: true }));
         return;

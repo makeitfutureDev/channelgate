@@ -317,3 +317,72 @@ test("native stop acknowledgement reports actual removed ticks and preserves unr
   await applyLoopWakeup({ client, channelId: CHANNEL, threadTs: THREAD, wakeup: { kind: "loop_wakeup", mode: "stop" } });
   assert.equal(posts.length, 1, "a repeated stop must not invent another cancellation");
 });
+
+// ── Who owns the next tick: the cold runner ──────────────────────────────────
+//
+// ART-005 / ART-006: a print-mode `claude -p` (every Claude sign-in and provider license runs
+// cold) writes its result after the pacing call and then STAYS ALIVE to fire its own wakeup as a
+// hidden turn of the same process (observed on Claude Code 2.1.337: result, ~90 s of idle, the
+// tick, a second result, exit). Waiting for the exit turned the loop into one long foreground
+// turn and adopted only its final `stop`. The fake below writes exactly that shape.
+const { runClaude } = await import("../src/engines/claude.js");
+const { createFakeRuntime } = await import("./fixtures/fake-runtime-backend.js");
+const { tempDir } = await import("./helpers.js");
+
+async function coldChild(runtime) {
+  for (let i = 0; !runtime.children.length && i < 200; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(runtime.children.length, 1);
+  const child = runtime.children[0];
+  return { child, send: (event) => child.stdout.write(JSON.stringify(event) + "\n") };
+}
+
+function pacingCall(send, input) {
+  send({ type: "stream_event", event: { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "wake", name: "ScheduleWakeup", input: {} } } });
+  send({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } } });
+  send({ type: "stream_event", event: { type: "content_block_stop", index: 0 } });
+}
+
+const textDelta = (text) => ({ type: "stream_event", event: { type: "content_block_delta", index: 1, delta: { type: "text_delta", text } } });
+const resultLine = (text) => ({ type: "result", subtype: "success", is_error: false, result: text, session_id: "loop-session", total_cost_usd: 0.01 });
+
+test("cold: a pacing turn ends at its result and the CLI's own timer is retired before it fires", async () => {
+  const runtime = createFakeRuntime();
+  const cwd = tempDir("cg-loop-cold-");
+  const events = [];
+  const pending = runClaude({ cwd, prompt: "Check every minute.", sessionId: "loop-session", isNewSession: true,
+    target: runtime.target({ cwd, artifactDir: cwd }), timeoutMs: 5_000, onEvent: (event) => events.push(event) });
+  const { child, send } = await coldChild(runtime);
+  pacingCall(send, { delaySeconds: 60, prompt: "check again", reason: "next check" });
+  send(textDelta("First check: the file is absent."));
+  send(resultLine("First check: the file is absent."));
+  for (let i = 0; !runtime.signals.length && i < 200; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(runtime.signals[0]?.signal, "SIGTERM", "the process that holds the native timer is retired at the result");
+  // Whatever the CLI still writes before the signal lands is not part of this turn.
+  pacingCall(send, { stop: true });
+  send(textDelta("HIDDEN TICK"));
+  send(resultLine("HIDDEN TICK"));
+  child.emit("close", null, "SIGTERM");
+  const result = await pending;
+  assert.equal(result.content, "First check: the file is absent.");
+  assert.equal(result.completed, true);
+  assert.equal(result.engineError, false);
+  assert.equal(result.raw.result, "First check: the file is absent.");
+  const loops = events.filter((event) => event.kind === "loop_wakeup");
+  assert.equal(loops.length, 1, "only the first tick's pacing decision reaches the daemon");
+  assert.equal(loops[0].mode, "dynamic");
+});
+
+test("cold: a turn without a pacing call still ends at process exit, unsignalled", async () => {
+  const runtime = createFakeRuntime();
+  const cwd = tempDir("cg-loop-cold-");
+  const pending = runClaude({ cwd, prompt: "Hello.", sessionId: "plain", isNewSession: true, target: runtime.target({ cwd, artifactDir: cwd }), timeoutMs: 5_000 });
+  const { child, send } = await coldChild(runtime);
+  send(textDelta("Hi."));
+  send(resultLine("Hi."));
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(runtime.signals, [], "an ordinary result never retires the process early");
+  child.emit("close", 0, null);
+  const result = await pending;
+  assert.equal(result.content, "Hi.");
+  assert.equal(result.completed, true);
+});

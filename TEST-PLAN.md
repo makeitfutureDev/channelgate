@@ -22280,6 +22280,39 @@ pass. Many checks are manual (require a real Slack workspace + an authenticated 
 - Codex has no native pacing-tool bridge in this release; record that capability prerequisite
   explicitly instead of treating a simulated native-loop test as live Codex acceptance.
 
+## Cold Claude turns hand their loop to the gateway (2026-12-14)
+
+Cause: Claude Code 2.1.337 in print mode (`claude -p`, cold and `--input-format stream-json`
+alike) writes a turn's `result` after a `ScheduleWakeup`/`CronCreate` call and then stays alive
+to fire the wake-up itself as a further turn of the same process, exiting only when no timer is
+left. The cold runner waited for that exit, so on a Claude sign-in or provider license (always
+cold) the whole loop was one foreground turn and only its final `stop` reached the daemon.
+
+- [x] `node scripts/run-tests.mjs test/native-loop.test.js test/native-loop-warm-owner.test.js
+  test/claude-completion.test.js test/mid-tool-kill.test.js`: through the fake runtime backend,
+  a cold turn that paced itself resolves at its result with that tick's text, the process is
+  signalled (SIGTERM) before anything later is read, lines the CLI still writes are not part of
+  the turn, and exactly one `loop_wakeup` (the first tick's) reaches the caller; a cold turn
+  without a pacing call is never signalled and still ends at exit. The first test failed before
+  the fix.
+- [ ] Live, Claude Code on a Claude sign-in license (the ART-005 fixture: a Worker or Auto
+  channel, the QA contact identity, plain words, not the typed command): "@<bot> Check every
+  minute whether <folder>/qa-ready.txt exists. Stop after three checks and summarize what
+  happened." Pass: the first reply arrives within about a minute and ends its turn (`run_done`
+  well under 60 s), followed by the "🔁 Next loop tick in ~1 min … ticks left" notice; a loop row
+  for the thread exists between ticks (`schedules` `list`, or `/loop status`); each later check
+  is its own turn (`run_config` origin `loop_tick`) answering in the same thread; after the third
+  check no row is left. Fail: one `run_done` of several minutes, or no loop row while the loop is
+  waiting. QA case ART-005 (Claude lane).
+- [ ] Live, the stop between ticks (ART-006, Claude lane): start the same loop (or "@<bot> /loop
+  5m check whether qa-ready.txt exists; stop after two checks"), wait for the first tick's notice,
+  then send "@<bot> Stop the check loop now. Don't cancel any normal reminders." (and, in a second
+  thread, the bare `stop`). Pass: the stop is answered at once (nothing is running in the thread),
+  the gateway confirms "🔁 Loop stopped — removed 1 pending loop tick", no further check runs, and
+  an ordinary reminder in the channel stays. QA case ART-006 (Claude lane).
+- Codex has no pacing tools: ART-005's Codex lane (offer a schedule, create nothing) is unchanged
+  and is not evidence for this fix.
+
 ## Counted short repeat routes to the native loop (ART-005)
 
 - [x] `node --test test/loop-routing-guidance.test.ts test/folders-generator-paths.test.js`: the

@@ -41,6 +41,15 @@
   answer says the next message reads the session's saved history. On Codex the next turns failed
   with "thread already has an active writer" because the terminal's Codex kept a background
   app-server holding the session; the offered command is now `codex resume --no-daemon <id>`.
+- Fixed: a Claude Code loop ("check every minute, stop after three checks", or `/loop 5m …`) ran
+  as one long turn instead of a gateway loop when the thread ran on a Claude sign-in or provider
+  license (those always start a fresh `claude -p` process). Claude Code writes the turn's answer
+  and then keeps the process alive to fire its own wake-up, so the gateway waited minutes for it
+  to exit: every check ran hidden inside that one turn, no loop was stored, `/loop status` showed
+  nothing, and a message sent meanwhile waited behind it. The answer now ends the turn, the
+  process is stopped before its own timer can fire, and the gateway stores the next tick as
+  before: each check is its own turn in the thread, announced, stoppable and kept across a
+  restart. On every chat system; Codex has no loop pacing and is unchanged.
 
 - Fixed: reading one of a person's threads for them (`my_conversations` `read`, a voice call's
   read) called any app's message "Agent": a person's file posted through an app acting with their
