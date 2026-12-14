@@ -2,6 +2,13 @@
 
 ## 0.7.3 — in development
 
+- Fixed: the HTTP run API accepted an `effort` the model would not run at (`"ludicrous"`, or
+  `"ultra"` for a model without it), answered 202, and the run went ahead on the default effort.
+  Such a request is now refused with 400 before any job starts, the way an unservable `model` is:
+  `Effort "ludicrous" is not offered by Claude Code's default model. It offers: low, medium, high,
+  xhigh. Name an offered effort in `effort`, or omit `effort` to use the default.` A continued
+  conversation whose model is only known when its turn starts fails that job with the same
+  sentence, and no engine starts.
 - Fixed: on a phone-width screen, an Automations board card that needs attention squeezed its
   main action ("Edit instructions", "Run now"…) into a small button beside Acknowledge, the
   switch and the menu. The main action is now a full-width button on its own row, with the other
