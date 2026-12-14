@@ -11,6 +11,51 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The channel image pins Codex 0.177.4, the host's version (0.7.3, 2026-12-14)
+
+`containers/versions.json` moves `@openai/codex` from 0.174.0 to 0.177.4, the version the gateway
+host runs. Without it the commentary fix ("A Codex reply is its final answer, never its
+commentary", registry case `VO-203`) works only on `/sudo` host turns: 0.174.0 sends no message
+phase. **An update must rebuild the channel image** (`npm run build:image`; the updater does it
+because the pin is part of the image digest) and each container is recreated on its next run; a
+gateway that lands this without the rebuild keeps 0.174.0 in its containers and the commentary in
+its replies. `imageSpecVersion` stays 1.7.0 (the image contract does not change). Per-version
+evidence: `docs/COMPATIBILITY.md`, "Codex CLI".
+
+```sh
+node scripts/run-tests.mjs test/codex-recorded-streams.test.ts test/codex-stream.test.ts test/codex-event-streams.test.js test/codex-args.test.js test/container-image.test.js test/docs-references.test.ts test/testplan-archive.test.ts
+# with codex 0.177.4 first on PATH (the host's release cache or a scratch npm prefix, never global):
+node scripts/codex-cli-canary.mjs
+npm run check:static && npm run check:types
+```
+
+- [x] `test/codex-recorded-streams.test.ts`: four real 0.177.4 streams (commentary, a shell
+  command, an MCP call and the answer; the resume of that session; an unknown-model failure; a
+  plain ephemeral answer) replay through the stream handler: every agent message names a phase,
+  the commentary is streamed and then superseded by one `answer_reset`, the kept reply is the
+  final answer alone, the resume keeps the thread id and its usage is cumulative, the failure
+  carries the provider's message and no answer, and the CLI's `Not logged in` line is a live
+  credential failure. The recorded 0.174.0 stream shows why: no phase, no reset, the commentary
+  stays in the streamed reply. The first test fails when the pin moves without a new recording.
+- [x] `node scripts/codex-cli-canary.mjs` on 0.177.4 and on 0.174.0: help surface, and the 24
+  distinct `-c` override sets of `test/fixtures/codex-args-argv.json` accepted by `codex mcp
+  list --json` in an empty `CODEX_HOME`; with a `-c` key the CLI does not know injected, it fails
+  on "unknown configuration field".
+- [x] Offline checks recorded in `docs/COMPATIBILITY.md`: help diff 0.174.0 → 0.177.4, the
+  provider-license `-c` routes, the access-only `auth.json` with a fake placeholder JWT through a
+  scratch TLS-terminating proxy, app-server MCP discovery, `skills/list` folders, `debug models`.
+- [ ] The rebuilt image: `codex --version` reports `codex-cli 0.177.4`, and one `codex exec
+  --json` turn in a channel container names `"phase"` on its agent messages (the
+  `deps-live-image-canary` pass).
+
+Live acceptance: registry case `VO-203` (Xavier, a private Slack QA test channel, the
+container lane, NOT a `/sudo` thread), re-run after the update has rebuilt the image. Prompt:
+"summarize what ChannelGate is in exactly two bullets".
+- [ ] Codex / [ ] Claude Code — Pass: the finished thread holds one reply with exactly two
+  bullets and no commentary sentence; repeat the Codex run in a Teams and a Google Chat QA space
+  (the posted reply has two bullets). Fail: the reply opens with a sentence about what Codex is
+  about to do.
+
 ## The manual's main page routes a requested sign-off to the approval card (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "A sign-off is an approval card, never a question form").

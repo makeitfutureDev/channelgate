@@ -1,0 +1,263 @@
+{
+  "comment": "Real `codex exec --json` stdout, recorded on 2026-12-14 with a scratch folder holding a.txt and b.txt, a read-only sandbox, --ignore-user-config, model gpt-5.6-luna at low effort, and (turn 1, its resume) the credential-free MCP fixture test/fixtures/plugins/portable/server.mjs as server `fixture`. Text is the model's own, unedited. test/codex-recorded-streams.test.ts feeds each through the runner's stream handler. Re-record on a Codex pin change (docs/COMPATIBILITY.md).",
+  "streams": {
+    "0.177.4 commentary, a shell command, an MCP tool call and the final answer": {
+      "cli": "0.177.4",
+      "stdout": [
+        {
+          "type": "thread.started",
+          "thread_id": "01a27626-a7d5-7600-bdc9-62f28eab8ded"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "type": "item.completed",
+          "item": {
+            "id": "item_0",
+            "type": "agent_message",
+            "text": "I’ll read both files, send `pin-check` to the echo tool, and report the results.",
+            "phase": "commentary"
+          }
+        },
+        {
+          "type": "item.started",
+          "item": {
+            "id": "item_1",
+            "type": "command_execution",
+            "command": "/bin/bash -lc 'cat a.txt b.txt'",
+            "aggregated_output": "",
+            "exit_code": null,
+            "status": "in_progress"
+          }
+        },
+        {
+          "type": "item.completed",
+          "item": {
+            "id": "item_1",
+            "type": "command_execution",
+            "command": "/bin/bash -lc 'cat a.txt b.txt'",
+            "aggregated_output": "alpha\nbeta\n",
+            "exit_code": 0,
+            "status": "completed"
+          }
+        },
+        {
+          "type": "item.started",
+          "item": {
+            "id": "item_2",
+            "type": "mcp_tool_call",
+            "server": "fixture",
+            "tool": "plugin_echo",
+            "arguments": {
+              "value": "pin-check"
+            },
+            "result": null,
+            "error": null,
+            "status": "in_progress"
+          }
+        },
+        {
+          "type": "item.completed",
+          "item": {
+            "id": "item_2",
+            "type": "mcp_tool_call",
+            "server": "fixture",
+            "tool": "plugin_echo",
+            "arguments": {
+              "value": "pin-check"
+            },
+            "result": {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "PLUGIN-ECHO:pin-check"
+                }
+              ],
+              "structured_content": null
+            },
+            "error": null,
+            "status": "completed"
+          }
+        },
+        {
+          "type": "item.completed",
+          "item": {
+            "id": "item_3",
+            "type": "agent_message",
+            "text": "alpha  \nbeta\n\nTool answer: `PLUGIN-ECHO:pin-check`",
+            "phase": "final_answer"
+          }
+        },
+        {
+          "type": "turn.completed",
+          "usage": {
+            "input_tokens": 41507,
+            "cached_input_tokens": 39407,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 229,
+            "reasoning_output_tokens": 56
+          }
+        }
+      ],
+      "out": "alpha  \nbeta\n\nTool answer: `PLUGIN-ECHO:pin-check`"
+    },
+    "0.177.4 resume of that session": {
+      "cli": "0.177.4",
+      "stdout": [
+        {
+          "type": "thread.started",
+          "thread_id": "01a27626-a7d5-7600-bdc9-62f28eab8ded"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "type": "item.completed",
+          "item": {
+            "id": "item_0",
+            "type": "agent_message",
+            "text": "pin-check",
+            "phase": "final_answer"
+          }
+        },
+        {
+          "type": "turn.completed",
+          "usage": {
+            "input_tokens": 52090,
+            "cached_input_tokens": 49943,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 235,
+            "reasoning_output_tokens": 56
+          }
+        }
+      ],
+      "out": "pin-check"
+    },
+    "0.177.4 a failing turn (unknown model), ephemeral": {
+      "cli": "0.177.4",
+      "stdout": [
+        {
+          "type": "thread.started",
+          "thread_id": "01a27627-047d-7800-9971-89148a49b7d4"
+        },
+        {
+          "type": "item.completed",
+          "item": {
+            "id": "item_0",
+            "type": "error",
+            "message": "Model metadata for `cg-no-such-model` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."
+          }
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "type": "error",
+          "message": "The 'cg-no-such-model' model is not supported when using Codex with a ChatGPT account."
+        },
+        {
+          "type": "turn.failed",
+          "error": {
+            "message": "The 'cg-no-such-model' model is not supported when using Codex with a ChatGPT account."
+          }
+        }
+      ],
+      "out": "",
+      "exit": 1
+    },
+    "0.177.4 a plain answer, ephemeral": {
+      "cli": "0.177.4",
+      "stdout": [
+        {
+          "type": "thread.started",
+          "thread_id": "01a27627-2c5a-7d00-be3b-34b7b0e8e177"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "type": "item.completed",
+          "item": {
+            "id": "item_0",
+            "type": "agent_message",
+            "text": "It did not work because the filesystem is read-only.",
+            "phase": "final_answer"
+          }
+        },
+        {
+          "type": "turn.completed",
+          "usage": {
+            "input_tokens": 17034,
+            "cached_input_tokens": 15238,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 99,
+            "reasoning_output_tokens": 32
+          }
+        }
+      ],
+      "out": "It did not work because the filesystem is read-only."
+    },
+    "0.174.0 commentary and answer without a phase field": {
+      "cli": "0.174.0",
+      "stdout": [
+        {
+          "type": "thread.started",
+          "thread_id": "01a27621-d97a-73d3-bbef-d4258c3c803f"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "type": "item.completed",
+          "item": {
+            "id": "item_2",
+            "type": "agent_message",
+            "text": "I’ll read both files and return their combined contents."
+          }
+        },
+        {
+          "type": "item.started",
+          "item": {
+            "id": "item_3",
+            "type": "command_execution",
+            "command": "/bin/bash -lc 'cat a.txt b.txt'",
+            "aggregated_output": "",
+            "exit_code": null,
+            "status": "in_progress"
+          }
+        },
+        {
+          "type": "item.completed",
+          "item": {
+            "id": "item_3",
+            "type": "command_execution",
+            "command": "/bin/bash -lc 'cat a.txt b.txt'",
+            "aggregated_output": "hi\nthere\n",
+            "exit_code": 0,
+            "status": "completed"
+          }
+        },
+        {
+          "type": "item.completed",
+          "item": {
+            "id": "item_4",
+            "type": "agent_message",
+            "text": "```text\nhi\nthere\n```"
+          }
+        },
+        {
+          "type": "turn.completed",
+          "usage": {
+            "input_tokens": 36860,
+            "cached_input_tokens": 32060,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 78,
+            "reasoning_output_tokens": 0
+          }
+        }
+      ],
+      "out": "```text\nhi\nthere\n```"
+    }
+  }
+}

@@ -2,6 +2,18 @@
 
 ## 0.7.3 — in development
 
+- Fixed: in a channel container, a Codex reply still began with the sentence Codex says before it
+  starts working ("I'll read both files and …"), although the answer that follows replaces it on
+  the host. The channel image pinned Codex 0.174.0, whose `codex exec --json` does not say which
+  message is commentary and which is the answer; the host runs 0.177.4, which does. The image now
+  pins Codex 0.177.4 (equal to the host again), so the reply a person keeps is the final answer
+  alone on every chat system. An update REBUILDS the channel image (the image contract, spec
+  1.7.0, is unchanged) and recreates each container on its next run. Codex 0.175 and later refuse
+  a `-c` override they do not know with "unknown configuration field"; every override the gateway
+  passes is accepted by 0.177.4, and the nightly Codex canary now hands the pinned CLI each
+  recorded override set so a future pin that drops one fails there first. Real streams of the
+  pinned CLI are recorded in `test/fixtures/codex-recorded-streams.json` and replayed through the
+  runner (`test/codex-recorded-streams.test.ts`).
 - Fixed: asked "ask me to approve a plan before you rename the file", Codex sometimes asked for
   the approval in plain text, with no approval card, when it had not opened the manual's
   approvals page. The operating manual's main page now says it in its own sign-off row: a
@@ -531,7 +543,7 @@ rollback to 0.7.0 leaves behind.
    names is under "older gateway tool names no longer work" below; `node
    scripts/retired-tool-names.mjs` lists the affected texts once 0.7.3 is installed).
 5. **Host engine CLIs.** The image keeps Claude Code and Codex equal to the host's: upgrade the
-   host's Codex to 0.174.0 (`npm install -g @openai/codex@0.174.0`, or your usual install method)
+   host's Codex to 0.177.4 (`npm install -g @openai/codex@0.177.4`, or your usual install method)
    so `/sudo` threads and the daemon's own Codex login refresh run the image's version; the host's
    Claude Code is expected at 2.1.337.
 6. **Scripts that use the Supabase or Vercel CLI.** The channel image takes Vercel CLI 68,
@@ -574,7 +586,7 @@ rollback to 0.7.0 leaves behind.
     Google's Antigravity CLI 1.5.25 at `/opt/channelgate/bin/agy` (root-owned, self-updater off),
     downloaded from `storage.googleapis.com` and refused if its sha512 differs from the one in
     `containers/versions.json`; the image grows by about 320 MB. The CLIs move to Claude Code
-    2.1.337, Codex 0.174.0, Vercel CLI 68.6.0, Supabase CLI 3.5.0, Playwright 1.65.2,
+    2.1.337, Codex 0.177.4, Vercel CLI 68.6.0, Supabase CLI 3.5.0, Playwright 1.65.2,
     agent-browser 0.45.0, OpenCV 5.1, `mcp-remote` 0.17.4 and `perplexity-web-mcp-cli` 0.17.1
     (`docs/PERPLEXITY-RESEARCH.md` installs the login client at 0.17.1). Each container is
     recreated on its next run; one still running from the old image keeps the old fixed 5-second

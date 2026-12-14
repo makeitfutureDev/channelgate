@@ -35,7 +35,16 @@ Claude background join already sends): Slack retires the commentary message and 
 streamed as the reply, alone. A turn that ends with commentary only (no final answer) is
 unchanged: the commentary stays and the answerless notice is posted under it. A Codex CLI without
 phases and Claude Code are unchanged.
+
+The phases arrive only from Codex 0.176 on. The channel image pinned 0.174.0, so every container
+turn (every ordinary turn) still streamed its commentary into the reply; only `/sudo` host turns,
+on the host's 0.177.4, had the fix. The image now pins Codex 0.177.4, equal to the host again
+(`containers/versions.json`; the image contract, spec 1.7.0, is unchanged), so an update rebuilds
+the image and each container is recreated on its next run. What the pinned CLI really prints is
+recorded in `test/fixtures/codex-recorded-streams.json` and replayed through the runner by
+`test/codex-recorded-streams.test.ts`, which fails when the pin moves without a new recording.
 → TEST-PLAN: A Codex reply is its final answer, never its commentary.
+→ TEST-PLAN: The channel image pins Codex 0.177.4, the host's version.
 ## On a phone, an automation card's primary action has its own full-width row (0.7.3, 2026-12-14)
 
 Fixed. On the Automations board (Activity and the admin dashboard, one release view,
@@ -2679,7 +2688,8 @@ for the workspace's `.claude/skills` (next section), on Slack, Microsoft Teams a
 and whichever harness the turn runs (`src/runtimes/container/home-volume.ts`,
 `src/gateway/skills/displaced.ts`).
 
-- **Which folders (verified against the pinned CLIs in a scratch HOME):** Codex 0.174.0 loads
+- **Which folders (verified against the pinned CLIs in a scratch HOME):** Codex 0.174.0 (and
+  0.177.4, rechecked 2026-12-14 through its app-server `skills/list`) loads
   every skill under `$CODEX_HOME/skills` of the home it runs with and under `~/.agents/skills`,
   recursively, through symbolic links, a loose `SKILL.md` at the root included; dot-named entries
   are not loaded and `.system` is Codex's own bundled set. The turn sweeps `~/.agents/skills` and
@@ -2721,7 +2731,7 @@ and whichever harness the turn runs (`src/runtimes/container/home-volume.ts`,
 - **`skill` create `from_displaced`:** reads the HOME archive of the conversation's project lane,
   and of its admin lane only for an organization admin: what was moved out of an admin's
   container HOME is never a member's to import. Everything else is as for the workspace.
-- **The workspace's `.codex/skills`:** Codex 0.174.0 also loads the skills in the work folder's
+- **The workspace's `.codex/skills`:** Codex 0.174.0 (and 0.177.4) also loads the skills in the work folder's
   own `.codex/skills` (verified in the same scratch run). The workspace reconciliation now archives
   every entry Codex would load there (dot-named ones stay; the rest of `.codex` is left alone; a
   `.codex` or `.codex/skills` that is a symbolic link is archived as the link — since 0.7.3 only when it points inside the work folder; one pointing outside is removed, see "A link out of a conversation's folder is removed, not archived") exactly like an

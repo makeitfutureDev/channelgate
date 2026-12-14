@@ -162,7 +162,7 @@ export function buildCodexArgs({ prompt, sessionId, isNewSession, forkSourceSess
   // A resumed or forked session otherwise keeps the folder its rollout recorded: after the
   // conversation's work folder changed, its commands would start in a folder that is no longer
   // mounted and fail. `-C` is an option of `exec` itself, so it goes BEFORE the subcommand (the
-  // `resume` and `fork` subcommands refuse it after their own name; checked against codex 0.174).
+  // `resume` and `fork` subcommands refuse it after their own name; checked against codex 0.174 and 0.177.4).
   const base = forkSourceSessionId ? ["exec", "-C", cwd, "fork", forkSourceSessionId] : isNewSession ? ["exec"] : ["exec", "-C", cwd, "resume", sessionId as string];
   // An EPHEMERAL run writes no rollout (the gateway's own restricted utility turn, utility-turn.ts):
   // it is fresh by definition, so a resume or fork asked to be one is refused, not half-honoured.

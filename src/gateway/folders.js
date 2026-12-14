@@ -1088,8 +1088,8 @@ async function prepareWorkspaceSkills(cwd, backupDir) {
   return skillsDir;
 }
 
-// Codex also loads the skills in a workspace's own `.codex/skills` (verified with the pinned
-// 0.174.0). The gateway delivers skills into `.claude/skills` only (`.agents/skills` links there),
+// Codex also loads the skills in a workspace's own `.codex/skills` (verified with 0.174.0 and the
+// pinned 0.177.4). The gateway delivers skills into `.claude/skills` only (`.agents/skills` links there),
 // so whatever is in `.codex/skills` was put there by hand or by an agent and is unmanaged: every
 // entry Codex would load (a dot-named one it does not) is archived into `backupDir` like an
 // unmanaged `.claude/skills` entry, and comes back labelled with its folder. A `.codex` or
