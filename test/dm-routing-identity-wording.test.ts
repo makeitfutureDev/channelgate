@@ -69,6 +69,8 @@ for (const engine of ["claude", "codex"]) {
     assert.doesNotMatch(mail, /Use when the user names a channel \("ask #sales/);
     assert.match(mail, /Agent-to-agent mail: use when YOU need another channel's agent's answer/);
     assert.match(mail, /OWN direct message, "ask #sales …" .* use my_conversations with action `send` and `channel` instead \(no card\)/);
+    // THREAD-REPLAY-FILES-01: a named thread is found, read and sent into with this tool, never a Composio post.
+    assert.match(own, /For one of their threads \("read the planning thread in #sales", "send this into that thread"\), find it with `list` \(`channel`, `query`\), then `read` or `send`; not a Composio chat search or post: a message posted with their own chat account is not a request to the agent there and brings no answer back\./);
   });
 }
 

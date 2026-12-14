@@ -932,6 +932,9 @@ export const NAMESPACE_LINE_WINDOW = 247;
 export const DM_ASK_ROUTING = "Reaching another channel: in the person's OWN direct message, their \"ask #sales …\", \"ask the <channel> channel …\" or \"tell #dev to …\" "
   + "is their request: call my_conversations with action `send` and `channel` (no card, opens a thread there under their name); there, send_agent_message "
   + "(agent mail, approval card) is only for an answer YOUR task needs or an explicit \"check with the agent in #sales and tell me\". "
+  + "Reading one of their threads (\"the planning thread in #sales\") and sending a request into it is also my_conversations (`list` with `query`, `read`, `send`): "
+  + "a message posted with their chat account through Composio is not a request to the agent there and brings no answer back, so use Composio's chat tools only when they ask "
+  + "to post as themselves or for messages outside their conversations with the agent, and then say the agent there was not asked. "
   + "From a channel thread, another channel is reached only with send_agent_message.";
 
 /**

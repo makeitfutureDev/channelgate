@@ -41,11 +41,13 @@ say?", "tell that thread to …", "ask #sales …" from their direct message —
 that channel's threads — are about the person's conversations with the agent: read
 `references/my-conversations.md` and use `my_conversations` (actions `list`, `read` and
 `send`) before a Composio {{PLATFORM}} send. That tool returns the person's own list (their
-Activity rows) and sends the request as theirs. A thread the agent never took part in is not in
-that list: for it, use the rules below. "Check with the agent in #sales and tell me" is agent mail
+Activity rows) and sends the request as theirs. A message posted with the person's own {{PLATFORM}} account through
+Composio is not a request to the agent there: it brings no answer back.
+A thread the agent never took part in is not in that list: for it, use the rules below. "Check with the agent in #sales and tell me" is agent mail
 (`references/agent-mail.md`), not a request of theirs.
 
-For any other post:
+For any other post (the person asks to post as themselves, or the thread is not one of their conversations
+with the agent; then say in your answer that the agent there was not asked):
 To do more than reply in-thread — post to **another** channel or a DM, schedule a message for
 later, add a reaction — use the {{PLATFORM}} toolkit from the requested Composio account, following
 the identity rules in `SKILL.md` → “Tool identities”:

@@ -48,6 +48,9 @@ for (const engine of ["claude", "codex"]) {
     assert.match(instructions, /OWN direct message, their "ask #sales …", "ask the <channel> channel …" or "tell #dev to …" is their request: call my_conversations with action `send` and `channel`/);
     assert.doesNotMatch(instructions, /send_to_my_conversation/, "the retired name is never advertised");
     assert.match(instructions, /there, send_agent_message \(agent mail, approval card\) is only for an answer YOUR task needs or an explicit "check with the agent in #sales and tell me"/);
+    // THREAD-REPLAY-FILES-01: reading one of their threads and sending into it is the same tool,
+    // and a Composio post as the person is not a request to the agent there.
+    assert.match(instructions, /Reading one of their threads \("the planning thread in #sales"\) and sending a request into it is also my_conversations \(`list` with `query`, `read`, `send`\): a message posted with their chat account through Composio is not a request to the agent there and brings no answer back, so use Composio's chat tools only when they ask to post as themselves or for messages outside their conversations with the agent, and then say the agent there was not asked\./);
     assert.doesNotMatch(instructions, /\n/, "one line");
     // The rule is appended after the critical clauses, so Codex's namespace-line window is untouched.
     const search = "search this namespace by name before calling one unavailable.";

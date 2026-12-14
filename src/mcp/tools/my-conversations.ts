@@ -97,7 +97,9 @@ export function register(server: ServerLike, ctx: Context): void {
     name: "my_conversations",
     header: WHERE
       + "THEIR conversations with the agent — the same threads their Activity page shows, across channels and chat systems in a direct message, this channel's only in a channel: "
-      + "list them, search a channel, read one, send their request into one, mark one Done. No personal chat connection is needed. Each `list` row has the `id` the other actions take.",
+      + "list them, search a channel, read one, send their request into one, mark one Done. No personal chat connection is needed. Each `list` row has the `id` the other actions take. "
+      + "For one of their threads (\"read the planning thread in #sales\", \"send this into that thread\"), find it with `list` (`channel`, `query`), then `read` or `send`; "
+      + "not a Composio chat search or post: a message posted with their own chat account is not a request to the agent there and brings no answer back.",
     actions: {
       list: {
         audience: "everyone",
