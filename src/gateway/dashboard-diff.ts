@@ -3,7 +3,7 @@
 // scripts/update-runner.mjs imports this to accept a daemon still serving its boot revision after
 // an earlier dashboard-only update, and the runner must load with no node_modules at all. The
 // building and publishing half, which does need them, stays in ./dashboard-update.ts.
-import { execFileSync } from "node:child_process";
+import { hostGitSync } from "./safe-git.ts";
 import { adminModuleName } from "../web/admin-module-names.ts";
 import { UI_DATA_FILE, UI_DELETABLE_FILE, UI_TEST_FILE, UI_TEST_FIXTURE, uiModulePair } from "../web/ui-release-paths.ts";
 
@@ -39,8 +39,7 @@ const adminAssets = [
 
 // The daemon also calls this on a request path (a pin's check), so a git that hangs is killed.
 function git(repo: string, ...args: string[]) {
-  return execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 2 * 1024 * 1024,
-    timeout: 10_000, killSignal: "SIGKILL" });
+  return hostGitSync(args, { cwd: repo, profile: "checkout", encoding: "utf8", maxBuffer: 2 * 1024 * 1024, timeoutMs: 10_000 });
 }
 
 // A new typed module is eligible only when both regular files exist at the target. The

@@ -34,6 +34,15 @@ const areas = [
     include: ["src/gateway/plugin-runtime.js", "src/gateway/skills/plugin-package.js"],
     tests: ["test/plugin-runtime.test.js", "test/plugin-grant-integration.test.js", "test/skills-plugin-import.test.js"],
   },
+  {
+    // Host-side git: the one door through which the daemon runs git in repositories a channel's
+    // agent can write (code-channel worktrees and diffs, folder probes, the daemon's own checkout).
+    // 98.9/93.7/95.8 on 2026-12-14; the uncovered lines are a missing git directory and a commondir
+    // that is not a regular file.
+    name: "host-git", floor: [95, 90, 95],
+    include: ["src/gateway/safe-git.ts"],
+    tests: ["test/safe-git.test.ts", "test/code-channels-host-git.test.ts", "test/folders-host-git.test.ts", "test/checkout-host-git.test.ts"],
+  },
   { name: "authorization", floor: [95, 95, 95], include: ["src/gateway/modes.js"], tests: ["test/authorization.test.js", "test/modes.test.js", "test/one-kind-of-user.test.ts"] },
   // Departments: who stands in a department and who manages whom (departmentsOf,
   // departmentAuthority), the live answer later uses of a department authorize on, and the admin

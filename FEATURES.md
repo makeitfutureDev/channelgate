@@ -122,6 +122,71 @@ converted to private since) was listed in App Home → Channels, on the Activity
   `membersOnly`), never a stored kind.
 
 → TEST-PLAN: A private Slack conversation stored as public is shown to its members only.
+## Host-side git runs nothing a conversation's repository names (0.7.3, 2026-12-14)
+
+Fixed (security). The daemon runs `git` on the HOST, as its OS user, in repositories a
+conversation's agent writes from its container: a code channel's origin folder (creating the task
+worktree, publishing its diff, reading the remote) and a custom work folder (whether git tracks
+`CLAUDE.md`). git executes programs that repository's own files name. Reproduced against the
+previous code in a temporary repository: `git worktree add` ran the repository's
+`reference-transaction` and `post-checkout` hooks and its smudge filter, and the diff of the
+worktree ran its `core.fsmonitor`, its clean filter (named through `.git/info/attributes`) and its
+diff driver. That is code execution outside the container: the boundary the product exists for.
+
+- **One door** (`src/gateway/safe-git.ts`): every host-side git goes through it, and
+  `npm run check:static` fails on a `git` started anywhere else in `src/` or in the scripts the
+  daemon runs (the zero-tolerance `hostGitSpawns` guard rail; its one exemption is the SSH
+  status-line helper, which runs inside the container).
+- **Overrides git cannot be talked out of**, read from its own argv and environment: `-c` pairs
+  for hooks (`core.hooksPath=/dev/null`), `core.fsmonitor`, the pager, editor, askpass, external
+  diff, `core.attributesFile`, signature checks and signing, auto gc and maintenance, submodule
+  recursion and the `ext` transport; `--no-pager`; the daemon's own `GIT_*` variables dropped; no
+  lazy fetch, no replace objects. For a repository an agent can write, also no system or global
+  configuration, no credential helper, ssh command or proxy, and every transport refused
+  (`GIT_ALLOW_PROTOCOL` empty, which no `protocol.*.allow` in the file can widen).
+- **What no override reaches**: filter, textconv, diff-command and merge drivers whose names the
+  repository chooses (`.git/info/attributes` applies even under `--attr-source`). So the daemon
+  never converts content with the repository's configuration: diffs pass `--no-ext-diff
+  --no-textconv`, the new worktree is added with `--no-checkout` and filled by a daemon-owned
+  scratch git directory under the runtime root's `run-tmp/` (which no container mounts) that
+  borrows only the object store through `alternates`, and the diff of the working tree is read
+  through the same scratch directory against the worktree's own index.
+- **Containment**: before running git in an agent's folder, the gateway proves the working tree,
+  git directory, common directory and object store are inside the conversation's folder. A `.git`
+  that is a symbolic link, a gitfile or `commondir` naming another place, or an object store that
+  borrows from another repository (`objects/info/alternates`) is refused in words naming the
+  folder ("…keeps its git directory outside the folder, so the gateway does not run git on it").
+- **The daemon's own checkout** (updater, update runner, landing lock, dashboard release and diff,
+  the guide's shipped-page reads, anchored git objects): an Admin channel whose work folder is the
+  checkout can write its `.git` (AGENTS.md's trust model). These calls use the `checkout` profile:
+  the same overrides, the operator's system and global configuration kept. Reproduced against the
+  previous code: the landing lock's `update-ref` ran the checkout's `reference-transaction` hook
+  and the dashboard release's `status` its fsmonitor and `post-index-change` hook, in the daemon's
+  process context without a restart. A fetch (`checkoutFetchArgs`) takes `core.sshCommand` and the
+  credential helpers from the system and global files only and uses the stock `git-upload-pack`.
+
+What changes for people: in a code channel the new worktree's files are written exactly as stored
+in git: no smudge filter runs, so a Git LFS file arrives as its pointer and `ident` / `eol`
+conversions configured through filters do not apply until the agent runs its own git in the
+container (`git lfs pull`, `git checkout`); no hook of the repository runs when the gateway creates
+the worktree; the diff tab shows raw content, never a textconv rendering. A code channel opened in
+a folder whose repository lives outside it (a linked worktree of an outside checkout, a `.git`
+link) gets no task worktree, and says why. The updater's fetch no longer honours a credential
+helper or ssh command set only in the checkout's own `.git/config` (set them in the operator's
+`~/.gitconfig`); the operator's own helpers are carried over in order, URL-scoped
+`credential.<url>.helper` entries included (what `gh auth setup-git` writes).
+
+Residual (recorded): in the daemon's own checkout, a filter driver named through
+`.git/info/attributes` still runs on the update runner's `merge --ff-only` / `reset --hard` and on
+`status`: closing it needs the scratch-directory checkout there too. An Admin channel that can
+write the checkout can already change the source the daemon runs at its next restart, so this
+adds no new authority. Containment is checked before git runs, so an agent that swaps `.git`
+between the check and the call can point git at another repository for that call: it can make
+git READ there (no program runs: the overrides hold whatever the files say).
+Platform scope: independent of the chat surface (Slack code channels and Google Chat code spaces
+share `src/gateway/code-channels.js`). Harness scope: engine-independent in effect (git runs in the
+daemon; the engine only decides what its agent plants).
+→ TEST-PLAN: Host-side git runs nothing a conversation's repository names.
 
 ## Claude Code's Monitor tool has the shell's posture (0.7.3, 2026-12-13)
 
@@ -458,8 +523,8 @@ before transcription fails with "The audio file is no longer available in the co
 folder." instead of ffmpeg's error; a code channel in a repository whose git directory is outside
 its folder gets no `.worktrees/` exclude line; legacy stubs under a `.claude` reached through a
 link are no longer pruned (skills materialization already refused such a path).
-Not changed: a code channel still runs `git` on the host in a repository the agent can rewrite
-(its hooks and configured commands are not disabled there) — recorded as open.
+Not changed here: a code channel still ran `git` on the host in a repository the agent can
+rewrite — closed by "Host-side git runs nothing a conversation's repository names" (2026-12-14).
 Platform scope: independent of the chat surface (the attachment paths of all three go through the
 same helpers). Harness scope: engine-independent in effect — the writes run in the daemon; the
 engine only decides whether its agent plants the link.

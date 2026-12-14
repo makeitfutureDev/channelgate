@@ -34,6 +34,7 @@ import {
 } from "../src/gateway/update-state.js";
 import { gatewayRoot, whisperModelPath } from "../src/config/runtime-root.ts";
 import { isDashboardOnlyUpdate } from "../src/gateway/dashboard-diff.ts";
+import { checkoutFetchArgs, hostGitEnv, hostGitPrefix } from "../src/gateway/safe-git.ts";
 import { floorFromEnginesRange, nodeAtLeast, parseNodeVersion } from "../src/config/node-floor.ts";
 import { CONTAINER_DEFAULT_IMAGE, needsImageBuild, expectedImageBuild, IMAGE_INSPECT_FORMAT, parseImageBuild } from "../src/runtimes/container/image.js";
 import { processFailureMessage } from "../src/util/process-outcome.js";
@@ -173,6 +174,12 @@ export async function runCommand(command, args, {
   allowFailure = false,
   quiet = false,
 } = {}) {
+  // The checkout being updated may have been written by an Admin channel: every git goes through
+  // safe-git.ts (its hooks, fsmonitor, pager and signature programs do not run).
+  if (command === "git") {
+    args = [...hostGitPrefix("checkout"), ...args];
+    env = hostGitEnv("checkout", {}, env);
+  }
   return new Promise((resolve, reject) => {
     let child;
     try {
@@ -423,7 +430,7 @@ export async function defaultPreflight({ root, repoRoot }, {
   const upstream = (await runCommand("git", ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], { cwd: repoRoot, quiet: true })).stdout.trim();
   if (!upstream) throw refusal(`branch ${branch} has no upstream`);
   const remote = upstream.includes("/") ? upstream.split("/", 1)[0] : "origin";
-  await runCommand("git", ["fetch", "--quiet", remote], { cwd: repoRoot, quiet: true, timeoutMs: 60_000 });
+  await runCommand("git", checkoutFetchArgs(["--quiet", remote]), { cwd: repoRoot, quiet: true, timeoutMs: 60_000 });
   const oldRevision = (await runCommand("git", ["rev-parse", "HEAD"], { cwd: repoRoot, quiet: true })).stdout.trim();
   const targetRevision = (await runCommand("git", ["rev-parse", upstream], { cwd: repoRoot, quiet: true })).stdout.trim();
   const ancestor = await runCommand("git", ["merge-base", "--is-ancestor", oldRevision, targetRevision], { cwd: repoRoot, allowFailure: true, quiet: true });

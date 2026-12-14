@@ -32,6 +32,20 @@
   it is public (one cached listing per page), anything else needs membership, and a stored kind
   Slack contradicts is corrected to private. A question form's answers and a fork's opening turn
   no longer record a guessed public kind.
+- Security: the gateway ran `git` on the host in folders a conversation's agent writes, so a
+  repository's hooks, `core.fsmonitor` or clean/smudge filters could run as the gateway's own
+  user outside the container (code channels creating their worktree and showing its diff; also
+  the updater and dashboard release in the gateway's own checkout, which an Admin channel can
+  write). Every host-side git now goes through one helper that turns the repository's configured
+  programs off and refuses a repository whose git directory lies outside the folder. A code
+  channel's new worktree is written without smudge filters (Git LFS files arrive as pointers until
+  the agent runs `git lfs pull`); the updater's fetch uses the credential helper and ssh command
+  from the operator's own `~/.gitconfig`, not the checkout's `.git/config`.
+- Fixed: `change_credential` with `mode: "hidden"` on a secret that is used outside HTTPS (a
+  database URL, a mail password, a signing key) answered "✅ … is now readable". The choice is
+  stored but such a secret stays readable by design, and the answer now says so: "⚠️ … is NOT
+  hidden: your choice is stored, but it stays readable (…add the domains it is used on to hide
+  it)".
 
 - Fixed: the admin connection lists (and `GET /api/mcp/available`) showed lines of Claude Code's
   `claude mcp list` diagnostics as servers, such as "└ [Warning] [<server>] …", "For help

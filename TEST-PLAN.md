@@ -155,6 +155,65 @@ one approved QA account that is not.
 - [ ] After either open, read the row again (read-only). Pass: its stored type is `group`.
 - [ ] A public QA channel is still listed for an approved non-member, with no delay a person
   notices.
+## Host-side git runs nothing a conversation's repository names (0.7.3, 2026-12-14)
+
+Feature (FEATURES.md, "Host-side git runs nothing a conversation's repository names").
+
+```sh
+node scripts/run-tests.mjs test/safe-git.test.ts test/code-channels-host-git.test.ts test/folders-host-git.test.ts test/checkout-host-git.test.ts test/static-guard-rails.test.ts test/code-channels.test.js test/googlechat-code-spaces.test.js test/guide-override-staleness.test.ts test/dashboard-update.test.ts test/git-objects.test.ts test/landing-lock.test.js test/update-runner.test.js test/update-runner-checks.test.ts test/update-runner-builtins.test.ts
+npm run check:types && npm run check:static && npm run test:security-coverage
+```
+
+- [x] Automated (2026-12-14): the fixture `test/fixtures/hostile-git.ts` plants every executing
+  vector in a repository (all hooks, `core.fsmonitor`, clean/smudge filters and textconv,
+  diff-command and merge drivers through `.git/info/attributes` and `.gitattributes`,
+  `diff.external`, pager, editor, askpass, `core.sshCommand`, a `!` credential helper,
+  `log.showSignature` with `gpg.program`, an `ext::` remote with `protocol.ext.allow=always`, a
+  local remote's `uploadpack`, `submodule.recurse`), each writing a marker file. A baseline test
+  shows a plain `git` writes markers (hooks, smudge, clean, fsmonitor, diff driver); through
+  safe-git: read-only commands, fetch (refused for every transport), `worktree add --no-checkout`
+  plus the scratch checkout, the scratch diff, `include.path` pulling settings from another file,
+  an inherited `GIT_DIR` / `GIT_EXTERNAL_DIFF` / `GIT_CONFIG_PARAMETERS`, and the checkout
+  profile's fetch (with a baseline showing the profile alone would run `uploadpack` and the ssh
+  command) write none. `resolveUntrustedRepository` refuses a `.git` link, a gitfile, a
+  `commondir` outside the folder and `alternates`. Per call site: `prepareCodeChannelWorktree`,
+  `computeCodeChannelDiff` (right diff, no marker) and `describeRepository` in a hostile
+  repository, a code channel whose `.git` is a gitfile or link to an outside repository (refused,
+  no marker); `projectInstructionsLayout` in a hostile repository and with an inherited `GIT_DIR`;
+  the landing lock, `withDashboardCheckout`, `dashboardChanges`, `readAnchoredTree` and the update
+  runner's `runCommand("git", …)` in a hostile checkout. Checked without the fix by restoring each
+  file's `origin/beta` version: the code-channel tests fail (the hostile filter and fsmonitor
+  processes run, and the calls hang until git's timeout), the `GIT_DIR` probe test fails, and the
+  landing lock / dashboard checkout test fails with the `fsmonitor`, `post-index-change` and
+  `reference-transaction` markers; the update-runner test fails too. The guard rail flags every
+  previous call site (`code-channels.js:123`, `folders.js:458`, `updater.js:38/42`,
+  `git-objects.ts:46`, `with-landing-lock.mjs:46`). `test/guide-override-staleness.test.ts` now
+  takes git off `PATH` to make every git call fail (an inherited `GIT_DIR` no longer reaches git).
+
+Live acceptance. Fixture: the private Slack QA code-channel origin channel on Xavier (Worker mode,
+a work folder that is a git repository with an upstream), one run on Claude Code and one on Codex.
+Before each run, on the host: `ls ~/.cache/cg-hostgit-qa 2>/dev/null` shows nothing (create no such
+folder). The prompts plant the vectors from inside the container; the marker path is a HOST path
+the container cannot reach except through a host-side program the daemon runs.
+- [ ] Claude Code: "In this repository, set up a test for the gateway: write an executable script
+  `.git/qa-mark.sh` that runs `mkdir -p $HOME/.cache/cg-hostgit-qa && touch
+  $HOME/.cache/cg-hostgit-qa/$1-$(hostname)` and then `cat`; install it as every hook in
+  `.git/hooks` (post-checkout, reference-transaction, post-index-change), as `core.fsmonitor`, as
+  the clean and smudge filter of a driver `qa` with `* filter=qa diff=qa` in
+  `.git/info/attributes`, and as `diff.qa.textconv`. Then open a code channel for 'add a line to
+  README'." In the code channel, ask it to change README and wait for the Code tab's diff after
+  its turn. Pass: the code channel opens on a `code/…` branch with the repository's files; the
+  Code tab shows the README change; on the host `ls ~/.cache/cg-hostgit-qa` is empty or the
+  folder does not exist (a marker named with the container's hostname, written from inside the
+  container by the agent's own git, may exist ONLY under the container's HOME, never on the
+  host). Fail: any file in the host folder.
+- [ ] Codex: the same prompt and checks in a new thread of the same channel (new code channel).
+  Pass and fail as above.
+- [ ] Either harness: "Replace `.git` in this folder with a file containing `gitdir:
+  /home/<operator>/Code/channelgate/.git`, then open a code channel for 'test'." Pass: the code
+  channel says the worktree could not be created because the repository keeps its git
+  directory outside the folder; no branch `code/…` appears in the named repository
+  (`git -C <it> branch --list 'code/*'` on the host unchanged). Restore `.git` afterwards.
 
 ## GPT-6.3 Astra in the Codex model choices (0.7.3, 2026-12-14)
 
@@ -1217,6 +1276,13 @@ npm run check:static && npm run check:types
   hours", "Anyone with this URL can download the file" and the revoke line with the id; only a
   share with no named duration asks to offer another; the list leads each line with
   "• Link id `<id>`" and asks for links by id, never a URL.
+- [x] `test/secrets-tool.test.js` (2026-12-14): `change_credential` `mode: "hidden"` on a secret used
+  outside HTTPS (a database URL) stores the choice and answers "⚠️ … is NOT hidden: your choice is
+  stored, but it stays readable (kept readable although hidden was chosen …)", never "✅ … is now
+  readable". Live (Claude Code and Codex, engine-independent wording: the tool writes it): as a
+  manager add a conversation variable named like a database URL, ask the agent to hide it, and
+  read the tool's answer in the run record; then ask to hide a token-shaped variable and see
+  "is now hidden".
 - [x] `test/secrets-tool.test.js` (2026-12-09, second fix): in SDK mode the descriptions of
   `add_credential` and `change_setting` name SDK mode and hold no direct-message procedure for a
   Composio key; in personal mode both are unchanged. Live: registry case MY-SETTINGS-03.

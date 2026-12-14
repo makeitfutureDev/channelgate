@@ -28,7 +28,7 @@
 //
 // Every function takes its directories and its git access (GuideOverrideDirs), so tests use
 // temporary ones; ./guide.js passes the real ones.
-import { execFile } from "node:child_process";
+import { hostGitBuffer } from "./safe-git.ts";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -103,14 +103,8 @@ export function gitAt(root: string, { timeoutMs = GIT_TIMEOUT_MS }: { timeoutMs?
   }
   return {
     root,
-    run: (args, input) => new Promise<Buffer>((resolve, reject) => {
-      const child = execFile("git", args, {
-        cwd: root, encoding: "buffer", timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, windowsHide: true,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" },
-      }, (error, stdout) => (error ? reject(error) : resolve(stdout as Buffer)));
-      child.stdin?.on("error", () => {});
-      child.stdin?.end(input ?? "");
-    }),
+    // The daemon's own checkout, which an Admin channel can write: through safe-git.ts.
+    run: (args, input) => hostGitBuffer(args, { cwd: root, profile: "checkout", timeoutMs, maxBuffer: 8 * 1024 * 1024, input }),
   };
 }
 

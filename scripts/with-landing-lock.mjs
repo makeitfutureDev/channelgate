@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
+import { hostGitSync } from "../src/gateway/safe-git.ts";
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
@@ -42,13 +43,10 @@ function processGroupAlive(processGroupId) {
   }
 }
 
+// Through safe-git.ts: the daemon imports this lock for dashboard releases, in a checkout an
+// Admin channel can write, and update-ref would otherwise run its reference-transaction hook.
 function git(cwd, args, options = {}) {
-  return execFileSync("git", args, {
-    cwd,
-    encoding: "utf8",
-    input: options.input,
-    stdio: ["pipe", "pipe", "pipe"],
-  }).trim();
+  return hostGitSync(args, { cwd, profile: "checkout", encoding: "utf8", input: options.input, timeoutMs: 60_000 }).trim();
 }
 
 function tryGit(cwd, args, options = {}) {

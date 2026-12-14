@@ -1,5 +1,5 @@
 import { acquireLandingLock, releaseLandingLock } from "../../scripts/with-landing-lock.mjs";
-import { execFileSync } from "node:child_process";
+import { hostGitSync } from "./safe-git.ts";
 import { buildActivityLayout } from "../web/activity-layout.ts";
 import { adminVersion } from "../web/admin-assets.ts";
 import { pinDashboardAnchor, readDashboardSources, type AdminSource, type CallsSource } from "../web/dashboard-release.ts";
@@ -10,7 +10,7 @@ import { dashboardChanges } from "./dashboard-diff.ts";
 export { isDashboardOnlyUpdate } from "./dashboard-diff.ts";
 
 function git(repo: string, ...args: string[]) {
-  return execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 2 * 1024 * 1024 });
+  return hostGitSync(args, { cwd: repo, profile: "checkout", encoding: "utf8", maxBuffer: 2 * 1024 * 1024, timeoutMs: 120_000 });
 }
 
 // Both the installer and parallel development landings may own this checkout.
