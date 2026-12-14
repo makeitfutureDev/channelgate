@@ -41,6 +41,13 @@ npm run check:static && npm run check:types
   distinct `-c` override sets of `test/fixtures/codex-args-argv.json` accepted by `codex mcp
   list --json` in an empty `CODEX_HOME`; with a `-c` key the CLI does not know injected, it fails
   on "unknown configuration field".
+- [x] Skill descriptions: in a scratch `CODEX_HOME` and work folder holding two skills under
+  `.agents/skills`, `codex debug prompt-input` (no model turn) on 0.177.4 lists them by name and
+  path only; with `-c features.omit_skill_descriptions=false` it lists name, description and path,
+  as 0.174.0 does. `test/codex-args.test.js` checks the override on fresh, resumed, forked,
+  ephemeral, Lean and bypass turns; the re-recorded `test/fixtures/codex-args-argv.json` differs
+  from the previous recording only by that pair; the canary also checks `features list` reports
+  it false.
 - [x] Offline checks recorded in `docs/COMPATIBILITY.md`: help diff 0.174.0 → 0.177.4, the
   provider-license `-c` routes, the access-only `auth.json` with a fake placeholder JWT through a
   scratch TLS-terminating proxy, app-server MCP discovery, `skills/list` folders, `debug models`.
@@ -55,6 +62,10 @@ container lane, NOT a `/sudo` thread), re-run after the update has rebuilt the i
   bullets and no commentary sentence; repeat the Codex run in a Teams and a Google Chat QA space
   (the posted reply has two bullets). Fail: the reply opens with a sentence about what Codex is
   about to do.
+- [ ] Codex only (the CLI feature is Codex's): in the same channel, with a channel skill granted
+  whose description names a distinctive task and whose name does not, ask for that task without
+  naming the skill. Pass: the run's skill usage shows the skill was read (`SKILL.md` opened).
+  Engine-independent counterpart on Claude Code: unchanged.
 
 ## The manual's main page routes a requested sign-off to the approval card (0.7.3, 2026-12-14)
 

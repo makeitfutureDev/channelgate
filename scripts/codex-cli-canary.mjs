@@ -47,6 +47,9 @@ const scratchHome = mkdtempSync(path.join(os.tmpdir(), "cg-codex-canary-"));
 try {
   process.env.CODEX_HOME = scratchHome;
   for (const set of overrideSets.values()) probe([...set, "mcp", "list", "--json"], [/\[/]);
+  // The skill-description override must not only parse but take effect: `features list` names the
+  // feature and its value (the argv builder's CODEX_KEEP_SKILL_DESCRIPTIONS).
+  probe(["-c", "features.omit_skill_descriptions=false", "features", "list"], [/^omit_skill_descriptions\s+\S+(?:\s\S+)*\s+false\s*$/m]);
 } finally {
   rmSync(scratchHome, { recursive: true, force: true });
 }

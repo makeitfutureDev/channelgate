@@ -43,6 +43,13 @@ on the host's 0.177.4, had the fix. The image now pins Codex 0.177.4, equal to t
 the image and each container is recreated on its next run. What the pinned CLI really prints is
 recorded in `test/fixtures/codex-recorded-streams.json` and replayed through the runner by
 `test/codex-recorded-streams.test.ts`, which fails when the pin moves without a new recording.
+
+Codex 0.176 and later list the skills they discover on their own (a conversation's shared skills,
+materialized under `.agents/skills`) to the model by name and path only. Every Codex turn, in a
+container or on the host, now passes `-c features.omit_skill_descriptions=false`
+(`CODEX_KEEP_SKILL_DESCRIPTIONS` in `src/engines/codex-args.ts`), so a granted skill is again
+offered with its description, as on 0.174. The per-turn personal, department and plugin catalogs
+already carry their descriptions in the prompt.
 → TEST-PLAN: A Codex reply is its final answer, never its commentary.
 → TEST-PLAN: The channel image pins Codex 0.177.4, the host's version.
 ## On a phone, an automation card's primary action has its own full-width row (0.7.3, 2026-12-14)

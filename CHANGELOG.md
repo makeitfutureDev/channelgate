@@ -11,7 +11,12 @@
   1.7.0, is unchanged) and recreates each container on its next run. Codex 0.175 and later refuse
   a `-c` override they do not know with "unknown configuration field"; every override the gateway
   passes is accepted by 0.177.4, and the nightly Codex canary now hands the pinned CLI each
-  recorded override set so a future pin that drops one fails there first. Real streams of the
+  recorded override set so a future pin that drops one fails there first. Codex 0.176 and later
+  also list the skills they find on their own (a conversation's shared skills) to the model by
+  name only, without their descriptions, so the model could no longer tell when a granted skill
+  applies; every Codex turn now passes `-c features.omit_skill_descriptions=false`, and the list
+  reads as before (name, description, path). Personal, department and plugin skills were not
+  affected: their per-turn catalog carries the descriptions itself. Real streams of the
   pinned CLI are recorded in `test/fixtures/codex-recorded-streams.json` and replayed through the
   runner (`test/codex-recorded-streams.test.ts`).
 - Fixed: asked "ask me to approve a plan before you rename the file", Codex sometimes asked for
