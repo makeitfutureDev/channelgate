@@ -69,7 +69,7 @@ for (const engine of ["claude", "codex"]) {
     }
     const prompt = promptOf(call);
     assert.match(prompt, /GITHUB_TOKEN is proxy-protected: [^\n]*on: api\.github\.com, github\.com, uploads\.github\.com, \*\.githubusercontent\.com\./);
-    assert.match(prompt, /Readable \(the RAW value[^\n]*\["RAW_THING_PASSWORD"\]/);
+    assert.match(prompt, /Readable \(the RAW value[^\n]*: RAW_THING_PASSWORD \[readable by kind \(not pinned\)\]\./);
     assert.ok(!prompt.includes(REAL_GH) && !prompt.includes(REAL_RAW));
     assert.equal(liveDuring, true, "the turn is live work while it runs");
     assert.equal(liveSnapshot().some((e) => e.channelId === channelId), false, "and released when it ends");
@@ -99,7 +99,7 @@ test("strict (the new-install default): an unruled secret is withheld from the c
   assert.match(call.env.GITHUB_TOKEN, /^cgph_c[a-z2-7]{32}$/, "a ruled secret is still its placeholder");
   assert.equal(call.env.RAW_THING_PASSWORD, undefined, "the unruled secret is withheld, not raw");
   assert.ok(!JSON.stringify(call.env).includes(REAL_RAW));
-  assert.match(promptOf(call), /Withheld by the gateway's strict egress setting[^\n]*\["RAW_THING_PASSWORD"\]/);
+  assert.match(promptOf(call), /Withheld by the gateway's strict egress setting[^\n]*: RAW_THING_PASSWORD \[readable by kind \(not pinned\)\]\./);
 });
 
 

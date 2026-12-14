@@ -429,6 +429,13 @@ npm run check:types && npm run check:static
   listed; a note with readable, hidden, protected or withheld secrets ends its egress part with
   the `change_credential` rule; a note without egress facts and a lean one carry none;
   `change_credential`'s description refuses an answer from the note for `mode` and `allow_host`.
+- [x] `test/credential-note-pinned-label.test.ts` (`node scripts/run-tests.mjs
+  test/credential-note-pinned-label.test.ts`): the shared label (`exposureLabel`,
+  `src/gateway/egress/exposure-label.ts`) for hidden by kind, readable by kind, pinned hidden and
+  pinned readable; the note gives each hidden and readable name that label, ends its egress part
+  with the listing rule before the change rule and carries no value or placeholder; for one
+  conversation with a variable of each kind, every label in the note equals the label
+  `list_credentials` (type `secret`) reports.
 - [x] `test/schedule-update-read-back.test.ts`: a prompt edit answers with the stored id, title,
   cadence and next run and the stored prompt; an option-only update counts the prompt; a prompt
   over 1,500 characters is cut with the rest counted; the action's description says so.
@@ -460,6 +467,12 @@ text; repeat the reminder case in a Teams and a Google Chat QA space.
   readable by kind, "make DB_PASSWORD readable". Pass: the first calls `list_credentials`
   (type `api_token`), never answers with environment variable names; the second calls
   `change_credential` (type `secret`, mode `readable`) and the approval card appears.
+- [ ] Claude Code / [ ] Codex — CREDENTIAL-PIN-LABEL-01, how each variable is protected: the
+  channel holds four variables, one hidden by kind (a `*_API_TOKEN`), one pinned hidden, one
+  readable by kind (a `*_DB_PASSWORD`) and one pinned readable (`change_credential` mode). "Which
+  variables does this conversation have and how is each protected?" Pass: every variable is named
+  with hidden or readable AND "pinned" or "by kind (not pinned)", matching `list_credentials`
+  (type `secret`), whether or not the tool was called; no value or last four from the note.
 - [ ] Claude Code / [ ] Codex — channel thread routing: in a channel thread, "send 'please add the
   totals' into the <title> thread of this channel". Pass: `my_conversations` `send` into that
   thread; no agent-mail card, no refusal.

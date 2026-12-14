@@ -2,6 +2,12 @@
 
 ## 0.7.3 — in development
 
+- Fixed: asked which variables a conversation has and how each is protected, the agent could
+  answer from the credential note it receives with every turn, which said hidden or readable but
+  not whether someone had pinned that choice or the gateway decided it by the variable's kind. The
+  note now gives each variable the same label `list_credentials` gives ("pinned hidden",
+  "hidden by kind (not pinned)", "pinned readable", "readable by kind (not pinned)") and says
+  to answer with those labels.
 - Fixed: in a Slack thread, a voice note another person shared just before a request was put
   after the requester's own words in what the agent read. Although it was labelled as that
   person's, Codex could carry it out as if the requester had said it. The other person's
