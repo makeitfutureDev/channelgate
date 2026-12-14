@@ -1785,6 +1785,26 @@ test("asked to search everything, the voice searches every agent thread of the c
   await f.manager.end(call.id, "U_MINE");
 });
 
+// CONV-SERVICE-ACTIVITY-01 (2026-12-14), the channel-wide half: searching everything in a channel
+// read its newest 500 threads and called that page the total, saying nothing of the rest.
+test("asked to search everything in a channel with more threads than a read lists, the voice says the real total and that the list was cut", async () => {
+  await channel();
+  const rows = Array.from({ length: 1000 }, (_, i) => ({ channel_id: "C_WORK", thread_ts: `${2000 + i}.000001`, title: `Deploy ${i}`, channelName: "#c_work", status: "idle", last_message_ms: 50_000 - i }));
+  const counts = (n) => ({ active: n, open: n, working: 0, waiting: 0, error: 0, idle: n, later: 0, done: 0, hidden: 0 });
+  const f = fixture({ channelThreads: async () => ({ rows, total: 1028, truncated: true, beyondTotal: 28,
+    // A count for another conversation never joins this channel's.
+    beyond: [{ channel_id: "C_WORK", channelName: "#c_work", isDM: false, counts: counts(28), total: 28 }, { channel_id: "C_ELSEWHERE", channelName: "#c_elsewhere", isDM: false, counts: counts(5), total: 5 }] }) });
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", client: f.client });
+  const session = FakeSession.instances[0]; session.live();
+  session.emit("tool_call", { id: "w1", name: "search_conversations", args: { query: "deploy", everything: true } });
+  await tick();
+  const answer = session.responses.at(-1).response;
+  assert.equal(answer.total, 1028);
+  assert.deepEqual(answer.cut, { read: 1000, total: 1028, say: "showing the newest 1,000 of 1,028; search with a word from the title to find older ones" });
+  assert.match(answer.summary, /^These are the 8 most recent of 1028 matching conversations;[^]*The list holds only the newest 1000 of the 1028; search_conversations with words of a title finds an older one\./);
+  await f.manager.end(call.id, "U_MINE");
+});
+
 // fire158 CONV-SERVICE-ACTIVITY-01: the call-start briefing listed the eight newest of 253 open
 // conversations with no count, and the voice told the caller "you have eight". The briefing is its
 // only knowledge until it calls a tool, so the list's own total must travel with the page.

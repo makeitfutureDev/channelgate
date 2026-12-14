@@ -99,6 +99,45 @@ export function indexCutResult(cut: IndexCut): IndexCutResult {
   return { truncated: beyondTotal > 0, beyondTotal, beyond };
 }
 
+// ── A bounded read of ONE conversation's threads ("search everything in this channel") ─────────
+// The channel-wide read is the same rule over a different index: every agent thread of one
+// conversation the account may open (the caller's conversation-level check, made once before this
+// runs), not only the account's own. It LISTS at most the bound and COUNTS every match past it; the
+// filter, the search and an exact thread are applied to every thread before the bound, and a
+// thread the account may not see (a `/sudo` thread for a non-admin: `hidden`) is neither listed
+// nor counted. Both chat-system surfaces' `channelThreads` call this, so they cannot disagree.
+
+/** One thread of a conversation's index, as the channel-wide read receives it. */
+export interface ChannelIndexThread { thread_ts: string; title?: unknown; status?: unknown; last_message_ms?: unknown; updated_ms?: unknown }
+/** One listed thread, the same row shape as a person's own list. */
+export interface ChannelListedThread { channel_id: string; thread_ts: string; title: string; channelName: string; status: string; last_message_ms: number; isDM: boolean }
+
+/** List at most `bound` (or `pageSize` when smaller) of a conversation's threads that match, and
+ *  count the rest. `threads` is the conversation's whole index, newest first. */
+export function boundedChannelThreads<T extends ChannelIndexThread>(threads: Iterable<T>, where: { channel_id: string; channelName: string; isDM: boolean },
+  requested: { filter?: unknown; search?: unknown; pageSize?: unknown; bound?: unknown; threadKey?: unknown },
+  { belongs = () => true, hidden = () => false }: { belongs?: (thread: T) => boolean; hidden?: (thread: T) => boolean } = {}): { rows: ChannelListedThread[]; total: number } & IndexCutResult {
+  const filter = String(requested.filter || "all"), needle = String(requested.search ?? "").trim().toLowerCase();
+  const only = typeof requested.threadKey === "string" ? requested.threadKey : "";
+  const bound = threadIndexBound(requested.bound);
+  const size = Math.min(Math.max(Number(requested.pageSize) || bound, 1), bound);
+  const rows: ChannelListedThread[] = [];
+  const cut = emptyIndexCut();
+  for (const thread of threads) {
+    if (only && thread.thread_ts !== only) continue;
+    if (!belongs(thread)) continue;
+    const status = String(thread.status ?? "");
+    if (!(filter === "all-statuses" || (filter === "all" ? status !== "done" : status === filter))) continue;
+    if (needle && !`${String(thread.title ?? "")} ${where.channelName}`.toLowerCase().includes(needle)) continue;
+    if (hidden(thread)) continue;
+    if (rows.length >= size) { countBeyond(cut, where, { status }); continue; }
+    rows.push({ channel_id: where.channel_id, thread_ts: thread.thread_ts, title: String(thread.title ?? ""), channelName: where.channelName, status,
+      last_message_ms: Number(thread.last_message_ms || thread.updated_ms) || 0, isDM: where.isDM });
+  }
+  const left = indexCutResult(cut);
+  return { rows, total: rows.length + left.beyondTotal, ...left };
+}
+
 /** The counts of every conversation's threads past the bound, summed. */
 export function beyondCounts(beyond: readonly { counts?: Partial<ConversationCounts> }[] | null | undefined): ConversationCounts {
   const counts = emptyConversationCounts();

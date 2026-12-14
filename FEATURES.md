@@ -154,9 +154,24 @@ person's conversations can be reached.
   server-rendered Activity page (frozen) gets the true counts and the longer Load more, not the line
   or the server search.
 
-Not changed: "search everything in this channel" (`everything: true`) still reads a channel's
-newest 500 agent threads. Claude Code and Codex read the same tool answer. → TEST-PLAN: A person's
-own conversations are counted and reachable past 1,000.
+- **"Search everything in this channel" follows the same rule** (`everything: true` in
+  `my_conversations` and a voice call's `search_conversations`; the conversation service's
+  `listChannel`). It used to read a channel's newest 500 agent threads (the stores' `LIMIT 500`)
+  and call that page the total, and the same cut read decided whether a thread was one of the
+  channel's, so an older thread could be neither found nor sent a request through the channel-wide
+  rule. Now the stores (`slackThreadsInChannel`, `platformThreadsInChannel`) read every thread of
+  the channel in one query (or the one thread asked for), and both surfaces' `channelThreads` go
+  through `boundedChannelThreads` (`src/gateway/conversation-counts.ts`): filter, search and an
+  exact thread first, list at most the bound (1,000), count the rest into `beyond`. Access is
+  unchanged: the conversation-level check is made once before anything is read or counted (a viewer
+  it refuses gets no rows and no count), and a `/sudo` thread is neither listed nor counted for a
+  non-admin (one `sudoThreadKeys(slug)` query, not a read per thread). The service returns the real
+  `total` and `counts`, and `cut: { read, total, say }` ("showing the newest 1,000 of 1,028; search
+  with a word from the title to find older ones"), which `my_conversations` and the voice's summary
+  already say. The Activity page has no channel-wide search and is unchanged by this part.
+
+Claude Code and Codex read the same tool answer. → TEST-PLAN: A person's own conversations are
+counted and reachable past 1,000; A channel-wide search counts and reaches every thread.
 
 ## A Teams or Google Chat conversation has its own address in the admin console (0.7.3, 2026-12-14)
 

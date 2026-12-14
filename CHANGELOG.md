@@ -2,6 +2,14 @@
 
 ## 0.7.3 — in development
 
+- Fixed: "search everything in this channel" (`my_conversations` or a voice call's search with
+  `everything: true`) read only a channel's newest 500 agent threads and gave that as the total,
+  without saying the list was cut; a thread older than those 500 could not be found by its title
+  or reached as one of the channel's threads. It now searches every thread of the channel, lists
+  at most 1,000, counts the rest, and says "showing the newest 1,000 of 1,028; search with a word
+  from the title to find older ones". Who sees what is unchanged: only a channel the person may
+  open, and no `/sudo` thread for a non-admin, in the rows or in the count. The same on Slack,
+  Microsoft Teams and Google Chat, and for Claude Code and Codex.
 - Fixed: asked "ask me to approve a plan before you rename the file", Codex sometimes asked for
   the approval in plain text, with no approval card, when it had not opened the manual's
   approvals page. The operating manual's main page now says it in its own sign-off row: a

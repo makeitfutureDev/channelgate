@@ -64,10 +64,15 @@ export function listPlatformThreadsForUser(userId) {
 }
 // Every thread the agent took part in within ONE conversation, newest first, with its live
 // status: what "search everything in this channel" reads. Access is the caller's check.
-export function platformThreadsInChannel(channelId, { limit = 500 } = {}) {
+// EVERY thread, one query on the primary key's channel prefix: the caller lists a bounded number
+// and counts the rest (src/gateway/conversation-counts.ts). `threadKey` reads that one thread only.
+export function platformThreadsInChannel(channelId, { threadKey = '' } = {}) {
   const active = runtimeSnapshot();
-  return getDb().prepare(`SELECT * FROM platform_threads WHERE channel_id=? AND agent_engaged=1
-    ORDER BY last_message_ms DESC,updated_ms DESC,thread_ts DESC LIMIT ?`).all(channelId, limit).map(row => withRuntime(row, active));
+  const rows = threadKey
+    ? getDb().prepare('SELECT * FROM platform_threads WHERE channel_id=? AND thread_ts=? AND agent_engaged=1').all(channelId, String(threadKey))
+    : getDb().prepare(`SELECT * FROM platform_threads WHERE channel_id=? AND agent_engaged=1
+    ORDER BY last_message_ms DESC,updated_ms DESC,thread_ts DESC`).all(channelId);
+  return rows.map(row => withRuntime(row, active));
 }
 export function platformThreadParticipant(channelId, threadKey, userId) {
   return getDb().prepare('SELECT hidden_ms,dismissed_ms,last_own_message_ms FROM platform_thread_participants WHERE channel_id=? AND thread_ts=? AND user_id=?')
