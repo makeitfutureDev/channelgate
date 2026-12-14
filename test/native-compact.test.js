@@ -246,17 +246,27 @@ test("stopped compact is never saved or replayed into the next ordinary message"
   const f = await fixture();
   response = "hold";
   heldChild = null;
-  const pending = f.send();
+  // On a loaded machine the turn can take longer than a second to reach its spawn. Wait for the
+  // held child for as long as the turn is still open (a minute at most), and release it from the
+  // same wait: a child held after a shorter wait gave up had nobody left to close it, and the whole
+  // run then waited on this turn forever.
+  let settled = false;
+  const pending = f.send().finally(() => { settled = true; });
+  const held = async () => {
+    for (const end = Date.now() + 60_000; !heldChild && !settled && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 10));
+    return heldChild;
+  };
   try {
-    for (let tries = 0; tries < 100 && !heldChild; tries++) await new Promise(resolve => setTimeout(resolve, 10));
-    assert.ok(heldChild, "compact must be running before stop");
+    assert.ok(await held(), "compact must be running before stop");
     const stopped = abortRunsInChannel(f.channel, f.entry.slug, USER, f.root);
     assert.equal(stopped.stoppedTurns.length, 1);
     assert.equal(takeStoppedTurn(f.entry.slug, f.root), null);
   } finally {
-    heldChild?.emit("close", 0, null);
-    await pending;
+    const child = await held();
+    // From here a spawn that comes even later answers on its own instead of being held.
     response = "echo";
+    child?.emit("close", 0, null);
+    await pending;
   }
   await f.send("ordinary follow-up", "104.001");
   assert.doesNotMatch(invocations.at(-1).prompt, /previous_stopped_request|Stopped previous turn context/);
