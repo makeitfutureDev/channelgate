@@ -9,6 +9,12 @@
 // Every transform here is lossless in MEANING: a table becomes a fixed-width block that still shows
 // every cell, a heading becomes an emphasized line, an image becomes a labelled link. Nothing is
 // dropped silently — that would make a platform look like the model failed to answer.
+//
+// The one exception is an inline table's trailing all-blank rows: no renderer can show them as
+// anything but a broken table, so `normalizeInlineTables` (inline-tables.ts) drops them first,
+// the same rule structured tables follow.
+
+import { normalizeInlineTables } from "./inline-tables.ts";
 
 const FENCE_RE = /^\s*(?:```|~~~)/;
 
@@ -151,7 +157,7 @@ export function blockQuotesToPlain(markdown) {
 
 // The one entry point: degrade `markdown` to what `capabilities` can actually render.
 export function degradeMarkdown(markdown, capabilities = {}, { bold, link } = {}) {
-  let text = String(markdown ?? "");
+  let text = normalizeInlineTables(markdown);
   if (!capabilities.markdownTables) text = tablesToFixedWidth(text);
   if (!capabilities.markdownHeadings) text = headingsToEmphasis(text, bold);
   else if (capabilities.markdownHeadingLevels < 6) text = clampHeadings(text, capabilities.markdownHeadingLevels);
