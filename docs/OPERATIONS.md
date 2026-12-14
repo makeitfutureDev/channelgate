@@ -1696,8 +1696,8 @@ link to System › Restart daemon; the save's `/api/settings` answer lists them 
 body asks for it (`connectSlack: true`), when the save changed a Slack token (bot, app or signing
 secret), or when Slack is configured but not connected (and not already reconnecting).
 `connectSlack: false` never reconnects. A script that saves an unrelated key can leave the flag
-out: it no longer drops a working connection, which pauses runs into Slack channels (503
-`channel_membership_unverified`) while each channel's membership is verified again.
+out: it no longer drops a working connection, which pauses runs into Slack channels (the run API
+answers 503, "membership being verified again") while each channel's membership is verified again.
 
 The admin **Restart** button picks its exit code from the detected service manager (nonzero under
 the unit's `Restart=on-failure`, clean 0 for an unmanaged foreground run). Nothing in the test suite
