@@ -15,6 +15,16 @@
   next offset, and a binary file comes back whole. A gateway syncing from a peer now says when
   the peer's reply was cut by an older release and that the peer needs this release, and a
   manifest without its list of skills fails the sync instead of being read as an empty library.
+- Fixed: when an administrator took a license off a conversation's approved harnesses while a
+  turn on it was running there, the egress proxy stopped that login for the conversation and the
+  engine failed with a 401, which the gateway read as a broken login. When the failure came before
+  any tool had run, the license got the gateway-wide authentication cooldown (every other
+  conversation on that login was passed over for 15 minutes, with "authentication is unavailable
+  right now") and another license took the turn over; otherwise the thread said "authentication
+  failed". Such a turn now ends with the approved-harness refusal in words ("This turn stopped
+  part-way: <harness> is not approved for this conversation. Approved here: …"), with no cooldown,
+  no takeover, no switch hint and no diagnosis thread. The same holds for a license taking a turn
+  over. Claude Code and Codex alike; every chat system.
 - Fixed: on Slack's Settings → Access, with "Named managers" chosen, ticking only **Manage** on a
   named member's row also took that person off the channel's named members (the audit row named
   both the managers and the named members). Their access did not change under "Approved members",

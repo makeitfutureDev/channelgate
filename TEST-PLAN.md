@@ -47,6 +47,33 @@ Live acceptance (engine-independent): QA registry case IFACE-LIBRARY-SYNC-01. Fi
 - [ ] Point the same source at a gateway on a release before this fix. Pass: the sync fails with
   "the peer's library_export reply was cut at exactly 60,000 characters … Update the peer
   gateway …", and the source's earlier synced skills stay.
+## A license revoked mid-turn is a refusal, not a broken login (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3). `src/gateway/run-attempts/revoked-harness.ts`, called first by the
+attempt loop's recovery and by the takeover walk before it writes an authentication cooldown.
+
+```sh
+node scripts/run-tests.mjs test/revoked-harness-mid-turn.test.ts test/run-failover-paths.test.ts
+```
+
+- [x] Automated (2026-12-14): `test/revoked-harness-mid-turn.test.ts`: a Codex conversation's
+  approved list becomes `harness:claude` as the Codex process spawns, and the stub fails with an
+  authentication error before any tool. The turn throws "This turn stopped part-way: Codex is not
+  approved for this conversation. Approved here: Claude Code (any license)." (code
+  `channel_engine_not_approved`, `providerKind` `engine_not_approved`), no Claude process is
+  spawned, and another conversation's next turn still runs on Codex (no gateway-wide cooldown).
+  Control: the same failure with Codex still approved falls back to Claude as before.
+
+Live acceptance (Claude and Codex): a private Slack QA channel on Xavier, as an organization admin,
+approved harnesses unrestricted.
+- [ ] Claude: start a Claude turn that takes a minute ("list the files here, then wait 60 seconds
+  with sleep, then summarize"); while it runs, set Approved harnesses to Codex only. Pass: the
+  thread says "This turn stopped part-way: Claude Code is not approved for this conversation.
+  Approved here: …", no "authentication failed" text, no failover note; a Claude turn in another
+  channel right after answers on Claude with no "authentication is unavailable" note.
+- [ ] Codex: the same with a Codex turn on a Codex sign-in LICENSE (`codex-lic-…`) and Approved
+  harnesses set to Claude Code only. Pass: the same sentence naming the license. (On the
+  gateway's own `codex` login a running turn keeps working today: its relay asks no approved list.)
 
 ## A member row's Manage tick keeps the person named (0.7.3, 2026-12-14)
 
