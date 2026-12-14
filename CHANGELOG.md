@@ -16,6 +16,18 @@
   dropped before the reply is sent (as they already were for `post_table`), on Slack, Microsoft
   Teams and Google Chat; a blank row in the middle of a table stays as a visibly empty row instead
   of cutting the table. Tables inside code blocks are unchanged.
+- Fixed: pressing Refresh on Slack App Home's Activity tab again and again could slow the whole
+  gateway. Every press started a full re-check of the person's threads that was never stopped,
+  all on the Slack client that card clicks and replies share, where one rate-limit answer paused
+  every queued call and retried it for up to half an hour; about 90 presses left that person's
+  Home unpainted for ten minutes and other people's card clicks unanswered for twenty. Presses
+  are now merged per person (while one refresh runs, more presses add one follow-up showing the
+  last press, never a backlog), a press within 15 seconds of the last check shows that check
+  instead of asking Slack again, one press re-checks at most 20 threads (the most recently active
+  first) and indexes at most 20 older ones, and Home reads through a Slack client of its own that
+  waits out a rate limit without holding up anything else. The view says "Refreshed at …" or
+  "Already refreshed at …; showing that check." What Home shows is otherwise unchanged; Teams and
+  Google Chat are not affected.
 - Fixed: on the admin dashboard's Conversations page, opening a Microsoft Teams or Google Chat
   conversation left the address at `/conversations`, so a reload or a shared link did not reopen
   it (a Slack conversation's address did). Every conversation now gets its own address, the id

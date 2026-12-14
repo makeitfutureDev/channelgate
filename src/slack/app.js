@@ -179,6 +179,7 @@ export async function handleMenuResumeAction({ ack, body, action, client }) {
 // gives up after INTERACTIVE_REQUEST_TIMEOUT_MS and the click is answered with what failed.
 export const INTERACTIVE_REQUEST_TIMEOUT_MS = 5_000;
 let interactiveClient = null;
+let homeReadClient = null;
 export function createInteractiveSlackClient(botToken, { WebClient = webApi.WebClient, timeout = INTERACTIVE_REQUEST_TIMEOUT_MS } = {}) {
   return new WebClient(botToken, {
     logLevel: LogLevel.INFO,
@@ -239,6 +240,12 @@ export async function startSlack({ botToken, appToken, signingSecret } = {}) {
 
   setSettingsClient(app.client);
   interactiveClient = createInteractiveSlackClient(botToken);
+  // App Home's own reads (thread inspections, history roots, permalinks, membership) get a client
+  // of their own, made the same way: they are background reads that could fill the listener
+  // client's queue, and on that client one 429 paused every queued call — card clicks included —
+  // for its retry-after, then retried up to ten times over about thirty minutes. Here a 429 fails
+  // the read at once; Home already shows such a thread as "could not be verified" and retries.
+  homeReadClient = createInteractiveSlackClient(botToken);
   // Swallow async Bolt/socket errors into a log line instead of an unhandled rejection.
   app.error(async (err) => {
     console.error("[slack] app error:", err?.message || err);
@@ -399,7 +406,7 @@ export async function connectAndWire(app) {
   reactionHandlers.registerAdded(app, deps);
   // The App Home and its controls (./handlers/home.ts), then reaction_removed: the order Bolt
   // matched these in before the move (test/slack-app-registrations.test.ts).
-  homeHandlers.register(app, deps);
+  homeHandlers.register(app, { ...deps, ...(homeReadClient ? { homeReadClient } : {}) });
   reactionHandlers.registerRemoved(app, deps);
   // member_left_channel and member_joined_channel (./handlers/membership.ts).
   membershipHandlers.register(app, deps);

@@ -27,6 +27,12 @@ export const HOME_THREADS_ACTION = /^cg_home_threads_(filter|page|prev|next|refr
 export const HOME_THREADS_PAGE_SIZE = 10;
 const HISTORY_INDEX_BATCH = 100;
 const HISTORY_BATCH = 10;
+// What one Refresh press may re-check against Slack, whatever the number of indexed threads:
+// at most this many forced thread inspections (the reconciliation batch, most recently active
+// first, then the visible page; the retries of a page that moved no longer add forced reads),
+// and at most this many history roots. A thread past the cap keeps its stored state and its
+// cached evidence. It is the nominal single press before the cap (one batch plus one page).
+export const HOME_REFRESH_RECHECK_MAX = HISTORY_BATCH + HOME_THREADS_PAGE_SIZE;
 const LABELS = { active: "Active", all: "All open", working: "Working", waiting: "Waiting", idle: "Idle", done: "Completed", later: "Later", error: "Error" };
 const ICONS = { working: "🟢", waiting: "🟡", idle: "⚪", done: "✅", later: "🕒", error: "🔴" };
 const RANK = { working: 0, waiting: 1, error: 2, idle: 3, later: 4, done: 5 };
@@ -115,7 +121,7 @@ const permanentMissing = (error) => ["thread_not_found", "message_not_found"].in
 const channelUnavailable = (error) => ["channel_not_found", "not_in_channel", "is_archived"].includes(error?.data?.error || error?.code || error?.message);
 
 // Explicit history actions share one bounded discovery pass. Ordinary browser refreshes stay local.
-export async function discoverSlackThreadHistory(client, userId, { beforeWrite = async () => {} } = {}) {
+export async function discoverSlackThreadHistory(client, userId, { beforeWrite = async () => {}, batch = HISTORY_INDEX_BATCH } = {}) {
   const release = await acquireKeyedLock("slack-thread-history", userId);
   let version = 0;
   const unsubscribe = onConfigChange(() => { version++; });
@@ -140,7 +146,7 @@ export async function discoverSlackThreadHistory(client, userId, { beforeWrite =
       return allowed;
     };
     for (const candidate of candidates) {
-      if (scanned >= HISTORY_INDEX_BATCH) { moreHistory = true; break; }
+      if (scanned >= batch) { moreHistory = true; break; }
       if (hiddenChannels.has(candidate.channelId)) continue;
       if (!await access.allows(byId.get(candidate.channelId), candidate.threadTs)) continue;
       scanned++;
@@ -163,9 +169,11 @@ export async function discoverSlackThreadHistory(client, userId, { beforeWrite =
   } finally { unsubscribe(); release(); }
 }
 
-export async function homeThreadsSnapshot(client, userId, requested = {}, { reader = null, discover = true, reconcile = true, force = false } = {}) {
+export async function homeThreadsSnapshot(client, userId, requested = {}, { reader = null, discover = true, reconcile = true, force = false, discoverBatch = HISTORY_INDEX_BATCH } = {}) {
   const view = normalizeThreadView(requested);
-  const history = discover ? await discoverSlackThreadHistory(client, userId) : null;
+  const history = discover ? await discoverSlackThreadHistory(client, userId, { batch: discoverBatch }) : null;
+  // Forced inspections bypass the reader's cache; a press gets HOME_REFRESH_RECHECK_MAX of them.
+  let forcedLeft = force ? HOME_REFRESH_RECHECK_MAX : 0;
   const access = await accessContext(client, userId);
   const byId = new Map((await listChannels()).map((c) => [c.channelId, c]));
   const hiddenChannels = history?.hiddenChannels || new Set();
@@ -184,8 +192,10 @@ export async function homeThreadsSnapshot(client, userId, requested = {}, { read
   const verified = new Set();
   const verify = async (row) => {
     const key = `${row.channel_id}::${row.thread_ts}`;
+    const forceThis = forcedLeft > 0;
+    if (forceThis) forcedLeft--;
     const inspected = reader
-      ? await reader.inspect(client, row.channel_id, row.thread_ts, { force })
+      ? await reader.inspect(client, row.channel_id, row.thread_ts, { force: forceThis })
       : await inspectThreadCompletion(client, row.channel_id, row.thread_ts);
     const root = inspected.root;
     const currentAccess = await accessContext(client, userId);
@@ -224,7 +234,9 @@ export async function homeThreadsSnapshot(client, userId, requested = {}, { read
     }
   };
   // Only explicit reconciliation scans offscreen rows; ordinary navigation verifies its window.
-  if (reconcile) await runBatch([...eligible.values()].sort((a, b) => a.checked_ms - b.checked_ms).slice(0, HISTORY_BATCH), verifySafely);
+  // The most recently active threads first: they are the ones whose state can have moved.
+  if (reconcile) await runBatch([...eligible.values()].sort((a, b) => b.last_message_ms - a.last_message_ms
+    || Number(b.thread_ts) - Number(a.thread_ts)).slice(0, HISTORY_BATCH), verifySafely);
   const selection = () => [...eligible.values()]
     .filter((r) => !hiddenChannels.has(r.channel_id))
     .filter((r) => view.filter === "all" ? r.status !== "done" : view.filter === "active" ? r.status !== "later" && !(r.status === "done" && r.dismissed_ms > 0) : r.status === view.filter)
@@ -260,11 +272,26 @@ export async function homeThreadsSnapshot(client, userId, requested = {}, { read
     } catch { unavailable = true; }
   });
   const rows = window.map((row) => linked.get(`${row.channel_id}::${row.thread_ts}`)).filter(Boolean);
-  return { ...view, ...(requested.bulkResult ? { bulkResult: requested.bulkResult } : {}), ...(requested.bulkBusy ? { bulkBusy: true } : {}), page, pages, total: filtered.length, rows, moreHistory, unavailable: unavailable || history?.incomplete || access.unavailable || hiddenChannels.size > 0 };
+  return { ...view, ...(requested.bulkResult ? { bulkResult: requested.bulkResult } : {}), ...(requested.bulkBusy ? { bulkBusy: true } : {}),
+    ...(Number.isFinite(requested.refreshedAt) && requested.refreshedAt > 0 ? { refreshedAt: requested.refreshedAt, refreshServed: requested.refreshServed === true } : {}), page, pages, total: filtered.length, rows, moreHistory, unavailable: unavailable || history?.incomplete || access.unavailable || hiddenChannels.size > 0 };
 }
 
 const liveRootReads = new WeakMap();
 const LIVE_ROOT_RETRY_MS = 15_000;
+// The shortest time between two Refresh presses that re-check threads with Slack: the pacing
+// Home already uses for its own reads (this retry delay, and HOME_REFRESH_MS, the Activity
+// auto-refresh period in ./home-tabs.js). A press inside it re-renders from what is known.
+export const HOME_FORCED_REFRESH_MIN_MS = LIVE_ROOT_RETRY_MS;
+
+// The one line a Refresh press leaves on its view, so a press is never a silent no-op: when the
+// threads were last re-checked with Slack, and whether this view is that earlier check.
+export function homeRefreshLine({ refreshedAt, refreshServed } = {}) {
+  if (!Number.isFinite(refreshedAt) || refreshedAt <= 0) return "";
+  const at = `<!date^${Math.floor(refreshedAt / 1000)}^{time_secs}|${new Date(refreshedAt).toISOString().slice(11, 19)} UTC>`;
+  return refreshServed
+    ? `Already refreshed at ${at}; showing that check. Refresh checks Slack again ${Math.round(HOME_FORCED_REFRESH_MIN_MS / 1000)} seconds after the last check.`
+    : `Refreshed at ${at}.`;
+}
 const ROOT_READ_TIMED_OUT = Symbol("root read timed out");
 async function awaitLiveRoot(state, timeoutMs) {
   if (!state.pending) return state.root;
@@ -481,6 +508,8 @@ export function homeThreadBlocks(snapshot) {
   ];
   if (snapshot.bulkBusy) blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: "Marking your open threads done…" }] });
   if (snapshot.bulkResult) blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: bulkCompletionSummary(snapshot.bulkResult) }] });
+  const refreshLine = homeRefreshLine(snapshot);
+  if (refreshLine) blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: refreshLine }] });
   if (!rows.length) blocks.push({ type: "section", text: { type: "mrkdwn", text: "_No visible threads in this view._" } });
   for (const row of rows) {
     const title = String(row.title || "Open thread");
@@ -584,7 +613,9 @@ export function registerHomeThreadActions(app, { publishHome } = {}) {
       const kind = action.action_id?.split("_").at(-1);
       const value = kind === "filter" ? { filter: action.selected_option?.value } : JSON.parse(action.value || "{}");
       const view = { ...normalizeThreadView(value),
-        ...(["refresh", "history"].includes(kind) ? { forceThreads: true, discoverThreads: true } : {}) };
+        ...(["refresh", "history"].includes(kind) ? { forceThreads: true, discoverThreads: true } : {}),
+        // Load older threads indexes a full history batch; a Refresh press a bounded one.
+        ...(kind === "history" ? { loadOlder: true } : {}) };
       if (kind === "doneall") {
         await publishHome(client, userId, { ...view, bulkBusy: true });
         view.bulkResult = await markAllSlackThreadsDone(client, userId);
