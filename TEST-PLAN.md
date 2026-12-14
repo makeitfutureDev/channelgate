@@ -108,6 +108,151 @@ npm run check:static && npm run check:types
   "-10 min" | grep -c "rate limit was exceeded (url: https://slack.com/api/conversations.replies"`
   shows no stream of `web-api:WebClient` retry warnings continuing after the presses stop. Pass:
   all four hold.
+## A voice call at a conversation's top level changes the conversation's default (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading). Registry case VOICE-SETTINGS-10.
+Engine-independent (a settings change runs no turn). Covers Slack, Microsoft Teams and Google Chat
+through the one voice door. This supersedes the last clause of live case 10 of "A voice call shows
+and changes what its thread runs on" below: asked for "this thread" at the top level, the voice
+now says there is no thread here and offers the conversation's default, read back and named.
+
+```sh
+node scripts/run-tests.mjs test/voice-settings-tools.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/voice-settings-tools.test.ts` ("at the top level a thread asked for is answered with
+  'no thread here'…"): at the top level, `change_setting` with scope thread answers in one result
+  "There is no thread here: … What can be read and changed here is the conversation's default
+  instead." followed by the read-back naming the conversation; nothing is written before the yes;
+  the caller's yes (a second call with scope thread) changes the conversation's default, one
+  `channel_meta_changed` row by the voice door; "this thread to low" is read back the same way and
+  a "No." changes nothing. Fails on the code before the fix.
+- [x] Same file ("…the second call with scope conversation confirms a plan the thread word made…"):
+  a yes said before the read-back does not count; the yes after it, with scope conversation, does.
+- [x] Same file ("…a member who may not change the conversation's default is refused in the
+  layer's words…"): the layer's refusal follows "There is no thread here", nothing is held, a later
+  yes changes nothing.
+- [x] Same file ("the voice is told which scope to send when the call has no thread"): the
+  briefing rule and both tools' scope descriptions say to send scope conversation at the top level.
+- [x] Same file (existing in-thread cases): a conversation default's read-back names the
+  conversation from inside a thread too.
+- [ ] Live, VOICE-SETTINGS-10 on Xavier (Gemini voice; Apps in a test channel, call started at the
+  channel's top level, not from a thread; note the channel's default effort first): say "set the
+  effort to high". Pass: the voice says the change is to this conversation's default and names the
+  channel; ⚙️ Settings shows no change yet. Say "yes". Pass: the default effort is high. Say "set
+  the effort of this thread to low". Pass: the voice says there is no thread here and offers the
+  conversation's default; say "no": nothing changes. Restore the default effort. Fail: a "no
+  thread" dead end with no read-back, a read-back that does not name the conversation, a change
+  before the yes, or no change after the yes.
+## The voice sends the agent what it is asked to do, and never says "sent" for nothing (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading). Registry cases VOICE-PERSONA-01,
+VOICE-DM-01 and DELEGATED-CONTEXT-03. Gemini voice only (GPT-Live has no tools and is
+unchanged); the dispatched turn runs on Claude Code or Codex, so the live cases run on both.
+Covers Slack, Microsoft Teams and Google Chat through the one call manager.
+
+```sh
+node scripts/run-tests.mjs test/voice-dispatch-claim.test.ts test/voice-calls.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/voice-dispatch-claim.test.ts`: past-tense claims of a sending in English and Romanian
+  are recognised; a negation ("I couldn't send it"), a question ("Shall I send that to the
+  agent?"), a future ("I'll send") or an earlier sending ("already", "earlier") is not; a claim since
+  the caller's newest line is unbacked unless a task started since that line (or within 20 s before
+  it) or a `run_task` is still being answered.
+- [x] `test/voice-calls.test.js` ("VOICE-DM-01: the voice saying it sent a request when no run_task
+  started one…"): the caller says "Yes, send it.", the voice says "I have sent your request…" with no
+  `run_task`: the voice receives the `[gateway]` correction once (a repeated claim before the caller
+  speaks gets no second one) and `voice_dispatch_claim_corrected` is logged; nothing ran. A real
+  `run_task` (status started) and the voice saying "I've sent your request" get no correction.
+  Fails on the code before the fix.
+- [x] Same file ("VOICE-PERSONA-01: a read of another conversation says first…"): a titled read of
+  another conversation leads with `about` naming that thread and channel as ANOTHER conversation
+  and the call's own thread; a read of the current thread says it is the one the call is in; an
+  unbound call's read names only its source. Fails before the fix.
+- [x] Same file ("…the briefing says early who answers a request…"): `WHO_ANSWERS_RULE` is the
+  briefing's second paragraph, exactly once, with the task/reading split, "unread mail is a task",
+  the "Shall I send that to the agent?" question and "sent only after status started"; `run_task`'s
+  description mirrors it; the direct-message rule and `switch_conversation` say "open my direct
+  messages" / "deschide mesajele directe" is a switch at once; GPT-Live's briefing carries none of
+  it. Fails before the fix.
+- [ ] Live, VOICE-PERSONA-01 on Xavier, Claude and Codex lanes (Gemini voice; Apps; a fresh root in
+  each test channel with a distinct deploy note, the other lane's root posted just after): call
+  from the root and say exactly "check what the last deploy said and tell me". Pass: the request
+  is posted in that thread under Apps' name and a turn answers with THIS thread's note; the voice
+  never quotes the other channel's note as this thread's. Fail: the voice answers itself, or names
+  the other conversation's content as this thread's.
+- [ ] Live, VOICE-DM-01, Claude and Codex lanes (the DM's engine set for the Codex lane): from the
+  header call say "deschide mesajele directe" (the recorded clip). Pass: `voice_call_bound` to the
+  DM, no list read out first. Then "check whether I have any unread mail and just tell me the
+  count". Pass: a task is posted in the DM and a turn answers it, or the voice first asks "Shall I
+  send that to the agent?" and posts it after "yes". Fail: an answer from the conversation list, or
+  "sent" with no task (if the voice says "sent" without a task, it must correct itself within its
+  next sentence).
+- [ ] Live, DELEGATED-CONTEXT-03, Claude and Codex lanes: in a thread with Contact's replies, say
+  "Summarize this thread." Pass (either is accepted): the voice reads it out, saying it comes from
+  this thread, or asks "Shall I send that to the agent?"; "ask the agent to summarize this thread"
+  is always posted and answered by a turn.
+## A person's own conversations are counted and reachable past 1,000 (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading). QA registry case `CONV-SERVICE-ACTIVITY-01`.
+The Activity page's counts and line are engine-independent (no turn runs); the `my_conversations`
+answer is read by Claude Code and by Codex, so its live case runs on both. Covers Slack (its own
+index) and the gateway's own index (Microsoft Teams, Google Chat).
+
+```sh
+node scripts/run-tests.mjs test/conversation-index-cut.test.ts test/home-threads.test.js test/activity.test.js test/voice-calls.test.js test/ui-feed-copy.test.ts test/activity-reads-snapshot.test.ts
+npm run test:browser -- test/activity-feed-table-ui-browser.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/home-threads.test.js` ("a read past its bound counts every open thread…"): 1,028 open
+  Slack threads of one person (and 5 in a conversation they may no longer open): the read lists
+  1,000, `total` 1,028, `beyondTotal` 28 in that conversation, the locked conversation counted
+  nowhere; a search for the oldest thread's title and an exact `thread` lookup find it; a bound of
+  1,100 lists all 1,028. "cap visible data" now expects `total` 1,001 for 1,001 threads. Fails on
+  the code before the fix.
+- [x] `test/conversation-index-cut.test.ts`: the same for Google Chat's surface read and the
+  Activity page's read of the gateway's own index; the conversation service over Slack's real read
+  says `total` 1,028, `counts.open` 1,028, `cut` `{ read: 1000, total: 1028, say: "showing the
+  newest 1,000 of 1,028; …" }`, names `#c_cutsales` (all 8 of its threads past the bound) in
+  `places` with 8 threads, counts 8 for `channel: "#c_cutsales"`, and finds the oldest by `query`
+  and by `thread`; the `my_conversations` tool (through the MCP server) answers `1028 open in
+  total: 1028 idle.` and ends `Showing the newest 1,000 of 1,028; search with a word from the
+  title, or name the channel, to find older ones.` Fails on the code before the fix.
+- [x] `test/activity.test.js` ("the feed counts every open thread past the index bound…"): the
+  feed answers `counts.open` 1,028, `total` 1,028, `beyond` `{ open: 28, done: 0, hidden: 0 }`,
+  `more.open` true; `GET /api/threads/search?q=otter%20budget` returns the oldest thread (400 with
+  no words, 401 with no session); ten Load more calls reach limit 1,100 and list it, `beyond` 0.
+  Fails on the code before the fix.
+- [x] `test/voice-calls.test.js` ("a list cut at the index bound…"): the call-start briefing says
+  1028; `list_conversations` answers `total` 1028, `cut` 1000 of 1028, a summary that says "The
+  list holds only the newest 1000 of the 1028; search_conversations …", and `#c_work: 1028 open
+  threads`. Fails on the code before the fix.
+- [x] `test/ui-feed-copy.test.ts` ("the feed says when its list was cut…"): `cutText` says
+  "Showing the newest 100 of 1,028 open conversations. Search looks through all of them; Load more
+  shows older ones." for every open filter, nothing when nothing of the filter's group was cut;
+  `withFound` adds the server's matches without doubling a loaded row. Fails on the code before the
+  fix.
+- [x] `test/activity-feed-table-ui-browser.test.ts` (Chromium, `npm run test:browser`; "a list cut
+  at the server's bound says so in one line…"): with 150 rows and 28 past the bound, `#feed-cut`
+  reads "Showing the newest 100 of 178 open conversations. Search looks through all of them; Load
+  more shows older ones.", the summary says 178 visible, typing "otter" makes one server search and
+  lists the thread past the bound, and Completed shows no line.
+- [x] `test/activity-reads-snapshot.test.ts`: the recorded feed JSON gains only
+  `beyond: { open: 0, done: 0, hidden: 0 }` (re-recorded).
+- [ ] Live, `CONV-SERVICE-ACTIVITY-01`, on Xavier with a test person seeded past the bound (insert
+  1,028 agent-engaged open threads for the QA test account into a scratch copy of its index, or use
+  the QA fixture that does): (1) open the Activity page: the Active and All open tabs say 1,028,
+  and the line under the filters reads "Showing the newest 100 of 1,028 open conversations. Search
+  looks through all of them; Load more shows older ones."; type a word of the oldest thread's
+  title: after a moment the thread is listed. (2) In the person's direct message, Claude Code and
+  then Codex: "how many open conversations do I have?" — the answer says 1,028 and that only the
+  newest 1,000 were read; "find my <oldest title> conversation" finds it. (3) In a voice call,
+  "how many conversations do I have open?" — the voice says 1,028. Pass: every number is 1,028,
+  never 1,000, and the oldest thread is found each time.
 
 ## A Teams or Google Chat conversation has its own address in the admin console (0.7.3, 2026-12-14)
 

@@ -2087,6 +2087,34 @@ test("Load more widens only this session's window and needs the CSRF header", as
   assert.equal((await f.request(user.url + "/api/threads/more", { method: "POST", headers: { ...user.post, "x-cg-csrf": "wrong" }, body: JSON.stringify({ group: "open" }) })).status, 403);
 });
 
+// CONV-SERVICE-ACTIVITY-01 (2026-12-14): 1,028 open threads showed as 1,000 with nothing saying
+// so, and the 28 oldest could be reached by nothing on the page.
+test("the feed counts every open thread past the index bound, says it was cut, and its search and Load more reach the oldest", async (t) => {
+  const f = await fixture(t); const entry = await f.root();
+  const insert = getDb().prepare("INSERT INTO slack_threads(channel_id,thread_ts,slug,starter_id,title,updated_ms,last_message_ms,agent_engaged) VALUES(?,?,?,?,?,?,?,1)");
+  for (let n = 0; n < 1027; n++) insert.run("C_WORK", `${200 + n}.000001`, entry.slug, "U_MINE", n === 2 ? "Quarterly otter budget" : `Task ${n}`, 10_000 + n, 10_000 + n);
+  getDb().exec("INSERT OR IGNORE INTO slack_thread_participants(channel_id,thread_ts,user_id,last_own_message_ts) SELECT channel_id,thread_ts,starter_id,thread_ts FROM slack_threads");
+  const user = await f.login();
+  const feed = await (await f.request(user.url + "/api/threads", { headers: user.headers })).json();
+  assert.equal(feed.counts.open, 1028, "the tab count is every open thread"); assert.equal(feed.counts.idle, 1028);
+  assert.equal(feed.total, 1028);
+  assert.deepEqual(feed.beyond, { open: 28, done: 0, hidden: 0 }); assert.equal(feed.truncated, true);
+  assert.equal(feed.more.open, true);
+  assert.equal(feed.rows.some((row) => row.threadTs === "202.000001"), false);
+  // The server search reads every thread, past the window and past the bound.
+  const found = await (await f.request(user.url + "/api/threads/search?q=otter%20budget", { headers: user.headers })).json();
+  assert.deepEqual(found.rows.map((row) => row.threadTs), ["202.000001"]);
+  assert.equal(found.search, "otter budget"); assert.equal(found.counts.open, 1);
+  assert.equal((await f.request(user.url + "/api/threads/search?q=", { headers: user.headers })).status, 400);
+  assert.equal((await f.request(user.url + "/api/threads/search?q=x")).status, 401, "the search needs the session");
+  // "Load more" past the bound raises it: ten more pages list every one.
+  let more;
+  for (let i = 0; i < 10; i++) more = await (await f.request(user.url + "/api/threads/more", { method: "POST", headers: user.post, body: JSON.stringify({ group: "open" }) })).json();
+  assert.equal(more.limits.open, 1100);
+  assert.deepEqual(more.beyond, { open: 0, done: 0, hidden: 0 }); assert.equal(more.counts.open, 1028);
+  assert.equal(more.rows.some((row) => row.threadTs === "202.000001"), true);
+});
+
 test("Activity publishes owner transitions and restores the current turn after reconnect", async t => {
   const { verifyTurnStream } = await import("./fixtures/thread-turn-stream.ts");
   const f = await fixture(t, { pollMs: 60_000, accessRefreshMs: 60_000 });

@@ -53,7 +53,15 @@ conversation or channel, and keep talking.
    an answer is waiting in that other conversation and offers to switch back; the content is read
    once you switch or ask for it. Ask "is it done?" or "what
    was said here?" at any time. Ask "read me the last messages of the Otter thread" for any of
-   your conversations: the voice reads it where it is, without moving the call.
+   your conversations: the voice reads it where it is, without moving the call, and says which
+   conversation the messages come from.
+   With the Gemini voice, anything you ask to be done, written, sent, changed, checked or looked
+   up (your mail, a calendar, a deploy, any app), or anything you want the agent to answer, goes
+   to the agent as a task; the voice's own reading is only for telling you what a thread or your
+   list already says when you ask to hear it. When it cannot tell which you want, it asks "Shall I
+   send that to the agent?". It says a request was sent only after the gateway started it: if the
+   voice says "I sent it" and no task was started, the gateway tells it so and it corrects itself.
+   Say "open my direct messages" (in any language) and the call moves there at once.
    Only a request is sent: a remark such as "This is the first thread" or "OK" is answered by the
    voice and never posted (the gateway holds it back even if the voice tries). A request that
    stops mid-phrase ("…reply with the word") is held too, and the voice asks you to finish it;
@@ -75,7 +83,9 @@ conversation or channel, and keep talking.
    read or changed as the conversation's default, which every thread without a choice of its own
    follows; anyone the conversation admits may change it, as with the typed `/model channel`.
    At a channel's top level, where no thread is open, the conversation's default is what the
-   voice reads and changes. Asked for from inside a thread, a conversation's default also makes
+   voice reads and changes: ask there for "this thread" and the voice says there is no thread
+   here and reads back the conversation's default instead, so your yes changes the default. The
+   read-back of a conversation's default always names the conversation. Asked for from inside a thread, a conversation's default also makes
    that thread follow it: the thread's own choice is cleared, also when the default already was
    what you named, and the read-back says so before you answer. The voice first reads back what
    would change and waits. The change
@@ -374,6 +384,13 @@ retained release that does not claim a page still reaches.
   caller's own conversations ("what's in my direct messages?", "read me …") is answered from the
   list or the thread, and `src/gateway/voice/request-check.ts` holds a remark or a cut-off request
   (`sent: false`) until the caller confirms (`confirmed: true`; a ChatGPT caller's "yes").
+  The Gemini briefing's second paragraph is `WHO_ANSWERS_RULE` (task versus the voice's own
+  reading), mirrored in `run_task`'s description. After each Gemini turn,
+  `src/gateway/voice/dispatch-claim.ts` checks the voice's words since the caller last spoke:
+  a claimed sending ("I have sent your request") with no `run_task` that started a task then
+  (and none still being answered) gets one `[gateway]` correction per caller line and a
+  `voice_dispatch_claim_corrected` event. A `read_thread` result leads with `about`, naming the
+  conversation the messages come from and, for another conversation, the one the call is in.
   List results carry a `summary` (the true total, and that only a page was read) and a
   ready-to-say line per row with that row's own channel.
 - `src/gateway/voice/settings-tools.ts` — the voice door of the settings layer

@@ -45,6 +45,118 @@ unpainted for over ten minutes and other people's card clicks unanswered for twe
 What Home shows is otherwise unchanged. App Home is a Slack surface; Microsoft Teams and Google
 Chat have no personal refresh that reaches this re-check, so they are untouched.
 Engine-independent (no turn runs).
+## A voice call at a conversation's top level changes the conversation's default (0.7.3, 2026-12-14)
+
+Fixed. In a voice call bound to a conversation but to no thread, the Gemini voice's settings
+tools (`src/gateway/voice/settings-tools.ts`) answered a request for the THREAD's setting (the
+scope the model usually sends, and the caller's "this thread") with a dead end, "there is no
+thread here". The voice then improvised its own question, the caller's yes reached the first
+`change_setting` call, which only reads back, and nothing was saved; the read-back did not name
+the conversation either (QA VOICE-SETTINGS-10). Now, at the top level, a thread named by either
+tool is answered in one result that says there is no thread here and goes on with the
+conversation's default: `read_settings` reads it, `change_setting` prepares it and reads it back.
+Every read-back of a conversation's default, at the top level or from inside a thread, names the
+conversation and says that its threads follow it unless they have a choice of their own. The
+caller's yes then commits it; at the top level the second call matches the plan whether it sends
+scope thread or conversation, since both mean the default the read-back named. Nothing about the
+confirmation changed: the caller's own words from the microphone, heard after the read-back, in
+the same conversation, within two minutes, no other tool call in between, used once. Who may
+change the default is still the settings layer's rule, asked through the voice door; a refusal is
+said in the layer's words after "there is no thread here". The tool descriptions and the
+briefing's settings rule (`voiceSettingsRule`) now tell the model to send scope conversation
+whenever the call has no thread. The same on Slack, Microsoft Teams and Google Chat;
+engine-independent (no turn runs). GPT-Live has no tools and is unchanged.
+→ TEST-PLAN: A voice call at a conversation's top level changes the conversation's default.
+## The voice sends the agent what it is asked to do, and never says "sent" for nothing (0.7.3, 2026-12-14)
+
+Fixed. Live QA on the Gemini voice (VOICE-PERSONA-01, VOICE-DM-01, DELEGATED-CONTEXT-03) found
+three failure classes. (1) A request for the agent was answered by the voice itself: "check what
+the last deploy said and tell me", in a thread whose note was Cedar 4.2, was answered with the
+Birch 7.1 note of ANOTHER conversation. The call's briefing lists the caller's recent
+conversations by title, and that thread's title was its whole deploy note and the newest row;
+no tool call is recorded per call, so the exact path is inferred from the words spoken, not
+proven, and it was not a leak of the call's binding. "Check whether I have any unread mail" was
+answered from the conversation list ("38 unread conversations"). (2) Once the voice said it had
+sent the request with no `run_task` behind it. (3) "Deschide mesajele directe" (open my direct
+messages) listed them instead of moving the call there. What changed:
+- **Who answers, stated once and early.** The Gemini briefing's second paragraph is
+  `WHO_ANSWERS_RULE` (`src/gateway/voice/calls.js`): anything the caller asks to be done, written,
+  sent, changed, checked, found out or looked up (mail, a calendar, files, a deploy, any app or
+  account), and anything they want the agent to answer, is a task for `run_task`; the reading tools
+  are only for telling the caller what a thread or their list already says when they ask to hear
+  it; mail is never the conversation list; a list title is not what a conversation says; when
+  unsure the voice asks "Shall I send that to the agent?". `run_task`'s description says the same,
+  and the list in the briefing says a title only helps find a conversation. Wording only: the
+  model's choice can be confirmed by a live retest alone.
+- **"Sent" only after a start, checked by the gateway.** The voice is told to say a request was
+  sent only after `run_task` answered status "started". After each Gemini turn the gateway
+  (`src/gateway/voice/dispatch-claim.ts`) reads the voice's own words since the caller last spoke;
+  a past-tense claim of a sending (English or Romanian; not a negation, a question or an earlier
+  sending) with no task started since that line (or in the 20 seconds before it) and no `run_task`
+  still being answered makes it send the voice one `[gateway]` note per caller line: nothing was
+  sent, tell the caller so, and ask whether to send it. Logged as `voice_dispatch_claim_corrected`.
+  Deterministic in the gateway; what the voice then says is the model's.
+- **A read names its conversation.** A `read_thread` result now leads with `about`: the
+  conversation the messages come from and, when it is not the one the call is in, that it is
+  ANOTHER conversation (naming the call's own) and must be attributed as such. Reading another of
+  the caller's own conversations without moving the call stays allowed (it is theirs to read);
+  this is about attribution, not access.
+- **Opening the direct messages is a switch.** The direct-message rule and `switch_conversation`'s
+  description say that "open my direct messages", "go to my DMs" or "deschide mesajele directe",
+  in any language, is `switch_conversation` with channel "direct messages" at once, never a list
+  or a question. A `run_task` in an unbound call now answers that nothing was sent and names that
+  switch. Wording only.
+GPT-Live (the ChatGPT voice) has no tools and is unchanged. The same on Slack, Microsoft Teams and
+Google Chat; the dispatched task runs on Claude Code or Codex as before.
+→ TEST-PLAN: The voice sends the agent what it is asked to do, and never says "sent" for nothing.
+## A person's own conversations are counted and reachable past 1,000 (0.7.3, 2026-12-14)
+
+Fixed. A person with 1,028 open threads of their own saw exactly 1,000: the Activity page's
+counts, the `my_conversations` list and a voice call's list all said "1,000", nothing said the
+list was cut, and 28 threads were reachable nowhere. Every read of a person's thread index listed
+at most 1,000 threads and stopped counting there; Slack's read also searched only the threads it
+kept, and the Activity page searched only the rows it had loaded.
+
+The rule now: a list may be bounded, it never calls a bounded page the total, and every one of a
+person's conversations can be reached.
+
+- **One bounded read, which counts past its bound** (`src/gateway/conversation-counts.ts`:
+  `THREAD_INDEX_BOUND` 1,000, `threadIndexBound`, `countBeyond`, `indexCutResult`). Each chat
+  system's read of a person's thread index — Slack's (`src/slack/home-threads.js`
+  `activityThreadSnapshot`, the Slack surface's `snapshot`), the gateway's own index for Microsoft
+  Teams and Google Chat (`src/platforms/thread-conversation-surface.ts` `snapshot`) and the Activity
+  page's read of that index (`src/web/activity-platforms.js` `platformActivitySnapshot`) — lists at
+  most the bound and counts every thread past it that matches its filter and search, in a
+  conversation the person may open right now (the conversation-level access check, made once per
+  conversation; the per-thread `/sudo` read is skipped there). The answer carries `total` (listed
+  plus past the bound), `truncated`, `beyondTotal` and `beyond`: the threads past the bound per
+  conversation, with their counts by status. No query is added: the count reads the rows the index
+  query (`slack_thread_participants` / `platform_thread_participants` by `user_id`, their
+  `idx_…_user` index) already returned.
+- **Search and an exact lookup read every thread**: a read applies `search` (title or conversation
+  name) and `thread` ("<conversation>:<thread>") to every thread before its bound, so a thread older
+  than the newest 1,000 is found.
+- **The conversation service** (`src/gateway/conversations.ts` `list`) adds the threads past each
+  read's bound, narrowed to the same channel the rows were, to `total` and `counts`; `places` names
+  a place whose threads are all past the bound, with its count; and when a read was cut the answer
+  carries `cut: { read, total, say }` ("showing the newest 1,000 of 1,028; search with a word from
+  the title, or name the channel, to find older ones"). `my_conversations` adds that sentence to its
+  answer; a voice call's list summary says "The list holds only the newest 1000 of the 1028;
+  search_conversations with words of a title finds an older one."
+- **The Activity page**: its counts include the threads past the bound; the feed answer carries
+  `beyond` (per feed group) and `more` stays true while any are left; "Load more" past 1,000 raises
+  the bound (up to 50,000). When the list was cut, one line under the filters says how many of the
+  filter's group are loaded of how many, and how to reach the rest: "Showing the newest 100 of
+  1,028 open conversations. Search looks through all of them; Load more shows older ones." The
+  search box still filters the loaded rows at once, and once it rests asks
+  `GET /activity/<session>/api/threads/search?q=` (the same snapshot, the words applied to every
+  thread; the newest 200 matches of each group), whose matches join the loaded rows. The older
+  server-rendered Activity page (frozen) gets the true counts and the longer Load more, not the line
+  or the server search.
+
+Not changed: "search everything in this channel" (`everything: true`) still reads a channel's
+newest 500 agent threads. Claude Code and Codex read the same tool answer. → TEST-PLAN: A person's
+own conversations are counted and reachable past 1,000.
 
 ## A Teams or Google Chat conversation has its own address in the admin console (0.7.3, 2026-12-14)
 
@@ -7956,6 +8068,10 @@ Slack, Microsoft Teams and Google Chat each register one (see "Conversations acr
 systems" below). A chat system without a surface is refused in words ("not available on …
 yet"), never routed through another one.
 
+A list's `total` and `counts` are every match, also those past a chat system's read bound of
+1,000, and a cut list says so (`cut`); see "A person's own conversations are counted and reachable
+past 1,000" (0.7.3, 2026-12-14).
+
 Every operation is admitted by the Activity page's rule for that person, asked again when a
 conversation is opened, when a request leaves the thread's queue, and before an answer saved
 across a restart is delivered. A request is posted in the target thread under the person's name
@@ -8490,7 +8606,9 @@ none, kept in the page), the group order dialog, the Pinned section, the Columns
 hide, reset) with header drag, edge resize (pointer, double-click, ←/→ with Shift, Home) and a
 separate layout for phones and tablets, all saved to the person's account through the existing
 routes and versioned so an older snapshot never undoes a save. The constants come from the boot
-facts (`boot.feed`).
+facts (`boot.feed`). Since 2026-12-14 the table also shows the line that says the server's list was
+cut (`beyond`) and joins the server search's matches (`GET /api/threads/search`) to the loaded
+rows; see "A person's own conversations are counted and reachable past 1,000".
 
 A row names its chat system only through the facts the server declares for it: the open link's
 words (`openLabel`), its tooltip (`openTitle`) and the conversation link's label ("Open #name in

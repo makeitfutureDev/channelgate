@@ -60,6 +60,32 @@ export function countRows(rows: readonly FeedRow[], server: Readonly<Record<stri
   return counts;
 }
 
+const GROUP_NOUNS: Readonly<Record<string, string>> = Object.freeze({ open: "open conversations", done: "completed conversations", hidden: "hidden conversations" });
+const groupOfRow = (row: FeedRow) => (row.hidden ? "hidden" : row.status === "done" ? "done" : "open");
+
+// The one line the feed shows when the server's list was cut (`beyond`: per feed group, the threads
+// past the thread indexes' bound, counted but not loaded): how many of the filter's group are
+// loaded of how many there are, and how to reach the rest. "" when nothing of that group was cut.
+export function cutText(rows: readonly FeedRow[], counts: Readonly<FilterCounts>, beyond: Readonly<Record<string, number>> | null | undefined, filter: FeedFilter): string {
+  const group = feedGroupOf(filter);
+  const left = Number(beyond?.[group]);
+  if (!Number.isSafeInteger(left) || left <= 0) return "";
+  const loaded = rows.filter(row => groupOfRow(row) === group).length;
+  const total = Math.max(group === "hidden" ? counts.hidden : group === "done" ? counts.done : counts.open, loaded + left);
+  const n = (value: number) => value.toLocaleString("en-US");
+  return `Showing the newest ${n(loaded)} of ${n(total)} ${GROUP_NOUNS[group]}. Search looks through all of them; Load more shows older ones.`;
+}
+
+// The rows a search shows: the loaded ones, plus the server search's matches that are not loaded
+// (GET /api/threads/search reads every thread, past the window and past the indexes' bound). A
+// loaded row wins: the live feed's copy of a thread is the newer one.
+export function withFound(rows: readonly FeedRow[], found: readonly FeedRow[]): FeedRow[] {
+  if (!found.length) return [...rows];
+  const key = (row: FeedRow) => `${row.channelId}\u0000${row.threadTs}`;
+  const loaded = new Set(rows.map(key));
+  return [...rows, ...found.filter(row => !loaded.has(key(row)))];
+}
+
 export const summaryText = (counts: FilterCounts) =>
   `${counts.active} visible · ${counts.done} done · ${counts.later} later · ${counts.working} working · ${counts.waiting} waiting`;
 

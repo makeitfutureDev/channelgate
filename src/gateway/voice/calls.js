@@ -51,6 +51,7 @@ import { startChatgptLiveCall } from "./chatgpt-live.ts";
 import { CHATGPT_VOICE_ENGINE, GEMINI_VOICE_ENGINE, VOICE_PROVIDER_LABELS, chooseVoiceProvider } from "./providers.ts";
 import { channelNameFrom, routeDelegation } from "./delegation-router.ts";
 import { checkSpokenRequest, isConfirmation } from "./request-check.ts";
+import { UNSENT_CORRECTION, unbackedDispatchClaim } from "./dispatch-claim.ts";
 import { createVoiceSettings, voiceSettingsRule, voiceSettingsTools } from "./settings-tools.ts";
 import { VOICE_SETTINGS_CONFIRMED_PHRASE, VOICE_TASK_EFFORT, buildVoiceTaskText, describeActivity } from "./voice-task.ts";
 import { callUsedMs, chatgptVoiceMeter, describeVoiceMeter, recordChatgptCallUsage, recordChatgptLimit, setLiveChatgptUsageSource } from "./voice-minutes.ts";
@@ -76,6 +77,8 @@ const MAX_TASKS_PER_CALL = 20;
 const MAX_RUNNING_TASKS_PER_THREAD = 3;
 const RESULT_TO_MODEL_CHARS = 1_500;
 const END_CALL_GRACE_MS = 4_000;
+// After the voice's turn, a moment for a run_task that ends the turn to arrive before its words are checked.
+const CLAIM_CHECK_MS = 1_500;
 export const SUSPEND_GRACE_MS = 45_000;
 // A ChatGPT call waits this long for the browser's WebRTC offer before it is dropped.
 const OFFER_TIMEOUT_MS = 30_000;
@@ -103,6 +106,14 @@ const EXACT_REQUEST_BASE = "Send a request in the caller's complete words, never
 export const EXACT_REQUEST_RULE = `${EXACT_REQUEST_BASE} When the gateway answers run_task with sent:false (a remark, or a request that looks cut off), nothing was posted: do what its note says, and call run_task again with confirmed:true only after the caller confirms.`;
 export const CHATGPT_EXACT_REQUEST_RULE = `${EXACT_REQUEST_BASE} When the gateway answers that it held a request back (a remark, or a request that looks cut off), nothing was posted: ask the caller as its note says, then delegate their answer; if they confirm with a yes, the gateway sends the held request as it is.`;
 
+// Who answers a request: the agent or the voice's own reading tools. Stated once, early in the
+// Gemini briefing, and mirrored in run_task's description. A live voice answered "check what the
+// last deploy said and tell me" from a list title of ANOTHER conversation, and "check whether I
+// have any unread mail" from the conversation list ("38 unread conversations"), so nothing was
+// posted and no turn ran (QA VOICE-PERSONA-01, VOICE-DM-01). Reading tools are for telling the
+// caller what a thread or their list already says; everything else is the agent's.
+export const WHO_ANSWERS_RULE = "WHO ANSWERS. Anything the caller asks to be DONE, written, sent, changed, checked, found out or looked up (in mail, a calendar, files, a deploy, a system or any app or account), and anything they want the agent to answer (\"ask the agent\", \"have it check\", \"check …\", \"find out …\"), is a task: send it with run_task, in their words. Your own reading tools (read_thread, list_conversations, search_conversations) are ONLY for telling the caller what a thread or their list of conversations already says, when they ask to hear it (\"read me the last messages\", \"what did the agent say\", \"what is in my direct messages\", \"what am I working on\"). Mail, an inbox, a calendar or an app is never a conversation: \"do I have unread mail\" is a task, never the conversation list. A conversation's title in a list is not what that conversation says now, and never the answer about the conversation the call is in. When you cannot tell whether they want to hear something or have the agent do or check it, ask: \"Shall I send that to the agent?\" Say that a request was sent, posted or started ONLY after run_task answered status \"started\" for it; the gateway checks this, and when it tells you nothing was sent, correct yourself to the caller at once.";
+
 // A voice that has these tools never refuses in the abstract: "Read me the last messages of the
 // Otter thread" was answered "I'm just a language model and can't help with that." twice, while
 // "the last messages in this thread" was read (QA CONV-SERVICE-VOICE-01, Codex leg).
@@ -127,7 +138,7 @@ export const LIST_ROWS_RULE = "In a list of conversations, each row's channel is
 export const TOOL_DECLARATIONS = Object.freeze([
   {
     name: "run_task", nonBlocking: true,
-    description: "Hand the channel agent a task OR a question in the conversation the call is currently in. Only for something the caller actually asked for: never for a statement or remark that asks for nothing, and never for what is in the caller's conversations or direct messages (list_conversations) or what a thread says (read_thread). Send the caller's complete words; when the request looks cut off, ask them first. The gateway answers sent:false, posting nothing, for a remark or a request that ends mid-phrase: ask the caller, then call again with confirmed:true once they confirm. The channel agent is the only source of truth: use this for every agent action except explicit mark_thread_done completion, and for every question whose answer is not literally in a message you have read. It runs in that channel's own environment with its files, tools, memory and credentials, and may take minutes. When the call is at the top level of a channel (no thread yet), the request is posted as a new message in the channel and the call follows its thread. Returns immediately; the result arrives later as a message starting with [gateway].",
+    description: "Hand the channel agent a task OR a question in the conversation the call is currently in. Use it for everything the caller asks to be done, written, sent, changed, checked or looked up (mail, calendars, files, deploys, any app or account) and for every question for the agent. Only when the caller asks to HEAR what a thread or their list of conversations already says (\"read me the last messages\", \"what is in my direct messages\") use read_thread or list_conversations instead; when unsure, ask the caller \"Shall I send that to the agent?\". Never for a statement or remark that asks for nothing. Say it was sent only after this tool answered status \"started\". Send the caller's complete words; when the request looks cut off, ask them first. The gateway answers sent:false, posting nothing, for a remark or a request that ends mid-phrase: ask the caller, then call again with confirmed:true once they confirm. The channel agent is the only source of truth: use this for every agent action except explicit mark_thread_done completion, and for every question whose answer is not literally in a message you have read. It runs in that channel's own environment with its files, tools, memory and credentials, and may take minutes. When the call is at the top level of a channel (no thread yet), the request is posted as a new message in the channel and the call follows its thread. Returns immediately; the result arrives later as a message starting with [gateway].",
     parameters: { type: "object", properties: {
       request: { type: "string", description: "The complete request or question, in the caller's words, with every detail they gave: every exact word, name, number and marker." },
       confirmed: { type: "boolean", description: "true only when the caller confirmed this exact text after you read it back to them (after a sent:false answer)." },
@@ -168,7 +179,7 @@ export const TOOL_DECLARATIONS = Object.freeze([
   },
   {
     name: "switch_conversation",
-    description: "Move the call to another conversation: an id from list_conversations/search_conversations, or a channel name to go to the top level of that channel, where the next run_task starts a new thread as a visible channel message. Moving to another channel posts what was said so far into this call's hub thread in the channel being left; coming back continues in the same hub. Returns the new conversation's recent messages.",
+    description: "Move the call to another conversation: an id from list_conversations/search_conversations, or a channel name to go to the top level of that channel, where the next run_task starts a new thread as a visible channel message. When the caller asks to open or go to their direct messages (in any language: \"open my direct messages\", \"go to my DMs\", \"deschide mesajele directe\"), call this at once with channel \"direct messages\": do not list them first and do not ask. Moving to another channel posts what was said so far into this call's hub thread in the channel being left; coming back continues in the same hub. Returns the new conversation's recent messages.",
     parameters: { type: "object", properties: {
       id: { type: "string", description: "A conversation id from the list, like C0123ABC:1700000000.123456." },
       channel: { type: "string", description: "A channel name or id to open a NEW conversation in, or \"direct messages\" for the caller's own direct message with the agent (ignored when id is given)." },
@@ -210,7 +221,7 @@ const PATIENCE_RULES = Object.freeze({
 // "your direct messages" is only how the gateway refers to the call's place. One text for both
 // providers (Gemini's tools and GPT-Live's delegations).
 export const DIRECT_MESSAGE_LABEL_RULE = "The caller's own direct message with the agent (their DM, private or personal messages, in any language) is named \"Personal conversation with <name>\" (\"Personal conversation\" when no name is known), exactly as their Activity page and the list show it. When you name that place, say that label, the name part unchanged, in whatever language the rest of your sentence is in; \"your direct messages\" is how the gateway refers to it, never the name you say, and never say an id, a slug or \"#\" for it. When the caller asks which conversations they have, name it too whenever the list's places show it with threads, even when none of its threads is among the rows.";
-export const DIRECT_MESSAGE_RULE = DIRECT_MESSAGE_LABEL_RULE + " When the caller asks for it, switch_conversation with channel \"direct messages\" opens it at its top level (the next run_task starts a new thread there), or use the id of one of its threads from the list; list_conversations with channel \"direct messages\" lists its threads. When the caller asks what is in their direct messages (their DMs, \"ce am în mesajele directe\"), call list_conversations with channel \"direct messages\" and name its threads by title, even when the call is already in one of them: the conversation labelled \"your direct messages\" that the call is in is only one of those threads, so read_thread or a task result does not answer it. Never say the caller has no direct messages without having tried this.";
+export const DIRECT_MESSAGE_RULE = DIRECT_MESSAGE_LABEL_RULE + " When the caller asks to OPEN or go to their direct messages (\"open my direct messages\", \"go to my DMs\", \"deschide mesajele directe\", in any language), call switch_conversation with channel \"direct messages\" at once: it opens them at their top level (the next run_task starts a new thread there); do not list them first and do not ask which one. To open one of its threads, use that thread's id from the list; list_conversations with channel \"direct messages\" lists its threads. When the caller asks what is in their direct messages (their DMs, \"ce am în mesajele directe\"), call list_conversations with channel \"direct messages\" and name its threads by title, even when the call is already in one of them: the conversation labelled \"your direct messages\" that the call is in is only one of those threads, so read_thread or a task result does not answer it. Never say the caller has no direct messages without having tried this.";
 
 // Bound in the caller's DM, "your direct messages" names the call's current place, which is ONE of
 // the DM's threads. "What is in my direct messages?" asks for all of them (list_conversations),
@@ -261,12 +272,13 @@ export function buildSystemInstruction({ callerName, channelName = "", channelId
   const bound = Boolean(channelName);
   const count = briefingCount(conversations.length, conversationsTotal);
   const list = conversations.length
-    ? `${count.heading} (ids for switch_conversation):\n${conversations.map((c, i) => `${i + 1}. [${c.id}] ${c.channel} — ${c.title || "Untitled"} (${c.status}${c.lastActivity ? `, ${c.lastActivity}` : ""})`).join("\n")}\n${placesLine(places) ? `${placesLine(places)}\n` : ""}${count.rest ? `${count.rest} ` : ""}Use list_conversations or search_conversations for more or for older ones.`
+    ? `${count.heading} (ids for switch_conversation; a title only helps find a conversation, it is not what that conversation says now and never answers a question about the conversation the call is in):\n${conversations.map((c, i) => `${i + 1}. [${c.id}] ${c.channel} — ${c.title || "Untitled"} (${c.status}${c.lastActivity ? `, ${c.lastActivity}` : ""})`).join("\n")}\n${placesLine(places) ? `${placesLine(places)}\n` : ""}${count.rest ? `${count.rest} ` : ""}Use list_conversations or search_conversations for more or for older ones.`
     : "The caller has no tracked conversations yet; list_conversations will say so.";
   return [
     `You are the voice connection between ${callerName}${isAdmin ? " (an organization admin)" : ""} and ${agentName}, the ChannelGate agent working in their chat conversations. You are NOT that agent and you do not have its knowledge, files, tools or memory: you are the phone line between the caller and the agent running in the current conversation. ${bound ? whereSentence({ channelName, channelId, title, topLevel, isDM }, "task you dispatch") : "The call is not in any conversation yet: ask which one to open, or offer the list below."} Everything you dispatch runs in the current conversation as a visible message there, under the caller's name. What is said and sent is collected in this call's hub thread in each channel and in the call's record in the caller's direct message.`,
+    WHO_ANSWERS_RULE,
     "Assume nothing. You know exactly three things: this briefing, the messages you have read with read_thread (or that are quoted below), and what tools return. Never infer, extend, complete or guess beyond them, and never present a plausible answer as fact. When you report what a conversation contains, say only what its messages literally say and attribute it (\"the agent wrote…\", \"you asked…\"). If the caller asks for any detail, status, reason, file, number or decision that is not in a message you have read, do not answer from your own knowledge: dispatch the question to the channel agent with run_task, say that you asked it, and relay its reply when the [gateway] message arrives. If the caller refers to something earlier than the messages you have, call read_thread with a larger limit first, then run_task if it is still not there.",
-    "Every action and every question for the agent goes through run_task, except the explicit thread-completion action described below, in the caller's own words with every detail they gave. The request is posted in the conversation so the caller can see it, and the agent's work and answer appear in that thread like any typed message. Say in a few words that you sent it, then keep talking; never pretend a result you do not have and never announce an outcome before the [gateway] message brings it.",
+    "Every action and every question for the agent goes through run_task, except the explicit thread-completion action described below, in the caller's own words with every detail they gave. The request is posted in the conversation so the caller can see it, and the agent's work and answer appear in that thread like any typed message. Once run_task answered status \"started\", say in a few words that you sent it, then keep talking; never pretend a result you do not have and never announce an outcome before the [gateway] message brings it.",
     DISPATCH_REQUESTS_ONLY_RULE,
     EXACT_REQUEST_RULE,
     NO_REFUSAL_RULE,
@@ -370,6 +382,8 @@ export function createCallManager({
   listenerAvailable = unmuteListenerAvailable, createListener = createUnmuteListener, muteUtteranceMs = MUTE_UTTERANCE_MS,
   // The settings service read_settings and change_setting are served by (a test hands over its own), and how long a spoken yes is waited for.
   settings = /** @type {any} */ (undefined), settingsWaitMs = /** @type {number | undefined} */ (undefined),
+  // How long after the voice's turn its words are checked for a claimed sending (./dispatch-claim.ts).
+  claimCheckMs = CLAIM_CHECK_MS,
 } = {}) {
   const calls = new Map();
   // Everything a call does with the caller's conversations — list, read, admit, post a request,
@@ -638,7 +652,7 @@ export function createCallManager({
       delegations: new Map(), lastListed: [], chatgptLogin: c.chatgpt.login, audioMs: 0,
       openingReason: clean(openingReason, 160),
       bound: null, visited: [], segmentStart: 0, listeners: new Set(), transcript: [], transcriptTruncated: false, record: null, hubs: new Map(),
-      doneActions: new Map(), taskAdmissions: new Map(), tasks: new Map(), nextTask: 1, usage: { audioIn: 0, textIn: 0, audioOut: 0, textOut: 0 }, session: null, ending: false, timers: [],
+      doneActions: new Map(), taskAdmissions: new Map(), tasks: new Map(), nextTask: 1, runTasksInFlight: 0, lastDispatchMs: 0, claimCorrected: null, usage: { audioIn: 0, textIn: 0, audioOut: 0, textOut: 0 }, session: null, ending: false, timers: [],
       voiceCommands: false, phrases: { mute: [], unmute: [] }, mute: "", listener: null, utterance: "", utteranceTimer: null,
     };
     calls.set(id, call);
@@ -718,6 +732,24 @@ export function createCallManager({
     return true;
   }
 
+  // The voice said a request was sent: true only when run_task started a task (./dispatch-claim.ts).
+  // Checked a moment after the voice's turn, so a run_task the turn ends with is seen first. GPT-Live
+  // has no run_task of its own (its delegations are routed by the gateway) and is not checked.
+  function scheduleClaimCheck(call) {
+    if (call.provider === "chatgpt" || call.ending) return;
+    const timer = setTimeout(() => {
+      call.timers = call.timers.filter((t) => t !== timer);
+      if (call.ending || !call.session) return;
+      const line = unbackedDispatchClaim(call.transcript, { lastDispatchMs: call.lastDispatchMs, inFlight: call.runTasksInFlight, nowMs: now() });
+      if (!line || call.claimCorrected === line) return;
+      call.claimCorrected = line;
+      void log("voice_dispatch_claim_corrected", { id: call.id, ownerId: call.ownerId }).catch(() => {});
+      try { call.session.sendText(UNSENT_CORRECTION); } catch { /* session gone */ }
+    }, claimCheckMs);
+    timer.unref?.();
+    call.timers.push(timer);
+  }
+
   function wire(call) {
     const session = call.session;
     session.on("ready", () => {
@@ -733,7 +765,7 @@ export function createCallManager({
     session.on("interrupted", () => { closeTranscriptTurn(call); broadcast(call, { type: "interrupted" }); });
     session.on("input_transcript", ({ text }) => { touch(call); appendTranscript(call, "caller", text); heardCaller(call, text); });
     session.on("output_transcript", ({ text }) => { touch(call); appendTranscript(call, "agent", text); });
-    session.on("turn_complete", () => { closeTranscriptTurn(call); broadcast(call, { type: "turn_complete" }); });
+    session.on("turn_complete", () => { closeTranscriptTurn(call); broadcast(call, { type: "turn_complete" }); scheduleClaimCheck(call); });
     session.on("usage", (usage) => {
       if (call.provider === "chatgpt") {
         call.audioMs = Math.max(call.audioMs, Number(usage?.audioMs) || 0);
@@ -790,23 +822,28 @@ export function createCallManager({
         if (typeof id !== "string" || !id) return respond({ error: "A task needs its tool call id." });
         const muting = muteCommand(call, args?.request);
         if (muting) return respond(muting);
-        if (!call.taskAdmissions.has(id)) {
-          // A question about the caller's own conversations is answered from their list or the
-          // thread, never posted as a task (the voice has the tools; the agent would answer from
-          // one thread only). A remark, or a request cut off mid-phrase, is held for the caller.
-          const answered = await answeredHere(call, args);
-          if (answered) return respond(answered, "WHEN_IDLE");
-          const held = holdRequest(call, args);
-          if (held) return respond(held, "WHEN_IDLE");
-          call.heldRequest = null;
-        }
-        if (!call.taskAdmissions.has(id)) {
-          if (call.taskAdmissions.size >= MAX_TASKS_PER_CALL) return respond({ error: "This call has reached its task limit." }, "WHEN_IDLE");
-          const admission = admitTask(call, id, args).catch(error => ({ response: { error: clean(error?.message || "tool failed", 300) }, scheduling: "WHEN_IDLE" }));
-          call.taskAdmissions.set(id, admission);
-        }
-        const { response, scheduling } = await call.taskAdmissions.get(id);
-        return respond(response, scheduling);
+        // While a run_task is being answered, the voice saying "sent" is not checked (./dispatch-claim.ts).
+        call.runTasksInFlight += 1;
+        try {
+          if (!call.taskAdmissions.has(id)) {
+            // A question about the caller's own conversations is answered from their list or the
+            // thread, never posted as a task (the voice has the tools; the agent would answer from
+            // one thread only). A remark, or a request cut off mid-phrase, is held for the caller.
+            const answered = await answeredHere(call, args);
+            if (answered) return respond(answered, "WHEN_IDLE");
+            const held = holdRequest(call, args);
+            if (held) return respond(held, "WHEN_IDLE");
+            call.heldRequest = null;
+          }
+          if (!call.taskAdmissions.has(id)) {
+            if (call.taskAdmissions.size >= MAX_TASKS_PER_CALL) return respond({ error: "This call has reached its task limit." }, "WHEN_IDLE");
+            const admission = admitTask(call, id, args).catch(error => ({ response: { error: clean(error?.message || "tool failed", 300) }, scheduling: "WHEN_IDLE" }));
+            call.taskAdmissions.set(id, admission);
+          }
+          const { response, scheduling } = await call.taskAdmissions.get(id);
+          if (response?.status === "started") call.lastDispatchMs = now();
+          return respond(response, scheduling);
+        } finally { call.runTasksInFlight -= 1; }
       }
       if (name === "check_tasks") return respond({ tasks: [...call.tasks.values()].map((t) => ({ task: t.id, status: t.status, conversation: t.channelName, request: t.request.slice(0, 200),
         seconds: Math.round(((t.endedMs || now()) - t.startedMs) / 1000), ...(t.status === "running" && t.activity ? { activity: t.activity, activitySecondsAgo: Math.round((now() - (t.activityMs || now())) / 1000) } : {}),
@@ -891,7 +928,11 @@ export function createCallManager({
     const what = `${kind} conversation${total === 1 ? "" : "s"}`;
     if (!shown) return `There are no ${kind} conversations${listed.unavailable ? " that could be read right now" : ""}.`;
     const where = placesLine(listed.places, kind);
-    if (listed.more || total > shown) return `These are the ${shown} most recent of ${total} ${what}; ${total - shown} more are not listed. When asked how many there are, say ${total}, and say you read only the most recent ${shown}.${where ? ` ${where}` : ""}`;
+    // A chat system's read of the index was cut at its bound (conversation service `cut`): the
+    // total still counts every one; say that only the newest were read and how to find the others.
+    const cut = Number.isInteger(listed.cut?.read) && Number.isInteger(listed.cut?.total)
+      ? ` The list holds only the newest ${listed.cut.read} of the ${listed.cut.total}; search_conversations with words of a title finds an older one.` : "";
+    if (listed.more || total > shown) return `These are the ${shown} most recent of ${total} ${what}; ${total - shown} more are not listed. When asked how many there are, say ${total}, and say you read only the most recent ${shown}.${cut}${where ? ` ${where}` : ""}`;
     return `These are all ${total} ${what}.${where ? ` ${where}` : ""}`;
   }
   // Each row names its own channel in a ready-to-say line, so rows that share a title ("Voice call
@@ -954,13 +995,25 @@ export function createCallManager({
       if (!call.bound) return { error: "The call is not in a conversation yet. Name the conversation to read, or list them first." };
       if (!call.bound.threadTs) return { conversation: call.bound.channelName, current: true, messages: [], note: "The call is at the top level of this conversation: no thread is open yet, so there is nothing to read here." };
       const read = await service.messages(call.bound.actor, call.bound.channelId, call.bound.threadTs, { limit });
-      return { conversation: call.bound.channelName, ...(call.bound.title ? { title: call.bound.title } : {}), current: true, messages: read.messages, ...(call.bound.isDM ? { scope: DM_THREAD_SCOPE } : {}) };
+      return { about: readFrom(call.bound.channelName, call.bound.title, null), conversation: call.bound.channelName, ...(call.bound.title ? { title: call.bound.title } : {}), current: true, messages: read.messages, ...(call.bound.isDM ? { scope: DM_THREAD_SCOPE } : {}) };
     }
     // Another conversation: admitted by the same rule as moving the call there (own, or channel-wide).
     const read = await service.read(person(call), target.channelId, target.threadTs, { limit, channelWide: true });
     const isDM = read.conversation === channelLabel({ isDM: true }, target.channelId); // the label a direct message gets
-    return { conversation: read.conversation, ...(target.title ? { title: target.title } : {}), id: `${target.channelId}:${target.threadTs}`, current: false,
+    return { about: readFrom(read.conversation, target.title, call.bound || {}), conversation: read.conversation, ...(target.title ? { title: target.title } : {}), id: `${target.channelId}:${target.threadTs}`, current: false,
       note: "Read without moving the call: a task still goes to the conversation the call is in.", messages: read.messages, ...(isDM ? { scope: DM_THREAD_SCOPE } : {}) };
+  }
+  // Where the messages a read returns come from, first in its answer: a voice that read another
+  // conversation's thread said its content as if it were this thread's. `bound` is the call's own
+  // place, named when the read is of ANOTHER conversation (null when it is the current one; {}
+  // when the call is in no conversation).
+  function readFrom(conversation, title, bound) {
+    const what = `${title ? `the thread "${clean(title, 160)}" in ` : ""}${conversation || "a conversation"}`;
+    if (!bound) return `These messages are from ${what}, the conversation the call is in.`;
+    const say = `When you report them, say first that they come from ${what}`;
+    if (!bound.channelName) return `These messages are from ${what}. ${say}.`;
+    const here = `${bound.threadTs && bound.title ? `the thread "${clean(bound.title, 160)}" in ` : ""}${bound.channelName}`;
+    return `These messages are from ${what}: ANOTHER conversation, not the one the call is in (${here}). ${say}; never present them as this conversation's.`;
   }
 
   // A run_task that asks about the caller's own conversations ("what's in my direct messages?",
@@ -1054,7 +1107,7 @@ export function createCallManager({
 
   async function admitTask(call, id, args) {
     const respond = (response, scheduling) => ({ response, scheduling });
-    if (!call.bound) return respond({ error: "The call is not in a conversation yet. Switch to one first (list_conversations, then switch_conversation)." }, "WHEN_IDLE");
+    if (!call.bound) return respond({ error: "The call is not in a conversation yet, so nothing was sent. Switch to one first (list_conversations, then switch_conversation; channel \"direct messages\" for the caller's direct messages), then send the request again." }, "WHEN_IDLE");
     const request = clean(args?.request, MAX_REQUEST_CHARS);
     if (!request) return respond({ error: "The request was empty." }, "SILENT");
     if (call.tasks.size >= MAX_TASKS_PER_CALL) return respond({ error: "This call has reached its task limit; end the call and start a new one for more." }, "WHEN_IDLE");

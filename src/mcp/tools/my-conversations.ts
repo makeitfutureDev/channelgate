@@ -119,7 +119,11 @@ export function register(server: ServerLike, ctx: Context): void {
           const rows = (out.data.conversations || []) as { id: string; title: string; channel: string; status: string; lastActivity: string }[];
           if (!rows.length) return ctx.text(out.data.unavailable ? "Your conversations could not be loaded right now. Try again in a moment." : "No conversations match.");
           const lines = rows.map((row) => `- ${row.title} — ${row.channel} — ${row.status || "open"}${row.lastActivity ? ` — last activity ${row.lastActivity} UTC` : ""} — id \`${row.id}\``);
-          const tail = out.data.more ? `\n\nOnly the ${rows.length} most recent are listed; narrow with \`channel\`, \`query\` or \`status\`, or raise \`limit\`.` : "";
+          // A chat system's read was cut at its bound: say how many were read of how many, and how
+          // to reach the others (the service's `cut`; the total above already counts them).
+          const say = typeof out.data.cut?.say === "string" ? out.data.cut.say : "";
+          const cut = say ? `\n${say.charAt(0).toUpperCase()}${say.slice(1)}.` : "";
+          const tail = (out.data.more ? `\n\nOnly the ${rows.length} most recent are listed; narrow with \`channel\`, \`query\` or \`status\`, or raise \`limit\`.` : "") + cut;
           const totals = countsLine(out.data, String(status || "open"));
           return ctx.text(`${totals ? `${totals}\n` : ""}${rows.length} ${out.data.everything ? `of the channel's conversation${rows.length === 1 ? "" : "s"}` : `of your conversation${rows.length === 1 ? "" : "s"}`}:\n${lines.join("\n")}${tail}`);
         },

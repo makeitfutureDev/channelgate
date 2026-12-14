@@ -28,6 +28,42 @@
   waits out a rate limit without holding up anything else. The view says "Refreshed at …" or
   "Already refreshed at …; showing that check." What Home shows is otherwise unchanged; Teams and
   Google Chat are not affected.
+- Fixed: in a voice call at a conversation's top level (no thread open), "set the effort to high"
+  changed nothing. The Gemini voice asked for the thread's setting, the gateway answered that
+  there was no thread, the voice asked its own question, and the caller's yes then only produced
+  the read-back, which did not name the conversation. Now a thread asked for at the top level is
+  answered, in one sentence, that there is no thread here, followed by the read-back of the
+  conversation's default ("This changes the default of this conversation (#ops), which its
+  threads follow unless they have a choice of their own. Change Effort from default to high."),
+  and the caller's yes changes it. Every read-back of a conversation's default names the
+  conversation, also from inside a thread. The yes rules are unchanged (the caller's own words,
+  after the read-back, same conversation, within two minutes, no other tool call between), and
+  a member who may not change the default is refused in the settings layer's words.
+- Fixed: in a Gemini voice call, a request for the agent was sometimes answered by the voice
+  itself and never sent: "check what the last deploy said" was answered from another
+  conversation's title in the call's list, "check whether I have any unread mail" from the
+  conversation list, and once the voice said "sent" with no task behind it; "deschide mesajele
+  directe" listed the direct messages instead of opening them. The voice is now told, early and in
+  `run_task`'s own description, that anything to be done, written, sent, changed, checked or looked
+  up, or answered by the agent, is a task, that its reading tools only say what a thread or the
+  list already says, and to ask "Shall I send that to the agent?" when unsure. The gateway checks
+  what the voice says after each turn: a claim that a request was sent with no task started since
+  the caller last spoke makes the gateway tell the voice nothing was sent, and the voice corrects
+  itself. A read of another conversation now says first which conversation the messages come
+  from, and "open my direct messages" in any language moves the call there. The ChatGPT voice
+  (GPT-Live, no tools) is unchanged.
+- Fixed: a person with more than 1,000 of their own conversations saw exactly 1,000. The Activity
+  page's counts, the `my_conversations` list and a voice call's list all said "1,000", nothing said
+  the list was cut, and the oldest ones could not be reached, not even by search: every read of a
+  person's thread index (Slack's and the gateway's own for Microsoft Teams and Google Chat) listed
+  at most 1,000 and stopped counting there, and Slack's searched only what it kept. A read still
+  lists at most 1,000, but now counts every match past that, and its search and an exact lookup
+  read every thread. The counts everywhere are the real numbers. When the list was cut, the
+  Activity page says so in one line ("Showing the newest 100 of 1,028 open conversations. Search
+  looks through all of them; Load more shows older ones."), its search box also asks the server,
+  which searches every thread, and Load more keeps going past 1,000. `my_conversations` adds
+  "Showing the newest 1,000 of 1,028; search with a word from the title, or name the channel, to
+  find older ones." and a voice call says the same.
 - Fixed: on the admin dashboard's Conversations page, opening a Microsoft Teams or Google Chat
   conversation left the address at `/conversations`, so a reload or a shared link did not reopen
   it (a Slack conversation's address did). Every conversation now gets its own address, the id

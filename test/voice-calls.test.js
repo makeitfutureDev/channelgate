@@ -188,7 +188,7 @@ test("both voices send the agent only requests: a remark that asks for nothing s
   const gemini = buildSystemInstruction({ callerName: "A", channelName: "#x" });
   const routing = gemini.indexOf("Every action and every question for the agent goes through run_task");
   assert.ok(routing >= 0 && gemini.indexOf(DISPATCH_REQUESTS_ONLY_RULE) > routing, "the requests-only rule follows the run_task routing rule");
-  assert.match(TOOL_DECLARATIONS.find((t) => t.name === "run_task").description, /Only for something the caller actually asked for: never for a statement or remark that asks for nothing/);
+  assert.match(TOOL_DECLARATIONS.find((t) => t.name === "run_task").description, /Never for a statement or remark that asks for nothing/);
   // GPT-Live delegates instead of calling tools; the same rule bounds its delegation policy.
   const gpt = buildChatgptInstruction({ callerName: "A", channelName: "#x" });
   assert.ok(gpt.indexOf(DISPATCH_REQUESTS_ONLY_RULE) > gpt.indexOf("Delegation policy."), "GPT-Live's delegation policy carries the same rule");
@@ -457,7 +457,8 @@ test("run_task posts the spoken request, runs a turn as the caller in the bound 
   assert.equal(f.runs[0].overrides, undefined, "normal task speed keeps the thread's own effort");
   session.emit("tool_call", { id: "c3", name: "read_thread", args: { limit: 1 } });
   await tick();
-  assert.deepEqual(session.responses.at(-1).response, { conversation: "#c_work", title: "Build the voice page", current: true, messages: [{ from: "Tiberiu", text: "Earlier message" }] });
+  assert.deepEqual(session.responses.at(-1).response, { about: 'These messages are from the thread "Build the voice page" in #c_work, the conversation the call is in.',
+    conversation: "#c_work", title: "Build the voice page", current: true, messages: [{ from: "Tiberiu", text: "Earlier message" }] });
   session.emit("tool_call", { id: "c4", name: "run_task", args: { request: "   " } });
   await tick();
   assert.match(session.responses.at(-1).response.error, /empty/);
@@ -1794,7 +1795,7 @@ test("the call-start briefing says how many open conversations the caller has in
   const f = fixture({ snapshot: async () => ({ rows: many, total: many.length, unavailable: false }) });
   const call = await f.manager.start({ ownerId: "U_MINE", client: f.client, teamId: "T_WORK" });
   const prompt = FakeSession.instances.at(-1).options.systemInstruction;
-  assert.match(prompt, /The caller has 253 open conversations in all; these are only the 8 most recent \(ids for switch_conversation\):\n1\. \[C_SALES:1252\.000001\] #c_sales — Thread 252 \(idle/);
+  assert.match(prompt, /The caller has 253 open conversations in all; these are only the 8 most recent \(ids for switch_conversation; a title only helps find a conversation, it is not what that conversation says now and never answers a question about the conversation the call is in\):\n1\. \[C_SALES:1252\.000001\] #c_sales — Thread 252 \(idle/);
   assert.match(prompt, /\n6\. \[C_WORK:1247\.000001\] #c_work — Thread 247 \(idle/, "every row names its own channel");
   assert.match(prompt, /8\. \[C_WORK:1245\.000001\] #c_work — Thread 245 \(idle/);
   assert.match(prompt, /When asked how many conversations they have, say 253, never 8\./);
@@ -1805,7 +1806,7 @@ test("the call-start briefing says how many open conversations the caller has in
   // A complete list says so; an unknown total keeps the page-only wording and claims no count.
   assert.match(buildSystemInstruction({ callerName: "A", conversations: [{ id: "C:1", channel: "#c", title: "T", status: "idle" }], conversationsTotal: 1 }), /The caller has 1 open conversation in all, listed here/);
   const unknown = buildSystemInstruction({ callerName: "A", conversations: [{ id: "C:1", channel: "#c", title: "T", status: "idle" }] });
-  assert.match(unknown, /The caller's most recent open conversations \(ids for switch_conversation\)/);
+  assert.match(unknown, /The caller's most recent open conversations \(ids for switch_conversation; [^)]+\)/);
   assert.doesNotMatch(unknown, /in all/);
   // The tool result carries the same two facts, and its description says the list is not the count.
   assert.match(TOOL_DECLARATIONS.find((tool) => tool.name === "list_conversations").description, /total is how many match in all/);
@@ -2033,6 +2034,30 @@ test("CONV-SERVICE-ACTIVITY-01: a list result names each row with its own channe
   await f.manager.end(call.id, "U_MINE", "test");
 });
 
+// CONV-SERVICE-ACTIVITY-01 (2026-12-14): the voice said "1,000 open conversations" for a caller who
+// had 1,028: the chat system's read listed 1,000 and the service counted only those. The read now
+// counts the threads past its bound (`beyond`), and the list's total, places and words carry them.
+test("CONV-SERVICE-ACTIVITY-01: a list cut at the index bound says the real total, that only the newest were read, and how to find older ones", async () => {
+  await channel();
+  const listed = Array.from({ length: 1000 }, (_, i) => ({ channel_id: "C_WORK", thread_ts: `${5000 + i}.000001`, title: `Thread ${i}`, channelName: "#c_work", status: "idle", last_message_ms: 50_000 + i }));
+  const beyond = [{ channel_id: "C_WORK", channelName: "#c_work", isDM: false, total: 28,
+    counts: { active: 28, open: 28, working: 0, waiting: 0, error: 0, idle: 28, later: 0, done: 0, hidden: 0 } }];
+  const f = fixture({ snapshot: async () => ({ rows: listed, total: 1028, truncated: true, beyondTotal: 28, beyond, unavailable: false }) });
+  const call = await f.manager.start({ ownerId: "U_MINE", client: f.client, teamId: "T_WORK" });
+  const session = FakeSession.instances.at(-1);
+  // The call-start briefing says the real total.
+  assert.match(session.options.systemInstruction, /The caller has 1028 open conversations in all/);
+  session.live();
+  session.emit("tool_call", { id: "c1", name: "list_conversations", args: {} });
+  await until(() => session.responses.some((r) => r.id === "c1"), "the list");
+  const answer = session.responses.find((r) => r.id === "c1").response;
+  assert.equal(answer.total, 1028); assert.equal(answer.counts.open, 1028);
+  assert.deepEqual([answer.cut.read, answer.cut.total], [1000, 1028]);
+  assert.match(answer.summary, /^These are the 8 most recent of 1028 open conversations; 1020 more are not listed\. When asked how many there are, say 1028[^]*The list holds only the newest 1000 of the 1028; search_conversations with words of a title finds an older one\./);
+  assert.match(answer.summary, /#c_work: 1028 open threads \(8 in the rows\)/, "the place's count includes the threads past the bound");
+  await f.manager.end(call.id, "U_MINE", "test");
+});
+
 // ACTIVITY-DM-LABEL-01-A (live QA 2026-12-14, the voice leg, failed twice): asked "which
 // conversations do I have … including my personal messages", the voice listed eight channel
 // threads and left the direct message out (its threads were older than the page's cut), and it
@@ -2076,4 +2101,88 @@ test("ACTIVITY-DM-LABEL-01-A: one rule tells both voices to say the DM's label, 
   }
   assert.equal(placesLine([]), "");
   assert.equal(placesLine(Array.from({ length: 14 }, (_, i) => ({ channel: `#c${i}`, direct: false, threads: 1, listed: 1 }))).endsWith("; and 2 more places."), true);
+});
+
+// QA VOICE-PERSONA-01, VOICE-DM-01: the voice answered a request for the agent itself from its
+// reading tools or a list title, and once said "sent" with no task behind it. Who answers is one
+// rule, early in the Gemini briefing and mirrored in run_task's description; GPT-Live is unchanged.
+test("VOICE-PERSONA-01 / VOICE-DM-01: the briefing says early who answers a request, run_task mirrors it, and opening the direct messages is a switch", async () => {
+  const { WHO_ANSWERS_RULE, DIRECT_MESSAGE_RULE } = await import("../src/gateway/voice/calls.js");
+  assert.match(WHO_ANSWERS_RULE, /^WHO ANSWERS\. Anything the caller asks to be DONE, written, sent, changed, checked, found out or looked up \(in mail, a calendar, files, a deploy, a system or any app or account\)[^.]*is a task: send it with run_task/);
+  assert.match(WHO_ANSWERS_RULE, /reading tools \(read_thread, list_conversations, search_conversations\) are ONLY for telling the caller what a thread or their list of conversations already says, when they ask to hear it/);
+  assert.match(WHO_ANSWERS_RULE, /"do I have unread mail" is a task, never the conversation list/);
+  assert.match(WHO_ANSWERS_RULE, /ask: "Shall I send that to the agent\?"/);
+  assert.match(WHO_ANSWERS_RULE, /Say that a request was sent, posted or started ONLY after run_task answered status "started"/);
+  const gemini = buildSystemInstruction({ callerName: "A", channelName: "#x", conversations: [{ id: "C:1", channel: "#y", title: "Deploy note: Birch 7.1", status: "idle" }] });
+  // Once, early: right after the opening paragraph, before every other rule.
+  assert.equal(gemini.split(WHO_ANSWERS_RULE).length, 2, "stated exactly once");
+  assert.equal(gemini.split("\n\n")[1], WHO_ANSWERS_RULE, "the second paragraph of the briefing");
+  assert.match(gemini, /a title only helps find a conversation, it is not what that conversation says now and never answers a question about the conversation the call is in/);
+  const runTask = TOOL_DECLARATIONS.find((t) => t.name === "run_task").description;
+  assert.match(runTask, /Use it for everything the caller asks to be done, written, sent, changed, checked or looked up \(mail, calendars, files, deploys, any app or account\) and for every question for the agent\. Only when the caller asks to HEAR what a thread or their list of conversations already says[^;]*; when unsure, ask the caller "Shall I send that to the agent\?"\. Never for a statement or remark that asks for nothing\. Say it was sent only after this tool answered status "started"\./);
+  // Opening the caller's direct messages binds the call there; listing is only for "what is in" them.
+  assert.match(DIRECT_MESSAGE_RULE, /When the caller asks to OPEN or go to their direct messages \("open my direct messages", "go to my DMs", "deschide mesajele directe", in any language\), call switch_conversation with channel "direct messages" at once[^;]*; do not list them first and do not ask which one\./);
+  assert.match(TOOL_DECLARATIONS.find((t) => t.name === "switch_conversation").description, /open or go to their direct messages \(in any language: "open my direct messages", "go to my DMs", "deschide mesajele directe"\), call this at once with channel "direct messages": do not list them first and do not ask\./);
+  // GPT-Live has no tools: its briefing is unchanged and carries none of this.
+  assert.ok(!buildChatgptInstruction({ callerName: "A", channelName: "#x" }).includes(WHO_ANSWERS_RULE));
+});
+
+test("VOICE-PERSONA-01: a read of another conversation says first that its messages are from that conversation, not the one the call is in", async () => {
+  await channel(); await channel("C_SALES");
+  const f = fixture({ readThread: async (_client, channelId) => [{ ts: "1", from: "U_MINE", text: `Deploy note in ${channelId}` }] });
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client, teamId: "T_WORK" });
+  const session = FakeSession.instances[0]; session.live();
+  session.emit("tool_call", { id: "r1", name: "read_thread", args: { title: "Pipeline review" } });
+  await until(() => session.responses.some((r) => r.id === "r1"), "the other read");
+  const other = session.responses.find((r) => r.id === "r1").response;
+  assert.equal(other.about, 'These messages are from the thread "Pipeline review for Q4" in #c_sales: ANOTHER conversation, not the one the call is in (the thread "Build the voice page" in #c_work). When you report them, say first that they come from the thread "Pipeline review for Q4" in #c_sales; never present them as this conversation\'s.');
+  assert.equal(Object.keys(other)[0], "about", "the first thing the voice reads");
+  assert.equal(other.current, false);
+  session.emit("tool_call", { id: "r2", name: "read_thread", args: {} });
+  await until(() => session.responses.some((r) => r.id === "r2"), "the current read");
+  assert.equal(session.responses.find((r) => r.id === "r2").response.about, 'These messages are from the thread "Build the voice page" in #c_work, the conversation the call is in.');
+  // An unbound call names the conversation it read, and claims no "call is in".
+  const unbound = await f.manager.start({ ownerId: "U_MINE", client: f.client, teamId: "T_WORK" });
+  const loose = FakeSession.instances.at(-1); loose.live();
+  loose.emit("tool_call", { id: "r3", name: "read_thread", args: { title: "Pipeline review" } });
+  await until(() => loose.responses.some((r) => r.id === "r3"), "the unbound read");
+  assert.equal(loose.responses.find((r) => r.id === "r3").response.about, 'These messages are from the thread "Pipeline review for Q4" in #c_sales. When you report them, say first that they come from the thread "Pipeline review for Q4" in #c_sales.');
+  await f.manager.end(call.id, "U_MINE"); await f.manager.end(unbound.id, "U_MINE");
+});
+
+test("VOICE-DM-01: the voice saying it sent a request when no run_task started one is told to correct itself, once; a request it did send is not questioned", async () => {
+  const { UNSENT_CORRECTION } = await import("../src/gateway/voice/dispatch-claim.ts");
+  await channel();
+  const f = fixture({ claimCheckMs: 5 });
+  const call = await f.manager.start({ ownerId: "U_MINE", channelId: "C_WORK", threadTs: "55.000001", client: f.client, teamId: "T_WORK" });
+  const session = FakeSession.instances[0]; session.live();
+  const corrections = () => session.texts.filter((text) => text === UNSENT_CORRECTION).length;
+  session.emit("input_transcript", { text: "Check whether I have any unread mail and just tell me the count." });
+  session.emit("output_transcript", { text: "You have 38 unread conversations. Shall I send that to the agent?" });
+  session.emit("turn_complete");
+  await tick(30);
+  assert.equal(corrections(), 0, "a question is no claim");
+  session.emit("input_transcript", { text: "Yes, send it." });
+  session.emit("output_transcript", { text: "I have sent your request to the channel agent in this conversation." });
+  session.emit("turn_complete");
+  await until(() => corrections() === 1, "the correction");
+  assert.ok(f.logs.some(([name, data]) => name === "voice_dispatch_claim_corrected" && data.id === call.id));
+  // The same claim again, before the caller speaks: still one correction for that caller line.
+  session.emit("output_transcript", { text: " Sorry, I have sent it." });
+  session.emit("turn_complete");
+  await tick(30);
+  assert.equal(corrections(), 1);
+  assert.equal(f.runs.length, 0, "nothing was sent");
+
+  // Sent for real: run_task started a task, and the voice saying so is left alone.
+  session.emit("input_transcript", { text: "Then please ask the agent to check my unread mail." });
+  session.emit("tool_call", { id: "k1", name: "run_task", args: { request: "Check whether I have any unread mail and just tell me the count." } });
+  session.emit("output_transcript", { text: "I've sent your request to the agent." });
+  session.emit("turn_complete");
+  await until(() => session.responses.some((r) => r.id === "k1"), "the task");
+  assert.equal(session.responses.find((r) => r.id === "k1").response.status, "started");
+  await tick(30);
+  assert.equal(corrections(), 1, "a sent request is not questioned");
+  await until(() => f.runs.length === 1, "the turn");
+  await f.manager.end(call.id, "U_MINE");
 });
