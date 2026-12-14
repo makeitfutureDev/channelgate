@@ -68,6 +68,42 @@ Engine-dependent. Tests `test/session-adopt.test.js`, `test/terminal-attach.test
 `test/typed-commands-xplat.test.ts` (`test/fixtures/chat-resume-handler.mjs`, Teams and Google
 Chat, both harnesses). → TEST-PLAN: A session continued in a terminal is what its thread continues.
 
+## What the gateway hands the agent steers its answer (0.7.3, 2026-12-14)
+
+Live runs made the right calls and then answered badly, or skipped a gateway tool, because the
+text the gateway gives the agent did not say what to do. Each fix is text or a tool result,
+the same on Slack, Microsoft Teams and Google Chat and for Claude Code and Codex:
+- **An expired sign-in is named as expired.** The requester's own SDK-mode `COMPOSIO_SEARCH_TOOLS`
+  answer gets one "Gateway note" line (`src/mcp/composio-connection-hint.ts`, added by the
+  approval transport `src/mcp/composio-approval.js`) when a toolkit in it has no active
+  connection: an account the answer shows as expired, failed, inactive or revoked is named with
+  "Reconnect on their Activity page → Settings → Connections → the application", never a new
+  connection; otherwise the agent is told to call `list_credentials` (type `app_connection`)
+  before answering if the person expected one. No provider call is added; the shared
+  `composio-agent` and token-mode searches get no note.
+- **Masked identifiers are passed on.** `list_credentials` says the masked forms it shows
+  (prefix…last four, …last four, a key's fingerprint) are safe to repeat and tell two credentials
+  apart, and a listing that shows one ends with a line saying to pass each on exactly as shown.
+- **A schedule update is its own read-back.** `schedules` `update` answers with the saved task's
+  id, on/off state, title, cadence and next run and the stored prompt (up to 1,500 characters;
+  an unchanged prompt is only counted), then "Every field this call did not set is as it was."
+- **The per-attempt credential note says what it is.** Its first line says the names are
+  environment variables only and that API tokens, skill tokens, SSH keys and app connections are
+  listed by `list_credentials`; its egress part ends with the rule that a request to make a
+  secret hidden or readable, or to let it be sent to a server, is carried out with
+  `change_credential` even when the note already shows it that way. (The note cannot tell a
+  secret readable by its kind from one an admin pinned readable; the listing can.)
+- **Read-only uses the file tools.** A Read-only attempt with Auto off is told, in its posture
+  facts (`READ_ONLY_FILE_TOOLS`, `src/gateway/runtime-access.js`), to list, search and read files
+  with its own file tools rather than a shell command (which asks for approval there) and to name
+  a file in an additional folder by its full path. Not in the managed instruction block, whose
+  size is held at its ceiling.
+- **"Remind me" pings the person who asked.** The `schedules` text and the manual's reminders
+  page say a reminder someone asks for themself is `kind:'reminder'`, `notify:'user'` with their
+  id; a reminder for the channel and a recurring task keep the @channel default; a reminder's
+  prompt is the person's own words. No default changed in code. An admin's stored override of
+  `reminders.md` is reported as behind the shipped page, as for any changed page.
+
 ## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
 
 Fixed. `my_conversations` `read` and a voice call's read named the sender of every Slack message
@@ -7851,8 +7887,11 @@ the deploy", "mark it done". The agent uses one tool, `my_conversations`, with t
   instructions, which every full-toolset turn receives up front, now state the same rule
   (`DM_ASK_ROUTING` in `src/mcp/gateway-server.js`): in the person's own direct message their
   "ask #sales …" goes to `my_conversations` (action `send`) with `channel`; agent mail is for an answer
-  the agent's own task needs, and from a channel thread another channel is reached only with
-  agent mail (one instruction text serves both, so it says both). Codex reads tool
+  the agent's own task needs, and from a channel thread `my_conversations` still works on that
+  channel's own threads (`list`, `read`, `send` into another thread there) while only another
+  conversation is reached with agent mail (one instruction text serves both, so it says both;
+  the earlier "another channel is reached only with agent mail" made Claude refuse a request
+  into another thread of the same channel, 2026-12-14). Codex reads tool
   descriptions directly and was already correct.
 - **The reading and posting pages point to these tools first (2026-12-02).** Asked "What's open in
   #<channel>?" and "tell the <title> thread to …" in a direct message, Codex opened the guide's
@@ -13225,8 +13264,11 @@ their normal streaming behavior.
   folder, access policy and guest list, environment secrets, skills and template, engine, model and
   every mode switch — re-projected from the origin's current meta on every inbound message and
   every spawn, so a rotated secret or a narrowed policy in the origin reaches the code channel at
-  once. It keeps its own Slack identity, sessions, container and HOME volume; it mounts the same
-  host folder. The origin's gateway-owned default folder is accepted as its folder regardless of
+  once. It keeps its own Slack identity, sessions, container and HOME volume, and its own
+  membership state (whether the bot is in it, whether it was closed; never the origin's); it mounts
+  the same host folder. The bot created the channel, so opening it records the bot as a member and
+  confirms that to the membership gate, also while Slack membership is being verified again after a
+  reconnect (unless a further reconnect happened during the create). The origin's gateway-owned default folder is accepted as its folder regardless of
   the allowlisted filesystem root; a custom origin folder still passes containment.
 - **Files: a task branch by default.** When the origin folder is a git repository the daemon
   creates branch `code/<slug>` in a worktree at `.worktrees/<slug>` inside it (from the checkout's

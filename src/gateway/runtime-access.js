@@ -7,7 +7,7 @@ import { networkEnforcedFor } from "../engines/network-policy.js";
 import { describeExtraFolders, extraFolderDirectories } from "./extra-folders.js";
 import { agentSshDir } from "../config/agent-ssh.js";
 import { describePidsUse } from "../runtimes/container/pids-pressure.js";
-import { MODE_NOTES, autoNote } from "./modes.js";
+import { MODE_NOTES, READ_ONLY_FILE_TOOLS, autoNote } from "./modes.js";
 
 function canonicalHostPath(value) {
   try { return realpathSync(value); } catch { return path.resolve(value); }
@@ -62,6 +62,7 @@ export function postureSwitchesNote(mode, autoMode) {
     return "Mode and Auto for this attempt are unknown because the resolved switches were not supplied. Do not infer them from earlier turns or from the tools you see.";
   }
   return `Mode for THIS attempt: **${mode}** — ${MODE_NOTES[mode]}. Auto for THIS attempt: **${autoMode ? "on" : "off"}** — ${autoNote(autoMode)}. `
+    + (mode === "read" && !autoMode ? `${READ_ONLY_FILE_TOOLS} ` : "")
     + "These are this conversation's current switches; they supersede earlier turns and any earlier copy of the gateway instructions in this session.";
 }
 

@@ -9,6 +9,9 @@ import path from "node:path";
 import { resolveSlackConfig } from "../config/settings.js";
 import { upsertChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta } from "../config/store.js";
 import { ensureChannelFolder } from "../gateway/folders.js";
+import { confirmSlackMembership, slackMembershipEpoch } from "../gateway/channel-membership.js";
+import { agentPresentPatch } from "../gateway/conversation-presence.ts";
+import { withChannelMembershipLock } from "../platforms/membership-lock.ts";
 import { logEvent } from "../util/logger.js";
 import {
   CODE_CHANNEL_VIEW_MAX_BYTES, computeCodeChannelDiff, decideCodeChannelMode, describeRepository,
@@ -218,6 +221,9 @@ export async function openCodeChannel({
 }, { api = slackApi } = {}) {
   const sessionId = `cgcc:${originChannelId}:${originThreadTs || originMessageTs || Date.now()}`;
   const decision = decideCodeChannelMode(originDir, mode);
+  // Read before the create: a reconnect after this point starts a new membership epoch, and the
+  // confirmation below then counts for nothing (the reconnect's own pass decides the channel).
+  const membershipEpoch = slackMembershipEpoch();
   const channelId = await createCodeChannel({
     name: String(name || "").trim().slice(0, 80),
     originChannelId,
@@ -252,10 +258,20 @@ export async function openCodeChannel({
     archivedAt: "",
   };
   const existing = await getChannelMeta(entry.slug);
+  // The bot created this channel, so it is a member of it: the record says so (the origin's own
+  // membership state is never inherited), and the membership gate is told so. While Slack
+  // membership is being re-verified after a reconnect, nothing else would confirm a channel made
+  // seconds ago, and provisioning its folder would refuse it. A save never overrides lifecycle
+  // fields a membership event already stored (config/store.js saveChannelMeta).
   const meta = inheritedCodeChannelMeta(originMeta, {
     channelId, name: entry.name, type: entry.type, platform: "slack", codeChannel: { ...(existing?.codeChannel || {}), ...cc },
+    ...agentPresentPatch(),
   });
   await saveChannelMeta(entry.slug, meta);
+  await withChannelMembershipLock(channelId, async () => {
+    const stored = await getChannelMeta(entry.slug);
+    if (stored?.botMembership === "member" && !stored.archived) confirmSlackMembership(channelId, membershipEpoch);
+  });
   await ensureChannelFolder(entry.slug, meta);
   const items = await defaultContextItems(cc, originDir);
   await Promise.allSettled([

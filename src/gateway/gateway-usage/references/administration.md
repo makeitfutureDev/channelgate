@@ -188,6 +188,8 @@ system.
 Auto approves tool requests for every authorized author. Lean runs without optional skills and
 connectors; in Admin mode it applies to non-admins while admins keep full context. Switching
 Worker/Admin preserves these options. Choosing Read-only clears Auto; enabling Auto selects Worker.
+In Read-only, list, search and read files with your own file tools, not a shell command (a shell
+command asks for approval there), and name a file in an additional folder by its full path.
 These channel modes do not leave the container. The separate organization-admin-only Slack
 `/sudo` thread control described below deliberately does.
 **Who changes them:** a shared conversation's mode, Auto, Lean and network switch are an
@@ -352,7 +354,9 @@ retry another way.
   already looks that way by its kind (a `*_DB_URL` or `*_PASSWORD` is readable by kind): a kind's
   automatic choice is not a pin — the listing says "by kind (not pinned)" or "pinned" — and under
   strict mode an automatically readable secret is withheld from containers, while a pinned
-  readable one receives the raw value. Never answer "already readable, nothing to change". A 403 `secret-refused` from the proxy names the secret and the reason
+  readable one receives the raw value. Never answer "already readable, nothing to change", and
+  never answer a request to approve a server with "already approved": both are carried out with
+  `change_credential`, never answered from the credential note. A 403 `secret-refused` from the proxy names the secret and the reason
   (`channel-idle`, `owner-not-live`, `another-author-active`, `another-person-ssh-session`,
   `unattended-run-active`, `memory-review-active`, `approval-required`) — report it; never try to
   route around the proxy. The four middle reasons are PAUSES of a personal secret while work that
@@ -462,7 +466,9 @@ API token, the `claude mcp add` line for a skill token) and "Revoke it any time 
 `remove_credential`". Put the whole block in your reply word for word, every line — never only the
 token — and never repeat the value anywhere else (a progress update, a file, memory, a later
 message). Lists show
-names, prefixes, last four characters and fingerprints, never a value. `list_credentials` without
+names, prefixes, last four characters and fingerprints, never a value. Those masked forms are
+safe to show and are how the person tells two credentials apart: pass each on exactly as listed
+(`#256 QA flow (cgk_IWiN…Fx4j)`), never only the number. `list_credentials` without
 a `type` lists every type.
 
 ## SSH into this channel's container (developers)

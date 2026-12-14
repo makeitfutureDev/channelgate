@@ -141,7 +141,8 @@ export const SECRET_LINES = Object.freeze({
     "not pinned, and the pin is a different state: under strict mode an automatically readable secret is withheld from " +
     "containers and only a pinned readable one receives the raw value. So a request to make a secret readable or hidden " +
     "is ALWAYS carried out with this call, even when it already looks that way by its kind — never answered with \"already " +
-    "readable, nothing to change\". " +
+    "readable, nothing to change\" and never answered from the credential note of this attempt. The same holds for approving " +
+    "a server: an `allow_host` request is carried out with this call, never answered \"already approved\" from that note. " +
     "`allow_host`: approve a server for a HIDDEN secret without waiting for its first-use card — for work that posted no card " +
     "(an SSH session or a background job with no chat thread): run it from this conversation's chat. The request " +
     "is saved as a durable card the secret's tier approves (an admin for the organization's, anyone working here " +

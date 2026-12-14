@@ -31,6 +31,14 @@ export const MODE_NOTES = Object.freeze({
   auto: "autonomous — permission prompts are auto-approved, so nothing stops to ask",
   admin: "every tool with permission prompts bypassed, for an admin author's live turns",
 });
+// Read-only only, said in every attempt's posture facts (runtime-access.js). A run asked to list
+// and search files reached for a shell command first, which asks for approval in this mode
+// (folders.js ASK_WITHOUT_SHELL), and named a file in an additional folder by the folder's name
+// alone. Harness-neutral: "your own file tools", never a tool name. Not in the managed instruction
+// block, whose worst case is held at its byte ceiling (test/folders-generator-paths.test.js).
+export const READ_ONLY_FILE_TOOLS = "List, search and read files with your own file listing, search and read tools, not a shell command "
+  + "(which asks for approval here), and name a file in an additional folder by its full path.";
+
 export function autoNote(on) {
   return on ? "tool requests are automatically approved for every authorized member" : "tools outside the mode allowlist require approval";
 }

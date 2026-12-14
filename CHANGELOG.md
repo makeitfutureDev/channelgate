@@ -66,6 +66,25 @@
   newer saved order; a changed draft is never replaced. The Columns dialog had the same fault with
   the saved column layout and follows the same rule: both Columns buttons wait for the first
   snapshot, an untouched open dialog follows a newer saved layout, a changed draft is kept.
+- Fixed: approving a Slack code channel within about a minute of a Slack reconnect created the
+  channel and then answered "Approved action could not start" ("Slack channel membership has not
+  been verified"), and the open was not recorded. The bot created the channel, so it is a member:
+  the open now records and confirms that, and the code channel no longer takes the origin
+  channel's membership state (its "being verified" mark, or a removal) as its own. Any other
+  channel still waits for the membership check as before.
+
+- Fixed: answers that went wrong after the right tool calls. A person's own app connection whose
+  sign-in expired was reported as "not connected" (the requester's own Composio search answer now
+  names the expired sign-in and the Reconnect path); `list_credentials` answers dropped the masked
+  prefix and last four (the listing now says to pass them on as shown); a schedule edit was
+  reported without a read-back (the update's answer is now the stored task); "list the API
+  tokens" and "make this secret readable" were answered from the per-turn credential note
+  without a tool call (the note now says what it lists and that such a change is made with
+  `change_credential`); a channel thread's request into another thread of the same channel was
+  refused (the gateway's instructions now say `my_conversations` works on that channel's
+  threads); a Read-only conversation asked for a shell approval to list files (the attempt is
+  told to use its own file tools and full paths); and "remind me" pinged the whole channel (it
+  now pings the person who asked, with their own words as the reminder).
 
 - Fixed: reading one of a person's threads for them (`my_conversations` `read`, a voice call's
   read) called any app's message "Agent": a person's file posted through an app acting with their
