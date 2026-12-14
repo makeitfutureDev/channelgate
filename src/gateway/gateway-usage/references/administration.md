@@ -188,6 +188,8 @@ system.
 Auto approves tool requests for every authorized author. Lean runs without optional skills and
 connectors; in Admin mode it applies to non-admins while admins keep full context. Switching
 Worker/Admin preserves these options. Choosing Read-only clears Auto; enabling Auto selects Worker.
+In Read-only, list, search and read files with your own file tools, not a shell command (a shell
+command asks for approval there), and name a file in an additional folder by its full path.
 These channel modes do not leave the container. The separate organization-admin-only Slack
 `/sudo` thread control described below deliberately does.
 **Who changes them:** a shared conversation's mode, Auto, Lean and network switch are an
