@@ -136,6 +136,21 @@ test("a person's turn reads and changes what its own thread runs on, on every ch
   }
 });
 
+test("a reset that leaves the thread on the harness its session started on leads with that, marked as what the person is told", async () => {
+  const { saveSession } = await load("../src/gateway/sessions.js");
+  const claims = thread(slack, { engine: "codex" });
+  // The thread's session was started on Codex; the gateway's default is Claude Code.
+  await saveSession(claims.slug, claims.threadKey, "session-kept-by-tool", "codex");
+  assert.equal((await call(claims, "change_setting", { key: "runtime.harness", value: "codex" })).error, false);
+  const back = await call(claims, "change_setting", { key: "runtime.harness", value: "default" });
+  assert.equal(back.error, false, back.text);
+  assert.equal(back.text.split(": This session")[0], "Tell the person this first", back.text);
+  assert.match(back.text, /^Tell the person this first: This session has no harness or license of its own now, but it started on codex and keeps it: its next message still runs on codex, not on the gateway default \(claude\)\. To move it, set its harness or license to claude for this session\. Stored for this thread — Harness: codex \(this session started on it and keeps it; the gateway default is claude\)/);
+  // Nothing after the headline says the change applies with the next message: the session does not move.
+  assert.doesNotMatch(back.text, /applies from the next message|follows the (conversation|gateway)/);
+  assert.equal(fx.threadRows(claims.slug, claims.threadKey).engine, undefined);
+});
+
 // ── 3. Who may ───────────────────────────────────────────────────────────────────────────────
 
 test("the origin decides: only a turn a person started and is watching changes or reads a setting", async () => {

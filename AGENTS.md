@@ -538,8 +538,9 @@ post/edit the reply in the thread (degraded to the surface's capabilities) → u
   transactions in the store; the replay itself is
   `src/slack/run-recovery.ts`, through the shared turn lifecycle), `usage.js` + `usage-store.ts`
   (the ledger's statements) + `usage-repair.js`,
-  `model-info.js`, `runtime-identity.js` + `runtime-access.js` + `channel-credentials.js` (the
-  per-attempt engine/model, mount and credential-name facts), `diagnosis.js` (a failed run opens
+  `model-info.js`, `runtime-identity.ts` + `runtime-provenance.ts` + `runtime-access.js` +
+  `channel-credentials.js` (the per-attempt engine/model and where each comes from, mount and
+  credential-name facts), `diagnosis.js` (a failed run opens
   a root-cause thread and proposes, never applies), `drivesync.js`, `transcribe.js` (local
   Whisper), `browser-env.js`, `make-toolbox.js`, `safe-fs.js` (no-follow writes under
   agent-writable folders), `channel-files.ts` + `channel-file-root.js` (a channel's file root

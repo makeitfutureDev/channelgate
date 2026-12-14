@@ -44,14 +44,17 @@ export function settingSaid(setting: Pick<SettingView, "label" | "value" | "effe
   return `${setting.label}: ${valueText(setting.effective)} (from ${SOURCES[setting.inheritedFrom]})`;
 }
 
+const SESSION_STAYS_LEAD = "This session has no harness or license of its own now, but it started on";
 /**
  * Said with a change that left a session without a harness or license of its own while its live
  * engine session keeps another one than the default: the change is stored, the session does not
  * move by it. `kept` and `default_` are the harness or license as a setting says them.
  */
 export function sessionStaysText(kept: string, default_: string, from: LevelDefault["from"]): string {
-  return `This session has no harness or license of its own now, but it started on ${kept} and keeps it: its next message still runs on ${kept}, not on ${DEFAULTS[from]} (${default_}). To move it, set its harness or license to ${default_} for this session.`;
+  return `${SESSION_STAYS_LEAD} ${kept} and keeps it: its next message still runs on ${kept}, not on ${DEFAULTS[from]} (${default_}). To move it, set its harness or license to ${default_} for this session.`;
 }
+/** Whether a note is sessionStaysText's: a door that leads with what the person must hear reads it. */
+export const isSessionStaysNote = (note: string): boolean => note.startsWith(SESSION_STAYS_LEAD);
 
 /**
  * What a prepared change would do, as one sentence a door reads back before it commits.

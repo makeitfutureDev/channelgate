@@ -445,6 +445,28 @@ const effort: SettingDefinition<string> = {
 
 export const RUNTIME_SETTINGS: readonly SettingDefinition[] = Object.freeze([harness, license, model, effort].map((definition) => Object.freeze(definition) as unknown as SettingDefinition));
 
+/** One runtime value of a session as the layer reads it: what runs, and where it comes from. */
+export type ThreadRuntimeValue = { effective: string; inheritedFrom: Inherited };
+/**
+ * What one session runs on and where each value comes from, read by the SAME definitions
+ * `list_settings` reads at thread scope (no door, no authority: the caller is the gateway itself,
+ * for its own runtime note, gateway/runtime-provenance.ts). `engine` is the license the session
+ * runs on with the license setting's provenance; `harness` is the harness setting's.
+ */
+export async function readThreadRuntime(slug: string, sessionKey: string, meta: Meta): Promise<Record<"harness" | "engine" | "model" | "effort", ThreadRuntimeValue>> {
+  const ctx = { scope: "thread", target: { slug, sessionKey }, meta, cache: new Map<string, unknown>() } as unknown as ReadContext;
+  // In order, so the four share the one session read the first one caches.
+  const harnessRead = await harness.read(ctx), licenseRead = await license.read(ctx);
+  const modelRead = await model.read(ctx), effortRead = await effort.read(ctx);
+  const session = await sessionOf(ctx);
+  return {
+    harness: { effective: str(harnessRead.effective), inheritedFrom: harnessRead.inheritedFrom },
+    engine: { effective: session.engine, inheritedFrom: licenseRead.inheritedFrom },
+    model: { effective: str(modelRead.effective), inheritedFrom: modelRead.inheritedFrom },
+    effort: { effective: str(effortRead.effective), inheritedFrom: effortRead.inheritedFrom },
+  };
+}
+
 // ── The writer ────────────────────────────────────────────────────────────────────────────────
 type Given = { harness?: string; license?: string | string[]; model?: string; effort?: string };
 
