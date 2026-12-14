@@ -10246,6 +10246,11 @@ Automated:
   a demoted admin 403 at once; nothing moves or is logged.
   Engine-independent: the preview reads stored sessions and settings and runs no turn. Its live
   steps are the confirmation dialogs that use it (registry DEFAULT-LICENSE-PREVIEW-01..04).
+- [x] Chromium, `test/admin-kit-subscriptions-browser.test.ts` (0.7.3, 2026-12-14): with the
+  sign-in revoked while the admin Subscriptions page is open (preview and list answer 401),
+  Make default asks nothing and writes nothing, and the page stops with "Your sign-in has
+  ended. Sign in again to see subscriptions.", no card, no Make default, Refresh disabled.
+  Engine-independent. Live: registry DEFAULT-LICENSE-PREVIEW-04-B (its admin-console leg).
 - [x] Chromium (`CG_BROWSER_MODULE=… CG_BROWSER_EXECUTABLE=…`):
   `test/admin-subscriptions-browser.test.js` (badge, "Hard-coded in 2 channels · 3 pinned
   threads" expanding to the channels with Teams marked, confirm text, Make default, the result

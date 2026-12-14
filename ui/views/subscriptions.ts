@@ -46,6 +46,11 @@ export interface MountedSubscriptions {
 }
 
 export const REFRESH_MS = 600_000;
+// What the page says when its own read finds the sign-in gone and no host has ended it first.
+export const SIGNED_OUT = "Your sign-in has ended. Sign in again to see subscriptions.";
+const signedOut = (error: unknown) => error instanceof ApiError && error.status === 401;
+// Refused for who is asking (no longer an administrator, or the session is gone).
+const refused = (error: unknown) => error instanceof ApiError && (error.status === 401 || error.status === 403);
 
 // ---------------------------------------------------------------------------------------------
 // Facts of one row (pure; exported for the feed's header strip and the tests).
@@ -326,6 +331,15 @@ export function mountSubscriptions(root: Element, options: SubscriptionsOptions)
     fillSignIn();
   }
 
+  // Stop for good: no further read, no cards, only `message`.
+  function end(message: string): void {
+    if (store.get().ended) return;
+    generation++;
+    inflight?.abort();
+    clearTimeout(timer);
+    store.update({ ended: String(message || "This page has stopped updating."), loading: false, data: null, error: "", notice: "" });
+  }
+
   function schedule(): void {
     clearTimeout(timer);
     if (left.signal.aborted || store.get().ended) return;
@@ -350,6 +364,9 @@ export function mountSubscriptions(root: Element, options: SubscriptionsOptions)
       if (fresh()) store.update({ data, error: "", loading: false });
     } catch (error) {
       if (!fresh() || (error as Error)?.name === "AbortError") return;
+      // The sign-in itself is gone (401): a page that kept its cards and Make default would offer
+      // what every later request refuses. A host that ends the page itself has done so already.
+      if (signedOut(error)) { end(SIGNED_OUT); return; }
       store.update(current => ({ loading: false,
         error: current.data ? "Couldn’t refresh. Showing previous usage; limits may have changed." : "Subscription usage is temporarily unavailable." }));
     } finally {
@@ -360,14 +377,15 @@ export function mountSubscriptions(root: Element, options: SubscriptionsOptions)
 
   // How many threads Make default would move, asked before the question; null when the page has no
   // preview or it failed (the question then reads as before). A refusal is the server's reason; a
-  // 403 (no longer an administrator, or the session itself ended) is one too, and `forbidden`.
+  // 403 (no longer an administrator, or the session itself ended) is one too, and `forbidden`; so
+  // is the admin console's 401 for a session that was revoked.
   async function preview(engine: string): Promise<{ count: number | null; refusal: string; forbidden?: boolean }> {
     if (!endpoints.preview) return { count: null, refusal: "" };
     try {
       const answer = await api.get<DefaultLicensePreview>(endpoints.preview(engine), { signal: left.signal });
       return { count: typeof answer?.threadsMoving === "number" ? answer.threadsMoving : null, refusal: text(answer?.refusal) };
     } catch (error) {
-      if (error instanceof ApiError && error.status === 403) return { count: null, refusal: error.message || "the request was refused", forbidden: true };
+      if (refused(error)) return { count: null, refusal: (error as Error).message || "the request was refused", forbidden: true };
       return { count: null, refusal: "" };
     }
   }
@@ -399,6 +417,8 @@ export function mountSubscriptions(root: Element, options: SubscriptionsOptions)
     } catch (error) {
       if (left.signal.aborted || store.get().ended) return;
       store.update({ notice: `${name} could not be made the default: ${(error as Error)?.message || "the request failed"}` });
+      // Refused for who is asking: read the list again, as after a refused preview.
+      if (refused(error)) await load();
     }
   }
 
@@ -423,13 +443,7 @@ export function mountSubscriptions(root: Element, options: SubscriptionsOptions)
 
   return {
     refresh: load,
-    end(message: string) {
-      if (store.get().ended) return;
-      generation++;
-      inflight?.abort();
-      clearTimeout(timer);
-      store.update({ ended: String(message || "This page has stopped updating."), loading: false, data: null, error: "", notice: "" });
-    },
+    end,
     unmount() {
       if (left.signal.aborted) return;
       left.abort();
