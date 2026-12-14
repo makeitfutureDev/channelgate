@@ -290,12 +290,13 @@ export function register(server, ctx) {
           "time, and that is what you quote to the user. For a one-time reminder/task, pass " +
           "`in_minutes` (run N minutes from now — e.g. " +
           "120 for 'in 2 hours') OR `run_at` (an ISO-8601 local datetime like '2026-06-26T15:30'); leave " +
-          "`cron` empty. `prompt` is what to do; `description` is the title in the 'Running:' " +
-          "announcement. It runs as YOU (your tokens/mode) in this channel's folder. LEAVE `notify` AND " +
-          "`delivery` UNSET unless the user explicitly asked for them: the defaults (`notify:'channel'` = " +
+          "`cron` empty. `prompt` is what to do (for a reminder, the person's own words, unembellished); `description` is the title in the 'Running:' " +
+          "announcement. It runs as YOU (your tokens/mode) in this channel's folder. " +
+          `A reminder someone asks for THEMSELF ('remind me …') pings that person: \`kind:'reminder'\`, \`notify:'user'\` with ${memberId} in \`notify_user\`. ` +
+          "Otherwise LEAVE `notify` AND `delivery` UNSET unless the user explicitly asked for them: the defaults (`notify:'channel'` = " +
           "@channel in the run's own thread; `delivery:'standard'` = a 'Running:' announcement with the " +
-          "result threaded beneath it) are what a plain 'remind me' / 'every morning do X' means. " +
-          `\`notify:'user'\` (pass ${memberId} in \`notify_user\`) or \`notify:'none'\` only when the user ` +
+          "result threaded beneath it) are what 'remind the channel/us/everyone …' and 'every morning do X' mean. " +
+          `\`notify:'user'\` for another person (their id in \`notify_user\`) or \`notify:'none'\` only when the user ` +
           "asked for that person or for silence. `delivery:'channel'` (result posted top-level, no thread) " +
           "and `delivery:'daily-thread'` (one top-level Running message per server-local day, every run " +
           "threaded beneath it; recurring tasks only) are opt-in, only when the user asked for them. " +
