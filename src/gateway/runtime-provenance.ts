@@ -6,7 +6,7 @@
 // names (a takeover, a license move, a recovery retry). It never works the precedence out a
 // second way: where the attempt runs exactly what the layer reports, the layer's answer is the
 // note's answer.
-import { readThreadRuntime, type ThreadRuntimeValue } from "./settings/runtime.ts";
+import { readThreadRuntime, type SessionKeeps, type ThreadRuntimeValue } from "./settings/runtime.ts";
 
 /** The closed vocabulary of the note's `set_by`. */
 export type RuntimeSource =
@@ -25,7 +25,7 @@ type Key = keyof RuntimeSources;
 /** What a turn knows, once before its first attempt, about where its selection comes from. */
 export interface TurnRuntimeFacts {
   /** The layer's read of the thread (null: no read, and the note carries no `set_by`). */
-  layer: Record<Key | "harness", ThreadRuntimeValue> | null;
+  layer: (Record<Key | "harness", ThreadRuntimeValue> & { keeps?: SessionKeeps | null }) | null;
   /** What the turn itself resolved to run on before any attempt. */
   turn: Record<Key, string>;
   /** A per-run override's values ("" for none). */
@@ -111,4 +111,14 @@ export function attemptSources(facts: TurnRuntimeFacts | null | undefined, attem
     model: attempt.modelBy === "skill" ? "skill" : keep("model"),
     effort: keep("effort"),
   };
+}
+
+/**
+ * What a new session in this thread would start on, for an attempt whose engine is kept from its
+ * session's start (`set_by.engine` "session"): the layer's own answer (readThreadRuntime `keeps`,
+ * the one `change_setting` words after a reset), never a second reading. Null otherwise. The
+ * layer never reads a model or an effort as "session", so only the engine carries one.
+ */
+export function newSessionStart(facts: TurnRuntimeFacts | null | undefined, sources: RuntimeSources | null): SessionKeeps | null {
+  return sources?.engine === "session" ? facts?.layer?.keeps ?? null : null;
 }

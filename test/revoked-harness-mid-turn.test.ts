@@ -59,16 +59,17 @@ test("a license revoked mid-turn ends the turn with the refusal, with no takeove
 
   revokeIn = revoked.slug;
   const spawnsBefore = backend.calls.spawn.length;
-  const error: any = await send("D_REVOKED_MID", "U_REVOKED", "CODEX_STUB_AUTH_HANG", "1990.001").then(
-    (result: any) => assert.fail(`the turn was answered by ${result?.engine} instead of ending`),
-    (caught: unknown) => caught,
-  );
+  // The refusal is the turn's RESULT, the same shape admission returns for a harness the
+  // conversation does not approve: said as the answer, never wrapped as a failed run.
+  const result: any = await send("D_REVOKED_MID", "U_REVOKED", "CODEX_STUB_AUTH_HANG", "1990.001");
   assert.equal(revokeIn, "", "the revocation was written while the turn ran");
-  assert.match(String(error?.message), /^This turn stopped part-way: Codex is not approved for this conversation\. Approved here: Claude Code \(any license\)\./);
-  assert.doesNotMatch(String(error?.message), /authentication failed/i);
-  assert.equal(error?.code, "channel_engine_not_approved");
-  assert.equal(error?.details?.revokedMidTurn, true);
-  assert.equal(error?.details?.providerKind, "engine_not_approved", "never read as a login failure downstream");
+  assert.equal(result.channelEngineRefused, true, `the turn ended with the refusal (${String(result?.content).slice(0, 200)})`);
+  assert.equal(result.engineRefused, true);
+  assert.equal(result.revokedMidTurn, true);
+  assert.equal(result.engineStarted, true, "the attempt did start");
+  assert.equal(result.usageRecorded, true, "and banked its own usage, so the refusal adds no row");
+  assert.match(String(result.content), /^This turn stopped part-way: Codex is not approved for this conversation\. Approved here: Claude Code \(any license\)\./);
+  assert.doesNotMatch(String(result.content), /authentication failed|Something went wrong/i);
   const spawned = backend.calls.spawn.slice(spawnsBefore).map((call: any) => path.basename(String(call.cmd)));
   assert.deepEqual(spawned.filter((cmd: string) => cmd === "claude"), [], "no other license took the turn over");
 

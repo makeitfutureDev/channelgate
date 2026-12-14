@@ -9,6 +9,7 @@
 // gateway/run.js, which re-exports this module and holds no logic; the type checker resolves that
 // specifier to this file, so every name the orchestrator exports is exported here.
 import { budgetRefusal } from "./channel-budget.js";
+import { isNotApprovedRefusal, notApprovedResult } from "./run-attempts/revoked-harness.ts";
 import { getChannelEntry } from "../config/store.js";
 import { getQuestion } from "./questions.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
@@ -126,6 +127,9 @@ export async function runMessage(request: TurnRequest): Promise<any> {
       const entry = await getChannelEntry(request.channelId);
       return budgetRefusal(error.budget, { slug: entry?.slug, engine: error.engine || "", engineStarted: error.engineStarted === true });
     }
+    // A harness the conversation stopped approving after admission (at an attempt's start, or
+    // mid-turn): the same refusal result admission returns, never a failed run (./run-attempts/revoked-harness.ts).
+    if (isNotApprovedRefusal(error)) return notApprovedResult(error, (await getChannelEntry(request.channelId))?.slug || "");
     throw error;
   } finally { release?.(); }
 }

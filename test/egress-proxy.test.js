@@ -41,6 +41,8 @@ const APPROVAL_REAL = `real-approval-${crypto.randomBytes(16).toString("hex")}`;
 const APPROVAL_PH = mintPlaceholder({ scope: "org" });
 const PERSONAL_OTHER_PH = mintPlaceholder({ scope: "personal" });
 const CAPPED_RELAY_PH = mintPlaceholder({ scope: "relay" });
+// An engine login a WebSocket handshake swaps, withdrawn while the socket is open.
+const WS_RELAY_PH = mintPlaceholder({ scope: "relay" });
 const approvalAsks = [];
 // What the service's approvalUnavailable hook answers ("" = a card will be posted).
 let cardUnavailable = "";
@@ -143,6 +145,7 @@ const grants = new Map([
   // An engine login in a conversation at its monthly AI cap (service.js canUseGrant).
   [CAPPED_RELAY_PH, { placeholder: CAPPED_RELAY_PH, value: `real-capped-${crypto.randomBytes(8).toString("hex")}`, secretName: "CODEX_ACCESS_TOKEN", scope: "relay", owner: null, hosts: ["upstream.test"], headers: ["x-capped"], format: "raw" }],
   [corePlaceholder(RELAY_TOKEN), { placeholder: corePlaceholder(RELAY_TOKEN), value: RELAY_REAL, secretName: "CLAUDE_CODE_OAUTH_TOKEN", scope: "relay", owner: null, hosts: ["upstream.test"], headers: ["authorization"], format: "bearer" }],
+  [WS_RELAY_PH, { placeholder: WS_RELAY_PH, value: `real-ws-relay-${crypto.randomBytes(8).toString("hex")}`, secretName: "CODEX_ACCESS_TOKEN", scope: "relay", owner: null, hosts: ["upstream.test"], headers: ["authorization"], format: "bearer" }],
 ]);
 
 const audits = [];
@@ -169,6 +172,7 @@ const proxy = createEgressProxy({
   allowLoopbackHosts: LOOPBACK_NAMES,
   connectTimeoutMs: 2000,
   headTimeoutMs: 1000,
+  upgradeRecheckMs: 40,
   log: { warn() {}, log() {} },
 });
 
@@ -537,6 +541,41 @@ test("a WebSocket upgrade is swapped and then round-trips bytes", async () => {
   const event = auditFor((e) => e.path === "/ws");
   assert.equal(event.status, 101);
   assert.deepEqual(event.swapped, [{ secretName: "GITHUB_TOKEN", scope: "channel", owner: "C_EGRESS" }]);
+});
+
+test("an open WebSocket whose swapped login stops resolving is closed and the withdrawal audited", async () => {
+  // Codex talks to its provider over one WebSocket: the handshake is the only request the swap
+  // gate sees. A license the conversation stops approving resolves to nothing (grants.js), and
+  // the connection must not keep using the value it was handed.
+  const secure = await tlsVia("upstream.test", portA);
+  const head = await new Promise((resolve) => {
+    let buf = "";
+    const onData = (c) => {
+      buf += c.toString("latin1");
+      if (buf.includes("\r\n\r\n")) { secure.off("data", onData); resolve(buf); }
+    };
+    secure.on("data", onData);
+    secure.write([
+      "GET /ws-relay HTTP/1.1", `Host: upstream.test:${portA}`, "Upgrade: websocket", "Connection: Upgrade",
+      "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==", "Sec-WebSocket-Version: 13", `Authorization: Bearer ${WS_RELAY_PH}`, "", "",
+    ].join("\r\n"));
+  });
+  assert.match(head, /^HTTP\/1\.1 101 /);
+  assert.equal(lastSeen("upstream-ws").headers.authorization, `Bearer ${grants.get(WS_RELAY_PH).value}`);
+  // Still resolving: several rechecks pass and the socket stays open.
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(secure.destroyed, false, "a grant that still resolves keeps the connection");
+  const closed = new Promise((resolve) => secure.once("close", resolve));
+  const removed = grants.get(WS_RELAY_PH);
+  grants.delete(WS_RELAY_PH);
+  try {
+    await Promise.race([closed, new Promise((_, reject) => setTimeout(() => reject(new Error("the WebSocket stayed open on a withdrawn login")), 3000).unref())]);
+    await waitFor(() => auditFor((e) => e.blocked === "grant-withdrawn"), "the withdrawal audit");
+    const event = auditFor((e) => e.blocked === "grant-withdrawn");
+    assert.equal(event.path, "/ws-relay");
+    assert.deepEqual(event.refused, [{ secretName: "CODEX_ACCESS_TOKEN", scope: "relay", reason: "withdrawn" }]);
+    assert.equal(JSON.stringify(event).includes(removed.value), false, "never a value in the audit");
+  } finally { grants.set(WS_RELAY_PH, removed); }
 });
 
 test("an oversized head gets 431 and a silent client is dropped", async () => {

@@ -1209,7 +1209,11 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   `nested-claude-login.js` prepares a private HOME env file containing only channel-bound relay
   placeholders and the nested CLI launcher — in a channel whose approved harnesses leave the
   license `claude` out, only a line saying so, and the proxy refuses that login's placeholder for
-  the channel (`gatewayClaudeApprovedIn`), as an SSH session and the editor attach do. Qwen's main CLI bypasses that launcher; nested
+  the channel (`gatewayClaudeApprovedIn`), as an SSH session and the editor attach do. The proxy asks
+  the same of EVERY engine login and provider key it swaps — each relay names its license
+  (`relayLicenseOf` in `src/gateway/egress/catalog-rules.js`, asked by `relayApprovedIn` in
+  `src/gateway/egress/grants.js`) — and closes
+  an open WebSocket whose swapped login stops resolving. Qwen's main CLI bypasses that launcher; nested
   `claude` clears inherited provider settings before loading the Anthropic relay. API-key child
   logins also use destination-bound relay grants, and so does the gateway-managed main process of
   an install that authenticates with the daemon's own `ANTHROPIC_API_KEY`/`ANTHROPIC_AUTH_TOKEN`:

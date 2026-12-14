@@ -746,13 +746,7 @@
         "timestamp": "100.1"
       }
     ],
-    "usage": [
-      {
-        "engine": "claude",
-        "task_kind": "interactive",
-        "author_id": "U_REC_SUDO"
-      }
-    ],
+    "usage": [],
     "rows": 0,
     "completedMessage": true,
     "answers": [

@@ -101,8 +101,14 @@ test("policy is re-read after runtime preparation and before the adapter can lau
     await patchChannelMeta(f.entry.slug, { approvedEngines: ["codex"], engine: "codex" });
     return result;
   };
-  try { await assert.rejects(run(f), /not approved for this conversation/); }
+  let result;
+  try { result = await run(f); }
   finally { backend.ensureUp = original; }
+  // The admission's own refusal result, not a thrown failure (run.ts, run-attempts/revoked-harness.ts).
+  assert.equal(result.channelEngineRefused, true);
+  assert.equal(result.engineRefused, true);
+  assert.equal(result.engineStarted, false);
+  assert.match(String(result.content), /^Claude is not approved for this conversation\. Approved here: Codex\./);
   assert.equal(backend.calls.spawn.length, before);
   assert.equal(await getSession(f.entry.slug, "thread"), null, "refused queued turn leaves no minted session");
 });

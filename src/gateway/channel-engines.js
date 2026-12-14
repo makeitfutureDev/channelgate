@@ -125,16 +125,18 @@ export function describeApprovedEngines(policy) {
   return policy.filter(id => harnessOfEntry(id) || isEngineId(id)).map(id => harnessOfEntry(id) ? `${harnessLabel(harnessOfEntry(id))} (any license)` : engineLabel(id)).join(", ");
 }
 
+// `namedRefusal`: the message is the answer, written for the person, and never a defect to diagnose
+// (diagnosis.js). A turn that meets it after admission ends with it as its result (run.ts).
 export function assertChannelEngineApproved(meta, engine) {
   if (isChannelEngineApproved(meta, engine)) return;
   const limited = isEngineId(engine) ? licenseLimitRefusal(meta, engine) : "";
   if (limited) {
     throw Object.assign(new Error(`${LIMIT_REFUSALS[limited](engine)} Select another license in channel or thread settings.`), {
-      status: 403, statusCode: 403, code: "channel_engine_not_approved", details: { channelEngineRefused: true, engine, licenseLimit: limited },
+      status: 403, statusCode: 403, code: "channel_engine_not_approved", details: { channelEngineRefused: true, namedRefusal: true, engine, licenseLimit: limited },
     });
   }
   throw Object.assign(new Error(channelEngineRefusal(meta, engine)), {
-    status: 403, statusCode: 403, code: "channel_engine_not_approved", details: { channelEngineRefused: true, engine },
+    status: 403, statusCode: 403, code: "channel_engine_not_approved", details: { channelEngineRefused: true, namedRefusal: true, engine },
   });
 }
 

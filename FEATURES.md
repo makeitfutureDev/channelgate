@@ -9897,8 +9897,10 @@ What is unchanged, and what this does not do:
   turns and its terminal run on the added license.
 - Legacy bridge mode (`containerEgressMode = "bridge"`) and host `/sudo` threads have no proxy
   and never had this protected login; nothing changes there.
-- Not built: the Codex twin. A Claude-only channel whose HOME still holds an access-only Codex
-  login from before the list changed can still have that placeholder swapped.
+- The Codex twin (since 2026-12-14, below): the proxy refuses the gateway's own Codex login and
+  every other license's relay in a conversation that does not approve it. Not built: a Codex
+  launcher line like Claude's — a nested `codex` in such a channel starts and then fails on the
+  provider's 401.
 
 ### A license taken off the list while its turn is running (2026-12-14)
 
@@ -9913,8 +9915,87 @@ keep using it), is not handed to another license, carries no switch hint, opens 
 thread and is not filed as a login problem by schedules or API runs; the turn's usage is still
 banked. A license that was taking a turn over when it was taken off the list gets no cooldown
 either. An authentication failure of a license the conversation still approves is handled as
-before. The gateway's own Codex login is not checked against the list by the proxy (the twin
-above), so a running turn on it finishes; an added Codex license behaves like Claude.
+before. Since the swap gate below covers every license kind, Codex behaves like Claude on every
+license.
+
+### One swap gate for every license kind; WebSockets are rechecked (2026-12-14)
+
+Every relay a proxy-mode container holds a placeholder for names the license it is
+(`relayLicenseOf`, `src/gateway/egress/catalog-rules.js`): an admin-added license by the id in its
+relay name (sign-ins `claude-lic-`/`codex-lic-`, provider keys `claude-api-`/`codex-api-` and the
+cloud kinds), the gateway's own logins as the built-in licenses — `claude` (its sign-in and the
+`ANTHROPIC_API_KEY`/`ANTHROPIC_AUTH_TOKEN` form), `codex` (its sign-in and API-key relay),
+`codex-channel`, `codex-eu`, `claude-bedrock` (the extra Claude login and the Bedrock bearer). At
+every swap `relayApprovedIn` (`src/gateway/egress/grants.js`) asks the conversation's current
+approved harnesses about that license (an added license must also be switched on). Until now the
+gateway's own Codex, Codex EU, channel Codex and Bedrock relays were not asked. A refused relay is
+paused, never revoked: the request leaves with the placeholder unswapped, the provider answers 401,
+the proxy's `egress` audit row records the unresolved placeholder (as for Claude), and approving
+the license again makes the same placeholder work. The research session token is no engine login
+and is not governed by the list.
+
+A WebSocket is swapped once, at its handshake, and Codex sends a whole turn's model requests over
+one, so a running Codex turn never met the per-request gate again and finished on a license taken
+off the list. The proxy now resolves an open upgraded connection's swapped grants again every five
+seconds (`watchUpgradedGrants`, `src/gateway/egress/proxy.js`) and closes it the moment one no
+longer resolves — revoked, removed, signed out, switched off or no longer approved — with an
+`egress` audit row (`blocked: "grant-withdrawn"`, the secret's name, never a value). A token that
+only rotated still resolves and keeps the connection; a liveness change (the turn ending) is not
+rechecked on an open socket. Codex's reconnect then meets the per-request gate and fails with 401,
+which the attempt loop reads as the mid-turn refusal; a disconnect it reports as transient is
+retried in place, and the retry meets the approval check at the attempt's start — the same refusal.
+
+Where the proxy is not the container's only way out the list cannot stop a running turn: the legacy
+bridge mode (`containerEgressMode = "bridge"`) and a channel's `rawNetwork` hand the container real
+credentials, and a `/sudo` host thread runs on the daemon account's own logins. There the approved
+list is asked only at admission and at each attempt's start (above); a turn already running
+finishes.
+
+### Every later approval check ends the turn with the same refusal (2026-12-14)
+
+The approved list is asked at admission (`admitChannelHarness`, `src/gateway/run-stages/harness.ts`,
+which returns the refusal as the turn's result) and again, from the stored record, at the start of
+the turn's own attempt (`src/gateway/run-attempts/prepare.ts`, `attempt.ts`) and of every takeover
+candidate (`takeover.ts`); the proxy asks it at every swap (above). Whichever of the later checks
+refuses, `run.ts` returns the same result admission does (`notApprovedResult`,
+`src/gateway/run-attempts/revoked-harness.ts`): `engineRefused` and `channelEngineRefused`, the
+sentence as `content`, `engineStarted` and `usageRecorded` saying whether an attempt ran and banked
+its usage. So every chat system says the sentence as the answer — never inside "Something went
+wrong running that." — and a schedule, loop or API run files it as an admission refusal
+(`runAdmissionRefusalKind` → `engine_disabled`). The error the check throws is a named refusal
+(`namedRefusal`, never diagnosed), and the attempt loop's decision for it is `fail`
+(`decideFailureAction`): no retry in place, no cooldown, no takeover, whether the thread's harness
+was pinned or defaulted. A takeover candidate the list no longer approves never spawns; the walk
+passes it over, and when none is left the turn's own failure stays the error.
+
+### A schedule or loop refused for its harness pauses (2026-12-14)
+
+A schedule fire or `/loop` tick refused because the harness it needs is not approved in the
+conversation (`channelEngineRefused`, nothing started) would be refused again at every later fire
+until an administrator changed the list or someone stopped it. It follows the rule a schedule
+whose creator lost access already follows (`pauseSchedule`, `src/gateway/scheduler.js`): the row is
+disabled with the status `paused: its harness is not approved in this conversation`, the run
+ledger records the fire as skipped (`errorKind` `engine_disabled`, event `harness_not_approved`),
+a `schedule_paused` audit row names the reason `harness_not_approved`, a one-time schedule is
+retired, and ONE notice is posted where the schedule delivers (a loop's own thread): "⏸️ This loop
+was paused and did not run: <the refusal>. Resume it once that is settled." A schedule whose
+failures are silenced posts nothing, as before. Nothing resumes it on its own. A run that started
+and was stopped part-way (the mid-turn refusal) is delivered as before; the next fire, refused
+before it starts, pauses. API runs and background agents are one-off and unchanged.
+
+### A refused turn leaves no usage row (2026-12-14)
+
+A turn the gateway refuses before any engine process starts — a harness or license the
+conversation does not approve, a switched-off license, the product license, access, the spending
+limit (`runAdmissionRefusalKind`, `src/gateway/run-admission-result.js`) — is not a run, and the
+usage ledger gets no row for it, whichever surface banks the result: a chat message, a schedule
+fire or loop tick, a background agent, an API run (`isUnspentRefusal` in `src/gateway/usage.js`,
+asked by `recordUsage` itself). Decided from what happened, never from the wording: the result is
+a refusal, carries no token, no cost and no component accounting, and either no attempt started or
+the attempt that did already banked its own row (`usageRecorded`). Kept as before: the row of a
+failed attempt that started (`recordFailedTurn`), zero tokens or not, and the zero row of a
+refusal that follows an attempt nothing banked (a spending-limit refusal of a retry). The product
+license's monthly per-conversation count is a separate table (`license_usage`) and is unchanged.
 
 ## Google Chat: Composio SDK identities (2026-11-22)
 
@@ -16856,6 +16937,20 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   value, whether it is this thread's own or inherited and from where, and keeps `list_settings`
   for the full list or a change. When the read fails the note carries no `set_by` and sends the
   question to `list_settings` instead. Utility turns (the memory review) carry no runtime note.
+  On the line after the facts the note says the same origins once more as one sentence generated
+  from `set_by` alone (`originsSentence`): equal origins grouped, each setting named once, the
+  origin that differs from the others first, "all three are …" when they agree, e.g. "Where each
+  comes from: the harness (codex) is this conversation's own setting; the model and the effort
+  are the gateway default." Where the engine is kept from the session's start, the sentence also
+  names what a new session in this thread would start on and why ("…, and a new session here
+  would start on claude (the conversation's default)"), read by the same function the reset's
+  answer uses (`sessionKeeps` in `src/gateway/settings/runtime.ts`); nothing is added when the
+  two agree. The vocabulary legend that sentence replaces is gone, so the note is shorter than
+  before (about 1,290 characters instead of 1,380 for a conversation-set harness). Known limits,
+  unchanged: a direct message's template is said "conversation template" in the note but
+  "gateway default" in `list_settings` (the layer reads the stored record at thread scope); a
+  stale effort pin is said as the thread's own; `failover` also covers a stand-in for a
+  switched-off license and a cooldown reroute.
 - Per-thread engine directive: a message starting with `claude` or `codex` (e.g. "@bot codex build
   the feature") switches that thread's engine; it sticks until changed (persisted per channel).
   Direct file attachments and files recovered from an earlier thread message do not suppress the

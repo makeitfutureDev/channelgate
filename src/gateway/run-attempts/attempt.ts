@@ -31,7 +31,7 @@ import { channelMode } from "../modes.js";
 import { planInstructionsRefresh, recordInstructionsDigest } from "../session-instructions.ts";
 import type { InstructionsRefresh } from "../session-instructions.ts";
 import { runtimeIdentityPreamble } from "../runtime-identity.ts";
-import { attemptSources } from "../runtime-provenance.ts";
+import { attemptSources, newSessionStart } from "../runtime-provenance.ts";
 import { getSession } from "../sessions.js";
 import { recordSessionSkillOffer, sessionSkillPreamble } from "../skills/session-offers.ts";
 import { mintsOwnSessionId } from "../../engines/registry.js";
@@ -132,6 +132,13 @@ const rememberedSession = (plan: AttemptPlan): string => (plan.session.fresh ? p
 const skillModelOf = (turn: AttemptLoopTurn, plan: AttemptPlan): "skill" | undefined =>
   (plan.kind === "own" && turn.state.skillSwap.swapped && plan.model === turn.state.model ? "skill" : undefined);
 
+// This attempt's runtime note: where each value comes from, and (for an engine kept from the
+// session's start) what a new session here would start on, both from the turn's one layer read.
+function runtimeNote(turn: AttemptLoopTurn, plan: AttemptPlan): string {
+  const setBy = attemptSources(turn.ctx.runtimeFacts, { ...plan, modelBy: plan.modelBy ?? skillModelOf(turn, plan) });
+  return runtimeIdentityPreamble({ engine: plan.engine, model: plan.model, effort: plan.effort, fresh: plan.session.fresh, setBy, keeps: newSessionStart(turn.ctx.runtimeFacts, setBy) });
+}
+
 // The ONE prompt chain: the turn's own attempt, every retry of it and a takeover are assembled
 // here, from the plan alone.
 // The runtime facts belong to THIS attempt, including a model retry or a session heal. They are
@@ -150,7 +157,7 @@ async function assemblePrompt(turn: AttemptLoopTurn, plan: AttemptPlan, instruct
     + threadLoopPreamble(ctx.channelId, ctx.threadKey)
     + ctx.approvalDecisions.text
     + instructions.preamble
-    + runtimeIdentityPreamble({ engine: plan.engine, model: plan.model, effort: plan.effort, fresh: plan.session.fresh, setBy: attemptSources(ctx.runtimeFacts, { ...plan, modelBy: plan.modelBy ?? skillModelOf(turn, plan) }) })
+    + runtimeNote(turn, plan)
     + runtimeAccessPreamble(plan.target, { clean, allowNetwork: Boolean(meta.allowNetwork), dangerouslySkip, mode: channelMode(meta), autoMode: Boolean(meta.autoMode) })
     + (perplexityResearchPreamble as Untyped)(plan.target, { clean })
     + codeChannelPreamble(meta)

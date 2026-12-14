@@ -181,17 +181,134 @@ node scripts/run-tests.mjs test/revoked-harness-mid-turn.test.ts test/run-failov
   `channel_engine_not_approved`, `providerKind` `engine_not_approved`), no Claude process is
   spawned, and another conversation's next turn still runs on Codex (no gateway-wide cooldown).
   Control: the same failure with Codex still approved falls back to Claude as before.
+  Since the after-admission fix below the turn RETURNS that sentence as its refusal result
+  (`channelEngineRefused`, `revokedMidTurn`, `engineStarted` and `usageRecorded` true) instead of
+  throwing it.
 
-Live acceptance (Claude and Codex): a private Slack QA channel on Xavier, as an organization admin,
-approved harnesses unrestricted.
+Live acceptance (Claude and Codex), registry case HARNESS-REVOKED-MID-TURN-01: a private Slack QA
+channel on Xavier, as an organization admin, approved harnesses unrestricted.
 - [ ] Claude: start a Claude turn that takes a minute ("list the files here, then wait 60 seconds
   with sleep, then summarize"); while it runs, set Approved harnesses to Codex only. Pass: the
   thread says "This turn stopped part-way: Claude Code is not approved for this conversation.
-  Approved here: …", no "authentication failed" text, no failover note; a Claude turn in another
-  channel right after answers on Claude with no "authentication is unavailable" note.
+  Approved here: …" as the reply itself (no "Something went wrong running that." around it), no
+  "authentication failed" text, no failover note, no diagnosis thread in the dev channel; a Claude
+  turn in another channel right after answers on Claude with no "authentication is unavailable"
+  note.
 - [ ] Codex: the same with a Codex turn on a Codex sign-in LICENSE (`codex-lic-…`) and Approved
-  harnesses set to Claude Code only. Pass: the same sentence naming the license. (On the
-  gateway's own `codex` login a running turn keeps working today: its relay asks no approved list.)
+  harnesses set to Claude Code only, after the turn's first tool call. Pass: within about five
+  seconds of the change the turn stops with the same sentence naming the license (as the reply,
+  no "Something went wrong"), its token count stays small, and the Audit feed has an `egress` row
+  with `blocked: "grant-withdrawn"` for the license's relay. Repeat on the gateway's own `codex`
+  login: the same.
+
+## One swap gate for every license kind; WebSockets rechecked (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3). `relayLicenseOf` (`src/gateway/egress/catalog-rules.js`),
+`relayApprovedIn` (`src/gateway/egress/grants.js`), `watchUpgradedGrants`
+(`src/gateway/egress/proxy.js`).
+
+```sh
+node scripts/run-tests.mjs test/relay-approval-gate.test.ts test/egress-proxy.test.js test/egress-grants.test.js test/egress-service.test.js
+```
+
+- [x] Automated (2026-12-14): `test/relay-approval-gate.test.ts`: for an added Codex sign-in,
+  an added Claude sign-in, a Codex and a Claude provider key, the gateway's Claude login and API
+  key, the gateway's Codex login and API-key relay, the channel Codex account, Codex EU, the extra
+  Claude login and the Bedrock bearer, the relay resolves while the conversation approves its
+  harness (or has no list) and is paused (no value, not revoked) once the list names only the
+  other harness. A Codex `turn.failed` 401 on an added Codex license whose conversation no longer
+  approves it is read as "This turn stopped part-way: <license> is not approved …".
+  `test/egress-proxy.test.js` ("an open WebSocket whose swapped login stops resolving is
+  closed"): a WebSocket swapped at its handshake stays open while its grant resolves, and is
+  closed within the recheck interval once it does not, with a `grant-withdrawn` audit naming the
+  secret and carrying no value.
+- [ ] Not covered, by design: legacy bridge mode, a `rawNetwork` channel and `/sudo` host threads
+  (no proxy in the way: a running turn finishes; admission and the next attempt refuse).
+
+## Revoked after admission: the refusal, not "Something went wrong" (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3). `run.ts` returns `notApprovedResult`
+(`src/gateway/run-attempts/revoked-harness.ts`) for every later approval check;
+`decideFailureAction` fails the turn on `channelEngineRefused`; `assertChannelEngineApproved`
+marks its error `namedRefusal`.
+
+```sh
+node scripts/run-tests.mjs test/unapproved-harness-after-admission.test.ts test/channel-engines.test.js test/harness-refusals.test.js test/revoked-harness-mid-turn.test.ts
+```
+
+- [x] Automated (2026-12-14): `test/unapproved-harness-after-admission.test.ts`, for Claude and
+  Codex: the list loses the conversation's harness once the runtime is up (after admission,
+  before the attempt's own check). The turn returns the refusal result ("<harness> is not
+  approved for this conversation. Approved here: <other>."), filed as `engine_disabled`, with no
+  process spawned; another conversation on the same login answers at once (no cooldown). The
+  same for a thread PINNED to the revoked harness. The check's error is not diagnosable and the
+  attempt loop's decision for it is `fail`. A takeover candidate revoked while the turn's own
+  attempt runs never spawns and the turn's own usage-limit error stays the answer.
+
+Live acceptance (Claude and Codex), part of HARNESS-REVOKED-MID-TURN-01: a private Slack QA
+channel on Xavier with a diagnosis channel configured. The window between a turn's admission and
+its attempt is under a second and cannot be hit by hand reliably: the automated test above covers
+it. Live, the same answer is checked on a message queued behind a working turn (admitted when it
+leaves the queue) and on the mid-turn case above; both must read as the reply itself.
+- [ ] Claude: in a thread answered on Claude, start a long turn, send a second message (Added to
+  queue), then set Approved harnesses to Codex only and stop the first turn. Pass: the queued
+  message is answered with "Claude Code is not approved for this conversation. Approved here:
+  Codex (any license)." as the reply, no "Something went wrong", no diagnosis thread, no Codex
+  answer.
+- [ ] Codex: the mirror on a thread answered on Codex, Approved harnesses set to Claude Code only.
+
+## A refused turn leaves no usage row (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3). `isUnspentRefusal` in `src/gateway/usage.js`, asked by `recordUsage`.
+
+```sh
+node scripts/run-tests.mjs test/refused-turn-usage.test.ts
+```
+
+- [x] Automated (2026-12-14): `test/refused-turn-usage.test.ts`: a conversation approving
+  `harness:codex` only, a thread whose session is on Claude; the real orchestrator refuses the
+  message with no process spawned, and banking that result as a message, a schedule fire, a
+  background agent and an API run writes no `usage` row. Control: a failed attempt that started
+  (zero tokens), a spending-limit refusal after an unbanked attempt and a refusal that carries
+  tokens each keep their row; the mid-turn refusal whose attempt was banked adds none.
+
+Live acceptance: part of HARNESS-APPROVALS-AUTOMATION-01-LIVE (Claude and Codex), below.
+- [ ] Claude excluded: a private Slack QA channel on Xavier, a thread answered on Claude, then
+  Approved harnesses set to Codex only. Send a message in the thread, let a schedule and a `/loop`
+  of that thread fire once each and start an API run on the thread. Pass: each is refused with
+  "Claude Code is not approved for this conversation. Approved here: Codex (any license)." and the
+  usage ledger (`/api/usage` or the Usage page filtered to the channel) has no new row on Claude.
+- [ ] Codex excluded: the mirror with a thread on Codex and Approved harnesses Claude Code only.
+  Pass: no new row on Codex.
+
+## A schedule or loop refused for its harness pauses (0.7.3, 2026-12-14)
+
+Change (CHANGELOG.md, 0.7.3). `pauseSchedule` / `pauseForUnapprovedHarness` in
+`src/gateway/scheduler.js`, the creator-access pause's rule with a second reason.
+
+```sh
+node scripts/run-tests.mjs test/unapproved-harness-automation-pause.test.ts test/stored-author-automation.test.ts
+```
+
+- [x] Automated (2026-12-14): `test/unapproved-harness-automation-pause.test.ts`: a recurring
+  schedule whose run returns the approved-harness refusal is disabled with
+  `paused: its harness is not approved in this conversation`, one `schedule_paused` row
+  (`harness_not_approved`), one notice carrying the refusal's words, and does not fire again; a
+  loop tick pauses its loop with the notice in the loop's own thread; a run stopped part-way
+  (`engineStarted`) is delivered and the schedule stays enabled. The creator-access pause is
+  unchanged (`test/stored-author-automation.test.ts`).
+
+Live acceptance (Claude and Codex), registry case HARNESS-APPROVALS-AUTOMATION-01-LIVE: a private
+Slack QA channel on Xavier, as an organization admin.
+- [ ] Claude excluded: in a thread answered on Claude, start `/loop 2m check the time`; after the
+  first tick set Approved harnesses to Codex only. Pass: the next tick posts ONE notice "⏸️ This
+  loop was paused and did not run: Claude Code is not approved for this conversation. Approved
+  here: Codex (any license). … Resume it once that is settled." and no further tick posts; the
+  Automations page shows the loop paused with that status; the usage ledger has no new Claude row.
+- [ ] Codex excluded: the mirror on a thread answered on Codex with Approved harnesses Claude Code
+  only. Pass: the same, naming Codex.
+- [ ] A daily schedule in the same channel pinned (by its thread) to the excluded harness: run it
+  now from the Automations page. Pass: paused with one notice, as above.
 
 ## A member row's Manage tick keeps the person named (0.7.3, 2026-12-14)
 
@@ -370,6 +487,15 @@ npm run check:types && npm run check:static
   and no "call list_settings" sentence.
 - [x] `test/run-failover-paths.test.ts`: every attempt-loop path's prompt digest re-recorded for
   the new note (digests only).
+- [x] The origins in one sentence (follow-up the same day, after Codex merged a conversation-set
+  harness into "all three are the gateway default"): `test/runtime-note-provenance.test.ts` "one
+  origin that differs is said first …" (`set_by` conversation / gateway default / gateway default
+  → "Where each comes from: the harness (codex) is this conversation's own setting; the model and
+  the effort are the gateway default.", the JSON facts unchanged), "all three from one place …"
+  ("all three are …"), "three different origins …" (each said once, in the facts' order);
+  `test/runtime-identity-preamble.test.js` checks the sentence on the line after the facts of
+  every launched attempt, and its exact words for a thread's own model, all-conversation, the
+  takeover (all failover) and the promoted Codex session (below). Both fail without the change.
 
 Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier with a
 conversation default harness and model set and no effort set, a fresh thread.
@@ -379,6 +505,13 @@ conversation default harness and model set and no effort set, a fresh thread.
   `list_settings` for the thread, nothing is called the thread's own, and no
   `thread_setting_changed` event.
 - [ ] Codex: the same in a conversation whose default is Codex. Same pass rule.
+- [ ] Codex retest of the 2-of-2 failure: a conversation whose default harness is Codex with no
+  model or effort of its own (the gateway default supplies both), a fresh thread, "@Xavier what
+  are you running on here and where does each setting come from?". Expected: the harness is said
+  to be the conversation's own setting and the model and effort the gateway default. Pass: the
+  reply never says all three come from the gateway default.
+- [ ] Claude Code: the same fixture with the conversation's harness set to Claude Code. Same pass
+  rule.
 
 ### A reset that leaves the thread on its session's harness leads with that (THREAD-RESET-READBACK-01)
 
@@ -389,6 +522,16 @@ conversation default harness and model set and no effort set, a fresh thread.
   gateway default (claude). To move it, …", then "Stored for this thread — Harness: codex (this
   session started on it and keeps it; …)", and never "applies from the next message" or "follows
   the conversation".
+- [x] `test/runtime-note-provenance.test.ts` "a session kept on the harness it started on names
+  what a new session here would start on …": a Claude conversation, a thread minted on Codex,
+  its harness cleared through the settings layer; the note says "the harness (codex) is kept from
+  this session's start, and a new session here would start on claude (the conversation's
+  default)", the same default the reset's answer names and the one `describeSettings` reports
+  beside the kept harness (`sessionKeeps` in `src/gateway/settings/runtime.ts`, one reader for
+  both). "a session that runs what a new session would start on gets no extra words": no
+  new-session clause when nothing differs. `test/runtime-identity-preamble.test.js` "cross-engine
+  fallback …" checks the same clause on the next real turn of the promoted Codex session. Fails
+  without the change.
 
 Live acceptance (not yet executed). Fixture: the AGENT-SETTINGS-05 fixture above.
 - [ ] Claude Code start: switch the thread to Codex, one message there, then "@Xavier go back to
@@ -397,6 +540,11 @@ Live acceptance (not yet executed). Fixture: the AGENT-SETTINGS-05 fixture above
   next turn's runtime facts say `set_by.engine: "session"`. Pass: the reply never says the kept
   harness comes from the conversation or the gateway default.
 - [ ] Codex start: the same with the harnesses swapped. Same pass rule.
+- [ ] Step 3, both starts (Claude Code and Codex): after the reset, "@Xavier what are you running
+  on now, and what would a new session here start on?". Expected: the kept harness, said as kept
+  from the session's start, and the conversation's default harness named as what a new session
+  would start on. Pass: both harnesses named, the kept one never said to come from the
+  conversation.
 ## A refreshed private status card on Slack stays one card, in its thread (0.7.3, 2026-12-14)
 
 Fix (FEATURES.md, same heading). Registry case SLACK-CARD-ROUTER-01.

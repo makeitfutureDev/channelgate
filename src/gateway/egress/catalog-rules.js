@@ -22,7 +22,7 @@ import { classifyAddress } from "../../web/ip-policy.js";
 import { normalizeHost } from "./rules.js";
 import { CLI_INTEGRATIONS } from "../../config/cli-catalog.js";
 import { PERPLEXITY_HOST, PERPLEXITY_RELAY_SECRET_NAME, PERPLEXITY_SESSION_COOKIE } from "../perplexity-research-contract.js";
-import { resolveBedrockProvider } from "../../engines/bedrock.js";
+import { BEDROCK_ENGINE_ID, resolveBedrockProvider } from "../../engines/bedrock.js";
 import { LICENSE_KINDS, licenseHosts, licenseOfRelaySecret, licenseRecord } from "../../engines/license-state.js";
 
 export const SWAP_FORMATS = Object.freeze(["bearer", "raw", "basic-password", "basic-user"]);
@@ -57,6 +57,32 @@ export const CODEX_API_RELAY_SECRET_NAME = "CODEX_API_RELAY_KEY";
 export const CODEX_API_RELAY_RULE = Object.freeze({ hosts: Object.freeze(["api.openai.com"]), headers: Object.freeze(["authorization"]), format: Object.freeze(["bearer"]) });
 const PERPLEXITY_RELAY_RULE = Object.freeze({ hosts: Object.freeze([PERPLEXITY_HOST]), headers: Object.freeze(["cookie"]), format: Object.freeze(["cookie"]), cookies: Object.freeze([PERPLEXITY_SESSION_COOKIE]) });
 const RELAY_RULES = Object.freeze({ [RELAY_SECRET_NAME]: RELAY_RULE, [CODEX_RELAY_SECRET_NAME]: CODEX_RELAY_RULE, [CODEX_EU_RELAY_SECRET_NAME]: CODEX_RELAY_RULE, [CODEX_CHANNEL_RELAY_SECRET_NAME]: CODEX_RELAY_RULE, [CODEX_CHANNEL_API_RELAY_SECRET_NAME]: CODEX_API_RELAY_RULE, [CODEX_API_RELAY_SECRET_NAME]: CODEX_API_RELAY_RULE, [PERPLEXITY_RELAY_SECRET_NAME]: PERPLEXITY_RELAY_RULE, ...Object.fromEntries(CLAUDE_API_RELAY_NAMES.map((name) => [name, CLAUDE_API_RELAY_RULE])) });
+
+// WHICH LICENSE (engine id) a relay's login or key is, so the swap gate can ask the conversation's
+// approved harnesses about it (grants.js `relayApprovedIn`). An admin-added license's relay names
+// carry its id (engines/license-state.js `licenseOfRelaySecret`); the gateway's own logins are the
+// built-in licenses below — the sign-in and the API-key form of one license alike. "" for a relay
+// that is no engine login (the Perplexity research session) — the approved list does not govern it.
+// Built on first use: engines/bedrock.js is part of an import cycle through this module.
+let builtinRelayLicenses = null;
+const builtinRelayLicenseTable = () => (builtinRelayLicenses ??= Object.freeze({
+  [RELAY_SECRET_NAME]: "claude",
+  ...Object.fromEntries(CLAUDE_API_RELAY_NAMES.map((name) => [name, "claude"])),
+  [CODEX_RELAY_SECRET_NAME]: "codex",
+  [CODEX_API_RELAY_SECRET_NAME]: "codex",
+  [CODEX_CHANNEL_RELAY_SECRET_NAME]: "codex-channel",
+  [CODEX_CHANNEL_API_RELAY_SECRET_NAME]: "codex-channel",
+  [CODEX_EU_RELAY_SECRET_NAME]: "codex-eu",
+  [CLAUDE_EXTRA_RELAY_SECRET_NAME]: BEDROCK_ENGINE_ID,
+  AWS_BEARER_TOKEN_BEDROCK: BEDROCK_ENGINE_ID,
+}));
+export function relayLicenseOf(secretName) {
+  const name = String(secretName || "");
+  const license = licenseOfRelaySecret(name);
+  if (license) return license.id;
+  const table = builtinRelayLicenseTable();
+  return Object.hasOwn(table, name) ? table[name] : "";
+}
 
 // The swap rule of a relay grant, by its secret name, or null for a name no relay uses.
 export function relayRuleFor(secretName) {
