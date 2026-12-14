@@ -21,6 +21,18 @@
   next offset, and a binary file comes back whole. A gateway syncing from a peer now says when
   the peer's reply was cut by an older release and that the peer needs this release, and a
   manifest without its list of skills fails the sync instead of being read as an empty library.
+- Fixed: when a conversation's approved harnesses changed just after a turn was admitted, the
+  check at the start of its attempt refused it, but the thread said only "Something went wrong
+  running that." and a root-cause diagnosis thread was opened. The turn that stopped part-way
+  because its license was taken off the list mid-turn also arrived inside that same "Something
+  went wrong" line. Every place a running turn asks the approved list again — the attempt's
+  start, a move to another license of the selection, a takeover, the proxy refusing the login
+  mid-turn — now ends the turn with the same answer a refused message gets: "<harness> is not
+  approved for this conversation. Approved here: …" (with "This turn stopped part-way:" in front
+  when it had started), with no diagnosis, no cooldown, no retry and no other harness. Schedules,
+  loops and API runs file it as the refusal, not as a failed run. A takeover candidate taken off
+  the list is passed over, and the turn's own failure stays the answer. Thread pins and
+  defaults alike; Claude Code and Codex; every chat system.
 - Fixed: a turn the gateway refused before any engine started (a harness the conversation does
   not approve, a switched-off license, the product license, access, the spending limit) wrote a
   usage row on the refused license: no model, no tokens, no session. A conversation that approved

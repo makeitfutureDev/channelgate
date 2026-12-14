@@ -140,7 +140,8 @@ export async function recordFailedTurn(turn: AttemptLoopTurn, error: any): Promi
   }
   // A retry/fallback can hit a newly exhausted cap after a primary attempt. Preserve that
   // fact when the outer admission wrapper turns the exception into a deliverable notice.
-  if (error?.code === "channel_spending_limit") {
+  // The same for the approved-harness refusal, which run.ts turns into the refusal result.
+  if (error?.code === "channel_spending_limit" || error?.code === "channel_engine_not_approved") {
     error.engineStarted = state.engineStarted;
     error.engine = engine;
   }

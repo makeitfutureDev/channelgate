@@ -15,6 +15,32 @@ import type { TurnError } from "./types.ts";
 /** The code every approved-harness refusal carries (channel-engines.js `assertChannelEngineApproved`). */
 const NOT_APPROVED_CODE = "channel_engine_not_approved";
 
+/** Is `error` the approved-harness refusal (`assertChannelEngineApproved`, or the mid-turn one below)? */
+export function isNotApprovedRefusal(error: unknown): boolean {
+  const err = error as TurnError | null;
+  return Boolean(err && typeof err === "object" && err.code === NOT_APPROVED_CODE && err.details?.channelEngineRefused === true);
+}
+
+/**
+ * The refusal as the turn's RESULT: the same shape the admission stage returns for a harness the
+ * conversation does not approve (run-stages/harness.ts `admitChannelHarness`), whichever check
+ * raised it — an attempt's start, a pool move or takeover, the mid-turn proxy refusal. So every
+ * surface says the one sentence as the answer, never "Something went wrong" around it; no
+ * diagnosis thread, no harness-switch card, and a schedule or API run files it as the refusal
+ * it is (run-admission-result.js). `engineStarted` and `usageRecorded` say whether an attempt ran
+ * and banked its own usage (post-run.ts `recordFailedTurn`), so the result adds no usage row.
+ */
+export function notApprovedResult(error: TurnError, slug: string): Record<string, unknown> {
+  const details = error.details || {};
+  return {
+    slug, cwd: "", model: "", engine: String(details.engine || ""), content: error.message,
+    engineRefused: true, channelEngineRefused: true, sessionId: null, isNew: false,
+    usage: {}, costUSD: 0, durationMs: 0,
+    engineStarted: error.engineStarted === true, usageRecorded: details.usageRecorded === true,
+    ...(details.revokedMidTurn ? { revokedMidTurn: true } : {}),
+  };
+}
+
 /** Does the conversation, as stored NOW, still approve `engine`? An unreadable record keeps `fallbackMeta`'s answer. */
 export async function stillApprovedHere(slug: string, engine: string, fallbackMeta: unknown): Promise<boolean> {
   const current = await (getChannelMeta as (slug: string) => Promise<unknown>)(slug).catch(() => null);

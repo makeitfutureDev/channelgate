@@ -42,7 +42,7 @@ test("harness assertions reuse the unchanged directive refusal and preserve erro
       assert.equal(error.status, 403);
       assert.equal(error.statusCode, 403);
       assert.equal(error.code, "channel_engine_not_approved");
-      assert.deepEqual(error.details, { channelEngineRefused: true, engine: direction.engine });
+      assert.deepEqual(error.details, { channelEngineRefused: true, namedRefusal: true, engine: direction.engine });
       return true;
     });
     assert.equal(channelEngineRefusal(meta, direction.approved), "");

@@ -158,7 +158,10 @@ export type FailureDecision =
 export function decideFailureAction(error: TurnError, situation: FailureSituation, classify: FailureClassifiers): FailureDecision {
   const { engine, model, plan } = situation;
   // `endsTurn`: a named refusal (the Antigravity workspace check) is the answer itself, never retried.
-  if (situation.nativeCompact || error.code === "channel_spending_limit" || error?.details?.endsTurn === true) return { action: "fail", markPinned: false };
+  // So is the approved-harness refusal (`channelEngineRefused`, channel-engines.js): the turn's own
+  // license is no longer approved here — no retry, no cooldown, no other harness.
+  if (situation.nativeCompact || error.code === "channel_spending_limit" || error?.details?.endsTurn === true
+    || error?.details?.channelEngineRefused === true) return { action: "fail", markPinned: false };
   if (classify.capacityContinuation(error) && !situation.aborted) return { action: "retry-same", how: "continue-session", markPinned: false };
   // A thread or per-run model is an explicit choice: its provider error is kept, never substituted.
   const defaultModel = classify.gatewayDefaultModel(error, { engine, model, defaultModel: situation.gatewayDefaultModel });

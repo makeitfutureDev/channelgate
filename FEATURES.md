@@ -9834,6 +9834,23 @@ either. An authentication failure of a license the conversation still approves i
 before. The gateway's own Codex login is not checked against the list by the proxy (the twin
 above), so a running turn on it finishes; an added Codex license behaves like Claude.
 
+### Every later approval check ends the turn with the same refusal (2026-12-14)
+
+The approved list is asked at admission (`admitChannelHarness`, `src/gateway/run-stages/harness.ts`,
+which returns the refusal as the turn's result) and again, from the stored record, at the start of
+the turn's own attempt (`src/gateway/run-attempts/prepare.ts`, `attempt.ts`) and of every takeover
+candidate (`takeover.ts`); the proxy asks it at every swap (above). Whichever of the later checks
+refuses, `run.ts` returns the same result admission does (`notApprovedResult`,
+`src/gateway/run-attempts/revoked-harness.ts`): `engineRefused` and `channelEngineRefused`, the
+sentence as `content`, `engineStarted` and `usageRecorded` saying whether an attempt ran and banked
+its usage. So every chat system says the sentence as the answer — never inside "Something went
+wrong running that." — and a schedule, loop or API run files it as an admission refusal
+(`runAdmissionRefusalKind` → `engine_disabled`). The error the check throws is a named refusal
+(`namedRefusal`, never diagnosed), and the attempt loop's decision for it is `fail`
+(`decideFailureAction`): no retry in place, no cooldown, no takeover, whether the thread's harness
+was pinned or defaulted. A takeover candidate the list no longer approves never spawns; the walk
+passes it over, and when none is left the turn's own failure stays the error.
+
 ### A refused turn leaves no usage row (2026-12-14)
 
 A turn the gateway refuses before any engine process starts — a harness or license the

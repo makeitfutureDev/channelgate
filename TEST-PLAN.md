@@ -63,17 +63,54 @@ node scripts/run-tests.mjs test/revoked-harness-mid-turn.test.ts test/run-failov
   `channel_engine_not_approved`, `providerKind` `engine_not_approved`), no Claude process is
   spawned, and another conversation's next turn still runs on Codex (no gateway-wide cooldown).
   Control: the same failure with Codex still approved falls back to Claude as before.
+  Since the after-admission fix below the turn RETURNS that sentence as its refusal result
+  (`channelEngineRefused`, `revokedMidTurn`, `engineStarted` and `usageRecorded` true) instead of
+  throwing it.
 
-Live acceptance (Claude and Codex): a private Slack QA channel on Xavier, as an organization admin,
-approved harnesses unrestricted.
+Live acceptance (Claude and Codex), registry case HARNESS-REVOKED-MID-TURN-01: a private Slack QA
+channel on Xavier, as an organization admin, approved harnesses unrestricted.
 - [ ] Claude: start a Claude turn that takes a minute ("list the files here, then wait 60 seconds
   with sleep, then summarize"); while it runs, set Approved harnesses to Codex only. Pass: the
   thread says "This turn stopped part-way: Claude Code is not approved for this conversation.
-  Approved here: …", no "authentication failed" text, no failover note; a Claude turn in another
-  channel right after answers on Claude with no "authentication is unavailable" note.
+  Approved here: …" as the reply itself (no "Something went wrong running that." around it), no
+  "authentication failed" text, no failover note, no diagnosis thread in the dev channel; a Claude
+  turn in another channel right after answers on Claude with no "authentication is unavailable"
+  note.
 - [ ] Codex: the same with a Codex turn on a Codex sign-in LICENSE (`codex-lic-…`) and Approved
   harnesses set to Claude Code only. Pass: the same sentence naming the license. (On the
   gateway's own `codex` login a running turn keeps working today: its relay asks no approved list.)
+
+## Revoked after admission: the refusal, not "Something went wrong" (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3). `run.ts` returns `notApprovedResult`
+(`src/gateway/run-attempts/revoked-harness.ts`) for every later approval check;
+`decideFailureAction` fails the turn on `channelEngineRefused`; `assertChannelEngineApproved`
+marks its error `namedRefusal`.
+
+```sh
+node scripts/run-tests.mjs test/unapproved-harness-after-admission.test.ts test/channel-engines.test.js test/harness-refusals.test.js test/revoked-harness-mid-turn.test.ts
+```
+
+- [x] Automated (2026-12-14): `test/unapproved-harness-after-admission.test.ts`, for Claude and
+  Codex: the list loses the conversation's harness once the runtime is up (after admission,
+  before the attempt's own check). The turn returns the refusal result ("<harness> is not
+  approved for this conversation. Approved here: <other>."), filed as `engine_disabled`, with no
+  process spawned; another conversation on the same login answers at once (no cooldown). The
+  same for a thread PINNED to the revoked harness. The check's error is not diagnosable and the
+  attempt loop's decision for it is `fail`. A takeover candidate revoked while the turn's own
+  attempt runs never spawns and the turn's own usage-limit error stays the answer.
+
+Live acceptance (Claude and Codex), part of HARNESS-REVOKED-MID-TURN-01: a private Slack QA
+channel on Xavier with a diagnosis channel configured. The window between a turn's admission and
+its attempt is under a second and cannot be hit by hand reliably: the automated test above covers
+it. Live, the same answer is checked on a message queued behind a working turn (admitted when it
+leaves the queue) and on the mid-turn case above; both must read as the reply itself.
+- [ ] Claude: in a thread answered on Claude, start a long turn, send a second message (Added to
+  queue), then set Approved harnesses to Codex only and stop the first turn. Pass: the queued
+  message is answered with "Claude Code is not approved for this conversation. Approved here:
+  Codex (any license)." as the reply, no "Something went wrong", no diagnosis thread, no Codex
+  answer.
+- [ ] Codex: the mirror on a thread answered on Codex, Approved harnesses set to Claude Code only.
 
 ## A refused turn leaves no usage row (0.7.3, 2026-12-14)
 
