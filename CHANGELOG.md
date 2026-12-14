@@ -2,6 +2,10 @@
 
 ## 0.7.3 — in development
 
+- Fixed: on a phone-width screen, an Automations board card that needs attention squeezed its
+  main action ("Edit instructions", "Run now"…) into a small button beside Acknowledge, the
+  switch and the menu. The main action is now a full-width button on its own row, with the other
+  controls on the row below, on Activity and the admin dashboard alike.
 - Fixed: in a Slack thread, a voice note another person shared just before a request was put
   after the requester's own words in what the agent read. Although it was labelled as that
   person's, Codex could carry it out as if the requester had said it. The other person's

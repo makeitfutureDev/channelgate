@@ -11,6 +11,27 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## On a phone, an automation card's primary action has its own full-width row (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md). Engine-independent: a dashboard stylesheet, no turn runs.
+A dashboard-only change (`node scripts/check-ui-only.mjs origin/beta`).
+
+```sh
+CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser -- test/automation-board-ui-browser.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] Automated (2026-12-14): `test/automation-board-ui-browser.test.ts` ("Activity at 390 px: a
+  blocked card's primary action is a full-width button on its own row, in both themes",
+  Chromium, 390 × 844, dark and light): a blocked card's "Edit instructions" button is as wide as
+  the card's action row, and Acknowledge, the switch and the menu each sit below it. Without the
+  fix it fails with the button 125 of 338 px wide.
+- [ ] Live, engine-independent (QA registry AUT-HEALTH-BOARD-03): on a phone-width window (390 px)
+  open Activity → Automations with a blocked automation, in the dark and the light theme. Pass:
+  the card's primary action is one full-width button on its own row, with Acknowledge, the switch
+  and the menu on the row below; the admin dashboard's Automations board at the same width shows
+  the same.
+
 ## The skill catalog's export reaches a peer whole (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md: the catalog's own MCP endpoint, gateway-to-gateway
