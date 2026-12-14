@@ -339,26 +339,39 @@ export async function withScratchGitDir<T>(repo: UntrustedRepository, base: stri
  * repository-local programs live: `core.sshCommand`, `credential.helper` and a local remote's
  * `uploadpack`. Their values are taken from the operator's system and global configuration only
  * (read with `git config --system/--global`, which never opens the repository), so an Admin
- * channel that writes the checkout's `.git/config` cannot choose them. URL-scoped helpers
- * (`credential.<url>.helper`) in the operator's own files are not carried over: a plain
- * `credential.helper` is.
+ * channel that writes the checkout's `.git/config` cannot choose them. Credential helpers are
+ * carried over in the operator's own order, URL-scoped ones included
+ * (`credential.https://host.helper`, what `gh auth setup-git` writes): the list is cleared first,
+ * which also drops every helper the repository's own file added.
  */
 export function trustedFetchConfig(): string[] {
-  const read = (scope: "--system" | "--global", key: string): string[] => {
+  const read = (scope: "--system" | "--global", args: string[]): string => {
     try {
-      return execFileSync("git", ["config", scope, "--get-all", key], {
+      return execFileSync("git", ["config", scope, ...args], {
         cwd: "/", env: hostGitEnv("checkout"), encoding: "utf8", timeout: 5_000, stdio: ["ignore", "pipe", "ignore"],
-      }).split("\n").filter(Boolean);
+      });
     } catch {
-      return [];
+      return "";
     }
   };
-  const helpers = [...read("--system", "credential.helper"), ...read("--global", "credential.helper")];
-  const ssh = [...read("--system", "core.sshCommand"), ...read("--global", "core.sshCommand")].pop() || "ssh";
+  // `-z`: each entry is `key\nvalue\0` (an entry with no value has no newline).
+  const helpers: Array<[string, string]> = [];
+  for (const scope of ["--system", "--global"] as const) {
+    for (const entry of read(scope, ["-z", "--get-regexp", "^credential\\.(.*\\.)?helper$"]).split("\0")) {
+      if (!entry) continue;
+      const at = entry.indexOf("\n");
+      const key = at < 0 ? entry : entry.slice(0, at);
+      // `-c key=value` splits at the first "=", so a URL holding one cannot be passed this way.
+      if (key.includes("=")) continue;
+      helpers.push([key, at < 0 ? "" : entry.slice(at + 1)]);
+    }
+  }
+  const sshOf = (scope: "--system" | "--global") => read(scope, ["--get-all", "core.sshCommand"]).split("\n").filter(Boolean);
+  const ssh = [...sshOf("--system"), ...sshOf("--global")].pop() || "ssh";
   return [
     "-c", `core.sshCommand=${ssh}`,
     "-c", "credential.helper=",
-    ...helpers.flatMap((helper) => ["-c", `credential.helper=${helper}`]),
+    ...helpers.flatMap(([key, value]) => ["-c", `${key}=${value}`]),
   ];
 }
 

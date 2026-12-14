@@ -51,7 +51,8 @@ the worktree; the diff tab shows raw content, never a textconv rendering. A code
 a folder whose repository lives outside it (a linked worktree of an outside checkout, a `.git`
 link) gets no task worktree, and says why. The updater's fetch no longer honours a credential
 helper or ssh command set only in the checkout's own `.git/config` (set them in the operator's
-`~/.gitconfig`), nor URL-scoped `credential.<url>.helper` entries.
+`~/.gitconfig`); the operator's own helpers are carried over in order, URL-scoped
+`credential.<url>.helper` entries included (what `gh auth setup-git` writes).
 
 Residual (recorded): in the daemon's own checkout, a filter driver named through
 `.git/info/attributes` still runs on the update runner's `merge --ff-only` / `reset --hard` and on

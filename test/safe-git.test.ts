@@ -185,3 +185,34 @@ test("checkout fetch: the checkout's upload-pack and ssh command never run; a pl
   assert.deepEqual(repo.markers(), []);
   assert.match(await safeGit.hostGit(["rev-parse", "origin/main"], { cwd: repo.root, profile: "checkout" }), /^[0-9a-f]{40}/);
 });
+
+test("checkout fetch: the operator's credential helpers are carried over in order, URL-scoped ones included", () => {
+  const home = tempDir("cg-safe-git-home-");
+  writeFileSync(path.join(home, ".gitconfig"), [
+    "[credential]", "\thelper = store",
+    "[credential \"https://github.com\"]", "\thelper =", "\thelper = !/usr/bin/gh auth git-credential",
+    "[core]", "\tsshCommand = ssh -o BatchMode=yes", "",
+  ].join("\n"));
+  const saved = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
+  process.env.HOME = home;
+  process.env.XDG_CONFIG_HOME = path.join(home, "xdg");
+  try {
+    const args = safeGit.trustedFetchConfig();
+    const pairs = args.filter((_, i) => i % 2 === 1);
+    assert.deepEqual(args.filter((_, i) => i % 2 === 0).every((flag) => flag === "-c"), true);
+    assert.equal(pairs[0], "core.sshCommand=ssh -o BatchMode=yes");
+    // The list is cleared before anything is re-added, so a helper from the checkout's own file is gone.
+    assert.equal(pairs[1], "credential.helper=");
+    // (A host's system-wide helpers would come first; the operator's own follow in file order.)
+    assert.deepEqual(pairs.slice(-3), [
+      "credential.helper=store",
+      "credential.https://github.com.helper=",
+      "credential.https://github.com.helper=!/usr/bin/gh auth git-credential",
+    ]);
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
