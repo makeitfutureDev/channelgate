@@ -2,6 +2,12 @@
 
 ## 0.7.3 — in development
 
+- Fixed: saving a file from the browser editor or Slack's file editor copied the file's
+  permission bits from a lookup by path made just before the file was opened. If a parent folder
+  was swapped for a link and back in that instant, the lookup could describe another file, and
+  the saved file took that file's permissions (seen in the containment stress test as a `0640`
+  file saved `0600`). Nothing was ever written outside the folder. The size and permissions now
+  come from the file that was actually opened and checked to be inside the folder.
 - Fixed: on Slack's Settings → Access, with "Named managers" chosen, ticking only **Manage** on a
   named member's row also took that person off the channel's named members (the audit row named
   both the managers and the named members). Their access did not change under "Approved members",
