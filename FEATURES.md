@@ -1,5 +1,18 @@
 # ChannelGate — Features
 
+## On a phone, an automation card's primary action has its own full-width row (0.7.3, 2026-12-14)
+
+Fixed. On the Automations board (Activity and the admin dashboard, one release view,
+`public/ui/views/automation-board.css`), a card that needs attention leads with its primary
+action ("Edit instructions", "Run now", "Turn back on", "How to fix"…). At 520 px and below that
+button only grew into whatever space Acknowledge, the switch and the menu left beside it: at
+390 px it was 124 of 338 px wide and shared their row, in both themes. Now the card's action row
+wraps and the primary action takes the full width on a row of its own; Acknowledge, the switch
+and the menu sit on the next row. Wider screens are unchanged, and a card without a primary
+action keeps its single row. The older server board (`/automation-board.js`, kept only for a
+shell without a release) is frozen and unchanged.
+→ TEST-PLAN: On a phone, an automation card's primary action has its own full-width row.
+
 ## A decision on an approval card reaches the session that asked for it (0.7.3, 2026-12-14)
 
 Fixed. A durable approval card (a gated gateway tool's saved call such as `change_credential`, a

@@ -445,6 +445,54 @@ test("Activity: a confirmation dialog survives a repaint, and a refused write of
   await context.close();
 });
 
+// A phone-width board: a card that needs attention leads with its primary action as a full-width
+// button on a row of its own; Acknowledge, the switch and the menu sit on the next row. Both
+// themes, since each paints the same layout.
+test("Activity at 390 px: a blocked card's primary action is a full-width button on its own row, in both themes", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+  const f = await activityApp(t, { source: overlaySource() });
+  const browser = await launchBrowser(t);
+  for (const colorScheme of ["dark", "light"] as const) {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme });
+    const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    const errors: string[] = [];
+    page.on("pageerror", (error: Error) => errors.push(error.message));
+    await page.goto(await f.link("slack"));
+    await page.waitForURL(/\/activity\/[A-Za-z0-9_-]{16}$/);
+    const home = page.url();
+    const sessionPath = new URL(home).pathname;
+    await fixtures(page, `${sessionPath}/api/automations`, { admin: () => false });
+    const blocked = item("blocked", {
+      title: "Contract follow-up", health: "broken", group: "failing", attention: true, streak: 1, openErrors: 1,
+      problem: { key: "blocked", label: "Blocked", message: "The run stopped at a question nobody answered.", outcome: "execution", code: "blocked", since: iso(-3_600_000) },
+      fix: [{ title: "Edit the instructions", body: "Say what to do when it is unsure.", action: "edit" }],
+    });
+    await page.route(new RegExp(`${sessionPath.replace(/[/]/g, "\\/")}/api/automations/board\\?days=\\d+$`), (route: any) =>
+      route.fulfill({ json: { ...board(7), automations: [blocked], counts: { broken: 1, degraded: 0, healthy: 0, paused: 0 }, attention: 1,
+        conversations: [{ channelId: "C_BOARD", name: "#reports", count: 1, attention: 1 }] } }));
+
+    await page.goto(`${home}/automations`);
+    const card = page.locator(".ab-card", { hasText: "Contract follow-up" });
+    await card.waitFor();
+    const actions = card.locator(".ab-card-actions");
+    const primary = actions.locator(".ab-primary");
+    assert.equal(await primary.count(), 1, `${colorScheme}: the card has a primary action`);
+    const box = await actions.boundingBox();
+    const main = await primary.boundingBox();
+    const others = await Promise.all([actions.getByRole("button", { name: "Acknowledge" }), actions.getByRole("switch"), actions.locator(".ab-menu")]
+      .map(async locator => { await locator.waitFor(); return locator.boundingBox(); }));
+    assert.ok(box && main, `${colorScheme}: the actions are drawn`);
+    assert.ok(Math.abs(main.width - box.width) < 1, `${colorScheme}: the primary action is as wide as its row (${main.width} of ${box.width} px)`);
+    for (const other of others) {
+      assert.ok(other, `${colorScheme}: every secondary control is drawn`);
+      assert.ok(other.y >= main.y + main.height, `${colorScheme}: a secondary control sits below the primary action, not beside it`);
+    }
+    assert.ok(box.x + box.width <= 390, `${colorScheme}: the row fits the screen`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 test("Activity: a schedule whose conversation the bot was removed from is read only, says why and how to fix it, and opens nothing of the conversation", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
   const f = await activityApp(t, { source: overlaySource() });
   const browser = await launchBrowser(t);
