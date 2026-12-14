@@ -6,8 +6,6 @@
 // every message so config changes in the admin UI take effect on the next turn.
 import { mkdir, access, readdir, realpath, readlink, rename, symlink, lstat, rm } from "node:fs/promises";
 import { statSync } from "node:fs";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
@@ -128,6 +126,7 @@ import { withDependencies } from "./skills/resolve.js";
 import { channelSkillGrants } from "./skills/templates.js";
 import { archiveWorkspaceEntry, directoryPath, openWorkspaceDirectory } from "./skills/workspace-backup.js";
 import { respellDescriptors } from "./descriptor-paths.ts";
+import { resolveUntrustedRepository, untrustedGit } from "./safe-git.ts";
 import { readSkillDirectory } from "./skills/import-folder.js";
 import { normalizeSkillFiles, hashSkillFiles } from "./skills/files.js";
 import { acquireKeyedLock } from "../util/keyed-lock.js";
@@ -420,7 +419,6 @@ const PROJECT_NOTE = `> ⚙️ Gateway-assembled file, not tracked by git. Betwe
 > AGENTS.md (its contributor guide) and AGENTS.local.md (private deployment rules, when present),
 > refreshed by the gateway — edit those files, never this block. Below the end marker: this
 > channel's own standing instructions (\`update_channel_instructions\` edits only that part).`;
-const execFileP = promisify(execFile);
 const PROJECT_GIT_TIMEOUT_MS = 5_000;
 
 export function projectInstructionsBlock(guide = "", local = "") {
@@ -450,18 +448,38 @@ async function isRealDirectory(p) {
   }
 }
 
-// Does the repository at `cwd` track `name`? The folder is agent-writable, so git runs with every
-// repository-configurable command disabled (fsmonitor, hooks) and no prompts. `false` = untracked
-// or not a repository; `null` = could not tell (git missing or failing).
+// The nearest directory at or above `dir` holding a `.git` entry, or "" when there is none.
+async function gitTopOf(dir) {
+  let current = path.resolve(dir);
+  for (;;) {
+    try {
+      await lstat(path.join(current, ".git"));
+      return current;
+    } catch {
+      /* keep walking */
+    }
+    const parent = path.dirname(current);
+    if (parent === current) return "";
+    current = parent;
+  }
+}
+
+// Does the repository at `cwd` track `name`? The folder is agent-writable, so git runs through
+// safe-git.ts: repository configuration, hooks and attributes run nothing, and `ls-files` reads no
+// file content. `false` = untracked or not a repository; `null` = could not tell (git missing or
+// failing, or a repository the gateway refuses to run git on: a .git link, or a git directory
+// outside the repository's own folder).
 async function trackedInGit(cwd, name) {
+  const top = await gitTopOf(cwd);
+  if (!top) return false;
   try {
-    await execFileP("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "ls-files", "--error-unmatch", "--", name], {
-      cwd, timeout: PROJECT_GIT_TIMEOUT_MS, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" },
-    });
+    const repo = await resolveUntrustedRepository(top);
+    const rel = path.relative(repo.workTree, path.join(await realpath(cwd), name));
+    await untrustedGit(repo, ["ls-files", "--error-unmatch", "--", rel], { timeoutMs: PROJECT_GIT_TIMEOUT_MS });
     return true;
   } catch (error) {
     if (typeof error?.code === "number" && error.code === 1) return false;
-    return /not a git repository/i.test(String(error?.stderr || "")) ? false : null;
+    return null;
   }
 }
 
