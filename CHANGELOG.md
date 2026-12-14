@@ -8,6 +8,13 @@
   percent-encoded as one segment (`/conversations/dm/teams:a:1xyz`,
   `/conversations/dm/gchat:spaces%2FAAAA`), and a reload reopens the same editor. An id that is
   not of a shape the gateway issues still gets no address.
+- Fixed: when several Slack messages with model shortcuts were queued in a busy thread
+  (`:sonet :low X`, `:sonet Y`, `:sonet :high Z`), the runtime note of the task that named no
+  effort said its effort was set by `failover`, although nothing failed over: it ran on the
+  default effort its own shortcut leaves, as documented. The note now says where that effort
+  comes from (`gateway default`, `harness default`, `conversation` or `conversation template`),
+  whatever a later queued message pinned on the thread meanwhile. Which effort each task runs on
+  is unchanged.
 - Fixed: the HTTP run API accepted an `effort` the model would not run at (`"ludicrous"`, or
   `"ultra"` for a model without it), answered 202, and the run went ahead on the default effort.
   Such a request is now refused with 400 before any job starts, the way an unservable `model` is:

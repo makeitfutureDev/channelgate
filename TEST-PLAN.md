@@ -40,6 +40,33 @@ npm run check:static && npm run check:types
   reload, and the same editor reopens with its row highlighted; copy the address into a new tab:
   the same editor opens. A Slack channel's address is unchanged (`/conversations/channel/C…`).
   Pass: all three reopen after a reload; fail: an address of `/conversations` after opening one.
+## A queued shortcut task that names no effort is never said to be failover (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, per-attempt runtime facts). Label only: which effort each
+queued task runs on is unchanged (a model shortcut without an effort clears the thread's effort
+pin for its own task; FEATURES.md, model shortcuts). Both harnesses share the code path.
+
+```sh
+node scripts/run-tests.mjs test/runtime-note-provenance.test.ts test/runtime-identity-preamble.test.js test/model-shortcuts.test.js test/run-failover-paths.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/runtime-note-provenance.test.ts` ("queued shortcuts: a task that named no effort…"):
+  the thread's rows as three queued shortcuts leave them (effort `high`, the last one's pin); the
+  tasks' own selections give `set_by.effort` `this run`, `gateway default`, `this run`; with no
+  gateway default `harness default`; with a conversation effort `conversation`; an attempt whose
+  effort a recovery moved stays `failover`. Fails without the fix (`failover` for the middle task).
+- [x] The existing takeover, license-move and recovery-retry cases still say `failover`, unchanged.
+
+Live acceptance (registry case MODEL-SHORTCUT-EFFORT-01; not yet re-executed). Fixture: Xavier, a
+private Slack QA test channel; gateway default effort for the harness set (e.g. `low`). Start a
+long turn in a thread, then while it works send three messages in a row: `@agent :sonet :low say
+X and the effort you run at`, `@agent :sonet say Y …`, `@agent :sonet :high say Z …` (on Codex
+the same with a Codex model shortcut).
+- [ ] Claude Code / [ ] Codex — Pass: the three run once each, in order, on low, the default and
+  high (footer and `run_config` agree); the middle task's runtime note (agent asked "where does
+  your effort come from?", or the transcript's runtime line) says `gateway default` (or
+  `harness default` where none is set), never `failover`; the first and third say `this run`.
 
 ## A Codex reply is its final answer, never its commentary (0.7.3, 2026-12-14)
 

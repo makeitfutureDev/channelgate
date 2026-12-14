@@ -172,6 +172,41 @@ test("a per-run override is this run's, and a skill's preferred model is the ski
   assert.equal(attemptSources(facts, { engine: "claude", model: "haiku", effort: "high", modelBy: "skill" })!.model, "skill");
 });
 
+test("queued shortcuts: a task that named no effort runs below the thread's pin and is said so, never failover", async () => {
+  // MODEL-SHORTCUT-EFFORT-01: `:sonet :low X`, `:sonet Y`, `:sonet :high Z` queued behind a busy
+  // turn. Each message pins the thread when it is ADMITTED (src/slack/turn/runtime-selection.ts),
+  // so by the time any of the three runs the thread's rows hold the last one's: effort high. Each
+  // runs on its own selection (the per-run overrides); Y's empty effort skips the thread's pin.
+  reset({ defaultClaudeEffort: "low" });
+  const gatewayDefault = { model: "sonnet", effort: "low" };
+  const at = await conversation({ engine: "claude", model: "", effort: "" });
+  for (const effort of ["low", "", "high"]) {
+    await setThreadEngine(at.slug, at.sessionKey, "claude");
+    await setThreadModel(at.slug, at.sessionKey, "sonnet");
+    await setThreadEffort(at.slug, at.sessionKey, effort);
+  }
+  assert.equal(fx.threadRows(at.slug, at.sessionKey).effort, "high", "the queue leaves the last task's pin");
+  const task = (effort: string, ran: string) => factsOf(at, { engine: "claude", model: "sonnet", effort: ran },
+    { overrides: { engine: "claude", model: "sonnet", effort }, gatewayDefault });
+  assert.deepEqual(ownAttempt(await task("low", "low")), { engine: "this run", model: "this run", effort: "this run" });
+  // Y ran on the gateway's default effort, as its own selection resolved it.
+  assert.deepEqual(ownAttempt(await task("", "low")), { engine: "this run", model: "this run", effort: "gateway default" });
+  assert.deepEqual(ownAttempt(await task("high", "high")), { engine: "this run", model: "this run", effort: "this run" });
+  // With no gateway default either, the harness's own default.
+  const harnessDefault = await factsOf(at, { engine: "claude", model: "sonnet", effort: "medium" },
+    { overrides: { engine: "claude", model: "sonnet", effort: "" }, gatewayDefault: { model: "sonnet", effort: "" } });
+  assert.equal(ownAttempt(harnessDefault)!.effort, "harness default");
+  // The conversation's own effort, where it names one.
+  const named = await conversation({ engine: "claude", model: "", effort: "medium" });
+  await setThreadEffort(named.slug, named.sessionKey, "high");
+  const fromConversation = await factsOf(named, { engine: "claude", model: "sonnet", effort: "medium" },
+    { overrides: { engine: "claude", model: "sonnet", effort: "" }, gatewayDefault });
+  assert.equal(ownAttempt(fromConversation)!.effort, "conversation");
+  // A recovery that moved the effort is still the gateway's own choice.
+  const yFacts = await task("", "low");
+  assert.equal(attemptSources(yFacts, { engine: "claude", model: "sonnet", effort: "medium" })!.effort, "failover");
+});
+
 test("a turn whose read failed carries no set_by, and its note sends the question to list_settings", async () => {
   assert.equal(attemptSources(null, { engine: "claude", model: "opus", effort: "high" }), null);
   const without = runtimeIdentityPreamble({ engine: "claude", model: "opus", effort: "high", fresh: false });
