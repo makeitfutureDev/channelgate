@@ -141,6 +141,40 @@ export function transitionApprovalRequest(id, fromStatus, status, patch = {}) {
   }
 }
 
+// The kinds whose card a TURN asked for (a gateway tool or a refused request of the turn's own),
+// whose session ended its turn waiting on the card. A decision on one of them is owed to that
+// thread's next turn (approval-decision-notes.ts) unless something already told the session. The
+// two cards about a PERSON's access and the Antigravity workspace-file card are not a session's
+// request and are never reported.
+export const SESSION_REQUESTED_APPROVAL_KINDS = Object.freeze(["background_shell", "channel_instructions", "control_plane", "thread_forks", "secret_host"]);
+
+/** The patch that marks a decided row's outcome as owed to its thread's next turn, or {}. */
+export function sessionNoteDue(action) {
+  return SESSION_REQUESTED_APPROVAL_KINDS.includes(action?.kind) && action?.threadKey ? { sessionNote: "due" } : {};
+}
+
+// Decided requests of this thread whose outcome its session has not been told yet, oldest first.
+export function listUntoldApprovalDecisions(slug, threadKey, limit = 20) {
+  if (!slug || !threadKey) return [];
+  return getDb().prepare(
+    "SELECT id, action_key, status, created_ms, updated_ms, data FROM approval_requests "
+    + "WHERE status IN ('denied', 'consumed', 'failed') AND json_extract(data, '$.sessionNote') = 'due' "
+    + "AND json_extract(data, '$.slug') = ? AND json_extract(data, '$.action.threadKey') = ? ORDER BY updated_ms ASC LIMIT ?",
+  ).all(String(slug), String(threadKey), Math.max(1, Number(limit) || 1)).map(rowToRecord);
+}
+
+// The session was told: each row is reported once.
+export function markApprovalDecisionsTold(ids = []) {
+  const list = [...new Set((ids || []).map(String).filter(Boolean))];
+  if (!list.length) return 0;
+  const update = getDb().prepare(
+    "UPDATE approval_requests SET data = json_set(data, '$.sessionNote', 'told') WHERE id = ? AND json_extract(data, '$.sessionNote') = 'due'",
+  );
+  let changed = 0;
+  for (const id of list) changed += update.run(id).changes;
+  return changed;
+}
+
 export function patchPendingApproval(id, patch = {}) {
   const current = getApprovalRequest(id);
   if (!current || current.status !== "pending") return null;
@@ -192,6 +226,7 @@ export function recoverInterruptedApprovalExecutions() {
       const status = job ? "consumed" : "failed";
       const next = {
         ...current,
+        ...sessionNoteDue(current.action),
         status,
         updatedAt: now,
         ...(job

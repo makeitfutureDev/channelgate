@@ -2,6 +2,17 @@
 
 ## 0.7.3 — in development
 
+- Fixed: after a person pressed Deny on an approval card the agent had asked for (a gated
+  gateway tool such as `change_credential`, a background shell job, a standing-rule change, a
+  fork batch or a hidden secret's new server), the agent never learned it: its turn had ended
+  with "awaiting approval", and asked again in the same thread it answered that the request was
+  still pending instead of asking again. The thread's next turn now starts with one short note
+  for each decision made on its cards since it last heard (denied, changes requested with the
+  comment, approved and applied with the result, or approved but not applied with the reason),
+  once, on every chat system and with Claude Code and Codex alike. A server approval whose
+  automatic continuation already told the agent is not repeated. The decisions are kept in the
+  approval records, so they are still told after a gateway restart. Calling the tool again after
+  a denial posts a new card, as before.
 - Fixed: on a host that is not Linux, `npm run setup` (`scripts/install.sh`) printed its banner
   and the repository path before refusing, and marked the refusal with a symbol. It now checks
   the platform before printing anything and answers with the same single plain line as

@@ -30,6 +30,7 @@ import {
   getApprovalRequest,
   listPendingApprovalRequests,
   patchPendingApproval,
+  sessionNoteDue,
   transitionApprovalRequest,
 } from "./approval-requests.js";
 import { retireApprovalLinkTokens } from "./approval-link-tokens.js";
@@ -795,8 +796,12 @@ export async function applyApprovalDecision({
   const commentOutcome = (): ApprovalCardOutcome => ({ kind: "comment", toolName: entry.toolName, who, comment });
 
   if (durable) {
+    // The turn that asked for this card ended waiting on it. Its outcome is owed to that thread's
+    // next turn (approval-decision-notes.ts), unless the executor itself told the session (a
+    // continuation turn that carries the approval, `sessionTold`).
+    const owed = sessionNoteDue(entry.action);
     if (!approve) {
-      const denied = transitionApprovalRequest(id, "pending", "denied", { decidedBy: actorId, reason, ...(comment ? { comment } : {}) });
+      const denied = transitionApprovalRequest(id, "pending", "denied", { decidedBy: actorId, reason, ...(comment ? { comment } : {}), ...owed });
       if (!denied) return { ok: false, code: 409, error: "this approval was already handled" };
       rememberResolved(id, { decision: "deny", scope: "" });
       if (comment) await updateCard("Resolved", commentOutcome());
@@ -822,13 +827,14 @@ export async function applyApprovalDecision({
         jobId: result.id || "",
         jobLabel: result.label || claimed.action?.label || "background job",
         ...(result.completed ? { result: result.message || "Action completed." } : {}),
+        ...(result.sessionTold === true ? {} : owed),
       });
       rememberResolved(id, { decision: "approve", scope: "once" });
       await updateCard(result.completed ? "Approved and applied" : "Approved and started",
         { kind: "consumed", toolName: entry.toolName, who, reason, completed: result.completed, message: result.message, label: result.label, jobId: result.id });
       return { ok: true, decision: "approve", scope: "once", outcome: reason, jobId: result.id || "", jobLabel: result.label || claimed.action?.label || "" };
     }
-    transitionApprovalRequest(id, "executing", "failed", { error: String(result?.error || "the job could not be started").slice(0, 500) });
+    transitionApprovalRequest(id, "executing", "failed", { error: String(result?.error || "the job could not be started").slice(0, 500), ...owed });
     rememberResolved(id, { decision: "approve", scope: "once" });
     await updateCard("Approved action could not start", { kind: "failed", toolName: entry.toolName, who, error: result?.error });
     return { ok: false, code: 502, decision: "approve", started: false, error: String(result?.error || "the approved job could not start") };

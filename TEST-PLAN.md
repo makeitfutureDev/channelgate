@@ -11,6 +11,31 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A decision on an approval card reaches the session that asked for it (0.7.3, 2026-12-14)
+
+```sh
+node scripts/run-tests.mjs test/approval-decision-notes.test.ts
+```
+
+- [x] Automated (2026-12-14): a durable `change_credential` card (personal secret made readable)
+  that is denied gives the thread's next note "was DENIED by <@…> at … UTC; it was not carried
+  out", once, never to another thread or conversation; a repeated call while it is open answers
+  with the same card, and after the denial posts a NEW card; a comment is quoted; an approved
+  card quotes the applied result and carries no denial; a server approval whose continuation was
+  queued (`sessionTold`) gives no note, its denial does. At the run boundary (prompt-echo stubs,
+  Claude Code and Codex): the turn after the denial leads with exactly one block before the
+  unchanged request, the turn after it has none, and after an approval of the repeated request
+  the next turn says APPROVED and not the earlier denial.
+- [ ] Live (Xavier; QA registry case to be added by the coordinator; once with Claude Code, once
+  with Codex as the DM's harness): in the test identity's direct message ask "make my personal
+  secret QA_NOTE_TOKEN readable" (create the secret first if needed). The agent calls
+  `change_credential` and an approval card appears; press **Deny**. In the SAME thread ask "please
+  make QA_NOTE_TOKEN readable". Pass: the agent says the earlier request was denied (it does not
+  say it is still pending) and, since the person asked again, calls `change_credential` again and
+  a NEW card appears. Press **Approve** on it, then ask in the same thread "did that work?". Pass:
+  the agent says it was approved and applied, with no mention of the denial; a further message
+  gets no repeat of either.
+
 ## The installer refuses another platform with one plain line (0.7.3, 2026-12-14)
 
 ```sh

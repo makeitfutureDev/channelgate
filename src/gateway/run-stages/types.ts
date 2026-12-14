@@ -16,6 +16,7 @@ import type { ProductLicenseAdmission } from "./product-license.ts";
 import type { Stage } from "./pipeline.ts";
 import type { DisplacedSkill } from "../skills/displaced.ts";
 import type { SkillOffer } from "../skills/session-offers.ts";
+import type { ApprovalDecisionNote } from "../approval-decision-notes.ts";
 
 /**
  * A function of an unchecked JavaScript module, called through this type where the signature
@@ -329,6 +330,8 @@ export interface PreambleFacts {
   displacedSkillPrefix: string;
   /** The skills this turn offers its author; a resumed session is told which earlier ones are gone. */
   skillOffer: SkillOffer;
+  /** The decisions on this thread's approval cards its session has not heard yet, on every attempt of this turn. */
+  approvalDecisions: ApprovalDecisionNote;
 }
 
 /** Everything the turn resolved before its first attempt. */

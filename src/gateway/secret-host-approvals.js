@@ -214,14 +214,20 @@ export async function executeSecretHostApproval(record, { enqueueContinuation } 
       slug: action.slug || "",
     });
     let continuation = "Retry the request.";
+    // The continuation's own prompt tells the session the server was approved; without one, the
+    // thread's next turn is told instead (approval-decision-notes.ts).
+    let sessionTold = false;
     if (enqueueContinuation && action.authorId && action.threadKey) {
       try {
-        if (enqueueContinuation(record)) continuation = "The agent will continue automatically in this thread.";
+        if (enqueueContinuation(record)) {
+          continuation = "The agent will continue automatically in this thread.";
+          sessionTold = true;
+        }
       } catch {
         continuation = "The server was approved, but automatic continuation could not be queued. Say continue to retry.";
       }
     }
-    return { ok: true, completed: true, label: "secret server approval", message: `${action.secretName} may now be used on ${host}. ${continuation}` };
+    return { ok: true, completed: true, sessionTold, label: "secret server approval", message: `${action.secretName} may now be used on ${host}. ${continuation}` };
   } catch (error) {
     return { ok: false, error: error.message };
   }
