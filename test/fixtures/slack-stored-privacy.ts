@@ -16,3 +16,9 @@ export const storedConversationInfo = async ({ channel }: { channel: string }) =
   const type = String(entry.type || "");
   return { channel: { id: channel, is_im: type === "im", is_mpim: type === "mpim", is_private: !["channel", "C"].includes(type) } };
 };
+
+/** Both answers as client fields, for a fake client that has no `users` or `conversations` of its own. */
+export const storedPrivacy = {
+  users: { conversations: storedPublicListing },
+  conversations: { info: storedConversationInfo },
+};

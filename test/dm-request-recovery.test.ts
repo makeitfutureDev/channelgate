@@ -11,6 +11,7 @@ const { setUser, getChannelEntry, upsertChannelEntry, saveChannelMeta } = await 
 const { takeStaleRuns } = await load("../src/gateway/active-runs.js");
 const { recoverRuns } = await load("../src/slack/run-recovery.ts");
 const { saveDelegatedRequest, beginDelegatedExecution, DM_REQUEST_ORIGIN } = await import("../src/gateway/delegated-turn.ts");
+const { storedPrivacy } = await import("./fixtures/slack-stored-privacy.ts");
 
 type Post = { channel: string; thread_ts?: string; text: string };
 
@@ -26,7 +27,8 @@ test("restart resumes only unstarted direct-message requests and reports every o
   assert.ok(beginDelegatedExecution("already-started"));
 
   const posts: Post[] = [], runs: Record<string, string>[] = [], usage: Record<string, string>[] = [];
-  const client = { chat: { postMessage: async (post: Post) => { posts.push(post); return { ok: true, ts: "91.1" }; } } };
+  // Slack confirms the stored public channel is public (src/slack/conversation-privacy.ts).
+  const client = { chat: { postMessage: async (post: Post) => { posts.push(post); return { ok: true, ts: "91.1" }; } }, ...storedPrivacy };
   await recoverRuns(takeStaleRuns(), {
     slack: { getClient: () => client, snapshot: () => ({ connected: true, teamId: "T_TEST" }) },
     runner: async (args: Record<string, string>) => { runs.push(args); return { content: "recovered request", engine: "claude", usage: { input_tokens: 1 } }; },
@@ -61,7 +63,7 @@ test("a request whose thread became a sudo thread across the restart is refused 
   await setThreadSudo(slug, thread, true);
 
   const posts: Post[] = [], runs: unknown[] = [];
-  const client = { chat: { postMessage: async (post: Post) => { posts.push(post); return { ok: true, ts: "92.1" }; } } };
+  const client = { chat: { postMessage: async (post: Post) => { posts.push(post); return { ok: true, ts: "92.1" }; } }, ...storedPrivacy };
   await recoverRuns(takeStaleRuns(), {
     slack: { getClient: () => client, snapshot: () => ({ connected: true, teamId: "T_TEST" }) },
     runner: async (args: unknown) => { runs.push(args); return { content: "ran", engine: "claude" }; },
@@ -84,7 +86,7 @@ test("a recovered direct-message request that fails is told in both places once"
   await setUser(authorId, { approved: true });
   saveDelegatedRequest({ id: "dm-fail", slug, channelId, authorId, workspaceId: "T_TEST", isDM: false, threadKey: "55.5", text: "try", origin: DM_REQUEST_ORIGIN, reportTo: home });
   const posts: Post[] = [];
-  const client = { chat: { postMessage: async (post: Post) => { posts.push(post); return { ok: true, ts: "92.1" }; } } };
+  const client = { chat: { postMessage: async (post: Post) => { posts.push(post); return { ok: true, ts: "92.1" }; } }, ...storedPrivacy };
   await recoverRuns(takeStaleRuns(), {
     slack: { getClient: () => client, snapshot: () => ({ connected: true, teamId: "T_TEST" }) },
     runner: async () => { throw new Error("the engine is signed out"); },

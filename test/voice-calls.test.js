@@ -9,6 +9,7 @@ ensureTestEnv();
 // (src/gateway/delegated-thread-context.ts); what follows the excerpt is the request.
 const requestOf = (text) => String(text).replace(/^\[Thread context[\s\S]*?\[End of earlier thread context\.\]\n\n/, "");
 const { getDb } = await import("../src/db/index.js");
+const { storedConversationInfo, storedPublicListing } = await import("./fixtures/slack-stored-privacy.ts");
 const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const { saveSettings } = await import("../src/config/settings.js");
 const { createRunQueue } = await import("../src/slack/util.js");
@@ -52,7 +53,10 @@ const ROWS = [
 function fixture(overrides = {}) {
   FakeSession.instances = [];
   const posted = [], records = [], delivered = [], runs = [], logs = [], memories = [], snapshots = [], dms = [];
-  const client = { chat: { postMessage: async () => ({ ts: "1.1" }) }, conversations: { replies: async () => ({ messages: [] }) } };
+  // Slack answers the privacy check as the store says (src/slack/conversation-privacy.ts), so a
+  // stored public channel is confirmed public as it would be by the app's own listing.
+  const client = { chat: { postMessage: async () => ({ ts: "1.1" }) }, users: { conversations: storedPublicListing },
+    conversations: { replies: async () => ({ messages: [] }), info: storedConversationInfo } };
   const manager = createCallManager({
     getConfig: () => ({ enabled: true, apiKey: "AIzaTestKey_0123456789abc", model: "gemini-3.8-live", voice: "Kore" }),
     createSession: (options) => new FakeSession(options),

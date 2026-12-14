@@ -17,6 +17,7 @@ const { useFakeRuntime, createFakeRuntimeBackend } = await load("./runtime-fake.
 const { runQueue } = await import("../src/gateway/thread-turn-owner.ts");
 const { stopActiveTurn } = await import("../src/gateway/stop-active-turn.ts");
 const { saveVoiceRequest, beginVoiceExecution } = await import("../src/gateway/voice/turn-recovery.ts");
+const { storedPrivacy } = await import("./fixtures/slack-stored-privacy.ts");
 const { takeStaleRuns } = await load("../src/gateway/active-runs.js");
 const { recoverRuns } = await load("../src/slack/run-recovery.ts");
 
@@ -126,7 +127,8 @@ test("restart resumes only unstarted voice work with current caller access", asy
   for (const id of ["queued","already-started","revoked"]) saveVoiceRequest({ ...base, id, threadKey: id, authorId: id === "revoked" ? "U_REVOKED" : authorId });
   assert.ok(beginVoiceExecution("already-started"));
   const posts: string[] = [], runs: Record<string,string>[] = [];
-  const client = { chat: { postMessage: async ({text}:{text:string}) => { posts.push(text); return { ts: "91.1" }; } } };
+  // Slack confirms the stored public channel is public (src/slack/conversation-privacy.ts).
+  const client = { chat: { postMessage: async ({text}:{text:string}) => { posts.push(text); return { ts: "91.1" }; } }, ...storedPrivacy };
   await recoverRuns(takeStaleRuns(), { slack: { getClient: () => client, snapshot: () => ({ connected:true, teamId:"T_TEST" }) },
     runner: async (args:Record<string,string>) => { runs.push(args); return { content: "recovered voice", engine: "claude", usage: { input_tokens: 1 } }; },
     deliver: async () => {}, usageRecorder: async () => {}, });

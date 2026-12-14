@@ -10,9 +10,12 @@ const { indexSlackThread, getSlackThread, recordSlackThreadParticipation, isSlac
 const { observeSlackThreadMessage } = await import("../src/slack/thread-activity.js");
 const { setUser, upsertChannelEntry, getChannelEntry, saveChannelMeta } = await import("../src/config/store.js");
 const { setThreadSudo } = await import("../src/gateway/thread-engine.js");
+const { storedConversationInfo, storedPublicListing } = await import("./fixtures/slack-stored-privacy.ts");
 let entry;
 const threadTs = "100.000001";
-const client = { conversations: { replies: async () => ({ messages: [{ ts: threadTs, user: "U_OWNER", text: "Task" }] }) } };
+// Slack's privacy answers follow the stored kind (src/slack/conversation-privacy.ts).
+const client = { users: { conversations: storedPublicListing },
+  conversations: { replies: async () => ({ messages: [{ ts: threadTs, user: "U_OWNER", text: "Task" }] }), info: storedConversationInfo } };
 const own = (user = "U_JOIN") => slackThreadsForUser(user).find(row => row.thread_ts === threadTs);
 const event = (extra = {}) => ({ channel: "C_PARTICIPANTS", thread_ts: threadTs, ts: "201.000001", user: "U_JOIN", text: "An ordinary reply", ...extra });
 beforeEach(async () => {
