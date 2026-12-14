@@ -13225,8 +13225,11 @@ their normal streaming behavior.
   folder, access policy and guest list, environment secrets, skills and template, engine, model and
   every mode switch — re-projected from the origin's current meta on every inbound message and
   every spawn, so a rotated secret or a narrowed policy in the origin reaches the code channel at
-  once. It keeps its own Slack identity, sessions, container and HOME volume; it mounts the same
-  host folder. The origin's gateway-owned default folder is accepted as its folder regardless of
+  once. It keeps its own Slack identity, sessions, container and HOME volume, and its own
+  membership state (whether the bot is in it, whether it was closed; never the origin's); it mounts
+  the same host folder. The bot created the channel, so opening it records the bot as a member and
+  confirms that to the membership gate, also while Slack membership is being verified again after a
+  reconnect (unless a further reconnect happened during the create). The origin's gateway-owned default folder is accepted as its folder regardless of
   the allowlisted filesystem root; a custom origin folder still passes containment.
 - **Files: a task branch by default.** When the origin folder is a git repository the daemon
   creates branch `code/<slug>` in a worktree at `.worktrees/<slug>` inside it (from the checkout's

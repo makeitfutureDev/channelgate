@@ -202,6 +202,29 @@ QA person's Activity page.
   dialog never shows the default order in place of the saved one. Columns dialog, same rule:
   save a layout with a column hidden, reload, try Columns before the rows show. Pass: the button
   is disabled until they load, then the dialog shows the saved layout.
+## A code channel opened right after a Slack reconnect opens (0.7.3, 2026-12-14)
+
+Fix (FEATURES.md, Slack code channels: "A child of the channel it came from"). Engine-independent:
+the channel is created and provisioned by the approval click before any turn runs.
+
+```sh
+node scripts/run-tests.mjs test/code-channel-open-membership.test.ts test/code-channels.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14): `test/code-channel-open-membership.test.ts`: with membership
+  invalidated as after a reconnect and the origin stamped `pending`, `openCodeChannel` with a stub
+  Slack API succeeds, writes `code_channel_opened`, stores `botMembership: "member"` and passes
+  `assertChannelMembership`, while a channel the bot did not create is still refused; a reconnect
+  during the create is not papered over (refused, no event); `inheritedCodeChannelMeta` never
+  copies the origin's membership or archive fields and keeps the code channel's own.
+
+Live acceptance (engine-independent). Fixture: a Slack QA channel on Xavier where code channels
+are enabled.
+- [ ] Reconnect Slack (save the Slack settings with "Connect Slack"), then within a minute ask the
+  agent to open a code channel for a small task and approve the card. Pass: the card says the code
+  channel opened, the channel exists with its first turn, and a `code_channel_opened` event is
+  logged.
 
 ## Only this gateway's bot is "Agent" when a person's thread is read for them (0.7.3, 2026-12-14)
 
