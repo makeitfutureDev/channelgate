@@ -16725,13 +16725,26 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   own now, but it started on codex and keeps it: its next message still runs on codex, not on the
   conversation’s default (claude). To move it, set its harness or license to claude for this
   session." Whether an explicit reset should also move the session is an open owner decision.
-- Per-attempt runtime facts (`src/gateway/runtime-identity.js`): every attempt's prompt carries
-  the engine, configured model and effort it runs with, and (since 0.7.3) one sentence sending a
-  question about where a value comes from to the settings layer: "Whether a value is this
-  thread's own or inherited (conversation, gateway default): call list_settings." The facts name
-  no source themselves: an attempt can run on a retry, a skill's model or another license, and
-  `list_settings` is the one read that says this thread's own, the conversation's, the gateway
-  default's or the session's kept value.
+  The agent's `change_setting` answer leads with that sentence, as "Tell the person this first:
+  …", then "Stored for this thread — Harness: codex (this session started on it and keeps it; …)",
+  and drops "It applies from the next message" there, so a paraphrase cannot turn the kept
+  harness into "follows the conversation's default" (since 0.7.3, THREAD-RESET-READBACK-01).
+- Per-attempt runtime facts (`src/gateway/runtime-identity.ts`): every attempt's prompt carries
+  the engine, configured model and effort it runs with and (since 0.7.3) `set_by`, where each of
+  the three comes from, so "which model and effort does this thread use, and which are its own?"
+  is answered from the facts without a tool call. The vocabulary is closed: `thread` (this
+  thread's own setting), `conversation`, `conversation template`, `gateway default`, `harness
+  default` (no level sets one), `session` (kept because the thread's engine session started on
+  it: never said to come from the conversation or the gateway default), `this run` (a run API
+  override), `skill` (a skill's preferred model) and `failover` (a takeover, a license move or a
+  recovery retry: no setting names it). Where the attempt runs exactly what the settings layer
+  reports for the thread, `set_by` IS the layer's answer — the same read `list_settings` reports
+  (`readThreadRuntime` in `src/gateway/settings/runtime.ts`, read once per turn in the model
+  stage by `src/gateway/runtime-provenance.ts`); only what the layer cannot know (an override, a
+  skill's model, a moved attempt) is added by the run. The note tells the agent to say, for each
+  value, whether it is this thread's own or inherited and from where, and keeps `list_settings`
+  for the full list or a change. When the read fails the note carries no `set_by` and sends the
+  question to `list_settings` instead. Utility turns (the memory review) carry no runtime note.
 - Per-thread engine directive: a message starting with `claude` or `codex` (e.g. "@bot codex build
   the feature") switches that thread's engine; it sticks until changed (persisted per channel).
   Direct file attachments and files recovered from an earlier thread message do not suppress the

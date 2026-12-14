@@ -103,7 +103,8 @@ node scripts/run-tests.mjs test/install-linux-only.test.ts test/operations-readi
 
 Fixes (FEATURES.md: Engines, the per-thread engine directive; the settings layer). Registry
 cases: AGENT-SETTINGS-02 (model id not a directive), AGENT-SETTINGS-05 (reset read-back),
-AGENT-SETTINGS-01 (sources of harness, model and effort).
+AGENT-SETTINGS-01 (sources of harness, model and effort), THREAD-RESET-READBACK-01 (the reset's
+answer leads with the kept harness).
 
 ```sh
 node scripts/run-tests.mjs test/engine-directive-files.test.ts test/engine-failover.test.js test/pinned-model-recovery.test.ts test/agy-manifest-surfaces.test.ts test/slack-runtime-doors.test.ts
@@ -159,20 +160,53 @@ conversation default is Claude Code, a fresh thread.
 ### Where harness, model and effort come from (AGENT-SETTINGS-01)
 
 ```sh
-node scripts/run-tests.mjs test/runtime-identity-preamble.test.js test/thread-settings-run.test.js
+node scripts/run-tests.mjs test/runtime-note-provenance.test.ts test/runtime-identity-preamble.test.js test/settings-tool.test.ts test/run-failover-paths.test.ts test/thread-settings-run.test.js
+npm run check:types && npm run check:static
 ```
 
-- [x] `test/runtime-identity-preamble.test.js`: every launched attempt's runtime facts (Claude and
-  Codex; fresh, resumed and Clean attempts and a cross-engine fallback) carry "Whether a value is
-  this thread's own or inherited (conversation, gateway default): call list_settings."
+- [x] `test/runtime-note-provenance.test.ts`: the note's `set_by` for a thread inheriting
+  everything (conversation; gateway default and harness default where it names nothing), a
+  thread's own model, a session kept on the harness it started on after its pin was cleared
+  (`session`, never `conversation`), no model anywhere (`harness default`, null model), an effort
+  the writer kept because it still fits (`thread`), a takeover (all `failover`), a license move
+  (engine `failover`, model and effort kept), a recovery retry's model (`failover`), a per-run
+  override (`this run`) and a skill's model (`skill`); and for each thread state, the note's
+  layer read and its words equal what `describeSettings` (the `list_settings` read) reports for
+  the same thread. A note with no read carries no `set_by` and keeps the `list_settings` sentence.
+- [x] `test/runtime-identity-preamble.test.js`: every launched attempt of a real turn (Claude and
+  Codex; fresh, resumed and Clean attempts, a cross-engine fallback and its model retry, the next
+  turn on the promoted session, every effort layer) carries `set_by` with the expected sources and
+  the instruction to say, from `set_by`, which values are the thread's own and which inherited,
+  and no "call list_settings" sentence.
+- [x] `test/run-failover-paths.test.ts`: every attempt-loop path's prompt digest re-recorded for
+  the new note (digests only).
 
 Live acceptance (not yet executed). Fixture: a private Slack QA test channel on Xavier with a
 conversation default harness and model set and no effort set, a fresh thread.
-- [ ] Claude Code: "@Xavier which model and effort does this thread use?". Expected: one
-  `list_settings` call; the reply names the harness, model and effort and says each is inherited
-  from the conversation (or the gateway default for the effort). Pass: the sources match
-  `list_settings` and nothing is called the thread's own.
+- [ ] Claude Code: "@Xavier which model and effort does this thread use?". Expected: no tool call
+  needed; the reply names the harness, model and effort and says each is inherited from the
+  conversation (or the gateway or harness default for the effort). Pass: the sources match
+  `list_settings` for the thread, nothing is called the thread's own, and no
+  `thread_setting_changed` event.
 - [ ] Codex: the same in a conversation whose default is Codex. Same pass rule.
+
+### A reset that leaves the thread on its session's harness leads with that (THREAD-RESET-READBACK-01)
+
+- [x] `test/settings-tool.test.ts` "a reset that leaves the thread on the harness its session
+  started on …": a thread minted on Codex, pinned to Codex and reset with `runtime.harness`
+  `default` answers "Tell the person this first: This session has no harness or license of its
+  own now, but it started on codex and keeps it: its next message still runs on codex, not on the
+  gateway default (claude). To move it, …", then "Stored for this thread — Harness: codex (this
+  session started on it and keeps it; …)", and never "applies from the next message" or "follows
+  the conversation".
+
+Live acceptance (not yet executed). Fixture: the AGENT-SETTINGS-05 fixture above.
+- [ ] Claude Code start: switch the thread to Codex, one message there, then "@Xavier go back to
+  the conversation's default harness for this thread". Expected: the reply says the thread still
+  runs on Codex with its next message, not on the conversation's default, and how to move it; the
+  next turn's runtime facts say `set_by.engine: "session"`. Pass: the reply never says the kept
+  harness comes from the conversation or the gateway default.
+- [ ] Codex start: the same with the harnesses swapped. Same pass rule.
 ## A refreshed private status card on Slack stays one card, in its thread (0.7.3, 2026-12-14)
 
 Fix (FEATURES.md, same heading). Registry case SLACK-CARD-ROUTER-01.
