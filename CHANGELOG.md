@@ -7,6 +7,11 @@
   runs. Those runs are now a part of their own, "No model recorded" in the neutral colour, on top
   of the column, in its tooltip and in the legend, so a tooltip's total is the bucket's total.
 
+- Fixed: on the Activity page, a working conversation's status ("Working · Slack (yours)") and its
+  clock could run past the status column and over the Last time. A long status is now cut with an
+  ellipsis before the clock and stays in its column at every width; the whole status is its
+  tooltip.
+
 - Fixed: reading one of a person's threads for them (`my_conversations` `read`, a voice call's
   read) called any app's message "Agent": a person's file posted through an app acting with their
   own token, or another app's message. Only this gateway's own bot is the agent now, on Slack,

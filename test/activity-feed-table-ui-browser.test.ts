@@ -487,3 +487,52 @@ test("a pinned conversation leads in the Pinned section, whatever the status fil
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test("a working row's long status label and its clock stay inside the status cell, cut with an ellipsis and whole in the tooltip, at every width", { skip: !process.env.CG_BROWSER_MODULE, timeout: 90_000 }, async (t) => {
+  await fixtures();
+  const f = await activityApp(t, { source: harnessSource(), options: { snapshot: slackSnapshot } });
+  const browser = await launchBrowser(t);
+  const { ctx, page, errors, csp } = await signedIn(browser, f, "slack");
+  // The server's own answer, with the longest label a working thread shows (QA: "Working · Slack
+  // (yours)" and its clock were drawn over the Last time at 1440 px).
+  const label = "Direct message (yours) · 2 queued";
+  await page.route((url: URL) => url.pathname.endsWith("/api/threads"), async (route: any) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const row of json.rows) if (row.status === "working") row.turnState = { active: { origin: "dm_request", mine: true }, queued: [], label, detail: "1. Chat\n2. Chat" };
+    await route.fulfill({ response, json });
+  });
+  await page.evaluate(() => (globalThis as any).__feed.refresh());
+  const pill = rowFor(page, "Migration running").locator(".pill");
+  assert.equal(await pill.locator(".pill-label").textContent(), `Working · ${label}`);
+  assert.match(await pill.getAttribute("title"), new RegExp(`^Working · ${label.replace(/[()]/g, "\\$&")}\\nRunning for \\d`), "the whole label is the tooltip");
+  // Each row's pill within its cell and clear of every other cell of the row.
+  const boxes = () => page.$$eval("#threads tr, #pinned-threads tr", (rows: HTMLElement[]) => rows.filter(row => row.querySelector(".pill")).map(row => {
+    const cell = row.querySelector<HTMLElement>(".status-cell")!, pill = cell.querySelector<HTMLElement>(".pill")!, text = pill.querySelector<HTMLElement>(".pill-label")!;
+    const clock = pill.querySelector<HTMLElement>(".elapsed")!;
+    const p = pill.getBoundingClientRect(), c = cell.getBoundingClientRect();
+    const others = Array.from(row.querySelectorAll<HTMLElement>(":scope > td:not(.status-cell):not([hidden])")).map(td => td.getBoundingClientRect())
+      .filter(r => r.width > 0 && r.height > 0 && r.left < p.right - 0.5 && r.right > p.left + 0.5 && r.top < p.bottom - 0.5 && r.bottom > p.top + 0.5);
+    const k = clock.getBoundingClientRect();
+    return { title: row.querySelector(".thread-title")?.textContent, inside: p.left >= c.left - 0.5 && p.right <= c.right + 0.5, overlaps: others.length,
+      cut: text.scrollWidth > text.clientWidth, clockInside: clock.hidden || (k.width > 0 && k.right <= p.right + 0.5) };
+  }));
+  for (const width of [1440, 1280, 1100, 980, 640, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(() => new Promise(resolve => globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve))));
+    const shown = await boxes();
+    assert.ok(shown.length >= 4, `${width}: rows with a status`);
+    for (const box of shown) {
+      assert.equal(box.inside, true, `${width}: ${box.title}'s pill stays in its cell`);
+      assert.equal(box.overlaps, 0, `${width}: ${box.title}'s pill paints over no other cell`);
+      assert.equal(box.clockInside, true, `${width}: ${box.title}'s clock stays in its pill`);
+      if (box.title !== "Migration running") assert.equal(box.cut, false, `${width}: a short label (${box.title}) is whole`);
+    }
+    if (width === 1440) assert.equal(shown.find((box: { title?: string | null }) => box.title === "Migration running")!.cut, true, "the long label gives way with an ellipsis");
+  }
+  assert.equal(await pill.evaluate((node: HTMLElement) => globalThis.getComputedStyle(node.querySelector(".pill-label")!).textOverflow), "ellipsis");
+  assert.deepEqual(await csp.violations(), []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+

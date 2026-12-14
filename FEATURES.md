@@ -12168,7 +12168,10 @@ Geist Mono, self-hosted under `public/fonts/`), built to stay readable in a corn
   group is labelled on its first row with its count, in the viewer's saved group order. Working
   rows show a live running clock in the status label ("Working 4m 12s"), measured from the
   earliest accepted turn still running in that thread (`workingSinceMs` in the snapshot);
-  waiting turns carry no clock. Last shows relative time ("now", "5m", "3h", "2d", then a short
+  waiting turns carry no clock. A status label too long for its column (who is running the turn,
+  how many wait) is cut with an ellipsis before the clock, never drawn over the next column, and
+  the whole label is the status's tooltip.
+  Last shows relative time ("now", "5m", "3h", "2d", then a short
   date), with the full date on hover. The channel name links to the conversation in the Slack app
   (`slack://channel?team=…&id=…`; Ctrl/⌘-click opens `app.slack.com/client/…` in a new tab). Only a
   validated workspace id and a bare Slack conversation id are linked; Slack enforces access.
