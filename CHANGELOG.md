@@ -40,6 +40,12 @@
   "approve, sign off, confirm before you act", the question tool's leads with "not for
   approvals", and a question form that is only an Approve/Reject choice is refused with the
   remedy, so the agent posts the approval card instead. Plain yes/no questions are unchanged.
+- Fixed: asked on a voice call which conversations they have, "including my personal
+  messages", a caller heard only their eight newest channel threads: their direct message with
+  the agent was left out when its threads were older, and when it was named it was "your direct
+  messages" rather than the "Personal conversation with <name>" every dashboard shows. The voice's
+  list now names every place with its thread count, the direct message first, and both voice
+  providers are told to say that label.
 - Fixed: in a Slack thread, a voice note another person shared just before a request was put
   after the requester's own words in what the agent read. Although it was labelled as that
   person's, Codex could carry it out as if the requester had said it. The other person's
