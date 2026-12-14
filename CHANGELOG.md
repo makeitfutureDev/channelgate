@@ -2,6 +2,12 @@
 
 ## 0.7.3 — in development
 
+- Fixed: in a Slack thread, a voice note another person shared just before a request was put
+  after the requester's own words in what the agent read. Although it was labelled as that
+  person's, Codex could carry it out as if the requester had said it. The other person's
+  transcript now comes first, marked as thread context to act on only when the requester asks,
+  and the requester's own words come last. A message with only the requester's own voice notes
+  is unchanged.
 - Fixed: the skill catalog's MCP endpoint (`POST /mcp/skills`) cut every reply at 60,000
   characters, so `library_export` of an ordinary library (a few hundred skills) and
   `library_export_skill` of any package over about 60 KB arrived as invalid JSON, and syncing a
