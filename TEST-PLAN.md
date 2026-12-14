@@ -11,6 +11,29 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## The Automations badge counts the viewer's own board range (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md). Engine-independent: the board's count over stored run
+rows, no turn runs.
+
+```sh
+node scripts/run-tests.mjs test/automation-attention-range.test.ts test/automation-attention.test.js test/automation-preferences.test.ts test/automation-health-board.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14): `test/automation-attention-range.test.ts` (fails on the previous
+  `automationAttention`, which always counted 7 days): three automations whose latest run
+  succeeded, each with three failures at a different age (hours, three days, twelve days), give
+  the board 1, 2 and 3 to attend to over 1, 7 and 30 days; on the Activity scope and the admin
+  console's, a viewer who saved 1 day gets 1, saving 30 days gives 3 at once and 7 days 2, with
+  no cache clear in between; a 30-day viewer and a 1-day viewer each get their own range's
+  count; no user record counts the default 7 days.
+- [ ] Live, engine-independent (QA registry AUT-ATTENTION-BADGE-01): a viewer with automations
+  that need attention selects 1 day on Activity → Automations, then opens another Activity page
+  and the admin console's sidebar. Pass: the red badge equals the board's "Needs attention" count
+  for 1 day in both places; switching the board to 30 days and leaving the page shows the 30-day
+  count on the badge at once, with no minute's wait.
+
 ## The skill catalog's export reaches a peer whole (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md: the catalog's own MCP endpoint, gateway-to-gateway
