@@ -25,6 +25,7 @@ import { decideWalkStep, labelList, mayRunOnModel, walkOrder } from "./failover.
 import { assertCompletedTurn, gatewayDefaultModelNote, isSessionNotFound, replaySafeFallbackKind, replaySafeGatewayDefaultModel } from "./classify.ts";
 import { coolingDown, noteUsageLimit, rememberAuthFailure } from "./cooldowns.ts";
 import { assembleTakeoverResult } from "./post-run.ts";
+import { stillApprovedHere } from "./revoked-harness.ts";
 import { transientRetryNote, withTransientRetry } from "./transient-retry.ts";
 import type { AttemptLoopTurn, AttemptResult, TakeoverLaunch, TakeoverMcp, TakeoverPlan, TriedCandidate, TurnError } from "./types.ts";
 
@@ -53,7 +54,9 @@ export async function walkFallbackQueue(turn: AttemptLoopTurn, noteFor: (label: 
       const diagnostic = io.providerFailureSummary(error?.message || error);
       tried.push({ engine: candidate, label: engineLabel(candidate), message: diagnostic });
       const kind = replaySafeFallbackKind(error, candidate);
-      if (kind === "authentication") await rememberAuthFailure(candidate);
+      // A candidate taken off the approved list while it ran was refused by the proxy for this
+      // conversation only: its login is not broken, so no gateway-wide cooldown (./revoked-harness.ts).
+      if (kind === "authentication") { if (await stillApprovedHere(entry.slug, candidate, ctx.channelMeta)) await rememberAuthFailure(candidate); }
       else if (kind === "usage_limit") noteUsageLimit(candidate, entry.slug);
       if (step === "stop") throw Object.assign(error, { fallbackTried: tried });
       console.warn(`[gateway] ${candidate} could not take over in ${entry.slug} (${diagnostic.slice(0, 300)}) — trying the next one`);
