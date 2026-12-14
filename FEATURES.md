@@ -88,6 +88,12 @@ ahead, reject, deny). The agent gets "This is an approval, not a question: call 
 with the plan or action in `details` …" as the tool's error and corrects itself in the same turn.
 A plain Yes/No question, a third option such as "Maybe" or "Approve with changes", a
 multiple-choice question and a form with more than one question are posted as before.
+The main page's own sign-off row needs no reference opened: when a person asks for their sign-off
+before the agent acts ("ask me to approve …", "get my OK before …", "confirm with me before you
+…") or the agent needs a yes/no on a plan or action, it calls `request_approval` (the approval
+card) and waits for the decision, never a plain-text question and never a question form. The row
+is shared by every chat system and harness; a deployment that overrides `SKILL.md` keeps its own
+text until an admin compares it with the new default (`gateway_guide` `compare` / `keep`).
 ## A voice call names the caller's direct message as the dashboards do (0.7.3, 2026-12-14)
 
 Every dashboard names a person's own direct message with the agent "Personal conversation with
