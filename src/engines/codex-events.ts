@@ -562,7 +562,8 @@ function codexMcpTarget(name: string, item: CodexItem, state: CodexProgressState
 }
 
 // Codex reports each assistant message as its OWN completed item — a stage narration, then the
-// answer — and the gateway streams their texts into one Slack message. Concatenating them verbatim
+// answer — and the gateway streams their texts into one Slack message (a final-phase answer after
+// commentary replaces that message instead: answer_reset in codex-stream.ts). Concatenating them verbatim
 // is what glued sentences together ("…isolates conversations.ChannelGate isolates each…"), so a
 // NEW message item opens a new paragraph. Deltas WITHIN one streamed item are never separated: the
 // break marks a boundary, it does not reformat prose. Callers that map a single event in isolation

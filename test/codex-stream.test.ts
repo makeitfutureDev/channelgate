@@ -62,6 +62,55 @@ test("commentary is never the answer when the stream carries phases", () => {
   assert.equal(h.stream.answerContent(""), "Done.");
 });
 
+// VO-203: streamed commentary must not stay in the reply. The final answer supersedes it with the
+// shared answer_reset, emitted once, before the answer's first delta, and the answer opens clean.
+test("a final answer after streamed commentary resets the streamed answer first", () => {
+  const seen: string[] = [];
+  const stream = createCodexStreamHandler({
+    runtime: {}, child: { pid: 1 }, usageReader: { children: async () => [] }, sessionId: "s",
+    accountingStartedAt: Date.now(), resourceRecoveryMs: 60_000,
+  }, {
+    onDelta: (delta) => seen.push(`delta:${delta}`),
+    onEvent: (event) => { if (event.kind === "answer_reset") seen.push("reset"); },
+    abort: () => {},
+  });
+  const events = [
+    { type: "item.completed", item: { id: "c1", type: "agent_message", phase: "commentary", text: "- I will read it." } },
+    { type: "item.completed", item: { id: "c2", type: "agent_message", phase: "commentary", text: "Reading." } },
+    { type: "item.completed", item: { id: "f1", type: "agent_message", phase: "final_answer", text: "- One\n- Two" } },
+  ];
+  for (const event of events) stream.readStdout(line(event));
+  assert.deepEqual(seen, ["delta:- I will read it.", "delta:\n\nReading.", "reset", "delta:- One\n- Two"]);
+  assert.equal(stream.answerContent(""), "- One\n- Two");
+});
+
+test("answer_reset is not sent without streamed commentary, for legacy streams or for commentary alone", () => {
+  const resets = (events: unknown[]) => {
+    const h = handler();
+    for (const event of events) h.stream.readStdout(line(event));
+    return h.events.filter((event) => event.kind === "answer_reset").length;
+  };
+  assert.equal(resets([{ type: "item.completed", item: { id: "f1", type: "agent_message", phase: "final_answer", text: "Only the answer" } }]), 0);
+  assert.equal(resets([
+    { type: "item.completed", item: { id: "a", type: "agent_message", text: "Legacy narration" } },
+    { type: "item.completed", item: { id: "b", type: "agent_message", text: "Legacy answer" } },
+  ]), 0);
+  assert.equal(resets([{ type: "item.completed", item: { id: "c1", type: "agent_message", phase: "commentary", text: "Still working" } }]), 0);
+  // A phase only the message's start names, and one only its completion names: one reset each.
+  assert.equal(resets([
+    { type: "item.started", item: { id: "p", type: "agent_message", phase: "commentary" } },
+    { type: "agent_message_delta", item_id: "p", delta: { text: "Still checking" } },
+    { type: "item.started", item: { id: "f", type: "agent_message", phase: "final_answer" } },
+    { type: "agent_message_delta", item_id: "f", delta: { text: "All " } },
+    { type: "agent_message_delta", item_id: "f", delta: { text: "checked" } },
+  ]), 1);
+  assert.equal(resets([
+    { type: "agent_message_delta", item_id: "p", delta: { text: "Still checking" } },
+    { type: "item.completed", item: { id: "p", type: "agent_message", phase: "commentary", text: "Still checking" } },
+    { type: "item.completed", item: { id: "f", type: "agent_message", phase: "final_answer", text: "Done" } },
+  ]), 1);
+});
+
 test("a credential loss on stderr stops the process only while nothing ran", () => {
   const quiet = handler();
   quiet.stream.readStderr("ERROR: Not logged in. Run `codex login`\n");

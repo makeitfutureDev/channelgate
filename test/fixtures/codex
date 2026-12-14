@@ -25,6 +25,7 @@ mcp="no"
 cancel="no"
 fail="no"
 two_segments="no"
+commentary_then_answer="no"
 subagents="no"
 transient_times=0
 capacity_plain="no"
@@ -64,6 +65,7 @@ for arg in "$@"; do
     *CODEX_STUB_FAIL_GENERIC*) fail="yes" ;;
     *CODEX_STUB_FORK_UNAVAILABLE*) fork_unavailable="yes" ;;
     *CODEX_STUB_TWO_SEGMENTS*) two_segments="yes" ;;
+    *CODEX_STUB_COMMENTARY_THEN_ANSWER*) commentary_then_answer="yes" ;;
     *CODEX_STUB_SUBAGENTS*) subagents="yes" ;;
     *CODEX_STUB_TRANSIENT_TWICE*) transient_times=2 ;;
     *CODEX_STUB_TRANSIENT_ALWAYS*) transient_times=999 ;;
@@ -228,6 +230,18 @@ if [ "$two_segments" = "yes" ]; then
   printf '%s\n' '{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"ChannelGate isolates each Slack channel in its own folder."}}'
   printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":9,"output_tokens":3}}'
   printf '%s\n' 'ChannelGate isolates each Slack channel in its own folder.' > "$out"
+  exit 0
+fi
+# A commentary message (progress, phase "commentary"), a command, then the final answer (phase
+# "final_answer"): the shape of a current CLI's turn. Only the final answer is the reply.
+if [ "$commentary_then_answer" = "yes" ]; then
+  printf '%s\n' '{"type":"thread.started","thread_id":"codex-stub-commentary"}'
+  printf '%s\n' '{"type":"item.completed","item":{"id":"msg_c","type":"agent_message","phase":"commentary","text":"- I will read the note and summarize it."}}'
+  printf '%s\n' '{"type":"item.started","item":{"id":"cmd_1","type":"command_execution","command":"cat note.txt"}}'
+  printf '%s\n' '{"type":"item.completed","item":{"id":"cmd_1","type":"command_execution","command":"cat note.txt","exit_code":0}}'
+  printf '%s\n' '{"type":"item.completed","item":{"id":"msg_f","type":"agent_message","phase":"final_answer","text":"- First point\n- Second point"}}'
+  printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":9,"output_tokens":3}}'
+  printf '%s\n%s\n' '- First point' '- Second point' > "$out"
   exit 0
 fi
 if [ "$fail" = "yes" ]; then
