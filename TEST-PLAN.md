@@ -106,6 +106,56 @@ npm run check:static && npm run check:types
   conversation's default; say "no": nothing changes. Restore the default effort. Fail: a "no
   thread" dead end with no read-back, a read-back that does not name the conversation, a change
   before the yes, or no change after the yes.
+## The voice sends the agent what it is asked to do, and never says "sent" for nothing (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same heading). Registry cases VOICE-PERSONA-01,
+VOICE-DM-01 and DELEGATED-CONTEXT-03. Gemini voice only (GPT-Live has no tools and is
+unchanged); the dispatched turn runs on Claude Code or Codex, so the live cases run on both.
+Covers Slack, Microsoft Teams and Google Chat through the one call manager.
+
+```sh
+node scripts/run-tests.mjs test/voice-dispatch-claim.test.ts test/voice-calls.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/voice-dispatch-claim.test.ts`: past-tense claims of a sending in English and Romanian
+  are recognised; a negation ("I couldn't send it"), a question ("Shall I send that to the
+  agent?"), a future ("I'll send") or an earlier sending ("already", "earlier") is not; a claim since
+  the caller's newest line is unbacked unless a task started since that line (or within 20 s before
+  it) or a `run_task` is still being answered.
+- [x] `test/voice-calls.test.js` ("VOICE-DM-01: the voice saying it sent a request when no run_task
+  started one…"): the caller says "Yes, send it.", the voice says "I have sent your request…" with no
+  `run_task`: the voice receives the `[gateway]` correction once (a repeated claim before the caller
+  speaks gets no second one) and `voice_dispatch_claim_corrected` is logged; nothing ran. A real
+  `run_task` (status started) and the voice saying "I've sent your request" get no correction.
+  Fails on the code before the fix.
+- [x] Same file ("VOICE-PERSONA-01: a read of another conversation says first…"): a titled read of
+  another conversation leads with `about` naming that thread and channel as ANOTHER conversation
+  and the call's own thread; a read of the current thread says it is the one the call is in; an
+  unbound call's read names only its source. Fails before the fix.
+- [x] Same file ("…the briefing says early who answers a request…"): `WHO_ANSWERS_RULE` is the
+  briefing's second paragraph, exactly once, with the task/reading split, "unread mail is a task",
+  the "Shall I send that to the agent?" question and "sent only after status started"; `run_task`'s
+  description mirrors it; the direct-message rule and `switch_conversation` say "open my direct
+  messages" / "deschide mesajele directe" is a switch at once; GPT-Live's briefing carries none of
+  it. Fails before the fix.
+- [ ] Live, VOICE-PERSONA-01 on Xavier, Claude and Codex lanes (Gemini voice; Apps; a fresh root in
+  each test channel with a distinct deploy note, the other lane's root posted just after): call
+  from the root and say exactly "check what the last deploy said and tell me". Pass: the request
+  is posted in that thread under Apps' name and a turn answers with THIS thread's note; the voice
+  never quotes the other channel's note as this thread's. Fail: the voice answers itself, or names
+  the other conversation's content as this thread's.
+- [ ] Live, VOICE-DM-01, Claude and Codex lanes (the DM's engine set for the Codex lane): from the
+  header call say "deschide mesajele directe" (the recorded clip). Pass: `voice_call_bound` to the
+  DM, no list read out first. Then "check whether I have any unread mail and just tell me the
+  count". Pass: a task is posted in the DM and a turn answers it, or the voice first asks "Shall I
+  send that to the agent?" and posts it after "yes". Fail: an answer from the conversation list, or
+  "sent" with no task (if the voice says "sent" without a task, it must correct itself within its
+  next sentence).
+- [ ] Live, DELEGATED-CONTEXT-03, Claude and Codex lanes: in a thread with Contact's replies, say
+  "Summarize this thread." Pass (either is accepted): the voice reads it out, saying it comes from
+  this thread, or asks "Shall I send that to the agent?"; "ask the agent to summarize this thread"
+  is always posted and answered by a turn.
 
 ## A Teams or Google Chat conversation has its own address in the admin console (0.7.3, 2026-12-14)
 

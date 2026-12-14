@@ -772,6 +772,10 @@
       "kind": "event",
       "reason": "audit event of the ChatGPT voice meter (src/gateway/voice/voice-minutes.ts)"
     },
+    "voice_dispatch_claim_corrected": {
+      "kind": "event",
+      "reason": "audit event of a voice call: the voice claimed a sending no run_task made (src/gateway/voice/calls.js, dispatch-claim.ts)"
+    },
     "wait_agent": {
       "kind": "Codex tool",
       "reason": "Codex's own subagent tool, described in the research note"
