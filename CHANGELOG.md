@@ -2,6 +2,12 @@
 
 ## 0.7.3 — in development
 
+- Fixed: in a Gemini voice call at a conversation's top level (no thread open), whether the
+  voice said "there is no thread here" depended on which scope the model asked for, and once it
+  left out the conversation's name. Now every settings answer there starts with the same short
+  sentence, "There is no thread here, so a change would apply to the default of #ops.", whichever
+  scope was asked, and the voice is told to say it word for word. The read-back and the yes rules
+  are unchanged, and nothing changes in a call that is in a thread.
 - Fixed: pressing Refresh on Slack App Home again and again inside 15 seconds of the last check
   republished the same Home on every press, so the Refresh button was replaced under the next
   click and that click could do nothing. A press whose view is the one already shown now

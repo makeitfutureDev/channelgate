@@ -172,7 +172,20 @@ said in the layer's words after "there is no thread here". The tool descriptions
 briefing's settings rule (`voiceSettingsRule`) now tell the model to send scope conversation
 whenever the call has no thread. The same on Slack, Microsoft Teams and Google Chat;
 engine-independent (no turn runs). GPT-Live has no tools and is unchanged.
+
+Retest fix (0.7.3, 2026-12-14). The live retest failed a different half in each call: once the
+voice spoke the "no thread here" sentence but left out the conversation's name (it stood in
+parentheses), once the model followed its rule, asked about the conversation, and the sentence
+was never in the answer, because the door added it only when the thread was asked for. Now the
+fact belongs to the call, not to the model's choice of scope: while the call has no thread, EVERY
+`read_settings` and `change_setting` answer (the read-back, a refusal, "did not hear a yes", the
+committed change) starts with one sentence, `NOT_IN_A_THREAD`: "There is no thread here, so a
+change would apply to the default of #ops." It names the conversation bare (the parenthetical
+lead is not added at the top level, where it would only repeat it), and the settings rule and
+`change_setting`'s description tell the voice to say that sentence word for word, the name in
+full. The two-step confirmation is unchanged, and so is every answer while a thread is bound.
 → TEST-PLAN: A voice call at a conversation's top level changes the conversation's default.
+→ TEST-PLAN: Voice retests: the top-level sentence and a request to check.
 ## The voice sends the agent what it is asked to do, and never says "sent" for nothing (0.7.3, 2026-12-14)
 
 Fixed. Live QA on the Gemini voice (VOICE-PERSONA-01, VOICE-DM-01, DELEGATED-CONTEXT-03) found

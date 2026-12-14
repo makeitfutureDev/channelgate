@@ -539,7 +539,9 @@ const defaultAudits = () => fx.events("channel_meta_changed");
 /** A change of the conversation's default is read back with the conversation named. */
 const DEFAULT_LEAD = "This changes the default of this conversation (#c_work), which its threads follow unless they have a choice of their own.";
 const DEFAULT_READ_BACK = `${DEFAULT_LEAD} ${READ_BACK}`;
-const NO_THREAD = "There is no thread here: the call is at the top level of this conversation (#c_work), so no thread's own setting can be read or changed. What can be read and changed here is the conversation's default instead.";
+/** At the top level every answer starts with this one sentence: no thread here, and whose default, named bare. */
+const NO_THREAD = "There is no thread here, so a change would apply to the default of #c_work.";
+const TOP_READ_BACK = `${NO_THREAD} ${READ_BACK}`;
 
 // QA VOICE-SETTINGS-10: at the top level the voice model sent scope "thread" for "set the effort
 // to high"; the door answered with a dead end, the voice improvised its own question, the
@@ -548,14 +550,14 @@ test("at the top level a thread asked for is answered with 'no thread here' and 
   const f = await call(t, { threadTs: "" });
   f.caller("Set the effort to high.");
   const first = await f.tool("change_setting", { scope: "thread", setting: RUNTIME_EFFORT, value: "high" });
-  assert.deepEqual([first.changed, first.awaitingYes, first.say], [false, true, `${NO_THREAD} ${DEFAULT_READ_BACK}`]);
+  assert.deepEqual([first.changed, first.awaitingYes, first.say], [false, true, TOP_READ_BACK]);
   assert.deepEqual([await defaultOf(f.entry.slug), defaultAudits().length, f.notices.length], [{ engine: "", model: "", effort: "" }, 0, 0], "nothing before the yes");
   f.voice(first.say);
   f.caller("Yes.");
   // The second call may name either scope: at the top level both are the conversation's default the read-back named.
   const second = await f.tool("change_setting", { scope: "thread", setting: RUNTIME_EFFORT, value: "high" });
   assert.equal(second.changed, true, JSON.stringify(second));
-  assert.match(second.say, /^Changed for this conversation: Effort: high\./);
+  assert.ok(second.say.startsWith(`${NO_THREAD} Changed for this conversation: Effort: high.`), second.say);
   assert.equal((await defaultOf(f.entry.slug)).effort, "high");
   assert.deepEqual(defaultAudits().map((row: Loose) => [row.author, row.data.source]), [[CALLER, "voice"]]);
   assert.deepEqual([audits().length, f.runs.length], [0, 0]);
@@ -564,19 +566,73 @@ test("at the top level a thread asked for is answered with 'no thread here' and 
   f.caller("Set the effort of this thread to low.");
   const low = await f.tool("change_setting", { scope: "thread", setting: RUNTIME_EFFORT, value: "low" });
   assert.deepEqual([low.changed, low.awaitingYes], [false, true]);
-  assert.ok(low.say.startsWith(`${NO_THREAD} ${DEFAULT_LEAD} Change Effort from high to low.`), low.say);
+  assert.equal(low.say, `${NO_THREAD} Change Effort from high to low.`);
   f.voice(low.say);
   f.caller("No.");
   const no = await f.tool("change_setting", { scope: "conversation", setting: RUNTIME_EFFORT, value: "low" });
   assert.equal(no.changed, false);
+  assert.ok(no.say.startsWith(`${NO_THREAD} `), no.say);
   assert.deepEqual([(await defaultOf(f.entry.slug)).effort, defaultAudits().length], ["high", 1]);
 });
 
-test("the voice is told which scope to send when the call has no thread", () => {
+// QA VOICE-SETTINGS-10 retest: the model followed its rule and asked about the CONVERSATION at the
+// top level; the sentence was added only for a thread asked for, so the voice never said there was
+// no thread here. The fact is the call's, not the model's choice of scope.
+test("at the top level every read_settings and change_setting answer starts with the one sentence, whichever scope the model sends, and the two-step yes is unchanged", async (t) => {
+  for (const scope of [undefined, "conversation", "thread", "channel"]) {
+    const f = await call(t, { threadTs: "" });
+    const args = scope ? { scope } : {};
+    const read = await f.tool("read_settings", args);
+    assert.ok(read.say.startsWith(`${NO_THREAD} `), `${scope}: ${read.say}`);
+    assert.equal(read.scope, "conversation");
+    f.caller("Set the effort to high.");
+    const first = await f.tool("change_setting", { ...args, setting: RUNTIME_EFFORT, value: "high" });
+    // The read-back names the conversation once, bare, in the sentence; nothing is changed yet.
+    assert.deepEqual([first.changed, first.awaitingYes, first.say], [false, true, TOP_READ_BACK], String(scope));
+    assert.deepEqual([(await defaultOf(f.entry.slug)).effort, defaultAudits().length], ["", 0]);
+    // A second call before the caller answered changes nothing, and says so after the sentence.
+    const early = await f.tool("change_setting", { ...args, setting: RUNTIME_EFFORT, value: "high" });
+    assert.deepEqual([early.changed, early.awaitingYes], [false, true]);
+    assert.ok(early.say.startsWith(`${NO_THREAD} I did not hear the caller say yes.`), early.say);
+    f.voice(first.say);
+    f.caller("Yes.");
+    const done = await f.tool("change_setting", { ...args, setting: RUNTIME_EFFORT, value: "high" });
+    assert.equal(done.changed, true, JSON.stringify(done));
+    assert.ok(done.say.startsWith(`${NO_THREAD} Changed for this conversation: Effort: high.`), done.say);
+    assert.deepEqual([(await defaultOf(f.entry.slug)).effort, defaultAudits().length, audits().length], ["high", 1, 0]);
+    // A refusal says it too: a setting that does not exist.
+    const unknown = await f.tool("change_setting", { ...args, setting: "nope", value: "x" });
+    assert.ok(unknown.say.startsWith(`${NO_THREAD} `), unknown.say);
+    await f.manager.end(f.id, CALLER);
+    for (const table of ["channel_meta", "events"]) getDb().exec(`DELETE FROM ${table}`);
+  }
+});
+
+test("a conversation with no name is named 'this conversation' in the sentence", async () => {
+  const { NOT_IN_A_THREAD } = await import("../src/gateway/voice/settings-tools.ts");
+  assert.equal(NOT_IN_A_THREAD(""), "There is no thread here, so a change would apply to the default of this conversation.");
+});
+
+test("with a thread bound no answer says 'no thread here', for either scope", async (t) => {
+  const f = await call(t);
+  for (const scope of ["thread", "conversation"]) {
+    const read = await f.tool("read_settings", { scope });
+    assert.ok(!/no thread here/i.test(JSON.stringify(read)), JSON.stringify(read));
+  }
+  f.caller("Set the effort to high.");
+  const thread = await f.change(RUNTIME_EFFORT, "high");
+  assert.equal(thread.say, READ_BACK);
+  f.caller("Make high effort the default for this channel.");
+  const byDefault = await f.changeDefault(RUNTIME_EFFORT, "high");
+  assert.equal(byDefault.say, DEFAULT_READ_BACK);
+});
+
+test("the voice is told which scope to send when the call has no thread, and to say the sentence as given", () => {
   assert.match(voiceSettingsRule(), /top level of a conversation \(no thread is open\), ALWAYS send scope conversation, also when the caller says "this thread"/);
+  assert.match(voiceSettingsRule(), /Every answer of theirs there starts with one sentence that says there is no thread here and names the conversation whose default a change would apply to: say that sentence word for word, the conversation's name in full, never shortened, reworded or left out/);
   const [readTool, changeTool] = voiceSettingsTools() as Loose[];
   for (const tool of [readTool, changeTool]) assert.match(tool.parameters.properties.scope.description, /top level of a conversation \(no thread is open\), send conversation\./);
-  assert.match(changeTool.description, /top level of a conversation \(no thread is open\), send scope conversation/);
+  assert.match(changeTool.description, /top level of a conversation \(no thread is open\), send scope conversation: there is no thread there, and every answer starts with a sentence that says so and names the conversation; say that sentence word for word/);
 });
 
 test("at the top level the second call with scope conversation confirms a plan the thread word made, and the plan's other rules hold: a yes from before the read-back does not count", async (t) => {
@@ -597,9 +653,9 @@ test("at the top level a member who may not change the conversation's default is
   const f = await call(t, { threadTs: "", registry: [...fx.TEST_SETTINGS] });
   const byScope = await f.changeDefault(fx.MEMORY, "off");
   assert.equal(byScope.changed, false);
-  assert.deepEqual([byScope.awaitingYes, byScope.say], [undefined, "Only someone who manages this conversation can change that."]);
+  assert.deepEqual([byScope.awaitingYes, byScope.say], [undefined, `${NO_THREAD} Only someone who manages this conversation can change that.`]);
   const byThread = await f.tool("change_setting", { scope: "thread", setting: fx.MEMORY, value: "off" });
-  assert.deepEqual([byThread.changed, byThread.awaitingYes, byThread.say], [false, undefined, `${NO_THREAD} ${byScope.say}`]);
+  assert.deepEqual([byThread.changed, byThread.awaitingYes, byThread.say], [false, undefined, byScope.say]);
   f.caller("Yes.");
   assert.equal((await f.changeDefault(fx.MEMORY, "off")).changed, false);
   assert.equal(defaultAudits().length, 0);
@@ -619,13 +675,13 @@ test("at the top level of a channel there is no thread: the two tools are about 
   // Without a scope the change is the conversation's default: read back first, named, made after the caller's yes.
   f.caller("Set the effort for this channel to high.");
   const first = await f.change(RUNTIME_EFFORT, "high");
-  assert.deepEqual([first.changed, first.awaitingYes, first.say], [false, true, DEFAULT_READ_BACK]);
+  assert.deepEqual([first.changed, first.awaitingYes, first.say], [false, true, TOP_READ_BACK]);
   assert.match(first.note, /scope conversation/);
   assert.deepEqual([await defaultOf(f.entry.slug), defaultAudits().length], [{ engine: "", model: "", effort: "" }, 0]);
-  f.voice(DEFAULT_READ_BACK);
+  f.voice(TOP_READ_BACK);
   f.caller("Yes.");
   const second = await f.change(RUNTIME_EFFORT, "high");
-  assert.deepEqual([second.changed, second.say], [true, "Changed for this conversation: Effort: high. It applies from the next message; a request that is running finishes on what it started with. Another thread with a choice of its own keeps it."]);
+  assert.deepEqual([second.changed, second.say], [true, `${NO_THREAD} Changed for this conversation: Effort: high. It applies from the next message; a request that is running finishes on what it started with. Another thread with a choice of its own keeps it.`]);
   assert.equal((await defaultOf(f.entry.slug)).effort, "high");
   // One audited write as the caller through the voice door, one line in the conversation, no session row.
   assert.deepEqual(defaultAudits().map((row: Loose) => [row.author, row.data.source, row.data.changes.effort]), [[CALLER, "voice", { from: null, to: "high" }]]);
