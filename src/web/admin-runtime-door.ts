@@ -227,20 +227,26 @@ const conversationSaves = createSettingsService(SETTINGS, { writers: { runtime: 
 const directMessageSaves = createSettingsService(SETTINGS, { writers: { runtime: adminRuntimeWriter(false) } });
 
 // ── The save ──────────────────────────────────────────────────────────────────────────────────
-/** A save's runtime keys, as the layer's definitions take them. */
+/**
+ * A sent license, model or effort as the layer takes it. An explicit null is no value of the
+ * conversation's own, exactly as "" is: it clears the stored one, as `licensePool: null` does
+ * and as the layer reads null on every other door. Anything else that is not text reaches the
+ * layer as sent and is refused there ("That value is not text."), never ignored with a 200.
+ */
+const sentText = (value: unknown): unknown => (value === null ? "" : value);
+
+/** A save's runtime keys, as the layer's definitions take them. A key that was not sent stays as stored. */
 function changesOf(body: Body): SettingChange[] {
   const changes: SettingChange[] = [];
-  // A license that is not text is no license (the save keeps the stored one), yet the key was sent.
-  if (Object.hasOwn(body, "engine")) changes.push({ key: RUNTIME_HARNESS, value: typeof body.engine === "string" ? body.engine : null });
+  if (Object.hasOwn(body, "engine")) changes.push({ key: RUNTIME_HARNESS, value: sentText(body.engine) });
   if (Object.hasOwn(body, "licensePool")) {
     const pool = body.licensePool;
     const readable = pool == null || typeof pool === "string" || (Array.isArray(pool) && pool.every((item) => typeof item === "string"));
     // Anything else is no selection of licenses: it is refused beside the license, in the same words.
     changes.push({ key: RUNTIME_LICENSE, value: readable ? pool : [""] });
   }
-  // A model or an effort that is not text was never part of a save.
-  if (typeof body.model === "string") changes.push({ key: RUNTIME_MODEL, value: body.model });
-  if (typeof body.effort === "string") changes.push({ key: RUNTIME_EFFORT, value: body.effort });
+  if (Object.hasOwn(body, "model")) changes.push({ key: RUNTIME_MODEL, value: sentText(body.model) });
+  if (Object.hasOwn(body, "effort")) changes.push({ key: RUNTIME_EFFORT, value: sentText(body.effort) });
   return changes;
 }
 

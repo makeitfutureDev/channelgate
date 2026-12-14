@@ -5908,6 +5908,13 @@ and starts no harness.
   folder work, and `503` with `saved: true` when that work fails. The door is
   `src/web/admin-runtime-door.ts`; who acts is the signed-in admin session (the console, not a
   chat account).
+- **`null` clears, a key left out is kept (0.7.3).** On those four keys an explicit `null` is
+  the conversation having no value of its own, exactly like `""`: `{"effort": null}` clears the
+  stored effort and the answer's record shows it empty (`licensePool: null` always did; before
+  0.7.3 `null` on `engine`, `model` or `effort` answered 200 and kept the stored value). A key
+  that is not in the body stays as stored. A value that is neither text nor `null` (a number,
+  `false`) is refused with 400 "That value is not text." and nothing is stored. The editor itself
+  sends `""` to clear, so its saves are unchanged.
 - **Reads through the layer.** `GET /api/channels/:channelId/settings` (what the door shows for
   the conversation) and `GET /api/channels/:channelId/settings/options` (one setting's choices
   for a draft of the form) answer only a signed-in admin session, for any conversation's id.
