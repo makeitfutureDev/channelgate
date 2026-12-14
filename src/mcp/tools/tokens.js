@@ -334,7 +334,14 @@ export function secretHandlers(ctx) {
       const row = await patchSecretEntry({ ...target, name, exposure: mode });
       await auditSecret("secret_mode_set", { scope: target.scope, name, exposure: mode });
       const runtime = getContainerRuntime();
-      return text(`✅ \`${row?.name || name}\` is now ${row?.exposure === "hidden" ? "hidden" : "readable"}${mode === "auto" ? " (decided automatically)" : ""}${egressNote(row || {}, { bridge: runtime.egressMode === "bridge", strict: runtime.egressSecretsStrict !== false })}. A process that already started keeps its environment; the next one gets the change.`);
+      const note = egressNote(row || {}, { bridge: runtime.egressMode === "bridge", strict: runtime.egressSecretsStrict !== false });
+      // Hidden was chosen and stored, but a secret used outside HTTPS stays readable whatever is
+      // chosen (egress/catalog-rules.js secretExposure, reason "kind"). Saying "is now readable"
+      // with a tick would report the opposite of what was asked as done.
+      if (mode === "hidden" && row?.exposure !== "hidden") {
+        return text(`⚠️ \`${row?.name || name}\` is NOT hidden: your choice is stored, but it stays readable${row?.exposureReason ? ` (${row.exposureReason})` : ""}${note}. Nothing changed for running or new processes.`);
+      }
+      return text(`✅ \`${row?.name || name}\` is now ${row?.exposure === "hidden" ? "hidden" : "readable"}${mode === "auto" ? " (decided automatically)" : ""}${note}. A process that already started keeps its environment; the next one gets the change.`);
     } catch (e) {
       return text(`❌ ${e.message}`);
     }
