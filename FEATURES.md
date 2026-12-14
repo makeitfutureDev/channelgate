@@ -8583,7 +8583,10 @@ arrow keys and closes on Escape; where usage came from; the Models card; the con
 three bars each split by model and a readout on hover and focus; runs per user; the top skills.
 A bar's readout totals what the row itself counts: runs that reached no model (refused or failed
 before one answered) are in no model's part, so the readout adds them as "No model recorded" in
-the neutral colour instead of showing a total smaller than the figure beside the bar.
+the neutral colour instead of showing a total smaller than the figure beside the bar. The run
+and token charts do the same: such runs sit on top of their time column in the neutral colour, the
+column's tooltip lists them as "No model recorded" and totals the whole bucket, and the legend
+names the part whenever a bucket has one (cost has no such part: a priced run has a model).
 The Active sessions tile counts the turns running now under the chosen harness, and its dialog
 lists them with clocks that tick. Pending approvals list every permission request and busy-thread
 choice waiting on a human, with the scope choice when there is one, decided here exactly as the

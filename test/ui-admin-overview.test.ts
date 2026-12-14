@@ -147,6 +147,41 @@ test("past seven models the rest fold into Other, in the charts and their toolti
   assert.equal(chartData(answer), chartData(answer), "computed once per answer");
 });
 
+test("runs with no model name count in a bucket's tooltip total, its column and the legend", () => {
+  // The answer leaves the empty model out of `models`, while the bucket's runs count it (QA: a day
+  // read 2,345 in its tooltip against 2,406 in the answer).
+  const answer = readDashboard({
+    unit: "day",
+    models: [{ model: "m-a", label: "Model A", cost: 2, runs: 2345, tokens: 900 }],
+    series: [
+      { key: "2026-12-12", runs: 2406, tokens: 900, cost: 2, models: { "m-a": { runs: 2345, tokens: 900, cost: 2 }, "": { runs: 61, tokens: 0, cost: 0 } } },
+      { key: "2026-12-13", runs: 4, tokens: 0, cost: 0, models: { "": { runs: 4, tokens: 0, cost: 0 } } },
+      { key: "2026-12-14", runs: 0, tokens: 0, cost: 0, models: {} },
+    ],
+  });
+  const data = chartData(answer);
+  assert.equal(data.noModel, true);
+  const tip = bucketTip(data, 0, "runs", "num")!;
+  assert.equal(tip.total, (2406).toLocaleString());
+  assert.deepEqual(tip.rows.map((row) => [row.label, row.value, row.color]),
+    [["Model A", (2345).toLocaleString(), data.colors.get("m-a")], [NO_MODEL_LABEL, "61", MODEL_OTHER]]);
+  const only = bucketTip(data, 1, "runs", "num")!;
+  assert.equal(only.total, "4");
+  assert.deepEqual(only.rows.map((row) => row.label), [NO_MODEL_LABEL]);
+  assert.deepEqual(bucketTip(data, 2, "runs", "num")!.rows, []);
+  assert.deepEqual(bucketTip(data, 0, "cost", "usd")!.rows.map((row) => row.label), ["Model A"], "cost has no no-model part");
+  assert.equal(bucketTip(data, 0, "tokens", "compact")!.rows.length, 1, "tokens all belong to a model here");
+  const rects = columnRects(data.series, data.keys, "runs", 110);
+  const first = rects.filter((r) => r.x === rects[0].x);
+  assert.deepEqual(first.map((r) => r.color), [data.colors.get("m-a"), MODEL_OTHER], "the no-model runs sit on top of the column");
+  assert.ok(Math.abs(first.reduce((sum, r) => sum + r.height, 0) - 102) < 0.02, "the tallest column is the bucket's whole count");
+  assert.equal(rects.filter((r) => r.color === MODEL_OTHER).length, 2, "a bucket of no-model runs alone still draws");
+  assert.match(source("dashboard.ts"), /modelLegend\(keys, chart\.noModel\)/, "the legend names the no-model part when the charts draw it");
+  assert.match(source("dashboard/charts.ts"), /noModel \? \[\.\.\.keys, \{ label: NO_MODEL_LABEL, color: MODEL_OTHER \}\]/);
+  const plain = chartData(readDashboard({ unit: "day", models: answer.models, series: [{ key: "2026-12-12", runs: 3, models: { "m-a": { runs: 3 } } }] }));
+  assert.equal(plain.noModel, false);
+});
+
 test("the Models card names a model's runs, its outside and assumed runs, and the rest", () => {
   const models = Array.from({ length: 14 }, (_, i) => ({ model: `m${i}`, label: `M${i}`, cost: i === 0 ? 0 : 1, runs: i === 1 ? 0 : 2, tokens: 12_345, externalRuns: i === 2 ? 1 : 0, assumedRuns: i === 3 ? 1 : 0 }));
   const { rows, more } = modelBars(models, modelColorMap(models.map((m) => m.model)));

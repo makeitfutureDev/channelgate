@@ -2,6 +2,11 @@
 
 ## 0.7.3 — in development
 
+- Fixed: the admin Overview's run and token charts left out runs that recorded no model name (a
+  turn refused or failed before a model answered): a day's tooltip totalled less than the day's
+  runs. Those runs are now a part of their own, "No model recorded" in the neutral colour, on top
+  of the column, in its tooltip and in the legend, so a tooltip's total is the bucket's total.
+
 - Fixed: reading one of a person's threads for them (`my_conversations` `read`, a voice call's
   read) called any app's message "Agent": a person's file posted through an app acting with their
   own token, or another app's message. Only this gateway's own bot is the agent now, on Slack,
