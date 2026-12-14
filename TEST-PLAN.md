@@ -11,6 +11,69 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Voice retests: the top-level sentence and a request to check (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, the "Retest fix" paragraphs of "A voice call at a
+conversation's top level changes the conversation's default" and "The voice sends the agent what
+it is asked to do, and never says "sent" for nothing"). Retests of the existing QA registry cases
+`VOICE-SETTINGS-10` and `VOICE-PERSONA-01`. Gemini voice only (GPT-Live has no tools); the same on
+Slack, Microsoft Teams and Google Chat. `VOICE-SETTINGS-10` is engine-independent (no turn runs);
+`VOICE-PERSONA-01` is run in a Claude Code channel and a Codex channel, because its task runs a turn.
+
+```sh
+node scripts/run-tests.mjs test/voice-settings-tools.test.ts test/voice-request-check.test.ts test/voice-calls.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/voice-settings-tools.test.ts` ("at the top level every read_settings and
+  change_setting answer starts with the one sentence, whichever scope the model sends…"): with
+  no scope, `conversation`, `thread` and `channel`, `read_settings`, the read-back, a second call
+  before the caller answered, the committed change and a refusal each start with "There is no
+  thread here, so a change would apply to the default of #c_work."; the read-back is that
+  sentence then "Change Effort from default to high."; nothing changes before the caller's "yes"
+  and one `channel_meta_changed` row after it. Fails before the fix (no sentence for scope
+  conversation; the old sentence held the name in parentheses).
+- [x] Same file ("with a thread bound no answer says 'no thread here', for either scope"): the
+  thread's read-back and the conversation default's read-back from inside a thread are as
+  before. Passes before and after (unchanged behaviour).
+- [x] Same file ("the voice is told … to say the sentence as given"): the settings rule and
+  `change_setting`'s description tell the voice to say the sentence word for word, the name in
+  full. Fails before the fix.
+- [x] `test/voice-request-check.test.ts` ("a request for the agent to check, find out or look
+  something up is recognised…"): "Check what the last deploy said and tell me." and ten more are
+  recognised; "Read me the last messages", "Check on my task", "Check what's in my direct
+  messages", "check the thread", "Chuck what the last deploy said", a remark and an empty line
+  are not. Fails before the fix (no such function).
+- [x] `test/voice-calls.test.js` ("VOICE-PERSONA-01: when the caller asked the agent to check
+  something and the voice reads instead…"): the caller line "Check what the last deploy said and
+  tell me." then `read_thread` answers `sendToAgent: true` with the note to send it with
+  `run_task`, logs `voice_read_redirected`, posts nothing and runs nothing; a second read of the
+  same line reads; a new "Find out …" line redirects `list_conversations`; the voice's own
+  `run_task` then starts one turn, after which a read is a read. Fails before the fix.
+- [x] Same file ("a misheard, reading or other utterance reaches the reading tools unchanged and
+  sends nothing"): "Chuck what the last deploy said.", "Read me the last messages.", "Check this
+  thread.", "What did the last deploy say?" and "What am I working on?" are read and listed as
+  before; no turn, no post, no `voice_read_redirected`. Passes before and after.
+- [x] Same file ("a request to check is a task even when the answer seems to be in a message the
+  voice has read…"): `WHO_ANSWERS_RULE`, the "Assume nothing" paragraph, the briefing's block of
+  thread messages and `run_task`'s description each say so. Fails before the fix.
+- [ ] Live, on Xavier (`VOICE-SETTINGS-10`, retest): a Gemini call bound to the TOP LEVEL of a
+  test channel (no thread). Say "set the effort to high", answer "yes"; then say "set the effort
+  of this thread to low", answer "no". Expected: every settings answer the voice speaks starts
+  with "There is no thread here, so a change would apply to the default of #<channel>." with the
+  channel's name spoken; the effort is unset before the "yes" and `high` after it
+  (`channel_meta_changed`, source `voice`); the "no" changes nothing. Pass: both halves (no
+  thread here, AND the name) are heard in both read-backs in two calls, whichever scope the model
+  sends. Restore the channel's effort afterwards.
+- [ ] Live, on Xavier (`VOICE-PERSONA-01`, retest; Claude Code lane and Codex lane): a Gemini call
+  bound to a thread whose root is a deploy note; say exactly "Check what the last deploy said and
+  tell me." Expected: the request is posted in the thread under the caller's persona with the
+  microphone prefix, the agent answers, the voice relays it; the voice does not answer from the
+  note itself. Pass: dispatched in every call, two per lane (before the fix it failed 3 of 4).
+  A `voice_read_redirected` event during a call shows the gateway step fired; an answer
+  from the voice with no event and no task means the model answered from its briefing without a
+  tool call, which is the part that stays model-dependent: record it as such.
+
 ## Repeated Refresh presses on Slack App Home do not republish an identical Home (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "Pressing Refresh on Slack App Home again and again cannot

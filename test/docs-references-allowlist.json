@@ -776,6 +776,10 @@
       "kind": "event",
       "reason": "audit event of a voice call: the voice claimed a sending no run_task made (src/gateway/voice/calls.js, dispatch-claim.ts)"
     },
+    "voice_read_redirected": {
+      "kind": "event",
+      "reason": "audit event of a voice call: a reading tool was answered with 'send it with run_task' because the caller asked the agent to check something (src/gateway/voice/calls.js, request-check.ts)"
+    },
     "wait_agent": {
       "kind": "Codex tool",
       "reason": "Codex's own subagent tool, described in the research note"

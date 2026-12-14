@@ -83,8 +83,9 @@ conversation or channel, and keep talking.
    read or changed as the conversation's default, which every thread without a choice of its own
    follows; anyone the conversation admits may change it, as with the typed `/model channel`.
    At a channel's top level, where no thread is open, the conversation's default is what the
-   voice reads and changes: ask there for "this thread" and the voice says there is no thread
-   here and reads back the conversation's default instead, so your yes changes the default. The
+   voice reads and changes, whether you ask for "this thread" or for the conversation: everything
+   the voice says about settings there starts with the same sentence, “There is no thread here,
+   so a change would apply to the default of #ops.”, and your yes changes that default. The
    read-back of a conversation's default always names the conversation. Asked for from inside a thread, a conversation's default also makes
    that thread follow it: the thread's own choice is cleared, also when the default already was
    what you named, and the read-back says so before you answer. The voice first reads back what
@@ -385,7 +386,14 @@ retained release that does not claim a page still reaches.
   list or the thread, and `src/gateway/voice/request-check.ts` holds a remark or a cut-off request
   (`sent: false`) until the caller confirms (`confirmed: true`; a ChatGPT caller's "yes").
   The Gemini briefing's second paragraph is `WHO_ANSWERS_RULE` (task versus the voice's own
-  reading), mirrored in `run_task`'s description. After each Gemini turn,
+  reading), mirrored in `run_task`'s description; it, the "Assume nothing" paragraph and the
+  briefing's block of thread messages say that a request to check, find out or look something
+  up is a task even when the answer seems to be in a message the voice has read. When the
+  caller's newest transcript line is such a request (`asksAgentToCheck` in `request-check.ts`)
+  and the Gemini voice calls `read_thread`, `list_conversations` or `search_conversations`
+  instead of `run_task`, that call is answered once per caller line with `sendToAgent: true` and
+  a note to send it with `run_task` (event `voice_read_redirected`); the gateway sends nothing
+  itself, and a line `run_task` already started is not redirected. After each Gemini turn,
   `src/gateway/voice/dispatch-claim.ts` checks the voice's words since the caller last spoke:
   a claimed sending ("I have sent your request") with no `run_task` that started a task then
   (and none still being answered) gets one `[gateway]` correction per caller line and a
@@ -396,7 +404,10 @@ retained release that does not claim a page still reaches.
 - `src/gateway/voice/settings-tools.ts` — the voice door of the settings layer
   (`src/gateway/settings/`): `read_settings` and `change_setting` for the thread the call is in
   (never a `personal.*` setting: that call is answered with the layer's voice refusal),
-  acting as the account the conversation service admitted. `read_settings` leads with `say`,
+  acting as the account the conversation service admitted. While the call has no thread, both
+  tools are about the conversation's default whichever scope the model sends, and every answer
+  of theirs (`say`, or `error`) starts with `NOT_IN_A_THREAD`: one sentence naming the
+  conversation bare, which the voice is told to say word for word. `read_settings` leads with `say`,
   one sentence naming harness, model and effort as the Activity Settings panel shows them
   (`runtimeSummaryText`), which the voice is told to say whole. It decides nothing about a setting;
   what it does decide is the confirmation. The tool has no `confirmed` argument: the first call

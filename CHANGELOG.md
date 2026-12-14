@@ -2,6 +2,19 @@
 
 ## 0.7.3 — in development
 
+- Fixed: in a Gemini voice call at a conversation's top level (no thread open), whether the
+  voice said "there is no thread here" depended on which scope the model asked for, and once it
+  left out the conversation's name. Now every settings answer there starts with the same short
+  sentence, "There is no thread here, so a change would apply to the default of #ops.", whichever
+  scope was asked, and the voice is told to say it word for word. The read-back and the yes rules
+  are unchanged, and nothing changes in a call that is in a thread.
+- Fixed: in a Gemini voice call, "check what the last deploy said and tell me" was sometimes
+  answered by the voice from the thread's own messages instead of being sent to the agent. The
+  voice's instructions no longer disagree about it: a request to check, find out or look
+  something up goes to the agent even when the answer seems to be in a message the voice has
+  read. And when the caller asked for such a check and the voice reaches for one of its reading
+  tools instead, the gateway answers that read once with "this is a request for the agent, send
+  it". The gateway still never sends anything on its own. The ChatGPT voice is unchanged.
 - Fixed: pressing Refresh on Slack App Home again and again inside 15 seconds of the last check
   republished the same Home on every press, so the Refresh button was replaced under the next
   click and that click could do nothing. A press whose view is the one already shown now

@@ -172,7 +172,20 @@ said in the layer's words after "there is no thread here". The tool descriptions
 briefing's settings rule (`voiceSettingsRule`) now tell the model to send scope conversation
 whenever the call has no thread. The same on Slack, Microsoft Teams and Google Chat;
 engine-independent (no turn runs). GPT-Live has no tools and is unchanged.
+
+Retest fix (0.7.3, 2026-12-14). The live retest failed a different half in each call: once the
+voice spoke the "no thread here" sentence but left out the conversation's name (it stood in
+parentheses), once the model followed its rule, asked about the conversation, and the sentence
+was never in the answer, because the door added it only when the thread was asked for. Now the
+fact belongs to the call, not to the model's choice of scope: while the call has no thread, EVERY
+`read_settings` and `change_setting` answer (the read-back, a refusal, "did not hear a yes", the
+committed change) starts with one sentence, `NOT_IN_A_THREAD`: "There is no thread here, so a
+change would apply to the default of #ops." It names the conversation bare (the parenthetical
+lead is not added at the top level, where it would only repeat it), and the settings rule and
+`change_setting`'s description tell the voice to say that sentence word for word, the name in
+full. The two-step confirmation is unchanged, and so is every answer while a thread is bound.
 → TEST-PLAN: A voice call at a conversation's top level changes the conversation's default.
+→ TEST-PLAN: Voice retests: the top-level sentence and a request to check.
 ## The voice sends the agent what it is asked to do, and never says "sent" for nothing (0.7.3, 2026-12-14)
 
 Fixed. Live QA on the Gemini voice (VOICE-PERSONA-01, VOICE-DM-01, DELEGATED-CONTEXT-03) found
@@ -214,7 +227,34 @@ messages) listed them instead of moving the call there. What changed:
   switch. Wording only.
 GPT-Live (the ChatGPT voice) has no tools and is unchanged. The same on Slack, Microsoft Teams and
 Google Chat; the dispatched task runs on Claude Code or Codex as before.
+
+Retest fix (0.7.3, 2026-12-14). The live retest still found "check what the last deploy said and
+tell me" answered by the voice itself in 3 of 4 calls, in the thread that holds the note (no
+claim of a sending; "Please ask the agent to check …" was sent). `run_task` would have admitted it
+(the router calls it a task; it is no remark and not cut off), so the voice never called
+`run_task`. Two causes were found in the gateway's own words, and both are closed:
+- **Two rules disagreed.** The briefing quotes the thread's messages as ones the voice "has
+  read", and its "Assume nothing" paragraph and `run_task`'s description said to dispatch what is
+  NOT in such a message, so a request whose answer stands in the quoted note pointed both ways.
+  `WHO_ANSWERS_RULE`, that paragraph, `run_task`'s description and the thread-messages block now
+  say that a request to check, find out or look something up (or to ask the agent) is a task even
+  when the answer seems to be in a message the voice has read: "check what the last deploy said
+  and tell me" is the agent's, "read me what the last deploy said" the voice's.
+- **A read for a request to check is pointed back once.** When the caller's own newest
+  transcript line asks the agent to check, find out or look something up
+  (`asksAgentToCheck`, `src/gateway/voice/request-check.ts`: English phrasings, and not a request
+  the gateway answers itself such as "check on my task" or "check what's in my DMs") and the
+  Gemini voice calls `read_thread`, `list_conversations` or `search_conversations` instead, that
+  call answers `sendToAgent: true` with a note to send the caller's words with `run_task`
+  (`voice_read_redirected`). Once per caller line, and never for a line `run_task` already
+  started; nothing is sent by the gateway, so a misheard sentence costs one redirected read and
+  never a post as the caller. The guard on a spoken "sent" is unchanged.
+Still the model's: whether the voice then calls `run_task`, and whether it answers from the
+quoted thread messages without calling any tool (no tool call is recorded per call, so which of
+the two paths the failing calls took is not proven). GPT-Live is unchanged (its delegations are
+routed by the gateway, where "check …" is already a task).
 → TEST-PLAN: The voice sends the agent what it is asked to do, and never says "sent" for nothing.
+→ TEST-PLAN: Voice retests: the top-level sentence and a request to check.
 ## A person's own conversations are counted and reachable past 1,000 (0.7.3, 2026-12-14)
 
 Fixed. A person with 1,028 open threads of their own saw exactly 1,000: the Activity page's

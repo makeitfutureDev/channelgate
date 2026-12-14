@@ -50,7 +50,7 @@ import { createGeminiLiveSession, estimateVoiceCost } from "./gemini-live.js";
 import { startChatgptLiveCall } from "./chatgpt-live.ts";
 import { CHATGPT_VOICE_ENGINE, GEMINI_VOICE_ENGINE, VOICE_PROVIDER_LABELS, chooseVoiceProvider } from "./providers.ts";
 import { channelNameFrom, routeDelegation } from "./delegation-router.ts";
-import { checkSpokenRequest, isConfirmation } from "./request-check.ts";
+import { asksAgentToCheck, checkSpokenRequest, isConfirmation } from "./request-check.ts";
 import { UNSENT_CORRECTION, unbackedDispatchClaim } from "./dispatch-claim.ts";
 import { createVoiceSettings, voiceSettingsRule, voiceSettingsTools } from "./settings-tools.ts";
 import { VOICE_SETTINGS_CONFIRMED_PHRASE, VOICE_TASK_EFFORT, buildVoiceTaskText, describeActivity } from "./voice-task.ts";
@@ -111,8 +111,11 @@ export const CHATGPT_EXACT_REQUEST_RULE = `${EXACT_REQUEST_BASE} When the gatewa
 // last deploy said and tell me" from a list title of ANOTHER conversation, and "check whether I
 // have any unread mail" from the conversation list ("38 unread conversations"), so nothing was
 // posted and no turn ran (QA VOICE-PERSONA-01, VOICE-DM-01). Reading tools are for telling the
-// caller what a thread or their list already says; everything else is the agent's.
-export const WHO_ANSWERS_RULE = "WHO ANSWERS. Anything the caller asks to be DONE, written, sent, changed, checked, found out or looked up (in mail, a calendar, files, a deploy, a system or any app or account), and anything they want the agent to answer (\"ask the agent\", \"have it check\", \"check …\", \"find out …\"), is a task: send it with run_task, in their words. Your own reading tools (read_thread, list_conversations, search_conversations) are ONLY for telling the caller what a thread or their list of conversations already says, when they ask to hear it (\"read me the last messages\", \"what did the agent say\", \"what is in my direct messages\", \"what am I working on\"). Mail, an inbox, a calendar or an app is never a conversation: \"do I have unread mail\" is a task, never the conversation list. A conversation's title in a list is not what that conversation says now, and never the answer about the conversation the call is in. When you cannot tell whether they want to hear something or have the agent do or check it, ask: \"Shall I send that to the agent?\" Say that a request was sent, posted or started ONLY after run_task answered status \"started\" for it; the gateway checks this, and when it tells you nothing was sent, correct yourself to the caller at once.";
+// caller what a thread or their list already says; everything else is the agent's. In the 0.7.3
+// retest the voice answered the same request from the thread's own deploy note, which the
+// briefing quotes: the briefing also said to dispatch only what is NOT in a message it has read,
+// so the two rules disagreed exactly there. Which one wins is now said in both places.
+export const WHO_ANSWERS_RULE = "WHO ANSWERS. Anything the caller asks to be DONE, written, sent, changed, checked, found out or looked up (in mail, a calendar, files, a deploy, a system or any app or account), and anything they want the agent to answer (\"ask the agent\", \"have it check\", \"check …\", \"find out …\"), is a task: send it with run_task, in their words. That holds even when the answer seems to be in a message you have read or that is quoted below: \"check what the last deploy said and tell me\" is a task for the agent, while \"read me what the last deploy said\" is yours to read. Your own reading tools (read_thread, list_conversations, search_conversations) are ONLY for telling the caller what a thread or their list of conversations already says, when they ask to hear it (\"read me the last messages\", \"what did the agent say\", \"what is in my direct messages\", \"what am I working on\"). Mail, an inbox, a calendar or an app is never a conversation: \"do I have unread mail\" is a task, never the conversation list. A conversation's title in a list is not what that conversation says now, and never the answer about the conversation the call is in. When you cannot tell whether they want to hear something or have the agent do or check it, ask: \"Shall I send that to the agent?\" Say that a request was sent, posted or started ONLY after run_task answered status \"started\" for it; the gateway checks this, and when it tells you nothing was sent, correct yourself to the caller at once.";
 
 // A voice that has these tools never refuses in the abstract: "Read me the last messages of the
 // Otter thread" was answered "I'm just a language model and can't help with that." twice, while
@@ -138,7 +141,7 @@ export const LIST_ROWS_RULE = "In a list of conversations, each row's channel is
 export const TOOL_DECLARATIONS = Object.freeze([
   {
     name: "run_task", nonBlocking: true,
-    description: "Hand the channel agent a task OR a question in the conversation the call is currently in. Use it for everything the caller asks to be done, written, sent, changed, checked or looked up (mail, calendars, files, deploys, any app or account) and for every question for the agent. Only when the caller asks to HEAR what a thread or their list of conversations already says (\"read me the last messages\", \"what is in my direct messages\") use read_thread or list_conversations instead; when unsure, ask the caller \"Shall I send that to the agent?\". Never for a statement or remark that asks for nothing. Say it was sent only after this tool answered status \"started\". Send the caller's complete words; when the request looks cut off, ask them first. The gateway answers sent:false, posting nothing, for a remark or a request that ends mid-phrase: ask the caller, then call again with confirmed:true once they confirm. The channel agent is the only source of truth: use this for every agent action except explicit mark_thread_done completion, and for every question whose answer is not literally in a message you have read. It runs in that channel's own environment with its files, tools, memory and credentials, and may take minutes. When the call is at the top level of a channel (no thread yet), the request is posted as a new message in the channel and the call follows its thread. Returns immediately; the result arrives later as a message starting with [gateway].",
+    description: "Hand the channel agent a task OR a question in the conversation the call is currently in. Use it for everything the caller asks to be done, written, sent, changed, checked or looked up (mail, calendars, files, deploys, any app or account) and for every question for the agent. Only when the caller asks to HEAR what a thread or their list of conversations already says (\"read me the last messages\", \"what is in my direct messages\") use read_thread or list_conversations instead; when unsure, ask the caller \"Shall I send that to the agent?\". Never for a statement or remark that asks for nothing. Say it was sent only after this tool answered status \"started\". Send the caller's complete words; when the request looks cut off, ask them first. The gateway answers sent:false, posting nothing, for a remark or a request that ends mid-phrase: ask the caller, then call again with confirmed:true once they confirm. The channel agent is the only source of truth: use this for every agent action except explicit mark_thread_done completion, and for every question whose answer is not literally in a message you have read. A request to check, find out or look something up, or to ask the agent, is sent even when the answer seems to be in a message you have read. It runs in that channel's own environment with its files, tools, memory and credentials, and may take minutes. When the call is at the top level of a channel (no thread yet), the request is posted as a new message in the channel and the call follows its thread. Returns immediately; the result arrives later as a message starting with [gateway].",
     parameters: { type: "object", properties: {
       request: { type: "string", description: "The complete request or question, in the caller's words, with every detail they gave: every exact word, name, number and marker." },
       confirmed: { type: "boolean", description: "true only when the caller confirmed this exact text after you read it back to them (after a sent:false answer)." },
@@ -277,7 +280,7 @@ export function buildSystemInstruction({ callerName, channelName = "", channelId
   return [
     `You are the voice connection between ${callerName}${isAdmin ? " (an organization admin)" : ""} and ${agentName}, the ChannelGate agent working in their chat conversations. You are NOT that agent and you do not have its knowledge, files, tools or memory: you are the phone line between the caller and the agent running in the current conversation. ${bound ? whereSentence({ channelName, channelId, title, topLevel, isDM }, "task you dispatch") : "The call is not in any conversation yet: ask which one to open, or offer the list below."} Everything you dispatch runs in the current conversation as a visible message there, under the caller's name. What is said and sent is collected in this call's hub thread in each channel and in the call's record in the caller's direct message.`,
     WHO_ANSWERS_RULE,
-    "Assume nothing. You know exactly three things: this briefing, the messages you have read with read_thread (or that are quoted below), and what tools return. Never infer, extend, complete or guess beyond them, and never present a plausible answer as fact. When you report what a conversation contains, say only what its messages literally say and attribute it (\"the agent wrote…\", \"you asked…\"). If the caller asks for any detail, status, reason, file, number or decision that is not in a message you have read, do not answer from your own knowledge: dispatch the question to the channel agent with run_task, say that you asked it, and relay its reply when the [gateway] message arrives. If the caller refers to something earlier than the messages you have, call read_thread with a larger limit first, then run_task if it is still not there.",
+    "Assume nothing. You know exactly three things: this briefing, the messages you have read with read_thread (or that are quoted below), and what tools return. Never infer, extend, complete or guess beyond them, and never present a plausible answer as fact. When you report what a conversation contains, say only what its messages literally say and attribute it (\"the agent wrote…\", \"you asked…\"). If the caller asks for any detail, status, reason, file, number or decision that is not in a message you have read, do not answer from your own knowledge: dispatch the question to the channel agent with run_task, say that you asked it, and relay its reply when the [gateway] message arrives. A request to check, find out or look something up, or to ask the agent, is dispatched even when the answer seems to be in a message you have read (WHO ANSWERS above). If the caller refers to something earlier than the messages you have, call read_thread with a larger limit first, then run_task if it is still not there.",
     "Every action and every question for the agent goes through run_task, except the explicit thread-completion action described below, in the caller's own words with every detail they gave. The request is posted in the conversation so the caller can see it, and the agent's work and answer appear in that thread like any typed message. Once run_task answered status \"started\", say in a few words that you sent it, then keep talking; never pretend a result you do not have and never announce an outcome before the [gateway] message brings it.",
     DISPATCH_REQUESTS_ONLY_RULE,
     EXACT_REQUEST_RULE,
@@ -297,7 +300,7 @@ export function buildSystemInstruction({ callerName, channelName = "", channelId
     own,
     recent,
     list,
-    threadContext ? `The messages of the current conversation that you have read so far, oldest first (this is your only knowledge of it; it may not be complete — use read_thread for more):\n${threadContext}` : bound && !topLevel ? "The current conversation is new and empty." : "",
+    threadContext ? `The messages of the current conversation that you have read so far, oldest first (this is your only knowledge of it; it may not be complete — use read_thread for more). They are for telling the caller what was said when they ask to hear it, never the answer to a request to check, find out or look something up, which is a task for run_task:\n${threadContext}` : bound && !topLevel ? "The current conversation is new and empty." : "",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -811,11 +814,39 @@ export function createCallManager({
     return { channelId: entry.channelId, threadTs: "", title: "" };
   }
 
+  // The caller's newest line, as the gateway's own transcript of their microphone holds it.
+  const newestCallerLine = (call) => [...call.transcript].reverse().find((row) => row.who === "caller" && String(row.text || "").trim()) || null;
+  // A caller line that was sent with run_task, or already pointed back at it once, is not redirected again.
+  function settleCallerLine(call, line) {
+    if (!line) return;
+    (call.agentRequestLines ||= new WeakSet()).add(line);
+  }
+  // QA VOICE-PERSONA-01: asked "check what the last deploy said and tell me", the Gemini voice read
+  // the thread itself and answered, and nothing was posted. When the caller's own newest words ask
+  // the agent to check, find out or look something up (asksAgentToCheck) and the voice reaches for
+  // a reading tool instead of run_task, the read is answered ONCE with what the rule says: this is
+  // a request for the agent, send it with run_task. Nothing is sent here: only the voice's own
+  // run_task posts, so a misheard sentence costs one redirected read. A second read for the same
+  // line is answered normally (the voice may have asked the caller, who wants it read after all).
+  // GPT-Live has no reading tools of its own: the gateway routes its delegations.
+  const READING_TOOLS = new Set(["read_thread", "list_conversations", "search_conversations"]);
+  const AGENT_REQUEST_NOTE = "Not read: the caller asked for something to be checked, found out or looked up, which is a request for the agent, so send their words with run_task now (or, if you are unsure, ask them \"Shall I send that to the agent?\"); nothing was sent yet.";
+  function agentRequestRedirect(call, name) {
+    if (call.provider === "chatgpt" || !READING_TOOLS.has(name)) return null;
+    const line = newestCallerLine(call);
+    if (!line || call.agentRequestLines?.has(line) || !asksAgentToCheck(line.text)) return null;
+    settleCallerLine(call, line);
+    void log("voice_read_redirected", { id: call.id, ownerId: call.ownerId, tool: name }).catch(() => {});
+    return { read: false, sendToAgent: true, request: clean(line.text, MAX_REQUEST_CHARS), note: AGENT_REQUEST_NOTE };
+  }
+
   async function handleTool(call, { id, name, args }) {
     const respond = (response, scheduling = "") => { try { call.session.sendToolResponse({ id, name, response, scheduling }); } catch { /* session gone */ } };
     try {
       // A settings change waits for the caller's yes only until the voice does anything else.
       if (name !== "change_setting") voiceSettings.forget(call);
+      const redirected = agentRequestRedirect(call, name);
+      if (redirected) return respond(redirected);
       if (name === "read_settings") return respond(await voiceSettings.read(call, args));
       if (name === "change_setting") return respond(await voiceSettings.change(call, id, args));
       if (name === "run_task") {
@@ -841,7 +872,7 @@ export function createCallManager({
             call.taskAdmissions.set(id, admission);
           }
           const { response, scheduling } = await call.taskAdmissions.get(id);
-          if (response?.status === "started") call.lastDispatchMs = now();
+          if (response?.status === "started") { call.lastDispatchMs = now(); settleCallerLine(call, newestCallerLine(call)); }
           return respond(response, scheduling);
         } finally { call.runTasksInFlight -= 1; }
       }

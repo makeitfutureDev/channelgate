@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const { checkSpokenRequest, isConfirmation, isSpokenYes, SPOKEN_YES_EXAMPLES } = await import("../src/gateway/voice/request-check.ts");
+const { asksAgentToCheck, checkSpokenRequest, isConfirmation, isSpokenYes, SPOKEN_YES_EXAMPLES } = await import("../src/gateway/voice/request-check.ts");
 const { routeDelegation } = await import("../src/gateway/voice/delegation-router.ts");
 
 test("a remark that asks for nothing is recognised; a question or a request never is (CALL-SWITCH-01)", () => {
@@ -54,4 +54,20 @@ test("\"read me the last messages of <title>\" is a read of that conversation; o
   // A channel is not a thread to read, and anything compound stays the agent's.
   assert.equal(routeDelegation("Read me the last messages of the sales channel").kind, "task");
   assert.equal(routeDelegation("Read me the last messages of Otter and reply to them").kind, "task");
+});
+
+// QA VOICE-PERSONA-01: the caller's words that ask the agent to check, find out or look up.
+test("a request for the agent to check, find out or look something up is recognised; a read the gateway answers, a misheard verb and a remark are not", () => {
+  for (const text of ["Check what the last deploy said and tell me.", "check what the last deploy said and tell me", "Can you check whether the build passed?",
+    "Please find out why the deploy failed", "Look up the invoice total for March", "Ask the agent what the deploy said", "Ask it to check the logs",
+    "Have the agent check the staging health", "Okay, verify the release notes", "Double-check the migration", "Look into the slow cache warmup"]) {
+    assert.equal(asksAgentToCheck(text), true, text);
+  }
+  for (const text of ["Read me the last messages", "What did the agent say?", "Read me the last messages of the Otter thread",
+    // The gateway answers these itself, also when they start with "check".
+    "Check on my task", "Check on the tasks", "Check what's in my direct messages", "check the thread", "check this thread",
+    // A misheard verb, a remark, a plain question, a request with no verb of checking: not this shape.
+    "Chuck what the last deploy said", "This is the first thread.", "What did the last deploy say?", "Reply with the word bravo", "check", "", null]) {
+    assert.equal(asksAgentToCheck(text), false, String(text));
+  }
 });
