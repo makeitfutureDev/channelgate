@@ -19,8 +19,8 @@ import type { ChannelSettings } from "../../config/channel-settings.ts";
 import { enterpriseFeatureEnabled } from "../../ee/feature-entitlements.js";
 import { platformFolderName } from "../../platforms/registry.js";
 import { allowedFsRoots, resolveWithinRoots } from "../../web/security.js";
-import { driveSyncStatusLine } from "../drive-status.ts";
-import { parseDriveFolderId } from "../drivesync.js";
+import { driveSyncBlockedBy, driveSyncStatusLine, type DriveSyncStatus } from "../drive-status.ts";
+import { driveSyncStatus, parseDriveFolderId } from "../drivesync.js";
 import { MAX_EXTRA_FOLDERS, normalizeExtraFolders, validateExtraFolder } from "../extra-folders.js";
 import { effectiveWorkDir } from "../folders.js";
 import { forbiddenWorkDirReason } from "../workdir-boundary.js";
@@ -37,6 +37,7 @@ export const WORKSPACE_EXTRA_FOLDERS = "workspace.extraFolders";
 export const WORKSPACE_DRIVE_FOLDER = "workspace.driveFolder";
 
 const workDirOf = effectiveWorkDir as (slug: string, meta: Meta) => string;
+const driveSyncStatusOf = driveSyncStatus as (slug: string) => DriveSyncStatus;
 const normalized = normalizeExtraFolders as (value: unknown) => Folder[];
 const validate = validateExtraFolder as (candidate: string, options: { slug: string; workDir: string; others: Folder[] }) => { path?: string; error?: string };
 const forbiddenReason = forbiddenWorkDirReason as (candidate: string, options: { slug: string; allowSharedFolder?: boolean }) => string;
@@ -271,7 +272,11 @@ const driveFolder: SettingDefinition<string> = {
   doors: DOORS,
   read: async (ctx) => {
     const value = String(ctx.meta?.syncDriveFolder || "").trim();
-    return { value, effective: value, inheritedFrom: null, detail: driveSyncStatusLine({ linked: Boolean(value) }) };
+    // The daemon's last pass of this conversation (its own memory; nothing elsewhere): a folder the
+    // last pass could not open is never promised a sync. A shared setup syncs under its owner's slug.
+    const slug = String((ctx.meta?.workspaceLink as { slug?: string } | undefined)?.slug || ctx.target.slug || "");
+    const blocked = value && slug ? driveSyncBlockedBy(driveSyncStatusOf(slug)) : "";
+    return { value, effective: value, inheritedFrom: null, detail: driveSyncStatusLine({ linked: Boolean(value), blocked }) };
   },
   // Linking a folder needs the Enterprise entitlement, whoever asks (the dashboard's and the
   // tool's own gate say the same); unlinking never does. Asked of the setting as a whole (`from`

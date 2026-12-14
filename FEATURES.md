@@ -20077,6 +20077,30 @@ are retired, bullet by bullet; everything else stands.
   day per channel until it recovers. The gateway still never resyncs such a channel on its own; the
   channel page's **Resync** button (`POST /api/channels/:id/sync-now` with `{ "resync": true }`,
   confirmation required) runs the one-time `--resync`, which merges both sides.
+  **An unreachable Drive folder is not a damaged state (0.7.3).** rclone prints "Must run --resync"
+  after ANY critical error, a failed `--resync` included, so those words alone no longer mark a
+  channel. A failed pass is read in one order, the same for the sweep, Sync now,
+  `sync_channel_drive` and the admin's Resync (`classifyFailedPass` in `src/gateway/drivesync.js`
+  over `src/gateway/drivesync-failure.ts`): (1) Google Drive could not be reached — the folder id
+  does not exist for the sync account (404) or access was refused (403), the key's sign-in was
+  refused, a quota, the network — and the status says that in plain words with the remedy ("The
+  Google Drive folder <id> cannot be opened by the sync account <address> … Share the folder
+  (Editor) with <address> or correct the folder id"), `drivesync_error` carries
+  `outcome: "unreachable"` and the `reason`, and nothing mentions a Resync; (2) a genuine first
+  pass (no completed `--resync` for this folder pair) that failed otherwise is retried from the
+  start on the next pass (`outcome: "first_pass_failed"`, no Resync advice); (3) otherwise "Must
+  run --resync" is the damaged state above, unchanged. Only (3) sends the "sync state is damaged"
+  alert. A folder that never synced, a refused key, a quota or a network failure alerts nobody
+  gateway-wide: the person who linked or synced it reads it in their answer and in the
+  conversation's settings. A conversation that HAS synced and whose folder now answers 404 or 403
+  (someone unshared or deleted it) sends the admins its own notice, at most once a day per channel
+  ("… has stopped: the sync account <address> can no longer open folder <id> … This is not a
+  damaged sync state.", event `drivesync_folder_lost`), cleared by the next good pass — the same
+  people the damaged-state alert reaches, never more. The readiness line never promises a sync the
+  same answer shows cannot happen: after a failed connection test the link answer says the link is
+  stored and the folder "will not sync until the connection test passes (share the folder (Editor)
+  with <address> or correct the folder id)", and `list_settings` and the setting's own reading on
+  the daemon say it will not sync until the problem the last pass reported is fixed.
   Manual passes obey the same global switch, key and
   rclone checks as the schedule; a pass already running for a channel is never doubled, and a
   manual sweep never stacks on the scheduled one. Status surfaces show a concise diagnostic, never

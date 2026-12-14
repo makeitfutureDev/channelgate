@@ -776,9 +776,12 @@ test("linking a Drive folder answers with the service account, a connection test
   const handlers = { drivesync: (body: Loose) => { statusAsked.push(body); return { ok: true, status: { running: false, last: { ok: true, at: Date.UTC(2026, 11, 1, 9, 0, 0) } } }; } };
   const link = "https://drive.google.com/drive/folders/fixturefolder123";
   const linked = await folded(place.as(fx.PEOPLE.admin), "workspace.driveFolder", link, { overrides, handlers });
-  assert.match(linked, /^✅ Linked this channel to Google Drive folder id fixturefolder123\. It syncs with the whole channel folder on the next sweep/);
+  // The connection test failed: the answer stores the link and says what must be fixed, never "on the next sweep".
+  assert.match(linked, /^✅ Linked this channel to Google Drive folder id fixturefolder123\. Once the sync account can open it, it syncs with the whole channel folder/);
   assert.ok(linked.includes(`Make sure the folder is shared (Editor) with the service account: ${SERVICE_ACCOUNT}`), linked);
   assert.match(linked, /⚠️ Connection test failed:\nfixture: folder not shared/);
+  assert.ok(linked.includes(`but this folder will not sync until the connection test passes (share the folder (Editor) with ${SERVICE_ACCOUNT} or correct the folder id). The link is stored.`), linked);
+  assert.doesNotMatch(linked, /will sync on the next sweep|syncs with the whole channel folder on the next sweep/);
   assert.deepEqual(tests, [{ syncDriveFolder: link }]);
   // list_settings shows the link and, through the daemon, the last pass.
   const listed = (await withGatewayClient(place.as(fx.PEOPLE.member), async (client) => bodyText(await client.callTool({ name: "list_settings", arguments: {} })), { handlers }));
@@ -790,6 +793,20 @@ test("linking a Drive folder answers with the service account, a connection test
   const offline = await call(place.as(fx.PEOPLE.member), "list_settings");
   assert.doesNotMatch(offline.text, /Last sync/);
   assert.match(offline.text, /- `workspace\.driveFolder`/);
+  // A last pass that could not open the folder: the listing does not promise a sync and says why.
+  const lostSummary = "The Google Drive folder fixturefolder123 cannot be opened by the sync account: Google Drive answers that it does not exist for that account.";
+  const unreachable = { drivesync: () => ({ ok: true, status: { running: false, last: { ok: false, at: Date.UTC(2026, 11, 1, 9, 0, 0), unreachable: "not_found", summary: lostSummary } } }) };
+  const blockedList = await withGatewayClient(place.as(fx.PEOPLE.member), async (client) => bodyText(await client.callTool({ name: "list_settings", arguments: {} })), { handlers: unreachable });
+  const blockedLine = blockedList.split("\n").find((entry) => entry.startsWith("- `workspace.driveFolder`")) || "";
+  assert.match(blockedLine, /this folder will not sync until the problem the last pass reported \(below\) is fixed/);
+  assert.doesNotMatch(blockedLine, /will sync on the next sweep/);
+  assert.ok(blockedLine.includes(lostSummary), blockedLine);
+  // A passing connection test keeps the promise.
+  const passing = { testDriveSync: async () => ({ ok: true, output: "" }) };
+  const linkedOk = await folded(place.as(fx.PEOPLE.admin), "workspace.driveFolder", "https://drive.google.com/drive/folders/fixturefolder456", { overrides: passing, handlers });
+  assert.match(linkedOk, /It syncs with the whole channel folder on the next sweep/);
+  assert.match(linkedOk, /✔️ Connection test passed/);
+  assert.match(linkedOk, /this folder will sync on the next sweep\./);
   assert.equal(await folded(place.as(fx.PEOPLE.admin), "workspace.driveFolder", "off"), "✅ Unlinked — this channel's Google Drive sync is off (on the next sweep). The existing Drive/ folder is left as-is.");
   assert.equal((await metaOf(place.slug)).syncDriveFolder || "", "");
   saveSettings({ driveSyncEnabled: false, driveSyncKeyJson: "" });

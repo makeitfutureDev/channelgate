@@ -537,7 +537,10 @@ also type `/workdir`, `/folders` and `/drive`.
   and skills (`CLAUDE.md`, `AGENTS.md`, `.claude/`, …), `MEMORY.md`/`memory/`, secrets (`.env`,
   keys), `.git` and dependency trees never sync, nor do symlinks; list more exclusions, one pattern
   per line, in `.driveignore`.
-  `list_settings` also reports the last sync pass (time, ok/failed, the reason).
+  `list_settings` also reports the last sync pass (time, ok/failed, the reason). A pass that could
+  not open the Drive folder (not found or not shared with the service account, a refused key, a
+  quota, the network) says so with its remedy: relay that, and never suggest a Resync for it. Only
+  a pass that reports the sync state as damaged needs an admin's Resync.
 - `sync_channel_drive` — when someone asks to sync Drive now, run THIS channel's linked folder's
   sync immediately instead of waiting for the next sweep. It waits ~40s for the outcome; a longer
   pass keeps running in the gateway, so say it is still running and check later with

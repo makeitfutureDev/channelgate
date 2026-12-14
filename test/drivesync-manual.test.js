@@ -45,10 +45,12 @@ const calls = path.join(fake, "calls");
 const block = path.join(fake, "block");
 const fail = path.join(fake, "fail");
 const wedged = path.join(fake, "wedged"); // while it exists, every non-resync pass aborts like a wedged bisync
+const remote = path.join(fake, "remote"); // while it exists, every pass prints its text and aborts (exit 7), as a real one does
 writeFileSync(bin, `#!/bin/sh
 [ "$1" = version ] && exit 0
 while [ -f "${block}" ]; do sleep 0.05; done
 echo "$*" >> "${calls}"
+if [ -f "${remote}" ]; then cat "${remote}" >&2; exit 7; fi
 if [ -f "${wedged}" ] && ! echo "$*" | grep -q -- "--resync"; then echo "ERROR : Bisync critical error: cannot find prior Path1 or Path2 listings, likely due to critical error on prior run" >&2; echo "ERROR : Bisync aborted. Must run --resync to recover." >&2; exit 7; fi
 if [ -f "${fail}" ]; then echo "ERROR : Failed to bisync: googleapi: Error 403: insufficient permissions" >&2; exit 2; fi
 wd=""; prev=""; for a in "$@"; do [ "$prev" = "--workdir" ] && wd="$a"; prev="$a"; done
@@ -137,7 +139,8 @@ test("a running pass is never doubled, and a failure reports a concise reason", 
   rmSync(fail, { force: true });
   const status = driveSyncStatus(slug);
   assert.equal(status.last.ok, false);
-  assert.match(status.last.summary, /403/);
+  // The concise reason: a Drive 403 is said as the folder's access, with the remedy.
+  assert.match(status.last.summary, /cannot be opened by the sync account bot@p\.iam\.gserviceaccount\.com: Google Drive refused access/);
   assert.equal(status.last.tail, undefined, "the raw rclone tail never leaves the daemon");
   assert.equal(readCalls().length, 1, "the busy request did not start a second pass");
 });
@@ -214,6 +217,113 @@ test("a wedged sync says so, DMs the admins once a day, and an admin Resync reco
     assert.equal(notices.length, 2, "a recovered channel's next wedge notifies again");
   } finally {
     rmSync(wedged, { force: true });
+  }
+});
+
+// rclone v1.75's own output for a FIRST bisync (--resync) against a Drive folder id the service
+// account cannot see, as a live pass logged it (drivesync_error tail, colour codes included): the
+// 404 is followed by the generic "Must run --resync" advice rclone prints after any critical error.
+const ESC = "\u001b";
+const FIRST_PASS_404 = [
+  `2026/12/14 21:17:58 INFO  : - ${ESC}[34mPath2${ESC}[0m    ${ESC}[35mResync is copying files to${ESC}[0m         - ${ESC}[36mPath1${ESC}[0m`,
+  "2026/12/14 21:17:59 ERROR : Google drive root '': error reading source root directory: couldn't list directory: googleapi: Error 404: File not found: ., notFound",
+  `2026/12/14 21:17:59 ERROR : ${ESC}[31mBisync critical error: couldn't list directory: googleapi: Error 404: File not found: ., notFound${ESC}[0m`,
+  `2026/12/14 21:17:59 ERROR : ${ESC}[31mBisync aborted. Must run --resync to recover.${ESC}[0m`,
+  "2026/12/14 21:17:59 NOTICE: Failed to bisync with 2 errors: last error was: bisync aborted",
+  "",
+].join("\n");
+const STEADY_404 = [
+  "2026/12/14 21:30:00 ERROR : Google drive root '': error reading destination root directory: couldn't list directory: googleapi: Error 404: File not found: ., notFound",
+  `2026/12/14 21:30:00 ERROR : ${ESC}[31mBisync critical error: couldn't list directory: googleapi: Error 404: File not found: ., notFound${ESC}[0m`,
+  `2026/12/14 21:30:00 ERROR : ${ESC}[31mBisync aborted. Must run --resync to recover.${ESC}[0m`,
+  "",
+].join("\n");
+const eventsOf = async (slug, name) => (await import("../src/util/logger.js")).readEvents({ limit: 500 }).filter((row) => row.slug === slug && row.event === name);
+
+test("a first pass that cannot open the Drive folder says so, alerts no admin and never asks for a Resync", async () => {
+  await saveSettings({ driveSyncEnabled: true, driveSyncKeyJson: SA_JSON, driveSyncRclonePath: bin });
+  const slug = await addChannel("C_DS_404", "ds-404", "https://drive.google.com/drive/folders/qa-no-such-folder-404");
+  notices.length = 0;
+  rmSync(calls, { force: true });
+  writeFileSync(remote, FIRST_PASS_404);
+  try {
+    for (let pass = 0; pass < 2; pass++) {
+      const failed = await syncChannelNow(slug, { waitMs: 5000 });
+      const last = failed.status.last;
+      assert.equal(last.ok, false);
+      assert.equal(last.needsResync, false, "a folder that never synced is not a damaged sync state");
+      assert.equal(last.unreachable, "not_found");
+      assert.equal(last.firstRun, true);
+      assert.match(last.summary, /^The Google Drive folder qa-no-such-folder-404 cannot be opened by the sync account bot@p\.iam\.gserviceaccount\.com/);
+      assert.match(last.summary, /Share the folder \(Editor\) with bot@p\.iam\.gserviceaccount\.com or correct the folder id/);
+      assert.doesNotMatch(last.summary, /Resync|damaged/i);
+    }
+    assert.equal(notices.length, 0, "nobody gateway-wide is told about a folder that never synced");
+    assert.ok(readCalls().every((argv) => /--resync/.test(argv)), "the next pass is a first pass again");
+    const errors = await eventsOf(slug, "drivesync_error");
+    assert.equal(errors.length, 2);
+    assert.ok(errors.every((row) => row.outcome === "unreachable" && row.reason === "not_found" && row.firstPass === true), JSON.stringify(errors));
+    assert.deepEqual(await eventsOf(slug, "drivesync_needs_resync"), []);
+    assert.deepEqual(await eventsOf(slug, "drivesync_folder_lost"), []);
+  } finally {
+    rmSync(remote, { force: true });
+  }
+  // Once the folder is shared the same channel syncs, as a first pass.
+  const ok = await syncChannelNow(slug, { waitMs: 5000 });
+  assert.equal(ok.status.last.ok, true);
+  assert.equal(ok.status.last.unreachable, null);
+});
+
+test("a first pass that fails for another reason is retried from the start, with no Resync advice and no alert", async () => {
+  await saveSettings({ driveSyncEnabled: true, driveSyncKeyJson: SA_JSON, driveSyncRclonePath: bin });
+  const slug = await addChannel("C_DS_FIRSTFAIL", "ds-firstfail", "https://drive.google.com/drive/folders/FID_FIRSTFAIL_1");
+  notices.length = 0;
+  writeFileSync(remote, "ERROR : Local file system at /w: error reading source root directory: permission denied\nERROR : Bisync critical error: permission denied\nERROR : Bisync aborted. Must run --resync to recover.\n");
+  try {
+    const failed = await syncChannelNow(slug, { waitMs: 5000 });
+    const last = failed.status.last;
+    assert.equal(last.needsResync, false);
+    assert.equal(last.unreachable, null);
+    assert.match(last.summary, /^The first sync pass did not complete: .*permission denied/);
+    assert.match(last.summary, /the next pass starts again from the beginning/);
+    assert.doesNotMatch(last.summary, /Must run --resync|Resync/);
+    assert.equal(notices.length, 0);
+    assert.equal((await eventsOf(slug, "drivesync_error"))[0].outcome, "first_pass_failed");
+  } finally {
+    rmSync(remote, { force: true });
+  }
+});
+
+test("a conversation that synced before and loses its Drive folder alerts admins once a day, in words of its own", async () => {
+  await saveSettings({ driveSyncEnabled: true, driveSyncKeyJson: SA_JSON, driveSyncRclonePath: bin });
+  const slug = await addChannel("C_DS_LOST", "ds-lost", "https://drive.google.com/drive/folders/FID_LOST_1234");
+  assert.equal((await syncChannelNow(slug, { waitMs: 5000 })).status.last.ok, true); // the baseline
+  notices.length = 0;
+  writeFileSync(remote, STEADY_404);
+  try {
+    const failed = await syncChannelNow(slug, { waitMs: 5000 });
+    assert.equal(failed.status.last.needsResync, false);
+    assert.equal(failed.status.last.unreachable, "not_found");
+    assert.doesNotMatch(failed.status.last.summary, /Resync|damaged/i);
+    assert.equal(notices.length, 1, "one direct message, to the one admin");
+    assert.equal(notices[0].userId, "UDSADMIN1");
+    assert.match(notices[0].text, /Google Drive sync for \*ds-lost\* has stopped: the sync account bot@p\.iam\.gserviceaccount\.com can no longer open folder FID_LOST_1234/);
+    assert.match(notices[0].text, /share the folder \(Editor\) with bot@p\.iam\.gserviceaccount\.com again/);
+    assert.doesNotMatch(notices[0].text, /Resync|its sync state is damaged/);
+    await syncChannelNow(slug, { waitMs: 5000 });
+    assert.equal(notices.length, 1, "at most one notice a day per channel");
+    const lost = await eventsOf(slug, "drivesync_folder_lost");
+    assert.equal(lost.length, 1);
+    assert.equal(lost[0].reason, "not_found");
+    assert.deepEqual(await eventsOf(slug, "drivesync_needs_resync"), []);
+    // A quota refusal is passing weather: said in the status, told to nobody.
+    writeFileSync(remote, "ERROR : couldn't list directory: googleapi: Error 403: User rate limit exceeded., userRateLimitExceeded\nERROR : Bisync aborted. Must run --resync to recover.\n");
+    const quota = await syncChannelNow(slug, { waitMs: 5000 });
+    assert.equal(quota.status.last.unreachable, "quota");
+    assert.equal(quota.status.last.needsResync, false);
+    assert.equal(notices.length, 1);
+  } finally {
+    rmSync(remote, { force: true });
   }
 });
 

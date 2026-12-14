@@ -9,7 +9,13 @@ import { getDriveSyncEnabled, getDriveSyncKeyFile, getDriveSyncKeyJson } from ".
 export interface DriveSyncStatus {
   running?: boolean;
   runningSince?: number;
-  last?: { ok?: boolean; at: number; firstRun?: boolean; summary?: string } | null;
+  last?: { ok?: boolean; at: number; firstRun?: boolean; unreachable?: string | null; summary?: string } | null;
+}
+
+/** What must be fixed before a linked folder can sync, when the last pass could not reach the Drive folder; else "". */
+export function driveSyncBlockedBy(status: DriveSyncStatus | null | undefined): string {
+  const last = status?.running ? null : status?.last;
+  return last && !last.ok && last.unreachable ? "the problem the last pass reported (below) is fixed" : "";
 }
 
 // Human wording for a daemon drive-sync status ({ running, runningSince, last }).
@@ -26,10 +32,13 @@ export function describeDriveSyncStatus(status: DriveSyncStatus | null | undefin
 }
 
 // Advisory one-liner: is the scheduled sync actually armed right now? (folder link aside.)
-export function driveSyncStatusLine({ linked = true }: { linked?: boolean } = {}): string {
+// `blocked` names what must be fixed first when this folder is known not to be reachable (a failed
+// connection test, a last pass that could not open it): the line then never promises a sync.
+export function driveSyncStatusLine({ linked = true, blocked = "" }: { linked?: boolean; blocked?: string } = {}): string {
   const enabled = (getDriveSyncEnabled as () => boolean)();
   const hasKey = Boolean(((getDriveSyncKeyJson as () => string)() || "").trim() || ((getDriveSyncKeyFile as () => string)() || "").trim());
   if (enabled && hasKey) {
+    if (linked && blocked) return `⚠️ Drive sync is enabled and a service-account key is configured, but this folder will not sync until ${blocked}. The link is stored.`;
     return linked
       ? "Drive sync is enabled and a service-account key is configured — this folder will sync on the next sweep."
       : "Drive sync is enabled and a service-account key is configured. Link a folder to this channel to enable its sync.";

@@ -35,6 +35,7 @@ import {
   getDriveSyncEnabled,
   getDriveSyncKeyFile,
   getDriveSyncKeyJson,
+  getDriveSyncKeyEmail,
   getDriveSyncSubject,
   getDriveSyncIntervalMinutes,
   getDriveSyncConflict,
@@ -43,6 +44,7 @@ import {
 import { listChannels } from "../config/store.js";
 import { metaGet, metaSet } from "../db/index.js";
 import { alertAdmins } from "./admin-alerts.ts";
+import { driveRemoteFailure, driveUnreachableSummary, firstPassFailedSummary, folderAccessLost, folderLostNotice, withoutResyncAdvice } from "./drivesync-failure.ts";
 import { effectiveWorkDir } from "./folders.js";
 import { gatewayRoot, configDir, workspaceRoot } from "../config/paths.js";
 import { getContainerRuntime } from "../config/settings.js";
@@ -558,6 +560,8 @@ async function clearEarlierPass(slug, channelId) {
 // rclone's own words for a channel whose bisync state no pass can use any more. The sync then
 // fails every tick until a one-time --resync — which the gateway deliberately never runs on its own
 // (after a delete-everything it would copy every deleted file back), so an admin must choose it.
+// rclone prints the same advice after ANY critical error, a failed --resync included, so these
+// words alone never make a channel wedged: see `classifyFailedPass` below.
 export function bisyncNeedsResync(tail) {
   return /Must run --resync|cannot find prior Path1 or Path2 listings/i.test(String(tail || ""));
 }
@@ -584,6 +588,38 @@ async function noticeWedged({ slug, channelId, name }) {
 }
 function clearWedgedNotice(slug) {
   try { if (metaGet(wedgedMarkKey(slug))) metaSet(wedgedMarkKey(slug), ""); } catch {}
+  try { if (metaGet(folderLostMarkKey(slug))) metaSet(folderLostMarkKey(slug), ""); } catch {}
+}
+
+// What a failed pass means. One rule for every trigger (the sweep, Sync now, the agent tool, the
+// admin's Resync):
+//   - Google Drive could not be reached (the folder is missing or not shared, the key was refused,
+//     a quota, the network): `unreachable`, said as that, never as a damaged state;
+//   - a genuine first pass (no completed --resync for this local folder + Drive folder + filters)
+//     that failed otherwise: it is retried from the start on the next pass, nothing to reset;
+//   - otherwise rclone's "Must run --resync": the state of a conversation that has synced is
+//     damaged (`wedged`), the one case an admin's Resync is for.
+export function classifyFailedPass({ tail, initial }) {
+  const unreachable = driveRemoteFailure(tail);
+  if (unreachable) return { unreachable, wedged: false, firstPassFailed: false };
+  if (initial) return { unreachable: null, wedged: false, firstPassFailed: true };
+  return { unreachable: null, wedged: bisyncNeedsResync(tail), firstPassFailed: false };
+}
+
+// A conversation that HAS synced and whose Drive folder can no longer be opened (someone unshared or
+// deleted it) fails quietly on every tick, as a wedged one did; its admins are told, at most once a
+// day per channel, in words of its own. A folder that never synced, or a refused key, quota or
+// network failure, alerts nobody: the person who linked or synced it reads it in their answer and
+// in the conversation's settings.
+const folderLostMarkKey = (slug) => `drivesync_folder_lost_notice:${slug}`;
+async function noticeFolderLost({ slug, channelId, name, folderId, kind }) {
+  const last = Date.parse(metaGet(folderLostMarkKey(slug)) || "");
+  if (Number.isFinite(last) && Date.now() - last < WEDGED_NOTICE_MS) return;
+  const text = folderLostNotice({ label: name || slug, folderId, account: getDriveSyncKeyEmail(), kind });
+  let sent = 0;
+  try { sent = await notifyAdmins(text); } catch {}
+  if (sent) metaSet(folderLostMarkKey(slug), new Date().toISOString());
+  await logEvent("drivesync_folder_lost", { slug, channel: channelId, reason: kind, notified: sent });
 }
 
 // Sync one channel. Assumes the caller resolved config + eligibility. Serialized per-slug: a pass
@@ -630,15 +666,22 @@ async function syncOne({ slug, channelId, folderId, meta, name = "" }, { bin, ke
       const message = String(error?.message || error);
       res = { ok: false, code: null, signal: "", tail: message, outcome: { kind: "failed", summary: `could not start: ${message}` } };
     }
-    const wedged = !res.ok && bisyncNeedsResync(res.tail);
+    const failure = res.ok ? { unreachable: null, wedged: false, firstPassFailed: false } : classifyFailedPass({ tail: res.tail, initial });
+    const { wedged, unreachable } = failure;
+    const diagnostic = (tail) => conciseProcessDiagnostic(tail, 300) || res.outcome?.summary || "failed before it completed";
     lastResult.set(slug, {
       ok: res.ok,
       at: Date.now(),
       trigger,
       firstRun,
       needsResync: wedged,
+      unreachable,
       tail: res.tail,
-      summary: res.ok ? "" : wedged ? NEEDS_RESYNC_SUMMARY : (conciseProcessDiagnostic(res.tail, 300) || res.outcome?.summary || "failed before it completed"),
+      summary: res.ok ? ""
+        : unreachable ? driveUnreachableSummary(unreachable, { folderId, account: getDriveSyncKeyEmail() })
+        : wedged ? NEEDS_RESYNC_SUMMARY
+        : failure.firstPassFailed ? firstPassFailedSummary(conciseProcessDiagnostic(withoutResyncAdvice(res.tail), 300) || res.outcome?.summary || "")
+        : diagnostic(res.tail),
     });
     if (res.ok) {
       // Only a COMPLETED --resync earns the sentinel; until it exists every tick retries the resync.
@@ -654,8 +697,10 @@ async function syncOne({ slug, channelId, folderId, meta, name = "" }, { bin, ke
       // Only a genuine first run may be dropped: a failed forced resync keeps the sentinel and the
       // listings that show what happened.
       if (initial) { try { rmSync(stateDir, { recursive: true, force: true }); } catch {} }
-      await logEvent("drivesync_error", { slug, channel: channelId, trigger, code: res.code, signal: res.signal, outcome: wedged ? "needs_resync" : res.outcome?.kind, tail: res.tail.slice(-800) });
+      const outcome = unreachable ? "unreachable" : wedged ? "needs_resync" : failure.firstPassFailed ? "first_pass_failed" : res.outcome?.kind;
+      await logEvent("drivesync_error", { slug, channel: channelId, trigger, code: res.code, signal: res.signal, outcome, ...(unreachable ? { reason: unreachable } : {}), ...(initial ? { firstPass: true } : {}), tail: res.tail.slice(-800) });
       if (wedged) await noticeWedged({ slug, channelId, name });
+      else if (!initial && folderAccessLost(unreachable)) await noticeFolderLost({ slug, channelId, name, folderId, kind: unreachable });
       const detail = conciseProcessDiagnostic(res.tail, 300);
       console.error(`[drivesync] ${slug} bisync ${res.outcome?.summary || "failed before it completed"}${detail ? `: ${detail}` : ""}`);
     }
@@ -719,7 +764,7 @@ export function driveSyncStatus(slug) {
     running: Boolean(running),
     runningSince: running ? running.at : null,
     runningTrigger: running ? running.trigger : "",
-    last: last ? { ok: last.ok, at: last.at, trigger: last.trigger, firstRun: last.firstRun, needsResync: Boolean(last.needsResync), summary: last.summary } : null,
+    last: last ? { ok: last.ok, at: last.at, trigger: last.trigger, firstRun: last.firstRun, needsResync: Boolean(last.needsResync), unreachable: last.unreachable || null, summary: last.summary } : null,
   };
 }
 

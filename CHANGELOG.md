@@ -8,6 +8,21 @@
   publishes nothing: a burst inside one window shows "Refreshed at …" once and "Already refreshed
   at …" once. Changing page, filter or tab, a thread changing, and a press after the window still
   repaint as before. Teams and Google Chat are not affected.
+- Fixed: a conversation linked to a Google Drive folder the sync account cannot open (a wrong id,
+  or a folder not shared with it) reported after its first sync pass that "This channel's sync
+  state is damaged … until an admin runs a one-time Resync", and every organization admin got the
+  "Google Drive sync … has stopped: its sync state is damaged" message for it. Nothing had ever
+  synced: rclone ends every failed pass with "Must run --resync", and the gateway took those words
+  alone for a damaged state. A pass that cannot reach the Drive folder (not found, no access, a
+  refused key, a quota, the network) now says so with the remedy ("share the folder (Editor) with
+  <the sync account> or correct the folder id") and never mentions a Resync; a first pass that
+  fails otherwise is retried from the start, without Resync advice; and neither alerts anyone
+  gateway-wide. A real damaged state, on a conversation that has synced, is reported and alerted
+  as before. A conversation that HAS synced and then loses access to its folder now tells the
+  admins in words of its own, at most once a day. After a failed connection test, the link answer
+  no longer says the folder "will sync on the next sweep": it says the link is stored and what to
+  fix first; the settings listing does the same after a pass that could not open the folder.
+  The same on every chat system and for every harness.
 - Fixed: taking Codex off a conversation's approved harnesses while a Codex turn was running there
   on a sign-in license, after its first tool, ended the thread with "Something went wrong running
   that. (Failed to refresh token: 400 Bad Request)" and opened a root-cause diagnosis thread: the
