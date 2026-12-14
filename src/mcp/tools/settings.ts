@@ -45,7 +45,7 @@ import { networkEnforcedFor } from "../../engines/network-policy.js";
 import { sanitizeAgentDirectoryProfile } from "../../gateway/agent-directory.js";
 import { describeApprovedPolicy, describeChannelApprovedHarnesses } from "../../gateway/approved-harnesses.js";
 import { channelVpnConfigured, getChannelVpnStatus, unconfiguredChannelVpnStatus } from "../../gateway/channel-vpn-control.js";
-import { describeDriveSyncStatus, driveSyncStatusLine, type DriveSyncStatus } from "../../gateway/drive-status.ts";
+import { describeDriveSyncStatus, driveSyncBlockedBy, driveSyncStatusLine, type DriveSyncStatus } from "../../gateway/drive-status.ts";
 import { parseDriveFolderId, testChannelSync } from "../../gateway/drivesync.js";
 import { normalizeExtraFolders } from "../../gateway/extra-folders.js";
 import { ownsDirectMessage } from "../../gateway/modes.js";
@@ -299,29 +299,39 @@ function foldersSaid(from: unknown, to: unknown): string {
 /** Linking a Drive folder: the old tool's sentences, the service account to share it with, and a read-only connection test. */
 async function driveLinkedSaid(link: string, ctx: SettingsToolContext): Promise<string> {
   if (!link) return "Unlinked — this channel's Google Drive sync is off (on the next sweep). The existing Drive/ folder is left as-is.";
-  const lines = [`Linked this channel to Google Drive folder id ${(parseDriveFolderId as (link: string) => string | null)(link)}. It syncs with the whole channel folder on the next sweep (agent instructions, memory and secrets stay local; add exclusions in .driveignore).`];
   const email = String((getDriveSyncKeyEmail as () => string)() || "").trim();
-  if (email) lines.push(`Make sure the folder is shared (Editor) with the service account: ${email}`);
   // The same read-only check the admin dashboard's Test button runs: the service account
-  // authenticates AND can see the folder. Never fails the change.
+  // authenticates AND can see the folder. Never fails the change; a failed test means the answer
+  // never promises a sync it cannot make.
+  let tested: string;
+  let failed = false;
   try {
     const test = await (ctx.testDriveSync || (testChannelSync as NonNullable<SettingsToolContext["testDriveSync"]>))({ syncDriveFolder: link });
-    lines.push(test.ok ? "✔️ Connection test passed — the service account can see the folder." : `⚠️ Connection test failed:\n${test.output || ""}`);
+    failed = !test.ok;
+    tested = test.ok ? "✔️ Connection test passed — the service account can see the folder." : `⚠️ Connection test failed:\n${test.output || ""}`;
   } catch (error) {
-    lines.push(`⚠️ Couldn't run the connection test: ${error instanceof Error ? error.message : String(error)}`);
+    tested = `⚠️ Couldn't run the connection test: ${error instanceof Error ? error.message : String(error)}`;
   }
-  lines.push(driveSyncStatusLine());
+  const id = (parseDriveFolderId as (link: string) => string | null)(link);
+  const lines = [failed
+    ? `Linked this channel to Google Drive folder id ${id}. Once the sync account can open it, it syncs with the whole channel folder (agent instructions, memory and secrets stay local; add exclusions in .driveignore).`
+    : `Linked this channel to Google Drive folder id ${id}. It syncs with the whole channel folder on the next sweep (agent instructions, memory and secrets stay local; add exclusions in .driveignore).`];
+  if (email) lines.push(`Make sure the folder is shared (Editor) with the service account: ${email}`);
+  lines.push(tested);
+  lines.push(driveSyncStatusLine(failed
+    ? { blocked: `the connection test passes (share the folder (Editor) with ${email || "the sync service account"} or correct the folder id)` }
+    : {}));
   return lines.join("\n");
 }
 
-/** What the daemon's last Drive sync pass of this conversation did, or "" when the daemon is not reachable. */
-async function lastDrivePass(ctx: SettingsToolContext): Promise<string> {
+/** What the daemon's last Drive sync pass of this conversation did (and what must be fixed before it can sync), or "" when the daemon is not reachable. */
+async function lastDrivePass(ctx: SettingsToolContext): Promise<{ said: string; blocked: string }> {
   try {
-    if (!ctx.daemon?.available("drivesync")) return "";
+    if (!ctx.daemon?.available("drivesync")) return { said: "", blocked: "" };
     const answer = await ctx.daemon.call("drivesync", { action: "status", slug: ctx.slug }) as { status?: DriveSyncStatus } | null;
-    return describeDriveSyncStatus(answer?.status);
+    return { said: describeDriveSyncStatus(answer?.status), blocked: driveSyncBlockedBy(answer?.status) };
   } catch {
-    return "";
+    return { said: "", blocked: "" };
   }
 }
 
@@ -409,7 +419,7 @@ function registerSshListing(server: McpServer, ctx: SettingsToolContext): void {
     else {
       const id = (parseDriveFolderId as (link: string) => string | null)(link);
       const last = await lastDrivePass(ctx);
-      lines.push(`This channel syncs with: ${link}${id ? ` (folder id ${id})` : ""}\nSynced with the whole channel folder (agent instructions, memory, secrets and anything in .driveignore stay local).\n${driveSyncStatusLine()}${last ? `\n${last}` : ""}`);
+      lines.push(`This channel syncs with: ${link}${id ? ` (folder id ${id})` : ""}\nSynced with the whole channel folder (agent instructions, memory, secrets and anything in .driveignore stay local).\n${driveSyncStatusLine({ blocked: last.blocked })}${last.said ? `\n${last.said}` : ""}`);
     }
     // The VPN's status needs the capability and current access, as its own tool asked.
     const vpnAccess = (await ctx.verifyCapability?.())?.ok === true && await ctx.requireChannelAccess();
@@ -480,8 +490,10 @@ export function register(server: McpServer, ctx: SettingsToolContext, service: S
     for (const view of conversation) {
       const line = listed(view, (await mayAsk(ctx, view.key)) ? gateRuleRefusal(view.key, stored) : null);
       // A linked Drive folder also says what the daemon's last sync pass did.
-      const pass = view.key === WORKSPACE_DRIVE_FOLDER && view.value ? await lastDrivePass(ctx) : "";
-      conversationLines.push(pass ? `${line} ${pass}` : line);
+      // A last pass that could not open the folder replaces the readiness line's promise of a sync.
+      const pass = view.key === WORKSPACE_DRIVE_FOLDER && view.value ? await lastDrivePass(ctx) : { said: "", blocked: "" };
+      const shownLine = pass.blocked ? line.replace(driveSyncStatusLine(), driveSyncStatusLine({ blocked: pass.blocked })) : line;
+      conversationLines.push(pass.said ? `${shownLine} ${pass.said}` : shownLine);
     }
     return ctx.text(`Settings of this thread:\n${shown.map((view) => listed(view)).join("\n")}\n`
       + "Change one with `change_setting` (`key`, `value`); the value `default` removes this thread's own choice so it follows the conversation again. "

@@ -11,6 +11,69 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A Drive folder the sync account cannot open is said as that, not as a damaged state (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, Google Drive sync, "An unreachable Drive folder is not a
+damaged state"). Cause, from live QA: a conversation linked to a folder id the service account
+cannot see ran its first pass (`--resync`); rclone v1.75 logged "googleapi: Error 404: File not
+found: ., notFound", then its generic "Bisync aborted. Must run --resync to recover."
+`bisyncNeedsResync` matched those words, so the status said the sync state was damaged and asked
+for a Resync, and every organization admin was alerted (`drivesync_needs_resync`, notified 11).
+Now `classifyFailedPass` reads the Drive-side cause first, then whether the pass was a genuine
+first pass, and only then the resync advice.
+
+```sh
+node scripts/run-tests.mjs test/drivesync.test.js test/drivesync-manual.test.js test/channel-drive-status.test.js test/settings-tool.test.ts test/admin-alerts.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/drivesync.test.js`: the live first-pass 404 tail (colour codes included) is
+  `not_found`, not wedged, on a first pass and on one after a completed pass; the "cannot find
+  prior listings" tail is wedged only on a conversation that has synced, a first pass that never
+  completed is `firstPassFailed`; 403 permission, 403 rate limit, storage quota, `invalid_grant`,
+  DNS failure and a local error classify as `no_access`, `quota`, `quota`, `auth`, `network`, none.
+  Fails before the fix (`classifyFailedPass` absent).
+- [x] `test/drivesync-manual.test.js`, fake rclone printing the live tail: two first passes on a
+  never-synced folder report "The Google Drive folder … cannot be opened by the sync account
+  bot@… Share the folder (Editor) with … or correct the folder id", `needsResync` false, no
+  Resync or "damaged" in the words, no admin message, two `drivesync_error` rows with
+  `outcome: "unreachable"`, `reason: "not_found"`, `firstPass: true`, no `drivesync_needs_resync`;
+  the next pass after sharing succeeds. A first pass failing for a local reason says "The first
+  sync pass did not complete … starts again from the beginning" with no resync advice. A
+  conversation that synced and then gets a 404 sends one admin message ("can no longer open
+  folder …", no Resync), one `drivesync_folder_lost`, not a second the same day, and a quota
+  refusal afterwards alerts nobody. All fail before the fix. The damaged-state test (summary, one
+  alert, the daily limit, the admin Resync recovering) passes unchanged before and after.
+- [x] `test/settings-tool.test.ts`: linking with a failed connection test answers "Once the sync
+  account can open it, it syncs …" and "… will not sync until the connection test passes (share
+  the folder (Editor) with <address> or correct the folder id). The link is stored.", never "on
+  the next sweep"; with a passing test the promise stays; `list_settings` after an unreachable
+  last pass does not promise a sync and shows the pass's reason. `test/channel-drive-status.test.js`
+  the same for the SSH session's listing. Fail before the fix.
+
+Live acceptance — registry case DRIVESYNC-UNREACHABLE-FOLDER-01. Fixture: Xavier, a private Slack
+QA test channel with no Drive folder linked, Enterprise license, Drive sync enabled with the
+service-account key; a disposable Drive folder a human creates and shares (Editor) with the sync
+account. **Never run the unreachable legs with a made-up folder id on a build without this fix:
+that alerts every organization admin.** Check the served revision contains this fix first.
+- [ ] Claude, then Codex (pin the thread with `claude` / `codex`): as an admin, "@<bot> link this
+  channel to Drive folder <the disposable folder's link with its last character changed>". Pass:
+  the answer carries "⚠️ Connection test failed" and "will not sync until the connection test
+  passes", and does not say "on the next sweep".
+- [ ] Same thread: "@<bot> sync Drive now". Pass: the reply says the folder cannot be opened by
+  the sync account and to share it or correct the id; no "damaged" and no "Resync"; no admin
+  receives a Drive message (ask a second admin, or check `events` for no `drivesync_needs_resync`
+  and no `drivesync_folder_lost` for the channel's slug); one `drivesync_error` with
+  `outcome: "unreachable"`, `reason: "not_found"`.
+- [ ] Same thread: "@<bot> show the settings". Pass: the Drive line says it will not sync until
+  the problem the last pass reported is fixed, with that reason; no Resync advice.
+- [ ] Relink to the real disposable folder and "@<bot> sync Drive now". Pass: "✔️ Last sync
+  succeeded … (first full resync)". Then the human removes the sync account's access to the
+  folder and asks "@<bot> sync Drive now" again. Pass: the reply says access was refused or the
+  folder does not exist for the account, no Resync advice; the admins receive exactly one "can no
+  longer open folder" message for the channel (not "its sync state is damaged"), and a second sync
+  the same day sends none. Restore: unlink the folder (`off`), delete the disposable folder.
+
 ## A Codex turn whose login is withdrawn after its first tool ends with the refusal (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "A license taken off the list while its turn is running",

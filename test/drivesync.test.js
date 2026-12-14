@@ -443,3 +443,27 @@ test("bisync self-recovery: version gate, flags, wedge detection and per-channel
   assert.equal(pattern.test("cg-drivesync-team-a-b-0123abcd"), false, "another channel whose slug extends this one");
   assert.equal(pattern.test("cg-drivesync-team-a-0123abc"), false);
 });
+
+test("a failed pass is classified by its cause: an unreachable Drive folder, a first pass, or a damaged state", async () => {
+  const { classifyFailedPass } = await import("../src/gateway/drivesync.js");
+  const { driveRemoteFailure, folderAccessLost } = await import("../src/gateway/drivesync-failure.ts");
+  // rclone's output of a first --resync against a folder id the account cannot see (a live pass).
+  const firstPass404 = "files to Path1\nERROR : Google drive root '': error reading source root directory: couldn't list directory: googleapi: Error 404: File not found: ., notFound\nERROR : \u001b[31mBisync critical error: couldn't list directory: googleapi: Error 404: File not found: ., notFound\u001b[0m\nERROR : \u001b[31mBisync aborted. Must run --resync to recover.\u001b[0m\n";
+  assert.deepEqual(classifyFailedPass({ tail: firstPass404, initial: true }), { unreachable: "not_found", wedged: false, firstPassFailed: false });
+  assert.deepEqual(classifyFailedPass({ tail: firstPass404, initial: false }), { unreachable: "not_found", wedged: false, firstPassFailed: false }, "unshared later: still the folder, not the state");
+  const damaged = "ERROR : Bisync critical error: cannot find prior Path1 or Path2 listings, likely due to critical error on prior run\nERROR : Bisync aborted. Must run --resync to recover.";
+  assert.deepEqual(classifyFailedPass({ tail: damaged, initial: false }), { unreachable: null, wedged: true, firstPassFailed: false }, "a conversation that synced before: unchanged");
+  assert.deepEqual(classifyFailedPass({ tail: damaged, initial: true }), { unreachable: null, wedged: false, firstPassFailed: true }, "a pass that never completed retries from the start");
+  assert.deepEqual(classifyFailedPass({ tail: "ERROR : something else", initial: false }), { unreachable: null, wedged: false, firstPassFailed: false });
+
+  assert.equal(driveRemoteFailure("googleapi: Error 403: The user does not have sufficient permissions for file x., insufficientFilePermissions"), "no_access");
+  assert.equal(driveRemoteFailure("googleapi: Error 403: User rate limit exceeded., userRateLimitExceeded"), "quota");
+  assert.equal(driveRemoteFailure("googleapi: Error 403: The user's Drive storage quota has been exceeded., storageQuotaExceeded"), "quota");
+  assert.equal(driveRemoteFailure('couldn\'t list directory: Get "https://www.googleapis.com/drive/v3/files": oauth2: cannot fetch token: 400 Bad Request Response: {"error":"invalid_grant"}'), "auth");
+  assert.equal(driveRemoteFailure('Get "https://www.googleapis.com/drive/v3/files": dial tcp: lookup www.googleapis.com: no such host'), "network");
+  assert.equal(driveRemoteFailure("Local file system at /w: error reading source root directory: directory not found"), null, "a local error is not the Drive folder");
+  assert.equal(driveRemoteFailure(""), null);
+  assert.equal(folderAccessLost("not_found"), true);
+  assert.equal(folderAccessLost("no_access"), true);
+  for (const kind of ["auth", "quota", "network", null]) assert.equal(folderAccessLost(kind), false, String(kind));
+});
