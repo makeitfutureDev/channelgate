@@ -13801,6 +13801,10 @@ control-plane status.
   - Unticking an approved member records a per-channel exclusion (`excludedUsers`). The run gate
     (`isAuthorized`) honors it on every surface; admins are never excluded. The exclusion list is
     audited with the other list fields.
+  - Each box writes only what it means (since 0.7.3): the row hands over both boxes, and the one
+    that did not move leaves its lists as stored, so ticking Manage never takes a person off the
+    named members and ticking Use never reorders the managers (`memberAccessLists` in
+    `src/gateway/settings/access.ts`).
   - The searched person survives each tick's repaint. Unticking a guest, or re-ticking an excluded
     member, removes their exception, so they leave the list. A list over 60 people is cut there,
     with a line pointing to the search (Slack caps a window at 100 blocks).
@@ -15665,7 +15669,16 @@ A categorized catalog of what's shipped. Cross-linked to `TEST-PLAN.md` checks.
   message identity; direct, legacy, attachment, and file-block references are merged; incomplete
   ids resolve through `files.info` with one bounded pending-file retry. A file-only thread message
   followed immediately by an `@mention` carries that file forward, but intervening text prevents
-  stale-file reuse. Ordinary files still land only in the confined channel `uploads/<thread>/`
+  stale-file reuse. A file carried forward this way (or from the thread root) keeps who posted its
+  message: when that is someone other than the requester, the note says that person shared it in
+  this thread, in the message just before the request (or in the thread's first message), and
+  that the requester did not attach it, naming them as the replayed thread context names authors
+  (an app by its name, the gateway's own posts by the bot's name); a voice note of theirs is
+  quoted as their words and never becomes the request. The requester's own files keep "The user
+  attached". The recovery runs only for a mention that carries no file of its own. Teams and
+  Google Chat have no such recovery: a turn there names only its own message's files. The
+  attribution is a field of the shared note (`sharedBy`), so a chat system that adds a recovery
+  gets the same sentence. Ordinary files still land only in the confined channel `uploads/<thread>/`
   folder and enter the engine prompt as local paths (images render visually via the Read tool).
   One shared note builds that list for every surface (`src/gateway/attachment-note.ts`: Slack,
   Microsoft Teams, Google Chat and the HTTP run API). When a file is a video (`video/*`, or
