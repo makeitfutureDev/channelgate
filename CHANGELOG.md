@@ -16,6 +16,12 @@
   note now gives each variable the same label `list_credentials` gives ("pinned hidden",
   "hidden by kind (not pinned)", "pinned readable", "readable by kind (not pinned)") and says
   to answer with those labels.
+- Fixed: after posting a native chart and table, the agent could repeat their numbers in its
+  reply ("Sunday was the highest at 16"), because the chart and table pages of its manual and the
+  two posting tools asked for "a short takeaway". The pages and the tools now say the reply tells
+  what the visual is and anything it cannot show, without restating its values, with a one-line
+  conclusion only when one was asked for. A posted table also no longer ends with a row of empty
+  cells: trailing rows with nothing in them are dropped before the table is drawn.
 - Fixed: in a Slack thread, a voice note another person shared just before a request was put
   after the requester's own words in what the agent read. Although it was labelled as that
   person's, Codex could carry it out as if the requester had said it. The other person's

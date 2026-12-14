@@ -82,6 +82,14 @@ export function register(server: ServerLike, ctx: ChatRepliesContext): void {
 // question continuation and its background agents included) its signed delivery thread, and a run
 // without one the conversation's top level.
 //
+// What the reply after a posted chart or table may say: the same rule as the manual's charts.md,
+// tables.md and composed-replies.md, here for the agent that reads only the tool. A model told to
+// add "a short takeaway" restated the chart's values ("Sunday was the highest at 16").
+export const AFTER_VISUAL = Object.freeze({
+  chart: "After it is posted, the reply says what the chart shows and anything it cannot show (a caveat, a next step) and does not restate its values; one takeaway sentence only when the person asked for a conclusion.",
+  table: "After it is posted, the reply says what the table holds and anything it cannot show (a caveat, a next step) and does not restate its values or paste it again; one takeaway sentence only when the person asked for a conclusion.",
+});
+
 // `adapter` and `connector` are for tests (a chat system with the capability that ships none).
 export function registerRichReplies(
   server: ServerLike,
@@ -178,7 +186,7 @@ export function registerRichReplies(
         (instead ? ` Use ${instead}.` : "") +
         " `summary` is optional notification/accessibility fallback text." +
         (has("composedReplies", "composeReply") && ctx.progressReport ? " To put the table INSIDE your final answer instead of a separate message, use `compose_reply`." : "") +
-        " After this succeeds, reply with only a short takeaway — don't paste the table again.",
+        ` ${AFTER_VISUAL.table}`,
       inputSchema: {
         ...tableFieldsSchema,
         summary: z.string().max(3000).optional(),
@@ -199,7 +207,7 @@ export function registerRichReplies(
           rowHeaderColumn: row_header_column,
           summary,
         });
-        return text(`✅ Posted the native ${label} table to this thread. Don't also paste the table into the reply.`);
+        return text(`✅ Posted the native ${label} table to this thread. ${AFTER_VISUAL.table}`);
       } catch (e) {
         return text(`Couldn't post the table: ${message(e)}`);
       }
@@ -219,9 +227,8 @@ export function registerRichReplies(
         "order). For pie pass 1–12 positive `{label,value}` `segments`. Titles/axis labels are short. " +
         "`summary` is optional accessible fallback text; when omitted it is generated from the data. " +
         `${label} renders the chart as a native data visualization posted by the app with the permission ` +
-        "it already has to post messages — no new scope, image renderer or public URL. After this " +
-        "succeeds, reply with only a short takeaway — don't redraw or " +
-        "paste the chart data unless the user asked for it.",
+        "it already has to post messages — no new scope, image renderer or public URL. " +
+        AFTER_VISUAL.chart,
       inputSchema: {
         ...chartFieldsSchema,
         summary: z.string().max(3000).optional(),
@@ -243,7 +250,7 @@ export function registerRichReplies(
           yLabel: y_label,
           summary,
         });
-        return text(`✅ Posted the native ${chart_type} chart to this thread. Don't also redraw or paste the chart data in the reply.`);
+        return text(`✅ Posted the native ${chart_type} chart to this thread. ${AFTER_VISUAL.chart}`);
       } catch (e) {
         return text(`Couldn't post the chart: ${message(e)}`);
       }
@@ -284,8 +291,8 @@ export function registerRichReplies(
         const { blocks } = await connection.composeReply(sections);
         return text(
           `✅ Staged ${blocks} block${blocks === 1 ? "" : "s"} (${describeReplyBlocks(sections)}) for the final ` +
-          "answer: they render under your reply text automatically. Now write the short takeaway — " +
-          "don't paste the same chart/table data again.",
+          "answer: they render under your reply text automatically. Now write the short answer — " +
+          "don't restate the chart/table values in prose.",
         );
       } catch (e) {
         const issues = (e as { issues?: { path?: unknown[]; message: string }[] } | null)?.issues;

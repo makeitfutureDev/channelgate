@@ -29,7 +29,9 @@ Rules:
 
 - **Call it once, with every section**, before you write the final text. A later call replaces the
   earlier snapshot entirely (it does not append).
-- Then write the short answer as usual. **Do not repeat the chart or table data in prose.**
+- Then write the short answer as usual: what the visuals are and anything they cannot show (a
+  caveat, a next step). **Do not restate the chart or table values in prose.** One short takeaway
+  sentence is fine only when the person asked for a conclusion.
 - Buttons and card actions take **public https URLs only**. A local file is named in inline code
   instead (it becomes a `📄` footer button — see `references/writing-replies.md`); a file to hand
   over is sent with `share_file`.

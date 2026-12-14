@@ -4303,6 +4303,34 @@ thread per harness:
   Expected: the answer carries a Markdown table (degraded by the chat system's formatter) and no
   native chart or table tool is called or offered. Pass: a readable table in the reply.
 
+## After a posted chart or table, the reply does not restate it (0.7.3, 2026-12-14)
+
+Automated:
+
+```sh
+node scripts/run-tests.mjs test/chart-table-no-prose-repeat.test.ts test/rich-reply-tools.test.ts test/slack-tables.test.js test/slack-charts.test.js test/slack-reply-blocks.test.js test/gateway-tool-listing-base.test.ts test/guide-dropped-pages.test.ts test/docs-references.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/chart-table-no-prose-repeat.test.ts`: `charts.md`, `tables.md` and
+  `composed-replies.md` each carry the rule (no restated values; what the visual cannot show; a
+  takeaway only when a conclusion was asked for); `post_chart` and `post_table` carry it in their
+  description and success answer and no longer ask for "a short takeaway"; trailing all-empty
+  table rows are dropped (blank, dash, null, empty object cells), a middle empty row and a row
+  with a number, mention, button or link stay; the shared table schema trims them and refuses a
+  table of only empty rows; a composed reply's rendered `data_table` has no trailing empty row.
+- [x] `test/gateway-tool-listing-base.test.ts`: regenerated; only the `post_chart` and
+  `post_table` descriptions changed (input schemas unchanged).
+
+Live acceptance (not yet executed), RICH-REPLY-01, once on Claude Code and once on Codex in a
+fresh thread each, Slack private QA test channel in Worker mode, as an approved member, with a
+small seven-day count in the request: "make a chart and a table of these daily signups: Mon 12,
+Tue 11, Wed 9, Thu 13, Fri 14, Sat 15, Sun 16".
+Pass: a native chart and a native table are posted (separate posts or `compose_reply` sections);
+the reply text says what they are and names no value from them (no "highest", "lowest" or day
+count); the table has exactly seven data rows and no empty last row. Teams and Google Chat are
+engine-independent here (neither offers the tools; the answer is a Markdown table there).
+
 ## API runs show their progress on every chat system (0.7.3, 2026-12-06)
 
 Agent mail, the run API and the recovery of saved answers reach the chat system through its

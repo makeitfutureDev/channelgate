@@ -66,10 +66,38 @@ export const chartFieldsSchema = {
   y_label: z.string().max(50).optional(),
 };
 
+// A cell that shows nothing: no value, blank text, or the "deliberately empty" dash the manual
+// suggests ("—", also "–" and "-"). A number, a link, a mention and a button always show something.
+const EMPTY_MARKS = new Set(["", "—", "–", "-"]);
+function emptyCell(cell: unknown): boolean {
+  if (cell === null || cell === undefined) return true;
+  if (typeof cell === "string") return EMPTY_MARKS.has(cell.trim());
+  if (typeof cell === "object" && !Array.isArray(cell)) {
+    const { text, url, user, button } = cell as Record<string, unknown>;
+    return !url && !user && !button && (typeof text !== "string" || EMPTY_MARKS.has(text.trim()));
+  }
+  return false;
+}
+
+/**
+ * The rows without the run of rows at the END in which every cell is empty. A live table ended
+ * with a row of nothing but placeholders (QA RICH-REPLY-01); a trailing empty row carries no data
+ * on any chat system, so it is dropped before any renderer sees the rows. An empty row in the
+ * middle is the sender's and is kept.
+ */
+export function withoutTrailingEmptyRows<T>(rows: readonly (readonly T[])[]): T[][] {
+  let end = rows.length;
+  while (end > 0 && Array.isArray(rows[end - 1]) && rows[end - 1].every(emptyCell)) end -= 1;
+  return rows.slice(0, end).map((row) => [...row]);
+}
+
 export const tableFieldsSchema = {
   caption: trimmed(300),
   headers: z.array(trimmed(200)).min(1).max(20),
-  rows: z.array(z.array(tableCellSchema).min(1).max(20)).min(1).max(200),
+  // Trimmed here, the one schema post_table and every composed reply's table are read through.
+  rows: z.array(z.array(tableCellSchema).min(1).max(20)).min(1).max(200)
+    .transform((rows) => withoutTrailingEmptyRows(rows))
+    .refine((rows) => rows.length > 0, "every row is empty: a table needs at least one row with a value"),
   page_size: z.number().int().min(1).max(100).optional(),
   row_header_column: z.number().int().min(0).max(19).optional(),
 };
