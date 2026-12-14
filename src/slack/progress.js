@@ -11,6 +11,7 @@ import { setAgentSessionStatus, keepsSessionProcessing, noteSessionStatusRefused
 import { runtimeStatusLabel } from "../gateway/model-info.js";
 import { describeSilence } from "../engines/watchdog.js";
 import { INITIAL_TURN_STATUS, statusFor } from "../gateway/turn-status.ts";
+import { endsInGatewayWords, INTERIM_TEXT_MARK } from "../gateway/turn-ending.ts";
 import { createInlineTableStream, normalizeInlineTables } from "../platforms/format/inline-tables.ts";
 
 // Live feedback: while Claude runs, edit the placeholder every ~1.5s (Slack's chat.update rate
@@ -1486,6 +1487,8 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
         // nothing streamed (a tool-only run) and it's longer than one message.
         let oneShot = "";
         let overflow = "";
+        // The streamed text was interim: the turn ends in the gateway's words (below).
+        let interim = false;
         if (rawLen === 0) {
           // Fence-safe split (a raw slice could cut mid-line/mid-``` and corrupt everything after).
           // An answer that needs more than one message is cut with mrkdwn's rules, so its fences
@@ -1494,12 +1497,17 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
           oneShot = parts[0] || (prefaceParts.length ? "" : "_(empty response)_");
           overflow = parts.slice(1).join("\n");
           if (overflow) oneShot += "\n\n…_(continued below)_";
-        } else if (result?.answerless && full && pending !== streamed) {
-          // These deltas were interim narration, not a final answer. The orchestrator substituted
-          // an authoritative notice, which must survive even when the live stream stayed below
-          // its cap. Use the existing chunked follow-up path so mentions, long notices and terminal
-          // delivery retries retain the same handling as overflow; never repeat ordinary answers.
+        } else if (endsInGatewayWords(result) && full && pending !== streamed) {
+          // These deltas were interim text, not a final answer: the turn ends in the gateway's
+          // words instead (gateway/turn-ending.ts) — an answerless turn's notice, or a refusal
+          // that came after text streamed (a harness taken off the conversation mid-turn, the
+          // harness or budget check asked again before a later attempt). That ending is the
+          // reply and must reach the thread even when the live stream stayed below its cap. Use
+          // the existing chunked follow-up path so mentions, long notices, the footer, the menu
+          // and terminal delivery retries keep the same handling as overflow; the streamed head
+          // is closed marked as interim, so it never reads as the answer.
           overflow = fencesForMrkdwn(pending);
+          interim = true;
         } else if (truncated) {
           // The slice is only valid when the final content really is the concatenation of the
           // streamed deltas (true for Claude; Codex deltas are best-effort and the limit-fallback
@@ -1528,7 +1536,8 @@ function startStreamingProgress(client, { channel, threadTs, reactionThreadTs = 
             // finalizes with no content (which the API rejects). Resolve mentions in it too; the
             // requester tag rides here when there's no overflow to carry it.
             ...(rawLen === 0 && (oneShot || tag) ? { markdown_text: resolveMentions(defangControlSeqs(oneShot), dir) + (hasOverflow ? "" : tag) } : {}),
-            ...(rawLen > 0 && fence ? { markdown_text: `\n${fence.marker}` } : {}),
+            ...(rawLen > 0 && (fence || interim)
+              ? { markdown_text: `${fence ? `\n${fence.marker}` : ""}${interim ? `\n\n${INTERIM_TEXT_MARK}` : ""}` } : {}),
           };
           // The streamed message IS the reply: seal the toolbox, remove any retired copy and put
           // the overflow beneath it. Shared by the first attempt and every recovery below, so an

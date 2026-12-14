@@ -2,6 +2,18 @@
 
 ## 0.7.3 — in development
 
+- Fixed: when an administrator took a harness off a conversation's approved list while a turn on
+  it was running on Slack, and the engine had already streamed text (Codex's opening sentence,
+  say), the thread kept only that streamed text, sealed as the answer with its footer, and the
+  refusal "This turn stopped part-way: … is not approved for this conversation" never appeared.
+  Every turn that ends in the gateway's words instead of the engine's answer (a refusal returned
+  as the result, an answerless turn's notice) now ends the same way on Slack: the streamed text is
+  closed with "Interim text, not the answer: the turn ended as said below." and the gateway's
+  sentence is posted under it as the reply, with the footer and the menu. The same fix covers the
+  channel's spending limit, or the approved list, checked again before a retry, another license or
+  a takeover after text streamed. Microsoft Teams and Google Chat never showed the streamed text
+  and already posted the sentence alone. A normal answer, a stopped turn and an error are
+  unchanged. Every harness.
 - Fixed: pressing Refresh on Slack App Home again and again inside 15 seconds of the last check
   republished the same Home on every press, so the Refresh button was replaced under the next
   click and that click could do nothing. A press whose view is the one already shown now

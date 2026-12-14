@@ -11,6 +11,64 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A gateway-worded ending after streamed text is the reply, not the streamed text (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "A license taken off the list while its turn is running",
+the paragraph on what a Slack thread shows). Cause, from live QA (HARNESS-REVOKED-MID-TURN-01,
+Codex late leg): the turn correctly ended with the refusal result (`notApprovedResult`,
+`run_done` at once), but Codex had streamed its opening sentence, and Slack's `finalize`
+(`src/slack/progress.js`) replaced streamed text only for `answerless` results or a cut stream,
+so the sentence was sealed as the answer and the refusal never posted. Now one core rule,
+`endsInGatewayWords` (`src/gateway/turn-ending.ts`: `answerless`, or any
+`runAdmissionRefusalKind`), makes Slack close the streamed text with the interim line and post the
+ending below as the reply (footer, menu, requester mention). Teams and Google Chat never show the
+stream and already posted the ending alone; the outbox saved `content` everywhere.
+
+```sh
+node scripts/run-tests.mjs test/slack-progress.test.js test/gateway-ending-delivery.test.ts test/revoked-harness-mid-turn.test.ts test/run-failover-paths.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/slack-progress.test.js` ("harness revoked mid-turn: the gateway's ending is posted
+  below streamed text marked interim"): Codex-style opening sentence streamed, then the refusal
+  built by `revokedHarnessRefusal` + `notApprovedResult`. The refusal is posted once as a
+  follow-up carrying the menu; the streamed head ends with the interim line and carries no menu.
+  Fails before the fix ("the gateway's ending reaches the thread").
+- [x] Same file, "spending limit asked again before a later attempt": the same with
+  `budgetRefusal`. Fails before the fix at the same assertion.
+- [x] Same file: a normal streamed answer is sealed with the menu, no interim line, no follow-up;
+  a stopped turn keeps "Stopped — partial answer" and gets no interim line; the three answerless
+  cases still deliver their notice exactly once. Pass before and after.
+- [x] `test/gateway-ending-delivery.test.ts`: on Teams and Google Chat (`createIngest`), the
+  refusal and the spending-limit ending after a streamed delta are posted alone, never the
+  streamed text; with every send failing, the outbox's saved answer is the refusal. Pass before
+  the fix too (no gap on the shared path; recorded as the regression). `endsInGatewayWords`
+  accepts `answerless` and every refusal kind, refuses an engine answer, an error and `null`.
+
+Live acceptance — registry case HARNESS-REVOKED-MID-TURN-01, Codex late-leg retest. Fixture as
+in that case: Xavier, a private Slack QA test channel with Bash allowed, pinned to a Codex
+sign-in license, approved harnesses unrestricted.
+- [ ] Codex: "@<bot> list the files here, then run sleep 60, then tell me how many files there
+  are"; once the first tool has finished and Codex's opening sentence is in the thread, an
+  organization admin sets Approved harnesses to Claude Code only. Pass: the opening sentence
+  stays, followed by "⏸️ Interim text, not the answer: the turn ended as said below." and no menu
+  on it; under it a reply "This turn stopped part-way: Codex is not approved for this
+  conversation. Approved here: …" carrying the footer and the Files / Variables / Settings menu;
+  no "Something went wrong", no `diagnosis_run`, no Claude answer. Restore the list and the pin.
+- [ ] Claude: the case's Claude late leg as the regression (nothing streamed before the
+  revocation). Pass: the sentence is the reply itself, with no interim line, as on 2026-12-14.
+
+Proposed registry case `SPEND-LIMIT-AFTER-STREAM-01` (coordinator creates it), Claude and Codex,
+Slack: a private Slack QA test channel with a monthly spending limit (Enterprise) set just above
+the month's spend, Bash allowed. Prompt: "@<bot> say one sentence about what you will do, then run
+`false` and report the exit code" — the turn's first attempt must stream a sentence and then fail
+in a way that is retried or taken over (or, simpler, an admin lowers the limit to below the
+month's spend while a long turn streams and a transient provider failure forces a retry). Pass:
+the streamed sentence ends with the interim line, and the limit sentence ("This channel reached
+its monthly spending limit …") is posted under it as the reply with the footer and the menu.
+Restore the limit afterwards. Microsoft Teams and Google Chat: the same, the reply is the limit
+sentence alone.
+
 ## Repeated Refresh presses on Slack App Home do not republish an identical Home (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "Pressing Refresh on Slack App Home again and again cannot

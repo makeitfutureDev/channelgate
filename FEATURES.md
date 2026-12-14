@@ -312,7 +312,8 @@ with three. Commentary is still shown live while the turn works, but when the fi
 after streamed commentary, the Codex stream now sends the shared `answer_reset` event (the one a
 Claude background join already sends): Slack retires the commentary message and the answer is
 streamed as the reply, alone. A turn that ends with commentary only (no final answer) is
-unchanged: the commentary stays and the answerless notice is posted under it. A Codex CLI without
+unchanged: the commentary stays and the answerless notice is posted under it (since the same
+day the commentary is closed with an interim line, `src/gateway/turn-ending.ts`). A Codex CLI without
 phases and Claude Code are unchanged.
 
 The phases arrive only from Codex 0.176 on. The channel image pinned 0.174.0, so every container
@@ -10290,6 +10291,28 @@ login's authentication cooldown and the "authentication failed" note; after a to
 ends with that error, never replayed, and opens no diagnosis thread (a login is not a code
 defect); a schedule files it as a login problem. Before, it was an unclassified provider error
 with a diagnosis thread.
+
+Since 2026-12-14 (0.7.3) the refusal is also what a Slack thread SHOWS when the engine had already
+streamed text before the license was taken away (a Codex turn's opening sentence, say). The
+refusal is a result in the gateway's words, not the engine's answer, and one rule decides what a
+surface does with such an ending (`endsInGatewayWords`, `src/gateway/turn-ending.ts`): an
+answerless turn's notice, and every refusal returned as a turn's result (`runAdmissionRefusalKind`:
+a harness not approved, the channel's spending limit, the product license, access) is the reply,
+and text streamed before it is interim. Slack streams the reply live, and its finalize step used
+to replace the streamed text only for an answerless turn or a cut stream, so the streamed sentence
+was sealed as the answer, with the footer and the menu, and the refusal never reached the thread.
+Now the streamed text is closed with the line "⏸️ Interim text, not the answer: the turn ended as
+said below." and the ending is posted under it as the reply, carrying the footer, the menu and the
+requester's mention, as a stopped turn's partial text is marked and its notice follows. The same
+gap closed for the other gateway endings that can follow streamed text: the harness or the
+channel's spending limit asked again before a retry, another license of the selection or a
+takeover. An answerless turn's notice already followed its commentary; that commentary now carries
+the same interim line. Microsoft Teams and Google Chat never show the stream (a delta only keeps
+the working line alive), so they already posted the ending alone; the saved final reply (the
+outbox's `content`) was the ending on every chat system, so it, the Activity view (which reads the
+thread) and the footer now agree with what is posted. No harness is compared: Codex differed from
+Claude only because it had streamed text first. A normal answer, a stopped turn ("Stopped —
+partial answer") and a reported error are unchanged.
 
 ### One swap gate for every license kind; WebSockets are rechecked (2026-12-14)
 
