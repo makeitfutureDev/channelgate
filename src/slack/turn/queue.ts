@@ -16,7 +16,7 @@ import { foregroundRunFacts } from "../../gateway/foreground-audience.ts";
 import { getSessionMap, clearSession } from "../../gateway/sessions.js";
 import { noteUserActivity } from "../../gateway/nudges.js";
 import { recordActiveRun, clearActiveRun, finishActiveRun, shouldClearActiveRun, clearActiveRunHandles, clearPendingRunChoices as clearPendingRunChoicesJs } from "../../gateway/active-runs.js";
-import { cancelPendingQuestions } from "../../gateway/questions.js";
+import { cancelPendingQuestions, getQuestion } from "../../gateway/questions.js";
 import { cancelSecretHostContinuations as cancelSecretHostContinuationsJs } from "../../gateway/secret-host-approvals.js";
 import { forgetStoppedTurn as clearStoppedTurn, rememberStoppedWork } from "../../gateway/stopped-turn-context.ts";
 import { stopThreadLoops } from "../../gateway/loops.js";
@@ -317,7 +317,7 @@ export async function withSlackQueue<Result>(
   });
   handle.runId = runId;
   const acceptedRun = {
-    ...foregroundRunFacts(turn.privateAccess, turn.messageTimeMs, Boolean(questionSubmissionId)),
+    ...foregroundRunFacts(turn.privateAccess, turn.messageTimeMs, Boolean(questionSubmissionId && getQuestion(questionSubmissionId)?.privateAccess !== false)),
     ...(dedupeTrigger ? { slackMessageTs: event.ts || event.event_ts } : {}),
     channelId: event.channel,
     slug: entry.slug,

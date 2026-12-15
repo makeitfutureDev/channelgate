@@ -177,7 +177,9 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
   const textForRun = compactPassthrough ? prompt : provenance + stoppedContext + threadContext + promptForClaude;
   // Durable in-flight marker: if the daemon restarts mid-run, boot recovery re-runs this exact
   // turn (same threadKey → resumes the session). Deleted in the finally on normal completion.
-  const audienceFacts = foregroundRunFacts(turn.privateAccess, turn.messageTimeMs, Boolean(continuationQuestionId || pendingQuestionReplies.length));
+  const personalForm = Boolean(questionSubmissionId && getQuestion(questionSubmissionId)?.privateAccess !== false)
+    || pendingQuestionReplies.some(form => form.privateAccess !== false);
+  const audienceFacts = foregroundRunFacts(turn.privateAccess, turn.messageTimeMs, personalForm);
   const promotedRun = {
     ...audienceFacts,
     ...(acceptedRun.slackMessageTs ? { slackMessageTs: acceptedRun.slackMessageTs } : {}),
