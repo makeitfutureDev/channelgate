@@ -18937,7 +18937,11 @@ are retired, bullet by bullet; everything else stands.
   Since 2026-12-05 their own grant is immediate only for an admin, a channel manager and a direct
   message's owner; anyone else's waits for a manager's approval card (see "A non-manager's own
   SSH access waits for a manager" above). Removal and personal key registration/removal are
-  self-service. Changes for other people need a manager and are immediate for them. Grants are audited
+  self-service. Changes for other people need a manager and are immediate for them. A grant names
+  its person by user id or @mention only; a revoke also takes the display name `show` lists
+  beside each id, resolved against this channel's holders alone (one match revoked and named with
+  its id; several or none refused in words, with the holders' ids, nothing changed; since
+  2026-12-14 a name is never taken as an account id). Grants are audited
   as the `sshUsers` policy key and never admit anyone `isAuthorized()` would refuse;
   `channel_ssh` (action `show`) prints the `~/.ssh/config` block. The connection goes to a dedicated,
   unprivileged login account on the gateway host whose sshd Match block forces the

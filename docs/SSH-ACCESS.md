@@ -147,7 +147,12 @@ yet, and `channel_ssh` (action `show`) names the installer.
    `channel_meta_changed` (`sshUsers`) plus `ssh_self_grant_approved` (requester and approver)
    when a card was approved, and never admit someone the channel's access policy would refuse.
    Managers grant or revoke access for other people; that is automatic for a manager (since
-   2026-10-07) and refused for anyone else.
+   2026-10-07) and refused for anyone else. A grant names its person exactly (user id or
+   @mention); a value that is neither, nor the id of an account the gateway knows, is refused and
+   nothing is stored. A revoke also accepts the display name "show SSH access" lists beside each
+   id (case-insensitive, a leading `@` ignored), matched only against the people who hold access
+   in that channel: one match is revoked and named with its id, a name several holders share is
+   refused with their ids, and a name nobody there has is refused with the list of who has access.
    To remove your own access, say "remove my SSH access" (`channel_ssh` with action `revoke`, no `user`);
    that is always immediate.
 3. **Connect**: "show SSH access" in the channel prints the block to paste into `~/.ssh/config`:

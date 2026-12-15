@@ -55,6 +55,48 @@ node scripts/run-tests.mjs test/conversation-presence-sweep-audit.test.ts test/b
   `membership-sweep`, `platform` `slack`. Wait another six minutes: still one row. Unarchive the
   channel in Slack, wait six minutes: exactly one new `conversation_restored` row with the same
   `reason`, `detail` and `platform`. Pass when all three hold.
+## SSH revoke by display name names the person or refuses (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3). `channel_ssh` took any `user` token of id-like characters as the
+account id (`parseUserRef` in `src/gateway/ssh-access.js`), so a revoke by the display name the
+listing shows ("Apps", "@Apps") matched no one and answered "Apps has no SSH access here" while
+that person kept access. Now `src/gateway/ssh-user-ref.ts` decides who `user` names: omitted →
+the requester; a mention → its id; the requester's id, a holder's id or a known account's id →
+that id; anything else is never an id. Revoke resolves it against the display names of this
+conversation's holders (case-insensitive, leading `@` ignored): one match revoked and named
+@Name (`id`), several refused with their ids, none refused with the holders listed, nothing
+changed. Grant never resolves a name: an unknown value is refused ("name the person as a user id
+or @mention") and nothing is stored. `show` lists each holder with their id. Resolution reads the
+gateway's user records and the conversation's own list, so it is the same on every chat system.
+Proposed QA registry cases `SSH-REVOKE-BY-NAME-01` (Claude) and `SSH-REVOKE-BY-NAME-02` (Codex).
+
+```sh
+node scripts/run-tests.mjs test/ssh-access.test.js test/ssh-self-grant.test.ts
+```
+
+- [x] `test/ssh-access.test.js` "show gives the id beside each display name": `Granted:` reads
+  @Apps (`<id>`). Fails before the fix.
+- [x] Same file, "revoke by a display name with one holder of it": `Apps`, `@Apps`, `apps`,
+  ` @APPS ` each revoke exactly that person and the answer names @Apps (`<id>`). Fails before
+  the fix ("@Apps has no SSH access here").
+- [x] Same file, "revoke by a name no holder has": `Ghost`, `@Ghost`, `Somebody Else` are refused
+  with "No person with SSH access here is called …", the holders with ids and "user id or
+  @mention", never "has no SSH access"; the list is unchanged; a non-manager gets the managers-only
+  refusal. Fails before the fix.
+- [x] Same file, "revoke by a display name two holders share": refused with "Several people …"
+  and both ids; nothing changes. Fails before the fix.
+- [x] Same file, "revoke by id and by mention is unchanged": passes before and after.
+- [x] Same file, "grant never takes an unknown value or a display name as an id": `Ghost`,
+  `@Ghost`, `Apps` are refused with "user id or @mention", never "not an approved user"; nothing
+  is stored. Fails before the fix.
+- [ ] Live, Claude (`SSH-REVOKE-BY-NAME-01`): on the gateway under test, in a QA Slack channel
+  whose harness is Claude Code, as an organization admin ask "@bot grant SSH access here to
+  @<non-admin test account>", then "@bot revoke <that account's display name>'s SSH access here"
+  (the name as the listing shows it, no mention), then "@bot who has SSH access here?". Expected:
+  the revoke answer says access was revoked and names the person with their id; the listing no
+  longer shows them. Pass when both hold and the agent never says the person had no access.
+- [ ] Live, Codex (`SSH-REVOKE-BY-NAME-02`): the same steps in a QA channel (or thread pinned
+  with `codex`) whose harness is Codex. Same expected evidence and pass rule.
 
 ## Admin events: a thread's settings change reads as text (0.7.3, 2026-12-14)
 
