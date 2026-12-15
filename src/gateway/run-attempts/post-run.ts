@@ -71,7 +71,7 @@ export function assembleOwnResult(turn: AttemptLoopTurn, { result, sessionId, fr
   const finalResult: AttemptResult = {
     ...baseResult,
     ...result,
-    privateAccess: ctx.sessionAudience ? ctx.sessionAudience.kind === "private" : undefined,
+    ...(ctx.sessionAudience ? { privateAccess: ctx.sessionAudience.kind === "private" } : {}),
     // Count only — it drives whether the reply footer offers the 🔑 secrets button. Never names,
     // never values: this object is what gets rendered into Slack.
     channelSecretCount: Object.keys(channelEnv).length,
@@ -106,7 +106,7 @@ export function assembleTakeoverResult(turn: AttemptLoopTurn, { result, engine: 
   // Claude→Codex-only flag, still emitted so existing consumers keep working.
   const fallbackResult: AttemptResult = {
     ...baseResult, ...result,
-    privateAccess: ctx.sessionAudience ? ctx.sessionAudience.kind === "private" : undefined,
+    ...(ctx.sessionAudience ? { privateAccess: ctx.sessionAudience.kind === "private" } : {}),
     content: redactSecretValues(state.runWarning + (note || "") + mcpDropNote + modelNote + (result.content || ""), outputSecrets),
     sessionId: result.sessionId ?? null,
     engine: fallbackEngine,
