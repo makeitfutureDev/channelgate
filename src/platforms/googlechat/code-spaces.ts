@@ -1,3 +1,4 @@
+import { handoffAfterClear } from "../../gateway/session-handoff.ts";
 // Code channels on Google Chat ("code spaces"): the `codeChannels: "space"` implementation.
 //
 // Google Chat has no code-channel product, so the closest primitive the app can perform on its own
@@ -207,14 +208,14 @@ export function createGoogleChatCodeSpaces({ connector, appApi, enabled, log = c
     return "";
   }
 
-  async function originContext(originSpace: string, originThread: string): Promise<string> {
+  async function originContext(originSpace: string, originThread: string, slug: string): Promise<string> {
     if (typeof connector.readHistory !== "function") return "";
     try {
       const rows = await Promise.race([
         connector.readHistory({ conversationId: originSpace, threadKey: originThread, limit: 30 }),
         new Promise<Json[]>((_, reject) => setTimeout(() => reject(new Error("timeout")), ORIGIN_CONTEXT_TIMEOUT_MS).unref?.()),
       ]);
-      return formatThreadExcerpt(rows, { label: "Google Chat origin-space", triggerTime: new Date(now()).toISOString() });
+      return formatThreadExcerpt(rows, { label: "Google Chat origin-space", triggerTime: new Date(now()).toISOString(), afterMs: handoffAfterClear(slug, originThread) });
     } catch {
       return ""; // needs the history app scope; the task text alone still starts the work
     }
@@ -305,7 +306,7 @@ export function createGoogleChatCodeSpaces({ connector, appApi, enabled, log = c
         throw new Error("Google Chat did not return the opening message");
       }
       await patchChannelMeta(entry.slug, (current: Json | null) => current ? { codeChannel: { ...(current.codeChannel || {}), welcomeThread: thread, welcomeMessage: messageId } } : null);
-      const context = await originContext(originSpace, req.originThread);
+      const context = await originContext(originSpace, req.originThread, req.originSlug);
       connector.startForkTurn!({
         space: space.name, spaceName: displayName, threadKey: thread, messageId,
         sender: { email: req.requesterId, name: isUserName(user?.googleChatUserName) ? user?.googleChatUserName : "", displayName: oneLine(user?.name) || req.requesterId },

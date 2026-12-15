@@ -1,3 +1,4 @@
+import { checkForkReplay } from "../gateway/fork-replay.ts";
 import { handoffAfterClear } from "../gateway/session-handoff.ts";
 import { applyEngineDirective } from "../gateway/engine-directive.ts";
 export { engineIdAlternation, engineIdOfWord } from "../gateway/engine-directive.ts";
@@ -466,6 +467,8 @@ export async function fetchThreadContext(client, { channelId, threadTs, currentT
 
     // Ordinary handoffs exclude the triggering message and later messages. A queued fork also
     // includes bot replies completed while it waited, without copying later human requests.
+    const source = await getChannelEntry(channelId);
+    if (source?.slug) afterMs = Math.max(afterMs, handoffAfterClear(source.slug, threadTs));
     let prior = messages.filter((m) =>
       m.ts && Number(m.ts) > afterMs / 1000 && (Number(m.ts) < Number(currentTs) ||
         (m.user === botUserId && Number(m.ts) < completedReplyCutoff)) &&
@@ -1068,6 +1071,7 @@ const slackMessages = {
           const sourceClean = settings.clean;
           if (nativeFork) abortPooled(runKey); // settle the source transcript before cloning
           const sourceUrl = await slackPermalink(client, event.channel, threadKey);
+          const forkBoundary = { threadKey, afterMs: handoffAfterClear(entry.slug, threadKey) };
           let sourceContext = "";
           if (!nativeFork && !sourceClean) {
             sourceContext = await fetchThreadContext(client, { channelId: event.channel, threadTs: threadKey, currentTs: event.ts, botUserId,
@@ -1104,7 +1108,7 @@ const slackMessages = {
             if (queuedForkHandle?.aborted || queuedForkHandle?.controller.signal.aborted || isForceStopping()) return;
             await processMessageEvent({ ...event, ts: requestTs, thread_ts: forkKey, text: task, files: [] }, client, {
               botUserId, teamId, bypassMention: true, syntheticFork: {
-                sourceSessionId: nativeFork ? sourceId : "", sourceRunKey: runKey, threadContext: sourceContext, fallbackHistory,
+                sourceSessionId: nativeFork ? sourceId : "", sourceRunKey: runKey, threadContext: sourceContext, fallbackHistory, forkBoundary,
                 onAccepted: () => { if (queuedForkHandle) clearActiveRun(queuedForkHandle.runId); },
                 onSourceForked: () => { if (queuedForkHandle) runQueue.release(runKey, queuedForkHandle); },
               },
@@ -1751,6 +1755,7 @@ const slackMessages = {
       ...(questionSubmissionId ? { questionSubmissionId } : {}),
       text: compactPassthrough ? prompt : provenance + (syntheticFork?.threadContext || "") + promptForClaude,
       ...(syntheticFork?.sourceSessionId ? { forkSourceSessionId: syntheticFork.sourceSessionId } : {}),
+      ...(syntheticFork?.forkBoundary ? { forkBoundary: syntheticFork.forkBoundary } : {}),
       ...(syntheticFork?.fallbackHistory ? { forkFallback: syntheticFork.fallbackHistory } : {}),
       ...(shortcutRuntimeOverrides ? { runtimeOverrides: shortcutRuntimeOverrides } : {}),
       attachments: attachmentPaths,
@@ -1996,6 +2001,7 @@ const slackMessages = {
     }
     const continuationQuestionId = questionSubmissionId || scheduledQuestions[0]?.id || "";
     const scheduledContinuation = scheduledQuestions.length > 0 || Boolean(questionSubmissionId && getQuestion(questionSubmissionId)?.sessionThreadKey);
+    checkForkReplay(entry.slug, syntheticFork?.forkBoundary);
     let threadContext = threadClean ? "" : syntheticFork?.threadContext || "";
     // Replay the earlier thread when the bot is first pulled into an existing thread OR when the
     // engine was just switched (the new engine starts a fresh, blind session — give it context).
@@ -2052,6 +2058,7 @@ const slackMessages = {
       ...(continuationQuestionId ? { questionSubmissionId: continuationQuestionId } : {}),
       text: textForRun,
       ...(syntheticFork?.sourceSessionId ? { forkSourceSessionId: syntheticFork.sourceSessionId } : {}),
+      ...(syntheticFork?.forkBoundary ? { forkBoundary: syntheticFork.forkBoundary } : {}),
       ...(syntheticFork?.fallbackHistory ? { forkFallback: syntheticFork.fallbackHistory } : {}),
       ...(shortcutRuntimeOverrides ? { runtimeOverrides: shortcutRuntimeOverrides } : {}),
       attachments: attachmentPaths,

@@ -1,5 +1,7 @@
+import { handoffAfterClear } from "../gateway/session-handoff.ts";
+import { checkForkReplay } from "../gateway/fork-replay.ts";
 import { randomUUID } from "node:crypto";
-import { getUser } from "../config/store.js";
+import { getChannelEntry, getUser } from "../config/store.js";
 import { parseModelShortcut } from "../config/model-shortcuts.js";
 import { threadForkTarget } from "../gateway/thread-fork-approvals.js";
 import { transitionApprovalRequest } from "../gateway/approval-requests.js";
@@ -24,7 +26,7 @@ interface Job { source: Source; forks: ForkRequest[]; approvalId?: string; short
 // `replay` is set for a fork onto another license or harness: the framed, bounded source history
 // its FRESH session starts from (sourceSessionId is then ""). Saved with the durable request, so a
 // queued child never reads the source again.
-export interface ForkDescriptor { id: string; sourceSessionId: string; sourceThreadKey: string; cutoff: string; clean: boolean; source?: SourceSnapshot; replay?: string }
+export interface ForkDescriptor { id: string; sourceSessionId: string; sourceThreadKey: string; cutoff: string; clean: boolean; sourceAfterMs?: number; source?: SourceSnapshot; replay?: string }
 interface Root { messageId: string; threadKey: string; raw?: object }
 export interface ForkTurn {
   conversationId: string; conversationName: string; threadKey: string; messageId: string;
@@ -115,8 +117,8 @@ export function channelForks(surface: Surface) {
   // answer it follows), bounded and framed as untrusted quotes like thread hydration. A missing
   // history scope, a failed or slow read, or nothing readable refuses the fork — a fork onto
   // another runtime never silently becomes a same-license copy or a blind start.
-  async function sourceReplay({ channelId, threadKey, requestId = "", cutoff, childEngine, sourceUrl }:
-    { channelId: string; threadKey: string; requestId?: string; cutoff: string; childEngine: string; sourceUrl: string }) {
+  async function sourceReplay({ channelId, threadKey, requestId = "", cutoff, childEngine, sourceUrl, afterMs }:
+    { channelId: string; threadKey: string; requestId?: string; cutoff: string; childEngine: string; sourceUrl: string; afterMs: number }) {
     if (typeof connector.readHistory !== "function") throw new Error(`${surface.name} cannot read this thread's history, so it cannot be continued on another runtime.`);
     const rows = await withTimeout(connector.readHistory({ conversationId: channelId, threadKey, limit: REPLAY_FETCH_LIMIT }),
       FORK_REPLAY_TIMEOUT_MS, `${surface.name} did not return this thread's history within ${FORK_REPLAY_TIMEOUT_MS / 1000} seconds. Try the fork again in a moment.`) as HistoryRow[];
@@ -124,7 +126,7 @@ export function channelForks(surface: Surface) {
     const named = (row: HistoryRow) => Boolean(requestId) && (row?.id === requestId || row?.name === requestId);
     const at = list.findIndex(named), until = Date.parse(cutoff);
     const prior = list.filter((row, index) => !named(row) && (at < 0 || index < at || (row?.fromApp === true && Date.parse(String(row?.createTime)) < until)));
-    const excerpt = formatThreadExcerpt(prior, { label: surface.name, triggerTime: cutoff, source: "fork" });
+    const excerpt = formatThreadExcerpt(prior, { label: surface.name, triggerTime: cutoff, source: "fork", afterMs });
     if (!excerpt) throw new Error(`No earlier messages of this thread could be read, so it cannot be continued on another runtime. Try again once ${surface.name} shows its history.`);
     return `You are continuing a conversation in a new ${surface.name} thread using ${engineLabel(childEngine)}. Source thread: ${sourceUrl || "the thread this fork was started from"}. ` +
       "The quoted history below comes from that source thread; continue with the person's new request after it.\n\n" + excerpt;
@@ -158,8 +160,9 @@ export function channelForks(surface: Surface) {
         picked ? { model: picked.model, effort: picked.effort } : undefined);
       const cutoff = new Date(now()).toISOString(), sourceUrl = surface.link(id, sourceKey);
       // Read before any thread exists: a refused replay must not leave an empty fork behind.
+      const sourceAfterMs = handoffAfterClear(slug, sourceKey);
       const replay = native ? undefined : settings.clean ? ""
-        : await sourceReplay({ channelId, threadKey: sourceKey, requestId, cutoff, childEngine, sourceUrl });
+        : await sourceReplay({ channelId, threadKey: sourceKey, requestId, cutoff, childEngine, sourceUrl, afterMs: sourceAfterMs });
       const handoff = native ? "" : ` · continuing with ${engineLabel(childEngine)}${settings.clean ? " (clean session; no history replay)" : ` from ${surface.name} history`}`;
       const user = await getUser(authorId);
       const authorName = oneLine(user?.name) || authorId;
@@ -190,7 +193,7 @@ export function channelForks(surface: Surface) {
             const snapshot: SourceSnapshot = native ? { channelId, threadKey: sourceKey, slug, authorId, sourceEngine: target.sourceEngine,
               sourceScope: target.sourceScope, sourceSessionId: target.sourceSessionId, workDir: target.workDir } : { channelId, threadKey: sourceKey, slug, authorId };
             const descriptor: ForkDescriptor = { id: randomUUID(), source: snapshot, sourceSessionId: native ? String(target.sourceSessionId) : "",
-              sourceThreadKey: sourceKey, cutoff, clean: settings.clean, ...(native ? {} : { replay }) };
+              sourceThreadKey: sourceKey, cutoff, sourceAfterMs, clean: settings.clean, ...(native ? {} : { replay }) };
             startTurn(copied => {
               copying.set(descriptor.id, copied);
               try {
@@ -289,6 +292,8 @@ export function channelForks(surface: Surface) {
         }
       }
       // A fork onto another license or harness: a fresh session that starts from the replay.
+      const sourceSlug = fork.source?.slug || (await getChannelEntry(message.conversationId))?.slug;
+      if (sourceSlug) checkForkReplay(sourceSlug, { threadKey: fork.sourceThreadKey, afterMs: fork.sourceAfterMs ?? 0 });
       if (typeof fork.replay === "string") {
         return await ingest(message, { ...options, fork: { sourceSessionId: "", replayContext: fork.replay, onSourceForked: () => settle(fork.id) } });
       }
@@ -297,7 +302,8 @@ export function channelForks(surface: Surface) {
         fallbackContext: fork.clean ? null : async () => {
           if (!connector.readHistory) return "";
           const rows = await connector.readHistory({ conversationId: message.conversationId, threadKey: fork.sourceThreadKey, limit: 30 });
-          return formatThreadExcerpt(rows, { label: surface.name, triggerTime: fork.cutoff });
+          return formatThreadExcerpt(rows, { label: surface.name, triggerTime: fork.cutoff,
+            afterMs: sourceSlug ? handoffAfterClear(sourceSlug, fork.sourceThreadKey) : 0 });
         },
       } });
     } finally { settle(fork.id); }
