@@ -56,7 +56,6 @@ const SHARED_PLAN_PATTERNS = Object.freeze([
 export const HARNESSES = Object.freeze([
   Object.freeze({
     id: "claude", label: "Claude Code",
-    sharedHistoryDirs: Object.freeze(["projects"]),
     historyDir: "projects", tokenShape: "anthropic", cumulativeSessionCost: true, defaultModel: "reported", modelAliases: Object.freeze([]),
     legacyPickerModels: Object.freeze(["best", "opus", "opus[1m]", "sonnet", "sonnet[1m]", "haiku", "fable", "opusplan"]),
     modelIdPattern: null, gatewaySignIn: "claude-code", channelLicenseFirst: false, beta: false,
@@ -64,7 +63,6 @@ export const HARNESSES = Object.freeze([
   }),
   Object.freeze({
     id: "codex", label: "Codex",
-    sharedHistoryDirs: Object.freeze(["sessions", "archived_sessions"]),
     historyDir: "sessions", tokenShape: "openai", cumulativeSessionCost: false, defaultModel: "catalog-first", modelAliases: Object.freeze(["codex"]),
     legacyPickerModels: Object.freeze([]),
     modelIdPattern: Object.freeze({ source: "^(?:gpt-|o[0-9]|codex)", flags: "i" }), gatewaySignIn: "codex-device", channelLicenseFirst: true, beta: false,
@@ -76,7 +74,6 @@ export const HARNESSES = Object.freeze([
   // done by an admin in the server terminal (`npm run agy-login -- <license id>`).
   Object.freeze({
     id: "agy", label: "Antigravity",
-    sharedHistoryDirs: Object.freeze([]),
     historyDir: "conversations", tokenShape: "google", cumulativeSessionCost: false, defaultModel: "reported", modelAliases: Object.freeze([]),
     legacyPickerModels: Object.freeze([]),
     modelIdPattern: Object.freeze({ source: "^gemini-", flags: "i" }), gatewaySignIn: "", channelLicenseFirst: false, beta: true,

@@ -947,14 +947,8 @@ members, so do not put admin-only data in that working folder.
 Admin authors retain the legacy container name, HOME and artifact directory, even in Worker
 channels or with the switch off. Project authors use a fresh `cgp2-` container and separate
 HOME, `/tmp`, `/var/tmp` and `.runtime-project-v2/<platform>/<slug>` artifact directory.
-This prevents legacy private admin transcripts, logins and scratch files from becoming visible
-to project authors. Claude and Codex share conversation transcript folders across the two lanes,
-including each added license in its own namespace. Changing authors keeps the engine session;
-the new turn still gets its own permissions, credentials and mounts. The one-time migration
-copies only old project histories. Old private admin histories are preserved in place and get
-a fresh session with chat-visible replay when available. That replay needs the chat system's
-history permission (Google Chat: administrator approval of `chat.app.messages.readonly`); native
-continuation of a shared session does not. Container
+This prevents old admin transcripts, logins and scratch files from becoming visible to project authors. Switching
+between lanes starts a fresh engine session without importing admin history. Container
 recreation preserves each lane's own volumes. SSH access remains refused for a channel with
 the optional Admin home grant enabled; this change does not extend that broker's authority.
 
