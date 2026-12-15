@@ -521,29 +521,6 @@ test("shared history migration drains an active project writer without double-ex
   } finally { writer.release(); own.release(); }
 });
 
-test("an already-seeded channel still migrates a license added later", async () => {
-  const { setLicenseRecords } = await import("../src/engines/license-state.js");
-  const { historySeedMarkers } = await import("../src/runtimes/container/history.js");
-  const h = harness();
-  const t = target("history-added-license");
-  const [baseMarker] = historySeedMarkers(t);
-  mkdirSync(path.dirname(baseMarker), { recursive: true });
-  writeFileSync(baseMarker, JSON.stringify({ version: 1 }));
-  setLicenseRecords([{ id: "claude-lic-11111111", kind: "claude-login", label: "Later seat", type: "subscription" }]);
-  try {
-    await h.lifecycle.ensureUp(t);
-    assert.equal(h.fake.find("run").filter(argv => argv.includes("--entrypoint")).length, 1,
-      "the old built-in marker must not suppress the new license migration");
-    const [, licenseMarker] = historySeedMarkers(t);
-    mkdirSync(path.dirname(licenseMarker), { recursive: true });
-    writeFileSync(licenseMarker, JSON.stringify({ version: 1 }));
-    h.fake.reset();
-    await h.lifecycle.ensureUp(t);
-    assert.equal(h.fake.find("run").filter(argv => argv.includes("--entrypoint")).length, 0,
-      "completed license migration is not repeated");
-  } finally { setLicenseRecords([]); }
-});
-
 test("mount rebuild waits past its notice interval then resumes automatically", async () => {
   let clock = 0;
   let job;

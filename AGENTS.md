@@ -1002,16 +1002,13 @@ Config that stays as **files** (read wholesale / bootstrap, hand-editable):
   entries bound back — and `ensureUp` rebuilds a running container whose mask a host-side rename
   detached. Non-admin members use a separate project
   container, retain Worker with the selected Auto/Lean options, and cannot read the operator
-  home, other channels or legacy private admin engine histories. The daemon checks the author's current role
+  home, other channels or admin engine histories. The daemon checks the author's current role
   when resolving each foreground or background spawn; metadata, prompt text and a stored job's
   claimed role cannot grant a mount. Admins retain the legacy container/HOME/artifact lane;
   project authors use a fresh `cgp2-` container, HOME and temporary volumes and a separate
   `.runtime-project-v2/<platform>/<slug>` artifact root. The project and clean workspace remain
-  shared, so files deliberately stored there are visible to admitted authors. Claude and Codex
-  conversation transcripts (including added licenses, in separate license namespaces) are shared
-  across the two container lanes, keeping the same session when the author changes. Credentials,
-  configuration and scratch state stay lane-local. A legacy private admin session is reset once,
-  with chat-visible history replay where available; its native history is never imported. Memory reviews always use the project lane. The switch remains
+  shared, so files deliberately stored there are visible to admitted authors. Lane changes start fresh engine sessions and
+  do not transfer admin history. Memory reviews always use the project lane. The switch remains
   boolean, part of create-time reconciliation, and unavailable through MCP tools.
 - **Secrets never ride a listing response.** `/api/settings`, `/api/channels`, `/api/users` and the
   channel-meta PUT return `has*`/`last4` ONLY. A value is fetched one at a time from

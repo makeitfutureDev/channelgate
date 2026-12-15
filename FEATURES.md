@@ -20,33 +20,6 @@ Regression: `queued-run-merge.test.ts`, both engine paths in `busy-thread-choice
 queued-card/link snapshots. Live acceptance: `QCARD-SLACK-MERGE`, `QCARD-SLACK-MERGE-GUARDS`
 (Claude and Codex; execution pending on the testing gateway).
 
-## Added Claude and Codex licenses keep the thread across admin and member turns (0.7.3, 2026-12-15)
-
-Fixed. Added licenses kept their transcript directories private to each role's HOME while the
-built-in Claude and Codex accounts shared theirs. An admin's message followed by a member's
-"All done, please check" therefore reset the license's engine session. Google Chat could not
-replay the preceding messages without its administrator-approved history scope, leaving the
-new session with only that short follow-up.
-
-Each added Claude and Codex license now mounts its own transcript directories from the same
-channel store in both role containers: Claude `projects`, Codex `sessions` and
-`archived_sessions`. The adapter declares that shared namespace, so admin → member → admin
-keeps one native session and needs no chat API history read. Licenses keep separate namespaces;
-authentication, configuration, local SQLite state and scratch files stay in each role's HOME.
-The current author's runtime, mounts and tool permissions are still resolved for every turn.
-
-Before the mounts go live, the existing migration drains project writers and copies only the
-old project HOME's transcript trees. Each license has a separate completion marker, so a gateway
-whose built-in migration already ran, or a license added later, is still handled. Conflicts and
-unsafe filesystem entries fail closed and preserve the original files. Old private admin and
-host `/sudo` histories are never automatically imported; their first transition may still need
-a fresh session and chat-visible history replay. Google Chat scope approval remains necessary
-for that replay and explicit history reads; no local cache of old chat messages exists.
-
-Tests: `test/container-history.test.js`, `test/runtime-integration-run.test.js`,
-`test/license-history.live.test.js` (real disposable containers, fixture transcript bytes;
-no provider/model call). → TEST-PLAN: Added-license sessions survive changing authors.
-
 ## Asked about or to change a setting, the agent uses `list_settings` and `change_setting` (0.7.3, 2026-12-14)
 
 Fixed (instruction text). With Claude Code, which defers the gateway's tools (before a tool
