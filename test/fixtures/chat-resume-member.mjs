@@ -65,6 +65,7 @@ try {
     writeFileSync(path.join(projectDir, `${sessionId}.jsonl`), `${JSON.stringify({ type: "user", sessionId, cwd: workDir, message: { role: "user", content: "host only" } })}\n`);
 
     scopes.length = 0; searched.length = 0;
+    backend.inspectState = async (_target, { globs }) => { searched.push(globs); return []; };
     await send(`/resume ${sessionId}`, MEMBER);
     assert.deepEqual(scopes, [false], `${platform}: the member's own runtime, never an admin's`);
     assert.ok(searched.length > 0, `${platform}: the conversation's container is searched`);
@@ -74,8 +75,8 @@ try {
     scopes.length = 0;
     await send(`/resume ${sessionId}`, ADMIN);
     assert.deepEqual(scopes, [true], `${platform}: an admin's runtime`);
-    assert.ok(said.at(-1).includes(`session \`${sessionId}\``), `${platform}: an admin finds it in the daemon's history: ${said.at(-1)}`);
-    assert.equal(await getSession(entry.slug, threadKey), sessionId);
+    assert.match(said.at(-1), /I can't find/);
+    assert.notEqual(await getSession(entry.slug, threadKey), sessionId, `${platform}: an admin may not import a host transcript into shared project history`);
 
     // The race: `/resume` holds the session's lane from its first check until the pin AND the
     // session are both written, so a request arriving meanwhile cannot start between them.
@@ -87,7 +88,11 @@ try {
       const raceKey = `${threadKey}-adopt`;
       const lane = realLane(raceKey);
       const raceId = `abcdef12-aaaa-4bbb-8ccc-12345678${platform === "msteams" ? "b" : "c"}200`;
-      writeFileSync(path.join(projectDir, `${raceId}.jsonl`), `${JSON.stringify({ type: "user", sessionId: raceId, cwd: workDir, message: { role: "user", content: "x" } })}\n`);
+      backend.inspectState = async (target, { globs }) => {
+        if (target.audience?.kind !== "project" || !globs.some(glob => glob.includes(raceId))) return [];
+        return [{ path: `/home/agent/.claude/projects/example/${raceId}.jsonl`, mtimeMs: Date.now(),
+          head: [JSON.stringify({ type: "user", sessionId: raceId, cwd: workDir, message: { role: "user", content: "shared project request" } })] }];
+      };
       const heldAtWrite = [];
       const context = { intake: "platform-ingest", channelId: conversationId, slug: entry.slug, sessionKey: raceKey, actor: ADMIN, isAdmin: true, meta: { ...entry, platform }, lane };
       const replies = [];

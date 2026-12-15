@@ -37,7 +37,7 @@ try {
       const backend = createFakeRuntimeBackend();
       resolver = (slug, meta, options) => {
         const target = fakeTarget(backend, slug, meta, options);
-        target.container.sharedHistory = true;
+        target.container.sharedHistory = !options?.audience;
         return target;
       };
       setRuntimeResolver(resolver);
@@ -62,7 +62,7 @@ try {
       const entry = await getChannelEntry(conversationId);
       await patchChannelMeta(entry.slug, { engine });
       const sessionId = engine === "claude" ? "abcdef12-aaaa-4bbb-8ccc-12345678a" + (platform === "msteams" ? "bc" : "bd") : "abcdef12-aaaa-4bbb-8ccc-12345678b" + (platform === "msteams" ? "bc" : "bd");
-      const target = resolver(entry.slug, { platform }, { isAdminAuthor: true });
+      const target = resolver(entry.slug, { platform }, { isAdminAuthor: false, audience: { kind: "project" } });
       mkdirSync(target.cwd, { recursive: true });
       backend.inspectState = async (_target, { globs }) => {
         const directory = engine === "claude" ? "/home/agent/.claude/projects/channel" : "/home/agent/.codex/sessions/2026/11/25";
@@ -87,7 +87,7 @@ try {
       assert.ok(said.at(-1).includes(`session \`${sessionId}\``), `${platform}/${engine}: adoption acknowledged: ${said.at(-1)}`);
       assert.equal(await getSession(entry.slug, threadKey), sessionId);
       assert.equal(await getThreadEngine(entry.slug, threadKey), engine, `${platform}/${engine}: the session is pinned to the license that holds it`);
-      assert.equal((await getSessionRuntime(entry.slug, threadKey)).history, "channel-v1");
+      assert.equal((await getSessionRuntime(entry.slug, threadKey)).audience, target.container.name);
       // The pin is the settings layer's audited write, from this door.
       const audit = getDb().prepare("SELECT data FROM events WHERE event = 'thread_setting_changed' AND channel = ? ORDER BY id DESC LIMIT 1").get(conversationId);
       assert.equal(JSON.parse(audit.data).source, "chat-resume");
@@ -124,7 +124,7 @@ try {
       abortPooled(poolKey);
 
       // The next turn resumes the adopted session.
-      const next = await runMessage({ channelId: conversationId, authorId: user, text: "Continue the native conversation", threadKey, origin: `${platform}_foreground`, preferCold: true });
+      const next = await runMessage({ channelId: conversationId, authorId: user, text: "Continue the native conversation", threadKey, origin: `${platform}_foreground`, privateAccess: false, preferCold: true });
       assert.equal(next.sessionId, sessionId, `${platform}/${engine}: adoption survives the next turn`);
       const args = backend.calls.spawn.at(-1).args;
       assert.ok(args.includes(sessionId));
