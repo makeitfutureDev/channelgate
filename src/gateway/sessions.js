@@ -3,6 +3,7 @@
 // thread → new id (runner uses --session-id); replies → resume (runner uses -r). This is what
 // makes a Slack thread a coherent Claude conversation. Backed by SQLite (see ../db); functions
 // keep their async signatures so callers are unchanged.
+import { handoffAfterClear, markHandoffClear } from "./session-handoff.ts";
 import { randomUUID } from "node:crypto";
 import { getDb } from "../db/index.js";
 import { isRetiredEngineId } from "../engines/retired.js";
@@ -80,6 +81,7 @@ export async function discardFallbackSessions(slug, threadKey) {
 // Same reason: a session is only resumable in the environment that minted it, so /status and
 // /resume have to name that environment rather than assume the host.
 function put(slug, threadKey, sessionId, engine = "", runtime = "") {
+  handoffAfterClear(slug, threadKey);
   getDb()
     .prepare("INSERT INTO sessions(slug, thread_key, session_id, engine, runtime) VALUES(?, ?, ?, ?, ?) ON CONFLICT(slug, thread_key) DO UPDATE SET session_id = excluded.session_id, engine = excluded.engine, runtime = excluded.runtime")
     .run(slug, threadKey, sessionId, engine, String(runtime || ""));
@@ -199,13 +201,20 @@ export async function resetSession(slug, threadKey, engine = "", generation = nu
 // (always true now that the rowless case inserts one — no caller branches on it).
 export async function clearSession(slug, threadKey) {
   clearGenerations.set(genKey(slug, threadKey), sessionGeneration(slug, threadKey) + 1);
-  const info = getDb()
-    .prepare("INSERT INTO sessions(slug, thread_key, session_id, engine, runtime) VALUES(?, ?, '', '', '') ON CONFLICT(slug, thread_key) DO UPDATE SET session_id = '', engine = '', runtime = ''")
-    .run(slug, threadKey);
-  // LIKE with an explicit ESCAPE so a thread key containing % or _ can't widen the delete into
-  // other threads' rows. The trailing "-fallback" keeps it to fallback keys only.
-  deleteFallbackRows(slug, threadKey);
-  return info.changes > 0;
+  const db = getDb();
+  db.exec("SAVEPOINT clear_thread_session");
+  try {
+    markHandoffClear(slug, threadKey);
+    const info = db.prepare("INSERT INTO sessions(slug, thread_key, session_id, engine, runtime) VALUES(?, ?, '', '', '') ON CONFLICT(slug, thread_key) DO UPDATE SET session_id = '', engine = '', runtime = ''")
+      .run(slug, threadKey);
+    deleteFallbackRows(slug, threadKey);
+    db.exec("RELEASE clear_thread_session");
+    return info.changes > 0;
+  } catch (error) {
+    db.exec("ROLLBACK TO clear_thread_session");
+    db.exec("RELEASE clear_thread_session");
+    throw error;
+  }
 }
 
 // Drop a row this turn MINTED but never used: the thread's first message died before its engine
