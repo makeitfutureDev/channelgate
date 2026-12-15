@@ -15,6 +15,9 @@ import { getChannelEntry } from "../../config/store.js";
 import { isCodeChannelMeta, normalizeCodeChannelMode, sanitizeTask } from "../../gateway/code-channels.js";
 import { actionTool } from "../tool-actions.ts";
 
+// A code channel named in words: its stored "#name", else its id.
+const channelLabel = ({ name = "", channelId = "" } = {}) => (/^#\S/.test(String(name || "")) ? String(name) : String(channelId || "the code channel"));
+
 const MODE_HELP = "\"auto\" (default: a task branch in a git worktree when the folder is a repository, else the channel's own files), \"worktree\" or \"in_place\".";
 
 export function register(server, ctx) {
@@ -66,7 +69,13 @@ export function register(server, ctx) {
         : result.mode === "worktree"
           ? `the channel folder (the task worktree could not be created: ${result.worktreeError || "unknown reason"}; the agent will open it itself)`
           : "the channel's own files";
-      return text(`✅ Opened code channel <#${result.channelId}> for: ${result.meta?.codeChannel?.task || task}\nFiles: ${files}.${result.note ? ` Note: ${result.note}.` : ""}${kickoff}`);
+      // The approval card shows this text as written (no chat markup is drawn there), so it names
+      // the channel; the card links it from `_meta.opened` (gateway/approvals.ts). The id is said
+      // in words for the agent that reads this result, so its own reply can still point there.
+      return {
+        ...text(`✅ Opened code channel ${channelLabel(result)} for: ${result.meta?.codeChannel?.task || task}\nFiles: ${files}.${result.note ? ` Note: ${result.note}.` : ""}${kickoff}\nChannel id: ${result.channelId}.`),
+        _meta: { opened: { conversationId: result.channelId, label: "Open the code channel" } },
+      };
     } catch (error) {
       const prefix = (await native.isEligibilityError(error.code)) ? "Couldn't open a code channel — " : "Couldn't open the code channel: ";
       return text(`${prefix}${error.message}`);
@@ -116,7 +125,7 @@ export function register(server, ctx) {
     if (meta.codeChannel.archivedAt) return text("This code channel is already archived.");
     try {
       const result = await native.archive({ slug, meta, summary }, api);
-      return text(`✅ Archived <#${result.channelId}>.${result.summaryTs ? " The wrap-up was shared back into the origin thread." : ""}`);
+      return text(`✅ Archived ${channelLabel({ name: meta.name, channelId: result.channelId })}.${result.summaryTs ? " The wrap-up was shared back into the origin thread." : ""}`);
     } catch (error) {
       return text(`Couldn't archive the code channel: ${error.message}`);
     }

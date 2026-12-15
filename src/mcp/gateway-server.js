@@ -1160,7 +1160,9 @@ export function createGatewayMcpServer(ctx) {
     if (!capability.ok) throw new Error(`gateway capability rejected (${capability.reason})`);
     const result = await handler(args ?? {}, {});
     const message = (result?.content || []).filter((c) => c?.type === "text").map((c) => c.text).join("\n");
-    return { ok: result?.isError !== true, text: message };
+    // A conversation the call opened (code_channel `open`), for the settled card to link.
+    const opened = result?._meta?.opened;
+    return { ok: result?.isError !== true, text: message, ...(opened && typeof opened === "object" ? { opened: { ...opened } } : {}) };
   };
   server.registerTool = (name, def, handler) => {
     // No default: a tool that is listed for everyone by omission is how a new admin tool would

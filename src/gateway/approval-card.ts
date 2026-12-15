@@ -18,7 +18,7 @@
 // for that exact scope ("forever" is a channel manager's, and never offered for the model's own
 // request).
 import { agentPrincipalSlug, isAgentPrincipal, isApiPrincipal } from "../config/api-principal.js";
-import { uiActionButton, uiCard, uiNotice, uiTextField, type UiBlock, type UiButton, type UiCard } from "../platforms/ui-intent.ts";
+import { uiActionButton, uiCard, uiLinkButton, uiNotice, uiTextField, type UiBlock, type UiButton, type UiCard } from "../platforms/ui-intent.ts";
 
 export const APPROVAL_ACTION = "approval.respond";
 // What every surface's card says about a request the model made itself, so it is not mistaken for
@@ -59,7 +59,8 @@ export interface ApprovalRequestCardOptions {
 export type ApprovalCardOutcome =
   | { kind: "comment"; toolName?: string; who: string; comment: string }
   | { kind: "denied"; toolName?: string; reason: string }
-  | { kind: "consumed"; toolName?: string; who: string; reason: string; completed?: unknown; message?: string; label?: string; jobId?: string }
+  // `link`: the conversation the applied action opened (a code channel), as a link button.
+  | { kind: "consumed"; toolName?: string; who: string; reason: string; completed?: unknown; message?: string; label?: string; jobId?: string; link?: { label: string; url: string } }
   | { kind: "failed"; toolName?: string; who: string; error?: unknown }
   | { kind: "replaced"; toolName?: string; notice: string }
   // Closed without a decision: the call waiting on it ended (approvals.ts closeOrphanedApproval).
@@ -160,7 +161,11 @@ export function approvalOutcomeNotice(outcome: ApprovalCardOutcome): UiCard {
         ? `✅ ${outcome.reason}. ${outcome.message || "Action completed."} This exact approval is now consumed.`
         : `✅ Approved by ${outcome.who} and started ${outcome.label || "background job"}. This exact approval is now consumed.`;
       const title = `${outcome.completed ? "✅" : "🔒"} ${tool}`;
-      if (!outcome.jobId) return uiNotice(title, said);
+      // The conversation the action opened, one click away. The card's text is shown as written on
+      // every chat system, so a link is a button, never chat markup in the text.
+      let link: UiButton | null = null;
+      try { link = outcome.link ? uiLinkButton(outcome.link) : null; } catch { link = null; }
+      if (!outcome.jobId) return link ? uiCard({ title, text: said, actions: [link] }) : uiNotice(title, said);
       // The job the approval started, one click away: the background job card's own action
       // (background-status.js BACKGROUND_STATUS_ACTION; not imported, it loads the job runner).
       try {

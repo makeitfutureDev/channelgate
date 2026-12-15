@@ -359,7 +359,13 @@ test("code_channel open is a card the requester confirms; the saved call opens t
     // The click: the daemon applies the exact saved call as the requester.
     const applied = await server.invokeApproved("code_channel", approvals[0].durableAction.args);
     assert.equal(applied.ok, true);
-    assert.match(applied.text, /Opened code channel <#C_CC_CODE>/);
+    // The settled card shows this text as written, so it names the channel instead of carrying
+    // Slack markup, and hands the card the conversation to link (approval-card.ts).
+    assert.match(applied.text, /Opened code channel #code-task for: Add the export button/);
+    assert.doesNotMatch(applied.text, /<#/);
+    // The id is said in words, so the agent that reads the result can still point at the channel.
+    assert.match(applied.text, new RegExp(`Channel id: ${CODE}\\.`));
+    assert.deepEqual(applied.opened, { conversationId: CODE, label: "Open the code channel" });
     assert.match(applied.text, /branch `code\/code-slug`/);
     assert.match(applied.text, /started working there/);
     assert.equal(opened[0].requesterId, REQUESTER);
@@ -439,7 +445,8 @@ test("code_channel update works only inside a code channel and publishes tabs, c
     assert.equal(slack.of("agents.conversations.archive").length, 0);
     const applied = await server.invokeApproved("code_channel", approvals[0].durableAction.args);
     assert.equal(applied.ok, true, applied.text);
-    assert.match(applied.text, /Archived <#C_CC_CODE>.*shared back/);
+    assert.match(applied.text, /Archived #\S+\..*shared back/);
+    assert.doesNotMatch(applied.text, /<#/, "the settled card shows the text as written");
     assert.equal(slack.of("agents.conversations.archive").length, 1);
     assert.match((await server.invokeApproved("code_channel", { action: "archive" })).text, /already archived/);
   });

@@ -732,6 +732,13 @@ export async function assertChannelNotArchived(slug, meta) {
     const { archivedExplanation } = await import("./conversation-presence.ts");
     throw Object.assign(new Error(archivedExplanation(actual, "configuration")), { code: "channel_archived", status: 409, statusCode: 409 });
   }
+  // A code channel whose open was reported as failed (src/slack/code-channels.js): Slack created
+  // it, the gateway archived it and said so, and nothing runs in it, also when a later membership
+  // pass finds it open in Slack again (its archive there failed, or someone unarchived it).
+  if (actual?.codeChannel?.openFailed) {
+    throw Object.assign(new Error("This code channel could not be opened, so nothing runs in it. Ask in the channel it came from for a new one."),
+      { code: "channel_archived", status: 409, statusCode: 409 });
+  }
   assertChannelMembership(actual);
 }
 

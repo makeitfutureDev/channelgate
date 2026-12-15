@@ -120,6 +120,15 @@ async function rank(userId, meta, isDM) {
   };
 }
 
+// The conversation a saved call opened (code_channel `open`), handed to the settled card to link:
+// a bare conversation id and a short label, or nothing.
+function openedConversation(value) {
+  const conversationId = typeof value?.conversationId === "string" ? value.conversationId.trim() : "";
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,199}$/.test(conversationId)) return null;
+  const label = typeof value?.label === "string" && value.label.trim() ? value.label.trim().slice(0, 80) : "Open the conversation";
+  return { conversationId, label };
+}
+
 // The durable executor (server.js setDurableApprovalExecutor) for a CONTROL_PLANE_ACTION row.
 export async function executeControlPlaneApproval(record) {
   const action = record?.action;
@@ -186,7 +195,9 @@ export async function executeControlPlaneApproval(record) {
     if (outcome?.ok === false || /^(🚫|❌|Only |Couldn't|Could not|Channel isn't|No channel)/u.test(message)) {
       throw new Error(message || `${tool} refused the saved call.`);
     }
-    return { ok: true, completed: true, label: tool, message: message || "Applied." };
+    const opened = openedConversation(outcome?.opened);
+    const applied = message || "Applied.";
+    return opened ? { ok: true, completed: true, label: tool, message: applied, opened } : { ok: true, completed: true, label: tool, message: applied };
   } catch (error) {
     return { ok: false, error: error.message };
   }

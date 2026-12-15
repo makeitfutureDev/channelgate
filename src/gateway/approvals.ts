@@ -203,6 +203,21 @@ function mentionDecider(card: UiCard, who: string): UiCard {
   }
 }
 
+// The web link of a conversation an applied action opened (control-plane-approvals.js `opened`),
+// from its chat system's conversation surface; null when it has none. Loaded on use: the surface
+// registry wires every chat system.
+async function openedConversationLink(opened: unknown): Promise<{ label: string; url: string } | null> {
+  const { conversationId = "", label = "" } = (opened && typeof opened === "object" ? opened : {}) as { conversationId?: string; label?: string };
+  if (!conversationId) return null;
+  try {
+    const { conversationWebLink } = await import("../platforms/conversation-surface.ts");
+    const url = await conversationWebLink(conversationId);
+    return url ? { label: label || "Open the conversation", url } : null;
+  } catch {
+    return null;
+  }
+}
+
 // What an expired volatile card says on the Block Kit surface.
 const expiredNotice = (toolName: string | undefined, minutes: number) =>
   uiNotice(`⏱ ${toolName || "Approval"}`, `Nobody clicked within ${minutes} minutes; the request was refused.`);
@@ -914,8 +929,9 @@ export async function applyApprovalDecision({
         ...(result.sessionTold === true ? {} : owed),
       });
       rememberResolved(id, { decision: "approve", scope: "once" });
+      const link = await openedConversationLink(result.opened);
       await updateCard(result.completed ? "Approved and applied" : "Approved and started",
-        { kind: "consumed", toolName: entry.toolName, who, reason, completed: result.completed, message: result.message, label: result.label, jobId: result.id });
+        { kind: "consumed", toolName: entry.toolName, who, reason, completed: result.completed, message: result.message, label: result.label, jobId: result.id, ...(link ? { link } : {}) });
       return { ok: true, decision: "approve", scope: "once", outcome: reason, jobId: result.id || "", jobLabel: result.label || claimed.action?.label || "" };
     }
     transitionApprovalRequest(id, "executing", "failed", { error: String(result?.error || "the job could not be started").slice(0, 500), ...owed });

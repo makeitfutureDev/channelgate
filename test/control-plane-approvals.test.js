@@ -73,6 +73,24 @@ test("a secret argument never rides the saved action: it is stashed under the ap
   }
 });
 
+test("a saved call that opened a conversation hands the settled card that conversation, never anything else", async () => {
+  const action = cp.buildControlPlaneAction(ctx, { tool: "code_channel", args: { action: "open", task: "Fix the export" }, tier: "owner" });
+  const record = { id: "appr-open", status: "executing", channelId: CHANNEL, slug: SLUG, authorId: ADMIN, decidedBy: ADMIN, action };
+  try {
+    cp.setControlPlaneInvoker(async () => ({ ok: true, text: "✅ Opened code channel #fix-export for: Fix the export", opened: { conversationId: "C0CODE", label: "Open the code channel" } }));
+    const applied = await cp.executeControlPlaneApproval(record);
+    assert.equal(applied.ok, true, applied.error);
+    assert.deepEqual(applied.opened, { conversationId: "C0CODE", label: "Open the code channel" });
+    // A malformed hand-over is dropped, the outcome otherwise unchanged.
+    cp.setControlPlaneInvoker(async () => ({ ok: true, text: "✅ done", opened: { conversationId: "<#C0CODE>" } }));
+    const plain = await cp.executeControlPlaneApproval(record);
+    assert.equal(plain.ok, true);
+    assert.equal("opened" in plain, false);
+  } finally {
+    cp.__resetControlPlaneApprovals();
+  }
+});
+
 test("a card saved under add_skill_source before the upgrade is refused at the click, token or not, and runs nothing", async () => {
   // A row as the earlier release saved it: the token split off, its name recorded.
   const stored = { ...cp.buildControlPlaneAction(ctx, { tool: "add_skill_source", args: { kind: "gateway", url: "https://peer.example", mode: "review" }, tier: "admin" }), secretArgNames: ["token"] };
