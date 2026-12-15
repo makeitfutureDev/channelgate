@@ -1,3 +1,4 @@
+import { isProjectAudienceStamp } from "../runtimes/container/names.js";
 import { foregroundAudience, foregroundRunFacts, slackMessageTime } from "../gateway/foreground-audience.ts";
 import { checkForkReplay } from "../gateway/fork-replay.ts";
 import { handoffAfterClear } from "../gateway/session-handoff.ts";
@@ -142,7 +143,7 @@ export function abortRunsInChannel(channelId, slug, byUser, threadKey = null) {
         slug,
         threadKey: key.slice(prefix.length),
         authorId: res.active.authorId || byUser,
-        text: res.active.stoppedPrompt,
+        text: res.active.stoppedPrompt, projectWork: res.active.projectWork === true,
         attachments: res.active.attachments || [],
       });
     }
@@ -933,7 +934,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
           if (!engineSupports(sourceEngine, "nativeFork")) { await reply("This thread's engine does not support session forks."); return; }
           if (sourceRuntime?.backend !== "container") { await reply("This session's history is outside the channel container. Run another turn here to carry it into the container before forking."); return; }
           const sourceScope = sourceRuntime.scope || "admin";
-          if (sourceScope !== (authorIsAdmin ? "admin" : "project")) {
+          if (sourceRuntime.audience ? !isProjectAudienceStamp(sourceRuntime, entry.slug, "slack") : sourceScope !== (authorIsAdmin ? "admin" : "project")) {
             await reply("Run a new turn under your own access level before forking this thread."); return;
           }
           let forkTarget = null;
@@ -1089,12 +1090,15 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
         // reopened by a bare CLI on the host, and its transcript is not in the daemon's engine dirs
         // either. A resolve failure must not swallow either half — both fall back to the host form.
         let runtimeTarget = null;
-        try { runtimeTarget = resolveRuntime(entry.slug, meta, { isAdminAuthor: authorIsAdmin }); } catch { /* fall back to the host form */ }
+        const audience = isDM || await getThreadSudo(entry.slug, threadKey) ? undefined : { kind: "project" };
+        try { runtimeTarget = resolveRuntime(entry.slug, meta, { isAdminAuthor: authorIsAdmin, audience }); }
+        catch { await reply("The session runtime is unavailable."); return; }
         if (!sc.arg) {
           const storedRuntime = await getSessionRuntime(entry.slug, threadKey);
           const adminSession = storedRuntime?.scope !== "project";
           if (adminSession && !authorIsAdmin) { await reply("Run a new turn under your own access level before resuming this thread."); return; }
-          runtimeTarget = resolveRuntime(entry.slug, meta, { isAdminAuthor: adminSession });
+          runtimeTarget = resolveRuntime(entry.slug, meta, { isAdminAuthor: adminSession, audience: storedRuntime?.audience ? { kind: "project" } : undefined });
+          if (storedRuntime?.audience && runtimeTarget?.container?.name !== storedRuntime.audience) { await reply("This session is private."); return; }
           const cmd = buildResumeCommand(workDir, sessionId, threadEngine, runtimeTarget);
           await reply(resumeCommandReply(cmd, sessionId, threadEngine));
           return;
@@ -1121,7 +1125,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
         // engine resolution could hand a Claude session to Codex (or back), or to a license that
         // keeps its transcripts elsewhere, and run.js would drop it or start over. Evict any warm process still bound to the OLD session id, and drop the
         // stopped-turn/context remnants of the conversation being replaced.
-        await saveSession(entry.slug, threadKey, plan.sessionId, plan.engine, undefined, JSON.stringify({ backend: runtimeTarget?.backend || "host", scope: runtimeTarget?.runtimeScope, container: runtimeTarget?.container?.name || "" }));
+        await saveSession(entry.slug, threadKey, plan.sessionId, plan.engine, undefined, JSON.stringify({ backend: runtimeTarget?.backend || "host", scope: runtimeTarget?.runtimeScope, container: runtimeTarget?.container?.name || "", ...(runtimeTarget?.audience ? { audience: runtimeTarget.container.name } : {}) }));
         // The adopted id names one license. A thread already pinned to it keeps the further
         // licenses it may move to; any other pin's pool belonged to that pin and goes.
         await setThreadEngine(entry.slug, threadKey, plan.engine, {
@@ -1635,7 +1639,8 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
       aborted: false,
       controller: new AbortController(),
       authorId: event.user,
-      replayStoppedTurn: sessionBeforeRun,
+      projectWork: choice.privateAccess === false,
+      replayStoppedTurn: choice.privateAccess !== true && sessionBeforeRun,
       stoppedPrompt: promptForClaude,
       attachments: attachmentPaths,
     };
@@ -1845,7 +1850,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
         await status.stop();
         return;
       }
-      const stoppedContext = formatStoppedTurnContext(takeStoppedTurn(entry.slug, threadKey));
+      const stoppedContext = choice.privateAccess === true || pendingQuestionReplies.length || questionSubmissionId ? "" : formatStoppedTurnContext(takeStoppedTurn(entry.slug, threadKey, choice.privateAccess === false));
       if (pendingQuestionReplies.length) {
         const snapshot = pendingQuestionReplies.map(({ title, questions, answers }) => ({ title, questions, draftAnswers: answers }));
         promptForClaude = "The user replied in the thread while these questions were pending. The following JSON is question context; draft answers are not submitted answers. Interpret the user's message below and do not assume unanswered questions are resolved.\n" +
@@ -2028,7 +2033,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
       // Background memory review (gateway/memory-review.js): after the answer is delivered, decide
       // whether this thread deserves a reviewer pass that saves what the model itself did not.
       // Fire-and-forget — it must never delay or fail the turn; the module rate-limits itself.
-      if (!codeChannel || replyTs) maybeQueueMemoryReview({
+      if (!result.privateAccess && (!codeChannel || replyTs)) maybeQueueMemoryReview({
         client,
         channelId: event.channel,
         slug: entry.slug,
@@ -2047,6 +2052,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
       // exactly the loop the user is watching.
       if (result.loopWakeup) {
         await applyLoopWakeup({
+        privateAccess: result.privateAccess,
           client,
           channelId: event.channel,
           slug: entry.slug,

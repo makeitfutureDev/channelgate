@@ -1,3 +1,5 @@
+import { platformOfConversation } from "../platforms/ids.js";
+import { isProjectAudienceStamp } from "../runtimes/container/names.js";
 import { foregroundRunFacts, slackMessageTime } from "./foreground-audience.ts";
 import { checkRecoveredReplay } from "./fork-replay.ts";
 // Restart recovery for interactive Slack turns. Engine subprocesses run in detached process groups
@@ -35,14 +37,11 @@ import { runAdmissionRefusalKind } from "./run-admission-result.js";
 export async function recoveryForkSessionId(rec = {}) {
   const sourceId = String(rec.forkSourceSessionId || "");
   if (!sourceId) return "";
+  const rows = getDb().prepare("SELECT runtime FROM sessions WHERE slug = ? AND session_id = ? UNION ALL SELECT runtime FROM private_sessions WHERE slug = ? AND session_id = ?").all(rec.slug, sourceId, rec.slug, sourceId);
+  const stamps = rows.map(row => { try { return JSON.parse(row.runtime); } catch { return null; } });
+  if (stamps.some(stamp => stamp?.audience)) return stamps.every(stamp => isProjectAudienceStamp(stamp, rec.slug, platformOfConversation(rec.channelId))) ? sourceId : "";
   if ((await getUser(rec.authorId))?.isAdmin === true) return sourceId;
-  const rows = getDb().prepare("SELECT runtime FROM sessions WHERE slug = ? AND session_id = ?").all(rec.slug, sourceId);
-  return rows.some((row) => {
-    try {
-      const runtime = JSON.parse(row.runtime);
-      return runtime?.backend === "container" && (runtime.scope === "project" || runtime.history === "channel-v1");
-    } catch { return false; }
-  }) ? sourceId : "";
+  return stamps.some(stamp => stamp?.backend === "container" && (stamp.scope === "project" || stamp.history === "channel-v1")) ? sourceId : "";
 }
 
 

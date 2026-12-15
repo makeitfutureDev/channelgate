@@ -30,27 +30,29 @@ export function formatStoppedTurnContext(rec) {
   );
 }
 
-export function saveStoppedTurn({ channelId = "", slug = "", threadKey = "", authorId = "", text = "", attachments = [] } = {}) {
+export function saveStoppedTurn({ channelId = "", slug = "", threadKey = "", authorId = "", text = "", attachments = [], projectWork = false } = {}) {
   const clean = truncatePrompt(text);
   if (!slug || !threadKey || !clean) return false;
   try {
     getDb()
       .prepare("INSERT INTO stopped_turns(slug, thread_key, data) VALUES(?, ?, ?) ON CONFLICT(slug, thread_key) DO UPDATE SET data = excluded.data")
-      .run(slug, threadKey, toJson({ channelId, slug, threadKey, authorId, text: clean, attachments, stoppedAt: Date.now() }));
+      .run(slug, threadKey, toJson({ channelId, slug, threadKey, authorId, text: clean, attachments, projectWork, stoppedAt: Date.now() }));
     return true;
   } catch {
     return false;
   }
 }
 
-export function takeStoppedTurn(slug, threadKey) {
+export function takeStoppedTurn(slug, threadKey, projectWork = false) {
   if (!slug || !threadKey) return null;
   const db = getDb();
   try {
     const row = db.prepare("SELECT data FROM stopped_turns WHERE slug = ? AND thread_key = ?").get(slug, threadKey);
     if (!row) return null;
+    const record = fromJson(row.data, null);
+    if (!record || Boolean(record.projectWork) !== projectWork) return null;
     db.prepare("DELETE FROM stopped_turns WHERE slug = ? AND thread_key = ?").run(slug, threadKey);
-    return fromJson(row.data, null);
+    return record;
   } catch {
     return null;
   }

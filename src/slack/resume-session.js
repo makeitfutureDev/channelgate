@@ -45,7 +45,10 @@ export async function resolveResumeSession({ entry, meta, isAdminAuthor = false 
   const runtimeScope = adminSession ? "admin" : "project";
   if (adminSession && !isAdminAuthor) return { inThread, ...NOTHING, sessionId, engine, workDir, runtimeScope };
   let target = null;
-  try { target = resolveRuntime(slug, channelMeta, { isAdminAuthor: adminSession }); } catch { /* fall back to the host form */ }
+  const audience = stamp?.audience ? { kind: "project" } : undefined;
+  try { target = resolveRuntime(slug, channelMeta, { isAdminAuthor: adminSession, audience }); }
+  catch { if (audience) return { inThread, ...NOTHING }; }
+  if (audience && target?.container?.name !== stamp.audience) return { inThread, ...NOTHING };
   const shellCommand = buildResumeCommand(workDir, sessionId, engine, null);
   const command = buildResumeCommand(workDir, sessionId, engine, target);
   return { inThread, sessionId, engine, workDir, command, shellCommand, hostCommand: command !== shellCommand ? command : "", runtimeScope };
