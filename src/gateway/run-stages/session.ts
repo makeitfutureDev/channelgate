@@ -5,7 +5,7 @@
 // The session stage is the first to write the session table, and it settles which license runs:
 // an existing thread keeps the license its session was born under unless this thread or run named
 // another. Everything after it reads the license as final.
-import { getDb } from "../../db/index.js";
+import { nativeSessionSources } from "../session-handoff-store.ts";
 import { mayForkNativeAudience } from "../session-audience.ts";
 import { takeFollowDefault } from "../default-license.ts";
 import { resolveSession, resetSession, getSessionEngine, saveSession, promoteFallbackSession, sessionGeneration, dropMintedSession } from "../sessions.js";
@@ -45,8 +45,7 @@ export async function resolveThreadSession(ctx: AfterFolder): Promise<SessionFac
   let { engine, forkSourceSessionId } = ctx;
   let forkHandoff = "";
   if (forkSourceSessionId) {
-    const source = getDb().prepare("SELECT runtime FROM sessions WHERE slug = ? AND session_id = ? UNION ALL SELECT runtime FROM private_sessions WHERE slug = ? AND session_id = ?")
-      .all(entry.slug, forkSourceSessionId, entry.slug, forkSourceSessionId) as { runtime: unknown }[];
+    const source = nativeSessionSources(entry.slug, forkSourceSessionId);
     if (!mayForkNativeAudience(source, target.audience ? target.container.name : "")) {
       forkSourceSessionId = "";
       forkHandoff = await ctx.getForkFallbackContext?.().catch(() => "") ?? "";

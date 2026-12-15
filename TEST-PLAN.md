@@ -16,6 +16,8 @@
 - Automated coverage includes isolated project and personal HOME volumes, native continuation, two different private owners, demotion, concurrent session writes, clear and source-checked fork boundaries.
 - [ ] `SESSION-AUDIENCE-SWITCH-01` on Claude and Codex. Have an admin post a project marker and ask for it as a member. Have each use a private fixture in the same project and post only a status. Verify the returning project session resumes its native ID and receives the posted status. Check that the personal marker and admin-only grants are absent from the member session. Repeat after demotion, after clearing the thread, and with Google Chat thread listing unavailable.
 
+- [ ] In a group, send a project request and a `/private` request from one author before the queue drains. Verify separate sessions across restart, correct form continuation, and a background result visible only to its authorized audience. Check that shared scheduling preserves project access and a private recurring request leaves the shared schedule board untouched.
+
 ## Merge waiting Slack messages (0.7.3, 2026-12-15)
 
 - Automated: `test/queued-run-merge.test.ts` checks ordered text/files, durable source retirement,

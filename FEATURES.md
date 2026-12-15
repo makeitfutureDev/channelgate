@@ -6,6 +6,8 @@ The gateway can start a turn with shared project access or with the authenticate
 
 When a participant returns to work after another session answered, the gateway can fetch the intervening visible chat messages. The handoff stores a cursor and reads the provider's current copy. Google Chat can look up known message IDs with its ordinary bot permission when thread listing is unavailable. A missing, private or deleted reply is excluded. An unavailable provider can leave a handoff incomplete.
 
+In a group, an ordinary request uses project access. Start a request with `/private` to use your own connections and grants. The answer still appears in the group. A background task or form keeps the audience of the turn that created it. Project work can create shared schedules. The shared schedule board can display instructions, so a private turn directs the author to a DM or to a project turn for scheduling and recurring loops.
+
 ## Merge a Slack message into the previous queued request (0.7.3, 2026-12-15)
 
 While a turn runs, later messages still queue automatically and the green **Added to queue**
