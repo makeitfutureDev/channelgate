@@ -951,7 +951,7 @@ export const DM_ASK_ROUTING = "Reaching another channel: in the person's OWN dir
  */
 export const SETTINGS_ROUTING = "Settings: to read or change this conversation's settings (mode, Auto, Lean, network, work folder, additional folders, Drive, VPN, "
   + "agent directory profile), this thread's harness, license, model or effort, or the requester's own, call list_settings or change_setting; "
-  + "the switches in the instructions are not the full list. \"Work in <folder>\" is change_setting `workspace.workDir`, never a `cd`; "
+  + "the switches in the instructions are not the full list. Moving this conversation to another folder for good (\"work in <folder> from now on\") is change_setting `workspace.workDir`, never a `cd`; "
   + "describing what this agent handles is `directory.description`, never a channel instruction.";
 
 /**

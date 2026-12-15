@@ -53,7 +53,9 @@ for (const engine of ["claude", "codex"]) {
     assert.match(instructions, /this conversation's settings \(mode, Auto, Lean, network, work folder, additional folders, Drive, VPN, agent directory profile\), this thread's harness, license, model or effort, or the requester's own, call list_settings or change_setting/);
     assert.match(instructions, /the switches in the instructions are not the full list/);
     // SETTINGS-FOLD-01: another folder is the work-folder setting, never a shell `cd`.
-    assert.ok(instructions.includes(`"Work in <folder>" is change_setting \`${WORKSPACE_WORK_DIR}\`, never a \`cd\``), "names the work-folder key the layer declares");
+    // Only a lasting move: "work in src/ for this task" must not rewrite the conversation's work folder.
+    assert.ok(instructions.includes("to another folder for good"), "scopes the route to a lasting move");
+    assert.ok(instructions.includes(`("work in <folder> from now on") is change_setting \`${WORKSPACE_WORK_DIR}\`, never a \`cd\``), "names the work-folder key the layer declares");
     // SETTINGS-FOLD-06: what this agent is for is its directory profile, never a channel instruction.
     assert.ok(instructions.includes(`describing what this agent handles is \`${DIRECTORY_DESCRIPTION}\`, never a channel instruction`), "names the profile key the layer declares");
     assert.doesNotMatch(instructions, /\n/, "one line");
