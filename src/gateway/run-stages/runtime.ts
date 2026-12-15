@@ -38,7 +38,8 @@ export async function resolveRuntimeTarget(ctx: AfterProductLicense): Promise<Ru
     engine: runtimeEngine,
     codexHarness: codexHarnessFor(runtimeEngine),
     ...(overrides ? { adminMode: Boolean(meta.adminMode || channelAdminMode) } : {}),
-  }, { isAdminAuthor: trustedAdminAuthor });
+  }, { isAdminAuthor: trustedAdminAuthor && !ctx.projectAudience && (!ctx.sessionAudience || channelAdminMode),
+    ...(ctx.sessionAudience ? { audience: ctx.sessionAudience } : {}) });
   const isolatedRuntime = runtimeSupports(target, "isolated");
   // A harness that ships only in the channel image (adapter `supports.hostRuntime: false`:
   // Antigravity) cannot run in a `/sudo` thread, whose turns run on the daemon's own host. Refused

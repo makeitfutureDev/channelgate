@@ -10,6 +10,7 @@
 // The records the orchestrator trades in (channel settings, a runtime target, a harness adapter)
 // are still untyped JavaScript objects; they are named here and typed loosely on purpose, so this
 // file says which stage owns which fact without claiming a shape nothing checks.
+import type { SessionAudience } from "../../runtimes/container/audience.ts";
 import type { Origin } from "../origins.ts";
 import type { ResolvedRuntime, RunOverrides, TurnEvent } from "../turn-request.ts";
 import type { ProductLicenseAdmission } from "./product-license.ts";
@@ -42,7 +43,7 @@ export interface RunSeams {
   /** Throws an AbortError in the final exit phase; waits out a shutdown that has begun (run-start-gate.ts). */
   assertRuntimeCanStart(): void | Promise<void>;
   /** `resolveRuntime` of src/runtimes/resolve.js, or the fake a test installed. */
-  resolveRuntime(slug: string, meta: Meta, options: { isAdminAuthor: boolean }): RunTarget;
+  resolveRuntime(slug: string, meta: Meta, options: { isAdminAuthor: boolean; audience?: SessionAudience }): RunTarget;
   /** How a container run of this turn gets a license's Claude credential (see run.ts). */
   claudeCredentialResolver(input: { target: RunTarget; isolatedRuntime: boolean; channelId: string }): Pick<RuntimeFacts, "claudeRelayOnce" | "claudeCredentialFor">;
   /** How long a wait before the first attempt may stay silent before it announces itself. */
@@ -57,6 +58,7 @@ export interface TurnStart {
   text: unknown;
   threadKey: string;
   admissionThreadKey: string;
+  privateAccess?: boolean;
   attachments: string[];
   /** Files earlier messages of the thread saved, for a session that starts fresh (turn-request.ts). */
   earlierAttachments: Array<{ path: string; mimetype?: string | null; name?: string | null }>;
@@ -101,6 +103,8 @@ export interface OriginGateFacts {
 export type AfterOriginGate = Then<TurnStart, OriginGateFacts>;
 
 export interface PrincipalFacts {
+  sessionAudience?: SessionAudience;
+  projectAudience: boolean;
   /** The author is the HTTP run API's principal: an admin credential with no person behind it. */
   apiKeyPrincipal: boolean;
   /** The author's rank was never authenticated (and the author is not the API principal). */
@@ -216,6 +220,7 @@ export interface FolderFacts {
 export type AfterFolder = Then<AfterRuntime, FolderFacts>;
 
 export interface SessionFacts {
+  turnText: string;
   sessionId: string;
   isNew: boolean;
   /** The license that owns the resolved session row. */

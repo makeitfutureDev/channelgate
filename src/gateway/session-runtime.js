@@ -11,6 +11,7 @@ export function sessionRuntimeStamp(target, engine) {
   return JSON.stringify({
     backend: target?.backend || "host",
     scope: target?.runtimeScope,
+    ...(target?.audience ? { audience: target.container.name } : {}),
     history: sharesChannelHistory(target, engine) ? "channel-v1" : "",
     container: target?.container?.name || "",
     fingerprint: target?.runtime?.fingerprint(target),

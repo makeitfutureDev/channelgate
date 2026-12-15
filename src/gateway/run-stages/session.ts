@@ -5,6 +5,8 @@
 // The session stage is the first to write the session table, and it settles which license runs:
 // an existing thread keeps the license its session was born under unless this thread or run named
 // another. Everything after it reads the license as final.
+import { getDb } from "../../db/index.js";
+import { mayForkNativeAudience } from "../session-audience.ts";
 import { takeFollowDefault } from "../default-license.ts";
 import { resolveSession, resetSession, getSessionEngine, saveSession, promoteFallbackSession, sessionGeneration, dropMintedSession } from "../sessions.js";
 import { carrySession } from "../session-carry.js";
@@ -41,6 +43,15 @@ export function decideThreadEngine({ requested, sessionEngine, isNew, explicit }
 export async function resolveThreadSession(ctx: AfterFolder): Promise<SessionFacts> {
   const { threadKey, signal, overrides, presetSessionId, entry, channelMeta, nativeCompact, compactSession, engineExplicit, threadEngine, channelEngine, target, sharesChannelHistory, runtimeStampFor } = ctx;
   let { engine, forkSourceSessionId } = ctx;
+  let forkHandoff = "";
+  if (forkSourceSessionId) {
+    const source = getDb().prepare("SELECT runtime FROM sessions WHERE slug = ? AND session_id = ? UNION ALL SELECT runtime FROM private_sessions WHERE slug = ? AND session_id = ?")
+      .all(entry.slug, forkSourceSessionId, entry.slug, forkSourceSessionId) as { runtime: unknown }[];
+    if (!mayForkNativeAudience(source, target.audience ? target.container.name : "")) {
+      forkSourceSessionId = "";
+      forkHandoff = await ctx.getForkFallbackContext?.().catch(() => "") ?? "";
+    }
+  }
   // A caller may pre-mint the session id (the HTTP run API does, so it can hand back a resume
   // command before the run finishes). Treat it as a NEW session — Claude then CREATES it via
   // --session-id instead of trying to resume a non-existent id — and persist it so later turns in
@@ -76,9 +87,12 @@ export async function resolveThreadSession(ctx: AfterFolder): Promise<SessionFac
     isNew = true;
   } else {
     ({ sessionId, isNew, engine: sessionEngine, runtime: sessionRuntime } = compactSession || await resolveSession(entry.slug, threadKey, engine, runtimeStampFor(engine)));
-    if (!isNew && target.backend === "container" && target.runtimeScope) {
+    if (!isNew) {
       let prior = null;
       try { prior = JSON.parse(sessionRuntime); } catch { /* legacy unclassified state */ }
+      const audience = target.audience ? target.container?.name : "";
+      const audienceChanged = (prior?.audience || "") !== (audience || "");
+      const containerScope = target.backend === "container" && Boolean(target.runtimeScope);
       const previousScope = prior?.scope || "admin";
       // The harness that will actually resume this row: a mere channel/global default change does
       // not move an existing thread (decideThreadEngine below), so the history-mode question is
@@ -88,10 +102,10 @@ export async function resolveThreadSession(ctx: AfterFolder): Promise<SessionFac
       const sharedSource = sharesHistory && prior?.backend === "container"
         && (prior.history === "channel-v1" || prior.scope === "project");
       const historyChanged = sharesHistory && !sharedSource;
-      if (previousScope !== target.runtimeScope || historyChanged) {
+      if (audienceChanged || (containerScope && (previousScope !== target.runtimeScope || historyChanged))) {
         abortPooled(`${entry.slug}::${threadKey}`);
       }
-      if ((previousScope !== target.runtimeScope || historyChanged) && !sharedSource) {
+      if (audienceChanged || (containerScope && (previousScope !== target.runtimeScope || historyChanged) && !sharedSource)) {
         if (nativeCompact) throw new Error("This thread has no session in the current runtime. Send a normal message first, then use /compact.");
         if (!engineExplicit && sessionEngine && isEngineEnabled(sessionEngine)) engine = sessionEngine;
         sessionId = await resetSession(entry.slug, threadKey, engine, sessionGen, runtimeStampFor(engine));
@@ -130,7 +144,7 @@ export async function resolveThreadSession(ctx: AfterFolder): Promise<SessionFac
       engine = picked.engine;
     }
   }
-  return { sessionId, isNew, sessionEngine, switchedEngine, sessionRuntime, sessionGen, engine, forkSourceSessionId };
+  return { sessionId, isNew, sessionEngine, switchedEngine, sessionRuntime, sessionGen, engine, forkSourceSessionId, turnText: forkHandoff + ctx.turnText };
 }
 
 export async function resolveModel(ctx: AfterSession): Promise<ModelFacts> {

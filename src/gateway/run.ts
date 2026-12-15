@@ -8,6 +8,9 @@
 // ./run-stages/order.ts; the attempt loop is ./run-attempts/. Callers still import
 // gateway/run.js, which re-exports this module and holds no logic; the type checker resolves that
 // specifier to this file, so every name the orchestrator exports is exported here.
+import { finishHandoff } from "./session-handoff.ts";
+import { sessionGeneration as currentSessionGeneration } from "./sessions.js";
+import { withSessionBinding } from "./session-audience.ts";
 import { budgetRefusal } from "./channel-budget.js";
 import { isNotApprovedRefusal, notApprovedResult } from "./run-attempts/revoked-harness.ts";
 import { getChannelEntry } from "../config/store.js";
@@ -112,9 +115,9 @@ export async function runMessage(request: TurnRequest): Promise<any> {
     : null;
   try {
     if (question?.sessionThreadKey) await request.verifyQuestionAccess?.();
-    const result = await runMessageImpl({ ...request, threadKey: sessionKey,
+    const result = await withSessionBinding(() => runMessageImpl({ ...request, threadKey: sessionKey,
       admissionThreadKey: question?.threadKey ?? request.admissionThreadKey ?? request.threadKey,
-      ...(question?.sessionThreadKey ? { questionThreadKey: question.threadKey, scheduledQuestion: question } : {}) });
+      ...(question?.sessionThreadKey ? { questionThreadKey: question.threadKey, scheduledQuestion: question } : {}) }));
     // Every surface's footer shows THIS turn's cost. Stamped here, before any caller banks the run,
     // so the session baseline is still the previous turn's ledger row (QA FX-212).
     // A skill swap banked its abandoned attempt mid-turn; that share is added back here.
@@ -183,10 +186,10 @@ const attemptSeams = (signal: AbortSignal | null): AttemptSeams => ({
 // and the origin gate, the first stage, refuses anything that is not a known origin.
 type TurnImplRequest = Omit<TurnRequest, "origin"> & { origin?: string };
 
-async function runMessageImpl({ channelId, authorId, workspaceId = "", text, threadKey, admissionThreadKey = threadKey, attachments = [], earlierAttachments = [], signal = null, onDelta, onEvent, onRuntimeResolved, onForkSessionResolved, sessionId: presetSessionId = "", forkSourceSessionId = "", getForkFallbackContext = null, overrides = null, getFallbackContext = null, preferCold = false, progressReport = false, untrustedPrincipal = false, origin = "", fallbackPolicy = "", sudoSourceThreadKey = "", sudoScheduleId = "", questionThreadKey, scheduledQuestion = null, toolset = "", settingsThreadKey = "" }: TurnImplRequest) {
+async function runMessageImpl({ channelId, authorId, workspaceId = "", text, threadKey, privateAccess, admissionThreadKey = threadKey, attachments = [], earlierAttachments = [], signal = null, onDelta, onEvent, onRuntimeResolved, onForkSessionResolved, sessionId: presetSessionId = "", forkSourceSessionId = "", getForkFallbackContext = null, overrides = null, getFallbackContext = null, preferCold = false, progressReport = false, untrustedPrincipal = false, origin = "", fallbackPolicy = "", sudoSourceThreadKey = "", sudoScheduleId = "", questionThreadKey, scheduledQuestion = null, toolset = "", settingsThreadKey = "" }: TurnImplRequest) {
   // Everything before the first attempt: PRE_ATTEMPT_STAGES (run-stages/order.ts), in that order.
   const prepared = await runPreAttemptStages(PRE_ATTEMPT_STAGES, {
-    channelId, authorId, workspaceId, text, threadKey, admissionThreadKey, attachments, earlierAttachments, signal, onDelta, onEvent,
+    channelId, authorId, workspaceId, text, threadKey, privateAccess, admissionThreadKey, attachments, earlierAttachments, signal, onDelta, onEvent,
     onRuntimeResolved, onForkSessionResolved, presetSessionId, forkSourceSessionId, getForkFallbackContext, overrides,
     getFallbackContext, preferCold, progressReport, untrustedPrincipal, origin, fallbackPolicy, sudoSourceThreadKey,
     sudoScheduleId, questionThreadKey, scheduledQuestion, toolset, settingsThreadKey,
@@ -194,6 +197,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   });
   if ("refused" in prepared) return prepared.refused;
   const ctx = prepared.context;
+  const started = Date.now();
   // The turn as its attempts see it: the state they share, the redacted answer stream, the
   // gateway's notes, the MCP files, the failover plan (run-attempts/turn-shell.ts). Nothing is
   // acquired or minted there: the run slot, the lease, the liveness mark and the mint come below
@@ -203,12 +207,20 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     progressReport, sudoScheduleId, seams: attemptSeams(signal),
   });
 
+  const settle = (result: any) => {
+    if (ctx.target.audience && result.sessionId && !result.interrupted && !result.isError
+      && currentSessionGeneration(ctx.entry.slug, threadKey) === ctx.sessionGen) {
+      finishHandoff(ctx.entry.slug, threadKey, ctx.target.container.name, started);
+    }
+    return result;
+  };
+
   try {
     // The run slot, the credential gate, the lease, the liveness mark, the runtime, the cooldown
     // reroute and the mint, in that order (run-attempts/prepare.ts). The selection's other licenses
     // or the fallback harness may already have answered; otherwise the turn's own license spawns.
     const ready = await prepareOwnAttempt(turn);
-    if ("answeredBy" in ready) return ready.answeredBy;
+    if ("answeredBy" in ready) return settle(ready.answeredBy);
     // A skill's preferred model, asked for mid-turn through `use_skill` (run-attempts/skill-swap.ts):
     // an inline swap is parked and the turn resumes the SAME session on it once answered.
     registerTurnSkillSwap(turn);
@@ -216,11 +228,11 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
     // (run-attempts/recovery.ts): the same license again on another session, model or request, a
     // takeover, or the error. The session it ends on is `state.own`, the one place it lives.
     const attempted = await runOwnAttempt(turn);
-    if ("answeredBy" in attempted) return attempted.answeredBy;
+    if ("answeredBy" in attempted) return settle(attempted.answeredBy);
     // The skill-swap continuation, the empty-resume heal, the returned session id, a limit that
     // came as the answer, the answerless notice, the notes, the session row and the result, in
     // that order (run-attempts/after-answer.ts).
-    return await finishOwnAnswer(turn, attempted.result, ready.mcpDropNote);
+    return settle(await finishOwnAnswer(turn, attempted.result, ready.mcpDropNote));
   } catch (error) {
     // A failure during the shutdown drain is the gateway's own exit: the turn waits and is
     // recovered by the next start; nothing is recorded as failed (run-start-gate.ts).

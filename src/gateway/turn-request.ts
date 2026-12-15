@@ -66,6 +66,8 @@ export interface TurnRequest {
   // ── Thread keys beside the session's own ───────────────────────────────────────────────────
   /** The thread the product license counts this turn under. Default `threadKey`. */
   admissionThreadKey?: string;
+  /** Access choice from authenticated chat intake. An omitted choice uses the caller's existing runtime contract. */
+  privateAccess?: boolean;
   /** The thread whose stored settings apply: this thread, or the one that launched it. Default `threadKey`. */
   settingsThreadKey?: string;
   /** The thread whose `/sudo` flag a background continuation inherits. Default `threadKey`. */

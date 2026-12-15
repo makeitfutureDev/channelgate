@@ -1,6 +1,8 @@
 // Stages 1 and 2 of a turn: is this a run at all, and who and where is it.
 import { RUN_ORIGINS } from "../origins.ts";
 import type { Origin } from "../origins.ts";
+import { audienceForTurn } from "../session-audience.ts";
+import { getThreadSudo } from "../thread-engine.js";
 import { isApiPrincipal } from "../modes.js";
 import { getChannelEntry } from "../../config/store.js";
 import type { AfterOriginGate, ChannelEntry, OriginGateFacts, PrincipalFacts, TurnStart } from "./types.ts";
@@ -43,5 +45,11 @@ export async function resolvePrincipal(ctx: AfterOriginGate): Promise<PrincipalF
   const turnText = String(text ?? "");
   // Native commands must remain the entire prompt, including after durable boot recovery.
   const nativeCompact = /^\/compact(?:\s|$)/.test(turnText);
-  return { apiKeyPrincipal, rankUntrusted, untrustedPrincipal, entry, turnText, nativeCompact };
+  if (ctx.privateAccess === true && untrustedPrincipal) throw new Error("Personal access requires an authenticated author.");
+  const sessionAudience = ctx.privateAccess !== undefined
+    ? audienceForTurn({ isDM: Boolean(entry.isDM), ownerId: authorId, privateAccess: ctx.privateAccess,
+      sudo: Boolean(ctx.sudoScheduleId || ctx.scheduledQuestion?.sourceSudo || await getThreadSudo(entry.slug, ctx.sudoSourceThreadKey || ctx.threadKey)) })
+    : undefined;
+  return { apiKeyPrincipal, rankUntrusted, untrustedPrincipal, entry, turnText, nativeCompact,
+    sessionAudience, projectAudience: sessionAudience?.kind === "project" };
 }

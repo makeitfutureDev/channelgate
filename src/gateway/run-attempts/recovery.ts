@@ -11,6 +11,7 @@
 // the cursor, and every retry reads it at the moment it spawns, so a fresh session re-minted
 // between two retries (`remintFreshSession`) is the one the next retry runs on, and the one the
 // turn saves at the end.
+import { handoffCursor } from "../session-handoff.ts";
 import { abortPooled } from "../../engines/session-pool.js";
 import { engineLabel, mintsOwnSessionId } from "../../engines/registry.js";
 import { platformOfConversation } from "../../platforms/ids.js";
@@ -77,7 +78,15 @@ export async function runOwnAttempt(turn: ShellTurn): Promise<OwnAttemptOutcome>
   // An explicit engine switch starts a fresh session that can't carry the old conversation —
   // replay the thread transcript into it (same treatment as a session heal) so the new engine
   // continues the conversation instead of starting amnesiac.
-  const initialPromptOverride = switchedEngine ? await healedPrompt() : null;
+  let initialPromptOverride = switchedEngine ? await healedPrompt() : null;
+  const { entry, threadKey, target, getFallbackContext, turnText } = turn.ctx;
+  if (!initialPromptOverride && !nativeCompact && target.audience && getFallbackContext) {
+    const after = handoffCursor(entry.slug, threadKey, target.container.name);
+    if (after != null) {
+      const excerpt = await getFallbackContext(after).catch(() => "");
+      if (excerpt) initialPromptOverride = excerpt + turnText;
+    }
+  }
   try {
     return {
       result: nativeCompact

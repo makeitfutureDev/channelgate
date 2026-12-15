@@ -10,6 +10,7 @@
 // need no migration; the columns pulled out alongside the blob exist only so the hot queries
 // (filter by channel, enabled, etc.) are indexable. The two dashboard tables (usage, events) use
 // fully typed columns + indexes because they're aggregated by day/week/month/channel/user.
+import { createPrivateSessions } from "./private-sessions.ts";
 import { repairClaudeCumulativeCost } from "./claude-session-usage.js";
 
 import { ensureMemoryFtsTable } from "./fts.js";
@@ -1740,4 +1741,5 @@ export const migrations = [
       `);
     },
   },
+  { version: 77, up: createPrivateSessions },
 ];
