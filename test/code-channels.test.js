@@ -363,6 +363,8 @@ test("code_channel open is a card the requester confirms; the saved call opens t
     // Slack markup, and hands the card the conversation to link (approval-card.ts).
     assert.match(applied.text, /Opened code channel #code-task for: Add the export button/);
     assert.doesNotMatch(applied.text, /<#/);
+    // The id is said in words, so the agent that reads the result can still point at the channel.
+    assert.match(applied.text, new RegExp(`Channel id: ${CODE}\\.`));
     assert.deepEqual(applied.opened, { conversationId: CODE, label: "Open the code channel" });
     assert.match(applied.text, /branch `code\/code-slug`/);
     assert.match(applied.text, /started working there/);
