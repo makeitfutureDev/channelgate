@@ -10,6 +10,13 @@
   row's `swapped` and `refused` secrets, `ssh_session_start`'s `secrets`, `run_mcp_dropped`'s
   `dropped`) now shows each object's fields instead of `[object Object]`. Dashboard only; every
   chat system and harness.
+- Fixed: `/resume <id>` for a session that is nowhere said "I looked in this channel's container
+  and the gateway's own history" even on a channel with shared conversation history or for a
+  project-lane author, where only the container is searched. The refusal now names only the
+  places it actually searched, and when that was the container alone it adds that a session
+  started on the gateway machine outside the conversation's container can't be resumed here and
+  should be started inside the container (the terminal attach or SSH). Which places are searched
+  is unchanged. Every chat system, Claude Code and Codex.
 - Fixed: the admin API's conversation save (`PUT /api/channels/:id/meta`, `PUT /api/dms/:id`)
   answered 200 to `{"effort": null}`, `{"model": null}` or `{"engine": null}` and kept the stored
   value, so a script believed it had cleared something it had not. An explicit `null` on these

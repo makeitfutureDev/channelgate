@@ -342,9 +342,45 @@ test("the refusal says where it looked, so 'not here' is actionable", async () =
   const unknown = "bbbb7777-aaaa-4bbb-8ccc-cccc8888dddd";
   const target = containerTarget(tempDir("cg-adopt-volume-empty-"));
   const inChannel = await plan(`claude --resume ${unknown}`, { target });
-  assert.match(inChannel.message, /this channel's container and the gateway's own history/);
+  assert.match(inChannel.message, /I looked in this channel's container and the gateway's own history\./);
+  assert.ok(!/outside this conversation's container/.test(inChannel.message), "no hint where the gateway's history was searched");
   const hostOnly = await plan(`claude --resume ${unknown}`);
-  assert.match(hostOnly.message, /the gateway's own history/);
+  assert.match(hostOnly.message, /I looked in the gateway's own history\./);
+  assert.ok(!/container/.test(hostOnly.message.split(". Check the id")[0]), "no container named without a container");
+});
+
+// Shared conversation history and the project lane never read the gateway's own directories
+// (`storesFor`), so the refusal must not say it looked there — and a session someone made on the
+// gateway machine outside the container is exactly what that lookup cannot see.
+test("a container lookup that skips the gateway's history names the container only, with the hint", async () => {
+  const unknown = "bbbb7777-aaaa-4bbb-8ccc-cccc8888eeee";
+  // A session on the host, in this channel's folder: present, and deliberately not searched.
+  writeClaudeSession(unknown, CHANNEL_DIR);
+  const hint = "A session started on the gateway machine outside this conversation's container can't be resumed here: start it inside the container instead (the terminal attach or SSH).";
+  for (const [label, shape] of [
+    ["shared history", (target) => { target.container.sharedHistory = true; }],
+    ["project lane", (target) => { target.runtimeScope = "project"; }],
+  ]) {
+    const target = containerTarget(tempDir("cg-adopt-shared-empty-"));
+    shape(target);
+    const result = await plan(`claude --resume ${unknown}`, { target });
+    assert.equal(result.ok, false, label);
+    assert.match(result.message, /I looked in this channel's container\. /, label);
+    assert.ok(!/gateway's own history/.test(result.message), `${label}: the unsearched history is not named`);
+    assert.ok(result.message.includes(hint), `${label}: the hint is given`);
+    assert.match(result.message, /Check the id, and make sure the session was created in THIS channel/, label);
+  }
+});
+
+test("a lookup that could read nowhere claims no place at all", async () => {
+  const unknown = "bbbb7777-aaaa-4bbb-8ccc-cccc8888ffff";
+  const target = containerTarget(tempDir("cg-adopt-unreadable-"));
+  target.container.sharedHistory = true;
+  target.runtime.inspectState = async () => { throw new Error("no usable container CLI"); };
+  const result = await plan(`claude --resume ${unknown}`, { target, log: () => {} });
+  assert.equal(result.ok, false);
+  assert.match(result.message, /I couldn't read any of the places this conversation keeps its sessions just now\./);
+  assert.ok(!/I looked in/.test(result.message));
 });
 
 // ── Added licenses ────────────────────────────────────────────────────────────────────────────
