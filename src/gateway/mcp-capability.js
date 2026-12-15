@@ -48,7 +48,7 @@ function validRemoteMcps(claims) {
 // token does not open the relay. Verification requires the exact scope the caller asks for.
 export const CAPABILITY_SCOPES = Object.freeze(["gateway-tools", "composio-exec"]);
 
-export function mintGatewayCapability({ secret, channelId, slug, authorId, threadKey, admissionThreadKey, settingsThreadKey, questionThreadKey, sudoSchedule = false, origin, engine, principalTrusted = true, toolset = "", progressReport = false, composioSessions = [], remoteMcps = undefined, jti = undefined, scope = "gateway-tools", now = Date.now(), ttlMs = DEFAULT_TTL_MS } = {}) {
+export function mintGatewayCapability({ secret, channelId, slug, authorId, threadKey, admissionThreadKey, settingsThreadKey, questionThreadKey, sudoSchedule = false, origin, engine, principalTrusted = true, privateAccess, toolset = "", progressReport = false, composioSessions = [], remoteMcps = undefined, jti = undefined, scope = "gateway-tools", now = Date.now(), ttlMs = DEFAULT_TTL_MS } = {}) {
   if (!CAPABILITY_SCOPES.includes(scope)) throw new Error("Invalid gateway capability scope");
   if (!secret || !channelId || !slug || !authorId || !threadKey || !ORIGINS.has(origin)) {
     throw new Error("Cannot mint gateway capability without a complete run identity");
@@ -71,6 +71,7 @@ export function mintGatewayCapability({ secret, channelId, slug, authorId, threa
     origin,
     engine: String(engine || ""),
     principalTrusted: principalTrusted === true,
+    ...(typeof privateAccess === "boolean" ? { privateAccess } : {}),
     toolset: String(toolset || ""),
     progressReport: progressReport === true,
     composioSessions,
@@ -137,6 +138,7 @@ export function verifyGatewayCapability(token, { secret, now = Date.now(), scope
   // omits both is still a valid grant, and the reader falls back to its environment.
   if (claims.toolset !== undefined && typeof claims.toolset !== "string") return { ok: false, reason: "invalid capability toolset" };
   if (claims.progressReport !== undefined && typeof claims.progressReport !== "boolean") return { ok: false, reason: "invalid capability progress claim" };
+  if (claims.privateAccess !== undefined && typeof claims.privateAccess !== "boolean") return { ok: false, reason: "invalid private access claim" };
   if (!validRemoteMcps(claims)) return { ok: false, reason: "invalid remote MCP grants" };
   if (!Number.isFinite(claims.iat) || !Number.isFinite(claims.exp) || claims.iat > now + 30_000 || claims.exp <= now || claims.exp - claims.iat > MAX_TTL_MS) {
     return { ok: false, reason: "expired or invalid capability lifetime" };

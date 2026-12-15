@@ -38,6 +38,8 @@ export function scheduleNextRun(schedule, now) {
 }
 
 export function register(server, ctx) {
+  const project = ctx.privateAccess === false;
+  const visibleSchedules = () => listForChannel(ctx.channelId).filter(row => !project || row.privateAccess === false);
   const { channelId, slug, createdBy, text } = ctx;
 
   // ── Scheduling (any allowed user) ──────────────────────────────────────────────
@@ -106,7 +108,8 @@ export function register(server, ctx) {
       const deliveryThread = delivery === "thread" ? String(delivery_thread || ctx.threadKey || "").trim() : "";
       const optionError = validateTaskOptions({ ...argumentsToOptions({ execution_visibility, result_policy, failure_notify, sudo, delivery_thread: deliveryThread }), delivery }, kind || "task", channelId);
       if (optionError) return text(optionError);
-      const taskOptions = { executionVisibility: execution_visibility, resultPolicy: result_policy, failureNotify: failure_notify, deliveryThread, sudo, successCriteria: String(success_criteria || "").trim(), roiMinutes: roiMinutes(roi_minutes_saved), roiHourlyRate: roiRate(roi_hourly_rate) };
+      if (project && sudo === true) return text("A project schedule must use the project container.");
+      const taskOptions = { ...(project ? { privateAccess: false } : {}), executionVisibility: execution_visibility, resultPolicy: result_policy, failureNotify: failure_notify, deliveryThread, sudo, successCriteria: String(success_criteria || "").trim(), roiMinutes: roiMinutes(roi_minutes_saved), roiHourlyRate: roiRate(roi_hourly_rate) };
       const mode = notify || "channel";
       // The HTTP run API principal is not a person to ping: an API-created user-mode schedule must
       // name its recipient.
@@ -178,7 +181,7 @@ export function register(server, ctx) {
     "list_schedules",
     { description: "List the scheduled tasks in this channel, with read-time next-run previews in the gateway timezone. Pass id to read one task's complete prompt and configuration before updating it; nextRun (UTC ISO) and nextRunLocal are derived, not stored. Disabled or unresolvable schedules have null previews; one-time/interval previews retain the stored due time, including overdue times. A preview is not a delivery guarantee.", inputSchema: { id: z.string().optional() } },
     async ({ id } = {}) => {
-      const list = listForChannel(channelId);
+      const list = visibleSchedules();
       const now = new Date();
       if (id) {
         const schedule = list.find((s) => s.id === id);
@@ -207,6 +210,11 @@ export function register(server, ctx) {
     inputSchema: { schedule_id: z.string().optional(), run_id: z.string().optional(), limit: z.number().int().min(1).max(100).optional(), before: z.string().optional() },
   }, async ({ schedule_id, run_id, limit, before }) => {
     if (!channelId) return text("No channel context.");
+    if (project) {
+      if (!run_id && !schedule_id) return text("Supply the id of a project schedule to read its runs.");
+      const id = run_id ? getScheduleRun(run_id, channelId)?.scheduleId : schedule_id;
+      if (!visibleSchedules().some(row => row.id === id)) return text("No project schedule with that id in this channel.");
+    }
     const historyStart = costHistoryStart();
     // HTTP API runs share this ledger but keep their own visibility rule: an organization
     // admin, or the person who created the token behind the run. Nobody else reads them here,
@@ -227,7 +235,7 @@ export function register(server, ctx) {
     inputSchema: { id: z.string(), prompt: z.string().optional(), expected_prompt: z.string().optional(), description: z.string().optional(), success_criteria: z.string().max(2000).optional(), roi_minutes_saved: z.number().min(0).max(ROI_MAX_MINUTES).optional(), roi_hourly_rate: z.number().min(0).max(ROI_MAX_RATE).optional(), execution_visibility: z.enum(["visible", "silent"]).optional(), result_policy: z.enum(["always", "on-result", "on-failure"]).optional(), failure_notify: z.boolean().optional(),
       delivery: z.enum(["standard", "daily-thread", "channel", "dm-on-match", "thread"]).optional(), delivery_thread: z.string().optional(), sudo: z.boolean().optional() },
   }, async ({ id, prompt, expected_prompt, description, success_criteria, roi_minutes_saved, roi_hourly_rate, ...options }) => {
-    const current = listForChannel(channelId).find((s) => s.id === id);
+    const current = visibleSchedules().find(s => s.id === id);
     if (!channelId || !current) return text("No schedule in this channel.");
     const editingSudo = current.sudo === true || options.sudo !== undefined;
     if (editingSudo && !(await ctx.requireAdmin?.())) return text("Only organization admins can configure or edit sudo schedules.");
@@ -267,6 +275,7 @@ export function register(server, ctx) {
     "delete_schedule",
     { description: "Delete a scheduled task in this channel by its id.", inputSchema: { id: z.string() } },
     async ({ id }) => {
+      if (project && !visibleSchedules().some(row => row.id === id)) return text("No project schedule with that id in this channel.");
       const ok = deleteSchedule(id, channelId);
       return text(ok ? `🗑️ Deleted schedule ${id}.` : `No schedule ${id} in this channel.`);
     }

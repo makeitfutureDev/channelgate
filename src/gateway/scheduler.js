@@ -369,6 +369,7 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
       updateScheduleRun(run.id, { status: "running", engineStatus: "running", ...(threadTs ? { thread: String(threadTs) } : {}) });
       appendScheduleRunEvent(run.id, { kind: "agent_requested" });
       result = await runMessage({
+        privateAccess: sched.privateAccess,
         channelId: sched.channelId,
         authorId: sched.createdBy,
         text: loopTick ? sched.prompt : automationPrompt(sched.prompt, { successCriteria: sched.successCriteria }),
@@ -464,6 +465,7 @@ async function finishScheduleDelivery(client, sched, result, threadTs) {
   if (loopTick) {
     const left = consumeTick(sched);
     const outcome = left === 0 ? null : await applyLoopWakeup({
+      privateAccess: sched.privateAccess,
       client,
       channelId: sched.channelId,
       slug: sched.slug,

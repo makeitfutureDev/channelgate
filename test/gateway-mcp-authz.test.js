@@ -67,6 +67,34 @@ function resultText(result) {
   return result.content?.map((item) => item.text || "").join("\n") || "";
 }
 
+test("project schedules retain the verified person and project scope; personal work stays off the shared schedule board", async () => {
+  const { listForChannel, updateSchedule, deleteSchedule } = await import("../src/config/schedules.js");
+  const { ctxFromClaims } = await import("../src/mcp/gateway-server.js");
+  const channelId = "C_PROJECT_SCHEDULE", authorId = "U_PROJECT_SCHEDULE";
+  await setUser(authorId, { isAdmin: true, approved: true });
+  for (const privateAccess of [false, true]) {
+    const claims = { channelId, slug: "project-schedule", authorId, threadKey: "1700000000.000100", origin: "slack_foreground",
+      privateAccess, principalTrusted: privateAccess, toolset: privateAccess ? "" : "project-work" };
+    const ctx = ctxFromClaims(claims);
+    assert.equal(ctx.createdBy, authorId);
+    assert.equal(ctx.apiPrincipal, false);
+    assert.equal(await ctx.requireAdmin(), privateAccess);
+    const capability = mintGatewayCapability({ secret: "authz-test-secret", ...claims, engine: "claude" });
+    await withGateway({ capability }, async client => {
+      const result = resultText(await client.callTool({ name: "create_schedule", arguments: { prompt: "Check project work", in_minutes: 20, notify: "none" } }));
+      if (privateAccess) { assert.match(result, /automation board is shared/); return; }
+      assert.match(result, /scheduled/i);
+      const row = listForChannel(channelId)[0];
+      assert.equal(row.createdBy, authorId);
+      assert.equal(row.privateAccess, false);
+      assert.equal(updateSchedule(row.id, { sudo: true }), null);
+      assert.equal(updateSchedule(row.id, { privateAccess: true }), null);
+      assert.equal(deleteSchedule(row.id, channelId), true);
+    });
+  }
+  assert.deepEqual(listForChannel(channelId), []);
+});
+
 test("every gateway tool call fails closed without an authentic capability", async () => {
   await withGateway({ capability: "forged.payload" }, async (client) => {
     const result = await client.callTool({ name: "slack_channel_history", arguments: { limit: 1 } });

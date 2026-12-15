@@ -145,6 +145,18 @@ function dynamic(overrides = {}) {
   return { kind: "loop_wakeup", mode: "dynamic", delaySeconds: 600, prompt: "next tick", reason: "", noop: false, ...overrides };
 }
 
+test("project ticks keep the project scope and private prompts stay off the automation board", () => {
+  reset();
+  const project = armLoop({ channelId: CHANNEL, threadTs: THREAD, privateAccess: false, wakeup: dynamic() });
+  assert.equal(project.schedule.privateAccess, false);
+  const privateTick = armLoop({ channelId: CHANNEL, threadTs: THREAD, privateAccess: true, wakeup: dynamic({ prompt: "private fixture" }) });
+  assert.equal(privateTick.ok, false);
+  assert.match(privateTick.reason, /direct message/);
+  assert.equal(getSchedules().length, 1);
+  assert.equal(getSchedules()[0].id, project.schedule.id);
+  reset();
+});
+
 test("a dynamic wakeup arms one thread-bound, quiet, one-time tick", () => {
   reset();
   const before = Date.now();

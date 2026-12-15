@@ -34,6 +34,7 @@ export function buildControlPlaneAction(ctx, { tool, args = {}, tier = "", reque
   return {
     ...(requesterTier !== undefined && requesterTier !== tier ? { requesterTier } : {}),
     kind: CONTROL_PLANE_ACTION,
+    ...(ctx.toolset === "project-work" ? { projectAudience: true } : {}),
     tool: String(tool || ""),
     args: { ...(args || {}) },
     tier,
@@ -145,6 +146,7 @@ export async function executeControlPlaneApproval(record) {
       slug: action.slug,
       authorId: action.authorId,
       threadKey: action.threadKey,
+      ...(action.projectAudience === true ? { projectAudience: true } : {}),
     });
     const message = String(outcome?.text ?? outcome ?? "").trim();
     if (outcome?.ok === false || /^(🚫|❌|Only |Couldn't|Could not|Channel isn't|No channel)/u.test(message)) {

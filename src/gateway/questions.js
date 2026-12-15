@@ -51,11 +51,12 @@ export function createQuestion(context, input) {
     : listPendingQuestions(context);
   if (existing.length) {
     const current = existing[0];
-    if (JSON.stringify({ title: current.title, presentation: current.presentation, questions: current.questions }) === JSON.stringify(spec)) return current;
+    if (current.privateAccess === context.privateAccess && JSON.stringify({ title: current.title, presentation: current.presentation, questions: current.questions }) === JSON.stringify(spec)) return current;
     throw new Error("This user already has pending questions in this thread. Wait for their answers or have them cancel the existing card.");
   }
   const record = { ...spec, id: randomUUID(), channelId: context.channelId, threadKey: context.threadKey,
     authorId: context.authorId, slug: context.slug, isDM: Boolean(context.isDM),
+    ...(typeof context.privateAccess === "boolean" ? { privateAccess: context.privateAccess } : {}),
     ...(context.sessionThreadKey ? { sessionThreadKey: context.sessionThreadKey, sourceSudo: context.sourceSudo === true } : {}),
     status: "pending", revision: 0, answers: {}, messageTs: "", createdAt: Date.now(), updatedAt: Date.now() };
   getDb().prepare("INSERT INTO question_requests(id,channel_id,thread_key,author_id,status,revision,updated_ms,data) VALUES(?,?,?,?,?,?,?,?)")
