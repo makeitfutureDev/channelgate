@@ -1,3 +1,4 @@
+import { checkRecoveredReplay } from "./fork-replay.ts";
 // Restart recovery for interactive Slack turns. Engine subprocesses run in detached process groups
 // so stop/restart can kill their MCP grandchildren too; controlled daemon shutdown explicitly
 // terminates those groups before systemd relaunches the gateway. The answer only ever lives
@@ -594,6 +595,7 @@ export async function recoverRuns(stale, {
       if (forceStopping()) return;
       recordActiveRun(id, { ...rec, id, attempts, recoveryPending: undefined });
       await logEvent("run_recover", { slug: rec.slug, channel: rec.channelId, threadKey: rec.threadKey, attempts });
+      checkRecoveredReplay(rec);
       const result = await runner({
         channelId: rec.channelId,
         authorId: rec.authorId,
