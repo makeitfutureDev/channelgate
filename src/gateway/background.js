@@ -712,7 +712,7 @@ export class BackgroundJobs {
       `launching thread when you finish, so make it a complete, self-contained report of what you did and found.\n\n` +
       `Task:\n${rec.task}`;
 
-    this.runner({
+    runMessage({
       privateAccess: rec.privateAccess,
       channelId: rec.channelId,
       authorId: rec.authorId,

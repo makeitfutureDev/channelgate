@@ -243,7 +243,7 @@ for (const engine of ENGINES) {
       assert.equal(updateSchedule(row.id, { sudo: true }), null);
       assert.equal(updateSchedule(row.id, { privateAccess: true }), null);
       assert.equal(deleteSchedule(row.id, channelId), true);
-      assert.deepEqual(run.ipc, []);
+      assert.equal(run.ipc.length, 0);
       await run.call("run_agent_in_background", { task: "inspect a project fixture" });
       assert.equal(run.ipc.at(-1)?.kind, "background");
       assert.equal(run.ipc.at(-1)?.body.privateAccess, false);

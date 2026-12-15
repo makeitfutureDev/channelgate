@@ -159,8 +159,8 @@ test("the remote-mcp registry is untouched: a jti registration still authorizes 
 // and that every daemon-originated turn enters through run.js.
 test("the spawn paths outside a turn register their channel as live, and every turn enters through run.js", () => {
   const background = read("src/gateway/background.js");
-  assert.match(background, /rec\.releaseLive = markLive\(\{ channelId, ownerId: authorId, kind: "job", id: runId, threadKey: settingsKey \}\)/);
-  assert.match(background, /rec\.releaseLive = markLive\(\{ channelId: rec\.channelId, ownerId: rec\.authorId, kind: "job"/, "a recovered job re-marks itself");
+  assert.match(background, /rec\.releaseLive = markLive\(\{ channelId, ownerId: privateAccess === false \? "" : authorId, kind: "job", id: runId, threadKey: settingsKey \}\)/);
+  assert.match(background, /rec\.releaseLive = markLive\(\{ channelId: rec\.channelId, ownerId: rec\.privateAccess === false \? "" : rec\.authorId, kind: "job"/, "a recovered job re-marks itself");
   assert.match(read("src/gateway/memory-review.js"), /markLive\(\{ channelId, ownerId: "", onBehalfOf: authorId, kind: "review", id: reviewRunId \}\)/);
   assert.match(read("src/gateway/update-smoke.js"), /markLive\(\{ channelId: target\.meta\?\.channelId, kind: "turn", id: target\.slug \}\)/);
   assert.match(read("src/gateway/egress/liveness.js"), /import \{ liveSshSessions \} from "\.\.\/ssh-broker\.js"/);
