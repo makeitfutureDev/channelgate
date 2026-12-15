@@ -51,8 +51,10 @@ async function accessBrowser({ mode, base, csrf, passkey, adminPasskeysAvailable
   }
   function navigate(data) {
     // The session page, or the one in-app destination a launch may carry: the voice-call overlay
-    // bound to a conversation of ANY chat system, or one automation's tab on the session's
-    // Automations page. The server validated the destination through that chat system
+    // bound to a conversation of ANY chat system, one automation's tab on the session's
+    // Automations page, or the person's own Settings → Connections page. Every destination
+    // validActivityNext() admits must be admitted here too, or the exchange signs the person in
+    // and this page then says the link expired (test/activity.test.js holds the two together). The server validated the destination through that chat system
     // (activity-launch.ts); here it only has to stay on this origin's session pages with
     // `call`/`thread` as plain bounded values, or the board's own percent-encoded hash, so no
     // system's id shape is assumed.
@@ -64,6 +66,13 @@ async function accessBrowser({ mode, base, csrf, passkey, adminPasskeysAvailable
     if (url && !control.test(raw) && url.origin === location.origin && !url.search && /^\/activity\/[A-Za-z0-9_-]{16}\/automations$/.test(url.pathname)
       && /^#automation=[A-Za-z0-9%._~!*'()-]{1,1600}&tab=(?:overview|runs|settings)$/.test(url.hash)) {
       location.replace(url.pathname + url.hash);
+      return;
+    }
+    // The person's own Settings → Connections page (a Reconnect button's destination,
+    // activity-launch.ts ACTIVITY_CONNECTIONS_PATH): that one fixed path, no query, no fragment.
+    if (url && !control.test(raw) && url.origin === location.origin && !url.search && !url.hash
+      && /^\/activity\/[A-Za-z0-9_-]{16}\/settings\/connections$/.test(url.pathname)) {
+      location.replace(url.pathname);
       return;
     }
     if (!url || control.test(raw) || url.origin !== location.origin || url.hash || !/^\/activity\/[A-Za-z0-9_-]{16}$/.test(url.pathname)

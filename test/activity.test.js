@@ -2,6 +2,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import { request as httpRequest } from "node:http";
+import { createHash } from "node:crypto";
 import { ensureTestEnv } from "./helpers.js";
 
 import { invalidateConversationMembers } from "../src/slack/members.js";
@@ -436,6 +437,121 @@ test("launch fragment is removed before reusable exchange; cookies, origin and e
   const expired = f.grant(); f.advance(ACTIVITY_GRANT_TTL_MS + 1);
   assert.equal((await f.exchange(expired)).status, 410);
   assert.equal(createActivityGrantUrl({ baseUrl: "http://public.example", ownerId: "U_MINE", teamId: "T_WORK" }), "");
+});
+
+// The launch page's own script, run against the fixture's server (or a stubbed exchange answer):
+// what it navigated to, and what it told the person.
+const LINK_FAILED = /This private link expired or is unavailable/;
+async function runLaunchPage(f, url, answer = null) {
+  const html = await (await f.request("/activity/open")).text(), script = /<script nonce="[^"]+">([\s\S]+?)<\/script>/.exec(html)[1];
+  const replaced = [], status = { textContent: "" }, cookies = [];
+  await new Function("globalThis", `return ${script}`)({
+    location: { origin: f.base, hash: new URL(url).hash, pathname: "/activity/open", replace: (value) => replaced.push(value) },
+    history: { replaceState: () => {} },
+    fetch: async (path, init) => {
+      if (answer) return new Response(JSON.stringify(answer), { status: 200, headers: { "Content-Type": "application/json" } });
+      const response = await f.request(path, { ...init, headers: { ...init.headers, Origin: f.base } });
+      const cookie = response.headers.get("set-cookie");
+      if (cookie) cookies.push(cookie.split(";")[0]);
+      return response;
+    },
+    document: { getElementById: (id) => id === "status" ? status : null, querySelectorAll: () => [] },
+    ChannelGatePasskeys: { available: () => true, errorMessage: (error) => error.message },
+  });
+  return { replaced, status: status.textContent, cookie: cookies[0] || "" };
+}
+const { ACTIVITY_CONNECTIONS_PATH, validActivityNext } = await import("../src/web/activity-launch.ts");
+const { createAccountActivityUrl, activityCallPath, ACTIVITY_LINK_REFUSAL_WINDOW_MS } = await import("../src/web/activity.js");
+
+test("a Reconnect link opens the person's own Connections page on the first press and on a later press", async (t) => {
+  const f = await fixture(t);
+  // Exactly what Slack's Settings → You mints for an expired account (settings-modal/snapshot.ts).
+  const url = await createAccountActivityUrl({ platform: "slack", userId: "U_MINE", baseUrl: f.base, next: ACTIVITY_CONNECTIONS_PATH });
+  assert.match(url, /\/activity\/open#[A-Za-z0-9_-]{43}$/);
+  for (const press of ["first", "second"]) {
+    const opened = await runLaunchPage(f, url);
+    assert.doesNotMatch(opened.status, LINK_FAILED, `${press} press: the page does not call a working link expired`);
+    assert.equal(opened.replaced.length, 1, `${press} press: the page navigates`);
+    assert.match(opened.replaced[0], /^\/activity\/[A-Za-z0-9_-]{16}\/settings\/connections$/, press);
+    const page = await f.request(opened.replaced[0], { headers: { cookie: opened.cookie } });
+    assert.equal(page.status, 200, `${press} press: signed in as the person on their Connections page`);
+    f.advance(4 * 60_000);
+  }
+  // Still within its ten-minute life after eight minutes; refused after it. The link was minted on
+  // the wall clock, which runs a little ahead of the fixture's, so go a minute past its life.
+  f.advance(3 * 60_000);
+  const late = await runLaunchPage(f, url);
+  assert.match(late.status, LINK_FAILED);
+  assert.deepEqual(late.replaced, []);
+});
+
+test("every destination a link may carry is one the launch page opens, and nothing else is", async (t) => {
+  const f = await fixture(t);
+  await f.root("C_WORK", "100.000001", "U_MINE");
+  const destinations = [ACTIVITY_CONNECTIONS_PATH, activityAutomationPath("C_WORK", "a1b2"), activityCallPath("C_WORK", "100.000001")];
+  for (const next of destinations) {
+    assert.ok(next && validActivityNext(next), `${next}: a destination the server admits`);
+    const url = createActivityGrantUrl({ baseUrl: f.base, ownerId: "U_MINE", teamId: "T_WORK", next });
+    assert.ok(url, next);
+    const opened = await runLaunchPage(f, url);
+    assert.doesNotMatch(opened.status, LINK_FAILED, next);
+    assert.equal(opened.replaced.length, 1, next);
+    assert.equal(opened.replaced[0].replace(/^\/activity\/[A-Za-z0-9_-]{16}/, ""), next, `${next}: arrives unchanged`);
+  }
+  // The page leaves only for that one Connections path of a session on this origin.
+  const session = "/activity/AAAAAAAAAAAAAAAA";
+  for (const answer of [`${session}/settings/connections/new`, `${session}/settings/connections?x=1`, `${session}/settings/connections#x`,
+    `${session}/settings`, `${session}/settings/connections/`, "/activity/AAAA/settings/connections", `https://evil.example${session}/settings/connections`,
+    `//evil.example${session}/settings/connections`, `${session}/settings/connections\u0001`]) {
+    const opened = await runLaunchPage(f, `${f.base}/activity/open#${"a".repeat(43)}`, { url: answer });
+    assert.deepEqual(opened.replaced, [], answer);
+    assert.match(opened.status, LINK_FAILED, answer);
+  }
+  // The server still mints no other settings page.
+  for (const next of ["/settings/connections/new", "/settings", "/settings/connections?x=1", "/settings/connections#x"]) {
+    assert.equal(createActivityGrantUrl({ baseUrl: f.base, ownerId: "U_MINE", teamId: "T_WORK", next }), "", next);
+  }
+});
+
+test("a refused private link leaves one throttled audit row with its reason and never the secret", async (t) => {
+  const f = await fixture(t);
+  const rows = () => getDb().prepare("SELECT author, data FROM events WHERE event = 'activity_link_refused' ORDER BY id").all()
+    .map((row) => ({ author: row.author, ...JSON.parse(row.data || "{}") }));
+  getDb().exec("DELETE FROM events WHERE event = 'activity_link_refused'");
+  const unknown = `${f.base}/activity/open#${"b".repeat(43)}`;
+  assert.equal((await f.exchange(unknown)).status, 410);
+  const expiring = createActivityGrantUrl({ baseUrl: f.base, ownerId: "U_MINE", teamId: "T_WORK", next: ACTIVITY_CONNECTIONS_PATH });
+  // Minted on the wall clock, which runs a little ahead of the fixture's: a minute past its life.
+  f.advance(ACTIVITY_GRANT_TTL_MS + 60_000);
+  assert.equal((await f.exchange(expiring)).status, 410);
+  // A cross-origin request is refused by the router's origin guard before any link is read.
+  const foreign = f.grant();
+  assert.equal((await f.exchange(foreign, { headers: { Origin: "https://evil.example" } })).status, 403);
+  assert.equal((await f.exchange(`${f.base}/activity/open#not-a-link`)).status, 403);
+  await setUser("U_MINE", { approved: false });
+  assert.equal((await f.exchange(f.grant())).status, 403);
+  await new Promise((resolve) => setImmediate(resolve));
+  const logged = rows();
+  assert.deepEqual(logged.map((row) => row.reason), ["unknown", "expired", "request", "access"]);
+  assert.deepEqual(logged.map((row) => row.author), ["", "U_MINE", "", "U_MINE"]);
+  assert.equal(logged[1].destination, "connections");
+  assert.equal(logged[3].detail, "Activity access ended");
+  const raw = JSON.stringify(getDb().prepare("SELECT * FROM events WHERE event = 'activity_link_refused'").all());
+  for (const link of [unknown, expiring, foreign]) {
+    const secret = new URL(link).hash.slice(1);
+    assert.ok(!raw.includes(secret), "no secret in an audit row");
+    assert.ok(!raw.includes(createHash("sha256").update(secret).digest("hex")), "no secret hash in an audit row");
+  }
+  // A flood of guesses writes one row a minute, and the next row counts what it stood for.
+  for (let i = 0; i < 5; i++) await f.exchange(`${f.base}/activity/open#${String(i).repeat(43)}`);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(rows().filter((row) => row.reason === "unknown").length, 2, "the first guess of a new minute is written, the other four are not");
+  f.advance(ACTIVITY_LINK_REFUSAL_WINDOW_MS);
+  await f.exchange(unknown);
+  await new Promise((resolve) => setImmediate(resolve));
+  const unknowns = rows().filter((row) => row.reason === "unknown");
+  assert.equal(unknowns.length, 3);
+  assert.equal(unknowns[2].suppressed, 4);
 });
 
 test("reusing a launch near expiry does not extend its original ten-minute lifetime", async (t) => {

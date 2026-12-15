@@ -85,6 +85,22 @@ test("a call link from Slack, Google Chat or Teams lands on the dashboard bound 
     await context.close();
   }
 
+  // The Reconnect button of Slack's Settings → You: the person's own Connections page, signed in.
+  {
+    const { ACTIVITY_CONNECTIONS_PATH } = await import("../src/web/activity-launch.ts");
+    const url = await createAccountActivityUrl({ platform: "slack", userId: SLACK, baseUrl: base, next: ACTIVITY_CONNECTIONS_PATH });
+    assert.match(url, /\/activity\/open#[A-Za-z0-9_-]{43}$/, "Reconnect: a sign-in link");
+    for (const press of ["first", "second"]) {
+      const context = await browser.newContext(), page = await context.newPage();
+      page.setDefaultTimeout(10_000);
+      await page.goto(url);
+      await page.waitForURL(/\/activity\/[A-Za-z0-9_-]{16}\/settings\/connections$/);
+      assert.equal(new URL(page.url()).origin, base, `Reconnect ${press} press`);
+      assert.doesNotMatch(await page.content(), /This private link expired/, `Reconnect ${press} press`);
+      await context.close();
+    }
+  }
+
   // Whatever the exchange answers, the page leaves only for this origin's session page with
   // plain `call`/`thread` values: a foreign origin, another key, a control character, an
   // oversized or repeated value, a fragment or another path is refused in place.
@@ -100,6 +116,9 @@ test("a call link from Slack, Google Chat or Teams lands on the dashboard bound 
     ["a repeated key", `${session}?call=C1&call=C2`],
     ["a fragment", `${session}?call=C1#x`],
     ["another path", "/activity/AAAAAAAAAAAAAAAA/settings"],
+    ["a page below Connections", "/activity/AAAAAAAAAAAAAAAA/settings/connections/new"],
+    ["Connections with a query", "/activity/AAAAAAAAAAAAAAAA/settings/connections?x=1"],
+    ["Connections with a fragment", "/activity/AAAAAAAAAAAAAAAA/settings/connections#x"],
     ["a short session id", "/activity/AAAA"],
     ["no destination at all", undefined],
   ];

@@ -11,6 +11,16 @@
   is refused with 400 "That value is not text." instead of being ignored. A key left out is
   unchanged, and the dashboard's own saves (which send `""` to clear) are unchanged. Every chat
   system and harness.
+- Fixed: the Reconnect button of Slack's Settings → You opened a page saying "This private link
+  expired or is unavailable", every time, even seconds after the view opened. The link itself was
+  fine and the person was even signed in; the sign-in page then refused to go on to the
+  Connections page because it did not know that destination. It now opens the person's own
+  Activity → Settings → Connections page, on the first press and on any later press within the
+  link's ten minutes. No other link was affected (the dashboard, call and automation links already
+  worked), and the Teams and Google Chat settings cards carry no Reconnect link. A refused
+  private link now also leaves one `activity_link_refused` audit row with the reason, never the
+  link, at most one a minute per reason.
+
 - Fixed: in a Gemini voice call at a conversation's top level (no thread open), whether the
   voice said "there is no thread here" depended on which scope the model asked for, and once it
   left out the conversation's name. Now every settings answer there starts with the same short

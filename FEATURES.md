@@ -11861,7 +11861,9 @@ while the list holds an account the Activity page would offer Reconnect on (not 
 not an application the policy leaves out), a Reconnect button that opens the viewer's own
 Connections page through their sign-in link (minted only for an approved account, for the one
 fixed page the launch rules admit, `ACTIVITY_CONNECTIONS_PATH`; valid ten minutes like every such
-link, so a Settings view left open longer is opened again); the Teams and
+link and reusable within them, so pressing it again in the same open view works and a Settings
+view left open longer is opened again; the landing page admits that destination too since the
+2026-12-14 fix, before which every press said the link had expired); the Teams and
 Google Chat settings cards list no accounts, so there is nothing to put a button on there, and
 their people reconnect on the same Activity page. Limits: Composio SDK mode only (an account of a
 personal Composio token is reconnected in Composio), and a channel's shared accounts are not
@@ -13335,6 +13337,20 @@ authority. Expired/revoked access clears browser rows. The existing admin `/acti
 Launch links are credentials: forwarding a still-valid link grants its holder this limited view until
 expiry or revocation, so they belong only in the viewer's private Home or an ephemeral reply,
 never a public channel.
+A launch may carry one destination, admitted when the link is minted (`validActivityNext`,
+`src/web/activity-launch.ts`) and again by the landing page before it leaves
+(`src/web/activity-access-page.js`): the call overlay (`?call=…[&thread=…]`), one automation's tab
+(`/automations#automation=…&tab=…`) or the person's own Settings → Connections page
+(`/settings/connections`, exactly, no query or fragment). Both lists must name the same
+destinations: until 0.7.3 the page did not admit Connections, so a Reconnect link signed the person
+in and then said "This private link expired or is unavailable" (fixed 2026-12-14;
+`test/activity.test.js` now opens every admitted destination through the page). A refused exchange
+(`POST /activity/exchange`) writes one `activity_link_refused` audit row: `reason` (`unknown` — never
+minted here, evicted by newer links or minted before a restart, since links live in memory only;
+`expired`; `request` — a malformed request; `origin`; `access` with the refusal's short `detail`;
+`changed` — the configuration changed during the check), the account and the kind of destination
+once the link is known (`connections`, `call`, `automation`), and the HTTP status. Never the secret
+or its hash. At most one row per reason a minute; the next row's `suppressed` counts the others.
 
 ## Slack Home sections (2026-11-11)
 
