@@ -1,5 +1,33 @@
 # ChannelGate — Features
 
+## Asked about or to change a setting, the agent uses `list_settings` and `change_setting` (0.7.3, 2026-12-14)
+
+Fixed (instruction text). With Claude Code, which defers the gateway's tools (before a tool
+search the model sees only their names, the server instructions and the managed block), "which
+settings does this conversation have?" was answered from the managed block's switch list,
+"work in <folder> from now on" became a shell `cd` in the container, and "describe this channel's
+agent as handling invoice questions" was saved as a channel instruction. Codex was not affected.
+
+- The `gateway` server instructions every full-toolset turn receives (`SETTINGS_ROUTING` in
+  `src/mcp/gateway-server.js`, before `DM_ASK_ROUTING`) say: to read or change this conversation's
+  settings (mode, Auto, Lean, network, work folder, additional folders, Drive, VPN, agent directory
+  profile), this thread's harness, license, model or effort, or the requester's own, call
+  `list_settings` or `change_setting`; the switches in the instructions are not the full list;
+  "work in <folder>" is `change_setting` `workspace.workDir`, never a `cd`; describing what this
+  agent handles is `directory.description`, never a channel instruction. The SSH, agent-message
+  and memory-review tool sets, which cannot change a setting, do not carry it; a Lean run has no
+  gateway server and so no server instructions.
+- The managed block (`src/gateway/folders.js`, every run, Lean included) heads the switch list
+  "(from next message; every setting, who may change it: `list_settings`)" instead of "(an admin
+  sets them; …)", and its classify rule routes "a setting (work folder, agent profile) →
+  `change_setting`, not `cd`" before "channel-wide behavior → channel instructions". The do-not-edit
+  note drops its clause on task procedures and automations, which the classify rule already states,
+  so the block stays inside its byte budget (4,082 bytes in the measured configuration, worst case
+  4,117).
+- Same text for every harness and chat system; no tool description changed.
+
+→ TEST-PLAN: Asked about or to change a setting, the agent uses `list_settings` and `change_setting`.
+
 ## `/resume <id>` that finds nothing names only the places it searched (0.7.3, 2026-12-14)
 
 Fixed. A `/resume <command or id>` whose session is nowhere answered "I can't find … — I looked in

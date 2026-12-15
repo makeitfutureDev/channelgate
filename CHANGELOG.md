@@ -2,6 +2,14 @@
 
 ## 0.7.3 — in development
 
+- Fixed: with Claude Code, asking "which settings does this conversation have?" got an answer
+  from the switch list in the agent's instructions instead of the full list with who may change
+  each setting, "work in <folder> from now on" ran a `cd` in the container instead of changing the
+  conversation's work folder, and "describe this channel's agent as …" filed a channel-instruction
+  request instead of setting the agent's directory profile. The instructions every turn receives
+  now say that a conversation's, a thread's and a person's own settings are read and changed with
+  `list_settings` and `change_setting`, that another work folder is the work-folder setting and
+  that describing the agent is its directory profile. Every chat system and harness.
 - Fixed: right after a Slack reconnect, a message sent once the connection was back could start
   before an earlier message of the same channel that was still held while the gateway verified
   the channel, and in one thread that reversed the conversation (the later message ran first and
