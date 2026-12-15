@@ -1,5 +1,14 @@
 # ChannelGate — Features
 
+## Recover a Google Chat reply when thread listing needs approval
+
+When a native session starts fresh, the gateway first requests public thread history. If the
+workspace has not approved listing that history, it can read up to twelve recorded message
+references in the current thread with the app's ordinary credential. Google checks each read
+and supplies the current text. Deleted, privately addressed and unavailable messages are skipped.
+A session clear establishes the earliest point from which a future handoff can recover text.
+This uses existing receipt IDs and does not store a second copy of the message text.
+
 ## A scheduled run's tables and charts stay in its thread (0.7.1, 2026-12-07)
 
 A scheduled task's own Slack posts made with the gateway's tools (`slack_post_table`,

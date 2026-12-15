@@ -1,3 +1,4 @@
+import { handoffAfterClear } from "../gateway/session-handoff.ts";
 import { applyEngineDirective } from "../gateway/engine-directive.ts";
 export { engineIdAlternation, engineIdOfWord } from "../gateway/engine-directive.ts";
 import { renderInboundMentions } from "../platforms/inbound-mentions.ts";
@@ -453,7 +454,7 @@ export function forkFallbackContextGetter(client, { channelId, botUserId = "", f
   };
 }
 
-export async function fetchThreadContext(client, { channelId, threadTs, currentTs, botUserId, raw = false, completedReplyCutoff = 0 }) {
+export async function fetchThreadContext(client, { channelId, threadTs, currentTs, botUserId, raw = false, completedReplyCutoff = 0, afterMs = 0 }) {
   try {
     const messages = [];
     let cursor;
@@ -466,7 +467,7 @@ export async function fetchThreadContext(client, { channelId, threadTs, currentT
     // Ordinary handoffs exclude the triggering message and later messages. A queued fork also
     // includes bot replies completed while it waited, without copying later human requests.
     let prior = messages.filter((m) =>
-      m.ts && (Number(m.ts) < Number(currentTs) ||
+      m.ts && Number(m.ts) > afterMs / 1000 && (Number(m.ts) < Number(currentTs) ||
         (m.user === botUserId && Number(m.ts) < completedReplyCutoff)) &&
         (m.text || m.files?.length || extractSlackTables(m).length)
     );
@@ -1999,7 +2000,7 @@ const slackMessages = {
     // Replay the earlier thread when the bot is first pulled into an existing thread OR when the
     // engine was just switched (the new engine starts a fresh, blind session — give it context).
     if (!scheduledContinuation && !syntheticFork && !threadClean && event.thread_ts && (!(await hasThreadSession(entry.slug, threadKey)) || engineSwitched)) {
-      threadContext = await fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId });
+      threadContext = await fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId, afterMs: handoffAfterClear(entry.slug, threadKey) });
     }
     // The first turn in a code channel starts blind: give it the origin thread the channel was
     // opened from, so the task's discussion so far is in front of it.
@@ -2098,8 +2099,9 @@ const slackMessages = {
           status.onRuntimeResolved?.(runtime);
         },
       }),
-      getFallbackContext: fallbackContextFetcher({ threadContext, threadClean }, () =>
-        fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId })),
+      getFallbackContext: fallbackContextFetcher({ threadContext, threadClean }, (afterMs = 0) =>
+        fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId,
+          afterMs: Math.max(afterMs, handoffAfterClear(entry.slug, threadKey)) })),
     };
     return { runArgs, promptForClaude, savedMemory: () => memorySavesInTurn > 0 };
   },

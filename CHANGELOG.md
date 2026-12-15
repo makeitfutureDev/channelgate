@@ -2,6 +2,10 @@
 
 ## 0.7.1 — in development
 
+- Google Chat thread recovery can retrieve earlier addressed messages and delivered replies by
+  their recorded IDs with the bot credential when Workspace history approval is unavailable.
+  The gateway checks current message visibility and observes the last session clear.
+
 - Automations: tables, charts, snippets and files a scheduled task posts with the gateway's Slack
   tools now go into the run's own thread, next to its answer. They used to appear as separate
   top-level messages in the channel.
