@@ -14,6 +14,8 @@ import { logEvent } from "../util/logger.js";
 import type { CommandContext, CommandEmit, CommandIntake, SessionLane } from "./commands.ts";
 import { effectiveMeta as effectiveMetaJs } from "./effective-meta.js";
 import { effectiveWorkDir as effectiveWorkDirJs } from "./folders.js";
+import { audienceForTurn } from "./session-audience.ts";
+import type { SessionAudience } from "../runtimes/container/audience.ts";
 import { resumeReplyForThread } from "./resume-session.ts";
 import { admittedByIntake, changeRuntime, resolvedChanges } from "./runtime-pick.ts";
 import { planSessionAdoption as planSessionAdoptionJs } from "./session-adopt.js";
@@ -22,7 +24,7 @@ import { sessionRuntimeStamp as sessionRuntimeStampJs } from "./session-runtime.
 import { clearSession, getSession, saveSession } from "./sessions.js";
 import type { DoorContext } from "./settings/types.ts";
 import { forgetStoppedTurn } from "./stopped-turn-context.ts";
-import { getThreadClean, getThreadEngine, getThreadLicensePool, resolveThreadEngine, setThreadClean } from "./thread-engine.js";
+import { getThreadClean, getThreadEngine, getThreadLicensePool, getThreadSudo, resolveThreadEngine, setThreadClean } from "./thread-engine.js";
 
 type Meta = Record<string, unknown>;
 type AdoptionPlan = { ok: true; sessionId: string; engine: string; cwd: string; replacing: boolean; message: string; current?: boolean } | { ok: false; message: string };
@@ -30,7 +32,7 @@ type AdoptionPlan = { ok: true; sessionId: string; engine: string; cwd: string; 
 // destructuring defaults are narrower than what they accept.
 const effectiveMeta = effectiveMetaJs as unknown as (meta: unknown) => Meta;
 const effectiveWorkDir = effectiveWorkDirJs as unknown as (slug: string, meta: Meta) => string;
-const resolveRuntime = resolveRuntimeJs as unknown as (slug: string, meta: Meta, options: { isAdminAuthor: boolean }) => unknown;
+const resolveRuntime = resolveRuntimeJs as unknown as (slug: string, meta: Meta, options: { isAdminAuthor: boolean; audience?: SessionAudience }) => unknown;
 const sessionRuntimeStamp = sessionRuntimeStampJs as unknown as (target: unknown, engine: string) => string;
 const planSessionAdoption = planSessionAdoptionJs as unknown as (request: {
   arg: string; slug: string; threadKey: string; workDir: string; threadEngine: string; currentSessionId: string; target: unknown; meta: Meta; log: (line: string) => void;
@@ -94,9 +96,11 @@ async function adoptSession(context: CommandContext, arg: string, emit: CommandE
   // WHERE the conversation runs decides where a pasted id is looked for: a session minted inside
   // the channel's container is not in the daemon's engine dirs, and the author's access level
   // decides whether the daemon's own stores are searched at all (session-adopt.js storesFor). A
-  // resolve failure falls back to the host stores.
+  // failure to resolve the target cannot be used to search the operator's store.
   let runtimeTarget: unknown = null;
-  try { runtimeTarget = resolveRuntime(slug, meta, { isAdminAuthor: isAdmin }); } catch { /* fall back to the host stores */ }
+  const audience = audienceForTurn({ isDM: meta.isDM === true, sudo: Boolean(await getThreadSudo(slug, sessionKey)), ownerId: actor });
+  try { runtimeTarget = resolveRuntime(slug, meta, { isAdminAuthor: isAdmin, ...(audience ? { audience } : {}) }); }
+  catch { await emit({ kind: "said", text: "The session's runtime could not be opened. Try again when it is available." }); return; }
   const plan = await planSessionAdoption({ arg, slug, threadKey: sessionKey, workDir, threadEngine, currentSessionId: sessionId, target: runtimeTarget, meta, log: console.log });
   if (!plan.ok) { await emit({ kind: "said", text: plan.message }); return; }
   if (plan.current) {

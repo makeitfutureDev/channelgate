@@ -577,12 +577,15 @@ export function createWebApp({
     const meta = (await listChannels()).find((c) => c.slug === slug)?.meta || {};
     const threadKey = Object.entries(await getSessionMap(slug)).find(([, id]) => id === session)?.[0];
     const stamp = threadKey ? await getSessionRuntime(slug, threadKey) : null;
+    if (!threadKey) return res.status(404).send("No shared session with this id in this conversation.");
     const engine = (threadKey ? await getSessionEngine(slug, threadKey) : "") || meta.engine || getEngine();
     let target = null;
     try {
-      target = resolveRuntime(slug, meta, { isAdminAuthor: stamp?.scope !== "project" });
+      const audience = String(stamp?.container || "").startsWith("cga3-") ? { kind: "project" } : undefined;
+      target = resolveRuntime(slug, meta, { isAdminAuthor: stamp?.scope !== "project", audience });
+      if (audience && target?.container?.name !== stamp.container) return res.status(404).send("This session is private.");
     } catch {
-      /* host form below */
+      if (String(stamp?.container || "").startsWith("cga3-")) return res.status(409).send("The session container is unavailable.");
     }
     const workDir = target?.workDir || effectiveWorkDir(slug, meta);
     const cmd = buildResumeCommand(workDir, session, engine, target) || `cd ${JSON.stringify(workDir)} && ${resumeCommandFor(engine, session)}`;

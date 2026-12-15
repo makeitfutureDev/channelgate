@@ -7,6 +7,7 @@
 // Admin channel given the operator's whole home sees `config/` only as an empty tmpfs
 // (runtimes/container/operator-home-masks.ts) — so only the operator's own shell on the host can
 // reach it, which is exactly who already has full authority over every channel container.
+import type { SessionAudience } from "../runtimes/container/audience.ts";
 import path from "node:path";
 import { gatewayRoot } from "../config/runtime-root.ts";
 
@@ -26,6 +27,7 @@ export type TerminalAttachRequest = {
   v: number;
   channel: string;
   lane: TerminalAttachLane;
+  audience?: SessionAudience;
   clean: boolean;
   engine: string;
   purpose: TerminalAttachPurpose;
@@ -53,6 +55,8 @@ export function readTerminalAttachRequest(raw: unknown): { ok: true; request: Te
   if (!isTerminalAttachLane(lane)) return { ok: false, error: `--lane is "admin" or "project", not ${JSON.stringify(lane)}` };
   const engine = typeof value.engine === "string" ? value.engine.trim() : "";
   if (engine.length > 128 || /[^A-Za-z0-9_.-]/.test(engine)) return { ok: false, error: "--engine names a license id" };
+  const audience = value.audience as SessionAudience | undefined;
+  if (audience !== undefined && !(audience?.kind === "project" || (audience?.kind === "private" && typeof audience.ownerId === "string" && audience.ownerId.trim() && audience.ownerId.length <= 512))) return { ok: false, error: "Invalid session audience" };
   const purpose = value.purpose === "editor" ? "editor" : "terminal";
-  return { ok: true, request: { v: TERMINAL_ATTACH_VERSION, channel, lane, clean: value.clean === true, engine, purpose } };
+  return { ok: true, request: { v: TERMINAL_ATTACH_VERSION, channel, lane, ...(audience ? { audience } : {}), clean: value.clean === true, engine, purpose } };
 }

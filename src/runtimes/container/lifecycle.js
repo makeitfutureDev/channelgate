@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { acquireKeyedLock } from "../../util/keyed-lock.js";
 import { containerLabels, containerName, installFilterArgs, isOurContainer, labelArgs, LABEL_CHANNEL, LABEL_FINGERPRINT, LABEL_IMAGE, LABEL_INSTALL, LABEL_MOUNTS, LABEL_PLATFORM, runtimeArtifactDir, runtimeArtifactRoots } from "./names.js";
+import { audienceArtifactDir, audienceArtifactRoot, checkWorkspaceStorage, protectedStorageRoots, storageMasksInHome } from "./audience.ts";
 import { buildHistorySeedArgs, historyMounts, historySeedMarker } from "./history.js";
 import { CODEX_CONTAINER_AUTH_FILE, containerEnvDefaults, settleCredentialModes } from "./credentials.js";
 import { CONTAINER_AGENT_SSH_DIR, CONTAINER_EGRESS_CA, CONTAINER_EGRESS_DIR, CONTAINER_SOCKET_DIR } from "./image-paths.js";
@@ -19,6 +20,7 @@ import { ensureEgressFor, releaseEgressFor } from "./egress-hook.js";
 import { sweepStaleRunCredentialFiles } from "./stale-run-files.js";
 import { removeLeftoverAgyRunHomes } from "../../gateway/agy-run-home.ts";
 import { extraFolderMounts } from "../../gateway/extra-folders.js";
+import { engineStateDir } from "../../config/paths.js";
 import { agentSshDir, ensureAgentSshIdentity } from "../../config/agent-ssh.js";
 import { describePidsUse, pidsPressure, readPidsCounters } from "./pids-pressure.js";
 import { ensureOperatorLoginDirs, maskBreaches, operatorHomeCredentialMasks } from "./operator-home-masks.ts";
@@ -278,12 +280,15 @@ export function operatorHomeMounts(base) {
   // A login directory must exist to be masked: create a missing one first, so a first sign-in on
   // the host never appears inside a running container (operator-home-masks.ts).
   ensureOperatorLoginDirs(home);
+  // Mask the native histories and private run artifacts even on the first operator-home launch.
+  mkdirSync(engineStateDir(), { recursive: true, mode: 0o700 });
+  const storage = storageMasksInHome(home, base.container?.storageRoots || [], OPERATOR_HOME_MASKS.map(rel => path.join(home, rel)));
   return [
     { kind: "operator-home", type: "bind", source: home, target: home, mode: "rw" },
     // Masks apply deepest-last, so they sit on top of the home bind inside the container — and on
     // top of a work folder or additional folder bind that contains one (always shallower).
-    ...OPERATOR_HOME_MASKS.map((rel) => ({ kind: "mask", type: "tmpfs", source: "", target: path.join(home, rel), mode: "rw", reason: "the container engine's storage" })),
-    ...operatorHomeCredentialMasks(home, { alsoMasked: OPERATOR_HOME_MASKS.map((rel) => path.join(home, rel)) }),
+    ...storage.map((target) => ({ kind: "mask", type: "tmpfs", source: "", target, mode: "rw", reason: "the container engine's storage" })),
+    ...operatorHomeCredentialMasks(home, { alsoMasked: storage }),
   ];
 }
 
@@ -495,6 +500,8 @@ export function createContainerLifecycle({
     // Host-side path of the HOME volume's data dir. With keep-id the files inside are owned by the
     // daemon user, so host-side accounting (Codex rollout/token reading) can read them directly.
     c.homeVolumeHostPath = volumeHostPath(caps, c.homeVolume);
+    c.storageRoots = protectedStorageRoots(caps);
+    checkWorkspaceStorage(c.storageRoots, [target.workDir, target.cleanWorkDir, ...extraFolderMounts(target).map(m => m.source)]);
     c.appliedLimits = caps.cgroupLimits
       ? { pidsLimit: c.limits.pidsLimit, memory: c.limits.memory, cpus: c.limits.cpus }
       : null;
@@ -921,7 +928,7 @@ export function createContainerLifecycle({
   // Boot reconcile: every engine process inside a RUNNING container belonged to the previous
   // daemon, which can no longer read their stdout — restart recovery replays those turns. Sweep the
   // foreground and warm groups only; a detached background job is meant to survive a restart.
-  async function bootReconcile(settings, { sweepKinds = ["run", "warm"], artifactRoots = runtimeArtifactRoots() } = {}) {
+  async function bootReconcile(settings, { sweepKinds = ["run", "warm"], artifactRoots = [...runtimeArtifactRoots(), audienceArtifactRoot()] } = {}) {
     // First, and host-side over BOTH artifact roots (channels whose container is not running
     // included): every Antigravity run home the previous daemon left — a turn's or an SSH
     // session's, holding a real sign-in copy — goes, whatever its age, before any turn or SSH
@@ -973,7 +980,9 @@ export function createContainerLifecycle({
       const slug = entry.labels[LABEL_CHANNEL] || "";
       const platform = entry.labels[LABEL_PLATFORM] || "";
       const leaseTarget = slug ? {
-        slug, platform, artifactDir: runtimeArtifactDir(slug, platform, entry.name.startsWith("cgp2-") ? "project" : "admin"), container: { name: entry.name },
+        slug, platform, container: { name: entry.name },
+        artifactDir: entry.name.startsWith("cga3-") ? audienceArtifactDir(entry.name)
+          : runtimeArtifactDir(slug, platform, entry.name.startsWith("cgp2-") ? "project" : "admin"),
       } : null;
       reaper.markRunning(entry.name, leaseTarget, { lastActivity: now() });
       if (leaseTarget) sweepRunCredentials(leaseTarget);

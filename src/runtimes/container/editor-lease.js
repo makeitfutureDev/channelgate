@@ -45,10 +45,14 @@ function valid(record, target) {
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
+function leaseDirectory(id) {
+  const key = createHash("sha256").update(id).digest("hex");
+  return path.join(gatewayRoot(), "runtime", LEASE_DIR, key);
+}
+
 export function editorLeaseDir(target) {
   if (!target?.container?.name) return "";
-  const key = createHash("sha256").update(target.container.name).digest("hex");
-  return path.join(gatewayRoot(), "runtime", LEASE_DIR, key);
+  return target.container.name.startsWith("cga3-") ? leaseDirectory("audience:" + target.slug) : leaseDirectory(target.container.name);
 }
 
 export function createEditorLease(target, { pid = process.pid, now = Date.now } = {}) {
@@ -75,8 +79,7 @@ export function createEditorLease(target, { pid = process.pid, now = Date.now } 
   };
 }
 
-export function activeEditorLeases(target) {
-  const dir = editorLeaseDir(target);
+function leasesIn(dir, slug, nameWanted) {
   if (!dir) return [];
   let names = [];
   try { names = readdirSync(dir).filter((name) => name.endsWith(".json")); } catch { return []; }
@@ -85,11 +88,19 @@ export function activeEditorLeases(target) {
     const file = path.join(dir, name);
     try {
       const record = JSON.parse(readFileSync(file, "utf8"));
-      if (valid(record, target)) active.push(record);
-      else rmSync(file, { force: true });
+      if (!valid(record, { slug, container: { name: record?.container } })) rmSync(file, { force: true });
+      else if (!nameWanted || record.container === nameWanted) active.push(record);
     } catch {
       rmSync(file, { force: true });
     }
   }
   return active;
+}
+
+export function activeEditorLeases(target) {
+  return leasesIn(editorLeaseDir(target), target?.slug, target?.container?.name);
+}
+
+export function audienceEditorAttached(slug) {
+  return leasesIn(leaseDirectory("audience:" + slug), slug, "").length > 0;
 }

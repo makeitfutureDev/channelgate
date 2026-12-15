@@ -12,14 +12,14 @@ import {
   type TerminalAttachLane, type TerminalAttachPurpose, type TerminalAttachRequest,
 } from "./terminal-attach-protocol.ts";
 
-export const ATTACH_USAGE = "Usage: npm run attach -- <channel id | slug | exact name> [--lane admin|project] [--clean] [--engine <license id>] [-- <command…>]";
+export const ATTACH_USAGE = "Usage: npm run attach -- <channel id | slug | exact name> [--lane admin|project] [--project-session | --private-owner <id>] [--clean] [--engine <license id>] [-- <command…>]";
 /** The command a bare attach opens: a login shell, which re-asserts the image PATH. */
 export const DEFAULT_ATTACH_COMMAND = Object.freeze(["bash", "-l"]);
 const SIGNAL_EXIT: Readonly<Record<string, number>> = Object.freeze({ SIGHUP: 129, SIGINT: 130, SIGTERM: 143 });
 const RELEASE_WAIT_MS = 10_000;
 const KILL_GRACE_MS = 5_000;
 
-export type AttachArgs = { channel: string; lane: TerminalAttachLane; clean: boolean; engine: string; command: string[] };
+export type AttachArgs = { channel: string; lane: TerminalAttachLane; audience?: TerminalAttachRequest["audience"]; clean: boolean; engine: string; command: string[] };
 export type Attached = { channel: string; slug: string; container: string; cwd: string; workDir: string; cli: string; lane: TerminalAttachLane; notes: string[] };
 
 export function parseAttachArgs(argv: readonly string[]): { ok: true; args: AttachArgs } | { ok: false; error: string } {
@@ -28,12 +28,21 @@ export function parseAttachArgs(argv: readonly string[]): { ok: true; args: Atta
   const command = split === -1 ? [] : argv.slice(split + 1);
   const words: string[] = [];
   let lane: TerminalAttachLane = "admin";
+  let audience: TerminalAttachRequest["audience"];
   let clean = false;
   let engine = "";
   for (let i = 0; i < own.length; i += 1) {
     const arg = own[i];
     if (arg === "--clean") clean = true;
-    else if (arg === "--lane" || arg.startsWith("--lane=")) {
+    else if (arg === "--project-session" || arg === "--private-owner") {
+      if (audience) return { ok: false, error: "Select one session audience." };
+      if (arg === "--project-session") audience = { kind: "project" };
+      else {
+        const ownerId = own[++i];
+        if (!ownerId?.trim()) return { ok: false, error: "--private-owner needs an account id" };
+        audience = { kind: "private", ownerId };
+      }
+    } else if (arg === "--lane" || arg.startsWith("--lane=")) {
       const value = arg === "--lane" ? own[++i] : arg.slice("--lane=".length);
       if (!isTerminalAttachLane(value)) return { ok: false, error: `--lane is "admin" or "project"\n${ATTACH_USAGE}` };
       lane = value;
@@ -45,7 +54,7 @@ export function parseAttachArgs(argv: readonly string[]): { ok: true; args: Atta
   }
   const channel = words.join(" ").trim();
   if (!channel) return { ok: false, error: ATTACH_USAGE };
-  return { ok: true, args: { channel, lane, clean, engine, command } };
+  return { ok: true, args: { channel, lane, ...(audience ? { audience } : {}), clean, engine, command } };
 }
 
 export type AttachConnection = { attached: Attached; close(): Promise<void> };
@@ -143,7 +152,7 @@ export async function runTerminalAttach(args: AttachArgs, {
 }: RunAttachDeps = {}): Promise<number> {
   let connection: AttachConnection;
   try {
-    connection = await open({ channel: args.channel, lane: args.lane, clean: args.clean, engine: args.engine, purpose: "terminal" as TerminalAttachPurpose }, { onProgress: (line) => stderr(line) });
+    connection = await open({ channel: args.channel, lane: args.lane, ...(args.audience ? { audience: args.audience } : {}), clean: args.clean, engine: args.engine, purpose: "terminal" as TerminalAttachPurpose }, { onProgress: (line) => stderr(line) });
   } catch (error) {
     stderr(String((error as Error)?.message || error));
     return 1;

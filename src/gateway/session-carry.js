@@ -158,7 +158,12 @@ export async function carrySession({
   const to = String(target?.backend || "host");
   const from = storedRuntimeBackend(storedRuntime);
   // A recreated container is the same backend on purpose: its persistent HOME already has state.
-  if (!sessionId || !target || from === to) return null;
+  if (!sessionId || !target || target.audience || from === to) return null;
+  // Audience containers have their own native storage. Crossing to sudo uses visible chat history.
+  if (from === "container") {
+    const stamp = typeof storedRuntime === "string" ? JSON.parse(storedRuntime) : storedRuntime;
+    if (stamp?.audience || String(stamp?.container || "").startsWith("cga3-")) return null;
+  }
   // Host transcripts can contain admin-only filesystem/tool history. Never import them for members.
   if (target.runtimeScope === "project") return null;
   // Shared channel transcripts are readable by members. Never publish host /sudo state into

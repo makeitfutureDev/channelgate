@@ -19,6 +19,7 @@ import { getUser } from "../../config/store.js";
 import { engineSupports, engineLabel, modelBelongsToEngine, effortBelongsToModel, effortsForModel } from "../../engines/registry.js";
 import { channelEngineRefusal } from "../../gateway/channel-engines.js";
 import { postModelWizard } from "../model-wizard.js";
+import { isProjectAudienceStamp } from "../../runtimes/container/names.js";
 import { getSession, getSessionEngine, getSessionRuntime } from "../../gateway/sessions.js";
 import { getThreadSudo } from "../../gateway/thread-engine.js";
 import { abortPooled } from "../../engines/session-pool.js";
@@ -224,7 +225,7 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
         if (!engineSupports(sourceEngine, "nativeFork")) { await reply("This thread's engine does not support session forks."); return HANDLED; }
         if (sourceRuntime?.backend !== "container") { await reply("This session's history is outside the channel container. Run another turn here to carry it into the container before forking."); return HANDLED; }
         const sourceScope = sourceRuntime.scope || "admin";
-        if (sourceScope !== (authorIsAdmin ? "admin" : "project")) {
+        if (sourceRuntime.audience ? !isProjectAudienceStamp(sourceRuntime, entry.slug, "slack") : sourceScope !== (authorIsAdmin ? "admin" : "project")) {
           await reply("Run a new turn under your own access level before forking this thread."); return HANDLED;
         }
         let forkTarget = null;

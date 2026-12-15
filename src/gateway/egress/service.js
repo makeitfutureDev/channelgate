@@ -48,7 +48,7 @@ import { engineApiKeyRelayEnv, resolveEgressGrant, revokeMissing } from "./grant
 import { approvalTurnIn, foreignWorkIn, isChannelLive, isOwnerLive, isThreadLive, liveSnapshot, otherSshOpen, otherThreadActive } from "./liveness.js";
 import { engineRelayRefusal } from "../../ee/limits.js";
 import { PERPLEXITY_RELAY_SECRET_NAME } from "../perplexity-research-contract.js";
-import { activeEditorLeases } from "../../runtimes/container/editor-lease.js";
+import { activeEditorLeases, audienceEditorAttached } from "../../runtimes/container/editor-lease.js";
 import { containerName } from "../../runtimes/container/names.js";
 import { engineHostsFor, hostOfUrl, liveLicenseKindHosts } from "./engine-hosts.js";
 import { parseRawDestination } from "./catalog-rules.js";
@@ -154,7 +154,7 @@ function editorAttached(ctx) {
   const slug = String(ctx?.slug || "");
   if (!slug) return false;
   try {
-    return ["admin", "project"].some((runtimeScope) => activeEditorLeases({ slug, container: { name: containerName({ slug, platform: ctx?.platform, runtimeScope }) } }).length > 0);
+    return audienceEditorAttached(slug) || ["admin", "project"].some((runtimeScope) => activeEditorLeases({ slug, container: { name: containerName({ slug, platform: ctx?.platform, runtimeScope }) } }).length > 0);
   } catch {
     return false;
   }
