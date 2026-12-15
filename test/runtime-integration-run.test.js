@@ -236,6 +236,65 @@ test("Claude and Codex keep shared channel sessions across admin and member turn
   }
 });
 
+test("added Claude and Codex licenses resume one session across authors without chat history", async () => {
+  const { createLicense } = await import("../src/config/engine-licenses.js");
+  const { licenseLoginHome } = await import("../src/engines/license-state.js");
+  saveSettings({ engineLicenses: [], memoryReviewEvery: 0, composioMode: "personal", engineFallback: false, codexEnabled: true });
+  try {
+    for (const harness of ["claude", "codex"]) {
+      const license = createLicense({ kind: `${harness}-login`, label: `Shared ${harness} seat`, type: "subscription" });
+      const home = licenseLoginHome(license.id);
+      await mkdir(home, { recursive: true });
+      const expiresAt = Date.now() + 86400000;
+      if (harness === "claude") {
+        await writeFile(path.join(home, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "sk-ant-oat01-shared-seat-fixture", expiresAt } }));
+      } else {
+        const token = `${Buffer.from('{"alg":"RS256"}').toString("base64url")}.${Buffer.from(JSON.stringify({ exp: Math.floor(expiresAt / 1000), "https://api.openai.com/auth": { chatgpt_plan_type: "plus", chatgpt_account_id: "shared-seat" } })).toString("base64url")}.fixture`;
+        await writeFile(path.join(home, "auth.json"), JSON.stringify({ tokens: { access_token: token, refresh_token: "fixture", account_id: "shared-seat" } }));
+      }
+      const backend = createFakeRuntimeBackend(harness === "claude" ? { egress: { active: true, mode: "proxy", network: "none" } } : {});
+      const targets = [];
+      setRuntimeResolver((slug, meta, options) => {
+        const target = fakeTarget(backend, slug, meta, options);
+        target.container.sharedHistory = true;
+        targets.push(target);
+        return target;
+      });
+      const id = `C_LICENSE_HISTORY_${harness.toUpperCase()}`;
+      const { entry } = await channel(id, `license-history-${harness}`, { engine: license.id });
+      await (await import("../src/gateway/thread-engine.js")).setThreadEngine(entry.slug, "9402.001", license.id);
+      await setUser("U_HISTORY_ADMIN", { approved: true, isAdmin: true });
+      await setUser("U_HISTORY_MEMBER", { approved: true, isAdmin: false });
+      let historyReads = 0;
+      const sessions = [];
+      for (const authorId of ["U_HISTORY_ADMIN", "U_HISTORY_MEMBER", "U_HISTORY_ADMIN"]) {
+        const result = await runMessage({ channelId: id, authorId, text: "continue the same conversation", threadKey: "9402.001", origin: "slack_foreground", preferCold: true,
+          getFallbackContext: async () => { historyReads++; throw Object.assign(new Error("Google Chat history scope unavailable"), { code: "ESCOPE" }); } });
+        assert.equal(result.engine, license.id);
+        assert.match(result.content, /stub.*reply/i);
+        sessions.push(result.sessionId);
+        assert.equal((await getSessionRuntime(entry.slug, "9402.001")).history, "channel-v1");
+      }
+      assert.equal(new Set(sessions).size, 1, `${harness}: license sessions survive author changes`);
+      assert.equal(historyReads, 0, "native continuation never depends on chat API permission");
+      assert.deepEqual(targets.map(t => t.runtimeScope), ["admin", "project", "admin"]);
+      assert.equal(backend.calls.spawn.length, 3, "no fresh-session heal retry");
+      // Old admin-only native state must never be treated as already shared after the upgrade.
+      await saveSession(entry.slug, "9402.002", "legacy-private-admin-session", license.id, null,
+        JSON.stringify({ backend: "container", scope: "admin", history: "" }));
+      let replayed = 0;
+      const legacyTurn = () => runMessage({ channelId: id, authorId: "U_HISTORY_MEMBER", text: "continue", threadKey: "9402.002",
+        origin: "slack_foreground", preferCold: true,
+        getFallbackContext: async () => { replayed++; return "[Thread context] Shared public message only.\n"; } });
+      const healed = await legacyTurn();
+      assert.notEqual(healed.sessionId, "legacy-private-admin-session");
+      assert.equal(replayed, 1, "legacy private session gets chat-visible replay once");
+      assert.equal((await legacyTurn()).sessionId, healed.sessionId);
+      assert.equal(replayed, 1, "the replacement resumes normally afterward");
+    }
+  } finally { saveSettings({ engineLicenses: [] }); }
+});
+
 test("a pre-shared-history thread is reset by its OWN harness even when the channel default moved to one without shared history", async () => {
   // 2026-11-12: the channel default moved to Codex EU (no shared history) after shared history
   // shipped. Threads born on plain Codex kept resuming sessions whose rollouts the shared mount
