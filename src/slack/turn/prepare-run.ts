@@ -1,3 +1,4 @@
+import { foregroundRunFacts } from "../../gateway/foreground-audience.ts";
 import { checkForkReplay } from "../../gateway/fork-replay.ts";
 // What a Slack turn does once it owns its thread, before the engine starts: the progress
 // indicator, the Activity row of the thread, the thread replay for a bot pulled into an existing
@@ -176,7 +177,9 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
   const textForRun = compactPassthrough ? prompt : provenance + stoppedContext + threadContext + promptForClaude;
   // Durable in-flight marker: if the daemon restarts mid-run, boot recovery re-runs this exact
   // turn (same threadKey → resumes the session). Deleted in the finally on normal completion.
+  const audienceFacts = foregroundRunFacts(turn.privateAccess, turn.messageTimeMs, Boolean(continuationQuestionId || pendingQuestionReplies.length));
   const promotedRun = {
+    ...audienceFacts,
     ...(acceptedRun.slackMessageTs ? { slackMessageTs: acceptedRun.slackMessageTs } : {}),
     channelId: event.channel,
     slug: entry.slug,
@@ -203,6 +206,7 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
   }
   let memorySavesInTurn = 0;
   const runArgs = {
+    ...audienceFacts,
     channelId: event.channel,
     authorId: event.user,
     workspaceId: teamId,

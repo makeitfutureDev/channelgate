@@ -12,6 +12,7 @@ import type { ForkBoundary } from "../../gateway/fork-replay.ts";
 // discard it; a message arriving behind a running turn is queued automatically with the 'Added
 // to queue' / 'Steer Conversation' / 'Cancel Request' card (Slack's behaviour, the target on every
 // chat system); a full queue says so; and the slot is released on every exit.
+import { foregroundRunFacts } from "../../gateway/foreground-audience.ts";
 import { getSessionMap, clearSession } from "../../gateway/sessions.js";
 import { noteUserActivity } from "../../gateway/nudges.js";
 import { recordActiveRun, clearActiveRun, finishActiveRun, shouldClearActiveRun, clearActiveRunHandles, clearPendingRunChoices as clearPendingRunChoicesJs } from "../../gateway/active-runs.js";
@@ -93,6 +94,8 @@ export type SlackTurn = {
   shortcutRuntimeOverrides: ShortcutRuntimeOverrides | null;
   activityParticipantId: string;
   contextCurrentTs: string | number;
+  privateAccess?: boolean;
+  messageTimeMs?: number;
   options: SlackTurnOptions;
 };
 
@@ -314,6 +317,7 @@ export async function withSlackQueue<Result>(
   });
   handle.runId = runId;
   const acceptedRun = {
+    ...foregroundRunFacts(turn.privateAccess, turn.messageTimeMs, Boolean(questionSubmissionId)),
     ...(dedupeTrigger ? { slackMessageTs: event.ts || event.event_ts } : {}),
     channelId: event.channel,
     slug: entry.slug,

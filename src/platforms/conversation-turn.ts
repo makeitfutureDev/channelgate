@@ -72,6 +72,8 @@ type TurnOptions = {
   fork?: { sourceSessionId: string; onSourceForked?: () => void; fallbackContext?: (() => Promise<string>) | null; replayContext?: string };
   // A turn the daemon started for a known person from a provider event (ingest.js validates the origin).
   automation?: { origin: AutomatedOrigin } | null;
+  privateAccess?: boolean;
+  messageTimeMs?: number;
   onWorking?: (posted: Posted) => void;
   // The working message of the run a restart interrupted, where the transport remembered it.
   interruptedWorking?: { messageId?: string; conversationId?: string } | null;
@@ -128,7 +130,7 @@ export function workingPlaceholderText(connector: Pick<Connector, "workingText" 
 export function conversationTurn({
   connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation = null,
   onWorking, interruptedWorking = null, rememberReply, replyMenu, reply, queueMemoryReview, diagnoseRunError, askHarnessSwitch = null, harnessReplay = null,
-  questionSubmissionId = "", scheduledQuestion = false, verifyQuestionAccess = null, questionContext = "",
+  privateAccess, messageTimeMs, questionSubmissionId = "", scheduledQuestion = false, verifyQuestionAccess = null, questionContext = "",
 }: TurnOptions): Turn {
   const origin = automation ? automation.origin : requireForegroundOrigin(adapter.id);
   // The one re-run of a person's turn a restart interrupted (set in withQueue) runs as the daemon's
@@ -291,6 +293,8 @@ export function conversationTurn({
       return run(resumedTurnRequest({
         channelId: message.conversationId,
         authorId: message.userId,
+        ...(privateAccess === undefined ? {} : { privateAccess }),
+        ...(messageTimeMs === undefined ? {} : { messageTimeMs }),
         // The question context of a typed reply to an open form (ingest.js) goes ahead of the
         // person's words, behind the replayed context, as on Slack.
         text: stoppedContext + threadContext + questionContext + voicePrompt.text + filesNote,
@@ -449,7 +453,7 @@ export function conversationTurn({
                 fetchTranscript: async () => `${await earlierMessages({ connector, message, log })}${message.userName || "User"}: ${userText}\n\nAssistant:\n${result.content || ""}`,
               };
             },
-            armLoop: wakeup => armSessionLoop({ connector, message, slug: entry.slug, sessionKey, wakeup, log }),
+            armLoop: (wakeup, privateAccess) => armSessionLoop({ privateAccess, connector, message, slug: entry.slug, sessionKey, wakeup, log }),
           };
         },
       };

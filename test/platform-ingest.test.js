@@ -114,7 +114,7 @@ test("an approved author's message registers the space, runs, and replaces the p
     log: { info: () => {}, warn: () => {} },
   });
 
-  const message = chatMessage({ threadKey: "spaces/INGEST1/threads/T" });
+  const message = chatMessage({ threadKey: "spaces/INGEST1/threads/T", sentAt: "2026-12-14T12:09:00.001Z" });
   const result = await ingest(message);
   assert.equal(result.result.content, "All good.");
 
@@ -122,6 +122,8 @@ test("an approved author's message registers the space, runs, and replaces the p
   assert.equal(seen[0].channelId, "gchat:spaces/INGEST1");
   assert.equal(seen[0].threadKey, "spaces/INGEST1/threads/T");
   assert.equal(seen[0].origin, "googlechat_foreground");
+  assert.equal(seen[0].privateAccess, false);
+  assert.equal(seen[0].messageTimeMs, Date.parse(message.sentAt));
   assert.equal(seen[0].authorId, "ana@example.com");
 
   // One message, not two: the placeholder is edited into the answer.
@@ -325,3 +327,17 @@ for (const platform of ["googlechat", "msteams"]) {
     });
   }
 }
+
+
+test("only the admitted person's own directive selects a private platform turn", async () => {
+  await setUser("audience@example.com", { approved: true });
+  const calls = [];
+  const ingest = createIngest({ connector: fakeConnector(), run: async request => { calls.push(request); return { content: "Done" }; } });
+  const input = { conversationId: "spaces/AUDIENCE", threadKey: "spaces/AUDIENCE/threads/T", userId: "audience@example.com", text: "/private check records" };
+  await ingest(chatMessage({ ...input, messageId: "private-question" }));
+  assert.equal(calls[0].privateAccess, true);
+  assert.doesNotMatch(calls[0].text, /\/private/);
+  assert.match(calls[0].text, /check records/);
+  await ingest(chatMessage({ ...input, text: "ordinary follow-up", messageId: "shared-question" }));
+  assert.equal(calls[1].privateAccess, false);
+});

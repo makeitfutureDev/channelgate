@@ -44,6 +44,7 @@ import { NO_DELEGATED_CONTEXT } from "../gateway/delegated-thread-context.ts";
 import { handledMessage, resumeAdmittedTurn, type MessageTurn } from "../gateway/message-flow.ts";
 import { assertQuestionAccess } from "../gateway/question-access.js";
 import { footerText } from "../gateway/reply-stats.js";
+import { foregroundRunFacts, slackMessageTime } from "../gateway/foreground-audience.ts";
 import { runMessage, isEmptyResult } from "../gateway/run.js";
 import { runAdmissionRefusalKind } from "../gateway/run-admission-result.js";
 import { getSessionMap } from "../gateway/sessions.js";
@@ -88,6 +89,9 @@ export interface StoredRun {
   slackThreadTs?: string;
   reactionThreadTs?: string;
   isDM?: boolean;
+  privateAccess?: boolean;
+  messageTimeMs?: number;
+  slackMessageTs?: string;
   origin?: string;
   attempts?: number;
   attachments?: string[];
@@ -563,6 +567,7 @@ function recoveredTurn(entry: Reservation, attempts: number, client: SlackClient
       }
       checkRecoveredReplay(rec);
       return { request: {
+        ...foregroundRunFacts(rec.privateAccess, rec.messageTimeMs ?? slackMessageTime(rec.slackMessageTs)),
         channelId: rec.channelId,
         authorId: rec.authorId,
         workspaceId: teamId,
