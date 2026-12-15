@@ -298,7 +298,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         text: threadContext + prepared.text,
         // A session healed, switched or failed over mid-turn replays the thread the same way,
         // unless this turn already carries it.
-        getFallbackContext: threadContext ? null : threadContextFetcher({ connector, message, log }),
+        getFallbackContext: threadContext ? null : threadContextFetcher({ connector, message, slug: entry.slug, sessionKey, log }),
         // Session roots for flat chats must never become native reply addresses.
         threadKey: sessionKey,
         ...(fork?.sourceSessionId ? {

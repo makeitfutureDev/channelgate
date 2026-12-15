@@ -1,3 +1,5 @@
+import { checkForkReplay } from "../gateway/fork-replay.ts";
+import { handoffAfterClear } from "../gateway/session-handoff.ts";
 import { userReplyMentionsEnabled } from "../config/user-preferences.js";
 import { resolveStreamRecipientTeam } from "./stream-recipient.js";
 import { shouldAutoStartVoice } from "./voice-auto-trigger.js";
@@ -425,7 +427,7 @@ export function forkFallbackContextGetter(client, { channelId, botUserId = "", f
   };
 }
 
-export async function fetchThreadContext(client, { channelId, threadTs, currentTs, botUserId, raw = false, completedReplyCutoff = 0 }) {
+export async function fetchThreadContext(client, { channelId, threadTs, currentTs, botUserId, raw = false, completedReplyCutoff = 0, afterMs = 0 }) {
   try {
     const messages = [];
     let cursor;
@@ -437,8 +439,10 @@ export async function fetchThreadContext(client, { channelId, threadTs, currentT
 
     // Ordinary handoffs exclude the triggering message and later messages. A queued fork also
     // includes bot replies completed while it waited, without copying later human requests.
+    const source = await getChannelEntry(channelId);
+    if (source?.slug) afterMs = Math.max(afterMs, handoffAfterClear(source.slug, threadTs));
     let prior = messages.filter((m) =>
-      m.ts && (Number(m.ts) < Number(currentTs) ||
+      m.ts && Number(m.ts) > afterMs / 1000 && (Number(m.ts) < Number(currentTs) ||
         (m.user === botUserId && Number(m.ts) < completedReplyCutoff)) &&
         (m.text || m.files?.length || extractSlackTables(m).length)
     );
@@ -945,6 +949,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
           const sourceClean = Boolean(meta.cleanMode || await getThreadClean(entry.slug, threadKey));
           if (nativeFork) abortPooled(runKey); // settle the source transcript before cloning
           const sourceUrl = await slackPermalink(client, event.channel, threadKey);
+          const forkBoundary = { threadKey, afterMs: handoffAfterClear(entry.slug, threadKey) };
           let sourceContext = "";
           if (!nativeFork && !sourceClean) {
             sourceContext = await fetchThreadContext(client, { channelId: event.channel, threadTs: threadKey, currentTs: event.ts, botUserId,
@@ -986,7 +991,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
             if (queuedForkHandle?.aborted || queuedForkHandle?.controller.signal.aborted || isForceStopping()) return;
             await processMessageEvent({ ...event, ts: requestTs, thread_ts: forkKey, text: task, files: [] }, client, {
               botUserId, teamId, bypassMention: true, syntheticFork: {
-                sourceSessionId: nativeFork ? sourceId : "", sourceRunKey: runKey, threadContext: sourceContext, fallbackHistory,
+                sourceSessionId: nativeFork ? sourceId : "", sourceRunKey: runKey, threadContext: sourceContext, fallbackHistory, forkBoundary,
                 onAccepted: () => { if (queuedForkHandle) clearActiveRun(queuedForkHandle.runId); },
                 onSourceForked: () => { if (queuedForkHandle) runQueue.release(runKey, queuedForkHandle); },
               },
@@ -1641,6 +1646,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
       ...(questionSubmissionId ? { questionSubmissionId } : {}),
       text: provenance + (syntheticFork?.threadContext || "") + promptForClaude,
       ...(syntheticFork?.sourceSessionId ? { forkSourceSessionId: syntheticFork.sourceSessionId } : {}),
+      ...(syntheticFork?.forkBoundary ? { forkBoundary: syntheticFork.forkBoundary } : {}),
       ...(syntheticFork?.fallbackHistory ? { forkFallback: syntheticFork.fallbackHistory } : {}),
       ...(shortcutRuntimeOverrides ? { runtimeOverrides: shortcutRuntimeOverrides } : {}),
       attachments: attachmentPaths,
@@ -1793,11 +1799,12 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
       }
       const continuationQuestionId = questionSubmissionId || scheduledQuestions[0]?.id || "";
       const scheduledContinuation = scheduledQuestions.length > 0 || Boolean(questionSubmissionId && getQuestion(questionSubmissionId)?.sessionThreadKey);
+      checkForkReplay(entry.slug, syntheticFork?.forkBoundary);
       let threadContext = threadClean ? "" : syntheticFork?.threadContext || "";
       // Replay the earlier thread when the bot is first pulled into an existing thread OR when the
       // engine was just switched (the new engine starts a fresh, blind session — give it context).
       if (!scheduledContinuation && !syntheticFork && !threadClean && event.thread_ts && (!(await hasThreadSession(entry.slug, threadKey)) || engineSwitched)) {
-        threadContext = await fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId });
+        threadContext = await fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId, afterMs: handoffAfterClear(entry.slug, threadKey) });
       }
       // The first turn in a code channel starts blind: give it the origin thread the channel was
       // opened from, so the task's discussion so far is in front of it.
@@ -1847,6 +1854,7 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
         ...(continuationQuestionId ? { questionSubmissionId: continuationQuestionId } : {}),
         text: textForRun,
         ...(syntheticFork?.sourceSessionId ? { forkSourceSessionId: syntheticFork.sourceSessionId } : {}),
+        ...(syntheticFork?.forkBoundary ? { forkBoundary: syntheticFork.forkBoundary } : {}),
         ...(syntheticFork?.fallbackHistory ? { forkFallback: syntheticFork.fallbackHistory } : {}),
         ...(shortcutRuntimeOverrides ? { runtimeOverrides: shortcutRuntimeOverrides } : {}),
         attachments: attachmentPaths,
@@ -1896,8 +1904,9 @@ export async function processMessageEvent(event, client, { botUserId = "", teamI
           updateActiveRunRuntime(runId, runtime);
           status.onRuntimeResolved?.(runtime);
         },
-        getFallbackContext: fallbackContextFetcher({ threadContext, threadClean }, () =>
-          fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId })),
+        getFallbackContext: fallbackContextFetcher({ threadContext, threadClean }, (afterMs = 0) =>
+          fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId,
+          afterMs: Math.max(afterMs, handoffAfterClear(entry.slug, threadKey)) })),
       };
       // ONE bounded auto-resume: a recoverable process death (see runDeathRecovery) doesn't
       // surface an error the user would answer with "continue" anyway — send that turn

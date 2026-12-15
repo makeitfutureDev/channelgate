@@ -14,6 +14,7 @@
 // user-visible error, never a blocked turn. Replayed text is untrusted: it is framed as quoted
 // conversation, collapsed to one line per message and defanged of our own framing sentinels.
 import { neutralizeSentinels } from "../slack/util.js";
+import { handoffAfterClear } from "../gateway/session-handoff.ts";
 import { hasThreadSession } from "../gateway/sessions.js";
 import { platformOr } from "./registry.js";
 
@@ -47,7 +48,7 @@ const oneLine = (value) => String(value || "").replace(/\s+/g, " ").trim();
 
 // The rows a connector's readHistory returns ({ id?, name?, createTime, sender, text, attachments })
 // → the framed excerpt, or "" when nothing earlier remains. Exported for tests.
-export function formatThreadExcerpt(rows, { label = "chat", triggerIds = [], triggerTime = "" } = {}) {
+export function formatThreadExcerpt(rows, { label = "chat", triggerIds = [], triggerTime = "", afterMs = 0 } = {}) {
   const ids = new Set(triggerIds.filter(Boolean).map(String));
   const list = Array.isArray(rows) ? rows : [];
   // Cut at the triggering message: neither it nor anything posted after it is "earlier".
@@ -56,6 +57,8 @@ export function formatThreadExcerpt(rows, { label = "chat", triggerIds = [], tri
   let prior = at >= 0 ? list.slice(0, at)
     : Number.isFinite(cutoff) ? list.filter((m) => !(Date.parse(m?.createTime) >= cutoff)) : list.slice();
   prior = prior.filter((m) => !ids.has(String(m?.id || "")) && !ids.has(String(m?.name || "")));
+
+  if (afterMs > 0) prior = prior.filter((m) => Date.parse(m?.createTime) > afterMs);
 
   const lines = [];
   for (const m of prior.slice(-HYDRATION_MAX_MESSAGES)) {
@@ -88,15 +91,19 @@ export function formatThreadExcerpt(rows, { label = "chat", triggerIds = [], tri
 }
 
 // The excerpt for one message's thread, or "" (no scope, nothing earlier, any failure).
-export async function threadExcerpt({ connector, message, timeoutMs = HYDRATION_TIMEOUT_MS, log = console } = {}) {
+export async function threadExcerpt({ connector, message, timeoutMs = HYDRATION_TIMEOUT_MS, log = console, afterMs = 0, slug = "", sessionKey = "", turnHandoff = false } = {}) {
   const scope = typeof connector?.hydrationScope === "function" ? connector.hydrationScope(message) : null;
   if (!scope?.threadKey || typeof connector?.readHistory !== "function") return "";
   const platform = connector.platform || message?.platform || "chat";
   try {
-    const rows = await withTimeout(connector.readHistory({
-      conversationId: message.conversationId, threadKey: scope.threadKey, limit: FETCH_LIMIT,
-    }), timeoutMs);
-    return formatThreadExcerpt(rows, { label: platformOr(platform).label, triggerIds: scope.triggerIds || [], triggerTime: scope.triggerTime || "" });
+    const args = { conversationId: message.conversationId, threadKey: scope.threadKey || "", limit: FETCH_LIMIT };
+    const read = turnHandoff && connector.readHandoff
+      ? connector.readHandoff({ ...args, triggerIds: scope.triggerIds || [], triggerTime: scope.triggerTime || "", signal: AbortSignal.timeout(timeoutMs) })
+      : connector.readHistory(args);
+    const rows = await withTimeout(read, timeoutMs);
+    return formatThreadExcerpt(rows, { label: platformOr(platform).label,
+      triggerIds: scope.triggerIds || [], triggerTime: scope.triggerTime || "",
+      afterMs: Math.max(afterMs, slug && sessionKey ? handoffAfterClear(slug, sessionKey) : 0) });
   } catch (error) {
     const reason = error?.code === "ETIMEDOUT" ? "timeout" : /approv|scope/i.test(String(error?.message)) ? "scope" : "error";
     logOnce(log, `${platform}:${reason}`, `[${platform}] thread hydration skipped (${reason}): ${oneLine(error?.message).slice(0, 300)} — the turn runs without the earlier thread messages; further ${reason} skips are not logged`);
@@ -112,12 +119,12 @@ export async function hydrateFreshThread({ connector, message, slug, sessionKey,
   const scope = typeof connector?.hydrationScope === "function" ? connector.hydrationScope(message) : null;
   if (!scope?.threadKey || !slug || !sessionKey) return "";
   if (await hasSession(slug, sessionKey)) return "";
-  return threadExcerpt({ connector, message, ...options });
+  return threadExcerpt({ connector, message, slug, sessionKey, turnHandoff: true, ...options });
 }
 
 // The lazy fetcher run.js calls when a resumed session must be replaced mid-turn (a session heal,
 // an explicit engine switch, a cross-engine failover). null where the thread has no scope.
 export function threadContextFetcher({ connector, message, ...options } = {}) {
   const scope = typeof connector?.hydrationScope === "function" ? connector.hydrationScope(message) : null;
-  return scope?.threadKey ? () => threadExcerpt({ connector, message, ...options }) : null;
+  return scope?.threadKey ? (afterMs = 0) => threadExcerpt({ connector, message, ...options, turnHandoff: true, afterMs }) : null;
 }
