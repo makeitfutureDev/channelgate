@@ -113,6 +113,22 @@ test("the settled card says the outcome; a started job is one Check status click
   assert.deepEqual(started.actions.map((item: Json) => [item.action, item.label]), [[BACKGROUND_STATUS_ACTION, "Check status"]]);
 });
 
+test("a settled card whose action opened a conversation links it, drawn as a link button on every chat system", () => {
+  const url = "https://app.slack.com/client/T0TEAM/C0CODE";
+  const opened = approvalOutcomeNotice({ kind: "consumed", toolName: "code_channel", who: "A", reason: "Approved by A", completed: true,
+    message: "✅ Opened code channel #fix-export for: Fix the export", link: { label: "Open the code channel", url } } as any);
+  assert.equal(opened.text, "✅ Approved by A. ✅ Opened code channel #fix-export for: Fix the export This exact approval is now consumed.");
+  assert.deepEqual(opened.actions.map((item: Json) => [item.kind, item.label, item.url]), [["link", "Open the code channel", url]]);
+  const slack = renderUiBlocks(opened) as Json;
+  const linkButtons = slack.blocks.flatMap((block: Json) => block.elements || []).filter((item: Json) => item.url);
+  assert.deepEqual(linkButtons.map((item: Json) => [item.text.text, item.url]), [["Open the code channel", url]]);
+  assert.doesNotMatch(JSON.stringify(slack.blocks), /&lt;#/);
+  // An address that is no http(s) link is left out rather than drawn.
+  const bare = approvalOutcomeNotice({ kind: "consumed", toolName: "code_channel", who: "A", reason: "Approved by A", completed: true,
+    message: "Opened.", link: { label: "Open", url: "slack://channel?id=C0CODE" } } as any);
+  assert.deepEqual(bare.actions, []);
+});
+
 // ── Drawn on each chat system ───────────────────────────────────────────────────────────────────
 
 test("Teams: per-scope buttons carry their answer and read no input; Comment reads the comment box", () => {

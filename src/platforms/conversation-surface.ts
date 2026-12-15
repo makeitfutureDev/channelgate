@@ -15,6 +15,7 @@ import { slackConversationSurface } from "../slack/conversation-surface.ts";
 import { googleChatWorkspaceContext } from "./googlechat/workspace-access.js";
 import { teamsWorkspaceContext } from "./msteams/workspace-access.js";
 import { createThreadConversationSurface } from "./thread-conversation-surface.ts";
+import { platformOfConversation } from "./ids.js";
 import type { SavedAnswer } from "../gateway/turn-answer.ts";
 import type { BeyondConversation } from "../gateway/conversation-counts.ts";
 
@@ -220,4 +221,21 @@ export function conversationSurface(platform: string): ConversationSurface {
   const surface = surfaces.get(platform);
   if (!surface) throw Object.assign(new Error(`Working with conversations from elsewhere is not available on ${platform} yet.`), { status: 501, code: "surface_unavailable" });
   return surface;
+}
+
+/**
+ * A web link that opens a conversation (not one of its threads) on its own chat system, for a card
+ * button: the surface's `channelLink`, its web client where the chat system has an app and a web
+ * client. "" when the chat system has no surface or no link can be derived. The caller has already
+ * checked that the people who see the link may open the conversation (the chat system still
+ * enforces its own access on open).
+ */
+export async function conversationWebLink(conversationId: string): Promise<string> {
+  try {
+    const surface = conversationSurface(platformOfConversation(conversationId));
+    const url = String(await surface.channelLink?.(null, conversationId, { browser: true }) || "");
+    return /^https?:\/\//i.test(url) ? url : "";
+  } catch {
+    return "";
+  }
 }

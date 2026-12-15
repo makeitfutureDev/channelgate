@@ -8,6 +8,12 @@ let epoch = 0;
 // then decided (absent, archived, or not a bot channel) rather than still unknown.
 let settledEpoch = -1;
 const verified = new Set();
+// Callers waiting for a conversation's membership to be decided (waitForSlackMembership). Each is
+// re-checked whenever the gate's state moves.
+const waiters = new Set();
+function changed() {
+  for (const check of [...waiters]) check();
+}
 
 export function isSlackMembershipChannel(meta = {}) {
   // A missing or unknown platform is a stored Slack row (platformOr), so it keeps Slack's check.
@@ -18,19 +24,41 @@ export function isSlackMembershipChannel(meta = {}) {
 export function invalidateSlackMembership() {
   enabled = true;
   verified.clear();
-  return ++epoch;
+  ++epoch;
+  changed();
+  return epoch;
 }
 export function slackMembershipEpoch() { return epoch; }
 export function confirmSlackMembership(channelId, expectedEpoch = epoch) {
   if (expectedEpoch !== epoch) return false;
   verified.add(channelId);
+  changed();
   return true;
 }
-export function revokeSlackMembership(channelId) { verified.delete(channelId); }
+export function revokeSlackMembership(channelId) { verified.delete(channelId); changed(); }
 export function settleSlackMembership(expectedEpoch = epoch) {
   if (expectedEpoch !== epoch) return false;
   settledEpoch = epoch;
+  changed();
   return true;
+}
+// Is this conversation confirmed for the current connection (or is the gate not in force)?
+export function isSlackMembershipVerified(channelId) {
+  return !enabled || verified.has(channelId);
+}
+// Resolves true once this conversation's membership is decided for the current connection
+// (slackMembershipSettled), false when `timeoutMs` passes first. Work that must not fail merely
+// because a reconnect's membership pass is still running waits here, then meets the real outcome.
+export function waitForSlackMembership(channelId, { timeoutMs = 60_000 } = {}) {
+  if (slackMembershipSettled(channelId)) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let timer = null;
+    const finish = (value) => { clearTimeout(timer); waiters.delete(check); resolve(value); };
+    function check() { if (slackMembershipSettled(channelId)) finish(true); }
+    timer = setTimeout(() => finish(false), Math.max(0, Number(timeoutMs) || 0));
+    timer.unref?.();
+    waiters.add(check);
+  });
 }
 // Has this conversation's membership been decided since the last reconnect? True once the channel
 // is confirmed, or once a complete pass for the current connection has finished. Work held while

@@ -8,10 +8,13 @@
 import path from "node:path";
 import { resolveSlackConfig } from "../config/settings.js";
 import { upsertChannelEntry, getChannelMeta, saveChannelMeta, patchChannelMeta } from "../config/store.js";
-import { ensureChannelFolder } from "../gateway/folders.js";
-import { confirmSlackMembership, slackMembershipEpoch } from "../gateway/channel-membership.js";
-import { agentPresentPatch } from "../gateway/conversation-presence.ts";
+import { assertChannelNotArchived, ensureChannelFolder } from "../gateway/folders.js";
+import {
+  confirmSlackMembership, isSlackMembershipChannel, isSlackMembershipVerified, slackMembershipEpoch, waitForSlackMembership,
+} from "../gateway/channel-membership.js";
+import { agentPresentPatch, conversationClosedPatch } from "../gateway/conversation-presence.ts";
 import { withChannelMembershipLock } from "../platforms/membership-lock.ts";
+import { botMembershipActivity } from "./members.js";
 import { logEvent } from "../util/logger.js";
 import {
   CODE_CHANNEL_VIEW_MAX_BYTES, computeCodeChannelDiff, decideCodeChannelMode, describeRepository,
@@ -209,20 +212,106 @@ export async function defaultContextItems(cc, originDir) {
   return items;
 }
 
+// How long an open waits for a reconnect's membership pass to decide the origin or the new
+// channel. The pass settles within seconds on a typical install; a dead connection retries later.
+export const CODE_CHANNEL_MEMBERSHIP_WAIT_MS = 60_000;
+
+const gone = (meta) => !meta || meta.archived === true || meta.botMembership === "absent";
+
+// The origin first: nothing is created for a conversation whose membership the gateway cannot
+// vouch for. While a reconnect's pass is still deciding it, the open waits for that decision; an
+// origin the pass finds gone (archived, bot removed) is refused with its own sentence.
+async function assertOriginMembership(originChannelId, originSlug, originMeta, waitMs) {
+  const meta = { ...(originMeta || {}), channelId: originMeta?.channelId || originChannelId };
+  if (!isSlackMembershipChannel(meta)) return;
+  await waitForSlackMembership(meta.channelId, { timeoutMs: waitMs });
+  await assertChannelNotArchived(originSlug, meta);
+}
+
+// One look at the new channel under its membership lock: "confirmed", "gone" (a membership pass
+// or event decided the bot is not in it, or Slack closed it) or "unknown". `epoch` is the epoch
+// the create ran in: a confirmation for it counts only while no reconnect has started since.
+async function createdChannelState(channelId, slug, epoch) {
+  return withChannelMembershipLock(channelId, async () => {
+    const stored = await getChannelMeta(slug);
+    if (gone(stored)) return "gone";
+    if (isSlackMembershipVerified(channelId)) return "confirmed";
+    if (epoch !== null && stored.botMembership === "member" && confirmSlackMembership(channelId, epoch)) return "confirmed";
+    return "unknown";
+  });
+}
+
+// The reconnect's pass finished (or did not finish in time) without deciding this channel: its
+// snapshot of the conversations was taken before the record existed. Ask Slack itself, for the
+// current connection, as the pass would have: a member, not archived, and no membership event for
+// the bot since the question was asked.
+async function confirmFromSlack(channelId, slug, api) {
+  const epoch = slackMembershipEpoch();
+  const activity = botMembershipActivity();
+  let channel = {};
+  try { channel = (await api("conversations.info", { channel: channelId }))?.channel || {}; } catch { return false; }
+  if (channel.is_member !== true || channel.is_archived === true) return false;
+  return withChannelMembershipLock(channelId, async () => {
+    if (activity !== botMembershipActivity() || epoch !== slackMembershipEpoch()) return false;
+    const stored = await patchChannelMeta(slug, (current) => (gone(current) ? null : current.botMembership === "member" ? {} : agentPresentPatch()));
+    return Boolean(stored) && confirmSlackMembership(channelId, epoch);
+  });
+}
+
+// The bot created this channel, so it is a member; the membership gate is told so. When a
+// reconnect started after the epoch was read (the approval landed as Slack reconnected), that
+// confirmation counts for nothing by design: the open then waits for the reconnect's own pass to
+// decide the channel, as it decides every other, and only when the pass never saw it asks Slack.
+async function confirmCreatedChannel({ channelId, slug, epoch, api, waitMs }) {
+  let state = await createdChannelState(channelId, slug, epoch);
+  if (state === "unknown") {
+    await waitForSlackMembership(channelId, { timeoutMs: waitMs });
+    state = await createdChannelState(channelId, slug, null);
+    if (state === "unknown" && await confirmFromSlack(channelId, slug, api)) state = "confirmed";
+  }
+  if (state === "confirmed") return;
+  if (state === "gone") throw Object.assign(new Error("Slack reports the bot is not in the new channel, or that it was closed"), { code: "channel_archived" });
+  throw Object.assign(new Error("Slack channel membership could not be verified while Slack reconnected"), { code: "channel_membership_unverified" });
+}
+
+// Slack created the channel but the open cannot finish. Nothing may run there and the card must
+// not call a working channel failed: close the Slack session and archive the channel, record the
+// failure on its row (src/gateway/folders.js assertChannelNotArchived refuses every message,
+// kickoff and spawn there from then on), and say exactly that.
+async function abandonCreatedChannel({ channelId, slug, label, error, api }) {
+  const reason = String(error?.message || error || "unknown error").replace(/\.$/, "");
+  await setCodeChannelStatus(channelId, "closed", {}, { api }).catch(() => {});
+  let archived = false;
+  try { await archiveCodeChannelApi(channelId, "", { api }); archived = true; } catch (e) { archived = e?.code === "already_archived"; }
+  if (slug) {
+    const at = new Date().toISOString();
+    await withChannelMembershipLock(channelId, () => patchChannelMeta(slug, (current) => (current
+      ? { ...(current.archived ? {} : conversationClosedPatch({ at })), codeChannel: { ...(current.codeChannel || {}), archivedAt: at, openFailed: reason.slice(0, 300) } }
+      : null))).catch(() => {});
+  }
+  void logEvent("code_channel_open_failed", { channel: channelId, slug: slug || "", archived, reason: reason.slice(0, 300) });
+  const where = archived ? "It has been archived" : "It could not be archived automatically, so archive it in Slack";
+  return Object.assign(new Error(`Slack created the code channel ${label}, but it could not be set up (${reason}). ${where}; nothing will run in it. Ask again to open a new one.`),
+    { code: error?.code, cause: error });
+}
+
 /**
  * Open a code channel for a task: create it in Slack (origin-linked, so its members may join and
  * Slack names it after the request when no name is given), register it as a CHILD of the origin
  * conversation, create the task worktree when the origin folder is a repository, mark the session
- * active, and pin the context bar. Returns what the approval card and the kickoff need.
+ * active, and pin the context bar. Returns what the approval card and the kickoff need. Either the
+ * whole open completes, or it fails before Slack creates anything, or the channel Slack created is
+ * archived and the failure says so (never a working channel reported as failed).
  */
 export async function openCodeChannel({
   originChannelId, originSlug, originEntry, originMeta, originDir, originThreadTs, originMessageTs,
   requesterId, name = "", task = "", mode = "auto", isPrivate, teamId = "",
-}, { api = slackApi } = {}) {
+}, { api = slackApi, membershipWaitMs = CODE_CHANNEL_MEMBERSHIP_WAIT_MS } = {}) {
   const sessionId = `cgcc:${originChannelId}:${originThreadTs || originMessageTs || Date.now()}`;
   const decision = decideCodeChannelMode(originDir, mode);
+  await assertOriginMembership(originChannelId, originSlug, originMeta, membershipWaitMs);
   // Read before the create: a reconnect after this point starts a new membership epoch, and the
-  // confirmation below then counts for nothing (the reconnect's own pass decides the channel).
+  // confirmation below then waits for the reconnect's own pass (confirmCreatedChannel).
   const membershipEpoch = slackMembershipEpoch();
   const channelId = await createCodeChannel({
     name: String(name || "").trim().slice(0, 80),
@@ -231,15 +320,40 @@ export async function openCodeChannel({
     sessionId,
     isPrivate,
   }, { api });
-  let info;
-  try {
-    info = await conversationInfo(channelId, { api });
-  } catch {
-    info = { name: name ? `#${name}` : channelId, isPrivate: Boolean(isPrivate) };
-  }
-  const entry = await upsertChannelEntry(channelId, { name: info.name, type: info.isPrivate ? "group" : "channel", isDM: false, platform: "slack" });
+  let label = name ? `#${String(name).trim().slice(0, 80)}` : "";
+  let entry = null;
+  let meta;
+  let cc;
   let worktree = { ok: false, error: "" };
-  if (decision.mode === "worktree") worktree = await prepareCodeChannelWorktree({ root: originDir, slug: entry.slug });
+  try {
+    let info;
+    try {
+      info = await conversationInfo(channelId, { api });
+    } catch {
+      info = { name: name ? `#${name}` : channelId, isPrivate: Boolean(isPrivate) };
+    }
+    if (info.name && info.name !== channelId) label = info.name;
+    entry = await upsertChannelEntry(channelId, { name: info.name, type: info.isPrivate ? "group" : "channel", isDM: false, platform: "slack" });
+    if (decision.mode === "worktree") worktree = await prepareCodeChannelWorktree({ root: originDir, slug: entry.slug });
+    ({ meta, cc } = await saveCodeChannelRecord({ channelId, entry, originMeta, originChannelId, originSlug, originThreadTs, originMessageTs, sessionId, requesterId, teamId, task, decision, worktree }));
+    await confirmCreatedChannel({ channelId, slug: entry.slug, epoch: membershipEpoch, api, waitMs: membershipWaitMs });
+    await ensureChannelFolder(entry.slug, meta);
+  } catch (error) {
+    throw await abandonCreatedChannel({ channelId, slug: entry?.slug || "", label: label || "(a new channel)", error, api });
+  }
+  const items = await defaultContextItems(cc, originDir);
+  await Promise.allSettled([
+    setCodeChannelStatus(channelId, "active", { title: name || cc.task.slice(0, 120) }, { api }),
+    setCodeChannelContext(channelId, items, { api }),
+  ]);
+  void logEvent("code_channel_opened", { channel: originChannelId, author: requesterId, slug: originSlug, codeChannel: channelId, codeSlug: entry.slug, mode: cc.mode, branch: cc.branch, worktreeOk: worktree.ok });
+  return { channelId, slug: entry.slug, name: entry.name, meta, mode: cc.mode, branch: cc.branch, worktree: cc.worktree, worktreeError: cc.worktreeError, note: decision.note || "" };
+}
+
+// The new channel's record: a CHILD of the origin with its own identity, and the bot recorded as
+// a member (it created the channel; the origin's own membership state is never inherited). A save
+// never overrides lifecycle fields a membership event already stored (config/store.js saveChannelMeta).
+async function saveCodeChannelRecord({ channelId, entry, originMeta, originChannelId, originSlug, originThreadTs, originMessageTs, sessionId, requesterId, teamId, task, decision, worktree }) {
   const cc = {
     originChannelId,
     originSlug,
@@ -258,28 +372,12 @@ export async function openCodeChannel({
     archivedAt: "",
   };
   const existing = await getChannelMeta(entry.slug);
-  // The bot created this channel, so it is a member of it: the record says so (the origin's own
-  // membership state is never inherited), and the membership gate is told so. While Slack
-  // membership is being re-verified after a reconnect, nothing else would confirm a channel made
-  // seconds ago, and provisioning its folder would refuse it. A save never overrides lifecycle
-  // fields a membership event already stored (config/store.js saveChannelMeta).
   const meta = inheritedCodeChannelMeta(originMeta, {
     channelId, name: entry.name, type: entry.type, platform: "slack", codeChannel: { ...(existing?.codeChannel || {}), ...cc },
     ...agentPresentPatch(),
   });
   await saveChannelMeta(entry.slug, meta);
-  await withChannelMembershipLock(channelId, async () => {
-    const stored = await getChannelMeta(entry.slug);
-    if (stored?.botMembership === "member" && !stored.archived) confirmSlackMembership(channelId, membershipEpoch);
-  });
-  await ensureChannelFolder(entry.slug, meta);
-  const items = await defaultContextItems(cc, originDir);
-  await Promise.allSettled([
-    setCodeChannelStatus(channelId, "active", { title: name || cc.task.slice(0, 120) }, { api }),
-    setCodeChannelContext(channelId, items, { api }),
-  ]);
-  void logEvent("code_channel_opened", { channel: originChannelId, author: requesterId, slug: originSlug, codeChannel: channelId, codeSlug: entry.slug, mode: cc.mode, branch: cc.branch, worktreeOk: worktree.ok });
-  return { channelId, slug: entry.slug, name: entry.name, meta, mode: cc.mode, branch: cc.branch, worktree: cc.worktree, worktreeError: cc.worktreeError, note: decision.note || "" };
+  return { meta, cc };
 }
 
 // The last diff each code channel published, so an unchanged tree is not re-sent every turn.

@@ -2,6 +2,16 @@
 
 ## 0.7.3 — in development
 
+- Fixed: a Slack code channel approved at the moment Slack reconnected still answered "Approved
+  action could not start" ("Slack channel membership has not been verified"), while the channel,
+  its record and its task branch existed and a first turn ran in it. The open now waits for the
+  reconnect's membership check to decide the channel it just created (and asks Slack itself when
+  that check never saw it), and waits for the origin channel's check before creating anything; an
+  origin the check finds gone is refused with nothing created. When an open still fails after
+  Slack created the channel, the channel is archived, the answer says so, and nothing runs in it.
+  The settled card names the channel and links it with an "Open the code channel" button instead
+  of showing raw `<#C…>` markup (the archive card names it too).
+
 - Fixed: the "Approve connector access change" card (a Composio call that changes Slack, Teams or
   Google Chat membership) stayed clickable after the turn that asked for it was stopped, the
   engine cancelled the call or its connection closed, and a late **Approve once** repainted it

@@ -11,6 +11,50 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A code channel approved while Slack reconnects opens fully or not at all (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, Slack code channels: "A child of the channel it came
+from" and "Never half open"). Engine-independent: the channel is created, confirmed and
+provisioned by the approval click before any turn runs, and no engine reads the card.
+
+```sh
+node scripts/run-tests.mjs test/code-channel-open-membership.test.ts test/code-channels.test.js test/approval-card.test.ts test/control-plane-approvals.test.js
+npm run check:types && npm run check:static
+```
+
+- [x] Automated (2026-12-14): `test/code-channel-open-membership.test.ts`: with the real
+  membership pass (`createBotMembershipRecovery`), a reconnect that starts while Slack creates the
+  channel and a pass that reaches the new record afterwards, the open waits for the pass and
+  completes (`code_channel_opened`, `botMembership: "member"`, the gate passes; before the fix it
+  failed with "Slack channel membership has not been verified", the live error); a pass that never
+  saw the new record is followed by Slack's own `conversations.info` answer; an origin still being
+  verified is waited for, and one the pass finds without the bot is refused with no Slack call to
+  create and no record; an open whose new channel Slack says the bot is not in archives it in
+  Slack, records `codeChannel.openFailed`, writes no `code_channel_opened`, answers "Slack created
+  the code channel #… but it could not be set up … It has been archived", and `ensureChannelFolder`
+  refuses the channel (`channel_archived`) also after a sweep marks it present again.
+  `test/code-channels.test.js`: the applied `code_channel` open says `#code-task`, never `<#`, and
+  hands over `opened: { conversationId, label }`; the archive answer names the channel.
+  `test/approval-card.test.ts`: the settled card with a link draws one link button (Slack: a button
+  with the URL; no `&lt;#` anywhere), a non-http address is left out.
+  `test/control-plane-approvals.test.js`: the executor passes a well-formed `opened` through and
+  drops a malformed one.
+
+Live acceptance (engine-independent; QA registry case `CODE-CHANNEL-OPEN-RECONNECT-01`). Fixture:
+a Slack QA channel on Xavier where code channels are enabled, an admin session on the admin
+dashboard's Approvals page in a second window.
+- [ ] Ask the agent in a thread to open a code channel for a small task; leave the card pending.
+  Reconnect Slack (Settings → Slack, "Connect Slack", or restart the gateway) and approve the card
+  on the Approvals page the moment the dashboard shows Slack connected (the membership pass takes
+  1–4 s on Xavier, so the click must land inside that window; repeat until the gateway log shows
+  the approval within 4 s after `[slack] connected as`). Pass: the card says "Approved and
+  applied", names the channel as `#…` and carries an "Open the code channel" button that opens it;
+  exactly one `code_channel_opened` event, no `code_channel_open_failed`; the first turn runs in the
+  new channel. Fail: "Approved action could not start", or raw `<#C…>` on the card.
+- [ ] Negative: remove the bot from the origin channel while Slack is disconnected, reconnect and
+  approve a pending code-channel card inside the same window. Pass: the card says the action could
+  not start because the channel is archived (bot removed); no new Slack channel exists.
+
 ## A Composio connector card closes when the call waiting on it ends (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3). The "Approve connector access change" card is asked by
@@ -1772,7 +1816,9 @@ npm run check:types && npm run check:static
   invalidated as after a reconnect and the origin stamped `pending`, `openCodeChannel` with a stub
   Slack API succeeds, writes `code_channel_opened`, stores `botMembership: "member"` and passes
   `assertChannelMembership`, while a channel the bot did not create is still refused; a reconnect
-  during the create is not papered over (refused, no event); `inheritedCodeChannelMeta` never
+  during the create is not papered over (refused, no event; superseded by the section "A code
+  channel approved while Slack reconnects opens fully or not at all": the open now waits for that
+  reconnect's pass); `inheritedCodeChannelMeta` never
   copies the origin's membership or archive fields and keeps the code channel's own.
 
 Live acceptance (engine-independent). Fixture: a Slack QA channel on Xavier where code channels

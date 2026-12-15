@@ -14005,8 +14005,24 @@ their normal streaming behavior.
   membership state (whether the bot is in it, whether it was closed; never the origin's); it mounts
   the same host folder. The bot created the channel, so opening it records the bot as a member and
   confirms that to the membership gate, also while Slack membership is being verified again after a
-  reconnect (unless a further reconnect happened during the create). The origin's gateway-owned default folder is accepted as its folder regardless of
-  the allowlisted filesystem root; a custom origin folder still passes containment.
+  reconnect. When a reconnect starts during the open (an approval given as Slack reconnects), that
+  confirmation counts for nothing: the open waits (up to a minute) for the reconnect's membership
+  pass to decide the new channel like every other, and when the pass never saw it (its list of
+  conversations was read before the record existed) asks Slack itself (`conversations.info`: a
+  member, not archived, no membership event meanwhile). The origin is decided first: while its
+  membership is unverified the open waits for the pass, and an origin the pass finds archived or
+  without the bot is refused before Slack creates anything. The origin's gateway-owned default
+  folder is accepted as its folder regardless of the allowlisted filesystem root; a custom origin
+  folder still passes containment.
+- **Never half open.** When the open fails after Slack created the channel (its membership cannot
+  be confirmed, its folder cannot be provisioned), the gateway closes the session, archives the
+  channel in Slack, records `codeChannel.openFailed` and `archivedAt` on its row and logs
+  `code_channel_open_failed`; the card's error names the channel and says it was archived (or that
+  it must be archived in Slack when that call failed). No first turn is started, and every message,
+  held message or kickoff there meets "This code channel could not be opened, so nothing runs in
+  it", also if a later sweep finds the channel open in Slack again. The success card names the
+  channel (`#name`, never raw `<#C…>` markup, which a settled card shows as written) and carries an
+  "Open the code channel" link button (the conversation surface's web link) on every chat system.
 - **Files: a task branch by default.** When the origin folder is a git repository the daemon
   creates branch `code/<slug>` in a worktree at `.worktrees/<slug>` inside it (from the checkout's
   upstream, else its exact HEAD commit; `.worktrees/` is added to `info/exclude`; a taken branch
