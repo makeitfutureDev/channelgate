@@ -3,7 +3,9 @@ name: gateway-usage
 description: >-
   {{PLATFORM}} operating manual for every ChannelGate turn. Use at the start of EVERY task
   because the assistant runs inside {{PLATFORM}} and its output is posted back into the
-  conversation. Also use whenever a request involves formatting a reply or @mention, an
+  conversation.
+  A request for a form, survey or questionnaire gets a real question card (`gateway` → `ask_questions`), not a file, unless the person asks for the code. <!--if:question-forms-->
+  Also use whenever a request involves formatting a reply or @mention, an
   inline Markdown table, sortable/filterable data table, CSV/TSV export, list,
   chart, graph, data visualization, trend, comparison, canvas, message, reminder, scheduled
   task, history/search, attached video or screen recording, channel memory or rules, background job, clarification questions, approval, or channel/gateway

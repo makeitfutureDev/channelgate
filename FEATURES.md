@@ -4088,6 +4088,14 @@ condition, the same capability that ships `references/questions.md`). Slack's fi
 adds that such text is not "text you generate that isn't on disk" for the snippet upload. This
 folds a deployment's own guide override into the shipped text.
 
+Since 2026-12-14 the manual's catalog `description` carries the form trigger too, as its second
+sentence: "A request for a form, survey or questionnaire gets a real question card (`gateway` →
+`ask_questions`), not a file, unless the person asks for the code." An engine that opens a skill
+only when its listing matches the request (Claude Code) sees the description and not the body, and
+its listing cuts a long description (this one was cut after "clarification questions,"), so the
+trigger sits near the front. The line carries the same `question-forms` condition: a chat system
+without question forms is never told to post one. No per-turn text was added.
+
 - **Every chat system**: Slack, Microsoft Teams and Google Chat; fenced code blocks render on all
   three, and their long-reply splitters keep a fence valid across a split (Slack's posted replies
   and follow-ups through `chunkMrkdwn`, Teams and Google Chat through `chunkText`).

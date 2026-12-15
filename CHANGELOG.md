@@ -2,6 +2,11 @@
 
 ## 0.7.3 — in development
 
+- Fixed: with Claude Code, "make me a short feedback form with three questions" wrote an HTML file
+  and described it instead of posting a question card. The operating manual's short description,
+  the part of it Claude Code always sees, now says near its start that a request for a form,
+  survey or questionnaire gets a real question card (`ask_questions`), not a file. Only where the
+  chat system can answer a question form; every harness.
 - Fixed: with Claude Code, asking "which settings does this conversation have?" got an answer
   from the switch list in the agent's instructions instead of the full list with who may change
   each setting, "work in <folder> from now on" ran a `cd` in the container instead of changing the

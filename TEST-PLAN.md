@@ -11,6 +11,31 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A request for a form is routed to the question card from the manual's description (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "JSON and manifests arrive as copyable code blocks").
+Live `JSON-CODEBLOCK-02` failed on Claude Code (Codex passed): "make me a short feedback form with
+three questions" wrote `feedback-form.html` and described it, and the `gateway-usage` manual was
+never opened. Claude Code sees a skill's catalog description, not its body, until it opens it; the
+description named no form, survey or questionnaire, and its listing cut the description after
+"clarification questions,". The description's second sentence now routes such a request to
+`ask_questions`, behind the `question-forms` condition. No per-turn text added.
+
+```sh
+node scripts/run-tests.mjs test/guide-delivery-format.test.ts
+```
+
+- [x] `test/guide-delivery-format.test.ts` ("the manual's description names the form trigger
+  early, only where question forms work"): for Slack, Microsoft Teams and Google Chat, the
+  materialized `SKILL.md` front matter parses, and where `questionForms` holds its description
+  routes a form to `ask_questions` within the first 400 characters; elsewhere it names neither a
+  questionnaire nor `ask_questions`; no marker leaks. Failed before the fix.
+- [ ] Live, on Xavier after landing, once on a Claude channel and once on a Codex channel (the
+  registry case's own fixture), new root thread, as a channel member: registry case
+  `JSON-CODEBLOCK-02`, "make me a short feedback form with three questions". Pass: a real
+  `ask_questions` card with three questions is posted (a `question_requests` row), no HTML or JSON
+  file is written in its place, on both engines.
+
 ## Asked about or to change a setting, the agent uses `list_settings` and `change_setting` (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same title). Claude Code defers the gateway's MCP tools:

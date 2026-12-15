@@ -45,6 +45,30 @@ test("every chat system's manual carries the JSON/manifest rule; the form senten
   }
 });
 
+// The catalog listing (name + description) is the one part of the manual an engine that opens a
+// skill only on demand always sees, and a long description is cut there (Claude Code cut this one
+// after "clarification questions,", ~540 characters). The form trigger therefore sits in the
+// description's first 400 characters, wherever a question form can be answered, and nowhere else.
+const { parseFrontmatter } = await load("../src/gateway/skills/frontmatter.js");
+const FORM_TRIGGER = /A request for a form, survey or questionnaire gets a real question card \(`gateway` → `ask_questions`\), not a file/;
+test("the manual's description names the form trigger early, only where question forms work", async () => {
+  for (const platform of ["slack", "msteams", "googlechat"]) {
+    const guide = await materialize(platform);
+    try {
+      const description = String(parseFrontmatter(guide.skill).data.description || "");
+      assert.match(description, /operating manual for every ChannelGate turn/, `${platform}: the description parses`);
+      if (platformSupports(platform, "questionForms") === true) {
+        const at = description.search(FORM_TRIGGER);
+        assert.ok(at >= 0, `${platform}: the description routes a form to ask_questions: ${description}`);
+        assert.ok(at < 400, `${platform}: the form trigger starts within the first 400 characters (at ${at})`);
+      } else {
+        assert.doesNotMatch(description, /questionnaire|ask_questions/, platform);
+      }
+      assert.doesNotMatch(description, /<!--/, `${platform}: no marker leaks into the description`);
+    } finally { await guide.cleanup(); }
+  }
+});
+
 test("Slack's file page keeps manifests out of the snippet upload", async () => {
   const guide = await materialize("slack");
   try {
