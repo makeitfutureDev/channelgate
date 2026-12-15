@@ -57,7 +57,8 @@ import { platformOfConversation } from '../platforms/ids.js';
 import { postDirectMessage } from '../platforms/notify.js';
 import { DEFAULT_PLATFORM, capabilitiesFor, isPlatformId, platformLabel } from '../platforms/registry.js';
 import { accountPlatform, personIdentities } from '../gateway/person-identities.ts';
-import { accountBinding, activityAutomationPath, activityCallPath, bindingPlatform, callTarget as parseCallTarget, validActivityNext } from './activity-launch.ts';
+import { accountBinding, activityAutomationPath, activityCallPath, bindingPlatform, callTarget as parseCallTarget, validActivityNext, ACTIVITY_CONNECTIONS_PATH } from './activity-launch.ts';
+import { logEvent } from "../util/logger.js";
 import { gatewayIndexesThreads, platformActivityThread, platformActivitySnapshot } from './activity-platforms.js';
 import { activityThreadSettings } from './activity-thread-settings.ts';
 import { activityChannels } from './activity-channels.ts';
@@ -99,6 +100,22 @@ function baseFor(value) {
     if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopbackHost(url.hostname))) return null;
     return url;
   } catch { return null; }
+}
+// A refused private link is audited as `activity_link_refused` (reason, account once known, the
+// kind of destination it carried; never the secret). Anyone can POST guesses, so each reason
+// writes at most one row a minute and the next row counts the refusals it stood for.
+export const ACTIVITY_LINK_REFUSAL_WINDOW_MS = 60_000;
+const linkRefusals = new Map();
+function noteLinkRefused(reason, fields, at) {
+  const seen = linkRefusals.get(reason);
+  if (seen && at - seen.at < ACTIVITY_LINK_REFUSAL_WINDOW_MS) { seen.suppressed++; return; }
+  linkRefusals.set(reason, { at, suppressed: 0 });
+  void logEvent("activity_link_refused", { reason, ...fields, ...(seen?.suppressed ? { suppressed: seen.suppressed } : {}) });
+}
+function destinationKind(next) {
+  if (next === ACTIVITY_CONNECTIONS_PATH) return "connections";
+  if (next.startsWith("/automations")) return "automation";
+  return next.startsWith("?call=") ? "call" : "other";
 }
 function cap(map, max) { while (map.size >= max) map.delete(map.keys().next().value); }
 function capOwner(map, ownerId, max) {
@@ -208,7 +225,7 @@ function launchPage() {
 
 export function resetActivityStateForTests() {
   for (const stream of streams) stream.end();
-  streams.clear(); grants.clear(); sessions.clear();
+  streams.clear(); grants.clear(); sessions.clear(); linkRefusals.clear();
 }
 // What a restart does to the router: the rows stay, the cache is gone.
 export function forgetActivitySessionCacheForTests() {
@@ -565,20 +582,29 @@ export function createActivityRouter({
     const page = launchPage(); headers(res, page.nonce); res.type("html").send(page.html);
   });
   router.post("/exchange", async (req, res) => {
-    if (req.headers.origin !== req.activityOrigin || !validToken(req.body?.token)) return unavailable(res, 403);
+    // Every refusal leaves one audit row naming the reason (and the account, once the link is
+    // known), never the link's secret or its hash, so a "link expired" report can be diagnosed.
+    const refuse = (status, reason, grant = null, extra = {}) => {
+      noteLinkRefused(reason, { author: grant?.ownerId || "", status, ...(grant?.next ? { destination: destinationKind(grant.next) } : {}), ...extra }, now());
+      return unavailable(res, status);
+    };
+    if (req.headers.origin !== req.activityOrigin || !validToken(req.body?.token)) return refuse(403, "request");
+    const key = hash(req.body.token), known = grants.get(key);
     prune(now());
-    const key = hash(req.body.token), grant = grants.get(key);
-    if (!grant) return unavailable(res, 410);
-    if (grant.origin !== req.activityOrigin) return unavailable(res, 403);
+    const grant = grants.get(key);
+    // Unknown: never minted here, evicted by newer links, or minted before a gateway restart
+    // (links live in memory only).
+    if (!grant) return refuse(410, known ? "expired" : "unknown", known);
+    if (grant.origin !== req.activityOrigin) return refuse(403, "origin", grant);
     const version = configVersion;
     try {
       await authorize(grant);
       // A link may be reopened during its ORIGINAL ten-minute lifetime. Recheck after the
       // asynchronous admission check so expiry, pruning or eviction cannot mint a session.
-      if (grants.get(key) !== grant || grant.expiresAt <= now()) return unavailable(res, 410);
-      if (version !== configVersion) return unavailable(res, 403);
+      if (grants.get(key) !== grant || grant.expiresAt <= now()) return refuse(410, "expired", grant);
+      if (version !== configVersion) return refuse(403, "changed", grant);
       return issueSession(res, grant);
-    } catch (error) { return unavailable(res, error.status || 403); }
+    } catch (error) { return refuse(error.status || 403, "access", grant, { detail: String(error?.message || "").slice(0, 80) }); }
   });
   // The agent's display name comes from the bot's own Slack profile, so every install shows
   // its own name. Cached per bot user; a slow or failing lookup never delays the page.

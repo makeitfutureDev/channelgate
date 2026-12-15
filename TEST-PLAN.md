@@ -11,6 +11,50 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Settings → You Reconnect opens Connections, and refused links are audited (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, the launch-destination paragraph after "Launch links are
+credentials" and the Slack paragraph of "Reconnecting an expired connection"). Retest of the QA
+registry case `CONN-RECONNECT-03`. Engine-independent: no turn runs; the link, the sign-in page
+and the Connections page are the gateway's own. Only Slack's Settings → You carries a Reconnect
+link (the Teams and Google Chat settings cards list no accounts).
+
+```sh
+node scripts/run-tests.mjs test/activity.test.js test/connection-reconnect.test.ts
+CG_BROWSER_MODULE=<playwright index.mjs> npm run test:browser -- test/activity-access-launch-browser.test.ts
+npm run check:static && npm run check:types
+```
+
+- [x] `test/activity.test.js` ("a Reconnect link opens the person's own Connections page on the
+  first press and on a later press"): the exact link Settings → You mints
+  (`createAccountActivityUrl`, Slack, `ACTIVITY_CONNECTIONS_PATH`) run through the real landing
+  page script against the real exchange lands on `/activity/<session>/settings/connections`,
+  which answers 200 with the issued cookie, at 0 and at 4 minutes; at 10 minutes and later it is
+  refused. Failed before the fix with "This private link expired or is unavailable".
+- [x] `test/activity.test.js` ("every destination a link may carry is one the launch page opens,
+  and nothing else is"): Connections, an automation tab and a call destination each arrive
+  unchanged; `/settings/connections/new`, a query, a fragment, a trailing slash, `/settings`, a
+  short session id, a foreign or protocol-relative origin and a control character are refused in
+  place; the server still mints none of `/settings`, `/settings/connections/new`, a query or a
+  fragment.
+- [x] `test/activity.test.js` ("a refused private link leaves one throttled audit row…"):
+  unknown, expired (with the account and `destination: connections`), malformed and
+  access-ended exchanges each write one `activity_link_refused` row; a cross-origin request is
+  refused by the router's origin guard first; no row holds a link's secret or its sha256; five
+  guesses inside a minute write one row and the next minute's row says `suppressed: 4`.
+- [x] `test/activity-access-launch-browser.test.ts` (Chromium): the Slack Reconnect link lands on
+  the Connections page on two separate presses; the Connections path with `/new`, a query or a
+  fragment is refused in place. Failed before the fix (navigation timeout).
+- [ ] Live, `CONN-RECONNECT-03` on Xavier after landing: the non-admin test account with an
+  expired Gmail account opens Settings → You in Slack and presses **Reconnect**. Pass: the browser
+  opens Activity → Settings → Connections signed in as that account, showing the expired Gmail
+  account with its Reconnect button, with no "private link expired" text. Press Reconnect in the
+  same still-open Settings view again within ten minutes: the same page opens again. Then, with
+  `sqlite3 -readonly ~/.channelgate/gateway.db "select ts, author, data from events where event =
+  'activity_link_refused' order by id desc limit 5"`, no row was written for those two presses;
+  pressing it once more after more than ten minutes shows the expired text and writes one row
+  with `reason` `expired` or `unknown` and `destination` `connections` (when known), and no link.
+
 ## Voice retests: the top-level sentence and a request to check (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, the "Retest fix" paragraphs of "A voice call at a
