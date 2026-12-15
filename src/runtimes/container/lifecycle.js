@@ -6,6 +6,8 @@
 // the `cg.fingerprint` label. Everything per-exec — env, channel secrets, prompt, mode, model — is
 // deliberately NOT in it: rotating a channel secret retires the warm engine process through the
 // pool's own fingerprint, and must not tear down a container that background jobs are using.
+import { audienceArtifactRoot } from "./audience.ts";
+import { audienceArtifactDir, checkWorkspaceStorage, protectedStorageRoots, storageMasksInHome } from "./audience.ts";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync } from "node:fs";
 import os from "node:os";
@@ -270,10 +272,12 @@ export function operatorHomeDir() {
 export function operatorHomeMounts(base) {
   if (!operatorHomeGranted(base)) return [];
   const home = operatorHomeDir();
+  mkdirSync(audienceArtifactRoot(), { recursive: true, mode: 0o700 });
+  const storage = storageMasksInHome(home, [...(base.container?.storageRoots || []), audienceArtifactRoot()], OPERATOR_HOME_MASKS.map(rel => path.join(home, rel)));
   return [
     { kind: "operator-home", type: "bind", source: home, target: home, mode: "rw" },
     // Masks apply deepest-last, so they sit on top of the home bind inside the container.
-    ...OPERATOR_HOME_MASKS.map((rel) => ({ kind: "mask", type: "tmpfs", source: "", target: path.join(home, rel), mode: "rw" })),
+    ...storage.map((target) => ({ kind: "mask", type: "tmpfs", source: "", target, mode: "rw" })),
   ];
 }
 
@@ -470,6 +474,8 @@ export function createContainerLifecycle({
     // Host-side path of the HOME volume's data dir. With keep-id the files inside are owned by the
     // daemon user, so host-side accounting (Codex rollout/token reading) can read them directly.
     c.homeVolumeHostPath = volumeHostPath(caps, c.homeVolume);
+    c.storageRoots = protectedStorageRoots(caps);
+    checkWorkspaceStorage(c.storageRoots, [target.workDir, target.cleanWorkDir, ...extraFolderMounts(target).map(m => m.source)]);
     c.appliedLimits = caps.cgroupLimits
       ? { pidsLimit: c.limits.pidsLimit, memory: c.limits.memory, cpus: c.limits.cpus }
       : null;
@@ -865,7 +871,9 @@ export function createContainerLifecycle({
       const slug = entry.labels[LABEL_CHANNEL] || "";
       const platform = entry.labels[LABEL_PLATFORM] || "";
       const leaseTarget = slug ? {
-        slug, platform, artifactDir: runtimeArtifactDir(slug, platform, entry.name.startsWith("cgp2-") ? "project" : "admin"), container: { name: entry.name },
+        slug, platform, container: { name: entry.name },
+        artifactDir: entry.name.startsWith("cga3-") ? audienceArtifactDir(entry.name)
+          : runtimeArtifactDir(slug, platform, entry.name.startsWith("cgp2-") ? "project" : "admin"),
       } : null;
       reaper.markRunning(entry.name, leaseTarget, { lastActivity: now() });
       if (leaseTarget) sweepRunCredentials(leaseTarget);

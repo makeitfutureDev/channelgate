@@ -209,6 +209,7 @@ export function createContainerCli({ exec = defaultExec, now = () => Date.now(),
         // Podman only: a docker daemon's containers never live under the caller, whatever its driver.
         cgroupManager: kind === "podman" ? String(parsed?.host?.cgroupManager || "").toLowerCase() : "",
         volumeRoot: detectVolumeRoot(kind, parsed),
+        graphRoot: String(kind === "podman" ? parsed?.store?.graphRoot || "" : parsed?.DockerRootDir || ""),
         version,
         ok: true,
         reason: "",

@@ -43,7 +43,7 @@ import { loadOrCreateEgressCa } from "./ca.js";
 import { createEgressProxy } from "./proxy.js";
 import { resolveEgressGrant, revokeMissing } from "./grants.js";
 import { isChannelLive, isOwnerLive, isThreadLive, otherOwnerActive, otherSshOpen, otherThreadActive } from "./liveness.js";
-import { activeEditorLeases } from "../../runtimes/container/editor-lease.js";
+import { activeEditorLeases, audienceEditorAttached } from "../../runtimes/container/editor-lease.js";
 import { containerName } from "../../runtimes/container/names.js";
 import { engineHostsFor, hostOfUrl } from "./engine-hosts.js";
 import { parseRawDestination } from "./catalog-rules.js";
@@ -149,7 +149,7 @@ function editorAttached(ctx) {
   const slug = String(ctx?.slug || "");
   if (!slug) return false;
   try {
-    return ["admin", "project"].some((runtimeScope) => activeEditorLeases({ slug, container: { name: containerName({ slug, platform: ctx?.platform, runtimeScope }) } }).length > 0);
+    return audienceEditorAttached(slug) || ["admin", "project"].some((runtimeScope) => activeEditorLeases({ slug, container: { name: containerName({ slug, platform: ctx?.platform, runtimeScope }) } }).length > 0);
   } catch {
     return false;
   }

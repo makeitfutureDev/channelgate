@@ -1,5 +1,13 @@
 # ChannelGate — Features
 
+## Project and personal session handoff (stable hotfix candidate)
+
+The gateway can start a turn with shared project access or with the authenticated author's personal access. Project turns for a thread can resume the same native Claude or Codex session across authors. Personal access selects a separate native session and HOME for the author and privilege class. Both use the project working directory. A reply posted in the group is visible to the group.
+
+When a participant returns to work after another session answered, the gateway can fetch the intervening visible chat messages. The handoff stores a cursor and reads the provider's current copy. Google Chat can look up known message IDs with its ordinary bot permission when thread listing is unavailable. A missing, private or deleted reply is excluded. An unavailable provider can leave a handoff incomplete.
+
+In a group, an ordinary request uses project access. Start a request with `/private` to use your own connections and grants. The answer still appears in the group. A background task or form keeps the audience of the turn that created it. Project work can create shared schedules. The shared schedule board can display instructions, so a private turn directs the author to a DM or to a project turn for scheduling and recurring loops.
+
 ## Recover a Google Chat reply when thread listing needs approval
 
 When a native session starts fresh, the gateway first requests public thread history. If the
