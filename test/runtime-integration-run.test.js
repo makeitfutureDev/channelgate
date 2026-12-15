@@ -663,7 +663,7 @@ test("project and personal turns select distinct native histories and recover on
     await setUser(member, { isAdmin: false, approved: true });
     const cursors = [];
     const ask = (authorId, privateAccess) => runMessage({ channelId, authorId, threadKey: thread,
-      privateAccess, text: "Check the shared project", origin: "slack_foreground", preferCold: true,
+      messageTimeMs: Date.now() - 15000, privateAccess, text: "Check the shared project", origin: "slack_foreground", preferCold: true,
       getFallbackContext: async after => { cursors.push(after); return "[Earlier delivered reply] Three items await review.\n"; } });
     const shared = await ask(admin, false);
     assert.ok(shared.isNew);
@@ -682,6 +682,10 @@ test("project and personal turns select distinct native histories and recover on
     assert.equal(resumedPrivate.isNew, false);
     assert.deepEqual(cursors.slice(0, 2), [0, 0]);
     assert.ok(cursors[2] > 0 && cursors[3] > 0);
+    const { setThreadSudo } = await import("../src/gateway/thread-engine.js");
+    await setThreadSudo("audience-" + engine, thread, true);
+    await assert.rejects(ask(admin, true), /admitted to a container/);
+    await setThreadSudo("audience-" + engine, thread, false);
     assert.equal(targets[0], targets[1]);
     assert.equal(targets[0], targets[4]);
     assert.equal(targets[2], targets[5]);

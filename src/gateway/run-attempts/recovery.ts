@@ -81,7 +81,7 @@ export async function runOwnAttempt(turn: ShellTurn): Promise<OwnAttemptOutcome>
   let initialPromptOverride = switchedEngine ? await healedPrompt() : null;
   const { entry, threadKey, target, getFallbackContext, turnText } = turn.ctx;
   if (!initialPromptOverride && !nativeCompact && target.audience && getFallbackContext) {
-    const after = handoffCursor(entry.slug, threadKey, target.container.name);
+    const after = handoffCursor(entry.slug, threadKey, target.container.name, target.audience.kind === "private");
     if (after != null) {
       const excerpt = await getFallbackContext(after).catch(() => "");
       if (excerpt) initialPromptOverride = excerpt + turnText;

@@ -75,6 +75,9 @@ export async function recheckSudoAuthority(ctx: AfterSettings): Promise<SudoFact
   const sudoThread = Boolean(sudoKey && await getThreadSudo(entry.slug, sudoKey));
   const sudoSchedule = Boolean(sudoScheduleId && await (authorizedSudoSchedule as Untyped)({ id: sudoScheduleId, channelId, authorId, origin, untrustedPrincipal }));
   const sudoQuestion = scheduledQuestion?.sourceSudo === true;
+  if (ctx.sessionAudience && (sudoThread || sudoSchedule || sudoQuestion)) {
+    throw new Error("This turn was admitted to a container before the thread changed to direct-host access. Send a new request under the current settings.");
+  }
   if ((sudoThread || sudoSchedule || sudoQuestion) && trustedAdminAuthor && !isDelegatedOrigin(origin)) meta = sudoModeMeta(meta);
   return { sudoKey, sudoThread, sudoSchedule, sudoQuestion, meta };
 }

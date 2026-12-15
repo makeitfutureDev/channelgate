@@ -36,3 +36,24 @@ test("native fork reads require the source audience of the current target", () =
   assert.equal(mayForkNativeAudience([row], ""), false);
   assert.equal(mayForkNativeAudience([], "container-A"), false);
 });
+
+test("a failed handoff retries the same gap after the destination has answered", async () => {
+  const { finishHandoff, handoffCursor, trackHandoffRead } = await import("../src/gateway/session-handoff.ts");
+  finishHandoff("retry", "thread", "project", 10, null);
+  finishHandoff("retry", "thread", "personal", 20, null);
+  const missing = trackHandoffRead(async () => { throw Error("offline"); });
+  const after = handoffCursor("retry", "thread", "project");
+  assert.equal(after, 10);
+  assert.equal(await missing.fetch(after!), "");
+  finishHandoff("retry", "thread", "project", 30, missing.retryFrom());
+  assert.equal(handoffCursor("retry", "thread", "project"), 10);
+  finishHandoff("retry", "thread", "project", 40, null);
+  assert.equal(handoffCursor("retry", "thread", "project"), null);
+});
+
+test("a first private turn after upgrade can replay an existing shared thread", async () => {
+  const { handoffCursor } = await import("../src/gateway/session-handoff.ts");
+  assert.equal(handoffCursor("upgrade", "thread", "personal", true), null);
+  await saveSession("upgrade", "thread", "legacy", "claude");
+  assert.equal(handoffCursor("upgrade", "thread", "personal", true), 0);
+});

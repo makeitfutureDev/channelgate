@@ -68,6 +68,8 @@ export interface TurnRequest {
   admissionThreadKey?: string;
   /** Access choice from authenticated chat intake. An omitted choice uses the caller's existing runtime contract. */
   privateAccess?: boolean;
+  /** Epoch milliseconds of the verified triggering message, retained on replay. */
+  messageTimeMs?: number;
   /** The thread whose stored settings apply: this thread, or the one that launched it. Default `threadKey`. */
   settingsThreadKey?: string;
   /** The thread whose `/sudo` flag a background continuation inherits. Default `threadKey`. */

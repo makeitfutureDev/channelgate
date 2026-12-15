@@ -9,7 +9,7 @@ export function createPrivateSessions(db: DatabaseSync) {
     );
     CREATE TABLE IF NOT EXISTS session_handoffs (
       slug TEXT NOT NULL, thread_key TEXT NOT NULL, audience TEXT NOT NULL,
-      started_ms INTEGER NOT NULL, sequence INTEGER NOT NULL,
+      started_ms INTEGER NOT NULL, sequence INTEGER NOT NULL, retry_from_ms INTEGER,
       PRIMARY KEY(slug, thread_key, audience)
     );
     CREATE INDEX IF NOT EXISTS private_sessions_thread ON private_sessions(slug, base_thread);

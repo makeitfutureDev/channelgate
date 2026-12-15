@@ -8,7 +8,7 @@
 // ./run-stages/order.ts; the attempt loop is ./run-attempts/. Callers still import
 // gateway/run.js, which re-exports this module and holds no logic; the type checker resolves that
 // specifier to this file, so every name the orchestrator exports is exported here.
-import { finishHandoff } from "./session-handoff.ts";
+import { finishHandoff, trackHandoffRead } from "./session-handoff.ts";
 import { sessionGeneration as currentSessionGeneration } from "./sessions.js";
 import { withSessionBinding } from "./session-audience.ts";
 import { budgetRefusal } from "./channel-budget.js";
@@ -186,7 +186,7 @@ const attemptSeams = (signal: AbortSignal | null): AttemptSeams => ({
 // and the origin gate, the first stage, refuses anything that is not a known origin.
 type TurnImplRequest = Omit<TurnRequest, "origin"> & { origin?: string };
 
-async function runMessageImpl({ channelId, authorId, workspaceId = "", text, threadKey, privateAccess, admissionThreadKey = threadKey, attachments = [], earlierAttachments = [], signal = null, onDelta, onEvent, onRuntimeResolved, onForkSessionResolved, sessionId: presetSessionId = "", forkSourceSessionId = "", getForkFallbackContext = null, overrides = null, getFallbackContext = null, preferCold = false, progressReport = false, untrustedPrincipal = false, origin = "", fallbackPolicy = "", sudoSourceThreadKey = "", sudoScheduleId = "", questionThreadKey, scheduledQuestion = null, toolset = "", settingsThreadKey = "" }: TurnImplRequest) {
+async function runMessageImpl({ channelId, authorId, workspaceId = "", text, threadKey, privateAccess, messageTimeMs = 0, admissionThreadKey = threadKey, attachments = [], earlierAttachments = [], signal = null, onDelta, onEvent, onRuntimeResolved, onForkSessionResolved, sessionId: presetSessionId = "", forkSourceSessionId = "", getForkFallbackContext = null, overrides = null, getFallbackContext = null, preferCold = false, progressReport = false, untrustedPrincipal = false, origin = "", fallbackPolicy = "", sudoSourceThreadKey = "", sudoScheduleId = "", questionThreadKey, scheduledQuestion = null, toolset = "", settingsThreadKey = "" }: TurnImplRequest) {
   // Everything before the first attempt: PRE_ATTEMPT_STAGES (run-stages/order.ts), in that order.
   const prepared = await runPreAttemptStages(PRE_ATTEMPT_STAGES, {
     channelId, authorId, workspaceId, text, threadKey, privateAccess, admissionThreadKey, attachments, earlierAttachments, signal, onDelta, onEvent,
@@ -197,7 +197,10 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   });
   if ("refused" in prepared) return prepared.refused;
   const ctx = prepared.context;
-  const started = Date.now();
+  // A queued turn can start long after messages were posted. Anchor catch-up at the provider event.
+  const started = Number.isSafeInteger(messageTimeMs) && messageTimeMs > 0 && messageTimeMs <= Date.now() ? messageTimeMs : 0;
+  const handoff = ctx.sessionAudience && getFallbackContext ? trackHandoffRead(getFallbackContext) : null;
+  if (handoff) ctx.getFallbackContext = getFallbackContext = handoff.fetch;
   // The turn as its attempts see it: the state they share, the redacted answer stream, the
   // gateway's notes, the MCP files, the failover plan (run-attempts/turn-shell.ts). Nothing is
   // acquired or minted there: the run slot, the lease, the liveness mark and the mint come below
@@ -210,7 +213,7 @@ async function runMessageImpl({ channelId, authorId, workspaceId = "", text, thr
   const settle = (result: any) => {
     if (ctx.target.audience && result.sessionId && !result.interrupted && !result.isError
       && currentSessionGeneration(ctx.entry.slug, threadKey) === ctx.sessionGen) {
-      finishHandoff(ctx.entry.slug, threadKey, ctx.target.container.name, started);
+      finishHandoff(ctx.entry.slug, threadKey, ctx.target.container.name, started, handoff?.retryFrom() ?? null);
     }
     return result;
   };
