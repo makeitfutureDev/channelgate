@@ -109,9 +109,11 @@ export async function threadExcerpt({ connector, message, timeoutMs = HYDRATION_
   if (!scope || typeof connector?.readHistory !== "function") return "";
   const platform = connector.platform || message?.platform || "chat";
   try {
-    const rows = await withTimeout(connector.readHistory({
-      conversationId: message.conversationId, threadKey: scope.threadKey || "", limit: FETCH_LIMIT,
-    }), timeoutMs);
+    const args = { conversationId: message.conversationId, threadKey: scope.threadKey || "", limit: FETCH_LIMIT };
+    const read = connector.readHandoff
+      ? connector.readHandoff({ ...args, triggerIds: scope.triggerIds || [], triggerTime: scope.triggerTime || "", signal: AbortSignal.timeout(timeoutMs) })
+      : connector.readHistory(args);
+    const rows = await withTimeout(read, timeoutMs);
     return formatThreadExcerpt(rows, { label: platformOr(platform).label, noun: scope.threadKey ? "thread" : "chat",
       triggerIds: scope.triggerIds || [], triggerTime: scope.triggerTime || "" });
   } catch (error) {

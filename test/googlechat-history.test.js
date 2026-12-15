@@ -200,3 +200,41 @@ test("Google Chat history names each file's message, and conversation_download_f
   assert.match(out(await tools.get("conversation_download_file")({ message: "spaces/FILES1/messages/m7" })), /Couldn't download budget.csv \(.*\)\. Do NOT pretend/);
   resetTransports();
 });
+
+test("turn hydration recovers current public messages by receipt with chat.bot alone", async () => {
+  const { threadContextFetcher } = await import("../src/platforms/thread-hydration.js");
+  const { rememberReplySession } = await import("../src/platforms/reply-sessions.js");
+  const space = "spaces/RECEIPTS", conversationId = "gchat:" + space, thread = space + "/threads/A";
+  const name = key => space + "/messages/" + key;
+  const ids = ["previous", "reply", "deleted", "private", "elsewhere", "absent", "mismatch", "current", "future"];
+  for (const id of ids) rememberReplySession(conversationId, name(id), thread);
+  rememberReplySession(conversationId, "spaces/OTHER/messages/cross-space", thread);
+  const seen = [];
+  const visible = {
+    previous: { text: "edited request" },
+    reply: { text: "current invoice instructions", sender: { type: "BOT", name: "users/1" } },
+    deleted: { deleteTime: "2026-03-01T10:00:00Z" },
+    private: { privateMessageViewer: { name: "users/3" } },
+    elsewhere: { thread: { name: space + "/threads/B" } },
+    mismatch: { name: name("another-id") },
+  };
+  const bot = {
+    async getMessage(id) {
+      seen.push(id);
+      const key = id.split("/").pop();
+      if (!(key in visible)) throw Object.assign(new Error("not found"), { status: 404 });
+      return { name: id, text: "withheld", thread: { name: thread }, createTime: "2026-03-01T09:00:00Z", ...visible[key] };
+    },
+  };
+  const connector = createGoogleChatConnector({ auth: fakeAuth(), capabilities: googleChatAdapter.capabilities, api: bot });
+  const message = { conversationId, threadKey: thread, messageId: name("current"),
+    raw: { message: { name: name("current"), threadReply: true, createTime: "2026-03-01T11:00:00Z" } } };
+  const fetchContext = threadContextFetcher({ connector, message });
+  assert.equal(typeof fetchContext, "function");
+  const context = await fetchContext();
+  assert.match(context, /edited request/);
+  assert.match(context, /current invoice instructions/);
+  assert.doesNotMatch(context, /withheld/);
+  assert.deepEqual(seen.sort(), ids.slice(0, 7).map(name).sort());
+  await assert.rejects(connector.readHistory({ conversationId, threadKey: thread }), /administrator approval/, "the full list still needs its own permission");
+});
