@@ -189,6 +189,78 @@ before(async () => {
   await saveChannelMeta(slug, { ...(await getChannelMeta(slug)), manageAccess: "members", allowNetwork: false, autoMode: false, adminMode: false, allowBash: false });
 });
 
+test("shared project grants exclude the author's personal skills and environment", async () => {
+  const { resolveEffectiveSettings } = await import("../src/gateway/run-stages/settings.ts");
+  const { resolveRunEnvironment } = await import("../src/gateway/run-stages/environment.ts");
+  const { patchUserEnv } = await load("../src/config/scoped-env.js");
+  const authorId = "29:project-role-admin";
+  await setUser(authorId, { approved: true, isAdmin: true, skills: ["fixture-personal-report"] });
+  await patchUserEnv(authorId, { set: { name: "PROJECT_TEST_PERSONAL", value: "private-fixture-value" } });
+  for (const projectAudience of [false, true]) {
+    const turn = { channelId, authorId, threadKey: "test-project-grants", settingsKey: "test-project-grants",
+      entry: { slug }, untrustedPrincipal: false, projectAudience };
+    const settings = await resolveEffectiveSettings(turn as never);
+    assert.equal(settings.trustedAdminAuthor, true);
+    assert.equal(settings.runGrants.effective.skills.includes("fixture-personal-report"), !projectAudience);
+    const env = await resolveRunEnvironment({ ...turn, ...settings, target: { backend: "host" } } as never);
+    assert.equal(Boolean(env.channelEnv.PROJECT_TEST_PERSONAL), !projectAudience);
+  }
+});
+
+// A signed shared turn keeps the conversation's project operations even for an admin author.
+// Its credential resolves at the same authority as a member with project-only connections.
+for (const engine of ENGINES) {
+  test(`${engine}: a project turn signs only project MCP authority`, async () => {
+    const { resolveIntegrations } = await import("../src/gateway/run-stages/environment.ts");
+    const { projectToolset } = await import("../src/gateway/project-tools.ts");
+    const facts = await resolveIntegrations({
+      projectAudience: true, channelId, authorId: ADMIN_ORGANIZER, threadKey: "12345",
+      admissionThreadKey: "12345", entry: { slug }, meta: await getChannelMeta(slug), toolset: "",
+      origin: "msteams_foreground", untrustedPrincipal: false, clean: false, outputSecrets: [],
+    } as never);
+    assert.equal(facts.composioUserToken, "");
+    assert.equal(facts.composioUserEndpoint, null);
+    assert.equal(facts.mcpRuntimeInput.principalTrusted, false);
+    assert.equal(facts.mcpRuntimeInput.toolset, "project-work");
+    assert.equal(projectToolset("memory-review"), "memory-review");
+    assert.throws(() => projectToolset("other"));
+    const token = mintGatewayCapability({ ...facts.mcpRuntimeInput, secret: SECRET, engine });
+    const run = await connect(verifyGatewayCapability(token, { secret: SECRET }).claims);
+    try {
+      assert.equal(await run.ctx.requireAdmin(), false);
+      assert.equal(await run.ctx.requireChannelAccess(), true);
+      const names = new Set((await run.tools()).map((tool) => tool.name));
+      for (const name of ["read_channel_memory", "query_channel_database", "permission_prompt"]) assert.ok(names.has(name), name);
+      for (const name of ["list_credentials", "my_conversations", "run_agent_in_background",
+        "run_in_background", "schedules", "change_setting", "restart_gateway"]) {
+        assert.ok(!names.has(name), name);
+        assert.equal((await run.call(name)).error, true, name);
+      }
+      assert.deepEqual(run.ipc, []);
+    } finally { await run.close(); }
+  });
+}
+
+test("a private working session can read project memory but cannot publish its working history", async () => {
+  const { resolveIntegrations } = await import("../src/gateway/run-stages/environment.ts");
+  const facts = await resolveIntegrations({
+    sessionAudience: { kind: "private", ownerId: ADMIN_ORGANIZER },
+    channelId, authorId: ADMIN_ORGANIZER, threadKey: "12345", admissionThreadKey: "12345",
+    entry: { slug }, meta: await getChannelMeta(slug), toolset: "", origin: "msteams_foreground",
+    untrustedPrincipal: false, clean: false, outputSecrets: [],
+  } as never);
+  const token = mintGatewayCapability({ ...facts.mcpRuntimeInput, secret: SECRET, engine: "claude" });
+  const run = await connect(verifyGatewayCapability(token, { secret: SECRET }).claims);
+  try {
+    assert.equal(run.ctx.privateAccess, true);
+    assert.equal(await run.ctx.requireAdmin(), true);
+    const names = new Set((await run.tools()).map((tool) => tool.name));
+    assert.ok(names.has("read_channel_memory"));
+    assert.ok(!names.has("update_channel_memory"));
+    assert.equal((await run.call("update_channel_memory", { action: "add", text: "private fixture" })).error, true);
+  } finally { await run.close(); }
+});
+
 // ── Step 1 of the fix: the confirmation ───────────────────────────────────────
 
 for (const engine of ENGINES) {

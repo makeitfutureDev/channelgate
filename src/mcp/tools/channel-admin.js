@@ -588,6 +588,7 @@ const memoryOpShape = {
   content: z.string().optional(),
 };
 export function registerMemoryTool(server, ctx) {
+  if (ctx.privateAccess) return; // A private turn may read shared memory, but cannot publish its working history there.
   const { channelId, slug, createdBy, origin, text } = ctx;
   server.registerTool(
     "update_channel_memory",

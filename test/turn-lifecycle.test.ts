@@ -147,6 +147,17 @@ test("a delivered answer banks usage once, then starts the post-delivery hooks i
   assert.equal(readSessionContext(f.facts.channelId, "T1"), null, "a result without context usage records none");
 });
 
+test("private working history cannot trigger shared memory review and the delivery checkpoint carries the audience", async () => {
+  const requestId = "lifecycle-private-checkpoint";
+  const f = fixture({}, { requestId, send: () => {
+    const row = getDb().prepare("SELECT payload FROM turn_answers WHERE id=?").get(requestId);
+    assert.equal(JSON.parse(String(row?.payload)).privateAccess, true);
+  } });
+  const answer = { content: "shared answer", engine: "claude", privateAccess: true };
+  assert.equal(await deliverTurn(answer, f.delivery, f.facts, f.surface, createTurnUsageBank(f.facts)), "delivered");
+  assert.ok(!f.steps.some(step => step.startsWith("memory review")));
+});
+
 test("an answer stopped before the send reaches none of the hooks, and an automated turn is not reviewed", async () => {
   const stopped = fixture({}, { cancelled: () => true });
   const answer: Answer = { content: "the answer", engine: "claude" };

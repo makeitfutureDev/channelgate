@@ -61,7 +61,7 @@ function validComposioWorkspace(claims) {
   return value === undefined || (typeof value === "string" && value.length > 0 && value.length <= MAX_COMPOSIO_WORKSPACE && !/[\u0000-\u001f\u007f]/.test(value));
 }
 
-export function mintGatewayCapability({ secret, channelId, slug, authorId, threadKey, admissionThreadKey, settingsThreadKey, questionThreadKey, sudoSchedule = false, origin, engine, principalTrusted = true, toolset = "", progressReport = false, composioSessions = [], composioWorkspace = undefined, remoteMcps = undefined, approvalPosture = undefined, jti = undefined, scope = "gateway-tools", now = Date.now(), ttlMs = DEFAULT_TTL_MS } = {}) {
+export function mintGatewayCapability({ secret, channelId, slug, authorId, threadKey, admissionThreadKey, settingsThreadKey, questionThreadKey, sudoSchedule = false, origin, engine, principalTrusted = true, privateAccess = false, toolset = "", progressReport = false, composioSessions = [], composioWorkspace = undefined, remoteMcps = undefined, approvalPosture = undefined, jti = undefined, scope = "gateway-tools", now = Date.now(), ttlMs = DEFAULT_TTL_MS } = {}) {
   if (!CAPABILITY_SCOPES.includes(scope)) throw new Error("Invalid gateway capability scope");
   if (!secret || !channelId || !slug || !authorId || !threadKey || !ORIGINS.has(origin)) {
     throw new Error("Cannot mint gateway capability without a complete run identity");
@@ -84,6 +84,7 @@ export function mintGatewayCapability({ secret, channelId, slug, authorId, threa
     origin,
     engine: String(engine || ""),
     principalTrusted: principalTrusted === true,
+    ...(privateAccess === true ? { privateAccess: true } : {}),
     toolset: String(toolset || ""),
     progressReport: progressReport === true,
     composioSessions,
@@ -162,6 +163,7 @@ export function verifyGatewayCapability(token, { secret, now = Date.now(), scope
   // an object/array into the tool-surface decision, but never require them — an older token that
   // omits both is still a valid grant, and the reader falls back to its environment.
   if (claims.toolset !== undefined && typeof claims.toolset !== "string") return { ok: false, reason: "invalid capability toolset" };
+  if (claims.privateAccess !== undefined && claims.privateAccess !== true) return { ok: false, reason: "invalid private access claim" };
   if (claims.progressReport !== undefined && typeof claims.progressReport !== "boolean") return { ok: false, reason: "invalid capability progress claim" };
   if (!validRemoteMcps(claims)) return { ok: false, reason: "invalid remote MCP grants" };
   if (!validApprovalPosture(claims.approvalPosture)) return { ok: false, reason: "invalid approval posture claim" };

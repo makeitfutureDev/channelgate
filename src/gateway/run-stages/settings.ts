@@ -1,5 +1,6 @@
 // Stages 3 and 4 of a turn: the settings this run works under, and its sudo authority, both
 // re-derived now from the stored records and the author's current role.
+import { selectSessionBinding } from "../session-audience.ts";
 import { effectiveMeta } from "../effective-meta.js";
 import { getChannelMeta, defaultChannelMeta, isAdmin } from "../../config/store.js";
 import { withTemplateSkills } from "../skills/templates.js";
@@ -30,7 +31,7 @@ export async function resolveEffectiveSettings(ctx: AfterPrincipal): Promise<Set
   // This thread's own settings: variables, MCP connections and skill/MCP additions. They never
   // touch channelMeta (folder provisioning, mounts and policy keep reading the channel's).
   const threadSettings = threadSettingsForRun(entry.slug, settingsKey);
-  const runGrants = await principalAccessGrants({ channelMeta, thread: threadGrantTier(threadSettings), authorId, untrustedPrincipal });
+  const runGrants = await principalAccessGrants({ channelMeta, thread: threadGrantTier(threadSettings), authorId, untrustedPrincipal: untrustedPrincipal || ctx.projectAudience });
   let meta: Meta = threadConnectionMeta({ ...channelMeta, ...runGrants.effective }, threadSettings.mcp);
 
   // Per-run overrides (the HTTP run API can pass engine/model/effort/mode per request). Applied
@@ -41,7 +42,11 @@ export async function resolveEffectiveSettings(ctx: AfterPrincipal): Promise<Set
   // An override may only REDUCE capability, never introduce adminMode: like an admin's message, an
   // API run works within the channel's configured mode, which only the channel's settings change.
   const trustedAdminAuthor = apiKeyPrincipal || (!rankUntrusted && await isAdmin(authorId));
-  meta = authorModeMeta(meta, { isAdminAuthor: trustedAdminAuthor, untrustedPrincipal: rankUntrusted });
+  selectSessionBinding(entry.slug, threadKey, ctx.sessionAudience, trustedAdminAuthor && Boolean(meta.adminMode));
+  meta = authorModeMeta(meta, { isAdminAuthor: trustedAdminAuthor && !ctx.projectAudience, untrustedPrincipal: rankUntrusted });
+  // An admitted admin may write a shared project turn. Its grants, including the posture
+  // signed for approval cards, come from the project. Keep the actual author for admission.
+  if (ctx.projectAudience) meta = { ...meta, adminMode: false };
   // What the channel's container is built from is the CHANNEL's posture, not this run's: a per-run
   // `mode` only narrows tools. Resolving mounts from the overridden view dropped an Admin channel's
   // operator-home grant for one API run, which changed the container's mounts — so it waited for

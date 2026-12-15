@@ -90,7 +90,7 @@ export async function resolvePreambles(ctx: AfterGrants): Promise<PreambleFacts>
   // compares them with what that session was offered before and names what was withdrawn
   // (run-attempts/attempt.ts); an author whose rank was never authenticated owns no personal grants.
   const skillOffer = turnSkillOffer({
-    authorId: untrustedPrincipal ? "" : authorId,
+    authorId: untrustedPrincipal || ctx.projectAudience ? "" : authorId,
     sharedSkills: skillGrantLists(runGrants, { clean }).sharedSkills,
     userSkills,
     threadSkills: runGrants?.thread?.skills || [],
@@ -99,6 +99,8 @@ export async function resolvePreambles(ctx: AfterGrants): Promise<PreambleFacts>
   // What people decided on the approval cards this thread's session asked for since it last heard
   // (../approval-decision-notes.ts). Read once for the turn, so every attempt of it (a retry, a
   // takeover) carries the same block; marked told when the first attempt starts.
-  const approvalDecisions = approvalDecisionNote(entry.slug, threadKey);
+  // Stored approval rows are keyed by chat thread and can include a private action's raw
+  // result. Only the delivered chat answer may carry that outcome into a shared transcript.
+  const approvalDecisions = ctx.sessionAudience ? { text: "", ids: [] } : approvalDecisionNote(entry.slug, threadKey);
   return { memoryPrefix, linkedGuidePrefix, displacedSkillPrefix, skillOffer, approvalDecisions };
 }

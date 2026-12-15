@@ -1,3 +1,4 @@
+import { PROJECT_TOOLSET } from "../gateway/project-tools.ts";
 import { registerIncomingCallTool, incomingCallProblem } from "./tools/incoming-calls.ts";
 // Gateway control MCP server. Injected into every gated run, scoped to the current principal by a
 // daemon-signed, expiring capability. Exposes scheduling tools (anyone allowed in the channel) and
@@ -298,6 +299,7 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
     apiPrincipal,
     agentPrincipal,
     unvouchedPrincipal,
+    privateAccess: claims.privateAccess === true,
     // The SIGNED toolset fixes the tool surface, a blank one included (blank IS "full"). Every
     // capability this build mints carries the claim, so the reader's own value — the control
     // socket's hello frame, which a container writes, or CG_TOOLSET of the stdio entry — is read
@@ -991,6 +993,7 @@ const registersRankedTools = (ctx) => ctx.toolset === "full" || ctx.toolset === 
 export function gatewayServerInstructions(ctx, standing = null) {
   const full = ctx.toolset === "full";
   const parts = ["ChannelGate control plane."];
+  if (ctx.privateAccess) parts.push("This turn has private working history. Your reply and any files you write in the project folder are shared.");
   if (ctx.progressReport && full) parts.push("`report_progress` (live progress plan) is available this turn.");
   parts.push("Tools here may be deferred: search this namespace by name before calling one unavailable.");
   if (registersRankedTools(ctx)) {
@@ -1364,7 +1367,14 @@ export function createGatewayMcpServer(ctx) {
     registerCodeChannels(server, ctx);
     registerCodeSpaces(server, ctx);
     registerThreadForks(server, ctx);
-  } else if (ctx.toolset === AGENT_MESSAGE_TOOLSET) {
+  } else if (ctx.toolset === AGENT_MESSAGE_TOOLSET || ctx.toolset === PROJECT_TOOLSET) {
+    // Shared project turns add only tools scoped to the conversation. Native mail selection
+    // excludes personal accounts on the attenuated capability. Scheduling and delegation need
+    // their own audience-preserving grant before they can be registered in this toolset.
+    if (ctx.toolset === PROJECT_TOOLSET) {
+      registerChannelDatabase(server, ctx);
+      registerEmail(server, ctx);
+    }
     if (offerWorkspaceRead) registerWorkspaceRead(server, ctx);
     registerMemoryReadTools(server, ctx);
     registerMemoryTool(server, ctx);

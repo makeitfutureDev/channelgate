@@ -277,7 +277,7 @@ function mcpFiles(ctx: RunContext, request: TurnShellRequest, notes: { reportRej
       composioScript = (await (writeComposioExecGrant as Untyped)({
         target, artifactRoot: runArtifactRoot(target), cwd,
         channelId, slug: entry.slug, authorId, threadKey, origin, engine,
-        principalTrusted: !untrustedPrincipal, composioUserEndpoint, composioEndpoint, workspaceId,
+        principalTrusted: !untrustedPrincipal && !ctx.projectAudience, composioUserEndpoint, composioEndpoint, workspaceId,
       }).catch((error: Error) => {
         console.warn(`[gateway] Composio script grant unavailable: ${error.message}`);
         return null;
