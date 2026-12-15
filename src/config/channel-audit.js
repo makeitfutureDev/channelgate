@@ -89,25 +89,61 @@ const LIST_KEYS = new Set(["approvedEngines", "managers", "allowedUsers", "exclu
 // audit event into a document. Over the cap, list values collapse to their counts.
 const MAX_CHANGES_BYTES = 8000;
 
+// An object the audit has no declared shape for is written as JSON, cut to this many characters,
+// never as String(value) ("[object Object]", which records nothing and makes every two objects of
+// one list length compare equal).
+const MAX_OBJECT_CHARS = 500;
+
+function boundedJson(value) {
+  let text;
+  try {
+    text = JSON.stringify(value);
+  } catch {
+    text = undefined;
+  }
+  if (typeof text !== "string") return typeof value === "bigint" ? value.toString() : `(${typeof value})`;
+  return text.length > MAX_OBJECT_CHARS ? `${text.slice(0, MAX_OBJECT_CHARS - 1)}…` : text;
+}
+
 function listValue(key, value) {
   if (!Array.isArray(value)) return [];
   const names = value.map((entry) => {
-    if (entry && typeof entry === "object") return String(entry.name ?? entry.id ?? "");
+    if (entry && typeof entry === "object") {
+      const name = entry.name ?? entry.id;
+      return name === undefined || name === null || name === "" ? boundedJson(entry) : String(name);
+    }
     return String(entry ?? "");
   });
   return names.filter(Boolean).sort();
+}
+
+// The additional folders a conversation's container mounts (src/gateway/extra-folders.js stores
+// `[{ path, mode: "rw" | "ro" }]`): each written as "<path> (<mode>)" with the mode as stored and
+// read at spawn (only "ro" is read-only), sorted like the other lists, so the trail says which
+// host folders were shared and how. A host path is no secret; `workDir` is recorded as its path.
+function extraFoldersValue(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  for (const raw of value) {
+    const entry = typeof raw === "string" ? { path: raw } : raw;
+    const folder = entry && typeof entry === "object" ? String(entry.path ?? "").trim() : "";
+    if (folder) out.push(`${folder} (${entry.mode === "ro" ? "ro" : "rw"})`);
+    else if (raw !== undefined && raw !== null && raw !== "") out.push(boundedJson(raw));
+  }
+  return out.sort();
 }
 
 // Reduce one stored value to the shape the audit records. Unknown/absent → null, so a key that
 // appears for the first time reads as null → value rather than vanishing from the diff.
 function shape(key, value) {
   if (key === "skills") return Array.isArray(value) ? value.length : 0;
+  if (key === "extraFolders") return extraFoldersValue(value);
   if (LIST_KEYS.has(key)) return listValue(key, value);
   if (key === "licensePool") return Array.isArray(value) ? listValue(key, value) : value === "any" ? "any" : null;
   if (value === undefined || value === null) return null;
   if (typeof value === "boolean" || typeof value === "number") return value;
   if (typeof value === "string") return value;
-  return String(value);
+  return boundedJson(value);
 }
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);

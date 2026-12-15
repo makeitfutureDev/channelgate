@@ -2,6 +2,13 @@
 
 ## 0.7.3 — in development
 
+- Fixed: a change to a conversation's additional folders wrote `[object Object]` in its
+  `channel_meta_changed` audit row instead of the folders, so which host folders an admin shared
+  with a conversation's container, read-write or read-only, was not in the audit trail; and
+  replacing one folder with another, or changing only its mode, wrote no row at all. The row now
+  lists each folder as `<path> (rw)` or `<path> (ro)`, sorted, and any such change writes one.
+  Any other audited value that is an object is recorded as JSON cut to 500 characters, never as
+  `[object Object]`. Every chat system and harness.
 - Fixed: a Slack channel archived, unarchived or that the bot was removed from left no audit row
   when the gateway learned of it from its five-minute membership sweep, which is the only way an
   install whose Slack app is not subscribed to the archive and unarchive events learns of it. The

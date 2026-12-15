@@ -96,6 +96,72 @@ test("list keys normalize to sorted names, so a reorder is not a change", () => 
   );
 });
 
+// ── Object-valued keys: the additional folders, and every other audited key ──────────────────
+// A conversation's additional folders are stored as `[{ path, mode }]`. The diff once fell through
+// to String(value) for them, so a row read `"to": "[object Object]"` and two different lists of the
+// same length compared EQUAL (no row at all when one folder was swapped for another).
+
+test("an added additional folder is recorded by path and mode", () => {
+  const changes = policyDiff({ extraFolders: [] }, { extraFolders: [{ path: "/srv/shared", mode: "ro" }] });
+  assert.deepEqual(changes.extraFolders, { from: [], to: ["/srv/shared (ro)"] });
+});
+
+test("a folder's mode change is a recorded change", () => {
+  const changes = policyDiff({ extraFolders: [{ path: "/srv/shared", mode: "ro" }] }, { extraFolders: [{ path: "/srv/shared", mode: "rw" }] });
+  assert.deepEqual(changes.extraFolders, { from: ["/srv/shared (ro)"], to: ["/srv/shared (rw)"] });
+});
+
+test("one folder swapped for another of the same count writes a row", () => {
+  const changes = policyDiff({ extraFolders: [{ path: "/srv/a", mode: "rw" }] }, { extraFolders: [{ path: "/srv/b", mode: "rw" }] });
+  assert.deepEqual(changes.extraFolders, { from: ["/srv/a (rw)"], to: ["/srv/b (rw)"] });
+});
+
+test("clearing the folders records what was removed, and a reorder is not a change", () => {
+  const two = [{ path: "/srv/b", mode: "ro" }, { path: "/srv/a", mode: "rw" }];
+  assert.deepEqual(policyDiff({ extraFolders: two }, { extraFolders: [] }).extraFolders, { from: ["/srv/a (rw)", "/srv/b (ro)"], to: [] });
+  assert.deepEqual(policyDiff({ extraFolders: two }, { extraFolders: [...two].reverse() }), {});
+  // The empty list and an absent field both read as no folders — no row when nothing is mounted either way.
+  assert.deepEqual(policyDiff({}, { extraFolders: [] }), {});
+});
+
+test("a long folder list still collapses to counts under the row's size bound", () => {
+  const many = Array.from({ length: 16 }, (_, i) => ({ path: `/srv/${"x".repeat(600)}/${i}`, mode: i % 2 ? "ro" : "rw" }));
+  assert.deepEqual(policyDiff({ extraFolders: [] }, { extraFolders: many }).extraFolders, { fromCount: 0, toCount: 16, truncated: true });
+});
+
+test("no audited key ever records an object as the text [object Object]", async () => {
+  const { POLICY_KEYS, RETIRED_POLICY_KEYS } = await import("../src/config/channel-audit.js");
+  const samples = [
+    { path: "/srv/one", mode: "ro", nested: { deep: true } },
+    [{ path: "/srv/one", mode: "ro" }, { other: 1 }],
+  ];
+  for (const key of [...POLICY_KEYS, ...RETIRED_POLICY_KEYS]) {
+    for (const sample of samples) {
+      const changes = policyDiff({}, { [key]: sample });
+      assert.ok(!JSON.stringify(changes).includes("[object Object]"), `${key} recorded [object Object]: ${JSON.stringify(changes)}`);
+    }
+    // A list of objects is a change for every key: nothing is silently dropped to "no change".
+    assert.ok(key in policyDiff({}, { [key]: samples[1] }), `${key}: a list of objects must record a change`);
+  }
+});
+
+test("an undeclared object value is recorded as bounded JSON", () => {
+  const huge = { note: "y".repeat(5000) };
+  const changes = policyDiff({ runtime: "" }, { runtime: huge });
+  assert.equal(typeof changes.runtime.to, "string");
+  assert.ok(changes.runtime.to.startsWith('{"note":"yyy'));
+  assert.ok(changes.runtime.to.length <= 512, "a stray object cannot grow the row without bound");
+});
+
+test("no masked, omitted or projected channel field is on the audit allowlist", async () => {
+  const { POLICY_KEYS, RETIRED_POLICY_KEYS } = await import("../src/config/channel-audit.js");
+  const { CHANNEL_SETTINGS_FIELDS } = await import("../src/config/channel-settings.ts");
+  const diffed = new Set([...POLICY_KEYS, ...RETIRED_POLICY_KEYS]);
+  for (const field of CHANNEL_SETTINGS_FIELDS) {
+    if (field.listing) assert.equal(diffed.has(field.name), false, `${field.name} (${field.listing}) must never be diffed into an audit row`);
+  }
+});
+
 // ── The admin API ─────────────────────────────────────────────────────────────────────────────
 
 test("a policy change through the API logs exactly one channel_meta_changed with before/after", async () => {

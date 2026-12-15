@@ -20610,7 +20610,10 @@ are retired, bullet by bullet; everything else stands.
   environment value or any other field can never reach an audit row. Only keys that changed are
   recorded, a save that moves no policy key writes nothing at all, list keys are compared by sorted
   name (a reorder is not a change), and one row's payload is bounded (over ~8 KB, list values
-  collapse to counts). Chat-side skill grants write the same `skill_granted` / `skill_revoked` /
+  collapse to counts). The additional folders are recorded as a sorted list of `<path> (<mode>)`
+  (`rw` or `ro`, as stored), so adding, removing or swapping a folder or changing its mode is a
+  row that names the folders; any other value that is an object is recorded as JSON cut to 500
+  characters, never as the text `[object Object]` (0.7.3). Chat-side skill grants write the same `skill_granted` / `skill_revoked` /
   `skill_template_assigned` rows the admin UI does. → TEST-PLAN: Observability.
 - **Refused secret reveals are audited (`secret_reveal_rejected`).** `POST /api/secrets/reveal`
   answers 400 for any field off the reveal allowlist; it now logs the attempt — scope, field and id
