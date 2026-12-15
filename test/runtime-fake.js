@@ -70,13 +70,14 @@ export function createFakeRuntimeBackend({
     calls,
 
     prepareTarget(base) {
+      const name = base.audience && base.container?.name ? base.container.name : FAKE_CONTAINER;
       return {
         ...base,
         backend: "container",
         runtime: backend,
         container: isolated
           ? {
-            name: FAKE_CONTAINER, image: FAKE_IMAGE, home: "/home/agent", homeVolume: `${FAKE_CONTAINER}-home`,
+            name, image: FAKE_IMAGE, home: "/home/agent", homeVolume: `${name}-home`,
             // The engine state dirs the image declares (src/runtimes/container/image-paths.js) —
             // the real ones, because callers read them off the target. A carry to one of these
             // lands in the fake's stand-in filesystem instead; see fakeContainerPath().
