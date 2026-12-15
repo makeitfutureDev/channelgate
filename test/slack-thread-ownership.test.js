@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import * as slackApp from "../src/slack/app.js";
+import { ensureTestEnv } from "./helpers.js";
+
+ensureTestEnv();
+const slackApp = await import("../src/slack/app.js");
 
 const { fetchThreadContext } = slackApp;
 const canEngageThreadByReaction = slackApp.canEngageThreadByReaction;
