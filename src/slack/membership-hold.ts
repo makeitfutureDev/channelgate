@@ -12,9 +12,16 @@
 // Slack module wired from server.js.
 import { createDurableInbox } from "../platforms/durable-inbox.js";
 import { slackMembershipSettled, isMembershipUnverifiedError } from "../gateway/channel-membership.js";
+import { countOpenInboundEvents } from "../gateway/inbound-event-store.ts";
 
 export const MEMBERSHIP_WAIT_TEXT = "⏳ I'm reconnecting to Slack, so I can't start on this yet. Please wait: "
   + "I'll pick up your message automatically as soon as the connection is back. No need to send it again.";
+// Said instead to a message that arrives once the connection is back but while earlier messages of
+// its channel are still held: the connection is not the reason it waits, the earlier messages are.
+export const MEMBERSHIP_BEHIND_TEXT = "⏳ I'm still picking up the messages sent here while I was reconnecting to Slack. "
+  + "I'll start on this one right after them, in the order they were sent. No need to send it again.";
+
+const NAMESPACE = "slack-membership-hold";
 
 // A replay that meets the gate again (the connection dropped once more between the check and the
 // replay) is re-held. Bounded so a channel that never settles cannot cycle one message forever;
@@ -70,20 +77,22 @@ export function createSlackMembershipHold({
   replay,
   isSettled = slackMembershipSettled,
   createInbox = createDurableInbox as unknown as InboxFactory,
+  openHolds = (channelId: string) => countOpenInboundEvents(NAMESPACE, channelId),
   log = console,
 }: {
   slack: SlackManager;
   replay: Replay;
   isSettled?: (channelId: string) => boolean;
   createInbox?: InboxFactory;
+  openHolds?: (channelId: string) => number;
   log?: Pick<Console, "log" | "error">;
 }) {
   let timer: ReturnType<typeof setInterval> | null = null;
   const connectedClient = () => (slack.snapshot?.().connected ? slack.getClient?.() ?? null : null);
   const inbox = createInbox({
-    namespace: "slack-membership-hold",
+    namespace: NAMESPACE,
     // Its own slots: a held turn never takes capacity from Teams or Google Chat intake.
-    concurrencyGroup: "slack-membership-hold",
+    concurrencyGroup: NAMESPACE,
     isReady: (channelId: string) => Boolean(connectedClient()) && isSettled(channelId),
     // The row is done once the replayed turn is durable in active_runs (or the intake answered it
     // without a turn: a denial, a command). Boot recovery owns the turn from there, so the row
@@ -115,6 +124,31 @@ export function createSlackMembershipHold({
     },
   });
 
+  // Hold one message. Returns false when it cannot be held (an interactive continuation, a full
+  // queue, the hold cap); the caller then keeps its existing path.
+  async function holdMessage(event: SlackEvent, client: SlackClient, options: Record<string, unknown>, notice: string, why: string): Promise<boolean> {
+    const kept = holdableOptions(options);
+    if (!kept || !event?.channel || !event.ts) return false;
+    const previous = typeof options.heldReplay === "number" ? options.heldReplay : 0;
+    const hold = previous + 1;
+    if (hold > MAX_HOLDS) return false;
+    try {
+      // A message and its app_mention companion share one id, so only one of them is held.
+      const accepted = inbox.accept({ id: `${event.channel}:${event.ts}#${hold}`, conversationId: event.channel, payload: { event, options: kept, hold } });
+      if (accepted.duplicate) return true;
+    } catch (error) {
+      log.error(`[slack] could not hold a message until membership is verified: ${(error as Error)?.message || error}`);
+      return false;
+    }
+    log.log(`[slack] held a message in ${event.channel} ${why} (hold ${hold})`);
+    // The person was already told on the first hold; a re-hold stays quiet.
+    if (hold === 1) {
+      await client.chat.postMessage({ channel: event.channel, thread_ts: event.thread_ts ?? event.ts, text: notice })
+        .catch((error: unknown) => log.error(`[slack] membership wait notice failed: ${(error as Error)?.message || error}`));
+    }
+    return true;
+  }
+
   return {
     start() {
       inbox.start();
@@ -129,29 +163,19 @@ export function createSlackMembershipHold({
       inbox.stop();
     },
     wake() { inbox.wake(); },
-    // Hold one message. Returns false when it cannot be held (an interactive continuation, a full
-    // queue, the hold cap); the caller then keeps its existing failure path.
-    async hold(event: SlackEvent, client: SlackClient, options: Record<string, unknown> = {}): Promise<boolean> {
-      const kept = holdableOptions(options);
-      if (!kept || !event?.channel || !event.ts) return false;
-      const previous = typeof options.heldReplay === "number" ? options.heldReplay : 0;
-      const hold = previous + 1;
-      if (hold > MAX_HOLDS) return false;
-      try {
-        // A message and its app_mention companion share one id, so only one of them is held.
-        const accepted = inbox.accept({ id: `${event.channel}:${event.ts}#${hold}`, conversationId: event.channel, payload: { event, options: kept, hold } });
-        if (accepted.duplicate) return true;
-      } catch (error) {
-        log.error(`[slack] could not hold a message until membership is verified: ${(error as Error)?.message || error}`);
-        return false;
-      }
-      log.log(`[slack] held a message in ${event.channel} until Slack membership is verified (hold ${hold})`);
-      // The person was already told on the first hold; a re-hold stays quiet.
-      if (hold === 1) {
-        await client.chat.postMessage({ channel: event.channel, thread_ts: event.thread_ts ?? event.ts, text: MEMBERSHIP_WAIT_TEXT })
-          .catch((error: unknown) => log.error(`[slack] membership wait notice failed: ${(error as Error)?.message || error}`));
-      }
-      return true;
+    // A message that met the membership gate.
+    hold(event: SlackEvent, client: SlackClient, options: Record<string, unknown> = {}): Promise<boolean> {
+      return holdMessage(event, client, options, MEMBERSHIP_WAIT_TEXT, "until Slack membership is verified");
+    },
+    // A message the gate let through while its channel still has held messages that are not yet
+    // durable turns: it joins the end of that channel's queue, so the channel's turns are accepted
+    // in the order its messages arrived. The held rows drain on their own as soon as the gate is
+    // settled (accept() pumps the queue), so this waits only for the replays ahead of it. A replay
+    // is the head of that queue and is never held behind itself.
+    async holdBehind(event: SlackEvent, client: SlackClient, options: Record<string, unknown> = {}): Promise<boolean> {
+      if (typeof options.heldReplay === "number" || !event?.channel || !event.ts) return false;
+      if (!holdableOptions(options) || openHolds(event.channel) === 0) return false;
+      return holdMessage(event, client, options, MEMBERSHIP_BEHIND_TEXT, "behind the channel's earlier held messages");
     },
   };
 }
@@ -166,4 +190,12 @@ export function installSlackMembershipHold(hold: SlackMembershipHold | null) { i
 export async function holdForMembership(error: unknown, event: SlackEvent, client: SlackClient, options: Record<string, unknown> = {}) {
   if (!installed || !isMembershipUnverifiedError(error)) return false;
   return installed.hold(event, client, options);
+}
+
+// The intake's second entry point, once the channel's registration passed (an archived channel
+// has already answered as archived by then): hold a plain message behind the channel's held ones.
+// False means "nothing held here": the caller goes on as before.
+export async function holdBehindHeldMessages(event: SlackEvent, client: SlackClient, options: Record<string, unknown> = {}) {
+  if (!installed) return false;
+  return installed.holdBehind(event, client, options);
 }

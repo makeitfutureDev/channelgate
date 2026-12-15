@@ -15577,8 +15577,18 @@ revisions on failed sync. Details and compatibility limits: `docs/SKILLS.md`.
   connection is back. No need to send it again." — and the message is replayed through the
   ordinary Slack intake as soon as its channel is confirmed, or a complete pass has decided it
   (`slackMembershipSettled`; an absent channel then answers as archived). Held messages survive a
-  restart, keep per-channel order, and leave the queue once the replayed turn is durable in
-  `active_runs`. A message and its `app_mention` companion are held once. Interactive
+  restart and leave the queue once the replayed turn is durable in `active_runs`. Per channel,
+  turns are ACCEPTED in the order their messages arrived: the queue replays one message of a
+  channel at a time, the next only once the previous one is a durable turn, and a plain message
+  that reaches the intake after the gate opened while its channel still has held messages that
+  are not turns yet is held behind them (0.7.3, 2026-12-14), with its own reply — "I'm still
+  picking up the messages sent here while I was reconnecting to Slack. I'll start on this one
+  right after them…" — instead of the reconnecting one, since the connection is back. In one
+  thread that is also the order the turns run (the thread runs one turn at a time); turns of
+  different threads run side by side, so their answers may still finish in any order. A channel
+  with no held messages, a direct message, an archived channel (answered as archived first) and
+  interactive continuations are never held behind. A message and its `app_mention` companion are
+  held once. Interactive
   continuations (busy-thread, harness and question choices, queued forks) keep their own paths.
   A replay that meets the gate again is re-held quietly, at most 20 times. Slack only: the
   membership gate exists only on Slack (Teams and Google Chat verify membership per request).

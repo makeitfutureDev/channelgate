@@ -2,6 +2,16 @@
 
 ## 0.7.3 — in development
 
+- Fixed: right after a Slack reconnect, a message sent once the connection was back could start
+  before an earlier message of the same channel that was still held while the gateway verified
+  the channel, and in one thread that reversed the conversation (the later message ran first and
+  the earlier one queued behind it). While a channel still has held messages that are not turns
+  yet, a new message there now waits behind them and is told so ("I'm still picking up the
+  messages sent here while I was reconnecting to Slack. I'll start on this one right after them
+  …"), so a channel's turns are accepted in the order its messages arrived; it waits only for the
+  messages ahead of it to be picked up, not for their answers. Answers of different threads may
+  still finish in any order, as they always could. Slack only (the only chat system with this
+  gate); every harness.
 - Fixed: the "Approve connector access change" card (a Composio call that changes Slack, Teams or
   Google Chat membership) stayed clickable after the turn that asked for it was stopped, the
   engine cancelled the call or its connection closed, and a late **Approve once** repainted it
