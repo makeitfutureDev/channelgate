@@ -944,6 +944,17 @@ export const DM_ASK_ROUTING = "Reaching another channel: in the person's OWN dir
   + "only another conversation is reached with send_agent_message.";
 
 /**
+ * Which tools read and change a setting, where a deferring engine reads it. Claude Code saw only
+ * the deferred NAMES and the managed block's switch list, so it answered "which settings does this
+ * conversation have?" from that list, ran a `cd` for "work in <folder> from now on" and saved "describe
+ * this channel's agent as …" as a channel instruction (SETTINGS-CONV-KEYS-04, SETTINGS-FOLD-01 / -06).
+ */
+export const SETTINGS_ROUTING = "Settings: to read or change this conversation's settings (mode, Auto, Lean, network, work folder, additional folders, Drive, VPN, "
+  + "agent directory profile), this thread's harness, license, model or effort, or the requester's own, call list_settings or change_setting; "
+  + "the switches in the instructions are not the full list. Moving this conversation to another folder for good (\"work in <folder> from now on\") is change_setting `workspace.workDir`, never a `cd`; "
+  + "describing what this agent handles is `directory.description`, never a channel instruction.";
+
+/**
  * What a missing tool means, where a deferring engine reads it. The list is the requester's own
  * (./tool-audience.ts): without this a member's "restart the gateway" ends in "no such tool",
  * with it in "that needs an admin". The first sentence ends inside the namespace-line window. What
@@ -970,8 +981,9 @@ export function gatewayServerInstructions(ctx) {
     // rule in their descriptions arrives too late and "ask the <channel> channel …" reads as agent
     // mail by name alone. The server instructions are in its system prompt every turn. The rule
     // names both places: the instructions are built synchronously, before any (async) conversation
-    // metadata read, so one text serves a DM and a channel thread alike.
-    parts.push(DM_ASK_ROUTING);
+    // metadata read, so one text serves a DM and a channel thread alike. The settings route is the
+    // same miss, so it rides here too.
+    parts.push(SETTINGS_ROUTING, DM_ASK_ROUTING);
   } else if (ctx.toolset === SSH_TOOLSET) parts.push("Also: chat posting, schedules, memory, settings, skills.");
   else parts.push("Reduced tool set: channel memory and conversation tools.");
   // Last, where the namespace line's truncation is harmless: a skill or guide naming an older

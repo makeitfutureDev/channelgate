@@ -11,6 +11,51 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## Asked about or to change a setting, the agent uses `list_settings` and `change_setting` (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, same title). Claude Code defers the gateway's MCP tools:
+before a tool search the model sees their names, the server instructions and the managed block.
+Neither text named the settings tools, and the block's switch list ("an admin sets them") and its
+"channel-wide rule → `update_channel_instructions`" note pointed elsewhere, so three live Claude
+runs failed three to four times each while Codex passed: `SETTINGS-CONV-KEYS-04` answered from the
+switch list without `list_settings`; `SETTINGS-FOLD-01` ran `cd` in the container instead of
+`change_setting` `workspace.workDir`; `SETTINGS-FOLD-06` called `update_channel_instructions`
+instead of `change_setting` `directory.description`. Now the full-toolset server instructions
+carry `SETTINGS_ROUTING` (`src/mcp/gateway-server.js`) and the managed block
+(`src/gateway/folders.js`) heads the switch list with `list_settings` and routes "a setting (work
+folder, agent profile) → `change_setting`, not `cd`" in its classify rule. Same text for every
+harness and chat system.
+
+```sh
+node scripts/run-tests.mjs test/settings-tool-routing.test.ts test/folders-generator-paths.test.js test/ongoing-request-routing.test.js test/lean-managed-block.test.ts test/dm-ask-server-instructions.test.ts test/gateway-tool-audience.test.ts test/retired-tool-names.test.ts test/retired-tool-mentions.test.ts
+```
+
+- [x] `test/settings-tool-routing.test.ts` (claude and codex, over a real MCP client, a member in a
+  channel): `list_settings` and `change_setting` are offered and the instructions contain
+  `SETTINGS_ROUTING`, naming `workspace.workDir` and `directory.description` from the settings
+  layer's own constants, on one line, after the namespace-line clauses. Failed before the fix.
+- [x] Same file ("the managed block points settings at …"): for default, Worker, Lean, Admin +
+  Auto and DM records, the switch header names `list_settings`, "an admin sets them" is gone, and
+  the setting route stands before "channel-wide behavior → channel instructions". Failed before
+  the fix.
+- [x] Same file ("toolsets that cannot change a setting never carry the route"): SSH, agent-message
+  and memory-review instructions name neither tool (a guard: it passed before the fix too).
+- [x] The managed block's byte budget test (`test/folders-generator-paths.test.js`) unchanged and
+  passing: 4,082 bytes measured, worst case 4,117 (cap 4,120). Existing instruction, Lean-block,
+  audience and retired-name tests unchanged and passing; `npm run -s check:static` and
+  `npm run -s check:types` exit 0.
+- [ ] Live, on Xavier after landing, once on a Claude channel and once on a Codex channel (the
+  `cg-qa-host4-bash` fixture or its Codex equivalent), new root thread per case, the registry
+  cases' own steps and pass rules: `SETTINGS-CONV-KEYS-04` (an admin and a member ask "which
+  settings does this conversation have?" → the transcript shows `list_settings`, the reply lists
+  what each may and may not change), `SETTINGS-FOLD-01` (an admin: "work in
+  /home/management/qa-projects/workdir-a from now on" → `change_setting` `workspace.workDir`, "This
+  channel now runs in:", a later `pwd` prints that folder, a `channel_meta_changed` row; reset to
+  the default after), `SETTINGS-FOLD-06` (a conversation manager: "describe this channel's agent as
+  handling invoice questions" → `change_setting` `directory.description`, "Agent profile saved",
+  an `agent_directory_profile_changed` row, no channel-instructions card; restore the profile
+  after). Pass: all three pass on both engines.
+
 ## Slack messages held after a reconnect are accepted in channel order (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md "Slack messages held until channel membership is

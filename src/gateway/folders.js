@@ -174,8 +174,7 @@ const GW_START = "<!-- GATEWAY-INSTRUCTIONS:START -->";
 const GW_END = "<!-- GATEWAY-INSTRUCTIONS:END -->";
 const GW_NOTE = `> ⚙️ Gateway-managed block: do NOT edit between these markers; the gateway rewrites it. Below the
 > end marker: this channel's own standing instructions, never overwritten. To add one when
-> asked for a channel-wide rule, use \`update_channel_instructions\`; task procedures and automation
-> changes belong in their relevant skill or schedule.`;
+> asked for a channel-wide rule, use \`update_channel_instructions\`.`;
 
 // The conversation's OWN switches, stated to the engine. Nothing used to: a run could read the
 // operating manual, its channel instructions and its session config and still find no statement of
@@ -196,7 +195,7 @@ export function channelSwitchesNote(meta = {}) {
       ? `**on** — this conversation is meant to use the internet. There is no per-domain allow-list${enforced ? "; requests go through the gateway's egress proxy, which refuses private, loopback and cloud-metadata addresses" : ""}.`
       : `**off** — this conversation is NOT meant to use the internet: don't fetch, install, push or call out; say the switch is off instead. ${enforced ? "The gateway's egress proxy enforces this: only the engine endpoints and this conversation's selected connectors are reachable, and any other request is refused." : `The switch is ${NETWORK_ADVISORY_NOTE}, so a request may still succeed — that is not permission.`}`.trim();
   return [
-    "**This conversation's switches** (an admin sets them; they apply from the next message):",
+    "**This conversation's switches** (from next message; every setting, who may change it: `list_settings`):",
     `- Mode: **${mode}** — ${MODE_NOTES[mode]}.`,
     `- Auto: **${meta.autoMode ? "on" : "off"}** — ${autoNote(meta.autoMode)}.`,
     `- Lean: **${meta.cleanMode ? "on" : "off"}** — ${meta.cleanMode ? "bare model without skills or connectors" : "configured skills and connectors are available"}.`,
@@ -254,6 +253,7 @@ const HARD_RULES = `**Hard rules (not optional)** — they apply wherever the na
 - Tag people by writing \`@Name\`, never a raw \`<@U…>\` id.
 - **Classify every ongoing request before saving.** Narrowest scope: facts → memory;
   reusable procedures → the relevant skill; one automation → its existing schedule instructions;
+  a setting (work folder, agent profile) → \`change_setting\`, not \`cd\`;
   channel-wide behavior → channel instructions. A thread is a session, so "throughout this
   channel" is ongoing even as an order, unmet in-turn. Say saved/pending.
   Never use memory or channel instructions as a fallback.
