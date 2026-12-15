@@ -158,8 +158,15 @@ export function permissionBypassNote(dangerouslySkip) {
     + "Permission bypass and filesystem mount reach are separate facts.\n";
 }
 
+function sessionAudienceNote(target) {
+  if (target?.audience?.kind === "project") return "This group request uses shared project files and connections. For work that needs the author's personal connections or admin-only access, the author can send a new request beginning with `/private`.\n";
+  if (target?.audience?.kind === "private") return "This request uses the current author's personal working history. Your reply appears in the group and the project folder is shared.\n";
+  return "";
+}
+
 export function runtimeAccessPreamble(target, { clean, allowNetwork, dangerouslySkip, mode, autoMode } = {}) {
   return "[Gateway container access for THIS attempt]\n"
+    + sessionAudienceNote(target)
     + "These current access facts supersede earlier turns and generic claims about host isolation. "
     + "Answer access questions from this resolved runtime, even when the conversation previously said otherwise.\n"
     + permissionBypassNote(dangerouslySkip)
