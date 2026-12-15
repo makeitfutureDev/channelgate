@@ -6541,6 +6541,22 @@ is the list its requester can use. No tool was renamed, merged or removed.
   whose it is (a test reads every page). The manual change is in the shipped default files; a
   gateway with a live override of `SKILL.md` keeps its own text until an admin merges the new
   rows and paragraph in or resets the file (TEST-PLAN setup).
+- **The admin-only gateway actions, for everyone else (2026-12-14).** A tool that is not listed
+  looked like something the gateway cannot do at all: a member's "restart the gateway" got "ask
+  someone with access to the host" and a `systemctl` line. In the full and SSH tool sets, a
+  requester who is not an organization admin is now also told, in words and naming no tool, that
+  restarting or updating the gateway, setting or clearing the product license key and changing
+  the gateway-usage manual are organization-admin actions, that the answer is "it needs an
+  organization admin, and an admin can ask for it here", and that nothing is called and no shell,
+  `systemctl` or host command is suggested (`ADMIN_ONLY_FOR_REQUESTER`, 350 characters). The
+  sentence depends on the rank, so the server's `initialize` answer reads it live (the same admin
+  read as the tool list; a read that fails says nothing rank-dependent) and an admin's, the run
+  API's, an agent message's and a memory review's instructions never carry it. A test fails when
+  a family it names stops being admin-only. The manual says the same in the overview's
+  administration row and first in "Restarting the gateway safely" and "Updating the gateway
+  itself" (`references/administration.md`), so a harness that sees only the first 247 characters
+  of the server instructions (Codex) finds it where it reads. Gateway-wide settings have no
+  gateway tool (they are the admin dashboard's), so they are not named.
 - **The settings allow list is unchanged.** `GATEWAY_TOOL_NAMES` and the generated
   `.claude/settings.json` still name every tool: the file is per channel, not per person, and
   naming a tool a caller is not offered admits nothing.

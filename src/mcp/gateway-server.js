@@ -77,7 +77,7 @@ import { prepareInstructionApproval } from "../gateway/instruction-approvals.js"
 import { buildControlPlaneAction, describeControlPlaneTier } from "../gateway/control-plane-approvals.js";
 import { CREDENTIAL_NOTICE_IPC } from "../gateway/credential-tools.ts";
 import { APP_CONNECTIONS_IPC } from "../gateway/app-connection-tools.ts";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolRequestSchema, InitializeRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { ownsDirectMessage } from "../gateway/modes.js";
 import { NO_STANDING, actionAudiencesOf, audience, audienceOf, audienceStamp, offeredActions, offeredTo } from "./tool-audience.ts";
 import { actionToolDescription, checkActionArgs, hiddenFieldValues } from "./tool-actions.ts";
@@ -965,16 +965,38 @@ export const LISTED_FOR_REQUESTER = "Only tools this requester may use are liste
   + "is listed for them alone: when one is absent, say who can ask for it; do not call it anyway or work around the rank with a shell command. "
   + "A request path that is listed still applies: skill_proposals (action `propose`) files a skill or template request for an admin to decide.";
 
+/**
+ * What a requester who is NOT an organization admin is told about the admin-only gateway actions.
+ * A tool that is not listed looks like something the gateway cannot do at all: a member's "restart
+ * the gateway" was answered with "someone with access to the host" and a `systemctl` line
+ * (TOOLLIST-RESTART-01). Words only, never a tool name, so the instructions still name no tool this
+ * requester is not offered. Each family it names is held admin-only by
+ * test/gateway-tool-audience.test.ts. Added only after the requester's rank is read, at `initialize`
+ * (createGatewayMcpServer), and never to an admin.
+ */
+export const ADMIN_ONLY_FOR_REQUESTER = "For this requester, restarting or updating the gateway, setting or clearing the product license key "
+  + "and changing the gateway-usage manual are organization-admin actions: asked for one, answer that it needs an organization admin "
+  + "and that an admin can ask for it here in this conversation; call nothing, and suggest no shell, systemctl or host command.";
+
 /** The closing sentence of the server instructions while the retired-name table holds a name (./tool-names.ts). */
 export const RENAMED_TOOLS_NOTE = "Tool names changed in 0.7.3: an older name is refused; the gateway-usage manual's references/renamed-tools.md names the tool to call.";
 
-export function gatewayServerInstructions(ctx) {
+/** The two toolsets that register admin and manager tools. */
+const registersRankedTools = (ctx) => ctx.toolset === "full" || ctx.toolset === SSH_TOOLSET;
+
+/**
+ * `standing` is the requester's audience facts (toolAudienceFacts) once read; without it (the
+ * synchronous build at construction) nothing that depends on the rank is said.
+ */
+export function gatewayServerInstructions(ctx, standing = null) {
   const full = ctx.toolset === "full";
   const parts = ["ChannelGate control plane."];
   if (ctx.progressReport && full) parts.push("`report_progress` (live progress plan) is available this turn.");
   parts.push("Tools here may be deferred: search this namespace by name before calling one unavailable.");
-  // The two toolsets that register admin and manager tools.
-  if (full || ctx.toolset === SSH_TOOLSET) parts.push(LISTED_FOR_REQUESTER);
+  if (registersRankedTools(ctx)) {
+    parts.push(LISTED_FOR_REQUESTER);
+    if (standing && standing.admin !== true) parts.push(ADMIN_ONLY_FOR_REQUESTER);
+  }
   if (full) {
     parts.push("Also: chat posting, schedules, background work, approvals, memory, settings, skills.");
     // Claude Code defers these tools: before a ToolSearch it sees only their NAMES, so the routing
@@ -1076,6 +1098,20 @@ export function createGatewayMcpServer(ctx) {
   let callsRefuseRetiredNames = false;
   const protocol = server.server;
   const setRequestHandler = protocol.setRequestHandler.bind(protocol);
+  // The instructions a requester's rank changes are answered at `initialize`, from the same live
+  // admin read as the tool list (a warm engine process is retired when the rank changes: the
+  // listing stamp). The SDK's own answer is kept and only its `instructions` is replaced. A read
+  // that fails says nothing rank-dependent (an admin must never be told an admin action is not
+  // theirs); the tool list makes its own read, retry and record.
+  if (registersRankedTools(ctx)) {
+    if (typeof protocol._oninitialize !== "function") throw new Error("MCP SDK: the server's initialize handler moved; the gateway's rank-dependent instructions need it.");
+    setRequestHandler(InitializeRequestSchema, async (request) => {
+      const result = await protocol._oninitialize(request);
+      let standing = null;
+      try { standing = { admin: (await ctx.requireAdmin()) === true }; } catch { standing = null; }
+      return { ...result, instructions: gatewayServerInstructions(ctx, standing) };
+    });
+  }
   protocol.setRequestHandler = (schema, handler) => {
     if (schema === CallToolRequestSchema) {
       callsRefuseRetiredNames = true;

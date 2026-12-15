@@ -2,6 +2,14 @@
 
 ## 0.7.3 — in development
 
+- Fixed: a channel member who asked to restart the gateway was told to ask "someone with access
+  to the host" and given a `systemctl` command, or pointed at the admin dashboard, instead of
+  being told that restarting needs an organization admin who can ask for it in the conversation.
+  The agent of anyone who is not an organization admin is now told that restarting or updating
+  the gateway, the product license key and changes to the operating manual are an admin's, and to
+  answer that an admin can ask for it here, with no shell or host command; the operating manual
+  says the same where it describes restarts and updates. An admin's agent is not told this. Every
+  chat system and harness.
 - Fixed: "show the skills here" answered from one page of the whole skill catalog (the 60 most
   used) and could leave out a skill active in the conversation. The catalog list without a search
   now starts with the skills active in this conversation (what "show this conversation's skills"

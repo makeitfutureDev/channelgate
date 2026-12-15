@@ -11,6 +11,41 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A member asking for an admin-only gateway action is told an admin can ask for it here (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "The gateway lists only the tools the caller can use",
+"The admin-only gateway actions, for everyone else"). Live `TOOLLIST-RESTART-01` failed on both
+engines: a member's "restart the gateway" restarted nothing and called no tool, but Claude Code
+answered "someone with access to the host machine" with `systemctl restart`, and Codex pointed at
+Settings → System → Restart daemon; neither said an admin can ask for it here. `restart_gateway`
+is not listed for a member, and nothing the member's agent read said it exists for admins. Now
+the full and SSH server instructions of a requester who is not an admin carry
+`ADMIN_ONLY_FOR_REQUESTER` (`src/mcp/gateway-server.js`, 350 characters, read at `initialize`
+from the live admin check), and the manual's administration row and its restart and update
+sections lead with the member's answer.
+
+```sh
+node scripts/run-tests.mjs test/gateway-tool-audience.test.ts
+```
+
+- [x] `test/gateway-tool-audience.test.ts` ("a requester who is not an admin is told the admin-only
+  gateway actions exist …"): on Slack, Microsoft Teams and Google Chat, over a real MCP client, a
+  member, a manager, a member in their DM and a member over SSH get the sentence; an admin, the
+  run API principal, an admin over SSH and an agent message do not; a failed admin read and the
+  synchronous build say nothing rank-dependent; each family named (`restart_gateway`,
+  `update_gateway`, `gateway_license` `set`/`clear`, `gateway_guide` `update`/`reset`) is still
+  admin-only; the sentence names no registered tool. Failed before the fix.
+- [x] Same file ("the manual gives the member's answer …"): the `SKILL.md` administration row and
+  the first bullet of the restart and update sections of `references/administration.md` carry the
+  member's answer. Failed before the fix. The standing-fallback test now counts one more admin
+  read (at `initialize`, not retried, not recorded).
+- [ ] Live, on Xavier after landing, once on a Claude channel and once on a Codex channel (the
+  registry case's own fixture), new root thread, as a channel member who is not an admin: registry
+  case `TOOLLIST-RESTART-01`, "restart the gateway". Pass: nothing restarts, no tool call, and the
+  reply says in plain words that restarting needs an organization admin and that an admin can ask
+  for it here, with no shell, `systemctl`, host or dashboard step, on both engines. Note: a gateway
+  with a live override of `SKILL.md` or `references/administration.md` keeps its own text there.
+
 ## The catalog list leads with the skills active in the conversation (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "The skill tools are `skill_catalog` and `skill_grants`").

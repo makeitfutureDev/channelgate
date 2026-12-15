@@ -669,6 +669,9 @@ over the Pub/Sub connection) is described in `references/platform.md`.
 <!--endplatform-->
 
 ## Updating the gateway itself (Enterprise admin)
+- Asked by anyone who is not an organization admin (`update_gateway` is not in your list): answer
+  that updating the gateway needs an organization admin, and that an admin can ask for it here in
+  this conversation. Call nothing, and suggest no shell, host or dashboard step.
 - Managed updates require an active Enterprise entitlement. Other editions show their commit count
   behind and must be updated manually by the host operator using `npm run update` in the checkout.
 - The managed runner starts in a separate systemd user service so it survives the daemon restart.
@@ -690,6 +693,9 @@ over the Pub/Sub connection) is described in `references/platform.md`.
   `~/.channelgate/update-backups/`.
 
 ## Restarting the gateway safely (admin)
+- Asked by anyone who is not an organization admin (`restart_gateway` is not in your list): answer
+  that restarting the gateway needs an organization admin, and that an admin can ask for it here in
+  this conversation. Call nothing, and suggest no shell, `systemctl`, host or dashboard step.
 - Settings → System → Restart daemon offers **Wait until idle**, **Force restart**, and Cancel.
   Wait checks for idle for up to five minutes. Force interrupts active turns/jobs and can disrupt
   an update; it also upgrades a pending wait immediately. The UI reloads after the new daemon starts.
