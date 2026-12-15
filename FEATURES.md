@@ -1,5 +1,28 @@
 # ChannelGate — Features
 
+## `/resume <id>` that finds nothing names only the places it searched (0.7.3, 2026-12-14)
+
+Fixed. A `/resume <command or id>` whose session is nowhere answered "I can't find … — I looked in
+this channel's container and the gateway's own history" on every container channel. But the
+lookup (`storesFor`, `src/gateway/session-adopt.js`) does not read the gateway's own directories
+for a project-lane author or on a channel with shared conversation history: there only the
+container's view is searched. A developer who started a session on the gateway machine outside
+the container was told the gateway had looked there when it had not.
+
+- The refusal now names exactly the stores that were read without an error, collected while
+  searching (`locateSession`'s `searched` set), never re-derived from the lookup's rules: "this
+  channel's container and the gateway's own history", "this channel's container", or "the
+  gateway's own history". When none could be read it says "I couldn't read any of the places this
+  conversation keeps its sessions just now." and claims no place.
+- When the container alone was searched, it adds: "A session started on the gateway machine
+  outside this conversation's container can't be resumed here: start it inside the container
+  instead (the terminal attach or SSH)."
+- Unchanged: which stores are searched, the harness the refusal names, the "under every license
+  this conversation can use" clause, the closing "Check the id…" sentence, and every other
+  `/resume` answer (none of them names a place searched). One sentence on Slack, Microsoft Teams
+  and Google Chat, for Claude Code and Codex.
+  → TEST-PLAN: `/resume <id>` that finds nothing names only the places it searched.
+
 ## The VPN accepts Microsoft Teams and Google Chat conversation ids (0.7.3, 2026-12-14)
 
 Fixed. The VPN control (`src/gateway/channel-vpn-control.js`) and its host helper
@@ -11033,9 +11056,11 @@ very command `/resume` had printed for that thread.
   license the channel's approved list excludes or an administrator switched off.
 - Unchanged: the same-channel rule (the transcript's own recorded folder must be this channel's
   work folder), one thread per session, the refusal in a `/clean` thread, and where a lookup reads
-  (the gateway's own directories for an admin lane, the HOME volume when the host can read it,
-  otherwise the container through the read-only `inspectState`). A session that is nowhere now
-  also says the search covered every license the conversation can use.
+  (the gateway's own directories for an admin lane without shared conversation history, the HOME
+  volume when the host can read it, otherwise the container through the read-only `inspectState`;
+  with shared history, only the container's view). A session that is nowhere now also says the
+  search covered every license the conversation can use (since 2026-12-14 the refusal names only
+  the places really searched; see the 0.7.3 entry above).
 - `/resume` with no argument (`resumeCommandReply`, `src/slack/footer.js`): a thread on a license
   whose credential stays with the gateway — a Claude sign-in license in a container, any keyed
   license — has no terminal form, and the answer used to offer the shell line that only prints

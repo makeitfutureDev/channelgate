@@ -11,6 +11,41 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## `/resume <id>` that finds nothing names only the places it searched (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3; FEATURES.md, the section of the same name). The not-found refusal of
+`/resume <command or id>` named "this channel's container and the gateway's own history" on every
+container channel, although a shared-history channel and the project lane never read the gateway's
+own directories. It now names the stores actually read and, when only the container was, says a
+session started on the gateway machine outside the container cannot be resumed here. One sentence
+on every chat system (the one caller is `resumeDoor`, `src/gateway/session-commands.ts`).
+
+```sh
+node scripts/run-tests.mjs test/session-adopt.test.js
+npm run check:static && npm run check:types
+```
+
+- [x] `test/session-adopt.test.js` "a container lookup that skips the gateway's history names the
+  container only, with the hint": with a matching host session present, a shared-history target
+  and a project-lane target each refuse, name "this channel's container" only, never "the
+  gateway's own history", and carry the hint and the unchanged "Check the id…" sentence (fails
+  before the fix).
+- [x] Same file, "a lookup that could read nowhere claims no place at all": a shared-history
+  target whose container cannot be read claims no place searched (fails before the fix).
+- [x] Same file, "the refusal says where it looked": a container target that reads the host store
+  names both places with no hint; no target names the gateway's own history only.
+- [ ] Live, Claude (proposed QA registry case `RESUME-NOT-FOUND-WORDING-01`): on a container
+  channel with shared conversation history, start a Claude Code session on the gateway machine in
+  the channel's work folder OUTSIDE the container (`cd <work folder> && claude`, one prompt, exit),
+  copy its id, then in a thread of that channel send `/resume claude --resume <id>`. Expected: the
+  refusal reads "I can't find Claude session `<id>` — I looked in this channel's container…" plus
+  "A session started on the gateway machine outside this conversation's container can't be resumed
+  here: start it inside the container instead (the terminal attach or SSH)." and does not mention
+  the gateway's own history. Pass: both sentences present, the history not named, nothing adopted.
+- [ ] Live, Codex (proposed QA registry case `RESUME-NOT-FOUND-WORDING-02`): the same with a Codex
+  session made on the gateway machine outside the container (`codex exec "hi"` in the work
+  folder) and `/resume codex resume <id>`. Expected and pass rule as above, naming a Codex session.
+
 ## Admin API: `null` on a runtime key clears it (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3; FEATURES.md, "`null` clears, a key left out is kept (0.7.3)" under the

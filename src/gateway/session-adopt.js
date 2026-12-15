@@ -377,6 +377,8 @@ async function locateCodexSession(sessionId, store) {
  * @param {object} [options.dirs]    override the daemon-side state dirs (tests)
  * @param {object} [options.target]  the channel's RuntimeTarget, so a containerized session is found
  * @param {Function} [options.log]
+ * @param {Set<string>} [options.searched]  receives the kind of every store read without an error
+ *   ("host", "volume", "container"), so a refusal names only the places really searched
  */
 export async function locateSession(engine, sessionId, options = {}) {
   const id = String(sessionId || "");
@@ -395,6 +397,7 @@ export async function locateSession(engine, sessionId, options = {}) {
       log(`[gateway] could not read ${engine} sessions from the ${store.kind} store: ${error?.message || error}`);
       continue;
     }
+    options.searched?.add(store.kind);
     if (found) {
       // WHICH store answered is the fact that was missing while adoption was quietly impossible for
       // every containerized channel; one log line makes it visible in the journal.
@@ -557,6 +560,22 @@ function ago(ms) {
   return `${Math.round(delta / 86_400_000)}d ago`;
 }
 
+// Where a missing session was looked for, from the kinds of store that were actually read (never a
+// second copy of `storesFor`'s rules). A container channel with shared history, or a project lane,
+// never reads the gateway's own directories, so its refusal says that a session started on the
+// gateway machine outside the container cannot be resumed here, and where to start one instead.
+function whereSearched(kinds, licenses) {
+  const host = kinds.has("host");
+  const container = kinds.has("container") || kinds.has("volume");
+  if (!host && !container) return "I couldn't read any of the places this conversation keeps its sessions just now. ";
+  if (host && container) return `I looked in this channel's container and the gateway's own history${licenses}. `;
+  if (host) return `I looked in the gateway's own history${licenses}. `;
+  return (
+    `I looked in this channel's container${licenses}. ` +
+    "A session started on the gateway machine outside this conversation's container can't be resumed here: start it inside the container instead (the terminal attach or SSH). "
+  );
+}
+
 // Decide whether this thread may adopt the requested session, and say why not in the user's terms.
 // Pure decision + lookups: it performs NO writes, so the caller owns session/pool mutation and can
 // order it against its own run-safety checks.
@@ -590,7 +609,8 @@ export async function planSessionAdoption({ arg, slug, threadKey, workDir, threa
   // mint uuids, so a pasted bare id says nothing about who owns it. Try the other adoptable
   // harness before declaring the session missing. Within a harness, every license this
   // conversation may run on keeps its own directory, so each is asked in turn.
-  const lookup = { dirs, target, log };
+  const searchedStores = new Set();
+  const lookup = { dirs, target, log, searched: searchedStores };
   const harnesses = parsed.engine ? [harness] : [harness, ...[...ADOPTABLE].filter((candidate) => candidate !== harness)];
   const searched = new Set();
   let located = null;
@@ -615,13 +635,12 @@ export async function planSessionAdoption({ arg, slug, threadKey, workDir, threa
     const missing = parsed.engine
       ? `${engineLabel(parsed.engine)} session \`${parsed.sessionId}\``
       : `session \`${parsed.sessionId}\` in Claude's or Codex's history`;
-    const places = target?.container ? "this channel's container and the gateway's own history" : "the gateway's own history";
     // More than one directory per harness was asked only when this conversation has further licenses.
     const licenses = searched.size > harnesses.length ? ", under every license this conversation can use" : "";
     return {
       ok: false,
       message:
-        `I can't find ${missing} — I looked in ${places}${licenses}. ` +
+        `I can't find ${missing} — ${whereSearched(searchedStores, licenses)}` +
         "Check the id, and make sure the session was created in THIS channel: another channel's sessions stay in its own container, and sessions from your laptop aren't here.",
     };
   }
