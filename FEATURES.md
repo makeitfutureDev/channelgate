@@ -101,6 +101,16 @@ arrived" (seen live on Slack with Claude Code, twice).
   have arrived. Call the tool again (a new card) only if the person still wants it." The row is
   written synchronously when the call ends, before the steered turn starts. A tool permission
   prompt's closing is not told (the model never called anything).
+- **The Composio connector card closes the same way.** "Approve connector access change" (a
+  Composio call that changes chat membership, `src/mcp/composio-approval.js`) is held by the
+  Composio call on the daemon socket, not by a gateway tool: the transport keeps one abort signal
+  per waiting call, aborted on that call's `notifications/cancelled` and, for every waiting call,
+  when the connection closes, and hands it to the approval wait (`daemon.call("approval", body,
+  { signal })` in `src/mcp/socket-server.js`). The script relay (`src/mcp/composio-exec.js`) has
+  no per-request cancel, so its connection closing (the script killed with its turn) aborts the
+  wait of every request it carried, and a click that wins the race with the hang-up still runs
+  nothing ("the script that asked for this change has ended"). Before 0.7.3 such a card stayed
+  clickable and a late **Approve once** repainted it "Approved by …" although nothing ran.
 - **A decision that arrives first wins.** A card decided before its call ends is kept as decided;
   the end of the call afterwards closes nothing.
 - **Durable kinds are unchanged.** A durable card (a gated control-plane call, a background shell
@@ -5674,7 +5684,10 @@ reply and any engine).
   argument names (member entries shown as their exact JSON; Google Chat's `useAdminAccess` and
   `singleUserBotDm` shown), a digest of the exact request and "Sharing/posting does not authorize
   joining a team, channel or chat / a space". A value the card cannot show faithfully refuses the
-  call with the reason. A batch mixing toolkits is one card naming every toolkit it changes.
+  call with the reason. A batch mixing toolkits is one card naming every toolkit it changes. Since
+  0.7.3 the card is closed without a decision when the call waiting on it ends first (the turn
+  stopped or steered, the engine cancelled the call, the connection or the script closed), like
+  every other volatile approval card ("An approval card nothing waits for is closed", above).
 - **Where it is asked.** The card belongs to the conversation the run is in, not to the toolkit:
   a Teams-toolkit call from a Slack thread is asked in that Slack thread, a Slack-toolkit call
   from a Google Chat space in that space, through the shared approval engine and its delivery to

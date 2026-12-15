@@ -14,20 +14,35 @@ const claims = { channelId: "C_SOURCE", slug: "source", authorId: "U_AUTHOR", th
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 async function fixture(t, { identity = "composio-user", requestApproval = async () => ({ allow: false }), authorize = () => claims } = {}) {
-  const calls = [], cards = [];
+  const calls = [], cards = [], waits = [];
   const server = new Server({ name: "upstream", version: "1" }, { capabilities: { tools: {} } });
   server.setRequestHandler(CallToolRequestSchema, (request) => {
     calls.push(request.params);
     return { content: [{ type: "text", text: "executed" }] };
   });
   const [engineSide, serverSide] = InMemoryTransport.createLinkedPair();
-  const guarded = withComposioApproval(serverSide, { identity, authorize, requestApproval: async (body) => { cards.push(body); return requestApproval(body); } });
+  const guarded = withComposioApproval(serverSide, { identity, authorize, requestApproval: async (body, options) => { cards.push(body); waits.push(options?.signal); return requestApproval(body, options); } });
   await server.connect(guarded);
   const client = new Client({ name: "engine", version: "1" }, { capabilities: {} });
   await client.connect(engineSide);
   t.after(() => { client.close(); server.close(); });
-  return { client, calls, cards, guarded };
+  return { client, calls, cards, waits, guarded, server };
 }
+
+// The daemon's approval wait as gateway/approvals.ts holds it: a click decides, and the call's
+// signal aborting closes the card without a decision (CLOSED_CARD_NOTICE, `closed: true`).
+function cardLikeTheDaemon() {
+  const card = { decide: null, closed: 0 };
+  card.requestApproval = (_body, options = {}) => new Promise((resolve) => {
+    card.decide = resolve;
+    const signal = options.signal;
+    const close = () => { card.closed += 1; resolve({ allow: false, reason: "closed", closed: true }); };
+    if (signal?.aborted) close();
+    else signal?.addEventListener?.("abort", close, { once: true });
+  });
+  return card;
+}
+const until = async (check) => { for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 5)); };
 
 test("direct, batched, admin and alternate membership actions show identity, account, channel and invitees", () => {
   for (const name of ["SLACK_JOIN_AN_EXISTING_CONVERSATION", "SLACK_INVITE_USER_TO_CHANNEL", "SLACK_ADMIN_CONVERSATIONS_INVITE", "SLACK_CREATE_CHANNEL", "SLACK_CONVERSATIONS_CREATE", "SLACK_ADMIN_CONVERSATIONS_CREATE", "SLACK_ACCEPT_SHARED_INVITE", "conversations.join"]) {
@@ -180,6 +195,73 @@ test("cancelled and disconnected calls cannot execute after a late approval", as
     await tick();
     assert.equal(f.calls.length, 0);
   }
+});
+
+// A stopped turn, an engine-cancelled call or a closed socket must CLOSE the pending card (the
+// daemon's wait is aborted), not leave it clickable: a later "Approve once" would read
+// "Approved by" although nothing runs.
+test("a cancelled call closes its pending card: the approval wait is aborted and nothing is forwarded", async (t) => {
+  const card = cardLikeTheDaemon();
+  const f = await fixture(t, { requestApproval: card.requestApproval });
+  const controller = new AbortController();
+  const pending = f.client.callTool(invite, undefined, { signal: controller.signal }).catch(() => null);
+  await until(() => f.cards.length === 1);
+  assert.ok(f.waits[0] instanceof AbortSignal, "the approval wait is handed the call's signal");
+  assert.equal(f.waits[0].aborted, false);
+  controller.abort("stopped"); // the client sends notifications/cancelled for this request id
+  await pending;
+  await until(() => card.closed === 1);
+  assert.equal(f.waits[0].aborted, true, "notifications/cancelled aborts the wait, so the card closes");
+  assert.equal(card.closed, 1);
+  card.decide({ allow: true }); // a late click cannot reach anything
+  await tick();
+  assert.equal(f.calls.length, 0);
+  // The connection stays usable: the next call asks for its own card with a live signal.
+  card.decide = null;
+  const next = f.client.callTool(invite);
+  await until(() => f.cards.length === 2);
+  assert.equal(f.waits[1].aborted, false, "only the cancelled request's wait was aborted");
+  card.decide({ allow: false });
+  assert.equal((await next).isError, true);
+});
+
+for (const how of ["the engine hangs up (transport.onclose)", "the daemon closes the relay (wrapped close)"]) {
+  test(`a closed connection closes every pending card: ${how}`, async (t) => {
+    const cards = [];
+    const requestApproval = (body, options) => { const card = cardLikeTheDaemon(); cards.push(card); return card.requestApproval(body, options); };
+    const f = await fixture(t, { requestApproval });
+    const first = f.client.callTool(invite).catch(() => null);
+    const second = f.client.callTool({ ...invite, arguments: { tools: [{ ...invite.arguments.tools[0], arguments: { channel: "C_OTHER", users: "U_BOT" } }] } }).catch(() => null);
+    await until(() => f.cards.length === 2);
+    assert.deepEqual(f.waits.map((signal) => signal?.aborted), [false, false]);
+    if (how.startsWith("the engine")) await f.client.close();
+    else await f.server.close();
+    await Promise.all([first, second]);
+    await until(() => cards.every((card) => card.closed === 1));
+    assert.deepEqual(f.waits.map((signal) => signal?.aborted), [true, true], "both waits are aborted");
+    for (const card of cards) card.decide({ allow: true });
+    await tick();
+    assert.equal(f.calls.length, 0, "nothing is forwarded after the connection closed");
+  });
+}
+
+test("with the signal wired, an approve still forwards exactly once and a deny still refuses", async (t) => {
+  const card = cardLikeTheDaemon();
+  const f = await fixture(t, { requestApproval: card.requestApproval });
+  const approved = f.client.callTool(invite);
+  await until(() => f.cards.length === 1);
+  card.decide({ allow: true });
+  assert.equal((await approved).content[0].text, "executed");
+  assert.deepEqual(f.calls, [invite]);
+  const denied = f.client.callTool(invite);
+  await until(() => f.cards.length === 2);
+  card.decide({ allow: false });
+  const refusal = await denied;
+  assert.equal(refusal.isError, true);
+  assert.match(refusal.content[0].text, /approval was denied/);
+  assert.equal(f.calls.length, 1);
+  assert.equal(card.closed, 0, "a decided card is never closed by the signal");
+  assert.deepEqual(f.waits.map((signal) => signal.aborted), [false, false], "a finished call does not abort its wait");
 });
 
 test("malformed batch execution fails closed rather than forwarding opaque actions", async (t) => {

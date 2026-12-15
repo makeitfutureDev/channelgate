@@ -216,6 +216,62 @@ test("Slack membership changes need the one-use approval card", async () => {
   assert.equal((await allowed.handle({ op: "execute", identity: "user", tool: "SLACK_JOIN_CONVERSATION", arguments: { channel: "C9" } })).successful, true);
 });
 
+// A script killed while its membership card waits (the turn was stopped, the Bash call was
+// interrupted) must close the card, and a click that lands anyway must run nothing: the relay's
+// socket closing aborts the daemon's approval wait.
+test("a script that hangs up while its membership card waits closes the card; nothing executes", async (t) => {
+  const sdk = fakeSdk({ accounts: { [USER_ID]: [{ id: "ca_s", status: "ACTIVE", toolkit: { slug: "slack" } }] } });
+  const waits = [];
+  const requestApproval = (_body, options = {}) => new Promise((resolve) => {
+    const wait = { signal: options.signal || null, decide: resolve };
+    waits.push(wait);
+    wait.signal?.addEventListener("abort", () => resolve({ allow: false, reason: "closed", closed: true }), { once: true });
+  });
+  // Handler level: the request's signal reaches the approval wait; an approve with a live signal runs.
+  const { handle } = handler({ sdk, seams: { requestApproval } });
+  const live = new AbortController();
+  const approved = handle({ op: "execute", identity: "user", tool: "SLACK_JOIN_CONVERSATION", arguments: { channel: "C9" } }, { signal: live.signal });
+  const until = async (check) => { for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 5)); };
+  await until(() => waits.length === 1);
+  assert.equal(waits[0].signal, live.signal, "the approval wait holds the request's signal");
+  waits[0].decide({ allow: true });
+  assert.equal((await approved).successful, true);
+  assert.equal(sdk.calls.length, 1);
+  // A click that won the race with the hang-up still runs nothing.
+  const gone = new AbortController();
+  const raced = handle({ op: "execute", identity: "user", tool: "SLACK_JOIN_CONVERSATION", arguments: { channel: "C9" } }, { signal: gone.signal });
+  await until(() => waits.length === 2);
+  gone.abort();
+  waits[1].decide({ allow: true });
+  await assert.rejects(raced, /Not executed/);
+  assert.equal(sdk.calls.length, 1);
+
+  // Socket level: the real relay loop, a client that writes one request and disconnects.
+  const dir = trackTempDir(mkdtempSync("/tmp/cgexec-"));
+  const socketPath = path.join(dir, "relay.sock");
+  const { serveComposioExec } = await import("../src/mcp/composio-exec.js");
+  const server = net.createServer((socket) => serveComposioExec(socket, Buffer.alloc(0), {
+    verify: () => ({ ok: true, claims: claims() }), client: () => sdk, requestApproval,
+    mode: () => "sdk", policy: () => ({ allowedApps: null }), entitlement: () => {},
+    loadMeta: async () => ({}), loadIsAdmin: async () => false, otherPersonActive: () => false, ownerLive: () => true,
+    log: () => {}, logStrict: () => {},
+  }));
+  await new Promise((resolve) => server.listen(socketPath, resolve));
+  t.after(() => server.close());
+  const client = net.connect(socketPath);
+  await new Promise((resolve) => client.once("connect", resolve));
+  client.write(`${JSON.stringify({ id: 1, op: "execute", identity: "user", tool: "SLACK_JOIN_CONVERSATION", arguments: { channel: "C9" } })}\n`);
+  await until(() => waits.length === 3);
+  assert.ok(waits[2].signal, "the relay hands each request a signal");
+  assert.equal(waits[2].signal.aborted, false);
+  client.destroy();
+  await until(() => waits[2].signal.aborted);
+  assert.equal(waits[2].signal.aborted, true, "the socket closing aborts the card's wait");
+  waits[2].decide({ allow: true });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(sdk.calls.length, 1, "nothing executed for the script that hung up");
+});
+
 test("grant file: SDK-only, 0600, scoped, and the bundled client works end to end over the socket", async (t) => {
   assert.deepEqual(composioExecGrants({ composioUserEndpoint: { mode: "personal", url: "x" } }), []);
   assert.deepEqual(composioExecGrants({ principalTrusted: false, composioUserEndpoint: { mode: "sdk", url: sessions[0].url, identityId: USER_ID } }), []);

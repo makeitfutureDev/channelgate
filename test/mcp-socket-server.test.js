@@ -701,3 +701,43 @@ test("Composio membership calls on the real socket require an exact agent approv
     }
   }, ["composio-user"]);
 });
+
+// The connector card's wait must end with the call it serves, like request_approval's above: a
+// stopped turn (the engine cancels the call) or an ended engine (the socket closes) closes the card
+// in gateway/approvals.ts, instead of leaving it clickable with nothing waiting on it.
+test("a Composio membership card's wait is aborted when the engine cancels the call or hangs up", async (t) => {
+  const remote = fakeRemote();
+  const waits = [];
+  const socketPath = await serverOn(t, {
+    approval: (_body, options = {}) => new Promise((resolve) => {
+      const wait = { signal: options.signal || null, aborted: false };
+      waits.push(wait);
+      wait.signal?.addEventListener("abort", () => { wait.aborted = true; resolve({ allow: false, reason: "closed", closed: true }); }, { once: true });
+    }),
+  }, { connectRemote: remote.connectRemote });
+  const until = async (check) => { for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 10)); };
+  const jti = "relay-jti-membership-card-closes";
+  const cap = capability({ remoteMcps: ["composio-user"], jti });
+  registerRemoteMcps({ jti, exp: Date.now() + 60_000, servers: { "composio-user": RELAYED["composio-user"] } });
+  t.after(() => clearRemoteMcps(jti));
+  const action = { name: "COMPOSIO_MULTI_EXECUTE_TOOL", arguments: { tools: [{ tool_slug: "SLACK_INVITE_USERS_TO_A_SLACK_CHANNEL", account: "requester", arguments: { channel: "C_DESTINATION", users: "U_BOT" } }] } };
+  await withBridgeClient(socketPath, { CG_GATEWAY_CAPABILITY: cap, CG_MCP_SERVICE: "remote-mcp" }, async (client) => {
+    const cancel = new AbortController();
+    const call = client.callTool(action, undefined, { signal: cancel.signal }).catch((error) => error);
+    await until(() => waits.length === 1);
+    assert.ok(waits[0].signal, "the approval handler receives the call's signal");
+    cancel.abort("stopped");
+    await call;
+    await until(() => waits[0].aborted);
+  }, ["composio-user"]);
+  assert.equal(waits[0].aborted, true, "a cancelled call aborts the card's wait");
+  let call;
+  await withBridgeClient(socketPath, { CG_GATEWAY_CAPABILITY: cap, CG_MCP_SERVICE: "remote-mcp" }, async (client) => {
+    call = client.callTool(action).catch((error) => error);
+    await until(() => waits.length === 2);
+  }, ["composio-user"]); // closes the client and kills the bridge: the socket closes
+  await call;
+  await until(() => waits[1].aborted);
+  assert.equal(waits[1].aborted, true, "a closed connection aborts the card's wait");
+  assert.equal(remote.calls.length, 0, "nothing reached the connector");
+});

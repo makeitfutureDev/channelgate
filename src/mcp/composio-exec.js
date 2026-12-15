@@ -424,7 +424,7 @@ export function createComposioExecHandler({
         departmentReadable: verdict.ok, ...(verdict.ok ? {} : { departmentRefusal: verdict.message }),
       };
     },
-    async execute(claims, request, sdk, trace) {
+    async execute(claims, request, sdk, trace, { signal = null } = {}) {
       const slug = String(request.tool || "");
       // Meta tools (search, multi-execute, workbench, connection management) stay on the MCP
       // session, where they belong; the relay runs app tools only.
@@ -466,11 +466,15 @@ export function createComposioExecHandler({
         await auditFirst(claims, { op: "execute", member: who.member, department: who.department.id, tool: slug, toolkit, account: connectedAccountId, version: classifiedVersion });
       }
       if (asked) {
+        // `signal` aborts when the script's connection closes (its turn stopped, its process
+        // killed): the daemon then closes the card instead of leaving it clickable.
         const decision = await requestApproval({
           approvalType: "agent", channelId: claims.channelId, slug: claims.slug, authorId: claims.authorId, threadKey: claims.threadKey,
           toolName: "Approve connector access change", toolInput: { details: asked.details }, approveText: "Approve once", denyText: "Deny",
-        }).catch(() => null);
+        }, { signal }).catch(() => null);
         if (decision?.allow !== true) fail(`Not executed: ${asked.subject} changes need a one-use human approval, which was not granted.`);
+        // A click that landed as the script hung up runs nothing: nobody is left to read the result.
+        if (signal?.aborted) fail("Not executed: the script that asked for this change has ended.", "script-ended");
         claimsNow(); // a click is not reusable authority: revocation or expiry while waiting wins
         await resolveUser(claims, request);
       }
@@ -503,14 +507,15 @@ export function createComposioExecHandler({
     });
   }
 
-  return async function handle(request) {
+  // `signal`: aborts when the request's connection closes (serveComposioExec).
+  return async function handle(request, { signal = null } = {}) {
     const op = typeof request?.op === "string" ? request.op : "";
     if (!Object.hasOwn(ops, op)) fail(`Unknown op "${op.slice(0, 40)}" (whoami, accounts, departments, users, schema, execute).`);
     const claims = verified();
     const trace = {};
     try {
       modeAllowed();
-      return await ops[op](claims, request, client(), trace);
+      return await ops[op](claims, request, client(), trace, { signal });
     } catch (error) {
       // A refused or failed department attempt is audited by its reason class: never its words,
       // its arguments or anything a call returned.
@@ -534,6 +539,10 @@ export function serveComposioExec(socket, rest, options) {
   const handle = createComposioExecHandler(options);
   let buffer = Buffer.alloc(0);
   let inFlight = 0;
+  // The relay has no per-request cancel: the connection closing ends every request it carried,
+  // which closes any membership card still waiting for a click.
+  const connection = new AbortController();
+  socket.once("close", () => connection.abort());
   const send = (frame) => {
     let line = JSON.stringify(frame);
     if (Buffer.byteLength(line) > MAX_RESULT_BYTES) line = JSON.stringify({ id: frame.id, ok: false, error: "The result is larger than 16 MB; request fewer records (paginate)." });
@@ -545,7 +554,7 @@ export function serveComposioExec(socket, rest, options) {
     const id = request && (typeof request.id === "number" || typeof request.id === "string") ? request.id : null;
     if (inFlight >= MAX_IN_FLIGHT) return send({ id, ok: false, error: `At most ${MAX_IN_FLIGHT} requests at once per connection.` });
     inFlight += 1;
-    handle(request)
+    handle(request, { signal: connection.signal })
       .then((result) => send({ id, ok: true, result }))
       .catch((error) => send({ id, ok: false, error: publicError(error) }))
       .finally(() => { inFlight -= 1; });

@@ -215,7 +215,8 @@ export function serveMcpConnection(socket, { handlers = {}, secret = () => proce
       serveComposioExec(socket, rest, {
         ...composioExec, // test seams only (client, entitlement, mode); production passes none
         verify: () => verifyExec({ tool: "composio-exec" }),
-        requestApproval: (body) => daemon.call("approval", body),
+        // `options.signal` aborts when the script's socket closes: the card closes with it.
+        requestApproval: (body, options) => daemon.call("approval", body, options),
       });
       return;
     }
@@ -265,7 +266,9 @@ export function serveMcpConnection(socket, { handlers = {}, secret = () => proce
             if (frame.service === "remote-mcp") authorizeRemoteMcp(current, remoteName);
             return current.claims;
           },
-          requestApproval: (body) => daemon.call("approval", body),
+          // `options.signal` aborts when the call is cancelled or the connection closes: the
+          // daemon then closes the card instead of leaving it clickable (gateway/approvals.ts).
+          requestApproval: (body, options) => daemon.call("approval", body, options),
           // A connection removal asked of the meta tool is refused; the attempt is recorded.
           audit: (fields) => logEvent(APP_CONNECTION_REMOVE_REFUSED, fields),
           // The requester's own SDK-mode accounts are the ones list_credentials (type

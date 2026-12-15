@@ -2,6 +2,14 @@
 
 ## 0.7.3 — in development
 
+- Fixed: the "Approve connector access change" card (a Composio call that changes Slack, Teams or
+  Google Chat membership) stayed clickable after the turn that asked for it was stopped, the
+  engine cancelled the call or its connection closed, and a late **Approve once** repainted it
+  "Approved by …" although nothing ran. The card's wait now ends with the call it serves, so the
+  card is closed without a decision ("This request was closed because the conversation moved on
+  …") and a late click gets that sentence, as every other approval card already did. The same
+  holds for the Composio script relay: a script killed while its card waits closes the card, and
+  a click racing the hang-up runs nothing. Every chat system, Claude Code and Codex.
 - Fixed: a Slack channel archived, unarchived or that the bot was removed from left no audit row
   when the gateway learned of it from its five-minute membership sweep, which is the only way an
   install whose Slack app is not subscribed to the archive and unarchive events learns of it. The
