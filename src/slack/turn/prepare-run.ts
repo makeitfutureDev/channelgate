@@ -9,6 +9,7 @@
 // before the durable row is enriched (no await between that last check and the write), a question
 // form's requester is re-checked after every wait, and the run's arguments declare the turn's
 // origin inline (test/run-escalation.test.js reads them here).
+import { handoffAfterClear } from "../../gateway/session-handoff.ts";
 import { userReplyMentionsEnabled } from "../../config/user-preferences.js";
 import { getUser } from "../../config/store.js";
 import { getProgressView, getEngineFallbackMode } from "../../config/settings.js";
@@ -128,7 +129,7 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
   // Replay the earlier thread when the bot is first pulled into an existing thread OR when the
   // engine was just switched (the new engine starts a fresh, blind session — give it context).
   if (!scheduledContinuation && !syntheticFork && !threadClean && event.thread_ts && (!(await hasThreadSession(entry.slug, threadKey)) || engineSwitched)) {
-    const replay = await fetchThreadReplay(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId });
+    const replay = await fetchThreadReplay(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId, afterMs: handoffAfterClear(entry.slug, threadKey) });
     threadContext = replay.context;
     const saved = await savedThreadFiles(replay.files, { root: effectiveWorkDir(entry.slug, meta), sub: uploadsSubFor(threadKey) });
     earlierAttachments = [...earlierAttachments, ...saved];
@@ -235,8 +236,9 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
         status.onRuntimeResolved?.(runtime);
       },
     }),
-    getFallbackContext: fallbackContextFetcher({ threadContext, threadClean }, () =>
-      fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId })),
+    getFallbackContext: fallbackContextFetcher({ threadContext, threadClean }, (afterMs = 0) =>
+      fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId,
+        afterMs: Math.max(afterMs, handoffAfterClear(entry.slug, threadKey)) })),
   };
   return { runArgs, promptForClaude, savedMemory: () => memorySavesInTurn > 0 };
 }

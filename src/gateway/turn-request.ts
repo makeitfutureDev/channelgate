@@ -95,7 +95,7 @@ export interface TurnRequest {
   /** The source thread's history, fetched when the harness cannot fork and the turn starts fresh. */
   getForkFallbackContext?: (() => Promise<string>) | null;
   /** The thread's history, fetched when a session is healed, switched or taken over by another harness. */
-  getFallbackContext?: (() => Promise<string>) | null;
+  getFallbackContext?: ((afterMs?: number) => Promise<string>) | null;
 
   // ── The runtime ────────────────────────────────────────────────────────────────────────────
   /** Per-run harness, model, effort and mode. A named harness is a pin. Default none. */

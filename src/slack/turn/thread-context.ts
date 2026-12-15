@@ -36,6 +36,7 @@ export type ThreadContextRequest = {
   botUserId: string;
   raw?: boolean;
   completedReplyCutoff?: number;
+  afterMs?: number;
 };
 export type ForkFallback = {
   sourceThreadTs?: string;
@@ -133,7 +134,7 @@ export async function fetchThreadContext(client: SlackHistoryClient, request: Th
  */
 export async function fetchThreadReplay(
   client: SlackHistoryClient,
-  { channelId, threadTs, currentTs, botUserId, raw = false, completedReplyCutoff = 0 }: ThreadContextRequest,
+  { channelId, threadTs, currentTs, botUserId, raw = false, completedReplyCutoff = 0, afterMs = 0 }: ThreadContextRequest,
 ): Promise<{ context: string; files: unknown[] }> {
   const none = { context: "", files: [] as unknown[] };
   try {
@@ -148,7 +149,7 @@ export async function fetchThreadReplay(
     // Ordinary handoffs exclude the triggering message and later messages. A queued fork also
     // includes bot replies completed while it waited, without copying later human requests.
     let prior = messages.filter((m) =>
-      m.ts && (Number(m.ts) < Number(currentTs) ||
+      m.ts && Number(m.ts) > afterMs / 1000 && (Number(m.ts) < Number(currentTs) ||
         (m.user === botUserId && Number(m.ts) < completedReplyCutoff)) &&
         (m.text || m.files?.length || extractSlackTables(m).length)
     );

@@ -70,7 +70,7 @@ export interface TurnStart {
   forkSourceSessionId: string;
   getForkFallbackContext: (() => Promise<string>) | null;
   overrides: RunOverrides | null;
-  getFallbackContext: (() => Promise<string>) | null;
+  getFallbackContext: ((afterMs?: number) => Promise<string>) | null;
   preferCold: boolean;
   progressReport: boolean;
   untrustedPrincipal: boolean;
