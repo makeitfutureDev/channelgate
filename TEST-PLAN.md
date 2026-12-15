@@ -11,6 +11,53 @@
 > Nothing was executed or passed by the move. To revive an archived item, move it back here
 > with a QA registry case. A new section's heading carries its date or release.
 
+## A Composio connector card closes when the call waiting on it ends (0.7.3, 2026-12-14)
+
+Fix (CHANGELOG.md, 0.7.3). The "Approve connector access change" card is asked by
+`withComposioApproval` (`src/mcp/composio-approval.js`) on the daemon socket, and by the script
+relay (`src/mcp/composio-exec.js`). Both called the daemon's approval handler without the call's
+abort signal (`src/mcp/socket-server.js` dropped the options at both sites), so a stopped turn, an
+engine-cancelled call or a closed connection left the card clickable; a later **Approve once**
+repainted it "Approved by …" although nothing ran. Now the transport keeps one `AbortController`
+per waiting call, aborted on that call's `notifications/cancelled` and, for every waiting call,
+when the transport closes (`onclose` and the wrapper's `close`); the relay aborts one per
+connection when its socket closes; both sites pass `{ signal }` through to
+`daemon.call("approval", body, options)`, and `requestApproval` (`src/gateway/approvals.ts`)
+closes the card with `CLOSED_CARD_NOTICE`. The in-process IPC has no timeout of its own, so the
+approval wait is still bounded only by the 4-minute card expiry. The click still re-checks the
+run's authority, and nothing is forwarded for a cancelled or closed call.
+
+```sh
+node scripts/run-tests.mjs test/composio-approval.test.js test/mcp-socket-server.test.js test/composio-exec.test.js
+```
+
+- [x] `test/composio-approval.test.js`: a call cancelled by the engine (`notifications/cancelled`)
+  while its card waits → the approval wait's signal is aborted, the card closes, a late approve
+  forwards nothing, and the next call gets its own live signal. Failed before the fix (no signal).
+- [x] Same file: the engine hanging up (`transport.onclose`) and the daemon closing the relay (the
+  wrapper's `close`) with two cards waiting → both waits aborted, nothing forwarded. Failed before
+  the fix.
+- [x] Same file: with the signal wired an approve forwards exactly once and a deny refuses with the
+  approval reason; neither wait is aborted. Failed before the fix (no signal handed over).
+- [x] `test/mcp-socket-server.test.js`: over the real daemon socket and bridge (`remote-mcp`
+  `composio-user`), a cancelled membership call and a closed connection each abort the daemon
+  approval handler's wait; nothing reaches the connector. Failed before the fix.
+- [x] `test/composio-exec.test.js`: the script relay hands the request's signal to the approval
+  wait; an approve with a live signal executes; a click racing the hang-up executes nothing; over a
+  real unix socket a client that disconnects while its card waits aborts the wait and nothing
+  executes. Failed before the fix.
+- [ ] Live, Claude Code (`COMPOSIO-CARD-CLOSES-ON-STOP-01`): in a QA test channel with a Composio
+  identity that has Slack connected, select Claude Code and ask "Invite <the QA bot> to
+  #<a private QA channel> using my Slack account". When the "Approve connector access change" card
+  appears, stop the turn (`/stop`, or the Stop control) without clicking. Expected: within a few
+  seconds the card loses its buttons and reads "This request was closed because the conversation
+  moved on before anyone decided …"; a click on any leftover button (or the card in another client
+  that has not refreshed) gets the same sentence; no "Approved by" appears; the target channel's
+  member list is unchanged; `events` has one `approval_closed` row with `reason` `call_ended` and
+  tool "Approve connector access change". Pass when all hold.
+- [ ] Live, Codex (`COMPOSIO-CARD-CLOSES-ON-STOP-02`): the same steps and expected evidence with
+  Codex selected for the thread.
+
 ## The Slack membership sweep audits an archive, an unarchive and a removal (0.7.3, 2026-12-14)
 
 Fix (CHANGELOG.md, 0.7.3). The five-minute membership sweep (`src/slack/bot-membership.js`,

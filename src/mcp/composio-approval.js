@@ -130,14 +130,24 @@ export function withConnectionHint(message) {
  */
 export function withComposioApproval(transport, { identity, authorize, requestApproval, audit = null, connectionHints = false }) {
   let closed = false;
+  // request id → { cancelled, ended }: `ended` aborts the signal the daemon's approval wait holds,
+  // so a card whose call was cancelled or whose connection closed is CLOSED (gateway/approvals.ts),
+  // never left clickable with nothing waiting on it.
   const waiting = new Map();
   const searches = new Set();
+  const closeAll = () => {
+    closed = true;
+    for (const pending of waiting.values()) pending.ended.abort();
+  };
   const wrapped = {
     async start() {
       transport.onmessage = (message, extra) => {
         if (message.method === "notifications/cancelled") {
           const pending = waiting.get(message.params?.requestId);
-          if (pending) pending.cancelled = true;
+          if (pending) {
+            pending.cancelled = true;
+            pending.ended.abort();
+          }
         }
         if (message.method !== "tools/call" || message.id === undefined) {
           wrapped.onmessage?.(message, extra);
@@ -146,7 +156,7 @@ export function withComposioApproval(transport, { identity, authorize, requestAp
         // The normalized copy is both what is inspected and what is forwarded upstream.
         const request = { ...message, params: normalizeComposioCall(message.params) };
         if (connectionHints && isComposioSearch(request.params?.name)) searches.add(request.id);
-        const pending = { cancelled: false };
+        const pending = { cancelled: false, ended: new AbortController() };
         waiting.set(request.id, pending);
         void (async () => {
           let stage = "authority";
@@ -177,7 +187,7 @@ export function withComposioApproval(transport, { identity, authorize, requestAp
                 toolInput: { details: asked.details },
                 approveText: "Approve once",
                 denyText: "Deny",
-              });
+              }, { signal: pending.ended.signal });
               if (decision?.allow !== true) throw new Error("approval was not granted");
             }
             // A click is not reusable authority: revocation/expiry/cancellation wins while waiting.
@@ -198,7 +208,7 @@ export function withComposioApproval(transport, { identity, authorize, requestAp
           }
         })().catch(() => {});
       };
-      transport.onclose = () => { closed = true; wrapped.onclose?.(); };
+      transport.onclose = () => { closeAll(); wrapped.onclose?.(); };
       transport.onerror = (error) => wrapped.onerror?.(error);
       await transport.start();
     },
@@ -209,7 +219,7 @@ export function withComposioApproval(transport, { identity, authorize, requestAp
       }
       return transport.send(message, options);
     },
-    close: async () => { closed = true; await transport.close(); },
+    close: async () => { closeAll(); await transport.close(); },
     get sessionId() { return transport.sessionId; },
   };
   return wrapped;
