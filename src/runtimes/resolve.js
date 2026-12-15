@@ -13,6 +13,7 @@ import { cleanWorkspaceFolder } from "../config/paths.js";
 import { getContainerRuntime } from "../config/settings.js";
 import { platformOr } from "../platforms/registry.js";
 import { DEFAULT_RUNTIME_BACKEND, isRuntimeBackendId, runtimeBackend } from "./registry.js";
+import { checkedAudience } from "./container/audience.ts";
 import { runtimeArtifactDir } from "./container/names.js";
 import { hasSudoRuntimeAuthority } from "./sudo-authority.js";
 import { archivedExplanation } from "../gateway/conversation-presence.ts";
@@ -29,10 +30,12 @@ export function decideRuntimeBackend(meta = {}) {
  * @param {string} slug
  * @param {object} meta                 the effective channel meta
  * @param {object} [options]
+ * @param {string} [options.backend] explicit backend selection for a carry
  * @param {boolean} [options.isAdminAuthor] verified current principal rank; defaults to project-only
+ * @param {import("./container/audience.ts").SessionAudience} [options.audience] selected by a verified caller, never metadata
  * @param {object} [options.settings]   the container-runtime settings snapshot
  */
-export function resolveRuntime(slug, meta = {}, { settings = getContainerRuntime(), backend: forced = "", isAdminAuthor = false } = {}) {
+export function resolveRuntime(slug, meta = {}, { settings = getContainerRuntime(), backend: forced = "", isAdminAuthor = false, audience: requestedAudience = undefined } = {}) {
   if (meta?.archived) throw Object.assign(new Error(archivedExplanation(meta, "work")), { code: "channel_archived" });
   assertChannelMembership(meta);
   const platform = platformOr(meta?.platform).id;
@@ -41,6 +44,9 @@ export function resolveRuntime(slug, meta = {}, { settings = getContainerRuntime
     ? { backend: forced, reason: "session-carry" }
     : decided;
   const backend = runtimeBackend(id);
+  const audience = checkedAudience(requestedAudience);
+  if (audience && id !== "container") throw new Error("A session audience requires a container runtime.");
+  const runtimeScope = isAdminAuthor === true && audience?.kind !== "project" ? "admin" : "project";
   // A stored custom work folder that is one of the daemon's own trees, or another conversation's
   // folder, is never mounted: the spawn fails closed with the remedy instead of handing that
   // directory to a container (src/gateway/workdir-boundary.js). Checked at every spawn — turns,
@@ -67,10 +73,11 @@ export function resolveRuntime(slug, meta = {}, { settings = getContainerRuntime
     workDir,
     cleanWorkDir: cleanWorkspaceFolder(slug, platform),
     extraFolders,
-    artifactDir: id === "container" ? runtimeArtifactDir(slug, platform, isAdminAuthor === true ? "admin" : "project") : null,
+    artifactDir: id === "container" && !audience ? runtimeArtifactDir(slug, platform, runtimeScope) : null,
     settings,
     // Trusted caller option, never channel metadata or a caller-supplied author attribution.
-    runtimeScope: isAdminAuthor === true ? "admin" : "project",
+    runtimeScope,
+    ...(audience ? { audience } : {}),
     container: null,
   };
   return backend.prepareTarget(base);

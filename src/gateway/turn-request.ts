@@ -66,6 +66,10 @@ export interface TurnRequest {
   // ── Thread keys beside the session's own ───────────────────────────────────────────────────
   /** The thread the product license counts this turn under. Default `threadKey`. */
   admissionThreadKey?: string;
+  /** Access choice from authenticated chat intake. An omitted choice uses the caller's existing runtime contract. */
+  privateAccess?: boolean;
+  /** Epoch milliseconds of the verified triggering message, retained on replay. */
+  messageTimeMs?: number;
   /** The thread whose stored settings apply: this thread, or the one that launched it. Default `threadKey`. */
   settingsThreadKey?: string;
   /** The thread whose `/sudo` flag a background continuation inherits. Default `threadKey`. */
@@ -95,7 +99,7 @@ export interface TurnRequest {
   /** The source thread's history, fetched when the harness cannot fork and the turn starts fresh. */
   getForkFallbackContext?: (() => Promise<string>) | null;
   /** The thread's history, fetched when a session is healed, switched or taken over by another harness. */
-  getFallbackContext?: (() => Promise<string>) | null;
+  getFallbackContext?: ((afterMs?: number) => Promise<string>) | null;
 
   // ── The runtime ────────────────────────────────────────────────────────────────────────────
   /** Per-run harness, model, effort and mode. A named harness is a pin. Default none. */

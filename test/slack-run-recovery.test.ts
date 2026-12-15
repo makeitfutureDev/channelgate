@@ -40,7 +40,7 @@ function scene(name: string, more: Row = {}, options: Row = {}) {
 }
 
 test("a replay whose harness process dies is resumed once, automatically, and its answer is delivered", async () => {
-  const s = scene("death");
+  const s = scene("death", { privateAccess: true, slackMessageTs: "1797307740.123456" });
   let calls = 0;
   await s.recover(() => { if (++calls === 1) throw died(); return answer; });
   assert.equal(s.runs.length, 2);
@@ -48,6 +48,10 @@ test("a replay whose harness process dies is resumed once, automatically, and it
   assert.equal(s.runs[1].text, CONTINUE_PROMPT, "the resume continues the work the model already has");
   assert.deepEqual(s.runs[1].attachments, []);
   assert.equal(s.runs[1].origin, "recovery");
+  for (const request of s.runs) {
+    assert.equal(request.privateAccess, true);
+    assert.equal(request.messageTimeMs, 1797307740123);
+  }
   assert.ok(s.posts.some(post => /resuming automatically where it left off/.test(post.text)), "the thread is told");
   assert.ok(!s.posts.some(post => /but it failed/.test(post.text)));
   assert.equal(s.delivered.length, 1);

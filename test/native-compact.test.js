@@ -24,7 +24,7 @@ const USER = "U_COMPACT", BOT = "BCOMPACT";
 const invocations = [];
 const backend = createFakeRuntimeBackend();
 let response = "echo";
-let heldChild;
+let holdCompactChild;
 backend.spawn = (target, spec) => {
   const child = new EventEmitter();
   child.stdin = new PassThrough();
@@ -36,8 +36,8 @@ backend.spawn = (target, spec) => {
   const answer = (prompt) => {
     invocations.push({ prompt, args: spec.args, warm, id, durableText: listActiveRuns().find(row => row.slug === target.slug)?.text });
     queueMicrotask(() => {
-      if (response === "hold") {
-        heldChild = child;
+      if (holdCompactChild) {
+        holdCompactChild(child);
       } else if (response === "missing") {
         child.stderr.write("No conversation found with session ID");
         child.emit("close", 1, null);
@@ -244,27 +244,23 @@ for (const name of ["current.txt", "voice.ogg"]) {
 test("stopped compact is never saved or replayed into the next ordinary message", async () => {
   process.env.SESSION_KEEPALIVE = "0";
   const f = await fixture();
-  response = "hold";
-  heldChild = null;
-  // On a loaded machine the turn can take longer than a second to reach its spawn. Wait for the
-  // held child for as long as the turn is still open (a minute at most), and release it from the
-  // same wait: a child held after a shorter wait gave up had nobody left to close it, and the whole
-  // run then waited on this turn forever.
-  let settled = false;
-  const pending = f.send().finally(() => { settled = true; });
-  const held = async () => {
-    for (const end = Date.now() + 60_000; !heldChild && !settled && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 10));
-    return heldChild;
+  const started = Promise.withResolvers();
+  let child;
+  holdCompactChild = (running) => {
+    child = running;
+    started.resolve();
   };
+  const pending = f.send();
   try {
-    assert.ok(await held(), "compact must be running before stop");
+    await Promise.race([
+      started.promise,
+      pending.then(() => assert.fail("compact returned before reaching the fake engine")),
+    ]);
     const stopped = abortRunsInChannel(f.channel, f.entry.slug, USER, f.root);
     assert.equal(stopped.stoppedTurns.length, 1);
     assert.equal(takeStoppedTurn(f.entry.slug, f.root), null);
   } finally {
-    const child = await held();
-    // From here a spawn that comes even later answers on its own instead of being held.
-    response = "echo";
+    holdCompactChild = undefined;
     child?.emit("close", 0, null);
     await pending;
   }

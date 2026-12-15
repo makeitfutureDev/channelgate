@@ -1,3 +1,5 @@
+import { foregroundRunFacts } from "../../gateway/foreground-audience.ts";
+import { checkForkReplay } from "../../gateway/fork-replay.ts";
 // What a Slack turn does once it owns its thread, before the engine starts: the progress
 // indicator, the Activity row of the thread, the thread replay for a bot pulled into an existing
 // thread (or a switched harness, or a code channel's origin thread), the question forms a typed
@@ -9,6 +11,7 @@
 // before the durable row is enriched (no await between that last check and the write), a question
 // form's requester is re-checked after every wait, and the run's arguments declare the turn's
 // origin inline (test/run-escalation.test.js reads them here).
+import { handoffAfterClear } from "../../gateway/session-handoff.ts";
 import { userReplyMentionsEnabled } from "../../config/user-preferences.js";
 import { getUser } from "../../config/store.js";
 import { getProgressView, getEngineFallbackMode } from "../../config/settings.js";
@@ -120,6 +123,7 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
   }
   const continuationQuestionId = questionSubmissionId || scheduledQuestions[0]?.id || "";
   const scheduledContinuation = scheduledQuestions.length > 0 || Boolean(questionSubmissionId && getQuestion(questionSubmissionId)?.sessionThreadKey);
+  checkForkReplay(entry.slug, syntheticFork?.forkBoundary);
   let threadContext = threadClean ? "" : syntheticFork?.threadContext || "";
   // Files earlier thread messages already saved, named to the engine only if its session starts
   // fresh (gateway/run-attempts/attempt.ts): the root's file this message carried, plus — when the
@@ -128,7 +132,7 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
   // Replay the earlier thread when the bot is first pulled into an existing thread OR when the
   // engine was just switched (the new engine starts a fresh, blind session — give it context).
   if (!scheduledContinuation && !syntheticFork && !threadClean && event.thread_ts && (!(await hasThreadSession(entry.slug, threadKey)) || engineSwitched)) {
-    const replay = await fetchThreadReplay(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId });
+    const replay = await fetchThreadReplay(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId, afterMs: handoffAfterClear(entry.slug, threadKey) });
     threadContext = replay.context;
     const saved = await savedThreadFiles(replay.files, { root: effectiveWorkDir(entry.slug, meta), sub: uploadsSubFor(threadKey) });
     earlierAttachments = [...earlierAttachments, ...saved];
@@ -164,7 +168,8 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
     await status.stop();
     return handledMessage();
   }
-  const stoppedContext = compactPassthrough ? "" : stoppedTurnContext(entry.slug, threadKey);
+  const stoppedContext = turn.privateAccess === true || questionSubmissionId || pendingQuestionReplies.length || compactPassthrough
+    ? "" : stoppedTurnContext(entry.slug, threadKey, "slack", "", turn.privateAccess === false);
   if (pendingQuestionReplies.length) {
     const snapshot = pendingQuestionReplies.map(({ title, questions, answers }) => ({ title, questions, draftAnswers: answers }));
     promptForClaude = "The user replied in the thread while these questions were pending. The following JSON is question context; draft answers are not submitted answers. Interpret the user's message below and do not assume unanswered questions are resolved.\n" +
@@ -173,7 +178,11 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
   const textForRun = compactPassthrough ? prompt : provenance + stoppedContext + threadContext + promptForClaude;
   // Durable in-flight marker: if the daemon restarts mid-run, boot recovery re-runs this exact
   // turn (same threadKey → resumes the session). Deleted in the finally on normal completion.
+  const personalForm = Boolean(questionSubmissionId && getQuestion(questionSubmissionId)?.privateAccess !== false)
+    || pendingQuestionReplies.some(form => form.privateAccess !== false);
+  const audienceFacts = foregroundRunFacts(turn.privateAccess, turn.messageTimeMs, personalForm);
   const promotedRun = {
+    ...audienceFacts,
     ...(acceptedRun.slackMessageTs ? { slackMessageTs: acceptedRun.slackMessageTs } : {}),
     channelId: event.channel,
     slug: entry.slug,
@@ -187,6 +196,7 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
     text: textForRun,
     ...(compactPassthrough ? {} : { request: input.promptForClaude }),
     ...(syntheticFork?.sourceSessionId ? { forkSourceSessionId: syntheticFork.sourceSessionId } : {}),
+    ...(syntheticFork?.forkBoundary ? { forkBoundary: syntheticFork.forkBoundary } : {}),
     ...(syntheticFork?.fallbackHistory ? { forkFallback: syntheticFork.fallbackHistory } : {}),
     ...(shortcutRuntimeOverrides ? { runtimeOverrides: shortcutRuntimeOverrides } : {}),
     attachments: attachmentPaths,
@@ -199,6 +209,7 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
   }
   let memorySavesInTurn = 0;
   const runArgs = {
+    ...audienceFacts,
     channelId: event.channel,
     authorId: event.user,
     workspaceId: teamId,
@@ -235,8 +246,9 @@ export async function prepareSlackRun(turn: SlackTurn, input: SlackQueueInput, l
         status.onRuntimeResolved?.(runtime);
       },
     }),
-    getFallbackContext: fallbackContextFetcher({ threadContext, threadClean }, () =>
-      fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId })),
+    getFallbackContext: fallbackContextFetcher({ threadContext, threadClean }, (afterMs = 0) =>
+      fetchThreadContext(client, { channelId: event.channel, threadTs: replyTs || threadKey, currentTs: contextCurrentTs, botUserId,
+        afterMs: Math.max(afterMs, handoffAfterClear(entry.slug, threadKey)) })),
   };
   return { runArgs, promptForClaude, savedMemory: () => memorySavesInTurn > 0 };
 }

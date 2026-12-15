@@ -17,6 +17,7 @@
 // Best effort, always: a read that fails, is refused or is slow leaves the turn as it was.
 // Replayed text is untrusted and framed by the one shared formatter (formatThreadExcerpt).
 import { formatThreadExcerpt as formatExcerpt, HYDRATION_MAX_MESSAGES, HYDRATION_TIMEOUT_MS } from "../platforms/thread-hydration.js";
+import { handoffAfterClear } from "./session-handoff.ts";
 import { hasThreadSession } from "./sessions.js";
 import { getThreadClean } from "./thread-engine.js";
 
@@ -31,16 +32,16 @@ export type DelegatedContextRow = { id?: string; at?: number; sender: string; te
 export type RequestCut = { messageId?: string; atMs?: number };
 
 /** `text` goes ahead of the request now; `fallback` is handed to the run core for a session it replaces. */
-export type DelegatedContext = { text: string; fallback: (() => Promise<string>) | null };
+export type DelegatedContext = { text: string; fallback: ((afterMs?: number) => Promise<string>) | null };
 
 export const NO_DELEGATED_CONTEXT: DelegatedContext = Object.freeze({ text: "", fallback: null });
 
 // The shared formatter's JSDoc defaults type its trigger ids as an empty list; this is its shape.
-type ExcerptOptions = { label?: string; noun?: string; triggerIds?: string[]; triggerTime?: string; source?: string };
+type ExcerptOptions = { label?: string; noun?: string; triggerIds?: string[]; triggerTime?: string; source?: string; afterMs?: number };
 const formatThreadExcerpt = formatExcerpt as (rows: unknown[], options: ExcerptOptions) => string;
 
 /** The framed excerpt of the rows before the request, or "" when nothing earlier remains. */
-export function delegatedExcerpt(rows: DelegatedContextRow[], { label, cut }: { label: string; cut: RequestCut }): string {
+export function delegatedExcerpt(rows: DelegatedContextRow[], { label, cut, afterMs = 0 }: { label: string; cut: RequestCut; afterMs?: number }): string {
   const atMs = Number(cut.atMs);
   return formatThreadExcerpt(rows.map((row) => ({
     id: String(row.id || ""),
@@ -50,7 +51,7 @@ export function delegatedExcerpt(rows: DelegatedContextRow[], { label, cut }: { 
     // Named by the shared formatter, as every chat system's replay names them.
     attachments: (Array.isArray(row.files) ? row.files : []).map((name) => ({ name })),
   })), {
-    label, noun: "thread",
+    label, noun: "thread", afterMs,
     triggerIds: cut.messageId ? [String(cut.messageId)] : [],
     triggerTime: Number.isFinite(atMs) && atMs > 0 ? new Date(atMs).toISOString() : "",
   });
@@ -87,9 +88,9 @@ export async function delegatedThreadContext({ slug, threadKey, label, cut, read
   timeoutMs = HYDRATION_TIMEOUT_MS, log = console }: DelegatedContextOptions): Promise<DelegatedContext> {
   if (!slug || !threadKey) return NO_DELEGATED_CONTEXT;
   if (await Promise.resolve(isClean(slug, threadKey)).catch(() => false)) return NO_DELEGATED_CONTEXT;
-  const excerpt = async () => {
+  const excerpt = async (afterMs = 0) => {
     try {
-      return delegatedExcerpt(await withTimeout(read(), timeoutMs), { label, cut });
+      return delegatedExcerpt(await withTimeout(read(), timeoutMs), { label, cut, afterMs: Math.max(afterMs, handoffAfterClear(slug, threadKey)) });
     } catch (error: any) {
       const reason = error?.code === "ETIMEDOUT" ? "timeout" : "error";
       const key = `${label}:${reason}`;

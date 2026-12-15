@@ -443,9 +443,9 @@ test("reserveRecoveryRuns stamps each survivor it reserves and retires the ones 
   }
 });
 
-test("recoveryForkSessionId reads the source session's stored runtimes only for an author who is not an admin", async () => {
+test("recoveryForkSessionId checks the source audience for every author, including admins", async () => {
   reset();
-  const SESSIONS = "SELECT runtime FROM sessions WHERE slug = ? AND session_id = ?";
+  const SESSIONS = "SELECT runtime FROM sessions WHERE slug = ? AND session_id = ? UNION ALL SELECT runtime FROM private_sessions WHERE slug = ? AND session_id = ?";
   const session = (threadKey: string, sessionId: string, runtime: string) =>
     raw("INSERT INTO sessions(slug, thread_key, session_id, runtime) VALUES(?, ?, ?, ?)").run("fork-store", threadKey, sessionId, runtime);
   session("t1", "project", JSON.stringify({ backend: "container", scope: "project" }));
@@ -464,11 +464,15 @@ test("recoveryForkSessionId reads the source session's stored runtimes only for 
   assert.equal(await runs.recoveryForkSessionId({ slug: "fork-store", authorId: "U_FORK_MEMBER" }), "");
   assert.deepEqual(sql.take(), [], "no source session, no read at all");
   assert.equal(await runs.recoveryForkSessionId({ slug: "fork-store", authorId: "U_FORK_ADMIN", forkSourceSessionId: "admin" }), "admin");
-  assert.deepEqual(sql.take(OWN), [], "an admin's source is returned without reading its runtime");
+  assert.deepEqual(sql.take(OWN), [["all", SESSIONS, "fork-store", "admin", "fork-store", "admin"]]);
   assert.equal(await runs.recoveryForkSessionId(member("project")), "project");
-  assert.deepEqual(sql.take(OWN), [["all", SESSIONS, "fork-store", "project"]]);
+  assert.deepEqual(sql.take(OWN), [["all", SESSIONS, "fork-store", "project", "fork-store", "project"]]);
   for (const [source, expected] of [["shared", "shared"], ["admin", ""], ["host", ""], ["corrupt", ""], ["mixed", "mixed"], ["missing", ""]]) {
     assert.equal(await runs.recoveryForkSessionId(member(source)), expected, source);
+  }
+  raw("INSERT INTO private_sessions(slug, thread_key, base_thread, audience, session_id, engine, runtime) VALUES(?, ?, ?, ?, ?, ?, ?)").run("fork-store", "private", "private", "original-owner", "private-id", "claude", JSON.stringify({ backend: "container", scope: "project", audience: "owner-container", container: "owner-container" }));
+  for (const authorId of ["U_FORK_MEMBER", "U_FORK_ADMIN"]) {
+    assert.equal(await runs.recoveryForkSessionId({ ...member("private-id"), authorId, channelId: "C_FORK" }), "", "nobody may import another owner's native transcript");
   }
   assert.equal(await runs.recoveryForkSessionId({ ...member("project"), slug: "another-folder" }), "", "the session must belong to the turn's folder");
   sql.failNext(/FROM sessions WHERE slug/);

@@ -3,6 +3,8 @@
 // thread → new id (runner uses --session-id); replies → resume (runner uses -r). This is what
 // makes a Slack thread a coherent Claude conversation. Backed by SQLite (see ../db); functions
 // keep their async signatures so callers are unchanged.
+import { privateSessionKey, logicalSessionThread } from "./session-audience.ts";
+import { handoffAfterClear, markHandoffClear } from "./session-handoff.ts";
 import { randomUUID } from "node:crypto";
 import { getDb } from "../db/index.js";
 import { isRetiredEngineId } from "../engines/retired.js";
@@ -20,7 +22,7 @@ import { isEngineId } from "../engines/registry.js";
 // Asked live on every read: licenses are added and removed while the daemon runs.
 const isGoneEngine = (engine) => isRetiredEngineId(engine) || (isLicenseShapedId(engine) && !isEngineId(engine));
 function get(slug, threadKey) {
-  const row = getDb().prepare("SELECT session_id, engine FROM sessions WHERE slug = ? AND thread_key = ?").get(slug, threadKey);
+  const row = getRow(slug, threadKey);
   if (!row) return null;
   return isGoneEngine(row.engine) ? "" : row.session_id;
 }
@@ -44,7 +46,7 @@ const FALLBACK_SUFFIX_RE = /::[a-z0-9_-]+-fallback$/;
 // A fallback row belongs to its thread — /clear deletes it along with the main row — so it shares
 // the thread's generation.
 export function fallbackBaseThreadKey(threadKey) {
-  return String(threadKey).replace(FALLBACK_SUFFIX_RE, "");
+  return logicalSessionThread(threadKey).replace(FALLBACK_SUFFIX_RE, "");
 }
 function genKey(slug, threadKey) {
   return `${slug}::${fallbackBaseThreadKey(threadKey)}`;
@@ -61,10 +63,18 @@ function generationStale(slug, threadKey, generation) {
 }
 
 function getRow(slug, threadKey) {
+  const key = privateSessionKey(slug, threadKey);
+  if (key) return getDb().prepare("SELECT session_id, engine, runtime FROM private_sessions WHERE slug = ? AND thread_key = ? AND audience = ?").get(slug, key.thread, key.audience) || null;
   return getDb().prepare("SELECT session_id, engine, runtime FROM sessions WHERE slug = ? AND thread_key = ?").get(slug, threadKey) || null;
 }
 
 function deleteFallbackRows(slug, threadKey) {
+  const key = privateSessionKey(slug, threadKey);
+  if (key) {
+    getDb().prepare("DELETE FROM private_sessions WHERE slug = ? AND base_thread = ? AND thread_key != base_thread AND audience = ?")
+      .run(slug, key.thread, key.audience);
+    return;
+  }
   const prefix = String(threadKey).replace(/[\\%_]/g, (c) => `\\${c}`);
   getDb().prepare("DELETE FROM sessions WHERE slug = ? AND thread_key LIKE ? ESCAPE '\\'").run(slug, `${prefix}::%-fallback`);
 }
@@ -80,6 +90,15 @@ export async function discardFallbackSessions(slug, threadKey) {
 // Same reason: a session is only resumable in the environment that minted it, so /status and
 // /resume have to name that environment rather than assume the host.
 function put(slug, threadKey, sessionId, engine = "", runtime = "") {
+  const key = privateSessionKey(slug, threadKey);
+  handoffAfterClear(slug, logicalSessionThread(threadKey));
+  if (key) {
+    getDb().prepare(`INSERT INTO private_sessions(slug, thread_key, audience, base_thread, session_id, engine, runtime)
+      VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(slug, thread_key, audience) DO UPDATE SET
+      session_id = excluded.session_id, engine = excluded.engine, runtime = excluded.runtime`)
+      .run(slug, key.thread, key.audience, fallbackBaseThreadKey(key.thread), sessionId, engine, String(runtime || ""));
+    return;
+  }
   getDb()
     .prepare("INSERT INTO sessions(slug, thread_key, session_id, engine, runtime) VALUES(?, ?, ?, ?, ?) ON CONFLICT(slug, thread_key) DO UPDATE SET session_id = excluded.session_id, engine = excluded.engine, runtime = excluded.runtime")
     .run(slug, threadKey, sessionId, engine, String(runtime || ""));
@@ -199,13 +218,22 @@ export async function resetSession(slug, threadKey, engine = "", generation = nu
 // (always true now that the rowless case inserts one — no caller branches on it).
 export async function clearSession(slug, threadKey) {
   clearGenerations.set(genKey(slug, threadKey), sessionGeneration(slug, threadKey) + 1);
-  const info = getDb()
-    .prepare("INSERT INTO sessions(slug, thread_key, session_id, engine, runtime) VALUES(?, ?, '', '', '') ON CONFLICT(slug, thread_key) DO UPDATE SET session_id = '', engine = '', runtime = ''")
-    .run(slug, threadKey);
-  // LIKE with an explicit ESCAPE so a thread key containing % or _ can't widen the delete into
-  // other threads' rows. The trailing "-fallback" keeps it to fallback keys only.
-  deleteFallbackRows(slug, threadKey);
-  return info.changes > 0;
+  const db = getDb();
+  db.exec("SAVEPOINT clear_thread_session");
+  try {
+    markHandoffClear(slug, threadKey);
+    db.prepare("DELETE FROM session_handoffs WHERE slug = ? AND thread_key = ?").run(slug, threadKey);
+    db.prepare("DELETE FROM private_sessions WHERE slug = ? AND base_thread = ?").run(slug, threadKey);
+    const info = db.prepare("INSERT INTO sessions(slug, thread_key, session_id, engine, runtime) VALUES(?, ?, '', '', '') ON CONFLICT(slug, thread_key) DO UPDATE SET session_id = '', engine = '', runtime = ''")
+      .run(slug, threadKey);
+    deleteFallbackRows(slug, threadKey);
+    db.exec("RELEASE clear_thread_session");
+    return info.changes > 0;
+  } catch (error) {
+    db.exec("ROLLBACK TO clear_thread_session");
+    db.exec("RELEASE clear_thread_session");
+    throw error;
+  }
 }
 
 // Drop a row this turn MINTED but never used: the thread's first message died before its engine
@@ -219,6 +247,9 @@ export async function clearSession(slug, threadKey) {
 // pinned per-thread harness (thread-engine.js) is a different store, untouched here on purpose.
 export async function dropMintedSession(slug, threadKey, sessionId) {
   if (!sessionId) return false;
+  const key = privateSessionKey(slug, threadKey);
+  if (key) return getDb().prepare("DELETE FROM private_sessions WHERE slug = ? AND thread_key = ? AND audience = ? AND session_id = ?")
+    .run(slug, key.thread, key.audience, sessionId).changes > 0;
   const info = getDb()
     .prepare("DELETE FROM sessions WHERE slug = ? AND thread_key = ? AND session_id = ?")
     .run(slug, threadKey, sessionId);
@@ -229,5 +260,6 @@ export async function dropMintedSession(slug, threadKey, sessionId) {
 // replay a thread's earlier messages only the very first time the bot is pulled in — never after
 // a /clear, and without loading the whole per-channel map.
 export async function hasThreadSession(slug, threadKey) {
-  return Boolean(getDb().prepare("SELECT 1 FROM sessions WHERE slug = ? AND thread_key = ?").get(slug, threadKey));
+  return Boolean(getDb().prepare("SELECT 1 FROM sessions WHERE slug = ? AND thread_key = ? UNION ALL SELECT 1 FROM private_sessions WHERE slug = ? AND base_thread = ? LIMIT 1")
+    .get(slug, threadKey, slug, threadKey));
 }

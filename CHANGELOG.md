@@ -2,6 +2,8 @@
 
 ## 0.7.3 — in development
 
+- A project session can keep its native history across authors. Personal-access sessions use separate storage and can pass posted updates to other participants through chat history.
+
 - Added: Slack queued-message cards offer **Merge to previous queue** when the immediately
   preceding waiting request is compatible and from the same sender. It combines text and files
   into that request without interrupting the active turn. **Added to queue** remains the green

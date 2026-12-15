@@ -140,7 +140,7 @@ test("the steps before the first spawn run in their fixed order", () => {
     "seams.assertRuntimeCredentials(target, engine);",
     "if (credentialGateError && !poolEngines.length) throw credentialGateError;",
     "state.runtimeLease = target.runtime.acquireLease(",
-    "shell.releaseEgressLive = (markLive as Untyped)({ channelId, ownerId: untrustedPrincipal ? \"\" : authorId, kind: \"turn\", id: threadKey, threadKey: settingsKey });",
+    "shell.releaseEgressLive = (markLive as Untyped)({ channelId, ownerId: untrustedPrincipal || ctx.projectAudience ? \"\" : authorId, kind: \"turn\", id: threadKey, threadKey: settingsKey });",
     "await bringRuntimeUp(turn);",
     "if (state.runWarning) io.announceAnswerNote(state.runWarning);",
     "if (credentialGateError) return { answeredBy: await walkPoolAfterCredentialGate(turn, credentialGateError) };",

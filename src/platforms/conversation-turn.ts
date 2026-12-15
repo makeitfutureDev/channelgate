@@ -72,6 +72,8 @@ type TurnOptions = {
   fork?: { sourceSessionId: string; onSourceForked?: () => void; fallbackContext?: (() => Promise<string>) | null; replayContext?: string };
   // A turn the daemon started for a known person from a provider event (ingest.js validates the origin).
   automation?: { origin: AutomatedOrigin } | null;
+  privateAccess?: boolean;
+  messageTimeMs?: number;
   onWorking?: (posted: Posted) => void;
   // The working message of the run a restart interrupted, where the transport remembered it.
   interruptedWorking?: { messageId?: string; conversationId?: string } | null;
@@ -128,7 +130,7 @@ export function workingPlaceholderText(connector: Pick<Connector, "workingText" 
 export function conversationTurn({
   connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation = null,
   onWorking, interruptedWorking = null, rememberReply, replyMenu, reply, queueMemoryReview, diagnoseRunError, askHarnessSwitch = null, harnessReplay = null,
-  questionSubmissionId = "", scheduledQuestion = false, verifyQuestionAccess = null, questionContext = "",
+  privateAccess, messageTimeMs, questionSubmissionId = "", scheduledQuestion = false, verifyQuestionAccess = null, questionContext = "",
 }: TurnOptions): Turn {
   const origin = automation ? automation.origin : requireForegroundOrigin(adapter.id);
   // The one re-run of a person's turn a restart interrupted (set in withQueue) runs as the daemon's
@@ -162,10 +164,10 @@ export function conversationTurn({
       // accepted (gateway/stopped-turn-context.ts). Read now, before the queue.
       const hadSession = automation ? Promise.resolve(false)
         : sessionsOf(entry.slug).then(sessions => Boolean(sessions[sessionKey]), () => false);
-      const stoppable = automation ? null : { replayStoppedTurn: false, stoppedPrompt: String(message.promptText ?? message.text ?? ""), attachments: [] };
+      const stoppable = automation ? null : { projectWork: privateAccess === false, replayStoppedTurn: false, stoppedPrompt: String(message.promptText ?? message.text ?? ""), attachments: [] };
       const requestId = currentInboundRequestId();
       return controls.execute({ message, sessionKey, requestId, origin, queued: reply, recovery: rerun, stoppable, work: async (signal: AbortSignal, noteStoppable: ((work: StoppableWork) => void) | undefined, handle: TurnHandle) => {
-        if (!automation) noteStoppable?.({ replayStoppedTurn: await hadSession });
+        if (!automation) noteStoppable?.({ replayStoppedTurn: privateAccess !== true && !questionSubmissionId && await hadSession });
         if (rerun) {
           let told = false;
           if (interruptedWorking?.messageId && connector.edit) {
@@ -280,7 +282,7 @@ export function conversationTurn({
       // Nobody typed an automated turn, so it never takes a person's stopped request. It stays
       // this turn's until the turn ends (withQueue), so the one re-run after a restart carries
       // it again, as Slack's replay does from its saved prompt.
-      const stoppedContext = automation ? "" : stoppedTurnContext(entry.slug, sessionKey, adapter.id, currentInboundRequestId());
+      const stoppedContext = automation || privateAccess === true || questionSubmissionId || questionContext ? "" : stoppedTurnContext(entry.slug, sessionKey, adapter.id, currentInboundRequestId(), privateAccess === false);
       return { voicePrompt, skipped: saved.skipped, stoppedContext, threadContext, threadClean, filesNote, files: saved.paths.length, savedMemory: () => memorySaves > 0, noteEvent };
     },
 
@@ -291,12 +293,14 @@ export function conversationTurn({
       return run(resumedTurnRequest({
         channelId: message.conversationId,
         authorId: message.userId,
+        ...(privateAccess === undefined ? {} : { privateAccess }),
+        ...(messageTimeMs === undefined ? {} : { messageTimeMs }),
         // The question context of a typed reply to an open form (ingest.js) goes ahead of the
         // person's words, behind the replayed context, as on Slack.
         text: stoppedContext + threadContext + questionContext + voicePrompt.text + filesNote,
         // A session healed, switched or failed over mid-turn replays the thread the same way,
         // unless this turn already carries it.
-        getFallbackContext: threadContext || threadClean ? null : threadContextFetcher({ connector, message, log }),
+        getFallbackContext: threadContext || threadClean ? null : threadContextFetcher({ connector, message, slug: entry.slug, sessionKey, log }),
         // Session roots for flat chats must never become native reply addresses.
         threadKey: sessionKey,
         ...(fork?.sourceSessionId ? {
@@ -449,7 +453,7 @@ export function conversationTurn({
                 fetchTranscript: async () => `${await earlierMessages({ connector, message, log })}${message.userName || "User"}: ${userText}\n\nAssistant:\n${result.content || ""}`,
               };
             },
-            armLoop: wakeup => armSessionLoop({ connector, message, slug: entry.slug, sessionKey, wakeup, log }),
+            armLoop: (wakeup, privateAccess) => armSessionLoop({ privateAccess, connector, message, slug: entry.slug, sessionKey, wakeup, log }),
           };
         },
       };

@@ -614,6 +614,7 @@ export async function runSchedule(sched, { runner: runMessage = defaultRunMessag
       appendScheduleRunEvent(run.id, { kind: "agent_requested" });
       fireSessionKey = loopTick ? sched.threadTs : scheduleSessionKey(sched);
       result = await runMessage({
+        privateAccess: sched.privateAccess,
         channelId: sched.channelId,
         authorId: sched.createdBy,
         text: loopTick ? savedPrompt : automationPrompt(savedPrompt, { successCriteria: sched.successCriteria }),
@@ -745,6 +746,7 @@ async function finishScheduleDelivery(client, sched, result, threadTs) {
     // Only the surviving tick owns the right to schedule another turn or exhaust its budget.
     if (left === null) return;
     const outcome = left === 0 ? null : await applyLoopWakeup({
+      privateAccess: sched.privateAccess,
       client,
       channelId: sched.channelId,
       slug: sched.slug,

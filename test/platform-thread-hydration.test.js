@@ -143,3 +143,65 @@ test("a fresh Google Chat session in an existing thread runs with the excerpt; a
   assert.equal(runs[3].text, "what did we decide?", "a new top-level thread is not read at all");
   assert.equal(runs[3].getFallbackContext, null);
 });
+
+test("returning sessions recover only currently visible messages after both the saved turn and the last clear", async () => {
+  const { markHandoffClear } = await import("../src/gateway/session-handoff.ts");
+  const message = chatEvent();
+  const slug = "handoff-hydration", sessionKey = message.threadKey;
+  const rows = [row(1), row(2), row(3), row(4), row(5, { createTime: "" }), row(9)];
+  const connector = ingestConnector(async () => rows);
+  const fetchContext = threadContextFetcher({ connector, message, slug, sessionKey });
+  markHandoffClear(slug, sessionKey, Date.parse(row(2).createTime));
+  const recovered = await fetchContext();
+  assert.match(recovered, /message 3/);
+  assert.doesNotMatch(recovered, /message [1259]/);
+  const caughtUp = await fetchContext(Date.parse(row(3).createTime));
+  assert.match(caughtUp, /message 4/);
+  assert.doesNotMatch(caughtUp, /message [12359]/);
+});
+
+test("Slack native handoff respects the saved cursor and the incoming message", async () => {
+  const { fetchThreadContext } = await import("../src/slack/turn/thread-context.ts");
+  const client = {
+    conversations: { replies: async () => ({ messages: ["12.001", "12.002", "12.003"].map(ts => ({ ts, text: ts, user: "U" })) }) },
+    users: { info: async () => ({}) },
+  };
+  const ctx = await fetchThreadContext(client, { channelId: "C", threadTs: "12.001", currentTs: "12.003", afterMs: 12001, botUserId: "B" });
+  assert.match(ctx, /12\.002/);
+  assert.doesNotMatch(ctx, /12\.00[13]/);
+});
+
+test("eager and queued Slack forks read only source messages after its last clear", async () => {
+  const { markHandoffClear } = await import("../src/gateway/session-handoff.ts");
+  const { upsertChannelEntry } = await import("../src/config/store.js");
+  const { fetchThreadContext, forkFallbackContextGetter } = await import("../src/slack/turn/thread-context.ts");
+  const channelId = "C_FORK_CLEAR_SOURCE", threadTs = "12.000", currentTs = "12.003";
+  const { slug } = await upsertChannelEntry(channelId, { name: "Fork source clear" });
+  markHandoffClear(slug, threadTs, 12001);
+  const client = {
+    conversations: { replies: async () => ({ messages: [
+      { ts: "12.001", user: "U", text: "cleared-secret" },
+      { ts: "12.002", user: "U", text: "permitted-successor" },
+    ] }) },
+    users: { info: async () => ({}) },
+  };
+  const lazy = forkFallbackContextGetter(client, { channelId, fallback: { sourceThreadTs: threadTs, currentTs } });
+  for (const excerpt of [await lazy(), await fetchThreadContext(client, { channelId, threadTs, currentTs, botUserId: "B" })]) {
+    assert.match(excerpt, /permitted-successor/);
+    assert.doesNotMatch(excerpt, /cleared-secret/);
+  }
+  markHandoffClear(slug, threadTs, 12002);
+  assert.equal(await lazy(), "");
+});
+
+test("saved fork excerpts and accepted runs cannot cross a later source or destination clear", async () => {
+  const { markHandoffClear } = await import("../src/gateway/session-handoff.ts");
+  const { checkRecoveredReplay } = await import("../src/gateway/fork-replay.ts");
+  const rec = { slug: "saved-fork-clear", threadKey: "child", startedAt: 3500, forkBoundary: { threadKey: "source", afterMs: 2000 } };
+  markHandoffClear(rec.slug, "source", 2000);
+  assert.doesNotThrow(() => checkRecoveredReplay(rec));
+  markHandoffClear(rec.slug, "source", 4000);
+  assert.throws(() => checkRecoveredReplay(rec), /source thread was cleared/);
+  markHandoffClear(rec.slug, "child", 4500);
+  assert.throws(() => checkRecoveredReplay({ ...rec, forkBoundary: undefined }), /predates/);
+});

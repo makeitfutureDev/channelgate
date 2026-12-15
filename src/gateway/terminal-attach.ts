@@ -66,7 +66,7 @@ type Log = { log?: (line: string) => void; warn?: (line: string) => void };
 export type TerminalAttachDeps = {
   findChannel: (selector: string) => Promise<{ ok: true; entry: Entry } | { ok: false; error: string }>;
   resolveMeta: (entry: Entry) => Promise<Meta>;
-  resolveTarget: (slug: string, meta: Meta, options: { isAdminAuthor: boolean }) => Target;
+  resolveTarget: (slug: string, meta: Meta, options: { isAdminAuthor: boolean; audience?: TerminalAttachRequest["audience"] }) => Target;
   cliBin: (target: Target) => Promise<string>;
   hold: (target: Target, options: Record<string, unknown>) => Promise<Held>;
   placeCodex: (target: Target, cliBin: string, license: string, meta: Meta) => Promise<string[]>;
@@ -172,7 +172,7 @@ export async function serveTerminalAttach(socket: net.Socket, request: TerminalA
   const runMeta = request.clean ? { ...meta, cleanMode: true } : meta;
   let target: Target;
   try {
-    target = deps.resolveTarget(entry.slug, runMeta, { isAdminAuthor: request.lane === "admin" });
+    target = deps.resolveTarget(entry.slug, runMeta, { isAdminAuthor: request.lane === "admin", ...(request.audience ? { audience: request.audience } : {}) });
   } catch (error) {
     return refuse(socket, String((error as Error)?.message || error));
   }

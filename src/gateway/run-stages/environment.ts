@@ -2,6 +2,7 @@
 //
 // Both resolve credentials before any engine exists, so every value handed to the turn's own
 // attempt or to a takeover is in the redaction list from the first byte it streams.
+import { projectToolset } from "../project-tools.ts";
 import { skillGrantLists } from "../skill-grant-lists.ts";
 import { resolveEgressRunEnv } from "../egress/grants.js";
 import { channelEnvFingerprint, safeSpawnEnv } from "../../config/channel-env.js";
@@ -42,7 +43,7 @@ export async function resolveRunEnvironment(ctx: AfterCarry): Promise<Environmen
   // withheld under egressSecretsStrict). `redactionValues` carries hidden values AND this run's
   // placeholders for the redactor.
   const egressRunEnv: Record<string, any> = await (resolveEgressRunEnv as Untyped)({
-    meta, channelId, authorId, untrustedPrincipal, clean, target,
+    meta, channelId, authorId, untrustedPrincipal: untrustedPrincipal || ctx.projectAudience, clean, target,
     thread: { key: settingsKey, env: threadSettings.secrets.env, removed: threadSettings.secrets.removed },
   });
   const { env: resolvedRunEnv, scopes: runEnvScopes } = egressRunEnv;
@@ -89,7 +90,7 @@ export async function resolveIntegrations(ctx: AfterEnvironment): Promise<Integr
   const {
     userIdentity, composio, composioUserToken, composioToken, composioUserEndpoint, composioEndpoint, emailSecrets = [],
     makeToolboxUrl, makeToolboxKey, customMcps, composioIdentityPrefix,
-  }: Record<string, any> = await resolveRunIntegrations({ meta, channelId, authorId, threadKey, workspaceId, clean, untrustedPrincipal });
+  }: Record<string, any> = await resolveRunIntegrations({ meta, channelId, authorId, threadKey, workspaceId, clean, untrustedPrincipal: untrustedPrincipal || ctx.projectAudience });
   const authorIsAdmin = userIdentity.isAdmin || apiKeyPrincipal;
   // A new list: the environment stage's own is not written to from here.
   const outputSecrets: string[] = [...ctx.outputSecrets, composioUserToken, composioToken, makeToolboxKey, ...customMcpTokens(customMcps), ...emailSecrets];
@@ -109,11 +110,12 @@ export async function resolveIntegrations(ctx: AfterEnvironment): Promise<Integr
     ...(settingsKey !== threadKey ? { settingsThreadKey: settingsKey } : {}),
     questionThreadKey, sudoSchedule: sudoSchedule || sudoQuestion,
     progressReport: progressReportEnabled,
-    principalTrusted: !untrustedPrincipal,
+    principalTrusted: !untrustedPrincipal && !ctx.projectAudience,
+    privateAccess: ctx.sessionAudience?.kind === "private",
     gatewayFsRoot, gatewayWorkspaceRoot,
     // A caller-chosen REDUCED gateway tool surface (gateway-server.js toolsets); blank is "full".
     // Signed into the capability, so a run can never widen it from its own environment.
-    toolset,
+    toolset: ctx.projectAudience ? projectToolset(untrustedPrincipal && (!toolset || toolset === "full") ? "agent-message" : toolset) : toolset,
   };
   return { userIdentity, composio, composioUserToken, composioToken, composioUserEndpoint, composioEndpoint, emailSecrets, makeToolboxUrl, makeToolboxKey, customMcps, composioIdentityPrefix, authorIsAdmin, outputSecrets, gatewayFsRoot, gatewayWorkspaceRoot, mcpRuntimeInput, progressReportEnabled };
 }

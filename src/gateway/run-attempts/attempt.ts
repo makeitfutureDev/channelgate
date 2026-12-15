@@ -205,7 +205,7 @@ export async function runAttempt(turn: AttemptLoopTurn, plan: AttemptPlan): Prom
     adapter: plan.adapter as { mcpMetaKey: string; instructionFile: string },
     target: plan.target, prompt, session: plan.session, policy: plan.confinement as { supported: boolean },
     claudeOauthToken: plan.claudeOauthToken, claudeTokenFingerprint: plan.claudeTokenFingerprint,
-    preferCold: plan.preferCold, keepAliveMs: plan.keepAliveMs, poolKey: `${entry.slug}::${plan.sessionKey}`,
+    preferCold: plan.preferCold || Boolean(ctx.sessionAudience), keepAliveMs: ctx.sessionAudience ? 0 : plan.keepAliveMs, poolKey: `${entry.slug}::${plan.sessionKey}`,
     mcpConfigFile: plan.mcp.configFile, mcpConfigJson: plan.mcp.configJson, mcpConfigFingerprint: plan.mcp.configFingerprint,
     gatewayCapability: plan.mcp.gatewayCapability, pluginMcpServers: plan.mcp.pluginServers, managedMcpServers: plan.mcp.managedServers,
     model: plan.model, effort: plan.effort,

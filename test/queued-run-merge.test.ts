@@ -42,7 +42,7 @@ test("merge commits one ordered payload and files, keeps FIFO and active run, an
   assert.equal(canMergeQueuedRun(f.key, f.records[0].id), false, "never merge into the running request");
 });
 
-for (const changes of [{ authorId: "another" }, { mergeable: false }, { threadKey: "elsewhere" }, { channelId: "elsewhere" }]) {
+for (const changes of [{ privateAccess: true }, { authorId: "another" }, { mergeable: false }, { threadKey: "elsewhere" }, { channelId: "elsewhere" }]) {
   test(`incompatible queued requests keep their separate slots: ${JSON.stringify(changes)}`, async t => {
     const f = await fixture(t, changes);
     const before = listActiveRuns();

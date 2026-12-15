@@ -158,10 +158,10 @@ test("a credential store outside the home, or a missing one, is not masked", asy
   });
   await withHome((home) => ({ HOME: home, CHANNELGATE_DIR: path.join(home, ".channelgate"), CLAUDE_CONFIG_DIR: path.join(home, ".claude"), CODEX_HOME: path.join(home, ".codex") }), (home) => {
     // Nothing exists yet: a mask over a missing path would make the runtime create it on the host,
-    // so no gateway store is masked or created. The two LOGIN directories are the exception: the
+    // so only reserved private storage and the two login directories are created. The
     // gateway creates them (empty, 0700) so a first sign-in on the host stays hidden (review 2, #2).
-    assert.deepEqual(masksOf(adminTarget("cred-missing")).map((m) => m.target).sort(), [path.join(home, ".claude"), path.join(home, ".codex"), path.join(home, ".local", "share", "containers")].sort());
-    assert.equal(existsSync(path.join(home, ".channelgate")), false, "no gateway store is created");
+    assert.deepEqual(masksOf(adminTarget("cred-missing")).map((m) => m.target).sort(), [path.join(home, ".channelgate", "engine-state"), path.join(home, ".claude"), path.join(home, ".codex"), path.join(home, ".local", "share", "containers")].sort());
+    assert.ok(existsSync(path.join(home, ".channelgate", "engine-state")), "reserve the native storage mask before the first private turn");
     for (const dir of [".claude", ".codex"]) {
       assert.equal(statSync(path.join(home, dir)).mode & 0o777, 0o700, `${dir} is created owner-only`);
       assert.deepEqual(readdirSync(path.join(home, dir)), [], `${dir} is created empty`);

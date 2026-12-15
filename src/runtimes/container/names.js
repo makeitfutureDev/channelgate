@@ -7,6 +7,7 @@
 // by the `cg.install` label — a container that happens to answer to our name but carries a foreign
 // or missing install label is never touched.
 import { createHash } from "node:crypto";
+import { audienceContainerName } from "./audience.ts";
 import path from "node:path";
 import { gatewayRoot, installId, platformFolder, runtimeArtifactsRoot } from "../../config/paths.js";
 
@@ -41,10 +42,16 @@ function clamp(name, max) {
   return `${name.slice(0, max - digest.length - 1)}-${digest}`;
 }
 
-export function containerName({ slug, platform, runtimeScope = "admin" } = {}) {
+export function containerName({ slug, platform, runtimeScope = "admin", audience } = {}) {
+  if (audience) return audienceContainerName(currentInstallId(), platformFolder(platform), slug, runtimeScope, audience);
   const stem = `${runtimeScope === "project" ? "cgp2" : "cg"}-${currentInstallId()}-${safeComponent(platformFolder(platform))}-${safeComponent(slug) || "unknown"}`;
   // Legacy state belongs to the admin lane. Members never reuse its sessions or temp files.
   return clamp(stem, STEM_MAX);
+}
+
+export function isProjectAudienceStamp(stamp, slug, platform) {
+  return Boolean(stamp?.audience) && stamp.backend === "container" && stamp.scope === "project" &&
+    stamp.audience === containerName({ slug, platform, runtimeScope: "project", audience: { kind: "project" } }) && stamp.container === stamp.audience;
 }
 
 export function homeVolumeName(target) {

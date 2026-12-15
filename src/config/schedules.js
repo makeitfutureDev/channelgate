@@ -20,7 +20,7 @@ export function getSchedules() {
   return getDb().prepare("SELECT data FROM schedules ORDER BY rowid").all().map((r) => fromJson(r.data, {}));
 }
 
-export function addSchedule({ channelId, slug, cron, prompt, description, createdBy, notify, notifyUserId, delivery, executionVisibility, resultPolicy, failureNotify, failureDelivery, failureThread, failureWebhook, failurePing, failurePingUserId, deliveryThread, runAt, once, intervalDays, matchPrefix, kind, ack, ackEmoji, escalateAfterMin, dmAfterMin, escalationStyle, loop, loopId, threadTs, resumeThread, ticksRemaining, loopReason, loopNoop, sudo, successCriteria, roiMinutes, roiHourlyRate }) {
+export function addSchedule({ channelId, slug, privateAccess, cron, prompt, description, createdBy, notify, notifyUserId, delivery, executionVisibility, resultPolicy, failureNotify, failureDelivery, failureThread, failureWebhook, failurePing, failurePingUserId, deliveryThread, runAt, once, intervalDays, matchPrefix, kind, ack, ackEmoji, escalateAfterMin, dmAfterMin, escalationStyle, loop, loopId, threadTs, resumeThread, ticksRemaining, loopReason, loopNoop, sudo, successCriteria, roiMinutes, roiHourlyRate }) {
   const sched = {
     id: randomUUID().slice(0, 8),
     channelId,
@@ -39,6 +39,7 @@ export function addSchedule({ channelId, slug, cron, prompt, description, create
     roiMinutes: Number(roiMinutes) > 0 ? Number(roiMinutes) : 0,
     roiHourlyRate: Number(roiHourlyRate) > 0 ? Number(roiHourlyRate) : 0,
     createdBy: createdBy || "",
+    ...(typeof privateAccess === "boolean" ? { privateAccess } : {}),
     // Explicit host execution, authorized by the creation/edit surface and rechecked at every
     // spawn. Never infer this from the launching thread's /sudo flag or channel admin mode.
     sudo: sudo === true,
@@ -105,6 +106,10 @@ export function updateSchedule(id, patch, expected = null) {
   if (!row) return null;
   const previous = fromJson(row.data, {});
   if (expected && Object.entries(expected).some(([key, value]) => JSON.stringify(previous[key]) !== JSON.stringify(value))) return null;
+  // A scoped schedule stays in its original conversation and container across later edits.
+  if (Object.hasOwn(patch, "privateAccess") && patch.privateAccess !== previous.privateAccess) return null;
+  if (typeof previous.privateAccess === "boolean" && ((patch.createdBy !== undefined && patch.createdBy !== previous.createdBy)
+    || (patch.channelId !== undefined && patch.channelId !== previous.channelId) || patch.sudo === true)) return null;
   const next = { ...previous, ...patch };
   // Re-enabling or changing a cron is a new eligibility boundary, never permission to replay
   // minutes that passed while disabled or under a different expression.

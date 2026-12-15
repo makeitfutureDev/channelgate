@@ -16,6 +16,7 @@
 // conversation, collapsed to one line per message and defanged of our own framing sentinels.
 import { neutralizeSentinels } from "./format/sentinels.ts";
 import { SHARED_FILES_HINT, sharedFilesNote } from "./format/shared-files.ts";
+import { handoffAfterClear } from "../gateway/session-handoff.ts";
 import { hasThreadSession } from "../gateway/sessions.js";
 import { platformOr } from "./registry.js";
 
@@ -52,7 +53,7 @@ const oneLine = (value) => String(value || "").replace(/\s+/g, " ").trim();
 // `noun` is what the excerpt is of: a "thread", or a flat "chat". `source` names whose messages
 // they are: "" for this conversation's own earlier messages (hydration), "fork" for the source
 // thread a fork with a fresh session continues from.
-export function formatThreadExcerpt(rows, { label = "chat", noun = "thread", triggerIds = [], triggerTime = "", source = "" } = {}) {
+export function formatThreadExcerpt(rows, { label = "chat", noun = "thread", triggerIds = [], triggerTime = "", source = "", afterMs = 0 } = {}) {
   const ids = new Set(triggerIds.filter(Boolean).map(String));
   const list = Array.isArray(rows) ? rows : [];
   // Cut at the triggering message: neither it nor anything posted after it is "earlier".
@@ -61,6 +62,8 @@ export function formatThreadExcerpt(rows, { label = "chat", noun = "thread", tri
   let prior = at >= 0 ? list.slice(0, at)
     : Number.isFinite(cutoff) ? list.filter((m) => !(Date.parse(m?.createTime) >= cutoff)) : list.slice();
   prior = prior.filter((m) => !ids.has(String(m?.id || "")) && !ids.has(String(m?.name || "")));
+
+  if (afterMs > 0) prior = prior.filter((m) => Date.parse(m?.createTime) > afterMs);
 
   const lines = [];
   for (const m of prior.slice(-HYDRATION_MAX_MESSAGES)) {
@@ -104,16 +107,19 @@ function scopeFor(connector, message) {
 }
 
 // The excerpt for one message's thread, or "" (no scope, nothing earlier, any failure).
-export async function threadExcerpt({ connector, message, timeoutMs = HYDRATION_TIMEOUT_MS, log = console } = {}) {
+export async function threadExcerpt({ connector, message, timeoutMs = HYDRATION_TIMEOUT_MS, log = console, afterMs = 0, slug = "", sessionKey = "", turnHandoff = false } = {}) {
   const scope = scopeFor(connector, message);
   if (!scope || typeof connector?.readHistory !== "function") return "";
   const platform = connector.platform || message?.platform || "chat";
   try {
-    const rows = await withTimeout(connector.readHistory({
-      conversationId: message.conversationId, threadKey: scope.threadKey || "", limit: FETCH_LIMIT,
-    }), timeoutMs);
+    const args = { conversationId: message.conversationId, threadKey: scope.threadKey || "", limit: FETCH_LIMIT };
+    const read = turnHandoff && connector.readHandoff
+      ? connector.readHandoff({ ...args, triggerIds: scope.triggerIds || [], triggerTime: scope.triggerTime || "", signal: AbortSignal.timeout(timeoutMs) })
+      : connector.readHistory(args);
+    const rows = await withTimeout(read, timeoutMs);
     return formatThreadExcerpt(rows, { label: platformOr(platform).label, noun: scope.threadKey ? "thread" : "chat",
-      triggerIds: scope.triggerIds || [], triggerTime: scope.triggerTime || "" });
+      triggerIds: scope.triggerIds || [], triggerTime: scope.triggerTime || "",
+      afterMs: Math.max(afterMs, slug && sessionKey ? handoffAfterClear(slug, sessionKey) : 0) });
   } catch (error) {
     // A reader marks a missing history scope (no approval, no subscription) with code ESCOPE.
     const reason = error?.code === "ETIMEDOUT" ? "timeout" : error?.code === "ESCOPE" || /approv|scope/i.test(String(error?.message)) ? "scope" : "error";
@@ -130,11 +136,11 @@ export async function threadExcerpt({ connector, message, timeoutMs = HYDRATION_
 export async function hydrateFreshThread({ connector, message, slug, sessionKey, hasSession = hasThreadSession, ...options } = {}) {
   if (!scopeFor(connector, message) || !slug || !sessionKey) return "";
   if (await hasSession(slug, sessionKey)) return "";
-  return threadExcerpt({ connector, message, ...options });
+  return threadExcerpt({ connector, message, slug, sessionKey, turnHandoff: true, ...options });
 }
 
 // The lazy fetcher run.js calls when a resumed session must be replaced mid-turn (a session heal,
 // an explicit engine switch, a cross-engine failover). null where the thread has no scope.
 export function threadContextFetcher({ connector, message, ...options } = {}) {
-  return scopeFor(connector, message) ? () => threadExcerpt({ connector, message, ...options }) : null;
+  return scopeFor(connector, message) ? (afterMs = 0) => threadExcerpt({ connector, message, ...options, turnHandoff: true, afterMs }) : null;
 }

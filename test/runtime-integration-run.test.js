@@ -643,3 +643,55 @@ test("an API run escalates only as the API principal — a caller-named admin au
   assert.doesNotMatch(await spawned("U_RT_NAMED_ADMIN", "api:esc-named"), /--dangerously-skip-permissions/,
     "an untrusted capability naming a real admin never borrows that admin's rank");
 });
+
+test("project and personal turns select distinct native histories and recover only visible missing turns", async () => {
+  saveSettings({ memoryReviewEvery: 0, composioMode: "personal", engineFallback: false, codexEnabled: true });
+  for (const engine of ["claude", "codex"]) {
+    const backend = createFakeRuntimeBackend();
+    const targets = [];
+    setRuntimeResolver((slug, meta, options) => {
+      const target = fakeTarget(backend, slug, meta, options);
+      target.container.name = resolveRuntime(slug, meta, options).container.name;
+      targets.push(target.container.name);
+      return target;
+    });
+    const channelId = "C_AUDIENCE_" + engine.toUpperCase();
+    const thread = "9430.001";
+    await channel(channelId, "audience-" + engine, { engine, adminMode: true });
+    const admin = "U_RUNTIME_OWNER", member = "U_RUNTIME_MEMBER";
+    await setUser(admin, { isAdmin: true, approved: true });
+    await setUser(member, { isAdmin: false, approved: true });
+    const cursors = [];
+    const ask = (authorId, privateAccess) => runMessage({ channelId, authorId, threadKey: thread,
+      messageTimeMs: Date.now() - 15000, privateAccess, text: "Check the shared project", origin: "slack_foreground", preferCold: true,
+      getFallbackContext: async after => { cursors.push(after); return "[Earlier delivered reply] Three items await review.\n"; } });
+    const shared = await ask(admin, false);
+    assert.ok(shared.isNew);
+    const continued = await ask(member, false);
+    assert.equal(continued.sessionId, shared.sessionId);
+    assert.equal(continued.isNew, false);
+    assert.equal(cursors.length, 0);
+    const privateTurn = await ask(admin, true);
+    assert.ok(privateTurn.isNew);
+    const memberPrivate = await ask(member, true);
+    assert.ok(memberPrivate.isNew);
+    const rejoined = await ask(member, false);
+    assert.equal(rejoined.sessionId, shared.sessionId);
+    assert.equal(rejoined.isNew, false);
+    const resumedPrivate = await ask(admin, true);
+    assert.equal(resumedPrivate.isNew, false);
+    assert.deepEqual(cursors.slice(0, 2), [0, 0]);
+    assert.ok(cursors[2] > 0 && cursors[3] > 0);
+    const { setThreadSudo } = await import("../src/gateway/thread-engine.js");
+    await setThreadSudo("audience-" + engine, thread, true);
+    await assert.rejects(ask(admin, true), /admitted to a container/);
+    await setThreadSudo("audience-" + engine, thread, false);
+    assert.equal(targets[0], targets[1]);
+    assert.equal(targets[0], targets[4]);
+    assert.equal(targets[2], targets[5]);
+    assert.equal(new Set(targets).size, 3);
+    await setUser(admin, { isAdmin: false, approved: true });
+    assert.ok((await ask(admin, true)).isNew, "demoted author gets a different private history");
+    assert.notEqual(targets.at(-1), targets[2]);
+  }
+});

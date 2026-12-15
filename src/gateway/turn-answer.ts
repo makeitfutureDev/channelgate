@@ -49,6 +49,7 @@ export function inboundRequestOpen(requestId: string | undefined) {
 }
 type Posted = { messageId: string; conversationId?: string; threadKey?: string };
 export type SavedAnswer = {
+  privateAccess?: boolean;
   platform: string; channelId: string; rawChannelId: string; threadKey: string; sessionKey: string;
   authorId: string; slug: string; isDM: boolean; text: string; footer: string;
   identity?: string; preview?: boolean; access?: "voice" | "delegated" | "question"; placeholder?: Posted | null; menu?: object | null;

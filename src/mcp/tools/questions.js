@@ -1,3 +1,4 @@
+import { PROJECT_TOOLSET } from "../../gateway/project-tools.ts";
 import { questionInput } from "../../gateway/questions.js";
 import { originForForeground } from "../../gateway/origins.ts";
 import { platformOfConversation } from "../../platforms/ids.js";
@@ -18,7 +19,8 @@ export function register(server, ctx, { post = null } = {}) {
   const scheduled = platformSupports(platform, "scheduledQuestionForms") &&
     (ctx.origin === "schedule" || (ctx.questionThreadKey !== undefined && (foreground || ctx.origin === "recovery")));
   const ownThread = (key) => typeof adapter.questionFormThread === "function" && adapter.questionFormThread(key, ctx.channelId) === true;
-  if ((!scheduled && !foreground) || !ctx.principalTrusted || !ctx.createdBy ||
+  const project = foreground && ctx.toolset === PROJECT_TOOLSET;
+  if ((!scheduled && !foreground) || (!ctx.principalTrusted && !project) || !ctx.createdBy ||
     (!scheduled && !ownThread(ctx.threadKey)) ||
     (scheduled && ctx.questionThreadKey !== "" && !ownThread(ctx.questionThreadKey))) return;
   const show = post || ((context, input) => adapter.postQuestionForm(context, input));
@@ -32,6 +34,7 @@ export function register(server, ctx, { post = null } = {}) {
   }), async (args) => {
     try {
       const record = await show({ channelId: ctx.channelId, threadKey: scheduled ? ctx.questionThreadKey : ctx.threadKey, authorId: ctx.createdBy, slug: ctx.slug,
+        ...(project ? { privateAccess: false } : ctx.privateAccess === true ? { privateAccess: true } : {}),
         ...(scheduled ? { sessionThreadKey: ctx.threadKey, sourceSudo: ctx.sudoSchedule === true } : {}) }, args);
       return ctx.text(`Questions posted (request ${record.id}). Awaiting the requesting user's Submit. Drafts survive restarts; the gateway will continue this thread with the answers. Continue independent work or end this turn. Do not poll, invent answers, or perform work that depends on them.`);
     } catch (error) { return { ...ctx.text(`Could not post questions: ${error.message}`), isError: true }; }

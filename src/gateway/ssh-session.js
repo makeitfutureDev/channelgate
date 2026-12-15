@@ -209,12 +209,14 @@ export function renderSessionEnvFile(env = {}, { egress = {} } = {}) {
  * (`--append-system-prompt-file`) — never part of every channel's managed block, whose 4 KB budget
  * is for the rules every run shares. Named facts only; no value ever rides here.
  */
-export function renderSessionNote({ slug, userId, envFile, egress = null, runtimeScope = "" }) {
+export function renderSessionNote({ slug, userId, envFile, egress = null, runtimeScope = "", audience = null }) {
   const lines = [
     `This is an interactive SSH session in channel \`${slug}\`, prepared by the gateway for <@${userId}> exactly like one of that channel's chat turns: the channel's tool policy, its MCP servers (\`gateway\`, \`composio-user\` = this developer's own accounts, \`composio-agent\` = the channel's) and its secrets as environment variables.`,
     `Secrets change while a session is open. \`list_credentials\` (type \`secret\`) is live, but a process keeps the environment it started with — this one included. The session's CURRENT environment is rewritten within a moment of any change at \`${envFile}\` (also \`$CG_SESSION_ENV\`). When a command needs a credential added after this process started, source that file in the SAME command: \`. "$CG_SESSION_ENV"; <command>\`. Never print a value; refer to secrets by name. A newly selected MCP server needs a new \`claude\`.`,
   ];
-  if (runtimeScope === "admin" || runtimeScope === "project") {
+  if (audience?.kind === "private") {
+    lines.push("Your SSH shell uses your own session storage and credentials. Project files are shared with the conversation.");
+  } else if (runtimeScope === "admin" || runtimeScope === "project") {
     lines.push(`Your credential/runtime scope is **${runtimeScope}**. Claude and Codex conversation files are shared with authorized people working in this channel, across admin and project runtimes, for the built-in Claude Code and Codex logins; a conversation that runs on an added license keeps its sessions in each runtime's own HOME, so the other role does not see them. HOME configuration, logins, personal connections and host /sudo history remain separate. Each launch uses this developer's current permissions.`);
   }
   if (egress?.active) {
@@ -963,7 +965,7 @@ export async function prepareSshSession({ target, entry, meta = {}, user, cliBin
       withheld: [...(resolved.withheld || [])].sort(),
       personalPaused: Boolean(resolved.personalPaused),
     } : null;
-    writePrivate(base, path.join(userDir, "session.md"), renderSessionNote({ slug, userId: user.id, envFile: path.join(userDir, "env"), egress: egressFacts, runtimeScope: target.runtimeScope }));
+    writePrivate(base, path.join(userDir, "session.md"), renderSessionNote({ slug, userId: user.id, envFile: path.join(userDir, "env"), egress: egressFacts, runtimeScope: target.runtimeScope, audience: target.audience }));
     // Names, scopes and whether the proxy protects each — never a value or a placeholder.
     result.secrets = names.map((name) => ({ name, scope: scopes[name] || "channel", protected: Boolean(placeholders[name]) }));
     result.egress = egressFacts ? { active: true, unprotected: egressFacts.unprotected, withheld: egressFacts.withheld, personalPaused: egressFacts.personalPaused } : { active: false };

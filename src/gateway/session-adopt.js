@@ -294,7 +294,7 @@ function storeIdentity(engine, options = {}) {
 async function storesFor(engine, { dirs = {}, target = null } = {}) {
   const stores = [];
   const hostDir = hostStateDir(engine, { dirs, target });
-  if (hostDir && target?.runtimeScope !== "project" && target?.container?.sharedHistory !== true) stores.push(directoryStore("host", hostDir));
+  if (hostDir && !target?.audience && target?.runtimeScope !== "project" && target?.container?.sharedHistory !== true) stores.push(directoryStore("host", hostDir));
   const inside = containerStateDir(engine, target);
   if (!inside) return stores;
   // The HOME's underlying projects/sessions directories are shadowed by shared history mounts.
@@ -490,7 +490,7 @@ function licenseCandidates(harness, { threadEngine = "", meta = {} } = {}) {
 // session is single-writer: the same id resumed from two threads would interleave two
 // conversations in one transcript, and each turn would see the other's context.
 export function sessionBindings(sessionId, { exceptSlug = "", exceptThreadKey = "" } = {}) {
-  const rows = getDb().prepare("SELECT slug, thread_key FROM sessions WHERE session_id = ?").all(sessionId) || [];
+  const rows = getDb().prepare("SELECT slug, thread_key FROM sessions WHERE session_id = ? UNION SELECT slug, thread_key FROM private_sessions WHERE session_id = ?").all(sessionId, sessionId) || [];
   return rows.filter((r) => !(r.slug === exceptSlug && r.thread_key === exceptThreadKey)).map((r) => ({ slug: r.slug, threadKey: r.thread_key }));
 }
 

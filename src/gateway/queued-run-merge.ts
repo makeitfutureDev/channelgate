@@ -6,13 +6,14 @@ import { activeRunData, deleteActiveRun, rewriteActiveRunData } from "./active-r
 import { recordCompletedMessage } from "./message-receipts.ts";
 import { runQueue } from "./thread-turn-owner.ts";
 
-interface StoredInput { mergeable?: boolean; authorId?: string; channelId: string; threadKey: string; request: string; text: string; attachments?: string[]; slackMessageTs?: string }
+interface StoredInput { mergeable?: boolean; privateAccess?: boolean; authorId?: string; channelId: string; threadKey: string; request: string; text: string; attachments?: string[]; slackMessageTs?: string }
 
 const stored = (id: string) => {
   const row = activeRunData(id);
   return row ? JSON.parse(row.data) as StoredInput : null;
 };
 const eligible = (previous: StoredInput | null, source: StoredInput | null) => Boolean(previous?.mergeable && source?.mergeable
+  && previous.privateAccess === source.privateAccess
   && previous.authorId && previous.authorId === source.authorId
   && previous.channelId === source.channelId && previous.threadKey === source.threadKey
   && typeof previous.request === "string" && typeof source.request === "string"

@@ -92,3 +92,12 @@ test("the frame names the chat system from its adapter, and a cleared session fo
   assert.equal(forgetStoppedTurn("chan", "ctx.2"), true);
   assert.equal(stoppedTurnContext("chan", "ctx.2", "msteams"), "");
 });
+
+
+test("a project run cannot recover a stop from an unclassified or private request", () => {
+  saveStoppedTurn({ slug: "channel", threadKey: "scope", text: "legacy request" });
+  assert.equal(takeStoppedTurn("channel", "scope", "", true), null);
+  saveStoppedTurn({ slug: "channel", threadKey: "scope", text: "project request", projectWork: true });
+  assert.equal(takeStoppedTurn("channel", "scope", ""), null);
+  assert.equal(takeStoppedTurn("channel", "scope", "", true).text, "project request");
+});

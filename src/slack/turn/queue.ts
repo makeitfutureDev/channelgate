@@ -1,3 +1,4 @@
+import type { ForkBoundary } from "../../gateway/fork-replay.ts";
 // The Slack turn's place in its thread's queue: the accepted message's durable `active_runs` row,
 // the re-entries of a question form's answers and a harness-switch pick, the queued-message card
 // and its private links, the position notice, a full queue, and the lane the shared lifecycle
@@ -11,10 +12,11 @@
 // discard it; a message arriving behind a running turn is queued automatically with the 'Added
 // to queue' / 'Steer Conversation' / 'Cancel Request' card (Slack's behaviour, the target on every
 // chat system); a full queue says so; and the slot is released on every exit.
+import { foregroundRunFacts } from "../../gateway/foreground-audience.ts";
 import { getSessionMap, clearSession } from "../../gateway/sessions.js";
 import { noteUserActivity } from "../../gateway/nudges.js";
 import { recordActiveRun, clearActiveRun, finishActiveRun, shouldClearActiveRun, clearActiveRunHandles, clearPendingRunChoices as clearPendingRunChoicesJs } from "../../gateway/active-runs.js";
-import { cancelPendingQuestions } from "../../gateway/questions.js";
+import { cancelPendingQuestions, getQuestion } from "../../gateway/questions.js";
 import { cancelSecretHostContinuations as cancelSecretHostContinuationsJs } from "../../gateway/secret-host-approvals.js";
 import { forgetStoppedTurn as clearStoppedTurn, rememberStoppedWork } from "../../gateway/stopped-turn-context.ts";
 import { stopThreadLoops } from "../../gateway/loops.js";
@@ -42,6 +44,7 @@ export type SlackTurnClient = SlackHistoryClient & {
 export type SlackTurnEvent = { type?: string; channel: string; channel_type?: string; user: string; ts: string; thread_ts?: string; event_ts?: string; team?: string; text?: string; [key: string]: unknown };
 /** A fork's first message re-entering the pipeline (src/slack/thread-fork-batch.js). */
 type SyntheticFork = {
+  forkBoundary?: ForkBoundary;
   threadContext?: string;
   sourceSessionId?: string;
   sourceRunKey?: string;
@@ -91,6 +94,8 @@ export type SlackTurn = {
   shortcutRuntimeOverrides: ShortcutRuntimeOverrides | null;
   activityParticipantId: string;
   contextCurrentTs: string | number;
+  privateAccess?: boolean;
+  messageTimeMs?: number;
   options: SlackTurnOptions;
 };
 
@@ -108,6 +113,7 @@ export type SlackTurnHandle = TurnHandle & {
   authorId: string;
   steered?: boolean;
   replayStoppedTurn: boolean;
+  projectWork: boolean;
   stoppedPrompt: string;
   attachments: string[];
 };
@@ -299,7 +305,8 @@ export async function withSlackQueue<Result>(
     controller: new AbortController(),
     authorId: event.user,
     origin: "slack_foreground", channelId: event.channel, threadKey: replyTs || event.ts, durable: true,
-    replayStoppedTurn: !compactPassthrough && sessionBeforeRun,
+    projectWork: turn.privateAccess === false,
+    replayStoppedTurn: turn.privateAccess !== true && !questionSubmissionId && !compactPassthrough && sessionBeforeRun,
     stoppedPrompt: compactPassthrough ? "" : promptForClaude,
     attachments: attachmentPaths,
   };
@@ -312,6 +319,7 @@ export async function withSlackQueue<Result>(
   });
   handle.runId = runId;
   const acceptedRun = {
+    ...foregroundRunFacts(turn.privateAccess, turn.messageTimeMs, Boolean(questionSubmissionId && getQuestion(questionSubmissionId)?.privateAccess !== false)),
     ...(dedupeTrigger ? { slackMessageTs: event.ts || event.event_ts } : {}),
     channelId: event.channel,
     slug: entry.slug,
@@ -327,6 +335,7 @@ export async function withSlackQueue<Result>(
     // message and what lets a replay be resumed after a process death (slack/run-recovery.ts).
     ...(compactPassthrough ? {} : { request: promptForClaude }),
     ...(syntheticFork?.sourceSessionId ? { forkSourceSessionId: syntheticFork.sourceSessionId } : {}),
+    ...(syntheticFork?.forkBoundary ? { forkBoundary: syntheticFork.forkBoundary } : {}),
     ...(syntheticFork?.fallbackHistory ? { forkFallback: syntheticFork.fallbackHistory } : {}),
     ...(shortcutRuntimeOverrides ? { runtimeOverrides: shortcutRuntimeOverrides } : {}),
     attachments: attachmentPaths,

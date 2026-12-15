@@ -38,6 +38,8 @@ const { saveSettings } = await import("../src/config/settings.js");
 const { processMessageEvent, runQueue } = await import("../src/slack/message-pipeline.js");
 const { listActiveRuns } = await import("../src/gateway/active-runs.js");
 const { shutdownPool } = await import("../src/engines/session-pool.js");
+const { currentInstallId } = await import("../src/runtimes/container/names.js");
+const { audienceContainerName } = await import("../src/runtimes/container/audience.ts");
 const { saveSession } = await import("../src/gateway/sessions.js");
 const { setThreadClean } = await import("../src/gateway/thread-engine.js");
 const { COMMANDS } = await import("../src/gateway/commands.ts");
@@ -84,7 +86,10 @@ async function send(text: string, { user = ANA, engine = "claude", topLevel = fa
     chatStream: () => ({ ts: "stream.1", append: ok, stop: ok }),
   };
   const ts = `${8000 + seq}.000100`;
-  if (session) await saveSession(entry.slug, ts, `itc-session-${seq}`, engine, undefined, JSON.stringify({ backend: "container", scope: "project", history: "channel-v1" }));
+  if (session) {
+    const name = audienceContainerName(currentInstallId(), "slack", entry.slug, "project", { kind: "project" });
+    await saveSession(entry.slug, ts, `itc-session-${seq}`, engine, undefined, JSON.stringify({ backend: "container", scope: "project", container: name, audience: name }));
+  }
   await setup?.({ slug: entry.slug, threadKey: ts });
   const before = prompts.length;
   await processMessageEvent({ type: "message", channel: channelId, channel_type: "channel", user, text: `<@${BOT}> ${text}`, ts,

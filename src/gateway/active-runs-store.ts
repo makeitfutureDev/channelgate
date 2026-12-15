@@ -136,5 +136,5 @@ export function retireQuestionsIntoActiveRun<Snapshot extends { id: string }, Re
 
 /** The stored runtime of every thread of a folder that holds this engine session. */
 export function sessionRuntimes(slug: string, sessionId: string): { runtime: string | null }[] {
-  return getDb().prepare("SELECT runtime FROM sessions WHERE slug = ? AND session_id = ?").all(slug, sessionId) as { runtime: string | null }[];
+  return getDb().prepare("SELECT runtime FROM sessions WHERE slug = ? AND session_id = ? UNION ALL SELECT runtime FROM private_sessions WHERE slug = ? AND session_id = ?").all(slug, sessionId, slug, sessionId) as { runtime: string | null }[];
 }

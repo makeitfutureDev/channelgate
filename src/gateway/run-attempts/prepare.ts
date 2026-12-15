@@ -65,7 +65,7 @@ export async function prepareOwnAttempt(turn: ShellTurn): Promise<PreparedOwnAtt
   state.runtimeLease = target.runtime.acquireLease(target, { kind: "run", id: newRunId("run") });
   // The turn is live work in this channel from here to the finally: the egress proxy swaps this
   // channel's (and, for this author, their personal) placeholders only while it is.
-  shell.releaseEgressLive = (markLive as Untyped)({ channelId, ownerId: untrustedPrincipal ? "" : authorId, kind: "turn", id: threadKey, threadKey: settingsKey });
+  shell.releaseEgressLive = (markLive as Untyped)({ channelId, ownerId: untrustedPrincipal || ctx.projectAudience ? "" : authorId, kind: "turn", id: threadKey, threadKey: settingsKey });
   await bringRuntimeUp(turn);
   // Every gateway note below is part of `content` for surfaces with no stream — and ANNOUNCED, so a
   // surface that writes its answer from the live stream delivers it too (see announceAnswerNote).

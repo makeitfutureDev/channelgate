@@ -1,3 +1,4 @@
+import { PROJECT_TOOLSET } from "../gateway/project-tools.ts";
 import { registerIncomingCallTool, incomingCallProblem } from "./tools/incoming-calls.ts";
 // Gateway control MCP server. Injected into every gated run, scoped to the current principal by a
 // daemon-signed, expiring capability. Exposes scheduling tools (anyone allowed in the channel) and
@@ -298,6 +299,7 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
     apiPrincipal,
     agentPrincipal,
     unvouchedPrincipal,
+    privateAccess: claims.privateAccess === true,
     // The SIGNED toolset fixes the tool surface, a blank one included (blank IS "full"). Every
     // capability this build mints carries the claim, so the reader's own value — the control
     // socket's hello frame, which a container writes, or CG_TOOLSET of the stdio entry — is read
@@ -335,7 +337,7 @@ export function ctxFromClaims(claims = {}, { engine = "", toolset = "", progress
       // The conversation tools carry the run's SIGNED origin, whatever a body says: the daemon sends
       // a request into the person's other conversations only from a turn their message started.
       return { ...transport, call: (kind, body, options) => transport.call(kind,
-        kind === "background" ? { ...body, admissionThreadKey: claims.admissionThreadKey ?? threadKey, settingsThreadKey: claims.settingsThreadKey || threadKey }
+        kind === "background" ? { ...body, privateAccess: claims.toolset === PROJECT_TOOLSET ? false : claims.privateAccess === true || undefined, admissionThreadKey: claims.admissionThreadKey ?? threadKey, settingsThreadKey: claims.settingsThreadKey || threadKey }
           : kind === "approval" ? approvalBody(body)
             : kind === CONVERSATIONS_IPC ? { ...body, origin: typeof claims.origin === "string" ? claims.origin : "" }
               // An application connection is listed and removed for the SIGNED author, in the
@@ -991,6 +993,7 @@ const registersRankedTools = (ctx) => ctx.toolset === "full" || ctx.toolset === 
 export function gatewayServerInstructions(ctx, standing = null) {
   const full = ctx.toolset === "full";
   const parts = ["ChannelGate control plane."];
+  if (ctx.privateAccess) parts.push("This turn has private working history. Your reply and any files you write in the project folder are shared.");
   if (ctx.progressReport && full) parts.push("`report_progress` (live progress plan) is available this turn.");
   parts.push("Tools here may be deferred: search this namespace by name before calling one unavailable.");
   if (registersRankedTools(ctx)) {
@@ -1249,6 +1252,10 @@ export function createGatewayMcpServer(ctx) {
       // so an author a capability names never becomes authority here — personal tools refuse it,
       // and approvals never auto-pass as an admin.
       let humanApproved = false;
+      if (name === "schedules" && ctx.privateAccess) return refuse("The automation board is shared. Schedule personal work in your direct message, or publish a project schedule in this thread.");
+      if (name === "schedules" && ctx.toolset === PROJECT_TOOLSET && args.id && !listForChannel(ctx.channelId).some(row => row.id === args.id && row.privateAccess === false)) {
+        return refuse("No project schedule with that id in this channel.");
+      }
       if (gate) {
         // The entry that decides THIS call: a tool with actions has one per action (gateByAction).
         const entry = gateEntryFor(gate, args);
@@ -1364,14 +1371,26 @@ export function createGatewayMcpServer(ctx) {
     registerCodeChannels(server, ctx);
     registerCodeSpaces(server, ctx);
     registerThreadForks(server, ctx);
-  } else if (ctx.toolset === AGENT_MESSAGE_TOOLSET) {
+  } else if (ctx.toolset === AGENT_MESSAGE_TOOLSET || ctx.toolset === PROJECT_TOOLSET) {
+    // Shared project turns add only tools scoped to the conversation. Native mail selection
+    // excludes personal accounts on the attenuated capability. Background work and schedules inherit a project-only
+    // execution scope from the signed capability.
+    const projectLaunch = ctx.toolset === PROJECT_TOOLSET && isInteractiveOrigin(ctx.origin);
+    if (ctx.toolset === PROJECT_TOOLSET) {
+      if (projectLaunch || ctx.origin === "approval") registerSchedules(server, ctx);
+      registerChannelDatabase(server, ctx);
+      registerEmail(server, ctx);
+    }
     if (offerWorkspaceRead) registerWorkspaceRead(server, ctx);
     registerMemoryReadTools(server, ctx);
     registerMemoryTool(server, ctx);
     registerChatReplies(server, ctx);
     registerTeamsNative(server, ctx);
     registerConversationHistory(server, ctx);
-    registerPermissionPrompt(server, ctx);
+    if (projectLaunch) {
+      registerBackground(server, ctx);
+      registerQuestions(server, ctx);
+    } else registerPermissionPrompt(server, ctx);
   } else if (ctx.toolset === APPROVAL_HOOK_TOOLSET) {
     registerApprovalHookTool(server, ctx);
   } else {

@@ -59,18 +59,20 @@ export function createChatApi({ auth, fetchImpl = fetch, sleep = delay, attempts
   // reads, patches and deletes are; a create is only when it carries a requestId (Google returns
   // the existing message for a repeated requestId). A non-idempotent call is retried only when the
   // failure proves nothing happened (a 429 or a 401 is refused before the request is processed).
-  async function call(path, { method = "GET", query = null, body = null, raw = false, space = "", idempotent = method !== "POST" } = {}) {
+  async function call(path, { signal = undefined, method = "GET", query = null, body = null, raw = false, space = "", idempotent = method !== "POST" } = {}) {
     const url = new URL(`${BASE}/${path}`);
     for (const [k, v] of Object.entries(query || {})) if (v != null) url.searchParams.set(k, String(v));
 
     let lastErr = null;
     for (let attempt = 1; attempt <= attempts; attempt++) {
+      signal?.throwIfAborted();
       if (space) announce({ reason: "pace", ms: await pacer.acquire(space), method, space });
       const token = await auth.token();
       let res;
       try {
         res = await fetchImpl(url, {
           method,
+          ...(signal ? { signal } : {}),
           headers: {
             authorization: `Bearer ${token}`,
             ...(body ? { "content-type": "application/json" } : {}),
@@ -80,7 +82,7 @@ export function createChatApi({ auth, fetchImpl = fetch, sleep = delay, attempts
       } catch (error) {
         // The connection failed: whether Google acted on the request is unknown, so only a call
         // that cannot duplicate an effect goes again.
-        if (!idempotent || attempt >= attempts) throw error;
+        if (signal?.aborted || !idempotent || attempt >= attempts) throw error;
         lastErr = error;
         const ms = retryDelay({ attempt, baseMs: baseDelayMs, random });
         announce({ reason: "retry", ms, method, space, status: 0 });
@@ -215,8 +217,8 @@ export function createChatApi({ auth, fetchImpl = fetch, sleep = delay, attempts
     // One message, for a reaction event that names only the message. chat.bot reaches the app's own
     // messages and the ones addressed to it; the admin-approved chat.app.messages.readonly token
     // also reaches other public messages in a space the app belongs to.
-    async getMessage(messageName) {
-      return call(requireName(messageName, isMessageName, "message"));
+    async getMessage(messageName, { signal } = {}) {
+      return call(requireName(messageName, isMessageName, "message"), { signal });
     },
 
     // The newest public messages of one space (or one of its threads), returned oldest → newest.

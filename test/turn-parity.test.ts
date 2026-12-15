@@ -139,7 +139,7 @@ for (const platform of ["googlechat", "msteams"]) {
     // A daemon that died mid-turn left the request with the turn that took it (the state a killed
     // process leaves behind: taken under its request id, never settled).
     await stopOne();
-    assert.equal(stoppedTurnContext(slug, s.threadKey, platform, inboundRequestId(namespace, "interrupted")), block);
+    assert.equal(stoppedTurnContext(slug, s.threadKey, platform, inboundRequestId(namespace, "interrupted"), true), block);
     assert.equal(rows(), 1, "the request stays with the interrupted turn");
     // Its one re-run prepares the prompt again and carries the same block.
     await under("interrupted", true, () => s.send("make that shorter"));
@@ -151,7 +151,7 @@ for (const platform of ["googlechat", "msteams"]) {
 
     // An interrupted turn that is never re-run does not hand its request to a later message.
     await stopOne();
-    assert.equal(stoppedTurnContext(slug, s.threadKey, platform, inboundRequestId(namespace, "lost")), block);
+    assert.equal(stoppedTurnContext(slug, s.threadKey, platform, inboundRequestId(namespace, "lost"), true), block);
     await under("later", false, () => s.send("something else"));
     assert.equal(s.seen.at(-1)!.text, "something else");
     assert.equal(rows(), 0);

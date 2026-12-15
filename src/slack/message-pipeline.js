@@ -22,6 +22,7 @@ import { runMessage } from "../gateway/run.js";
 import { isAuthorized, authorizationDenialReason, accessRequestReply } from "../gateway/modes.js";
 import { requestAccessOnRefusal } from "../gateway/access-requests.ts";
 
+import { foregroundAudience, slackMessageTime } from "../gateway/foreground-audience.ts";
 import { setThreadSudo, getThreadSudo } from "../gateway/thread-engine.js";
 // The runtime pins a message sets are made in ./turn/runtime-selection.ts (a shortcut, through
 // the settings layer by this intake's door, runtime-door.ts) and ./turn/in-thread-commands.ts
@@ -573,6 +574,13 @@ const slackMessages = {
       prompt = sudo.task;
     }
 
+    const choice = foregroundAudience(prompt, { isDM, sudo: Boolean(sudo) || await getThreadSudo(entry.slug, threadKey),
+      maySelect: !syntheticFork && !questionSubmissionId && !options.reactionId });
+    if (choice.privateAccess && !choice.text && !files.length && !slackTables.length) {
+      await client.chat.postMessage({ channel: event.channel, ...threadOpts, text: "Use `/private <task>` to work with your personal access in this thread. Your reply is visible here." });
+      return;
+    }
+    prompt = choice.text;
     // The typed in-thread commands: stop words, `pending`, the personal commands, the registry's
     // commands, Slack's own and the /next alias (src/slack/turn/in-thread-commands.ts). Read after
     // /sudo and before the shortcuts, directives and /clean below.
@@ -599,6 +607,7 @@ const slackMessages = {
       client, event, entry, meta, threadKey, replyTs, threadOpts, runKey, codeChannel, isDM,
       prompt, files, slackTables, compactPassthrough, threadClean, engineSwitched,
       shortcutRuntimeOverrides, activityParticipantId, contextCurrentTs, options,
+      privateAccess: choice.privateAccess, messageTimeMs: slackMessageTime(event.edited?.ts || event.event_ts || event.ts),
     };
     return processTurn({
       facts: { channelId: event.channel, authorId: event.user, slug: entry.slug, sessionKey: threadKey, taskKind: "interactive" },

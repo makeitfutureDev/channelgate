@@ -611,7 +611,7 @@ async function waitForRoleDisconnect() {
   await settle();
 }
 
-test("real resolver gives SSH the same scoped HOME and artifacts as chat for admins and members", async () => {
+test("real resolver gives SSH the developer’s own private chat container for both author roles", async () => {
   const observed = [], releases = [];
   await startRoleBroker(observed, releases);
   try {
@@ -620,7 +620,7 @@ test("real resolver gives SSH the same scoped HOME and artifacts as chat for adm
       await setUser(DEV, { name: "Apps", approved: true, isAdmin });
       const connection = await attach({ v: 1, key: ED25519, channel: entry.slug });
       assert.equal(connection.line.ok, true, JSON.stringify(connection.line));
-      const expected = resolveRuntime(entry.slug, await getChannelMeta(entry.slug), { settings: roleRuntimeSettings, isAdminAuthor: isAdmin });
+      const expected = resolveRuntime(entry.slug, await getChannelMeta(entry.slug), { settings: roleRuntimeSettings, isAdminAuthor: isAdmin, audience: { kind: "private", ownerId: DEV } });
       const actual = observed.at(-1).target;
       assert.equal(connection.line.container, expected.container.name);
       assert.equal(actual.container.homeVolume, expected.container.homeVolume);

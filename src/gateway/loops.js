@@ -88,10 +88,13 @@ export function stopThreadLoops(channelId, threadTs) {
 //   action "none"     — nothing to do / nothing was running
 // A refusal is always explained (`reason`), because a loop that silently fails to re-arm looks
 // exactly like a loop that finished on purpose.
-export function armLoop({ channelId, slug = "", threadTs, authorId = "", wakeup, maxTicks = DEFAULT_MAX_TICKS }) {
+export function armLoop({ channelId, slug = "", threadTs, authorId = "", privateAccess = /** @type {boolean | undefined} */ (undefined), wakeup, maxTicks = DEFAULT_MAX_TICKS }) {
   if (!channelId || !threadTs) return { ok: false, action: "none", reason: "no thread context" };
   if (!wakeup || wakeup.kind !== "loop_wakeup") return { ok: false, action: "none", reason: "not a loop wakeup" };
 
+  if (privateAccess === true && wakeup.mode !== "stop") return {
+    ok: false, action: "none", reason: "Personal loop instructions cannot be stored on the shared automation board. Start this loop in your direct message, or publish a project loop.",
+  };
   const existing = threadLoops(channelId, threadTs);
 
   if (wakeup.mode === "stop") {
@@ -132,6 +135,7 @@ export function armLoop({ channelId, slug = "", threadTs, authorId = "", wakeup,
     prompt: wakeup.prompt,
     description: wakeup.reason || "loop tick",
     createdBy: authorId,
+    privateAccess,
     notify: "none", // a loop already lives in a thread someone is watching — never ping per tick
     kind: "task",
   };
@@ -169,9 +173,9 @@ export function armLoop({ channelId, slug = "", threadTs, authorId = "", wakeup,
 // running loop would be a reply appearing out of nowhere 20 minutes later — and a loop that failed
 // to arm would look exactly like a loop that finished. `client` may be null (tests, no transport);
 // the arming still happens, only the notice is skipped.
-export async function applyLoopWakeup({ client, channelId, slug = "", threadTs, authorId = "", wakeup }) {
+export async function applyLoopWakeup({ client, channelId, slug = "", threadTs, authorId = "", privateAccess = /** @type {boolean | undefined} */ (undefined), wakeup }) {
   if (!wakeup || wakeup.kind !== "loop_wakeup") return { ok: false, action: "none" };
-  const outcome = armLoop({ channelId, slug, threadTs, authorId, wakeup });
+  const outcome = armLoop({ channelId, slug, threadTs, authorId, privateAccess, wakeup });
 
   let notice = "";
   // Slack's bare `stop` word ends a loop; a surface without it names its own control on the

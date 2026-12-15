@@ -34,6 +34,7 @@ const noteReply = noteBotReply as (channelId: string, slug: string, threadKey: s
 
 // What a run hands back, as far as the lifecycle reads it.
 export interface TurnAnswer {
+  privateAccess?: boolean;
   content?: unknown;
   engine?: string;
   costUSD?: unknown;
@@ -111,7 +112,7 @@ export interface TurnDelivery<Result> {
   // What the background memory review needs from this surface; null when there is nothing to review.
   memoryReview?: () => Awaitable<Omit<TurnMemoryReview, keyof TurnIdentity | "client" | "threadKey"> | null>;
   // Adopt the harness's own `/loop` pacing durably for this session.
-  armLoop?: (wakeup: unknown) => Awaitable<unknown>;
+  armLoop?: (wakeup: unknown, privateAccess?: boolean) => Awaitable<unknown>;
 }
 
 // What a chat system supplies for one admitted turn, bound to its queue lane.
@@ -247,7 +248,8 @@ export async function deliverTurn<Prepared, Answer extends TurnAnswer, Result>(
 ): Promise<Result> {
   let outcome: DeliveryOutcome;
   try {
-    outcome = await deliverTurnAnswer(delivery.saved, delivery.requestId, async () => {
+    const saved = answer.privateAccess === true ? { ...delivery.saved, privateAccess: true } : delivery.saved;
+    outcome = await deliverTurnAnswer(saved, delivery.requestId, async () => {
       await bankUsage(answer);
       await delivery.closeProgress();
       return delivery.cancelled() ? "cancel" : delivery.defer?.() ? "defer" : "send";
@@ -285,7 +287,7 @@ async function afterDelivered<Prepared, Answer extends TurnAnswer, Result>(
   delivery.followUp?.();
   // Background memory review: a reviewer pass that saves what the model did not. Fire-and-forget;
   // it never delays or fails the turn, and nobody typed an automated turn, so it teaches nothing.
-  if (!facts.automated && delivery.memoryReview) {
+  if (!facts.automated && !answer.privateAccess && delivery.memoryReview) {
     try {
       const review = await delivery.memoryReview();
       if (review) queueTurnMemoryReview({ ...identityOf(facts), client: surface.client, threadKey: facts.sessionKey, ...review }, surface.queueMemoryReview);
@@ -297,5 +299,5 @@ async function afterDelivered<Prepared, Answer extends TurnAnswer, Result>(
   // Native `/loop`: the harness paced itself with ScheduleWakeup/CronCreate, whose timers died
   // with this turn. Adopt that decision durably (or clear the loop when the model stopped): only
   // a delivered, non-aborted, non-steered foreground turn reaches this line.
-  if (answer.loopWakeup) await delivery.armLoop?.(answer.loopWakeup);
+  if (answer.loopWakeup) await delivery.armLoop?.(answer.loopWakeup, answer.privateAccess);
 }

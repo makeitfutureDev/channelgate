@@ -1,3 +1,5 @@
+import { foregroundAudience, foregroundRunFacts } from "../gateway/foreground-audience.ts";
+import { getThreadSudo } from "../gateway/thread-engine.js";
 import { applyEngineDirective, parseEngineDirective } from "../gateway/engine-directive.ts";
 import { replyMenuSentence } from "../gateway/reply-menu.ts";
 import { assertEngineSelectable } from "../engines/selection.js";
@@ -356,6 +358,16 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       // Commands and directives belong to a message a person typed: never to a fork's opening
       // request, and never to a turn the daemon started for someone.
       const typed = !fork && !automated && !harnessChoice && !questionAnswer;
+      const choice = automated ? { text: message.text } : foregroundAudience(message.text, {
+        isDM: message.isDM, sudo: await getThreadSudo(entry.slug, sessionKey), maySelect: !fork && !questionAnswer && message.trigger !== "reaction",
+      });
+      if (choice.privateAccess) {
+        if (!choice.text && !message.attachments.length) {
+          await reply("Use `/private <task>` to work with your personal access in this thread. Your reply is visible here.");
+          return { command: true };
+        }
+        message = { ...message, text: choice.text, promptText: choice.text };
+      }
       // The author passed every message gate above; the answers must also be theirs, to a form
       // that was submitted, in this session. Anything else is dropped unrun.
       let question = questionAnswer ? submittedQuestionFor(questionAnswer, { conversationId: message.conversationId, authorId: message.userId, sessionKey }) : null;
@@ -460,6 +472,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       // told what was being asked. This message's one re-run after a restart retires nothing: a
       // form still up then was asked by the interrupted run itself, and nobody has answered it.
       let questionContext = "";
+      let personalForm = Boolean(question && question.privateAccess !== false);
       if (typed && message.trigger !== "reaction") {
         const answered = retireQuestionFormsForReply({ conversationId: message.conversationId, sessionKey, authorId: message.userId,
           replyId: message.messageId || "", rerun: currentInboundRerun() });
@@ -470,6 +483,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
         if (answered.retired.length) void Promise.resolve(connector.settleQuestions?.(answered.retired)).catch(() => {});
         // Beside the person's own words, never inside them: a stop saves only what they wrote.
         questionContext = answered.context || "";
+        personalForm ||= answered.personalForm === true;
       }
       // Who decides a switch of harness (Settings → engineFallbackMode). Only a message a person
       // sent can be asked about, and only while this surface can show the card and take its click
@@ -480,6 +494,7 @@ export function createIngest({ connector, log = console, run = runMessage, onCom
       return processTurn(conversationTurn({
         connector, adapter, message, entry, meta, sessionKey, controls, log, run, voice, fork, automation, onWorking, interruptedWorking,
         rememberReply, replyMenu, reply, queueMemoryReview, diagnoseRunError, askHarnessSwitch, harnessReplay: replay, questionContext,
+        ...foregroundRunFacts(choice.privateAccess, Date.parse(message.sentAt), personalForm),
         // A schedule's form: the run takes that fire's session, so access is checked again once
         // it holds the session, and the display thread's history is not replayed into it.
         ...(question ? { questionSubmissionId: question.id, ...(question.sessionThreadKey

@@ -1,3 +1,4 @@
+import { handoffAfterClear } from "../../gateway/session-handoff.ts";
 // The Slack turn's typed in-thread commands: `stop` / `cancel` / `stop active`, the `pending`
 // words, the personal commands (/home, /dashboard, /call, /my), the commands declared once in the
 // registry (src/gateway/commands.ts, worded by src/slack/command-replies.ts), /compact on a
@@ -19,6 +20,7 @@ import { getUser } from "../../config/store.js";
 import { engineSupports, engineLabel, modelBelongsToEngine, effortBelongsToModel, effortsForModel } from "../../engines/registry.js";
 import { channelEngineRefusal } from "../../gateway/channel-engines.js";
 import { postModelWizard } from "../model-wizard.js";
+import { isProjectAudienceStamp } from "../../runtimes/container/names.js";
 import { getSession, getSessionEngine, getSessionRuntime } from "../../gateway/sessions.js";
 import { getThreadSudo } from "../../gateway/thread-engine.js";
 import { abortPooled } from "../../engines/session-pool.js";
@@ -224,7 +226,7 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
         if (!engineSupports(sourceEngine, "nativeFork")) { await reply("This thread's engine does not support session forks."); return HANDLED; }
         if (sourceRuntime?.backend !== "container") { await reply("This session's history is outside the channel container. Run another turn here to carry it into the container before forking."); return HANDLED; }
         const sourceScope = sourceRuntime.scope || "admin";
-        if (sourceScope !== (authorIsAdmin ? "admin" : "project")) {
+        if (sourceRuntime.audience ? !isProjectAudienceStamp(sourceRuntime, entry.slug, "slack") : sourceScope !== (authorIsAdmin ? "admin" : "project")) {
           await reply("Run a new turn under your own access level before forking this thread."); return HANDLED;
         }
         let forkTarget = null;
@@ -252,6 +254,7 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
         const sourceClean = settings.clean;
         if (nativeFork) abortPooled(runKey); // settle the source transcript before cloning
         const sourceUrl = await forkPermalink(client, event.channel, threadKey);
+        const forkBoundary = { threadKey, afterMs: handoffAfterClear(entry.slug, threadKey) };
         let sourceContext = "";
         if (!nativeFork && !sourceClean) {
           sourceContext = await fetchThreadContext(client, { channelId: event.channel, threadTs: threadKey, currentTs: event.ts, botUserId,
@@ -288,7 +291,7 @@ export async function handleInThreadCommand(turn: InThreadCommandTurn): Promise<
           if (queuedForkHandle?.aborted || queuedForkHandle?.controller.signal.aborted || isForceStopping()) return HANDLED;
           await pipeline.processMessageEvent({ ...event, ts: requestTs, thread_ts: forkKey, text: task, files: [] }, client, {
             botUserId, teamId, bypassMention: true, syntheticFork: {
-              sourceSessionId: nativeFork ? sourceId : "", sourceRunKey: runKey, threadContext: sourceContext, fallbackHistory,
+              sourceSessionId: nativeFork ? sourceId : "", sourceRunKey: runKey, threadContext: sourceContext, fallbackHistory, forkBoundary,
               onAccepted: () => { if (queuedForkHandle) clearActiveRun(queuedForkHandle.runId); },
               onSourceForked: () => { if (queuedForkHandle) runQueue.release(runKey, queuedForkHandle); },
             },

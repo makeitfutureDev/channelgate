@@ -13,6 +13,8 @@ import { probeSession as probeSessionJs } from "./session-adopt.js";
 import { getSession, getSessionEngine, getSessionRuntime } from "./sessions.js";
 import { effectiveWorkDir } from "./folders.js";
 import { getThreadClean, resolveThreadEngine } from "./thread-engine.js";
+import { audienceForTurn } from "./session-audience.ts";
+import type { SessionAudience } from "../runtimes/container/audience.ts";
 import { resolveRuntime } from "../runtimes/resolve.js";
 
 type Meta = Record<string, unknown>;
@@ -39,7 +41,7 @@ const probeSession = probeSessionJs as unknown as (engine: string, sessionId: st
 // Where the lookup resolves the conversation's runtime. Tests point it at a fake backend, the way
 // run.ts's setRuntimeResolver does for a turn; production reads the real resolver.
 type Target = Parameters<typeof buildResumeCommand>[3];
-type RuntimeResolver = (slug: string, meta: Meta, options: { isAdminAuthor: boolean }) => Target;
+type RuntimeResolver = (slug: string, meta: Meta, options: { isAdminAuthor: boolean; audience?: SessionAudience }) => Target;
 let runtimeResolver: RuntimeResolver = resolveRuntime as unknown as RuntimeResolver;
 export function setResumeRuntimeResolver(resolver: RuntimeResolver | null = null): void {
   runtimeResolver = typeof resolver === "function" ? resolver : resolveRuntime as unknown as RuntimeResolver;
@@ -100,7 +102,13 @@ export async function resolveResumeSession({ entry, meta, isAdminAuthor = false,
   const runtimeScope = adminSession ? "admin" : "project";
   if (adminSession && !isAdminAuthor) return { inThread, ...NOTHING, sessionId, engine, workDir, runtimeScope };
   let target: Target = null;
-  try { target = runtimeResolver(slug, channelMeta, { isAdminAuthor: adminSession }); } catch { /* fall back to the host form */ }
+  const audience = String(stamp?.container || "").startsWith("cga3-") ? audienceForTurn({ isDM: false, sudo: false, ownerId: "" }) : undefined;
+  try {
+    target = runtimeResolver(slug, channelMeta, { isAdminAuthor: adminSession, ...(audience ? { audience } : {}) });
+  } catch {
+    if (audience) return { inThread, ...NOTHING };
+  }
+  if (audience && (target?.container as { name?: string })?.name !== stamp?.container) return { inThread, ...NOTHING };
   // A session id saved for a request that stopped before the harness wrote anything names no
   // session: say so instead of offering a command the harness will refuse.
   if (await nativeSessionMissing(engine, sessionId, probeTarget(stamp, target, channelMeta), channelMeta, native)) {

@@ -105,6 +105,7 @@ async function slackSay(channel: string, user: string, thread: string, text: str
 }
 
 const NEW_SLACK_LINES = [
+  "• *Personal access in a group:* write `@agent /private <request>` to use your own connections. Your working history is private and the answer is posted in this thread.",
   "• `/tasks` — what is running and queued in this thread, and its loop",
   "• `/loop [status|stop]` — show this thread's loop, or end only the loop (`/loop 5m <task>` still asks Claude Code to start one)",
   // The typed runtime commands Slack gained with the grammar every chat system shares.
@@ -131,6 +132,7 @@ const NEW_SLACK_LINES = [
 // What the same change reworded in the guide, as [now, before].
 const REMOVED_SLACK_LINE = "• `/update` — update the gateway to the latest version and restart (admin)";
 const REWORDED_SLACK_TEXT = [
+  ["Use *Merge to previous queue* when offered to combine it with your previous waiting request, *Steer Conversation*", "Use *Steer Conversation*"],
   // /mode is the settings definition's command now, and a channel's mode an organization admin's.
   ["• `/mode [read|worker|admin]` — Mode: What the agent may do here: Read-only (reads, asks before anything else), Worker (commands and file edits in the conversation's container) or Admin (every tool without asking, for organization admins; Worker for everyone else). An organization admin changes a channel's; a direct message's owner their own",
     "• `/mode [read|worker|admin]` — show or set this channel's base mode; `bash` is an alias for Worker. Managers may change Read-only/Worker; Admin requires an organization admin. Set Auto and Lean separately in Settings"],

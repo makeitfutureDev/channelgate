@@ -1,3 +1,4 @@
+import { checkRecoveredReplay, type ForkBoundary } from "../gateway/fork-replay.ts";
 // Slack's restart recovery: the turns a gateway restart interrupted are run again from their
 // durable `active_runs` rows (gateway/active-runs.js is the store and the boot snapshot; this file
 // is the replay). Slack Socket Mode never redelivers a message it already handed over, so the row
@@ -43,6 +44,7 @@ import { NO_DELEGATED_CONTEXT } from "../gateway/delegated-thread-context.ts";
 import { handledMessage, resumeAdmittedTurn, type MessageTurn } from "../gateway/message-flow.ts";
 import { assertQuestionAccess } from "../gateway/question-access.js";
 import { footerText } from "../gateway/reply-stats.js";
+import { foregroundRunFacts, slackMessageTime } from "../gateway/foreground-audience.ts";
 import { runMessage, isEmptyResult } from "../gateway/run.js";
 import { runAdmissionRefusalKind } from "../gateway/run-admission-result.js";
 import { getSessionMap } from "../gateway/sessions.js";
@@ -87,12 +89,16 @@ export interface StoredRun {
   slackThreadTs?: string;
   reactionThreadTs?: string;
   isDM?: boolean;
+  privateAccess?: boolean;
+  messageTimeMs?: number;
+  slackMessageTs?: string;
   origin?: string;
   attempts?: number;
   attachments?: string[];
   questionSubmissionId?: string;
   runtimeOverrides?: unknown;
   forkSourceSessionId?: string;
+  forkBoundary?: ForkBoundary;
   forkFallback?: { sourceThreadTs?: string };
   queuedFork?: { event: unknown; botUserId?: string; teamId?: string };
   replySaved?: boolean;
@@ -508,7 +514,7 @@ function recoveredTurn(entry: Reservation, attempts: number, client: SlackClient
       // resumes an existing session is replayed that way.
       if (request) {
         const sessions = await Promise.resolve(getSessionMap(rec.slug) as Promise<Record<string, unknown>>).catch(() => ({} as Record<string, unknown>));
-        Object.assign(handle, { replayStoppedTurn: Boolean(sessions[rec.threadKey]), stoppedPrompt: request,
+        Object.assign(handle, { projectWork: rec.privateAccess === false, replayStoppedTurn: rec.privateAccess !== true && !rec.questionSubmissionId && Boolean(sessions[rec.threadKey]), stoppedPrompt: request,
           attachments: Array.isArray(rec.attachments) ? rec.attachments : [] } satisfies StoppableWork);
       }
       // Submitting a form authenticates the requester at that instant. A restart (or its queue
@@ -559,7 +565,9 @@ function recoveredTurn(entry: Reservation, attempts: number, client: SlackClient
           return handledMessage();
         }
       }
+      checkRecoveredReplay(rec);
       return { request: {
+        ...foregroundRunFacts(rec.privateAccess, rec.messageTimeMs ?? slackMessageTime(rec.slackMessageTs)),
         channelId: rec.channelId,
         authorId: rec.authorId,
         workspaceId: teamId,

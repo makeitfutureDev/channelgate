@@ -3,6 +3,7 @@
 // (src/mcp/tool-actions.ts). The gate (buildControlPlane in ../gateway-server.js) decides per
 // action: a sudo task keeps its organization admin's card; the older names are retired
 // (../tool-names.ts).
+import { PROJECT_TOOLSET } from "../../gateway/project-tools.ts";
 import { z } from "zod";
 import { addSchedule, listForChannel, updateSchedule, deleteSchedule, countEnabledForChannel } from "../../config/schedules.js";
 import { costHistoryStart } from "../../ee/cost-history.js";
@@ -67,7 +68,9 @@ export function register(server, ctx) {
   // did not write the turn. A schedule it created or edited would later fire as that person,
   // with their rank and personal scope. The control server does not register these tools for
   // such a run; this is the second refusal behind that.
-  const unvouched = ctx.unvouchedPrincipal === true;
+  const project = ctx.toolset === PROJECT_TOOLSET;
+  const unvouched = ctx.unvouchedPrincipal === true && !project;
+  const visibleSchedules = () => listForChannel(channelId).filter(s => !project || s.privateAccess === false);
   const UNVOUCHED = "Schedules can only be created or changed from a message a person wrote in this conversation; this turn was started by the gateway.";
   // Whom `notify:'user'` pings: a member of this conversation's own chat system.
   const memberId = `the person's ${platformOr(platformOfConversation(channelId)).label} member id`;
@@ -99,7 +102,8 @@ export function register(server, ctx) {
     if (failure.error) return text(failure.error);
     const optionError = validateTaskOptions({ ...argumentsToOptions({ execution_visibility, result_policy, failure_notify, sudo, delivery_thread: deliveryThread }), ...failure.patch, delivery }, kind || "task", channelId);
     if (optionError) return text(optionError);
-    const taskOptions = { executionVisibility: execution_visibility, resultPolicy: result_policy, failureNotify: failure_notify, deliveryThread, sudo, successCriteria: String(success_criteria || "").trim(), roiMinutes: roiMinutes(roi_minutes_saved), roiHourlyRate: roiRate(roi_hourly_rate), ...failure.patch };
+    if (project && (sudo === true || scheduleOwner !== createdBy)) return text("A project schedule must use the project container and its requester.");
+    const taskOptions = { ...(project ? { privateAccess: false } : {}), executionVisibility: execution_visibility, resultPolicy: result_policy, failureNotify: failure_notify, deliveryThread, sudo, successCriteria: String(success_criteria || "").trim(), roiMinutes: roiMinutes(roi_minutes_saved), roiHourlyRate: roiRate(roi_hourly_rate), ...failure.patch };
     const mode = notify || "channel";
     if (mode === "owner" && !scheduleOwner) return text("notify \"owner\" needs an owner; name the person with notify:\"user\" and notify_user instead.");
     // The HTTP run API principal is not a person to ping: an API-created user-mode schedule must
@@ -168,7 +172,7 @@ export function register(server, ctx) {
   };
 
   const show = async ({ id } = {}) => {
-    const list = listForChannel(channelId);
+    const list = visibleSchedules();
     const now = new Date();
     if (id) {
       const schedule = list.find((s) => s.id === id);
@@ -192,6 +196,11 @@ export function register(server, ctx) {
 
   const runs = async ({ schedule_id, run_id, limit, before }) => {
     if (!channelId) return text("No channel context.");
+    if (project) {
+      if (!run_id && !schedule_id) return text("Supply the id of a project schedule to read its runs.");
+      const id = run_id ? getScheduleRun(run_id, channelId)?.scheduleId : schedule_id;
+      if (!visibleSchedules().some(row => row.id === id)) return text("No project schedule with that id in this channel.");
+    }
     const historyStart = costHistoryStart();
     // HTTP API runs share this ledger but keep their own visibility rule: an organization
     // admin, or the person who created the token behind the run. Nobody else reads them here,
@@ -209,7 +218,7 @@ export function register(server, ctx) {
 
   const update = async ({ id, prompt, expected_prompt, description, success_criteria, roi_minutes_saved, roi_hourly_rate, notify, notify_user, failure_delivery, failure_thread, failure_webhook, failure_ping, failure_ping_user, owner, ...options }) => {
     if (unvouched) return text(UNVOUCHED);
-    const current = listForChannel(channelId).find((s) => s.id === id);
+    const current = visibleSchedules().find(s => s.id === id);
     if (!channelId || !current) return text("No schedule in this channel.");
     const editingSudo = current.sudo === true || options.sudo !== undefined;
     if (editingSudo && !(await ctx.requireAdmin?.())) return text("Only organization admins can configure or edit sudo schedules.");
@@ -261,6 +270,7 @@ export function register(server, ctx) {
 
   const remove = async ({ id }) => {
     if (unvouched) return text(UNVOUCHED);
+    if (project && !visibleSchedules().some(row => row.id === id)) return text("No project schedule with that id in this channel.");
     const ok = deleteSchedule(id, channelId);
     return text(ok ? `🗑️ Deleted schedule ${id}.` : `No schedule ${id} in this channel.`);
   };

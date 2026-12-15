@@ -72,6 +72,8 @@ test("the page carries the command as data in both places and runs only its own 
 test("GET /resume answers a signed-in admin with the policy header that matches its page", async () => {
   saveSettings({ adminPassword: await hashPassword("resume-page-password") });
   await upsertChannelEntry("C_RESUME_PAGE", { name: "resume-page", type: "channel", isDM: false });
+  const { saveSession } = await import("../src/gateway/sessions.js");
+  await saveSession("resume-page", "public-thread", "abc-123", "claude");
   const app = createWebApp({ slack: { snapshot: () => ({ status: "disconnected", connected: false }), getClient: () => null } });
   const server = await new Promise<import("node:http").Server>((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
   after(() => server.close());
@@ -84,6 +86,8 @@ test("GET /resume answers a signed-in admin with the policy header that matches 
   assert.equal(login.status, 200);
   const cookie = login.headers.get("set-cookie")!.split(";", 1)[0]!;
 
+  const unknown = await fetch(`${base}/resume?slug=resume-page&session=unlisted`, { headers: { cookie } });
+  assert.equal(unknown.status, 404);
   const page = await fetch(`${base}/resume?slug=resume-page&session=abc-123`, { headers: { cookie } });
   assert.equal(page.status, 200);
   const csp = page.headers.get("content-security-policy") || "";

@@ -25,6 +25,7 @@ import { runQueue, turnReceipt } from "./thread-turn-owner.ts";
 import { isForceStopping } from "./shutdown.js";
 import { platformOfConversation } from "../platforms/ids.js";
 import { DEFAULT_PLATFORM } from "../platforms/registry.js";
+import { isProjectAudienceStamp } from "../runtimes/container/names.js";
 import { getUser } from "../config/store.js";
 
 // A queued/recovered fork outlives the author's original rank check. Only a currently admin
@@ -32,14 +33,11 @@ import { getUser } from "../config/store.js";
 export async function recoveryForkSessionId(rec = {}) {
   const sourceId = String(rec.forkSourceSessionId || "");
   if (!sourceId) return "";
-  if ((await getUser(rec.authorId))?.isAdmin === true) return sourceId;
   const rows = sessionRuntimes(rec.slug, sourceId);
-  return rows.some((row) => {
-    try {
-      const runtime = JSON.parse(row.runtime);
-      return runtime?.backend === "container" && (runtime.scope === "project" || runtime.history === "channel-v1");
-    } catch { return false; }
-  }) ? sourceId : "";
+  const stamps = rows.map(row => { try { return JSON.parse(row.runtime); } catch { return null; } });
+  if (stamps.some(stamp => stamp?.audience)) return stamps.every(stamp => isProjectAudienceStamp(stamp, rec.slug, platformOfConversation(rec.channelId))) ? sourceId : "";
+  if ((await getUser(rec.authorId))?.isAdmin === true) return sourceId;
+  return stamps.some(runtime => runtime?.backend === "container" && (runtime.scope === "project" || runtime.history === "channel-v1")) ? sourceId : "";
 }
 
 
